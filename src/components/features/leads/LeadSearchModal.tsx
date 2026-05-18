@@ -724,7 +724,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     </div>
 
                     {/* Presets rápidos */}
-                    <div className="grid grid-cols-7 gap-1.5">
+                    <div className="grid grid-cols-6 gap-1.5">
                       {QUANTITY_PRESETS.map(n => {
                         const disabled = remaining <= 0 || n > remaining
                         const active = !customMode && maxResults === n
@@ -744,19 +744,19 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                           </button>
                         )
                       })}
-                      <button
-                        type="button"
-                        disabled={remaining <= 0}
-                        onClick={() => setCustomMode(true)}
-                        className={`px-1 py-2 rounded-lg text-[10px] font-bold border-2 transition-all disabled:opacity-30 disabled:cursor-not-allowed leading-tight ${
-                          customMode
-                            ? 'border-brand-cyan bg-brand-cyan/10 text-brand-cyan'
-                            : 'border-border text-muted-foreground hover:border-muted-foreground/30'
-                        }`}
-                      >
-                        Personalizado
-                      </button>
                     </div>
+                    <button
+                      type="button"
+                      disabled={remaining <= 0}
+                      onClick={() => setCustomMode(true)}
+                      className={`w-full px-3 py-2 rounded-lg text-xs font-bold border-2 transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
+                        customMode
+                          ? 'border-brand-cyan bg-brand-cyan/10 text-brand-cyan'
+                          : 'border-border text-muted-foreground hover:border-muted-foreground/30'
+                      }`}
+                    >
+                      Personalizado
+                    </button>
 
                     {/* Slider personalizado — visível apenas no modo "Personalizado" */}
                     {customMode && (
