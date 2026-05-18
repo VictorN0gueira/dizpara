@@ -34,6 +34,7 @@ import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { LeadSearchModal } from '@/components/features/leads/LeadSearchModal'
 import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
 import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
+import { ScheduledSearchesSection } from '@/components/features/leads/ScheduledSearchesSection'
 import type { DbLead, LeadStatus } from '@/types/database'
 
 // ── CSV column aliases (case-insensitive) ──────────────────────────────────
@@ -447,6 +448,9 @@ export default function LeadsPage() {
   return (
     <div className="space-y-6">
       {dialog}
+
+      {/* Buscas agendadas — só aparece se houver alguma ativa ou pendente de visualização */}
+      <ScheduledSearchesSection />
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

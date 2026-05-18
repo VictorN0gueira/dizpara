@@ -384,6 +384,7 @@ As migrações estão em `supabase/migrations/` e devem ser aplicadas **em ordem
 | `018_avatar_support.sql` | Coluna `avatar_url` em `profiles` |
 | `019_lead_photo_url.sql` | Coluna `photo_url` em `leads` — armazena URL permanente da foto do Google CDN |
 | `020_fix_handle_new_user_plan.sql` | Corrige trigger `handle_new_user` que inseria `plan='basico'` (inválido pós-migration 008) — signup falhava |
+| `021_scheduled_searches.sql` | Tabela `scheduled_searches` + RLS + Realtime para a feature de buscas agendadas (requer `pg_cron` habilitado + cron job apontando para `run-scheduled-searches`) |
 
 > **Importante:** A migration `001_initial.sql` inclui o trigger `handle_new_user` que cria automaticamente `organizations` e `profiles` quando um usuário se cadastra via Supabase Auth.
 

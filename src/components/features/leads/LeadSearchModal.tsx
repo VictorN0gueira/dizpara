@@ -19,12 +19,14 @@ import {
   ArrowCounterClockwise,
   Copy,
   ArrowRight,
+  ClockCounterClockwise,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
+import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { CustomCalendar } from '@/components/ui/custom-calendar'
 
 const schema = z.object({
   query: z.string().trim().min(2, 'Mínimo 2 caracteres'),
@@ -118,7 +120,7 @@ function getQueryVariations(query: string): string[] {
 }
 
 export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const { leadsLimit, leadsUsed, daysUntilReset, cycleResetDate } = useOrg()
+  const { org, leadsLimit, leadsUsed, daysUntilReset, cycleResetDate } = useOrg()
   const remaining = leadsLimit - leadsUsed
   const usedPercent = leadsLimit > 0 ? Math.min(100, Math.round((leadsUsed / leadsLimit) * 100)) : 0
 
@@ -129,6 +131,9 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const [error, setError] = useState<string | null>(null)
   const [lastSearch, setLastSearch] = useState<{ query: string; location?: string } | null>(null)
   const [customMode, setCustomMode] = useState(false)
+  const [scheduleMode, setScheduleMode] = useState(false)
+  const [scheduledAt, setScheduledAt] = useState('')
+  const [scheduling, setScheduling] = useState(false)
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const backgroundedRef = useRef(false)
 
@@ -241,6 +246,42 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     if (location !== undefined) setValue('location', location)
     setResult(null)
     setError(null)
+  }
+
+  async function handleSchedule(data: FormData) {
+    if (!scheduledAt) {
+      toast.error('Selecione data e horário para o agendamento')
+      return
+    }
+    if (new Date(scheduledAt).getTime() <= Date.now()) {
+      toast.error('A data e horário precisam estar no futuro')
+      return
+    }
+    setScheduling(true)
+    try {
+      const { error } = await db.from('scheduled_searches').insert({
+        org_id: org!.id,
+        query: data.query,
+        location: data.location,
+        max_results: data.maxResults,
+        scheduled_at: new Date(scheduledAt).toISOString(),
+      })
+      if (error) throw error
+      toast.success('Busca agendada!', {
+        description: `Será executada em ${new Date(scheduledAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
+      })
+      onClose()
+    } catch (err) {
+      toast.error('Erro ao agendar', {
+        description: err instanceof Error ? err.message : String(err),
+      })
+    } finally {
+      setScheduling(false)
+    }
+  }
+
+  function onFormSubmit(data: FormData) {
+    return scheduleMode ? handleSchedule(data) : onSubmit(data)
   }
 
   const suggestions = [
@@ -363,7 +404,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
           {/* Scrollable content */}
           <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin">
-            <form id="lead-search-form" onSubmit={handleSubmit(onSubmit)}>
+            <form id="lead-search-form" onSubmit={handleSubmit(onFormSubmit)}>
 
               {/* ── Quota exceeded ── */}
               {remaining <= 0 && !loading && !result && (
@@ -736,6 +777,34 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                       </div>
                     )}
                   </div>
+
+                  {/* Agendar para mais tarde */}
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setScheduleMode(v => !v)}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue hover:text-brand-navy transition-colors"
+                      disabled={remaining <= 0}
+                    >
+                      <ClockCounterClockwise size={13} weight="fill" />
+                      {scheduleMode ? 'Buscar agora em vez disso' : 'Agendar para rodar depois'}
+                    </button>
+                    {scheduleMode && (
+                      <div className="space-y-1.5 p-3 rounded-xl border bg-brand-blue/5">
+                        <Label className="text-xs">Data e horário do agendamento *</Label>
+                        <CustomCalendar
+                          withTime
+                          value={scheduledAt}
+                          onChange={setScheduledAt}
+                          placeholder="Selecionar data e horário"
+                          minDate={new Date()}
+                        />
+                        <p className="text-[10px] text-muted-foreground leading-relaxed">
+                          A busca roda automaticamente na data marcada — você é notificado quando termina. Pode fechar a plataforma à vontade.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -770,10 +839,13 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
               <Button
                 type="submit"
                 form="lead-search-form"
+                disabled={scheduling}
                 className="flex-1 h-11 rounded-xl btn-shimmer"
               >
-                <MagnifyingGlass size={16} weight="bold" />
-                Buscar leads
+                {scheduleMode
+                  ? <><ClockCounterClockwise size={16} weight="bold" /> {scheduling ? 'Agendando...' : 'Agendar busca'}</>
+                  : <><MagnifyingGlass size={16} weight="bold" /> Buscar leads</>
+                }
               </Button>
             )}
             {result && (

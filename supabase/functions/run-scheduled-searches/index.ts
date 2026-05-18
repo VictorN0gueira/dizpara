@@ -1,0 +1,153 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+
+interface ScheduledSearch {
+  id: string
+  org_id: string
+  query: string
+  location: string
+  max_results: number
+}
+
+// Limite de buscas processadas por chamada para evitar estourar o timeout
+const MAX_BATCH = 5
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  // Apenas chamadas internas (service role) — invocadas pelo pg_cron
+  const auth = req.headers.get('Authorization')
+  if (!auth || auth !== `Bearer ${SERVICE_KEY}`) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  try {
+    const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+
+    // Busca agendamentos vencidos
+    const { data: due } = await supabase
+      .from('scheduled_searches')
+      .select('id, org_id, query, location, max_results')
+      .eq('status', 'pending')
+      .lte('scheduled_at', new Date().toISOString())
+      .order('scheduled_at', { ascending: true })
+      .limit(MAX_BATCH)
+
+    if (!due?.length) {
+      return new Response(JSON.stringify({ processed: 0 }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const results: { id: string; status: string; inserted?: number; error?: string }[] = []
+
+    for (const s of due as ScheduledSearch[]) {
+      // Lock atômico — UPDATE só executa se ainda está pending
+      const { data: locked } = await supabase
+        .from('scheduled_searches')
+        .update({ status: 'running', started_at: new Date().toISOString() })
+        .eq('id', s.id)
+        .eq('status', 'pending')
+        .select('id')
+        .maybeSingle()
+
+      if (!locked) {
+        // Outro worker já pegou
+        results.push({ id: s.id, status: 'skipped' })
+        continue
+      }
+
+      try {
+        // Invoca collect-leads em modo interno (service role + org_id explícito)
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/collect-leads`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${SERVICE_KEY}`,
+          },
+          body: JSON.stringify({
+            org_id: s.org_id,
+            query: s.query,
+            location: s.location,
+            maxResults: s.max_results,
+          }),
+        })
+
+        const json = await res.json() as Record<string, unknown>
+        if (!res.ok) {
+          throw new Error(String(json.error ?? `Erro ${res.status}`))
+        }
+
+        const insertedCount = Number(json.inserted ?? 0)
+        const skippedCount = Number(json.skipped ?? 0)
+        const apiCalls = Number(json.api_calls_used ?? 0)
+
+        // Captura os IDs dos leads recém-inseridos para o relatório
+        // (usa a janela de tempo: criados após started_at desta busca específica)
+        const { data: newLeads } = await supabase
+          .from('leads')
+          .select('id')
+          .eq('org_id', s.org_id)
+          .eq('source', 'google_maps')
+          .gte('created_at', locked.id ? new Date(Date.now() - 60_000).toISOString() : new Date().toISOString())
+          .order('created_at', { ascending: false })
+          .limit(insertedCount)
+
+        const insertedIds = (newLeads ?? []).map(l => l.id)
+
+        await supabase
+          .from('scheduled_searches')
+          .update({
+            status: 'completed',
+            completed_at: new Date().toISOString(),
+            inserted_count: insertedCount,
+            skipped_count: skippedCount,
+            api_calls_used: apiCalls,
+            inserted_lead_ids: insertedIds,
+          })
+          .eq('id', s.id)
+
+        results.push({ id: s.id, status: 'completed', inserted: insertedCount })
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err)
+        await supabase
+          .from('scheduled_searches')
+          .update({
+            status: 'failed',
+            completed_at: new Date().toISOString(),
+            error_msg: errMsg,
+          })
+          .eq('id', s.id)
+
+        // Notifica o usuário do erro
+        await supabase.from('notifications').insert({
+          org_id: s.org_id,
+          title: `Busca agendada falhou`,
+          body: `A busca de "${s.query}" em ${s.location} falhou: ${errMsg}`,
+          type: 'error',
+          link: '/leads',
+        })
+
+        results.push({ id: s.id, status: 'failed', error: errMsg })
+      }
+    }
+
+    return new Response(JSON.stringify({ processed: results.length, results }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  } catch (err) {
+    console.error('run-scheduled-searches error:', err)
+    return new Response(JSON.stringify({ error: 'Erro interno' }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+})

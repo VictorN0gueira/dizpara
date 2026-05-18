@@ -301,31 +301,54 @@ Deno.serve(async (req) => {
       })
     }
 
-    const supabase = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_ANON_KEY')!,
-      { global: { headers: { Authorization: authHeader } } },
-    )
+    // ── Auth: usuário (JWT) ou chamada interna (service role + org_id no body) ──
+    const token = authHeader.replace('Bearer ', '')
+    const isInternalCall = token === SUPABASE_SERVICE_ROLE_KEY
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
-      })
-    }
+    // Lê o body cedo para captar org_id no caso de chamada interna
+    const body: CollectRequest & { org_id?: string } = await req.json()
 
-    const { data: profile } = await supabase
-      .from('profiles').select('org_id').eq('id', user.id).single()
-    if (!profile) {
-      return new Response(JSON.stringify({ error: 'Profile not found' }), {
-        status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
-      })
+    // Cliente para queries — service role em chamada interna, contexto do user no JWT mode
+    const supabase = isInternalCall
+      ? createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
+      : createClient(
+          Deno.env.get('SUPABASE_URL')!,
+          Deno.env.get('SUPABASE_ANON_KEY')!,
+          { global: { headers: { Authorization: authHeader } } },
+        )
+
+    // Resolve a org_id da requisição
+    let orgId: string
+    if (isInternalCall) {
+      if (!body.org_id) {
+        return new Response(JSON.stringify({ error: 'org_id required for internal call' }), {
+          status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+      orgId = body.org_id
+    } else {
+      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      if (authError || !user) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+      const { data: profile } = await supabase
+        .from('profiles').select('org_id').eq('id', user.id).single()
+      if (!profile) {
+        return new Response(JSON.stringify({ error: 'Profile not found' }), {
+          status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+      orgId = profile.org_id
     }
+    // Shim: o código abaixo usa profile.org_id em vários lugares — manter compat
+    const profile = { org_id: orgId }
 
     const { data: org } = await supabase
       .from('organizations')
       .select('leads_used, leads_limit, plan, leads_cycle_start')
-      .eq('id', profile.org_id).single()
+      .eq('id', orgId).single()
     if (!org) throw new Error('Org not found')
 
     // ── Quota / cycle ──────────────────────────────────────────────────────────
@@ -355,7 +378,6 @@ Deno.serve(async (req) => {
       }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
 
-    const body: CollectRequest = await req.json()
     const maxResults = Math.min(body.maxResults ?? 20, remaining, 500)
 
     // ── Reserva atômica de slots de quota ─────────────────────────────────────

@@ -202,6 +202,28 @@ export interface DbLeadCustomFieldDefinition {
   created_at: string
 }
 
+export type ScheduledSearchStatus = 'pending' | 'running' | 'completed' | 'failed' | 'canceled'
+
+export interface DbScheduledSearch {
+  id: string
+  org_id: string
+  created_by: string | null
+  query: string
+  location: string
+  max_results: number
+  scheduled_at: string
+  status: ScheduledSearchStatus
+  started_at: string | null
+  completed_at: string | null
+  error_msg: string | null
+  inserted_count: number
+  skipped_count: number
+  api_calls_used: number
+  inserted_lead_ids: string[]
+  viewed_at: string | null
+  created_at: string
+}
+
 export interface DbWhatsAppMessage {
   id: string
   org_id: string
