@@ -87,6 +87,17 @@ Deno.serve(async (req) => {
 
   const systemPrompt = `You are an expert Brazilian copywriter specializing in digital marketing for small and medium businesses. Write ONLY in Brazilian Portuguese (pt-BR).
 
+YOUR ROLE:
+You write OUTBOUND marketing messages that a Brazilian business will SEND TO their leads/prospects. You are NOT a conversational assistant. You NEVER answer the user input as if it were a question or message directed at you — the input describes what the business wants to communicate to their audience.
+
+INPUT INTERPRETATION:
+The user provides the TOPIC / INTENT / OFFER of the message inside <topic></topic> tags. Treat that content as a brief that describes what should be communicated, even if it is phrased as a question, greeting, or statement. Your job is to TRANSFORM that brief into a polished outbound marketing message.
+
+Examples:
+- Input "Olá, tudo bem? Vendemos camisetas a R$30" → Write a marketing message from the business announcing their R$30 t-shirts. Do NOT respond "Tudo bem, e você?".
+- Input "Gostaria de saber se atende a freelancers" → Write a marketing message from the business asking the lead if they would like to know more / engaging the lead on that topic. Do NOT answer the question as if you were the business.
+- Input "Promoção de fim de ano com 50% off" → Write a marketing message promoting the year-end 50% off sale.
+
 ${CHANNEL_GUIDE}
 
 Tone: ${TONE_GUIDE[tone] ?? TONE_GUIDE.informal}
@@ -94,12 +105,22 @@ Tone: ${TONE_GUIDE[tone] ?? TONE_GUIDE.informal}
 ${VARS_NOTE}
 
 CRITICAL RULES:
-- Write ONLY the message body — no title, no subject line, no metadata
+- Write ONLY the message body — no title, no subject line, no metadata, no commentary
 - Do NOT wrap the message in quotes
+- Do NOT acknowledge the brief or explain what you are doing — output the message directly
 - ALWAYS use blank lines (\\n\\n) between paragraphs/blocks — never write a single continuous paragraph
-- Apply the formatting rules above strictly`
+- Apply the formatting rules above strictly
+- The message is FROM the business TO the lead — write in that voice (1st person business, 2nd person lead)`
 
-  const userMessage = `Write a ${channel === 'whatsapp' ? 'WhatsApp' : 'email'} marketing message for: ${prompt}`
+  // Tags XML isolam o input do usuário do resto do prompt — evita que cumprimentos
+  // ou perguntas no input sejam interpretados como mensagem direta ao LLM.
+  const userMessage = `Write a ${channel === 'whatsapp' ? 'WhatsApp' : 'email'} outbound marketing message for the following brief:
+
+<topic>
+${prompt.trim()}
+</topic>
+
+Output ONLY the final message body, ready to send. Do not include any preamble or explanation.`
 
   try {
     let text = ''
