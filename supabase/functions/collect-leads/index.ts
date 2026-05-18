@@ -356,7 +356,7 @@ Deno.serve(async (req) => {
     }
 
     const body: CollectRequest = await req.json()
-    const maxResults = Math.min(body.maxResults ?? 20, remaining, 100)
+    const maxResults = Math.min(body.maxResults ?? 20, remaining, 500)
 
     // ── Reserva atômica de slots de quota ─────────────────────────────────────
     // UPDATE só executa se leads_used + maxResults <= leads_limit (prevenção de race condition)
@@ -421,8 +421,9 @@ Deno.serve(async (req) => {
     let poolBuilt = false
 
     const allEntries: QueryEntry[] = [...initialEntries] // estendido com expansão (single-city)
-    // Cap de chamadas: single-city = 4; multi-city = nº de cidades + folga
-    const apiCap = multiCity ? cities.length + 2 : 4
+    // Cap de chamadas: respeita single/multi-city e também cresce com maxResults
+    // (cada chamada retorna ~60 lugares; pedindo 500 leads precisamos de mais entradas)
+    const apiCap = Math.max(multiCity ? cities.length + 2 : 4, Math.ceil(maxResults / 25))
 
     for (let i = 0; i < allEntries.length; i++) {
       if (newPlacesToInsert.length >= maxResults) break
@@ -538,6 +539,21 @@ Deno.serve(async (req) => {
         )
       ).catch(e => console.error('trigger-processor lead_created batch failed:', e))
     }
+
+    // Notificação de conclusão — Header (via Realtime) avisa o usuário mesmo que ele
+    // tenha fechado o modal de busca e esteja em outra tela ("segundo plano")
+    const locLabel = body.location ? ` em ${body.location}` : ''
+    await supabase.from('notifications').insert({
+      org_id: profile.org_id,
+      title: insertedCount > 0
+        ? `${insertedCount} lead${insertedCount > 1 ? 's' : ''} capturado${insertedCount > 1 ? 's' : ''}`
+        : 'Busca finalizada — nenhum lead novo',
+      body: insertedCount > 0
+        ? `Captura de "${body.query}"${locLabel} concluída.${totalSkipped > 0 ? ` ${totalSkipped} duplicado${totalSkipped > 1 ? 's' : ''} ignorado${totalSkipped > 1 ? 's' : ''}.` : ''}`
+        : `Nenhum lead novo encontrado para "${body.query}"${locLabel}.${totalSkipped > 0 ? ` ${totalSkipped} já existia${totalSkipped > 1 ? 'm' : ''} na sua base.` : ''}`,
+      type: insertedCount > 0 ? 'success' : 'info',
+      link: '/leads',
+    })
 
     return new Response(JSON.stringify({
       inserted: insertedCount,

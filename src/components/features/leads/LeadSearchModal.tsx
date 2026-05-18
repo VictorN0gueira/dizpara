@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { toast } from 'sonner'
 import {
   MagnifyingGlass,
   X,
@@ -53,6 +54,8 @@ const TIPS = [
   { icon: Lightning, text: 'Leads já coletados são ignorados automaticamente' },
   { icon: ShieldCheck, text: 'Dados direto do Google Maps — sempre atualizados' },
 ]
+
+const QUANTITY_PRESETS = [5, 15, 50, 100, 250, 500]
 
 // ── Sugestões de regiões por cidade ──────────────────────────────────────────
 const ZONE_KEYWORDS = ['centro', 'zona sul', 'zona norte', 'zona leste', 'zona oeste']
@@ -125,11 +128,13 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const [result, setResult] = useState<Result | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [lastSearch, setLastSearch] = useState<{ query: string; location?: string } | null>(null)
+  const [customMode, setCustomMode] = useState(false)
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const backgroundedRef = useRef(false)
 
   const { register, handleSubmit, setValue, formState: { errors }, watch } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { maxResults: Math.min(20, Math.max(1, remaining)) },
+    defaultValues: { maxResults: Math.min(50, Math.max(1, remaining)) },
   })
 
   const maxResults = watch('maxResults')
@@ -156,7 +161,18 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     if (stageTimerRef.current) { clearInterval(stageTimerRef.current); stageTimerRef.current = null }
   }
 
+  // Usuário decidiu não esperar — modal fecha, fetch continua, notificação chega via Header
+  function continueInBackground() {
+    backgroundedRef.current = true
+    toast.info('Busca rodando em segundo plano.', {
+      description: 'Você será notificado quando terminar.',
+      duration: 5000,
+    })
+    onClose()
+  }
+
   async function onSubmit(data: FormData) {
+    backgroundedRef.current = false
     setLoading(true)
     setError(null)
     setResult(null)
@@ -192,17 +208,31 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
       if (!res.ok) throw new Error(String(json.error ?? json.message ?? `Erro ${res.status}`))
 
+      // Invalida lista de leads sempre — funciona em foreground e background
+      // (parent LeadsPage continua montado mesmo quando o modal fecha)
+      onSuccess()
+
+      if (backgroundedRef.current) {
+        // Modal já fechado — notificação de conclusão chega via Header (Realtime)
+        return
+      }
+
       stopProgressAnimation()
       setProgress(100)
       setResult(json as unknown as Result)
       setLastSearch({ query: data.query, location: data.location })
-      onSuccess()
     } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : JSON.stringify(err)
+      if (backgroundedRef.current) {
+        toast.error('Falha na busca de leads', { description: msg })
+        return
+      }
       stopProgressAnimation()
       setProgress(0)
-      setError(err instanceof Error ? err.message : JSON.stringify(err))
+      setError(msg)
     } finally {
-      setLoading(false)
+      // Em background, o modal já desmontou — não chame setState
+      if (!backgroundedRef.current) setLoading(false)
     }
   }
 
@@ -423,6 +453,18 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                       )
                     })}
                   </div>
+
+                  {/* Continuar em segundo plano — libera o usuário pra fazer outras coisas */}
+                  <button
+                    type="button"
+                    onClick={continueInBackground}
+                    className="w-full mt-2 py-2.5 rounded-xl text-xs font-semibold border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  >
+                    Continuar em segundo plano
+                  </button>
+                  <p className="text-[10px] text-center text-muted-foreground/70">
+                    A busca continua rodando e você será avisado quando terminar.
+                  </p>
                 </div>
               )}
 
@@ -634,24 +676,65 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     )}
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between">
                       <Label htmlFor="maxResults">Quantidade de leads</Label>
-                      <span className="text-sm font-bold text-brand-cyan tabular-nums">{maxResults || 20}</span>
+                      <span className="text-sm font-bold text-brand-cyan tabular-nums">{maxResults || 50}</span>
                     </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={Math.min(100, Math.max(1, remaining))}
-                      value={maxResults || 20}
-                      onChange={e => setValue('maxResults', Number(e.target.value))}
-                      className="w-full accent-brand-cyan h-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                      disabled={remaining <= 0}
-                    />
-                    <div className="flex justify-between text-[10px] text-muted-foreground">
-                      <span>1 lead</span>
-                      <span>máx. {Math.min(100, Math.max(1, remaining))} leads</span>
+
+                    {/* Presets rápidos */}
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {QUANTITY_PRESETS.map(n => {
+                        const disabled = remaining <= 0 || n > remaining
+                        const active = !customMode && maxResults === n
+                        return (
+                          <button
+                            key={n}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => { setCustomMode(false); setValue('maxResults', n) }}
+                            className={`px-1 py-2 rounded-lg text-sm font-bold border-2 transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
+                              active
+                                ? 'border-brand-cyan bg-brand-cyan/10 text-brand-cyan'
+                                : 'border-border text-muted-foreground hover:border-muted-foreground/30'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        )
+                      })}
+                      <button
+                        type="button"
+                        disabled={remaining <= 0}
+                        onClick={() => setCustomMode(true)}
+                        className={`px-1 py-2 rounded-lg text-[10px] font-bold border-2 transition-all disabled:opacity-30 disabled:cursor-not-allowed leading-tight ${
+                          customMode
+                            ? 'border-brand-cyan bg-brand-cyan/10 text-brand-cyan'
+                            : 'border-border text-muted-foreground hover:border-muted-foreground/30'
+                        }`}
+                      >
+                        Personalizado
+                      </button>
                     </div>
+
+                    {/* Slider personalizado — visível apenas no modo "Personalizado" */}
+                    {customMode && (
+                      <div className="space-y-1 pt-1.5">
+                        <input
+                          type="range"
+                          min={1}
+                          max={Math.min(500, Math.max(1, remaining))}
+                          value={maxResults || 50}
+                          onChange={e => setValue('maxResults', Number(e.target.value))}
+                          className="w-full accent-brand-cyan h-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={remaining <= 0}
+                        />
+                        <div className="flex justify-between text-[10px] text-muted-foreground">
+                          <span>1 lead</span>
+                          <span>máx. {Math.min(500, Math.max(1, remaining))} leads</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
