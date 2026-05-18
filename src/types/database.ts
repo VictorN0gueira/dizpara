@@ -46,6 +46,12 @@ export type AdminAction =
   | 'unsuspend_org'
   | 'grant_admin'
   | 'revoke_admin'
+  | 'rename_org'
+  | 'reset_org_leads_cycle'
+  | 'delete_org'
+  | 'update_user_profile'
+  | 'reset_user_password'
+  | 'delete_user'
 
 export interface DbAdminAuditLog {
   id: string

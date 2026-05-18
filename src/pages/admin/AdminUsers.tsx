@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   UsersThree, Plus, Shield, ShieldCheck, CircleNotch, MagnifyingGlass, X, Check,
+  PencilSimple, Key, Trash, Warning,
 } from '@phosphor-icons/react'
+import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { adminCall } from '@/lib/admin'
 import { Button } from '@/components/ui/button'
@@ -25,9 +27,11 @@ interface AdminRow { user_id: string; notes: string | null; granted_at: string }
 
 export default function AdminUsers() {
   const qc = useQueryClient()
+  const { user: currentUser } = useAuth()
   const { confirm, dialog } = useAlertDialog()
   const [search, setSearch] = useState('')
   const [showCreate, setShowCreate] = useState(false)
+  const [editingUser, setEditingUser] = useState<ProfileRow | null>(null)
 
   const { data: profiles = [], isLoading } = useQuery<ProfileRow[]>({
     queryKey: ['admin-profiles'],
@@ -141,42 +145,55 @@ export default function AdminUsers() {
                       {orgById.get(p.org_id) ?? p.org_id} · desde {new Date(p.created_at).toLocaleDateString('pt-BR')}
                     </p>
                   </div>
-                  {isAdmin ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => confirm({
-                        title: 'Revogar acesso de platform admin?',
-                        description: `${p.name} perderá acesso ao painel admin. Reversível, mas registrado na auditoria.`,
-                        confirmLabel: 'Revogar',
-                        variant: 'destructive',
-                        onConfirm: () => revokeMutation.mutate(p.id),
-                      })}
-                      disabled={revokeMutation.isPending}
-                    >
-                      <X size={12} /> Revogar admin
+                  <div className="flex items-center gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => setEditingUser(p)} title="Editar usuário">
+                      <PencilSimple size={12} />
                     </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => confirm({
-                        title: 'Promover a platform admin?',
-                        description: `${p.name} terá acesso total ao painel admin (criar usuários, mudar planos, suspender orgs). Esta ação é registrada.`,
-                        confirmLabel: 'Promover',
-                        onConfirm: () => grantMutation.mutate(p.id),
-                      })}
-                      disabled={grantMutation.isPending}
-                    >
-                      <Shield size={12} /> Tornar admin
-                    </Button>
-                  )}
+                    {isAdmin ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => confirm({
+                          title: 'Revogar acesso de platform admin?',
+                          description: `${p.name} perderá acesso ao painel admin. Reversível, mas registrado na auditoria.`,
+                          confirmLabel: 'Revogar',
+                          variant: 'destructive',
+                          onConfirm: () => revokeMutation.mutate(p.id),
+                        })}
+                        disabled={revokeMutation.isPending}
+                      >
+                        <X size={12} /> Revogar admin
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => confirm({
+                          title: 'Promover a platform admin?',
+                          description: `${p.name} terá acesso total ao painel admin (criar usuários, mudar planos, suspender orgs). Esta ação é registrada.`,
+                          confirmLabel: 'Promover',
+                          onConfirm: () => grantMutation.mutate(p.id),
+                        })}
+                        disabled={grantMutation.isPending}
+                      >
+                        <Shield size={12} /> Tornar admin
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )
             })}
           </div>
         )}
       </div>
+
+      <UserEditModal
+        user={editingUser}
+        orgName={editingUser ? orgById.get(editingUser.org_id) ?? '' : ''}
+        currentUserId={currentUser?.id ?? null}
+        onClose={() => setEditingUser(null)}
+        onDone={invalidateAll}
+      />
 
       <CreateUserModal open={showCreate} onClose={() => setShowCreate(false)} onCreated={invalidateAll} />
     </div>
@@ -274,6 +291,188 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
           <Button onClick={submit} disabled={submitting}>
             {submitting ? <CircleNotch size={14} className="animate-spin" /> : <Check size={14} />} Criar
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function UserEditModal({
+  user, orgName, currentUserId, onClose, onDone,
+}: {
+  user: ProfileRow | null
+  orgName: string
+  currentUserId: string | null
+  onClose: () => void
+  onDone: () => void
+}) {
+  const qc = useQueryClient()
+  const [name, setName] = useState('')
+  const [role, setRole] = useState('member')
+  const [newPassword, setNewPassword] = useState('')
+  const [showPasswordSection, setShowPasswordSection] = useState(false)
+  const [showDeleteSection, setShowDeleteSection] = useState(false)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+
+  // Sincroniza form quando um usuário diferente é aberto
+  useEffect(() => {
+    if (user) {
+      setName(user.name)
+      setRole(user.role)
+      setNewPassword('')
+      setShowPasswordSection(false)
+      setShowDeleteSection(false)
+      setDeleteConfirmText('')
+    }
+  }, [user?.id])
+
+  const profileMutation = useMutation({
+    mutationFn: () => adminCall('update_user_profile', {
+      user_id: user!.id, name: name.trim(), role,
+    }),
+    onSuccess: () => { toast.success('Perfil atualizado'); onDone(); onClose() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const passwordMutation = useMutation({
+    mutationFn: () => adminCall('reset_user_password', {
+      user_id: user!.id, new_password: newPassword,
+    }),
+    onSuccess: () => {
+      toast.success('Senha redefinida — comunique ao usuário')
+      setNewPassword('')
+      setShowPasswordSection(false)
+      qc.invalidateQueries({ queryKey: ['admin-audit'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: () => adminCall('delete_user', { user_id: user!.id }),
+    onSuccess: () => { toast.success('Usuário excluído'); onDone(); onClose() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  if (!user) return null
+  const isSelf = currentUserId === user.id
+  const canDelete = !isSelf
+
+  return (
+    <Dialog open={!!user} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Editar usuário</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="bg-muted/40 rounded-lg p-3 text-xs">
+            <p className="font-semibold">{user.name}</p>
+            <p className="text-muted-foreground">{orgName || 'org desconhecida'}</p>
+            {isSelf && (
+              <p className="mt-1 text-amber-600 font-medium flex items-center gap-1">
+                <Warning size={11} weight="fill" /> Este é você mesmo
+              </p>
+            )}
+          </div>
+
+          {/* Perfil */}
+          <div className="space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Perfil</p>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Nome</label>
+              <Input value={name} onChange={e => setName(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Role na org</label>
+              <select value={role} onChange={e => setRole(e.target.value)} className="w-full h-9 px-3 rounded-md border bg-background text-sm">
+                <option value="owner">owner</option>
+                <option value="admin">admin</option>
+                <option value="member">member</option>
+              </select>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => profileMutation.mutate()}
+              disabled={profileMutation.isPending || (!name.trim() || (name.trim() === user.name && role === user.role))}
+            >
+              {profileMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <Check size={12} />}
+              Salvar perfil
+            </Button>
+          </div>
+
+          {/* Senha */}
+          <div className="space-y-2 pt-3 border-t">
+            {!showPasswordSection ? (
+              <Button size="sm" variant="outline" onClick={() => setShowPasswordSection(true)}>
+                <Key size={12} /> Redefinir senha
+              </Button>
+            ) : (
+              <div className="space-y-2">
+                <label className="text-xs font-semibold flex items-center gap-1">
+                  <Key size={11} /> Nova senha (mín. 8 chars)
+                </label>
+                <Input
+                  type="text"
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  placeholder="Comunique ao usuário depois — não fica salva"
+                  autoFocus
+                />
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => passwordMutation.mutate()} disabled={passwordMutation.isPending || newPassword.length < 8}>
+                    {passwordMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <Check size={12} />} Aplicar
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setShowPasswordSection(false); setNewPassword('') }}>
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Delete */}
+          {canDelete && (
+            <div className="space-y-2 pt-3 border-t border-red-500/20">
+              {!showDeleteSection ? (
+                <Button size="sm" variant="destructive" onClick={() => setShowDeleteSection(true)}>
+                  <Trash size={12} /> Excluir usuário
+                </Button>
+              ) : (
+                <div className="space-y-2 bg-red-500/5 border border-red-500/30 rounded-lg p-3">
+                  <p className="text-xs font-semibold text-red-500 flex items-center gap-1">
+                    <Warning size={12} weight="fill" /> Excluir &quot;{user.name}&quot;?
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    O usuário não conseguirá mais logar. Se for o único da org, use &quot;Excluir org&quot; em vez disso.
+                  </p>
+                  <label className="text-[11px] font-semibold block">
+                    Digite <span className="font-mono bg-muted px-1 rounded">EXCLUIR</span> pra confirmar:
+                  </label>
+                  <Input
+                    value={deleteConfirmText}
+                    onChange={e => setDeleteConfirmText(e.target.value)}
+                    placeholder="EXCLUIR"
+                  />
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => deleteMutation.mutate()}
+                      disabled={deleteMutation.isPending || deleteConfirmText !== 'EXCLUIR'}
+                    >
+                      {deleteMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <Trash size={12} />}
+                      Excluir
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setShowDeleteSection(false); setDeleteConfirmText('') }}>
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Fechar</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

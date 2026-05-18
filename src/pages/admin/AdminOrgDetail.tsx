@@ -4,8 +4,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   ArrowLeft, Buildings, CircleNotch, Prohibit, CheckCircle, PencilSimple,
-  CreditCard, Users, Lightning, Warning,
+  CreditCard, Users, Lightning, Warning, Trash, ArrowsClockwise,
 } from '@phosphor-icons/react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { supabase } from '@/lib/supabase'
 import { adminCall } from '@/lib/admin'
 import { Button } from '@/components/ui/button'
@@ -55,6 +56,10 @@ export default function AdminOrgDetail() {
   const [newLimit, setNewLimit] = useState('')
   const [editLeads, setEditLeads] = useState(false)
   const [leadsLimitInput, setLeadsLimitInput] = useState('')
+  const [editName, setEditName] = useState(false)
+  const [nameInput, setNameInput] = useState('')
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false)
+  const [deleteConfirmName, setDeleteConfirmName] = useState('')
 
   const { data: org, isLoading } = useQuery<OrgDetail | null>({
     queryKey: ['admin-org', orgId],
@@ -138,6 +143,29 @@ export default function AdminOrgDetail() {
     onError: (e: Error) => toast.error(e.message),
   })
 
+  const renameMutation = useMutation({
+    mutationFn: () => adminCall('rename_org', { org_id: orgId, name: nameInput.trim() }),
+    onSuccess: () => { toast.success('Org renomeada'); invalidate(); setEditName(false) },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const resetCycleMutation = useMutation({
+    mutationFn: () => adminCall('reset_org_leads_cycle', { org_id: orgId }),
+    onSuccess: () => { toast.success('Ciclo de leads resetado'); invalidate() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: () => adminCall('delete_org', { org_id: orgId, confirm_name: deleteConfirmName }),
+    onSuccess: () => {
+      toast.success('Organização excluída')
+      qc.invalidateQueries({ queryKey: ['admin-orgs'] })
+      qc.invalidateQueries({ queryKey: ['admin-stats'] })
+      navigate('/admin/orgs')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
   if (isLoading) {
     return <div className="flex justify-center py-10"><CircleNotch size={24} className="animate-spin text-muted-foreground/50" /></div>
   }
@@ -164,18 +192,44 @@ export default function AdminOrgDetail() {
           <Buildings size={22} weight="fill" className="text-purple-500" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-bold">{org.name}</h1>
-            {org.suspended_at ? (
-              <span className="inline-flex items-center gap-1 text-red-500 text-xs font-medium px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/30">
-                <Prohibit size={11} weight="fill" /> Suspensa
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30">
-                <CheckCircle size={11} weight="fill" /> Ativa
-              </span>
-            )}
-          </div>
+          {editName ? (
+            <div className="flex items-center gap-2">
+              <Input
+                value={nameInput}
+                onChange={e => setNameInput(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && nameInput.trim() && nameInput.trim() !== org.name) renameMutation.mutate()
+                  else if (e.key === 'Escape') setEditName(false)
+                }}
+                autoFocus
+                className="h-9 text-base font-semibold max-w-md"
+              />
+              <Button size="sm" onClick={() => renameMutation.mutate()} disabled={renameMutation.isPending || !nameInput.trim() || nameInput.trim() === org.name}>
+                Salvar
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditName(false)}>Cancelar</Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-bold">{org.name}</h1>
+              <button
+                onClick={() => { setEditName(true); setNameInput(org.name) }}
+                className="p-1 rounded text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/10 transition-colors"
+                title="Renomear org"
+              >
+                <PencilSimple size={14} />
+              </button>
+              {org.suspended_at ? (
+                <span className="inline-flex items-center gap-1 text-red-500 text-xs font-medium px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/30">
+                  <Prohibit size={11} weight="fill" /> Suspensa
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30">
+                  <CheckCircle size={11} weight="fill" /> Ativa
+                </span>
+              )}
+            </div>
+          )}
           <p className="text-xs text-muted-foreground">
             {org.slug} · criada em {new Date(org.created_at).toLocaleDateString('pt-BR')}
           </p>
@@ -316,33 +370,116 @@ export default function AdminOrgDetail() {
             <Warning size={14} weight="fill" /> Zona de risco
           </p>
         </div>
-        <div className="p-6">
-          {org.suspended_at ? (
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-semibold">Reativar organização</p>
-                <p className="text-xs text-muted-foreground">
-                  Suspensa em {new Date(org.suspended_at).toLocaleString('pt-BR')}
-                  {org.suspended_reason && ` — Motivo: ${org.suspended_reason}`}
-                </p>
+        <div className="divide-y">
+          {/* Suspender / reativar */}
+          <div className="p-6">
+            {org.suspended_at ? (
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold">Reativar organização</p>
+                  <p className="text-xs text-muted-foreground">
+                    Suspensa em {new Date(org.suspended_at).toLocaleString('pt-BR')}
+                    {org.suspended_reason && ` — Motivo: ${org.suspended_reason}`}
+                  </p>
+                </div>
+                <Button onClick={() => unsuspendMutation.mutate()} disabled={unsuspendMutation.isPending}>
+                  <CheckCircle size={14} /> Reativar
+                </Button>
               </div>
-              <Button onClick={() => unsuspendMutation.mutate()} disabled={unsuspendMutation.isPending}>
-                <CheckCircle size={14} /> Reativar
-              </Button>
+            ) : (
+              <SuspendForm onSuspend={(reason) => {
+                confirm({
+                  title: `Suspender ${org.name}?`,
+                  description: 'Os usuários da org perderão acesso até reativação. Esta ação é reversível e registrada na auditoria.',
+                  confirmLabel: 'Suspender',
+                  variant: 'destructive',
+                  onConfirm: () => suspendMutation.mutate(reason),
+                })
+              }} />
+            )}
+          </div>
+
+          {/* Resetar ciclo de leads */}
+          <div className="p-6 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold">Resetar ciclo de leads</p>
+              <p className="text-xs text-muted-foreground">
+                Zera <strong>leads_used</strong> e reinicia o ciclo agora. Útil pra dar mais leads sem mudar o plano.
+              </p>
             </div>
-          ) : (
-            <SuspendForm onSuspend={(reason) => {
-              confirm({
-                title: `Suspender ${org.name}?`,
-                description: 'Os usuários da org perderão acesso até reativação. Esta ação é reversível e registrada na auditoria.',
-                confirmLabel: 'Suspender',
-                variant: 'destructive',
-                onConfirm: () => suspendMutation.mutate(reason),
-              })
-            }} />
-          )}
+            <Button
+              variant="outline"
+              onClick={() => confirm({
+                title: 'Resetar ciclo de leads?',
+                description: `leads_used vai de ${org.leads_used.toLocaleString('pt-BR')} → 0 e o ciclo recomeça agora.`,
+                confirmLabel: 'Resetar ciclo',
+                onConfirm: () => resetCycleMutation.mutate(),
+              })}
+              disabled={resetCycleMutation.isPending}
+            >
+              <ArrowsClockwise size={14} /> Resetar ciclo
+            </Button>
+          </div>
+
+          {/* Excluir organização */}
+          <div className="p-6 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-red-500">Excluir organização</p>
+              <p className="text-xs text-muted-foreground">
+                Apaga a org e <strong>todos</strong> os dados associados (leads, campanhas, usuários, conexões). <strong>Irreversível.</strong>
+              </p>
+            </div>
+            <Button
+              variant="destructive"
+              onClick={() => { setShowDeleteDialog(true); setDeleteConfirmName('') }}
+            >
+              <Trash size={14} /> Excluir org
+            </Button>
+          </div>
         </div>
       </div>
+
+      {/* Modal de confirmação de delete */}
+      <Dialog open={showDeleteDialog} onOpenChange={(v) => !v && setShowDeleteDialog(false)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-red-500 flex items-center gap-2">
+              <Warning size={18} weight="fill" /> Excluir &quot;{org.name}&quot;?
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p>
+              Isso vai apagar permanentemente: <strong>{users.length}</strong> usuário(s),
+              todos os leads, campanhas, conexões SMTP/WhatsApp, automações, tags e a subscription.
+            </p>
+            <p className="text-red-500 font-semibold">Esta ação não pode ser desfeita.</p>
+            <div>
+              <label className="text-xs font-semibold block mb-1">
+                Digite <span className="font-mono bg-muted px-1 rounded">{org.name}</span> pra confirmar:
+              </label>
+              <Input
+                value={deleteConfirmName}
+                onChange={e => setDeleteConfirmName(e.target.value)}
+                placeholder={org.name}
+                autoFocus
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setShowDeleteDialog(false)} disabled={deleteMutation.isPending}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteMutation.mutate()}
+              disabled={deleteMutation.isPending || deleteConfirmName.trim() !== org.name}
+            >
+              {deleteMutation.isPending ? <CircleNotch size={14} className="animate-spin" /> : <Trash size={14} />}
+              Excluir permanentemente
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -90,17 +90,39 @@ export async function auditLog(
   return data.id
 }
 
-export function jsonResponse(body: unknown, status = 200) {
+export function jsonResponse(body: unknown, status = 200, req?: Request) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+    headers: { 'Content-Type': 'application/json', ...corsHeaders(req) },
   })
 }
 
-export function corsHeaders() {
+// Whitelist de origens — produção + dev. Origem fora dessa lista volta sem CORS,
+// browser bloqueia. Não é a defesa principal (JWT é) mas é defense-in-depth contra
+// CSRF de outros sites que tenham roubado o JWT.
+const ALLOWED_ORIGINS = new Set([
+  'https://diz-para.vnone.com.br',
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://localhost:4173',
+])
+
+export function corsHeaders(req?: Request) {
+  const origin = req?.headers.get('origin') ?? ''
+  const allow = ALLOWED_ORIGINS.has(origin) ? origin : ''
   return {
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
   }
+}
+
+// Helper: verifica se um user_id é platform admin (pra proteger lateral movement)
+export async function isTargetPlatformAdmin(ctx: AdminContext, userId: string): Promise<boolean> {
+  const { count } = await ctx.adminClient
+    .from('platform_admins')
+    .select('*', { count: 'exact', head: true })
+    .eq('user_id', userId)
+  return (count ?? 0) > 0
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ListChecks, CircleNotch, CaretRight, CaretDown } from '@phosphor-icons/react'
+import { ListChecks, CircleNotch, CaretRight, CaretDown, DownloadSimple } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
+import { Button } from '@/components/ui/button'
 import type { DbAdminAuditLog, AdminAction } from '@/types/database'
 
 interface AuditRow extends DbAdminAuditLog {
@@ -10,32 +11,70 @@ interface AuditRow extends DbAdminAuditLog {
 }
 
 const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
-  update_org_plan:  { label: 'Mudou plano',         color: 'bg-blue-500/10 text-blue-500 border-blue-500/30' },
-  update_org_leads: { label: 'Ajustou leads_limit', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
-  create_user_org:  { label: 'Criou usuário+org',   color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
-  suspend_org:      { label: 'Suspendeu org',       color: 'bg-red-500/10 text-red-500 border-red-500/30' },
-  unsuspend_org:    { label: 'Reativou org',        color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
-  grant_admin:      { label: 'Promoveu admin',      color: 'bg-purple-500/10 text-purple-500 border-purple-500/30' },
-  revoke_admin:     { label: 'Revogou admin',       color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
+  update_org_plan:        { label: 'Mudou plano',         color: 'bg-blue-500/10 text-blue-500 border-blue-500/30' },
+  update_org_leads:       { label: 'Ajustou leads_limit', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  create_user_org:        { label: 'Criou usuário+org',   color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
+  suspend_org:            { label: 'Suspendeu org',       color: 'bg-red-500/10 text-red-500 border-red-500/30' },
+  unsuspend_org:          { label: 'Reativou org',        color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
+  grant_admin:            { label: 'Promoveu admin',      color: 'bg-purple-500/10 text-purple-500 border-purple-500/30' },
+  revoke_admin:           { label: 'Revogou admin',       color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
+  rename_org:             { label: 'Renomeou org',        color: 'bg-blue-500/10 text-blue-500 border-blue-500/30' },
+  reset_org_leads_cycle:  { label: 'Resetou ciclo',       color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  delete_org:             { label: 'Excluiu org',         color: 'bg-red-500/10 text-red-500 border-red-500/30' },
+  update_user_profile:    { label: 'Editou usuário',      color: 'bg-blue-500/10 text-blue-500 border-blue-500/30' },
+  reset_user_password:    { label: 'Resetou senha',       color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
+  delete_user:            { label: 'Excluiu usuário',     color: 'bg-red-500/10 text-red-500 border-red-500/30' },
 }
 
 export default function AdminAudit() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [actionFilter, setActionFilter] = useState<'all' | AdminAction>('all')
+  const [adminFilter, setAdminFilter] = useState<string>('all')
 
   const { data: logs = [], isLoading } = useQuery<AuditRow[]>({
-    queryKey: ['admin-audit', actionFilter],
+    queryKey: ['admin-audit', actionFilter, adminFilter],
     queryFn: async () => {
       let q = supabase.from('admin_audit_log')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(200)
+        .limit(500)
       if (actionFilter !== 'all') q = q.eq('action', actionFilter)
+      if (adminFilter !== 'all') q = q.eq('admin_id', adminFilter)
       const { data, error } = await q
       if (error) throw error
       return (data ?? []) as AuditRow[]
     },
   })
+
+  function exportCsv() {
+    const headers = ['created_at', 'admin_id', 'admin_name', 'action', 'target_org_id', 'target_org_name', 'target_user_id', 'ip_address', 'before', 'after', 'metadata']
+    const rows = logs.map(l => [
+      l.created_at,
+      l.admin_id,
+      adminMap.get(l.admin_id) ?? '',
+      l.action,
+      l.target_org_id ?? '',
+      l.target_org_id ? (orgMap.get(l.target_org_id) ?? '') : '',
+      l.target_user_id ?? '',
+      l.ip_address ?? '',
+      l.before ? JSON.stringify(l.before) : '',
+      l.after  ? JSON.stringify(l.after) : '',
+      l.metadata ? JSON.stringify(l.metadata) : '',
+    ])
+    const csv = [headers, ...rows].map(r =>
+      r.map(cell => {
+        const s = String(cell ?? '')
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+      }).join(',')
+    ).join('\n')
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   // Hydrate admin + org names em paralelo
   const adminIds = [...new Set(logs.map(l => l.admin_id))]
@@ -73,7 +112,7 @@ export default function AdminAudit() {
         </div>
       </div>
 
-      <div className="bg-card border rounded-2xl p-3">
+      <div className="bg-card border rounded-2xl p-3 flex flex-wrap items-center gap-2">
         <select
           value={actionFilter}
           onChange={e => setActionFilter(e.target.value as 'all' | AdminAction)}
@@ -84,6 +123,20 @@ export default function AdminAudit() {
             <option key={k} value={k}>{ACTION_LABELS[k].label}</option>
           ))}
         </select>
+        <select
+          value={adminFilter}
+          onChange={e => setAdminFilter(e.target.value)}
+          className="h-9 px-3 rounded-md border bg-background text-sm"
+        >
+          <option value="all">Todos os admins</option>
+          {profiles.map(p => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+        <div className="flex-1" />
+        <Button size="sm" variant="outline" onClick={exportCsv} disabled={logs.length === 0}>
+          <DownloadSimple size={13} /> Exportar CSV
+        </Button>
       </div>
 
       <div className="bg-card border rounded-2xl overflow-hidden">

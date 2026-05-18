@@ -2,7 +2,9 @@
 // Padrão: valida JWT → checa is_platform_admin → executa com service_role → audit log.
 // Nenhuma outra função admin deve aceitar mutações — toda escrita passa por aqui.
 
-import { requireAdmin, auditLog, jsonResponse, corsHeaders, AdminAuthError } from '../_shared/admin-auth.ts'
+import {
+  requireAdmin, auditLog, jsonResponse, corsHeaders, AdminAuthError, isTargetPlatformAdmin,
+} from '../_shared/admin-auth.ts'
 
 const PLAN_DEFAULT_LIMITS: Record<string, number> = {
   inicial: 2500,
@@ -46,13 +48,19 @@ Deno.serve(async (req) => {
 
   try {
     switch (action) {
-      case 'update_org_plan':       return await updateOrgPlan(ctx, payload)
-      case 'update_org_leads':      return await updateOrgLeads(ctx, payload)
-      case 'create_user_org':       return await createUserOrg(ctx, payload)
-      case 'suspend_org':           return await suspendOrg(ctx, payload)
-      case 'unsuspend_org':         return await unsuspendOrg(ctx, payload)
-      case 'grant_admin':           return await grantAdmin(ctx, payload)
-      case 'revoke_admin':          return await revokeAdmin(ctx, payload)
+      case 'update_org_plan':         return await updateOrgPlan(ctx, payload)
+      case 'update_org_leads':        return await updateOrgLeads(ctx, payload)
+      case 'create_user_org':         return await createUserOrg(ctx, payload)
+      case 'suspend_org':             return await suspendOrg(ctx, payload)
+      case 'unsuspend_org':           return await unsuspendOrg(ctx, payload)
+      case 'grant_admin':             return await grantAdmin(ctx, payload)
+      case 'revoke_admin':            return await revokeAdmin(ctx, payload)
+      case 'rename_org':              return await renameOrg(ctx, payload)
+      case 'reset_org_leads_cycle':   return await resetOrgLeadsCycle(ctx, payload)
+      case 'delete_org':              return await deleteOrg(ctx, payload)
+      case 'update_user_profile':     return await updateUserProfile(ctx, payload)
+      case 'reset_user_password':     return await resetUserPassword(ctx, payload)
+      case 'delete_user':             return await deleteUser(ctx, payload)
       default:
         return jsonResponse({ error: `Action desconhecida: ${action}` }, 400)
     }
@@ -217,6 +225,21 @@ async function suspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
     .from('organizations').select('id, name, suspended_at, suspended_reason').eq('id', orgId).maybeSingle()
   if (!before) return jsonResponse({ error: 'Org não encontrada' }, 404)
 
+  // Anti-lateral-movement: bloqueia suspender org que contenha platform admin
+  // (suspender = tirar acesso = via indireta de bloquear outro admin).
+  const { data: usersInOrg } = await ctx.adminClient
+    .from('profiles').select('id').eq('org_id', orgId)
+  const userIds = (usersInOrg ?? []).map(u => u.id)
+  if (userIds.length > 0) {
+    const { data: adminsInOrg } = await ctx.adminClient
+      .from('platform_admins').select('user_id').in('user_id', userIds)
+    if (adminsInOrg && adminsInOrg.length > 0) {
+      return jsonResponse({
+        error: 'Esta org contém platform admin(s) — revogue o acesso admin antes de suspender',
+      }, 403)
+    }
+  }
+
   const { data: after, error } = await ctx.adminClient
     .from('organizations')
     .update({
@@ -312,6 +335,222 @@ async function revokeAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Rec
     action: 'revoke_admin',
     target_user_id: userId,
     before: { email: user?.email },
+  })
+  return jsonResponse({ ok: true, audit_id: auditId })
+}
+
+async function renameOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  const orgId   = String(p.org_id ?? '')
+  const newName = String(p.name ?? '').trim()
+  if (!orgId)   return jsonResponse({ error: 'org_id obrigatório' }, 400)
+  if (newName.length < 2 || newName.length > 80) {
+    return jsonResponse({ error: 'Nome deve ter entre 2 e 80 caracteres' }, 400)
+  }
+
+  const { data: before } = await ctx.adminClient
+    .from('organizations').select('id, name, slug').eq('id', orgId).maybeSingle()
+  if (!before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: after, error } = await ctx.adminClient
+    .from('organizations')
+    .update({ name: newName })
+    .eq('id', orgId)
+    .select('id, name, slug')
+    .single()
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, { action: 'rename_org', target_org_id: orgId, before, after })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+async function resetOrgLeadsCycle(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  const orgId = String(p.org_id ?? '')
+  if (!orgId) return jsonResponse({ error: 'org_id obrigatório' }, 400)
+
+  const { data: before } = await ctx.adminClient
+    .from('organizations').select('id, name, leads_used, leads_cycle_start').eq('id', orgId).maybeSingle()
+  if (!before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: after, error } = await ctx.adminClient
+    .from('organizations')
+    .update({ leads_used: 0, leads_cycle_start: new Date().toISOString() })
+    .eq('id', orgId)
+    .select('id, name, leads_used, leads_cycle_start')
+    .single()
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, { action: 'reset_org_leads_cycle', target_org_id: orgId, before, after })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  const orgId = String(p.org_id ?? '')
+  const confirmName = String(p.confirm_name ?? '').trim()
+  if (!orgId) return jsonResponse({ error: 'org_id obrigatório' }, 400)
+
+  const { data: before } = await ctx.adminClient
+    .from('organizations').select('id, name, slug, plan, leads_used').eq('id', orgId).maybeSingle()
+  if (!before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  // Confirmação por digitação do nome exato — proteção contra delete acidental
+  if (confirmName !== before.name) {
+    return jsonResponse({ error: 'Confirmação inválida — digite o nome exato da organização' }, 400)
+  }
+
+  // Buscar profiles + users dessa org pra deletar auth.users também
+  const { data: profilesToDelete } = await ctx.adminClient
+    .from('profiles').select('id').eq('org_id', orgId)
+  const userIds = (profilesToDelete ?? []).map(p => p.id)
+
+  // Anti-lateral-movement: não pode deletar org que contenha platform admin.
+  // Caso contrário, deletar a org seria um caminho indireto pra tirar acesso do admin.
+  if (userIds.length > 0) {
+    const { data: adminsInOrg } = await ctx.adminClient
+      .from('platform_admins').select('user_id').in('user_id', userIds)
+    if (adminsInOrg && adminsInOrg.length > 0) {
+      return jsonResponse({
+        error: 'Esta org contém platform admin(s) — revogue o acesso admin antes de excluir',
+      }, 403)
+    }
+  }
+
+  // CASCADE deleta profiles, subscriptions, leads, campaigns, etc. (FKs com ON DELETE CASCADE)
+  const { error: delErr } = await ctx.adminClient
+    .from('organizations').delete().eq('id', orgId)
+  if (delErr) throw delErr
+
+  // Deleta os auth.users que pertenciam à org (não há cascade no auth.users)
+  const failedDeletes: string[] = []
+  for (const uid of userIds) {
+    const { error } = await ctx.adminClient.auth.admin.deleteUser(uid)
+    if (error) failedDeletes.push(uid)
+  }
+
+  const auditId = await auditLog(ctx, {
+    action: 'delete_org',
+    target_org_id: orgId,
+    before,
+    metadata: { deleted_user_count: userIds.length - failedDeletes.length, failed_user_deletes: failedDeletes },
+  })
+  return jsonResponse({
+    ok: true,
+    audit_id: auditId,
+    deleted_users: userIds.length - failedDeletes.length,
+    failed_user_deletes: failedDeletes.length,
+  })
+}
+
+async function updateUserProfile(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  const userId = String(p.user_id ?? '')
+  if (!userId) return jsonResponse({ error: 'user_id obrigatório' }, 400)
+
+  // Anti-lateral-movement: não permite editar perfil de outro platform admin
+  // (revogar acesso admin antes, depois editar).
+  if (userId !== ctx.adminId && await isTargetPlatformAdmin(ctx, userId)) {
+    return jsonResponse({
+      error: 'Alvo é um platform admin — revogue o acesso admin antes de editar o perfil',
+    }, 403)
+  }
+
+  const updates: Record<string, unknown> = {}
+  if (typeof p.name === 'string') {
+    const n = p.name.trim()
+    if (n.length < 1 || n.length > 80) return jsonResponse({ error: 'Nome inválido (1-80 chars)' }, 400)
+    updates.name = n
+  }
+  if (typeof p.role === 'string') {
+    if (!['owner', 'admin', 'member'].includes(p.role)) return jsonResponse({ error: 'Role inválido' }, 400)
+    updates.role = p.role
+  }
+  if (Object.keys(updates).length === 0) {
+    return jsonResponse({ error: 'Nada para atualizar' }, 400)
+  }
+
+  const { data: before } = await ctx.adminClient
+    .from('profiles').select('id, name, role, org_id').eq('id', userId).maybeSingle()
+  if (!before) return jsonResponse({ error: 'Usuário não encontrado' }, 404)
+
+  const { data: after, error } = await ctx.adminClient
+    .from('profiles').update(updates).eq('id', userId).select('id, name, role, org_id').single()
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, {
+    action: 'update_user_profile',
+    target_user_id: userId,
+    target_org_id: before.org_id,
+    before, after,
+  })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+async function resetUserPassword(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  const userId = String(p.user_id ?? '')
+  const newPassword = String(p.new_password ?? '')
+  if (!userId) return jsonResponse({ error: 'user_id obrigatório' }, 400)
+  if (newPassword.length < 8) return jsonResponse({ error: 'Senha precisa ter ao menos 8 caracteres' }, 400)
+
+  // Anti-lateral-movement: não permite mexer em outro platform admin.
+  // Pra resetar senha de outro admin, revogue o admin dele primeiro.
+  if (userId !== ctx.adminId && await isTargetPlatformAdmin(ctx, userId)) {
+    return jsonResponse({
+      error: 'Alvo é um platform admin — revogue o acesso admin primeiro antes de mexer na conta',
+    }, 403)
+  }
+
+  const { data: { user }, error: getErr } = await ctx.adminClient.auth.admin.getUserById(userId)
+  if (getErr || !user) return jsonResponse({ error: 'Usuário não encontrado' }, 404)
+
+  const { error } = await ctx.adminClient.auth.admin.updateUserById(userId, { password: newPassword })
+  if (error) throw error
+
+  // Audit NÃO grava senha — apenas que aconteceu
+  const auditId = await auditLog(ctx, {
+    action: 'reset_user_password',
+    target_user_id: userId,
+    metadata: { email: user.email },
+  })
+  return jsonResponse({ ok: true, audit_id: auditId })
+}
+
+async function deleteUser(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  const userId = String(p.user_id ?? '')
+  if (!userId) return jsonResponse({ error: 'user_id obrigatório' }, 400)
+  if (userId === ctx.adminId) return jsonResponse({ error: 'Não pode deletar a si mesmo' }, 400)
+
+  // Anti-lateral-movement: bloqueia deletar outro platform admin.
+  // Pra excluir um platform admin, revogue o acesso admin antes.
+  if (await isTargetPlatformAdmin(ctx, userId)) {
+    return jsonResponse({
+      error: 'Alvo é um platform admin — revogue o acesso admin antes de excluir',
+    }, 403)
+  }
+
+  const { data: { user }, error: getErr } = await ctx.adminClient.auth.admin.getUserById(userId)
+  if (getErr || !user) return jsonResponse({ error: 'Usuário não encontrado' }, 404)
+
+  // Pega contexto pro audit antes de deletar
+  const { data: profile } = await ctx.adminClient
+    .from('profiles').select('id, name, role, org_id').eq('id', userId).maybeSingle()
+
+  // Se for o último membro da org, bloqueia (deleta org pelo delete_org)
+  if (profile?.org_id) {
+    const { count } = await ctx.adminClient
+      .from('profiles').select('*', { count: 'exact', head: true }).eq('org_id', profile.org_id)
+    if ((count ?? 0) <= 1) {
+      return jsonResponse({
+        error: 'Este é o único usuário da org — use "Excluir organização" para deletar org+usuário juntos',
+      }, 400)
+    }
+  }
+
+  const { error } = await ctx.adminClient.auth.admin.deleteUser(userId)
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, {
+    action: 'delete_user',
+    target_user_id: userId,
+    target_org_id: profile?.org_id ?? null,
+    before: { email: user.email, name: profile?.name, role: profile?.role },
   })
   return jsonResponse({ ok: true, audit_id: auditId })
 }
