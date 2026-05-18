@@ -452,9 +452,13 @@ Deno.serve(async (req) => {
     let poolBuilt = false
 
     const allEntries: QueryEntry[] = [...initialEntries] // estendido com expansão em modo single
-    // Cap de chamadas: respeita single/multi e também cresce com maxResults
-    // (cada chamada retorna ~60 lugares; pedindo 500 leads precisamos de mais entradas)
-    const apiCap = Math.max(isMulti ? initialEntries.length + 2 : 4, Math.ceil(maxResults / 25))
+    // Cap de chamadas: respeita single/multi e cresce com maxResults, mas com TETO
+    // absoluto de 30 pra evitar custo descontrolado (10 nichos x 10 cidades = 100
+    // combinações geraria 100 chamadas no Google Maps Places sem este teto).
+    const apiCap = Math.min(
+      Math.max(isMulti ? initialEntries.length + 2 : 4, Math.ceil(maxResults / 25)),
+      30,
+    )
 
     for (let i = 0; i < allEntries.length; i++) {
       if (newPlacesToInsert.length >= maxResults) break
