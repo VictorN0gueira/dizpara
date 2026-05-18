@@ -1,0 +1,1074 @@
+import { Link } from 'react-router-dom'
+import { useEffect, useState, useRef } from 'react'
+import { Player } from '@lottiefiles/react-lottie-player'
+import {
+  PaperPlaneTilt,
+  EnvelopeSimple,
+  WhatsappLogo,
+  MapPin,
+  ChartLineUp,
+  ShieldCheck,
+  Check,
+  X,
+  ArrowRight,
+  Lightning,
+  MegaphoneSimple,
+  Star,
+  Clock,
+  ArrowUpRight,
+  InstagramLogo,
+  LinkedinLogo,
+  TwitterLogo,
+  Envelope,
+  Phone,
+  Database,
+  Export,
+} from '@phosphor-icons/react'
+import { Button } from '@/components/ui/button'
+
+// ─── Lottie animation URLs (verified via LottieFiles CDN) ─────────────────────
+const LOTTIE_ROCKET = 'https://assets1.lottiefiles.com/packages/lf20_myejiggj.json'
+const LOTTIE_WORKFLOW = 'https://assets3.lottiefiles.com/packages/lf20_zhl8lan4.json'
+
+// ─── Static data ──────────────────────────────────────────────────────────────
+const features = [
+  {
+    icon: MapPin,
+    title: 'Captura via Google Maps',
+    description: 'Encontre empresas por categoria e localização. Importamos nome, telefone, site e avaliações automaticamente.',
+    color: 'text-brand-cyan',
+    bg: 'bg-brand-cyan/10',
+  },
+  {
+    icon: EnvelopeSimple,
+    title: 'Disparos por E-mail',
+    description: 'Use seu próprio SMTP ou Gmail. Crie campanhas personalizadas e acompanhe entrega em tempo real.',
+    color: 'text-brand-blue',
+    bg: 'bg-brand-blue/10',
+  },
+  {
+    icon: WhatsappLogo,
+    title: 'WhatsApp nativo',
+    description: 'Conecte seu número via QR code e dispare mensagens em massa com taxa de abertura de 98%.',
+    color: 'text-green-500',
+    bg: 'bg-green-500/10',
+  },
+  {
+    icon: ChartLineUp,
+    title: 'Analytics em tempo real',
+    description: 'Acompanhe taxa de entrega, abertura e conversão de cada campanha com gráficos detalhados.',
+    color: 'text-amber-500',
+    bg: 'bg-amber-500/10',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Multi-empresa seguro',
+    description: 'Isolamento total por empresa garantido por Row Level Security — nenhum dado vaza entre contas.',
+    color: 'text-brand-navy',
+    bg: 'bg-brand-navy/10',
+  },
+  {
+    icon: Lightning,
+    title: 'Automação de campanhas',
+    description: 'Agende disparos para o melhor horário e deixe o DizPara trabalhar enquanto você foca no negócio.',
+    color: 'text-brand-lime',
+    bg: 'bg-brand-lime/10',
+  },
+  {
+    icon: Database,
+    title: 'Dedup inteligente',
+    description: 'Nunca importe o mesmo lead duas vezes. Detectamos duplicatas pelo ID do Google Maps automaticamente.',
+    color: 'text-purple-500',
+    bg: 'bg-purple-500/10',
+  },
+  {
+    icon: Export,
+    title: 'Export CSV',
+    description: 'Exporte seus leads a qualquer momento no formato CSV para usar em outras ferramentas do seu stack.',
+    color: 'text-rose-500',
+    bg: 'bg-rose-500/10',
+  },
+]
+
+const plans = [
+  {
+    name: 'Inicial',
+    price: 'R$75',
+    period: '/mês',
+    description: 'Para quem está começando a prospectar',
+    highlight: false,
+    badge: null,
+    features: [
+      { text: '2.500 leads capturados/mês', included: true },
+      { text: '1 conta de e-mail SMTP', included: true },
+      { text: 'Campanhas de e-mail ilimitadas', included: true },
+      { text: 'Export CSV de leads', included: true },
+      { text: 'Dashboard e analytics', included: true },
+      { text: 'Dedup automático por Google Maps ID', included: true },
+      { text: 'Conexão WhatsApp', included: false },
+      { text: 'Suporte prioritário', included: false },
+    ],
+    cta: 'Começar agora',
+    ctaVariant: 'outline' as const,
+  },
+  {
+    name: 'Pro',
+    price: 'R$237',
+    period: '/mês',
+    description: 'Para quem quer escalar a prospecção',
+    highlight: true,
+    badge: 'Mais popular',
+    features: [
+      { text: '6.000 leads capturados/mês', included: true },
+      { text: '3 contas de e-mail SMTP', included: true },
+      { text: 'Campanhas de e-mail ilimitadas', included: true },
+      { text: 'Export CSV de leads', included: true },
+      { text: 'Dashboard e analytics avançados', included: true },
+      { text: 'Dedup automático por Google Maps ID', included: true },
+      { text: '1 conexão WhatsApp', included: true },
+      { text: 'Agendamento de campanhas', included: true },
+      { text: 'Suporte prioritário', included: true },
+    ],
+    cta: 'Escolher Pro',
+    ctaVariant: 'lime' as const,
+  },
+  {
+    name: 'Business',
+    price: 'R$447',
+    period: '/mês',
+    description: 'Para operações de alto volume',
+    highlight: false,
+    badge: null,
+    features: [
+      { text: '15.000 leads capturados/mês', included: true },
+      { text: '5 contas de e-mail SMTP', included: true },
+      { text: 'Campanhas de e-mail ilimitadas', included: true },
+      { text: 'Export CSV de leads', included: true },
+      { text: 'Dashboard e analytics exclusivos', included: true },
+      { text: 'Dedup automático por Google Maps ID', included: true },
+      { text: '3 conexões WhatsApp', included: true },
+      { text: 'Onboarding + suporte dedicado', included: true },
+    ],
+    cta: 'Ir para Business',
+    ctaVariant: 'outline' as const,
+  },
+]
+
+const tableFeatures = [
+  { label: 'Leads capturados/mês', inicial: '2.500', pro: '6.000', business: '15.000' },
+  { label: 'Campanhas de e-mail', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
+  { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: '5' },
+  { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
+  { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: '3' },
+  { label: 'Agendamento de campanhas', inicial: false, pro: true, business: true },
+  { label: 'Dedup inteligente', inicial: true, pro: true, business: true },
+  { label: 'Analytics avançados', inicial: false, pro: true, business: true },
+  { label: 'Suporte', inicial: 'E-mail', pro: 'Prioritário', business: 'Dedicado' },
+]
+
+const testimonials = [
+  {
+    name: 'Rafaela Mendes',
+    role: 'Diretora de Marketing',
+    company: 'Agência Pulse',
+    quote: 'Em menos de uma semana capturamos 400 leads de restaurantes em São Paulo e disparamos uma campanha de e-mail. A taxa de abertura foi de 34% — o melhor resultado que já tivemos.',
+    stars: 5,
+  },
+  {
+    name: 'Carlos Andrade',
+    role: 'Fundador',
+    company: 'Imob Digital',
+    quote: 'O disparo por WhatsApp é absurdamente eficiente. Consigo atingir donos de imobiliárias diretamente no celular com uma taxa de resposta que e-mail jamais conseguiu.',
+    stars: 5,
+  },
+  {
+    name: 'Priya Oliveira',
+    role: 'Growth Manager',
+    company: 'Clínica Viva',
+    quote: 'Antes levávamos dias para montar listas de prospecção. Agora o DizPara captura, organiza e dispara em minutos. Nossa equipe comercial triplicou a produtividade.',
+    stars: 5,
+  },
+]
+
+const steps = [
+  {
+    step: '01',
+    icon: MapPin,
+    title: 'Capture leads',
+    desc: 'Busque "clínicas médicas em Belo Horizonte" e o DizPara importa centenas de leads com nome, telefone e site — sem nenhuma planilha.',
+    color: 'text-brand-cyan',
+    bg: 'bg-brand-cyan/10',
+    border: 'border-brand-cyan/20',
+  },
+  {
+    step: '02',
+    icon: MegaphoneSimple,
+    title: 'Crie sua campanha',
+    desc: 'Monte um e-mail ou mensagem de WhatsApp com variáveis dinâmicas, selecione os leads e defina o horário ideal de envio.',
+    color: 'text-brand-blue',
+    bg: 'bg-brand-blue/10',
+    border: 'border-brand-blue/20',
+  },
+  {
+    step: '03',
+    icon: ChartLineUp,
+    title: 'Acompanhe resultados',
+    desc: 'Veja em tempo real quem recebeu, abriu e clicou. Use os dados para otimizar suas próximas campanhas e escalar o que funciona.',
+    color: 'text-brand-lime',
+    bg: 'bg-brand-lime/10',
+    border: 'border-brand-lime/20',
+  },
+]
+
+const stats = [
+  { value: '10M+', label: 'Empresas indexadas no Google Maps' },
+  { value: '98%', label: 'Taxa de entrega de e-mail' },
+  { value: '<2min', label: 'Para conectar o WhatsApp' },
+  { value: '30 dias', label: 'Ciclo de renovação de leads' },
+]
+
+// ─── News types ───────────────────────────────────────────────────────────────
+interface NewsArticle {
+  title: string
+  description: string
+  link: string
+  pubDate: string
+  source: string
+}
+
+const FALLBACK_NEWS: NewsArticle[] = [
+  {
+    title: 'WhatsApp Business cresce 38% e se consolida como principal canal de vendas B2B no Brasil',
+    description: 'Com mais de 150 milhões de usuários no país, o WhatsApp Business está redefinindo como empresas prospectam e convertem clientes em 2026. Taxas de resposta chegam a 40% contra 6% do e-mail.',
+    link: '#',
+    pubDate: '2026-05-14',
+    source: 'ROCK CONTENT',
+  },
+  {
+    title: 'Email marketing supera redes sociais em ROI pelo terceiro ano consecutivo, mostra pesquisa da HubSpot',
+    description: 'Para cada R$1 investido em e-mail marketing, empresas brasileiras retornam em média R$42. O estudo analisou mais de 1.200 campanhas de PMEs em 2025.',
+    link: '#',
+    pubDate: '2026-05-10',
+    source: 'HUBSPOT',
+  },
+  {
+    title: 'Google Maps como ferramenta de prospecção: o novo eldorado do marketing B2B para pequenas empresas',
+    description: 'Empresas que utilizam dados do Google Maps para prospecção reportam redução de 60% no custo de aquisição de clientes. A estratégia combina geolocalização, segmentação por categoria e automação de disparos.',
+    link: '#',
+    pubDate: '2026-05-07',
+    source: 'RESULTADOS DIGITAIS',
+  },
+]
+
+// ─── News section ─────────────────────────────────────────────────────────────
+function NewsSection() {
+  const [news, setNews] = useState<NewsArticle[]>(FALLBACK_NEWS)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const RSS = 'https://blog.hubspot.com/marketing/rss.xml'
+    fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(RSS)}&count=3`)
+      .then(r => r.json())
+      .then(data => {
+        if (data.status === 'ok' && data.items?.length) {
+          setNews(data.items.slice(0, 3).map((item: Record<string, string>) => ({
+            title: item.title,
+            description: item.description?.replace(/<[^>]*>/g, '').slice(0, 180) + '...' || '',
+            link: item.link,
+            pubDate: item.pubDate?.slice(0, 10) || '',
+            source: 'HUBSPOT BLOG',
+          })))
+        }
+      })
+      .catch(() => { /* keep fallback */ })
+      .finally(() => setLoading(false))
+  }, [])
+
+  function formatDate(d: string) {
+    if (!d) return ''
+    try {
+      return new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+    } catch { return d }
+  }
+
+  return (
+    <section id="noticias" className="py-24" style={{ background: 'linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)' }}>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Section header (Trocô-style: title left, image right) */}
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between mb-16 gap-8">
+          <div className="max-w-xl">
+            <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground mb-3 leading-tight">
+              Fique por dentro do que move o{' '}
+              <span style={{ color: '#0A0A93' }}>marketing digital.</span>
+            </h2>
+            <p className="text-muted-foreground mb-4">
+              Notícias e tendências sobre campanhas, prospecção e automação — atualizadas para sua tomada de decisão.
+            </p>
+            <a
+              href="https://blog.hubspot.com/marketing"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-brand-cyan hover:text-brand-blue transition-colors text-sm"
+            >
+              Ver todos os insights <ArrowRight size={14} weight="bold" />
+            </a>
+          </div>
+          {/* Decorative lottie / illustration */}
+          <div className="w-48 h-48 flex-shrink-0 hidden lg:block">
+            <Player
+              src={LOTTIE_WORKFLOW}
+              loop
+              autoplay
+              background="transparent"
+              style={{ width: '100%', height: '100%' }}
+            />
+          </div>
+        </div>
+
+        {/* News cards (Trocô-style grid) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {(loading ? FALLBACK_NEWS : news).map((article, i) => (
+            <article
+              key={i}
+              className="group flex flex-col bg-white border border-border/60 rounded-2xl p-6 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden relative"
+            >
+              {/* Top border accent */}
+              <div
+                className="absolute top-0 left-0 right-0 h-0.5"
+                style={{ background: 'linear-gradient(90deg, #09C0E0, #008BFE)' }}
+              />
+
+              {/* Source + time */}
+              <div className="flex items-center justify-between mb-4">
+                <span
+                  className="text-[10px] font-black tracking-widest px-2.5 py-1 rounded-full text-white"
+                  style={{ background: 'linear-gradient(90deg, #0A0A93, #008BFE)' }}
+                >
+                  {article.source}
+                </span>
+                <div className="flex items-center gap-1 text-muted-foreground">
+                  <Clock size={11} />
+                  <span className="text-[10px]">{formatDate(article.pubDate)}</span>
+                </div>
+              </div>
+
+              {/* Title */}
+              <h3 className="font-bold text-base text-foreground mb-3 leading-snug group-hover:text-brand-blue transition-colors line-clamp-3">
+                {article.title}
+              </h3>
+
+              {/* Excerpt */}
+              <p className="text-sm text-muted-foreground leading-relaxed flex-1 line-clamp-4">
+                {article.description}
+              </p>
+
+              {/* CTA */}
+              <a
+                href={article.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 mt-5 text-sm font-semibold text-brand-cyan hover:text-brand-blue transition-colors"
+              >
+                Ler na íntegra <ArrowUpRight size={14} weight="bold" />
+              </a>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ─── Animated counter ─────────────────────────────────────────────────────────
+function Counter({ value }: { value: string }) {
+  const [display, setDisplay] = useState('0')
+  const ref = useRef<HTMLSpanElement>(null)
+  const observed = useRef(false)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && !observed.current) {
+          observed.current = true
+          // Just animate to final value after short delay
+          const timer = setTimeout(() => setDisplay(value), 400)
+          return () => clearTimeout(timer)
+        }
+      },
+      { threshold: 0.5 },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [value])
+
+  return <span ref={ref}>{display}</span>
+}
+
+// ─── Main Landing Page ────────────────────────────────────────────────────────
+export default function LandingPage() {
+  return (
+    <div className="min-h-screen bg-background overflow-x-hidden">
+
+      {/* ─── NAVBAR ─── */}
+      <header className="sticky top-0 z-50 border-b border-border/40 bg-white/90 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          {/* Logo */}
+          <div className="flex items-center gap-2">
+            <div
+              className="w-8 h-8 rounded-lg flex items-center justify-center"
+              style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)', boxShadow: '0 0 14px rgba(9,192,224,0.4)' }}
+            >
+              <PaperPlaneTilt size={16} weight="fill" className="text-white" />
+            </div>
+            <span className="font-extrabold text-lg" style={{ color: '#0A0A93' }}>DizPara</span>
+          </div>
+
+          {/* Nav */}
+          <nav className="hidden md:flex items-center gap-7 text-sm text-muted-foreground font-medium">
+            <a href="#recursos" className="hover:text-foreground transition-colors">Recursos</a>
+            <a href="#como-funciona" className="hover:text-foreground transition-colors">Como funciona</a>
+            <a href="#noticias" className="hover:text-foreground transition-colors">Notícias</a>
+            <a href="#pricing" className="hover:text-foreground transition-colors">Preços</a>
+          </nav>
+
+          {/* CTAs */}
+          <div className="flex items-center gap-3">
+            <Link to="/auth">
+              <Button variant="ghost" size="sm" className="font-medium">Entrar</Button>
+            </Link>
+            <Link to="/auth?tab=signup">
+              <Button
+                size="sm"
+                className="font-bold shadow-md"
+                style={{
+                  background: 'linear-gradient(135deg, #BCE34F, #a8cc44)',
+                  color: '#0A0A93',
+                  boxShadow: '0 4px 14px rgba(188,227,79,0.35)',
+                }}
+              >
+                Criar conta grátis
+                <ArrowRight size={14} weight="bold" />
+              </Button>
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* ─── HERO ─── */}
+      <section className="relative overflow-hidden pt-20 pb-0 lg:pt-24" style={{ background: 'linear-gradient(180deg, #f0f4ff 0%, #ffffff 100%)' }}>
+        {/* Grid background */}
+        <div
+          className="absolute inset-0 pointer-events-none opacity-40"
+          style={{
+            backgroundImage: 'linear-gradient(rgba(10,10,147,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(10,10,147,0.06) 1px, transparent 1px)',
+            backgroundSize: '40px 40px',
+          }}
+        />
+
+        {/* Gradient orbs */}
+        <div className="absolute top-0 right-0 w-[600px] h-[600px] pointer-events-none" style={{ background: 'radial-gradient(circle at 80% 20%, rgba(9,192,224,0.12) 0%, transparent 60%)' }} />
+        <div className="absolute bottom-0 left-0 w-[400px] h-[400px] pointer-events-none" style={{ background: 'radial-gradient(circle at 20% 80%, rgba(0,139,254,0.08) 0%, transparent 60%)' }} />
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+          <div className="flex flex-col lg:flex-row items-center gap-12 pb-0">
+
+            {/* LEFT: text */}
+            <div className="flex-1 text-left max-w-2xl">
+              {/* Badge pill */}
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-brand-cyan/30 bg-brand-cyan/8 text-brand-cyan text-sm font-semibold mb-6 animate-fade-in">
+                <Lightning size={14} weight="fill" />
+                NOVO: Disparos por WhatsApp + ciclo de leads de 30 dias
+              </div>
+
+              <h1
+                className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground mb-6 animate-fade-in [animation-delay:100ms]"
+                style={{ lineHeight: '1.1', color: '#0A0A93' }}
+              >
+                Capture leads,{' '}
+                <span style={{ background: 'linear-gradient(90deg, #008BFE, #09C0E0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+                  dispare campanhas
+                </span>
+                ,{' '}
+                feche negócios.
+              </h1>
+
+              <p className="text-lg text-muted-foreground mb-10 max-w-xl animate-fade-in [animation-delay:200ms]">
+                O DizPara captura empresas diretamente do Google Maps e dispara campanhas personalizadas por <strong>e-mail</strong> e <strong>WhatsApp</strong> com poucos cliques. Sem planilhas, sem complicação.
+              </p>
+
+              <div className="flex flex-col sm:flex-row gap-3 mb-8 animate-fade-in [animation-delay:300ms]">
+                <Link to="/auth?tab=signup">
+                  <button
+                    className="inline-flex items-center justify-center gap-2 h-14 px-8 rounded-xl font-extrabold text-base group transition-all duration-200"
+                    style={{
+                      background: 'linear-gradient(135deg, #BCE34F, #a8cc44)',
+                      color: '#0A0A93',
+                      boxShadow: '0 8px 30px rgba(188,227,79,0.4)',
+                    }}
+                  >
+                    Criar conta gratuita
+                    <ArrowRight size={18} weight="bold" className="group-hover:translate-x-1 transition-transform" />
+                  </button>
+                </Link>
+                <a href="#como-funciona">
+                  <button
+                    className="inline-flex items-center justify-center gap-2 h-14 px-8 rounded-xl font-bold text-base border-2 transition-all duration-200 hover:bg-brand-navy/5"
+                    style={{ borderColor: '#0A0A93', color: '#0A0A93' }}
+                  >
+                    Ver como funciona
+                  </button>
+                </a>
+              </div>
+
+              {/* Trust row */}
+              <div className="flex flex-wrap items-center gap-6 text-sm text-muted-foreground animate-fade-in [animation-delay:400ms]">
+                {['Sem cartão de crédito', 'Cancele quando quiser', 'Dados 100% seus'].map(t => (
+                  <span key={t} className="flex items-center gap-1.5">
+                    <Check size={15} weight="bold" className="text-green-500 flex-shrink-0" />
+                    {t}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* RIGHT: Lottie animation */}
+            <div className="flex-1 flex items-center justify-center max-w-lg w-full">
+              <div className="relative w-full max-w-md">
+                {/* Glow behind animation */}
+                <div
+                  className="absolute inset-0 rounded-full pointer-events-none"
+                  style={{ background: 'radial-gradient(circle, rgba(9,192,224,0.15) 0%, transparent 70%)', transform: 'scale(1.3)' }}
+                />
+                <Player
+                  src={LOTTIE_ROCKET}
+                  loop
+                  autoplay
+                  background="transparent"
+                  style={{ width: '100%', height: '420px' }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ─── STATS BAR ─── */}
+      <section className="py-16 border-y border-border/40" style={{ background: 'linear-gradient(90deg, #0A0A93 0%, #050550 100%)' }}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-8">
+            {stats.map((s) => (
+              <div key={s.label} className="text-center">
+                <p className="text-3xl sm:text-4xl font-extrabold text-white mb-1">
+                  <Counter value={s.value} />
+                </p>
+                <p className="text-sm text-white/50">{s.label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ─── FEATURES ─── */}
+      <section id="recursos" className="py-24 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-16">
+            <span
+              className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
+              style={{ background: 'rgba(10,10,147,0.08)', color: '#0A0A93' }}
+            >
+              Poderoso e Intuitivo
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
+              Tudo que você precisa para gerar e disparar leads
+            </h2>
+            <p className="text-muted-foreground max-w-xl mx-auto">
+              Do Google Maps à caixa de entrada do cliente — o DizPara automatiza todo o ciclo de prospecção com zero configuração complexa.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {features.map((f) => (
+              <div
+                key={f.title}
+                className="group p-6 rounded-2xl bg-white border border-border/60 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-default"
+              >
+                <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${f.bg} group-hover:scale-110 transition-transform duration-300`}>
+                  <f.icon size={24} weight="fill" className={f.color} />
+                </div>
+                <h3 className="font-bold text-sm mb-2 text-foreground">{f.title}</h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">{f.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ─── FEATURE HIGHLIGHT (Trocô-style "Funcionalidade Exclusiva") ─── */}
+      <section className="py-24 overflow-hidden" style={{ background: 'linear-gradient(180deg, #f8f9ff 0%, #ffffff 100%)' }}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col lg:flex-row items-center gap-16">
+
+            {/* LEFT: text */}
+            <div className="flex-1 max-w-xl">
+              <span
+                className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-6"
+                style={{ background: 'rgba(9,192,224,0.1)', color: '#09C0E0' }}
+              >
+                Funcionalidade Exclusiva
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground mb-6 leading-snug" style={{ color: '#0A0A93' }}>
+                Disparo na palma da sua mão, literalmente.
+              </h2>
+              <p className="text-muted-foreground text-lg mb-8 leading-relaxed">
+                Esqueça ferramentas complicadas e integrações que custam fortunas. Com o DizPara, você conecta seu WhatsApp via QR code, importa leads do Google Maps e dispara campanhas personalizadas — tudo em uma mesma plataforma, em minutos.
+              </p>
+              <ul className="space-y-3 mb-8">
+                {[
+                  { icon: WhatsappLogo, text: 'Conecte seu WhatsApp em menos de 2 minutos via QR code' },
+                  { icon: MapPin, text: 'Capture centenas de leads do Google Maps por categoria e cidade' },
+                  { icon: MegaphoneSimple, text: 'Dispare mensagens personalizadas com variáveis dinâmicas' },
+                  { icon: ChartLineUp, text: 'Acompanhe entrega e taxa de abertura em tempo real' },
+                ].map(({ icon: Icon, text }) => (
+                  <li key={text} className="flex items-start gap-3">
+                    <div className="w-7 h-7 rounded-lg bg-brand-cyan/10 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <Icon size={14} weight="fill" className="text-brand-cyan" />
+                    </div>
+                    <span className="text-sm text-muted-foreground">{text}</span>
+                  </li>
+                ))}
+              </ul>
+              <Link to="/auth?tab=signup">
+                <Button
+                  size="lg"
+                  className="font-bold"
+                  style={{
+                    background: 'linear-gradient(135deg, #0A0A93, #008BFE)',
+                    color: 'white',
+                    boxShadow: '0 4px 20px rgba(10,10,147,0.3)',
+                  }}
+                >
+                  Começar agora
+                  <ArrowRight size={16} weight="bold" />
+                </Button>
+              </Link>
+            </div>
+
+            {/* RIGHT: Lottie */}
+            <div className="flex-1 flex justify-center max-w-lg w-full">
+              <div className="relative w-full">
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ background: 'radial-gradient(circle at 50% 50%, rgba(9,192,224,0.1) 0%, transparent 70%)' }}
+                />
+                <Player
+                  src={LOTTIE_WORKFLOW}
+                  loop
+                  autoplay
+                  background="transparent"
+                  style={{ width: '100%', height: '420px' }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ─── COMO FUNCIONA ─── */}
+      <section id="como-funciona" className="py-24 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-16">
+            <span
+              className="inline-flex text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
+              style={{ background: 'rgba(188,227,79,0.15)', color: '#5a7a00' }}
+            >
+              Como funciona
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
+              Em 3 passos simples
+            </h2>
+            <p className="text-muted-foreground max-w-xl mx-auto">
+              Configure uma vez e deixe o DizPara capturar e disparar no piloto automático.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-10 relative">
+            {/* Connecting lines — from center of icon col1→col2 and col2→col3 */}
+            <div className="hidden md:block absolute h-px" style={{ top: '48px', left: 'calc(16.67% + 48px)', width: 'calc(33.33% - 96px)', background: 'linear-gradient(90deg, #09C0E0 0%, #008BFE 100%)' }} />
+            <div className="hidden md:block absolute h-px" style={{ top: '48px', left: 'calc(50% + 48px)', width: 'calc(33.33% - 96px)', background: 'linear-gradient(90deg, #008BFE 0%, #BCE34F 100%)' }} />
+
+            {steps.map((item, idx) => (
+              <div key={item.step} className="flex flex-col items-center text-center" style={{ animationDelay: `${idx * 100}ms` }}>
+                <div className="relative inline-flex mb-6">
+                  <div className={`w-24 h-24 rounded-3xl flex items-center justify-center border-2 ${item.bg} ${item.border} shadow-lg`}>
+                    <item.icon size={36} weight="fill" className={item.color} />
+                  </div>
+                  <span
+                    className="absolute -top-3 -right-3 w-8 h-8 rounded-full text-xs font-extrabold flex items-center justify-center shadow-md text-white"
+                    style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                  >
+                    {item.step.slice(1)}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold mb-3 text-foreground">{item.title}</h3>
+                <p className="text-muted-foreground text-sm leading-relaxed max-w-xs">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ─── NOTÍCIAS ─── */}
+      <NewsSection />
+
+      {/* ─── PRICING ─── */}
+      <section id="pricing" className="py-24 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-16">
+            <span
+              className="inline-flex text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
+              style={{ background: 'rgba(188,227,79,0.15)', color: '#5a7a00' }}
+            >
+              Planos
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
+              Preços simples e transparentes
+            </h2>
+            <p className="text-muted-foreground max-w-xl mx-auto">
+              Escolha o plano certo para o seu momento. Sem taxa de setup, sem surpresas na fatura.
+            </p>
+          </div>
+
+          {/* Plan cards */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch mb-16">
+            {plans.map((plan) => (
+              <div
+                key={plan.name}
+                className={`relative flex flex-col rounded-3xl border p-8 transition-all duration-300 ${
+                  plan.highlight
+                    ? 'shadow-2xl scale-105'
+                    : 'border-border/60 bg-white hover:shadow-lg'
+                }`}
+                style={plan.highlight ? {
+                  background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
+                  border: 'none',
+                  boxShadow: '0 25px 60px rgba(10,10,147,0.35)',
+                } : undefined}
+              >
+                {/* Popular badge */}
+                {plan.badge && (
+                  <div className="absolute -top-4 left-1/2 -translate-x-1/2">
+                    <span
+                      className="text-[10px] font-black uppercase tracking-widest px-4 py-1.5 rounded-full text-[#0A0A93] shadow-lg flex items-center gap-1"
+                      style={{ background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', boxShadow: '0 4px 14px rgba(188,227,79,0.4)' }}
+                    >
+                      <Star size={10} weight="fill" />
+                      {plan.badge}
+                    </span>
+                  </div>
+                )}
+
+                <div className="mb-8">
+                  <h3 className={`text-lg font-bold mb-1 ${plan.highlight ? 'text-white' : 'text-foreground'}`}>{plan.name}</h3>
+                  <p className={`text-sm mb-4 ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.description}</p>
+                  <div className="flex items-baseline gap-1">
+                    <span className={`text-4xl font-extrabold ${plan.highlight ? 'text-white' : 'text-foreground'}`}>{plan.price}</span>
+                    <span className={`text-sm ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.period}</span>
+                  </div>
+                </div>
+
+                <ul className="space-y-3 flex-1 mb-8">
+                  {plan.features.map((feat) => (
+                    <li key={feat.text} className="flex items-start gap-2.5 text-sm">
+                      {feat.included ? (
+                        <Check size={16} weight="bold" className={plan.highlight ? 'text-brand-lime mt-0.5 flex-shrink-0' : 'text-brand-cyan mt-0.5 flex-shrink-0'} />
+                      ) : (
+                        <X size={16} weight="bold" className="text-muted-foreground/30 mt-0.5 flex-shrink-0" />
+                      )}
+                      <span className={`${feat.included ? (plan.highlight ? 'text-white/90' : 'text-foreground/80') : 'text-muted-foreground/40'}`}>
+                        {feat.text}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                <Link to="/auth?tab=signup" className="block">
+                  <button
+                    className="w-full py-3 px-6 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2"
+                    style={
+                      plan.highlight
+                        ? { background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', color: '#0A0A93', boxShadow: '0 4px 20px rgba(188,227,79,0.4)' }
+                        : { background: '#0A0A93', color: 'white' }
+                    }
+                  >
+                    {plan.cta}
+                    <ArrowRight size={14} weight="bold" />
+                  </button>
+                </Link>
+              </div>
+            ))}
+          </div>
+
+          {/* Comparison table (Trocô-style) */}
+          <div className="max-w-4xl mx-auto">
+            <h3 className="text-lg font-bold text-center mb-6 text-foreground">Comparativo detalhado de planos</h3>
+            <div className="rounded-2xl border border-border/60 overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr style={{ background: 'linear-gradient(90deg, #0A0A93, #050550)' }}>
+                    <th className="text-left px-6 py-4 text-white/60 font-medium text-xs uppercase tracking-wide w-1/2">Funcionalidade</th>
+                    <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Inicial</th>
+                    <th className="text-center px-4 py-4 font-bold text-xs uppercase tracking-wide" style={{ color: '#BCE34F' }}>Pro</th>
+                    <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Business</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tableFeatures.map((row, i) => (
+                    <tr key={row.label} className={i % 2 === 0 ? 'bg-white' : 'bg-muted/20'}>
+                      <td className="px-6 py-3.5 text-foreground/80 font-medium text-sm">{row.label}</td>
+                      {(['inicial', 'pro', 'business'] as const).map((plan) => (
+                        <td key={plan} className="px-4 py-3.5 text-center">
+                          {typeof row[plan] === 'boolean' ? (
+                            row[plan] ? (
+                              <Check size={16} weight="bold" className="text-brand-cyan mx-auto" />
+                            ) : (
+                              <span className="text-muted-foreground/30 font-bold text-base mx-auto block">—</span>
+                            )
+                          ) : (
+                            <span className={`text-sm font-semibold ${plan === 'pro' ? 'text-brand-blue' : 'text-foreground'}`}>
+                              {row[plan] as string}
+                            </span>
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ─── DEPOIMENTOS ─── */}
+      <section className="py-24" style={{ background: 'linear-gradient(180deg, #f8f9ff 0%, #ffffff 100%)' }}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-16">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-50 border border-amber-200 mb-4">
+              <Star size={14} weight="fill" className="text-amber-400" />
+              <span className="text-xs font-black uppercase tracking-widest text-amber-700">+100 empresas</span>
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground">
+              O que nossos clientes dizem sobre o DizPara.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {testimonials.map((t, i) => (
+              <div
+                key={i}
+                className="bg-white border border-border/60 rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300"
+              >
+                {/* Stars */}
+                <div className="flex gap-1 mb-4">
+                  {Array.from({ length: t.stars }).map((_, j) => (
+                    <Star key={j} size={14} weight="fill" className="text-amber-400" />
+                  ))}
+                </div>
+
+                {/* Quote */}
+                <p className="text-muted-foreground text-sm leading-relaxed mb-6 italic">
+                  "{t.quote}"
+                </p>
+
+                {/* Author */}
+                <div className="flex items-center gap-3">
+                  <div
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
+                    style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)' }}
+                  >
+                    {t.name.charAt(0)}
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm text-foreground">{t.name}</p>
+                    <p className="text-xs text-muted-foreground">{t.role} · {t.company}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ─── CTA FINAL ─── */}
+      <section className="py-28 relative overflow-hidden" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>
+        {/* Grid overlay */}
+        <div
+          className="absolute inset-0 opacity-10 pointer-events-none"
+          style={{
+            backgroundImage: 'linear-gradient(rgba(9,192,224,0.2) 1px, transparent 1px), linear-gradient(90deg, rgba(9,192,224,0.2) 1px, transparent 1px)',
+            backgroundSize: '50px 50px',
+          }}
+        />
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[400px] pointer-events-none" style={{ background: 'radial-gradient(ellipse, rgba(9,192,224,0.15) 0%, transparent 70%)' }} />
+
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-white/70 text-sm mb-8">
+            <div className="w-2 h-2 rounded-full bg-brand-lime animate-pulse" />
+            Plataforma 100% operacional
+          </div>
+          <h2 className="text-3xl sm:text-5xl font-extrabold text-white mb-4 leading-tight">
+            Comece a transformar sua prospecção hoje.
+          </h2>
+          <p className="text-white/60 mb-10 text-lg max-w-xl mx-auto">
+            Tenha acesso ao Google Maps como fonte de leads, dispare por e-mail e WhatsApp e acompanhe tudo em um só lugar.
+          </p>
+          <Link to="/auth?tab=signup">
+            <button
+              className="inline-flex items-center gap-3 px-8 py-4 rounded-2xl font-extrabold text-base transition-all duration-200 group"
+              style={{
+                background: 'linear-gradient(135deg, #BCE34F, #a8cc44)',
+                color: '#0A0A93',
+                boxShadow: '0 8px 40px rgba(188,227,79,0.35)',
+              }}
+            >
+              Criar conta gratuita
+              <ArrowRight size={18} weight="bold" className="group-hover:translate-x-1 transition-transform" />
+            </button>
+          </Link>
+          <p className="text-white/30 text-sm mt-6">Sem cartão de crédito · Cancele quando quiser</p>
+        </div>
+      </section>
+
+      {/* ─── FOOTER ─── */}
+      <footer className="border-t border-border bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-8">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
+
+            {/* Brand column */}
+            <div className="md:col-span-1">
+              <div className="flex items-center gap-2 mb-4">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center"
+                  style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)', boxShadow: '0 0 14px rgba(9,192,224,0.3)' }}
+                >
+                  <PaperPlaneTilt size={17} weight="fill" className="text-white" />
+                </div>
+                <span className="font-extrabold text-xl" style={{ color: '#0A0A93' }}>DizPara</span>
+              </div>
+              <p className="text-sm text-muted-foreground mb-4 leading-relaxed">
+                Plataforma de captura de leads e disparo de campanhas por e-mail e WhatsApp.
+              </p>
+              <div className="space-y-1 text-xs text-muted-foreground mb-4">
+                <p>VN ONE TECNOLOGIA DA INFORMAÇÃO LTDA</p>
+                <p>CNPJ 62.924.262/0001-08</p>
+              </div>
+              <div className="space-y-1 text-xs text-muted-foreground">
+                <div className="flex items-center gap-1.5">
+                  <Envelope size={11} />
+                  <span>contato@vnone.com.br</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Phone size={11} />
+                  <span>(81) 98734-8633</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Produto */}
+            <div>
+              <p className="font-black text-xs uppercase tracking-widest text-foreground mb-4">Produto</p>
+              <ul className="space-y-2.5">
+                {[
+                  { label: 'Recursos', href: '#features' },
+                  { label: 'Como funciona', href: '#como-funciona' },
+                  { label: 'Preços', href: '#pricing' },
+                  { label: 'Notícias', href: '#noticias' },
+                  { label: 'Changelog', href: '/changelog' },
+                ].map(item => (
+                  <li key={item.label}>
+                    {item.href.startsWith('/') ? (
+                      <Link to={item.href} className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</Link>
+                    ) : (
+                      <a href={item.href} className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Suporte */}
+            <div>
+              <p className="font-black text-xs uppercase tracking-widest text-foreground mb-4">Suporte</p>
+              <ul className="space-y-2.5">
+                {[
+                  { label: 'Central de ajuda', href: '/ajuda' },
+                  { label: 'Termos de Uso', href: '/termos' },
+                  { label: 'Política de Privacidade', href: '/privacidade' },
+                  { label: 'LGPD', href: '/lgpd' },
+                  { label: 'Status', href: '/status' },
+                ].map(item => (
+                  <li key={item.label}>
+                    <Link to={item.href} className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Empresa */}
+            <div>
+              <p className="font-black text-xs uppercase tracking-widest text-foreground mb-4">Empresa</p>
+              <ul className="space-y-2.5">
+                {[
+                  { label: 'Sobre nós', href: '/sobre' },
+                  { label: 'Blog', href: '/blog' },
+                  { label: 'Carreiras', href: '#' },
+                  { label: 'Parceiros', href: '/parceiros' },
+                  { label: 'Afiliados', href: '/afiliados' },
+                ].map(item => (
+                  <li key={item.label}>
+                    {item.href === '#' ? (
+                      <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</a>
+                    ) : (
+                      <Link to={item.href} className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {/* Social links */}
+              <div className="flex items-center gap-3 mt-6">
+                {[
+                  { icon: InstagramLogo, label: 'Instagram' },
+                  { icon: LinkedinLogo, label: 'LinkedIn' },
+                  { icon: TwitterLogo, label: 'Twitter' },
+                ].map(({ icon: Icon, label }) => (
+                  <a
+                    key={label}
+                    href="#"
+                    aria-label={label}
+                    className="w-8 h-8 rounded-lg border border-border/60 flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-brand-cyan/30 transition-all"
+                  >
+                    <Icon size={14} />
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom bar */}
+          <div className="border-t border-border/40 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">
+              © {new Date().getFullYear()} DizPara — VN One Tecnologia. Todos os direitos reservados.
+            </p>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              Todos os sistemas operacionais
+            </div>
+          </div>
+        </div>
+      </footer>
+
+    </div>
+  )
+}

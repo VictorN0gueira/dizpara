@@ -1,0 +1,683 @@
+import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import {
+  MagnifyingGlass,
+  X,
+  Buildings,
+  MapPin,
+  Users,
+  CheckCircle,
+  Warning,
+  MapTrifold,
+  Database,
+  Lightning,
+  ShieldCheck,
+  ArrowCounterClockwise,
+  Copy,
+  ArrowRight,
+} from '@phosphor-icons/react'
+import { supabase } from '@/lib/supabase'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+
+const schema = z.object({
+  query: z.string().min(2, 'Mínimo 2 caracteres'),
+  location: z.string().optional(),
+  maxResults: z.coerce.number().int().min(1).max(100),
+})
+
+type FormData = z.infer<typeof schema>
+
+interface Result {
+  inserted: number
+  skipped: number
+  quota_remaining: number
+  queries_tried?: number
+  auto_expanded?: boolean
+}
+
+const STAGES = [
+  { icon: MapTrifold, label: 'Consultando Google Maps', short: 'Google Maps' },
+  { icon: Users, label: 'Processando resultados', short: 'Processando' },
+  { icon: Database, label: 'Salvando leads', short: 'Salvando' },
+]
+
+const TIPS = [
+  { icon: Buildings, text: 'Use o nome do segmento: "Dentista", "Academia", "Imobiliária"' },
+  { icon: MapPin, text: 'Informe a cidade para resultados mais precisos' },
+  { icon: Lightning, text: 'Leads já coletados são ignorados automaticamente' },
+  { icon: ShieldCheck, text: 'Dados direto do Google Maps — sempre atualizados' },
+]
+
+// ── Sugestões de regiões por cidade ──────────────────────────────────────────
+function getRegionSuggestions(location = ''): string[] {
+  const loc = location.toLowerCase().trim()
+  if (!loc || loc === 'brasil') return ['São Paulo', 'Rio de Janeiro', 'Belo Horizonte', 'Curitiba']
+  if (loc.includes('são paulo') || loc === 'sp' || loc === 'sao paulo')
+    return ['São Paulo - Zona Sul', 'São Paulo - Zona Norte', 'São Paulo - Zona Leste', 'Pinheiros', 'Moema', 'Tatuapé', 'Santo André', 'Guarulhos', 'Campinas', 'Osasco']
+  if (loc.includes('rio de janeiro') || loc === 'rj' || loc === 'rio')
+    return ['Barra da Tijuca', 'Ipanema', 'Botafogo', 'Tijuca', 'Niterói', 'Nova Iguaçu', 'São Gonçalo', 'Duque de Caxias']
+  if (loc.includes('belo horizonte') || loc === 'bh')
+    return ['Savassi', 'Lourdes', 'Buritis', 'Pampulha', 'Contagem', 'Betim', 'Venda Nova']
+  if (loc.includes('curitiba') || loc === 'cwb')
+    return ['Batel', 'Água Verde', 'Portão', 'Maringá', 'Londrina', 'São José dos Pinhais', 'Colombo']
+  if (loc.includes('salvador') || loc === 'ssa')
+    return ['Barra', 'Pituba', 'Itapuã', 'Lauro de Freitas', 'Camaçari', 'Feira de Santana']
+  if (loc.includes('fortaleza') || loc === 'for')
+    return ['Meireles', 'Aldeota', 'Messejana', 'Maracanaú', 'Caucaia', 'Sobral']
+  if (loc.includes('recife') || loc === 'rec')
+    return ['Boa Viagem', 'Casa Forte', 'Olinda', 'Caruaru', 'Jaboatão dos Guararapes']
+  if (loc.includes('porto alegre') || loc === 'poa')
+    return ['Moinhos de Vento', 'Bom Fim', 'Canoas', 'São Leopoldo', 'Gravataí', 'Caxias do Sul']
+  // Cidade genérica — sugere zonas/bairros comuns
+  return [`${location} - Centro`, `${location} - Zona Sul`, `${location} - Zona Norte`, `${location} - Zona Leste`]
+}
+
+function getQueryVariations(query: string): string[] {
+  const q = query.toLowerCase()
+  if (q.includes('academia') || q.includes('gym') || q.includes('fitness'))
+    return ['Gym', 'Crossfit', 'Pilates', 'Musculação', 'Personal trainer']
+  if (q.includes('restaurante'))
+    return ['Lanchonete', 'Pizzaria', 'Hamburgueria', 'Self service', 'Churrascaria']
+  if (q.includes('dentista') || q.includes('odonto'))
+    return ['Clínica odontológica', 'Ortodontia', 'Implante dentário']
+  if (q.includes('médico') || q.includes('clínica'))
+    return ['Consultório médico', 'Clínica geral', 'Pronto atendimento', 'Laboratório']
+  if (q.includes('advogado') || q.includes('advocacia'))
+    return ['Escritório de advocacia', 'Consultoria jurídica', 'Defensoria']
+  if (q.includes('imobiliária') || q.includes('imóvel'))
+    return ['Imobiliária', 'Corretor de imóveis', 'Administradora de condomínios']
+  if (q.includes('salão') || q.includes('cabeleir'))
+    return ['Barbearia', 'Studio de beleza', 'Nail design', 'Spa']
+  return []
+}
+
+export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const { leadsLimit, leadsUsed, daysUntilReset, cycleResetDate } = useOrg()
+  const remaining = leadsLimit - leadsUsed
+  const usedPercent = leadsLimit > 0 ? Math.min(100, Math.round((leadsUsed / leadsLimit) * 100)) : 0
+
+  const [loading, setLoading] = useState(false)
+  const [stage, setStage] = useState(0)
+  const [progress, setProgress] = useState(0)
+  const [result, setResult] = useState<Result | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [lastSearch, setLastSearch] = useState<{ query: string; location?: string } | null>(null)
+  const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  const { register, handleSubmit, setValue, formState: { errors }, watch } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: { maxResults: Math.min(20, Math.max(1, remaining)) },
+  })
+
+  const maxResults = watch('maxResults')
+
+  useEffect(() => {
+    return () => { if (stageTimerRef.current) clearInterval(stageTimerRef.current) }
+  }, [])
+
+  function startProgressAnimation() {
+    setStage(0)
+    setProgress(5)
+    let currentStage = 0
+    let currentProgress = 5
+    stageTimerRef.current = setInterval(() => {
+      currentProgress += Math.random() * 8 + 3
+      if (currentProgress >= 90) currentProgress = 90
+      setProgress(Math.round(currentProgress))
+      if (currentProgress > 30 && currentStage === 0) { currentStage = 1; setStage(1) }
+      else if (currentProgress > 65 && currentStage === 1) { currentStage = 2; setStage(2) }
+    }, 600)
+  }
+
+  function stopProgressAnimation() {
+    if (stageTimerRef.current) { clearInterval(stageTimerRef.current); stageTimerRef.current = null }
+  }
+
+  async function onSubmit(data: FormData) {
+    setLoading(true)
+    setError(null)
+    setResult(null)
+    startProgressAnimation()
+
+    try {
+      const sessionResult = await supabase.auth.getSession()
+      const session = sessionResult.data?.session
+      if (!session) throw new Error('Sessão expirada. Faça login novamente.')
+
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+      if (!supabaseUrl) throw new Error('URL do Supabase não configurada')
+
+      const res = await fetch(`${supabaseUrl}/functions/v1/collect-leads`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+          'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({
+          query: data.query,
+          location: data.location || undefined,
+          maxResults: data.maxResults,
+        }),
+      })
+
+      let json: Record<string, unknown>
+      const text = await res.text()
+      try { json = JSON.parse(text) } catch {
+        throw new Error(`Resposta inválida do servidor (${res.status}): ${text.slice(0, 200)}`)
+      }
+
+      if (!res.ok) throw new Error(String(json.error ?? json.message ?? `Erro ${res.status}`))
+
+      stopProgressAnimation()
+      setProgress(100)
+      setResult(json as unknown as Result)
+      setLastSearch({ query: data.query, location: data.location || undefined })
+      onSuccess()
+    } catch (err: unknown) {
+      stopProgressAnimation()
+      setProgress(0)
+      setError(err instanceof Error ? err.message : JSON.stringify(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function startNewSearch(query: string, location?: string) {
+    setValue('query', query)
+    if (location !== undefined) setValue('location', location)
+    setResult(null)
+    setError(null)
+  }
+
+  const suggestions = [
+    'Restaurante', 'Academia', 'Clínica médica', 'Salão de beleza',
+    'Advogado', 'Dentista', 'Imobiliária', 'Loja de roupas',
+  ]
+
+  const StageIcon = STAGES[stage].icon
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        onClick={loading ? undefined : onClose}
+      />
+
+      <div className="relative flex w-full max-w-[760px] max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in">
+
+        {/* ── Left Panel ── */}
+        <div
+          className="hidden sm:flex w-56 flex-shrink-0 flex-col p-6"
+          style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}
+        >
+          {/* Icon + title */}
+          <div className="flex flex-col items-center gap-2 mb-8 pt-2">
+            <div className="w-16 h-16 rounded-2xl bg-brand-cyan/15 flex items-center justify-center">
+              <MagnifyingGlass size={30} className="text-brand-cyan" weight="bold" />
+            </div>
+            <p className="text-white font-bold text-sm text-center mt-1 leading-snug">
+              Buscar leads
+            </p>
+            <p className="text-white/40 text-[11px] text-center">Google Maps Places API</p>
+          </div>
+
+          {/* Quota donut-style card */}
+          <div className="rounded-2xl bg-white/5 border border-white/10 p-4 mb-6">
+            <p className="text-[9px] font-black text-white/30 uppercase tracking-widest mb-3">
+              Cota do plano
+            </p>
+            {/* Progress ring simulation via bar */}
+            <div className="flex items-center gap-3 mb-2">
+              <div className="flex-1">
+                <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${usedPercent}%`,
+                      background: usedPercent > 90
+                        ? 'linear-gradient(90deg, #ef4444, #dc2626)'
+                        : usedPercent > 70
+                        ? 'linear-gradient(90deg, #f59e0b, #d97706)'
+                        : 'linear-gradient(90deg, #008BFE, #09C0E0)',
+                    }}
+                  />
+                </div>
+              </div>
+              <span className="text-[10px] font-bold text-white/70 tabular-nums">{usedPercent}%</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[10px] text-white/40">{leadsUsed.toLocaleString('pt-BR')} usados</span>
+              <span className="text-[10px] text-white/60 font-semibold">{remaining.toLocaleString('pt-BR')} livres</span>
+            </div>
+            {/* Reset info */}
+            <div className="mt-2 pt-2 border-t border-white/10">
+              <div className="flex items-center gap-1.5">
+                <ArrowCounterClockwise size={10} className="text-white/30" />
+                <span className="text-[9px] text-white/30">
+                  {daysUntilReset === null
+                    ? 'Inicia na 1ª captura'
+                    : daysUntilReset === 0
+                    ? 'Renova no próximo uso'
+                    : `Renova em ${daysUntilReset}d · ${cycleResetDate?.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`
+                  }
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Tips */}
+          <div className="flex flex-col gap-3 flex-1">
+            <p className="text-[9px] font-black text-white/30 uppercase tracking-widest">Dicas</p>
+            {TIPS.map(({ icon: Icon, text }, i) => (
+              <div key={i} className="flex items-start gap-2.5">
+                <div className="w-5 h-5 rounded-lg bg-white/8 flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <Icon size={11} className="text-white/40" />
+                </div>
+                <p className="text-[10px] text-white/35 leading-snug">{text}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* ── Right Panel ── */}
+        <div className="flex-1 flex flex-col bg-card min-w-0">
+
+          {/* Header */}
+          <div className="flex items-center justify-between px-7 pt-6 pb-5 border-b flex-shrink-0">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <div className="w-5 h-5 rounded-md bg-brand-cyan/10 flex items-center justify-center">
+                  <MagnifyingGlass size={12} className="text-brand-cyan" weight="bold" />
+                </div>
+                <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+                  Captura de leads
+                </span>
+              </div>
+              <h3 className="text-lg font-bold">
+                {loading ? 'Buscando...' : result ? 'Concluído!' : 'Buscar leads'}
+              </h3>
+            </div>
+            {!loading && (
+              <button
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                <X size={17} />
+              </button>
+            )}
+          </div>
+
+          {/* Scrollable content */}
+          <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin">
+            <form id="lead-search-form" onSubmit={handleSubmit(onSubmit)}>
+
+              {/* ── Quota exceeded ── */}
+              {remaining <= 0 && !loading && !result && (
+                <div className="flex items-center gap-3 p-4 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-sm mb-4">
+                  <Warning size={20} weight="fill" className="flex-shrink-0" />
+                  <div>
+                    <p className="font-semibold">Cota esgotada</p>
+                    <p className="text-xs mt-0.5 opacity-80">Faça upgrade do plano para capturar mais leads.</p>
+                  </div>
+                </div>
+              )}
+
+              {/* ── Loading ── */}
+              {loading && (
+                <div className="py-6 space-y-6">
+                  <div className="flex flex-col items-center gap-5">
+                    <div className="relative w-32 h-32 flex items-center justify-center">
+                      <div className="absolute inset-0 rounded-full bg-brand-cyan/5 animate-glow-pulse" />
+                      <div className="absolute inset-0 rounded-full border border-brand-cyan/20 animate-spin-slow" style={{ animationDuration: '8s' }} />
+                      <div className="absolute inset-5 rounded-full border border-dashed border-brand-blue/25 animate-spin-reverse" style={{ animationDuration: '5s' }} />
+                      <div className="absolute inset-0 flex items-center justify-center" style={{ animation: 'orbit-1 3s linear infinite' }}>
+                        <div className="w-3 h-3 rounded-full bg-brand-cyan" style={{ boxShadow: '0 0 10px 3px rgba(9,192,224,0.8)' }} />
+                      </div>
+                      <div className="absolute inset-0 flex items-center justify-center" style={{ animation: 'orbit-2 3s linear infinite' }}>
+                        <div className="w-2.5 h-2.5 rounded-full bg-brand-blue" style={{ boxShadow: '0 0 8px 2px rgba(0,139,254,0.7)' }} />
+                      </div>
+                      <div className="absolute inset-0 flex items-center justify-center" style={{ animation: 'orbit-3 3s linear infinite' }}>
+                        <div className="w-2 h-2 rounded-full bg-brand-lime" style={{ boxShadow: '0 0 6px 2px rgba(188,227,79,0.7)' }} />
+                      </div>
+                      <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-brand-cyan/10 to-brand-blue/10 border border-brand-cyan/20 flex items-center justify-center">
+                        <StageIcon size={28} className="text-brand-cyan" weight="fill" />
+                      </div>
+                    </div>
+                    <div className="text-center space-y-1">
+                      <p className="font-semibold text-sm">{STAGES[stage].label}...</p>
+                      <p className="text-xs text-muted-foreground">Isso pode levar alguns segundos</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="relative h-2.5 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className="absolute inset-y-0 left-0 rounded-full transition-all duration-700 ease-out"
+                        style={{
+                          width: `${progress}%`,
+                          background: 'linear-gradient(90deg, #0A0A93, #008BFE, #09C0E0)',
+                          boxShadow: '0 0 12px rgba(9, 192, 224, 0.6)',
+                        }}
+                      >
+                        <div className="absolute inset-0 animate-shimmer" style={{ background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.4) 50%, transparent 100%)' }} />
+                      </div>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-[10px] text-muted-foreground">Processando...</span>
+                      <span className="text-xs font-mono font-semibold text-brand-cyan">{progress}%</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {STAGES.map((s, i) => {
+                      const Icon = s.icon
+                      const done = i < stage
+                      const active = i === stage
+                      return (
+                        <div key={i} className={`relative flex flex-col items-center gap-1.5 py-3 px-2 rounded-xl border text-center transition-all duration-500 ${
+                          done ? 'border-brand-cyan/30 bg-brand-cyan/5' :
+                          active ? 'border-brand-blue/40 bg-brand-blue/5 shadow-sm' :
+                          'border-border bg-muted/20 opacity-40'
+                        }`}>
+                          {done ? (
+                            <CheckCircle size={16} weight="fill" className="text-brand-cyan" />
+                          ) : active ? (
+                            <div className="relative">
+                              <Icon size={16} className="text-brand-blue" weight="fill" />
+                              <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-blue opacity-75" />
+                                <span className="relative inline-flex rounded-full h-2 w-2 bg-brand-blue" />
+                              </span>
+                            </div>
+                          ) : (
+                            <Icon size={16} className="text-muted-foreground" />
+                          )}
+                          <span className={`text-[10px] font-medium leading-tight ${
+                            done ? 'text-brand-cyan' : active ? 'text-brand-blue' : 'text-muted-foreground'
+                          }`}>{s.short}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* ── Success / Duplicate Result ── */}
+              {result && !loading && (() => {
+                const total = result.inserted + result.skipped
+                const dupRate = total > 0 ? result.skipped / total : 0
+                const allDup = result.inserted === 0 && result.skipped > 0
+                const highDup = !allDup && dupRate > 0.5
+                const regionSuggestions = getRegionSuggestions(lastSearch?.location)
+                const querySuggestions = lastSearch ? getQueryVariations(lastSearch.query) : []
+
+                return (
+                  <div className="py-4 space-y-5">
+                    {/* Ícone + contadores */}
+                    <div className="flex flex-col items-center gap-3 text-center">
+                      <div className="relative">
+                        <div className={`w-16 h-16 rounded-2xl flex items-center justify-center ${
+                          allDup ? 'bg-amber-100 dark:bg-amber-950/40' : 'bg-green-100 dark:bg-green-950/40'
+                        }`}>
+                          {allDup
+                            ? <Copy size={32} className="text-amber-600" weight="fill" />
+                            : <CheckCircle size={32} className="text-green-600" weight="fill" />
+                          }
+                        </div>
+                        {!allDup && <div className="absolute inset-0 rounded-2xl animate-ping bg-green-500/10 [animation-duration:1s]" />}
+                      </div>
+
+                      {allDup ? (
+                        <div>
+                          <p className="text-lg font-bold">Todos já cadastrados</p>
+                          <p className="text-sm text-muted-foreground mt-1 max-w-xs leading-relaxed">
+                            Os <strong>{result.skipped}</strong> leads encontrados para <strong>"{lastSearch?.query}"</strong>
+                            {lastSearch?.location ? ` em ${lastSearch.location}` : ''} já estão na sua base.
+                          </p>
+                        </div>
+                      ) : (
+                        <div>
+                          <p className="text-3xl font-bold">{result.inserted}</p>
+                          <p className="text-base font-semibold text-muted-foreground">leads adicionados</p>
+                          {result.skipped > 0 && (
+                            <p className="text-xs text-muted-foreground mt-1">
+                              + {result.skipped} já existiam e foram ignorados
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col items-center gap-2">
+                        <div className="flex items-center gap-2 px-3 py-1.5 bg-brand-cyan/8 border border-brand-cyan/20 rounded-full">
+                          <Database size={12} className="text-brand-cyan" />
+                          <span className="text-xs text-brand-cyan font-semibold">
+                            {result.quota_remaining.toLocaleString('pt-BR')} leads restantes na cota
+                          </span>
+                        </div>
+                        {result.auto_expanded && (
+                          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-blue/8 border border-brand-blue/20 rounded-full">
+                            <ArrowRight size={11} className="text-brand-blue" />
+                            <span className="text-xs text-brand-blue font-semibold">
+                              Expandiu para {result.queries_tried} regiões automaticamente
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Barra de dedup visual */}
+                    {total > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-[11px] text-muted-foreground">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
+                            {result.inserted} novos
+                          </span>
+                          {result.skipped > 0 && (
+                            <span className="flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
+                              {result.skipped} duplicados ignorados
+                            </span>
+                          )}
+                        </div>
+                        <div className="h-2 bg-muted rounded-full overflow-hidden flex">
+                          <div
+                            className="h-full bg-green-500 rounded-l-full transition-all duration-700"
+                            style={{ width: `${total > 0 ? (result.inserted / total) * 100 : 0}%` }}
+                          />
+                          {result.skipped > 0 && (
+                            <div
+                              className="h-full bg-amber-400 rounded-r-full"
+                              style={{ width: `${(result.skipped / total) * 100}%` }}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Sugestões de próximas buscas */}
+                    {(allDup || highDup) && (
+                      <div className="rounded-xl border bg-muted/30 p-4 space-y-3">
+                        <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          <ArrowRight size={12} className="text-brand-blue" />
+                          Para encontrar mais leads, tente outras regiões:
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {regionSuggestions.slice(0, 6).map(region => (
+                            <button
+                              key={region}
+                              type="button"
+                              onClick={() => startNewSearch(lastSearch?.query ?? '', region)}
+                              className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-brand-blue/10 hover:bg-brand-blue/20 text-brand-blue border border-brand-blue/20 transition-all font-medium"
+                            >
+                              <MapPin size={9} />
+                              {region}
+                            </button>
+                          ))}
+                        </div>
+
+                        {querySuggestions.length > 0 && (
+                          <>
+                            <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                              <ArrowRight size={12} className="text-brand-cyan" />
+                              Ou busque termos relacionados:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {querySuggestions.map(q => (
+                                <button
+                                  key={q}
+                                  type="button"
+                                  onClick={() => startNewSearch(q, lastSearch?.location)}
+                                  className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-brand-cyan/10 hover:bg-brand-cyan/20 text-brand-cyan border border-brand-cyan/20 transition-all font-medium"
+                                >
+                                  <Buildings size={9} />
+                                  {q}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+
+                        <p className="text-[10px] text-muted-foreground leading-relaxed">
+                          💡 O Google Maps retorna até 60 lugares por busca. Variar a região é a forma mais eficiente de capturar mais leads do mesmo nicho.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+
+              {/* ── Form ── */}
+              {!loading && !result && (
+                <div className="space-y-5">
+                  <div className="space-y-2">
+                    <Label htmlFor="query">
+                      O que buscar <span className="text-destructive">*</span>
+                    </Label>
+                    <div className="relative">
+                      <Buildings size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                      <Input
+                        id="query"
+                        {...register('query')}
+                        placeholder="Ex: Restaurante, Academia, Dentista..."
+                        className="pl-10 h-11"
+                        autoFocus
+                        disabled={remaining <= 0}
+                      />
+                    </div>
+                    {errors.query && (
+                      <p className="text-xs text-destructive flex items-center gap-1">
+                        <Warning size={12} /> {errors.query.message}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {suggestions.map(s => (
+                        <button
+                          key={s}
+                          type="button"
+                          disabled={remaining <= 0}
+                          onClick={() => setValue('query', s)}
+                          className="text-[11px] px-2.5 py-1 rounded-full bg-muted hover:bg-brand-cyan/10 hover:text-brand-cyan hover:border-brand-cyan/30 border border-transparent text-muted-foreground transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="location">Cidade / região</Label>
+                    <div className="relative">
+                      <MapPin size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                      <Input
+                        id="location"
+                        {...register('location')}
+                        placeholder="Ex: São Paulo, Rio de Janeiro..."
+                        className="pl-10 h-11"
+                        disabled={remaining <= 0}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="maxResults">Quantidade de leads</Label>
+                      <span className="text-sm font-bold text-brand-cyan tabular-nums">{maxResults || 20}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={Math.min(100, Math.max(1, remaining))}
+                      value={maxResults || 20}
+                      onChange={e => setValue('maxResults', Number(e.target.value))}
+                      className="w-full accent-brand-cyan h-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                      disabled={remaining <= 0}
+                    />
+                    <div className="flex justify-between text-[10px] text-muted-foreground">
+                      <span>1 lead</span>
+                      <span>máx. {Math.min(100, Math.max(1, remaining))} leads</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Error */}
+              {error && (
+                <div className="flex items-start gap-3 p-4 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-sm mt-4">
+                  <Warning size={18} weight="fill" className="mt-0.5 flex-shrink-0" />
+                  <div>
+                    <p className="font-semibold">Erro ao buscar leads</p>
+                    <p className="text-xs mt-0.5 opacity-90 font-mono break-all">{error}</p>
+                  </div>
+                </div>
+              )}
+            </form>
+          </div>
+
+          {/* Footer */}
+          <div className="px-7 py-5 border-t flex-shrink-0 flex gap-3">
+            {!loading && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={result ? () => { setResult(null); setError(null) } : onClose}
+                className="flex-1 h-11 rounded-xl"
+              >
+                {result ? (
+                  <><ArrowCounterClockwise size={16} /> Nova busca</>
+                ) : 'Cancelar'}
+              </Button>
+            )}
+            {!loading && !result && remaining > 0 && (
+              <Button
+                type="submit"
+                form="lead-search-form"
+                className="flex-1 h-11 rounded-xl btn-shimmer"
+              >
+                <MagnifyingGlass size={16} weight="bold" />
+                Buscar leads
+              </Button>
+            )}
+            {result && (
+              <Button
+                type="button"
+                onClick={onClose}
+                className="flex-1 h-11 rounded-xl btn-shimmer"
+              >
+                <CheckCircle size={16} />
+                Concluir
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  , document.body)
+}

@@ -1,0 +1,501 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const CACHE_TTL_DAYS = 30
+const SUPABASE_URL_ENV = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+
+interface PlaceBasic {
+  place_id: string
+  name: string
+  formatted_address?: string
+  rating?: number
+  types?: string[]
+  photo_reference?: string
+}
+interface PlaceFull extends PlaceBasic {
+  formatted_phone_number?: string
+  international_phone_number?: string
+  website?: string
+  photo_url?: string | null
+}
+interface CollectRequest {
+  query: string
+  location?: string
+  radius?: number
+  maxResults?: number
+}
+interface QueryEntry {
+  searchQ: string
+  queryText: string
+  locText: string | undefined
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+
+async function sha256hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+// Resolve photo_reference → URL permanente do Google CDN (sem API key exposta)
+async function resolvePhotoUrl(photoRef: string, mapsKey: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`,
+      { redirect: 'manual' },
+    )
+    // 302 → Location header contém a URL do CDN do Google (lh3.googleusercontent.com)
+    return res.headers.get('location') ?? res.headers.get('Location') ?? null
+  } catch {
+    return null
+  }
+}
+
+// ── Google Maps API helpers ───────────────────────────────────────────────────
+
+async function textSearch(searchQuery: string, mapsKey: string): Promise<PlaceBasic[]> {
+  const places: PlaceBasic[] = []
+  let nextPageToken: string | undefined
+
+  for (let page = 0; page < 3; page++) {
+    const url = new URL('https://maps.googleapis.com/maps/api/place/textsearch/json')
+    url.searchParams.set('query', searchQuery)
+    url.searchParams.set('key', mapsKey)
+    url.searchParams.set('language', 'pt-BR')
+    if (nextPageToken) url.searchParams.set('pagetoken', nextPageToken)
+
+    const res = await fetch(url)
+    const json = await res.json()
+    if (json.status !== 'OK' && json.status !== 'ZERO_RESULTS') break
+    places.push(...(json.results ?? []).map((r: PlaceBasic & { photos?: { photo_reference: string }[] }) => ({
+      ...r,
+      photo_reference: r.photos?.[0]?.photo_reference,
+    })))
+    nextPageToken = json.next_page_token
+    if (!nextPageToken) break
+    await new Promise(r => setTimeout(r, 2000))
+  }
+  return places
+}
+
+async function fetchDetails(places: PlaceBasic[], mapsKey: string): Promise<PlaceFull[]> {
+  const results = await Promise.allSettled(
+    places.map(async (p) => {
+      const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
+      url.searchParams.set('place_id', p.place_id)
+      url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos')
+      url.searchParams.set('key', mapsKey)
+      url.searchParams.set('language', 'pt-BR')
+
+      const [detailRes, photoUrl] = await Promise.all([
+        fetch(url).then(r => r.json()),
+        p.photo_reference ? resolvePhotoUrl(p.photo_reference, mapsKey) : Promise.resolve(null),
+      ])
+
+      const detail = detailRes.result ?? {}
+      // Se a busca básica não trouxe photo_reference, tenta pegar do detalhe
+      const fallbackRef = detail.photos?.[0]?.photo_reference
+      const resolvedPhoto = photoUrl ?? (fallbackRef ? await resolvePhotoUrl(fallbackRef, mapsKey) : null)
+
+      return { ...p, ...detail, photo_url: resolvedPhoto } as PlaceFull
+    }),
+  )
+  return results
+    .filter((r): r is PromiseFulfilledResult<PlaceFull> => r.status === 'fulfilled')
+    .map(r => r.value)
+}
+
+// Geocoding: resolve city → state name (used for smart expansion)
+interface GeoInfo {
+  city: string
+  state: string        // e.g. "Pernambuco"
+  stateShort: string   // e.g. "PE"
+  isLargeCity: boolean // São Paulo, Rio, etc. → enable zone expansion
+}
+
+const LARGE_CITIES = new Set([
+  'são paulo', 'rio de janeiro', 'belo horizonte', 'brasília', 'brasilia',
+  'salvador', 'fortaleza', 'manaus', 'curitiba', 'recife', 'porto alegre',
+  'belém', 'belem', 'goiânia', 'goiania', 'guarulhos', 'campinas',
+  'são luís', 'sao luis', 'maceió', 'maceio', 'natal', 'teresina',
+])
+
+async function geocodeLocation(location: string, mapsKey: string): Promise<GeoInfo | null> {
+  try {
+    const url = new URL('https://maps.googleapis.com/maps/api/geocode/json')
+    url.searchParams.set('address', `${location}, Brasil`)
+    url.searchParams.set('key', mapsKey)
+    url.searchParams.set('language', 'pt-BR')
+    url.searchParams.set('region', 'BR')
+
+    const res = await fetch(url)
+    const data = await res.json()
+    if (data.status !== 'OK' || !data.results?.length) return null
+
+    const comps = data.results[0].address_components as Array<{ long_name: string; short_name: string; types: string[] }>
+    const cityComp = comps.find(c => c.types.includes('locality') || c.types.includes('administrative_area_level_2'))
+    const stateComp = comps.find(c => c.types.includes('administrative_area_level_1'))
+
+    const city = cityComp?.long_name ?? location
+    const state = stateComp?.long_name ?? ''
+    const stateShort = stateComp?.short_name ?? ''
+    const isLargeCity = LARGE_CITIES.has(location.toLowerCase().trim())
+
+    return { city, state, stateShort, isLargeCity }
+  } catch {
+    return null
+  }
+}
+
+// ── Cache layer ───────────────────────────────────────────────────────────────
+
+type PlaceLookupResult =
+  | { places: PlaceBasic[]; fromCache: true; apiCalled: false }
+  | { places: PlaceBasic[]; fromCache: false; apiCalled: true }
+
+async function getPlacesWithCache(
+  searchQuery: string,
+  queryText: string,
+  locationText: string | undefined,
+  orgId: string,
+  // deno-lint-ignore no-explicit-any
+  sb: any,
+  mapsKey: string,
+): Promise<PlaceLookupResult> {
+  const hash = await sha256hex(`${queryText.toLowerCase().trim()}|${(locationText ?? '').toLowerCase().trim()}`)
+
+  const { data: cached } = await sb
+    .from('lead_search_cache')
+    .select('place_data, searched_at')
+    .eq('org_id', orgId)
+    .eq('query_hash', hash)
+    .maybeSingle()
+
+  if (cached?.place_data?.length > 0) {
+    const ageDays = (Date.now() - new Date(cached.searched_at).getTime()) / 86_400_000
+    if (ageDays < CACHE_TTL_DAYS) {
+      return { places: cached.place_data as PlaceBasic[], fromCache: true, apiCalled: false }
+    }
+  }
+
+  const places = await textSearch(searchQuery, mapsKey)
+
+  if (places.length > 0) {
+    const placeData = places.map(p => ({
+      place_id: p.place_id, name: p.name,
+      formatted_address: p.formatted_address, rating: p.rating, types: p.types,
+    }))
+    await sb.from('lead_search_cache').upsert(
+      { org_id: orgId, query_hash: hash, query_text: queryText, location_text: locationText ?? null, place_data: placeData, searched_at: new Date().toISOString() },
+      { onConflict: 'org_id,query_hash' },
+    )
+  }
+
+  return { places, fromCache: false, apiCalled: true }
+}
+
+// ── Smart expansion builder ───────────────────────────────────────────────────
+//
+// Strategy (in order of priority):
+//  1. Main query                       → "Academia em Vitória de Santo Antão"
+//  2. "e região"                       → works for ANY city — Google usa a micro-região
+//  3. For LARGE cities only: zones     → "Zona Norte/Sul/Leste/Oeste"
+//  4. State-level fallback             → "Academia em Pernambuco" (broad but capped at 20)
+//
+// The caller decides how many entries to actually consume based on dup rate.
+
+function buildExpansionPool(
+  query: string,
+  location: string,
+  geo: GeoInfo | null,
+): QueryEntry[] {
+  const pool: QueryEntry[] = []
+
+  // Step 2 — "e região": micro-região around the city (works for ALL cities)
+  pool.push({
+    searchQ: `${query} em ${location} e região`,
+    queryText: query,
+    locText: `${location} e região`,
+  })
+
+  // Step 3 — Zone variants ONLY for large cities
+  if (geo?.isLargeCity) {
+    for (const zone of ['Zona Norte', 'Zona Sul', 'Zona Leste', 'Zona Oeste', 'Centro']) {
+      pool.push({
+        searchQ: `${query} em ${location} ${zone}`,
+        queryText: query,
+        locText: `${location} ${zone}`,
+      })
+    }
+  }
+
+  // Step 4 — State fallback (Geocoding gave us the state name)
+  if (geo?.state) {
+    pool.push({
+      searchQ: `${query} em ${geo.state}`,
+      queryText: query,
+      locText: geo.state,
+    })
+  }
+
+  return pool
+}
+
+// ── Main handler ──────────────────────────────────────────────────────────────
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  try {
+    const authHeader = req.headers.get('Authorization')
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const supabase = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_ANON_KEY')!,
+      { global: { headers: { Authorization: authHeader } } },
+    )
+
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles').select('org_id').eq('id', user.id).single()
+    if (!profile) {
+      return new Response(JSON.stringify({ error: 'Profile not found' }), {
+        status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const { data: org } = await supabase
+      .from('organizations')
+      .select('leads_used, leads_limit, plan, leads_cycle_start')
+      .eq('id', profile.org_id).single()
+    if (!org) throw new Error('Org not found')
+
+    // ── Quota / cycle ──────────────────────────────────────────────────────────
+    const now = new Date()
+    let currentLeadsUsed = org.leads_used
+    let cycleUpdate: Record<string, unknown> = {}
+
+    if (!org.leads_cycle_start) {
+      cycleUpdate.leads_cycle_start = now.toISOString()
+    } else {
+      const daysSince = (now.getTime() - new Date(org.leads_cycle_start).getTime()) / 86_400_000
+      if (daysSince >= 30) {
+        currentLeadsUsed = 0
+        cycleUpdate = { leads_used: 0, leads_cycle_start: now.toISOString() }
+        await supabase.from('organizations').update(cycleUpdate).eq('id', profile.org_id)
+        cycleUpdate = {}
+      }
+    }
+
+    const remaining = org.leads_limit - currentLeadsUsed
+    if (remaining <= 0) {
+      const resetDate = new Date(new Date(org.leads_cycle_start ?? now).getTime() + 30 * 86_400_000)
+      const daysLeft = Math.max(0, Math.ceil((resetDate.getTime() - now.getTime()) / 86_400_000))
+      return new Response(JSON.stringify({
+        error: `Cota de ${org.leads_limit} leads esgotada. Renova em ${daysLeft} dia${daysLeft !== 1 ? 's' : ''} (${resetDate.toLocaleDateString('pt-BR')}).`,
+        quota_remaining: 0, reset_in_days: daysLeft,
+      }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+
+    const body: CollectRequest = await req.json()
+    const maxResults = Math.min(body.maxResults ?? 20, remaining, 100)
+
+    // ── Reserva atômica de slots de quota ─────────────────────────────────────
+    // UPDATE só executa se leads_used + maxResults <= leads_limit (prevenção de race condition)
+    const serviceClient = createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
+    const { data: reserved, error: reserveErr } = await serviceClient
+      .from('organizations')
+      .update({ leads_used: currentLeadsUsed + maxResults, ...cycleUpdate })
+      .eq('id', profile.org_id)
+      .lte('leads_used', org.leads_limit - maxResults)
+      .select('leads_used')
+      .maybeSingle()
+
+    if (reserveErr || !reserved) {
+      // Outra requisição concorrente consumiu a cota — retorna erro de quota
+      const resetDate = new Date(new Date(org.leads_cycle_start ?? now).getTime() + 30 * 86_400_000)
+      const daysLeft = Math.max(0, Math.ceil((resetDate.getTime() - now.getTime()) / 86_400_000))
+      return new Response(JSON.stringify({
+        error: `Cota insuficiente para reservar ${maxResults} leads. Tente com um número menor ou aguarde a renovação em ${daysLeft} dia${daysLeft !== 1 ? 's' : ''}.`,
+        quota_remaining: remaining, reset_in_days: daysLeft,
+      }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+    // cycleUpdate já foi aplicado na reserva acima — zerar para não reaplicar depois
+    cycleUpdate = {}
+    const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')!
+
+    // ── Geocode location (only when provided, helps build smart expansion) ─────
+    // We do this in parallel with the main search to avoid adding latency
+    const geoPromise = body.location
+      ? geocodeLocation(body.location, mapsKey)
+      : Promise.resolve(null)
+
+    // ── Main query ─────────────────────────────────────────────────────────────
+    const mainSearchQ = body.location
+      ? `${body.query} em ${body.location}`
+      : body.query
+
+    const mainEntry: QueryEntry = {
+      searchQ: mainSearchQ,
+      queryText: body.query,
+      locText: body.location,
+    }
+
+    // ── Collect loop ───────────────────────────────────────────────────────────
+    const seenPlaceIds = new Set<string>()
+    const newPlacesToInsert: PlaceBasic[] = []
+    let totalSkipped = 0
+    let apiCallsUsed = 0
+    let cacheHitsUsed = 0
+    let expansionPool: QueryEntry[] = []
+    let poolBuilt = false
+
+    // Process main query first, build expansion pool after we know the geo + result count
+    const allEntries: QueryEntry[] = [mainEntry] // will be extended lazily
+
+    for (let i = 0; i < allEntries.length; i++) {
+      if (newPlacesToInsert.length >= maxResults) break
+      if (apiCallsUsed >= 4) break
+
+      const entry = allEntries[i]
+      const lookup = await getPlacesWithCache(
+        entry.searchQ, entry.queryText, entry.locText,
+        profile.org_id, supabase, mapsKey,
+      )
+
+      lookup.fromCache ? cacheHitsUsed++ : apiCallsUsed++
+
+      // Cross-query dedup
+      const unseen = lookup.places.filter(p => !seenPlaceIds.has(p.place_id))
+      unseen.forEach(p => seenPlaceIds.add(p.place_id))
+      if (unseen.length === 0) {
+        // This zone is fully seen — keep going if expansion pool has more
+        if (!poolBuilt && body.location) {
+          const geo = await geoPromise
+          expansionPool = buildExpansionPool(body.query, body.location, geo)
+          allEntries.push(...expansionPool)
+          poolBuilt = true
+        }
+        continue
+      }
+
+      // DB dedup: find which are truly new for this org
+      const { data: existing } = await supabase
+        .from('leads')
+        .select('source_id')
+        .eq('org_id', profile.org_id)
+        .eq('source', 'google_maps')
+        .in('source_id', unseen.map(p => p.place_id))
+
+      const existingIds = new Set((existing ?? []).map((r: { source_id: string }) => r.source_id).filter(Boolean))
+      const trueNew = unseen.filter(p => !existingIds.has(p.place_id))
+      totalSkipped += unseen.length - trueNew.length
+
+      newPlacesToInsert.push(...trueNew.slice(0, maxResults - newPlacesToInsert.length))
+
+      // Decide whether to expand to next zone/region
+      const dupRate = unseen.length > 0 ? (unseen.length - trueNew.length) / unseen.length : 0
+      const shouldExpand = dupRate >= 0.7 || (trueNew.length === 0)
+
+      if (shouldExpand && !poolBuilt && body.location) {
+        const geo = await geoPromise
+        expansionPool = buildExpansionPool(body.query, body.location, geo)
+        allEntries.push(...expansionPool)
+        poolBuilt = true
+      } else if (!shouldExpand) {
+        // Good yield from this query — don't waste API on expansion
+        break
+      }
+    }
+
+    // ── Fetch details ONLY for new places that will be inserted ───────────────
+    const detailedPlaces = newPlacesToInsert.length > 0
+      ? await fetchDetails(newPlacesToInsert, mapsKey)
+      : []
+
+    // ── Insert ────────────────────────────────────────────────────────────────
+    const toInsert = detailedPlaces.map(p => ({
+      org_id: profile.org_id,
+      name: p.name,
+      address: p.formatted_address ?? null,
+      phone: p.international_phone_number ?? p.formatted_phone_number ?? null,
+      website: p.website ?? null,
+      rating: p.rating ?? null,
+      category: p.types?.[0]?.replace(/_/g, ' ') ?? null,
+      source: 'google_maps',
+      source_id: p.place_id,
+      status: 'novo' as const,
+      photo_url: p.photo_url ?? null,
+    }))
+
+    let insertedCount = 0
+    let insertedIds: string[] = []
+    if (toInsert.length > 0) {
+      const { data: inserted, error: insertError } = await supabase
+        .from('leads').insert(toInsert).select('id')
+      if (insertError) throw new Error(insertError.message ?? JSON.stringify(insertError))
+      insertedCount = inserted?.length ?? 0
+      insertedIds = (inserted ?? []).map((r: { id: string }) => r.id)
+    }
+
+    // Liberar slots reservados mas não utilizados (dedup ou resultados insuficientes do Maps)
+    const unusedSlots = maxResults - insertedCount
+    if (unusedSlots > 0) {
+      await serviceClient
+        .from('organizations')
+        .update({ leads_used: reserved.leads_used - unusedSlots })
+        .eq('id', profile.org_id)
+    }
+
+    // Dispara lead_created para cada lead novo (fire-and-forget garantido com allSettled)
+    if (insertedIds.length > 0) {
+      Promise.allSettled(
+        insertedIds.map(leadId =>
+          fetch(`${SUPABASE_URL_ENV}/functions/v1/trigger-processor`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            },
+            body: JSON.stringify({ event: 'lead_created', lead_id: leadId, org_id: profile.org_id }),
+          })
+        )
+      ).catch(e => console.error('trigger-processor lead_created batch failed:', e))
+    }
+
+    return new Response(JSON.stringify({
+      inserted: insertedCount,
+      skipped: totalSkipped,
+      quota_remaining: remaining - insertedCount,
+      api_calls_used: apiCallsUsed,
+      cache_hits: cacheHitsUsed,
+      auto_expanded: apiCallsUsed + cacheHitsUsed > 1,
+      queries_tried: apiCallsUsed + cacheHitsUsed,
+    }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+
+  } catch (err) {
+    console.error(err)
+    const message = err instanceof Error ? err.message
+      : (err && typeof err === 'object' && 'message' in err) ? String((err as { message: unknown }).message)
+      : JSON.stringify(err)
+    return new Response(JSON.stringify({ error: message }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+})

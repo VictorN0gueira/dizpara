@@ -1,0 +1,65 @@
+import { Outlet, Navigate, Link, useLocation } from 'react-router-dom'
+import { WarningCircle } from '@phosphor-icons/react'
+import Sidebar from './Sidebar'
+import Header from './Header'
+import { useOrg } from '@/contexts/OrgContext'
+
+export default function AppLayout() {
+  const { needsPlan, isInGrace, isOverdue, graceDaysLeft, loading } = useOrg()
+  const location = useLocation()
+
+  // Durante carregamento inicial da org, mantém o shell visível com spinner no conteúdo
+  // para evitar tela branca. NÃO retorna null.
+  if (loading) {
+    return (
+      <div className="flex h-screen bg-white dark:bg-zinc-950 overflow-hidden">
+        <Sidebar />
+        <div className="flex-1 flex flex-col min-w-0">
+          <Header />
+          <main className="flex-1 overflow-y-auto scrollbar-thin bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center">
+            <div className="w-7 h-7 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
+          </main>
+        </div>
+      </div>
+    )
+  }
+
+  // Sem plano pago — onboarding gate
+  if (needsPlan && location.pathname !== '/billing') {
+    return <Navigate to="/billing?welcome=true" replace />
+  }
+
+  // Grace period expirado — bloqueia acesso igual ao sem plano
+  if (isOverdue && location.pathname !== '/billing') {
+    return <Navigate to="/billing?overdue=true" replace />
+  }
+
+  return (
+    <div className="flex h-screen bg-white dark:bg-zinc-950 overflow-hidden">
+      <Sidebar />
+      <div className="flex-1 flex flex-col min-w-0">
+        <Header />
+
+        {/* Banner de aviso durante o grace period */}
+        {isInGrace && (
+          <div className="flex items-center gap-3 px-5 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800 flex-shrink-0">
+            <WarningCircle size={16} weight="fill" className="text-amber-500 flex-shrink-0" />
+            <p className="text-sm text-amber-800 dark:text-amber-300 font-medium">
+              Pagamento pendente — seu acesso será suspenso em{' '}
+              <strong>{graceDaysLeft} {graceDaysLeft === 1 ? 'dia' : 'dias'}</strong>.{' '}
+              <Link to="/billing" className="underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-200 transition-colors">
+                Regularizar agora
+              </Link>
+            </p>
+          </div>
+        )}
+
+        <main className="flex-1 overflow-y-auto scrollbar-thin bg-zinc-50 dark:bg-zinc-900">
+          <div className="p-5 md:p-7 max-w-screen-2xl mx-auto animate-fade-in">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}

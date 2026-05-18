@@ -1,0 +1,616 @@
+import { useState, useMemo, useCallback } from 'react'
+import { useParams, Link } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  ArrowLeft, MagnifyingGlass, Plus, X, Check,
+  EnvelopeSimple, Phone, MapPin, Tag, UserMinus,
+  CheckSquare, Square, UsersThree, PencilSimple,
+  WarningCircle, CaretDown,
+} from '@phosphor-icons/react'
+import { supabase, db } from '@/lib/supabase'
+import { invalidateGroups } from '@/lib/invalidate'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+} from '@/components/ui/dialog'
+import { AlertDialog } from '@/components/ui/alert-dialog'
+import { toast } from 'sonner'
+import type { DbLeadGroup, DbLead } from '@/types/database'
+import { GroupIcon, GroupFormDialog } from '@/pages/LeadGroups'
+
+// ── Tipos locais ──────────────────────────────────────────────────────────────
+interface MemberWithLead {
+  id: string
+  lead_id: string
+  added_at: string
+  leads: DbLead | null
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  novo:        'Novo',
+  em_contato:  'Em contato',
+  convertido:  'Convertido',
+  descartado:  'Descartado',
+}
+const STATUS_VARIANT: Record<string, 'default' | 'success' | 'warning' | 'destructive' | 'secondary'> = {
+  novo:       'default',
+  em_contato: 'warning',
+  convertido: 'success',
+  descartado: 'destructive',
+}
+
+// ── Modal de adição de leads ──────────────────────────────────────────────────
+function AddLeadsDialog({
+  open, group, existingLeadIds, onClose,
+}: {
+  open: boolean
+  group: DbLeadGroup
+  existingLeadIds: string[]
+  onClose: () => void
+}) {
+  const { org } = useOrg()
+  const qc = useQueryClient()
+  const [search, setSearch]           = useState('')
+  const [selected, setSelected]       = useState<Set<string>>(new Set())
+  const [filterStatus, setFilterStatus] = useState('todos')
+
+  const { data: availableLeads = [], isLoading } = useQuery<DbLead[]>({
+    queryKey: ['available-leads', group.id, existingLeadIds.join(',')],
+    queryFn: async () => {
+      let query = supabase
+        .from('leads')
+        .select('id, name, email, phone, city, category, status, created_at')
+        .order('name')
+        .limit(500)
+      if (existingLeadIds.length > 0) {
+        query = query.not('id', 'in', `(${existingLeadIds.join(',')})`)
+      }
+      const { data } = await query
+      return (data ?? []) as DbLead[]
+    },
+    enabled: open,
+  })
+
+  const filtered = useMemo(() => {
+    let list = availableLeads
+    if (search) {
+      const q = search.toLowerCase()
+      list = list.filter(l =>
+        l.name.toLowerCase().includes(q) ||
+        (l.email ?? '').toLowerCase().includes(q) ||
+        (l.phone ?? '').toLowerCase().includes(q) ||
+        (l.city ?? '').toLowerCase().includes(q)
+      )
+    }
+    if (filterStatus !== 'todos') list = list.filter(l => l.status === filterStatus)
+    return list
+  }, [availableLeads, search, filterStatus])
+
+  const toggleAll = useCallback(() => {
+    setSelected(prev =>
+      prev.size === filtered.length ? new Set() : new Set(filtered.map(l => l.id))
+    )
+  }, [filtered])
+
+  const toggle = useCallback((id: string) => {
+    setSelected(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }, [])
+
+  const addMutation = useMutation({
+    mutationFn: async () => {
+      const rows = [...selected].map(lead_id => ({
+        group_id: group.id, lead_id, org_id: org!.id,
+      }))
+      const { error } = await db.from('lead_group_members').insert(rows)
+      if (error) throw new Error(error.message)
+    },
+    onSuccess: () => {
+      toast.success(`${selected.size} lead${selected.size > 1 ? 's adicionados' : ' adicionado'} ao grupo!`)
+      invalidateGroups(qc)
+      setSelected(new Set()); setSearch(''); onClose()
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  function handleClose() { setSelected(new Set()); setSearch(''); setFilterStatus('todos'); onClose() }
+
+  const allSelected  = filtered.length > 0 && selected.size === filtered.length
+  const someSelected = selected.size > 0 && selected.size < filtered.length
+
+  return (
+    <Dialog open={open} onOpenChange={v => !v && handleClose()}>
+      <DialogContent className="max-w-2xl flex flex-col" style={{ maxHeight: '85vh' }}>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: group.color }}>
+              <GroupIcon name={group.icon} size={14} className="text-white" />
+            </div>
+            Adicionar leads — &ldquo;{group.name}&rdquo;
+          </DialogTitle>
+        </DialogHeader>
+
+        {/* Toolbar */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <Input placeholder="Buscar por nome, email, telefone, cidade..." value={search} onChange={e => setSearch(e.target.value)} className="pl-8 text-sm" />
+            {search && (
+              <button className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setSearch('')}>
+                <X size={13} />
+              </button>
+            )}
+          </div>
+          <div className="relative">
+            <select
+              value={filterStatus}
+              onChange={e => setFilterStatus(e.target.value)}
+              className="h-9 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
+            >
+              <option value="todos">Todos os status</option>
+              <option value="novo">Novo</option>
+              <option value="em_contato">Em contato</option>
+              <option value="convertido">Convertido</option>
+              <option value="descartado">Descartado</option>
+            </select>
+            <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          </div>
+        </div>
+
+        {/* Selecionar todos */}
+        <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+          <button className="flex items-center gap-1.5 hover:text-foreground transition-colors" onClick={toggleAll}>
+            {allSelected
+              ? <CheckSquare size={14} style={{ color: group.color }} />
+              : someSelected ? <CheckSquare size={14} /> : <Square size={14} />
+            }
+            {allSelected ? 'Desmarcar todos' : 'Selecionar todos'}
+          </button>
+          <span>{filtered.length} lead{filtered.length !== 1 ? 's' : ''} disponíveis</span>
+        </div>
+
+        {/* Lista */}
+        <div className="flex-1 overflow-y-auto rounded-xl border divide-y" style={{ minHeight: 0, maxHeight: '45vh' }}>
+          {isLoading ? (
+            <div className="p-8 text-center text-sm text-muted-foreground">Carregando leads...</div>
+          ) : filtered.length === 0 ? (
+            <div className="p-10 text-center">
+              <UsersThree size={32} className="text-muted-foreground/30 mx-auto mb-2" />
+              <p className="text-sm text-muted-foreground">
+                {availableLeads.length === 0 ? 'Todos os leads já estão neste grupo' : 'Nenhum resultado para essa busca'}
+              </p>
+            </div>
+          ) : (
+            filtered.map(lead => {
+              const isSel = selected.has(lead.id)
+              return (
+                <button
+                  key={lead.id} onClick={() => toggle(lead.id)}
+                  className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-muted/50 transition-colors"
+                  style={isSel ? { background: `${group.color}0d` } : {}}
+                >
+                  <div
+                    className="w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-all"
+                    style={isSel ? { background: group.color, borderColor: group.color } : { borderColor: '#d1d5db' }}
+                  >
+                    {isSel && <Check size={11} className="text-white" weight="bold" />}
+                  </div>
+                  <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0" style={{ background: isSel ? group.color : '#94a3b8' }}>
+                    {lead.name.slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-foreground truncate">{lead.name}</p>
+                    <div className="flex items-center gap-3 mt-0.5">
+                      {lead.email && (
+                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground truncate max-w-[160px]">
+                          <EnvelopeSimple size={10} />{lead.email}
+                        </span>
+                      )}
+                      {lead.city && (
+                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <MapPin size={10} />{lead.city}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <Badge variant={STATUS_VARIANT[lead.status] ?? 'secondary'} className="text-[10px] flex-shrink-0">
+                    {STATUS_LABEL[lead.status] ?? lead.status}
+                  </Badge>
+                </button>
+              )
+            })
+          )}
+        </div>
+
+        <DialogFooter className="border-t pt-3">
+          <div className="flex items-center justify-between w-full">
+            <p className="text-sm text-muted-foreground">
+              {selected.size > 0
+                ? <span className="font-semibold" style={{ color: group.color }}>{selected.size} selecionado{selected.size > 1 ? 's' : ''}</span>
+                : 'Selecione os leads para adicionar'
+              }
+            </p>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={handleClose}>Cancelar</Button>
+              <Button
+                onClick={() => addMutation.mutate()}
+                disabled={selected.size === 0 || addMutation.isPending}
+                style={selected.size > 0 ? { background: group.color, color: '#fff' } : {}}
+              >
+                {addMutation.isPending
+                  ? 'Adicionando...'
+                  : `Adicionar${selected.size > 0 ? ` ${selected.size}` : ''} lead${selected.size !== 1 ? 's' : ''}`}
+              </Button>
+            </div>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ── Página de detalhe ─────────────────────────────────────────────────────────
+export default function LeadGroupDetailPage() {
+  const { id } = useParams<{ id: string }>()
+  const qc = useQueryClient()
+
+  const [search, setSearch]               = useState('')
+  const [filterStatus, setFilterStatus]   = useState('todos')
+  const [addOpen, setAddOpen]             = useState(false)
+  const [editOpen, setEditOpen]           = useState(false)
+  const [removeTarget, setRemoveTarget]   = useState<MemberWithLead | null>(null)
+  const [bulkSelected, setBulkSelected]   = useState<Set<string>>(new Set())
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
+
+  const { data: group, isLoading: loadingGroup } = useQuery<DbLeadGroup>({
+    queryKey: ['lead-group', id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('lead_groups').select('*').eq('id', id!).single()
+      if (error) throw error
+      return data as DbLeadGroup
+    },
+    enabled: !!id,
+  })
+
+  const { data: members = [], isLoading: loadingMembers } = useQuery<MemberWithLead[]>({
+    queryKey: ['group-members', id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('lead_group_members')
+        .select('id, lead_id, added_at, leads(*)')
+        .eq('group_id', id!)
+        .order('added_at', { ascending: false })
+      if (error) throw error
+      return (data ?? []) as MemberWithLead[]
+    },
+    enabled: !!id,
+  })
+
+  const removeMutation = useMutation({
+    mutationFn: async (memberId: string) => {
+      const { error } = await db.from('lead_group_members').delete().eq('id', memberId)
+      if (error) throw new Error(error.message)
+    },
+    onSuccess: () => {
+      toast.success('Lead removido do grupo.')
+      invalidateGroups(qc)
+      setRemoveTarget(null)
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const bulkRemoveMutation = useMutation({
+    mutationFn: async (memberIds: string[]) => {
+      const { error } = await db.from('lead_group_members').delete().in('id', memberIds)
+      if (error) throw new Error(error.message)
+    },
+    onSuccess: () => {
+      toast.success(`${bulkSelected.size} lead${bulkSelected.size > 1 ? 's removidos' : ' removido'}.`)
+      invalidateGroups(qc)
+      setBulkSelected(new Set())
+      setBulkDeleteOpen(false)
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const filtered = useMemo(() => {
+    let list = members
+    if (search) {
+      const q = search.toLowerCase()
+      list = list.filter(m =>
+        (m.leads?.name ?? '').toLowerCase().includes(q) ||
+        (m.leads?.email ?? '').toLowerCase().includes(q) ||
+        (m.leads?.phone ?? '').toLowerCase().includes(q) ||
+        (m.leads?.city ?? '').toLowerCase().includes(q)
+      )
+    }
+    if (filterStatus !== 'todos') list = list.filter(m => m.leads?.status === filterStatus)
+    return list
+  }, [members, search, filterStatus])
+
+  const existingLeadIds = useMemo(() => members.map(m => m.lead_id), [members])
+  const withEmail  = members.filter(m => m.leads?.email).length
+  const withPhone  = members.filter(m => m.leads?.phone).length
+  const allChecked = filtered.length > 0 && bulkSelected.size === filtered.length
+  const someChecked = bulkSelected.size > 0 && bulkSelected.size < filtered.length
+
+  function toggleBulk(memberId: string) {
+    setBulkSelected(prev => {
+      const next = new Set(prev)
+      next.has(memberId) ? next.delete(memberId) : next.add(memberId)
+      return next
+    })
+  }
+  function toggleAllBulk() {
+    setBulkSelected(allChecked ? new Set() : new Set(filtered.map(m => m.id)))
+  }
+
+  if (loadingGroup) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="w-8 h-8 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
+      </div>
+    )
+  }
+  if (!group) {
+    return (
+      <div className="text-center py-20">
+        <p className="text-muted-foreground">Grupo não encontrado.</p>
+        <Link to="/groups"><Button variant="outline" className="mt-4">Voltar</Button></Link>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* ── Hero ── */}
+      <div
+        className="rounded-3xl overflow-hidden relative"
+        style={{ background: `linear-gradient(135deg, ${group.color}25 0%, ${group.color}0f 100%)`, border: `1.5px solid ${group.color}30` }}
+      >
+        <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full opacity-10" style={{ background: group.color }} />
+        <div className="absolute right-32 bottom-4 w-16 h-16 rounded-full opacity-5" style={{ background: group.color }} />
+
+        <div className="relative p-6 sm:p-8">
+          <Link to="/groups" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors mb-5">
+            <ArrowLeft size={13} /> Grupos de Leads
+          </Link>
+
+          <div className="flex flex-col sm:flex-row sm:items-start gap-5">
+            <div
+              className="w-16 h-16 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-lg"
+              style={{ background: group.color, boxShadow: `0 8px 24px ${group.color}50` }}
+            >
+              <GroupIcon name={group.icon} size={28} className="text-white" />
+            </div>
+
+            <div className="flex-1 min-w-0">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <h2 className="text-2xl font-extrabold text-foreground">{group.name}</h2>
+                  {group.description && <p className="text-sm text-muted-foreground mt-1">{group.description}</p>}
+                </div>
+                <Button variant="outline" size="sm" onClick={() => setEditOpen(true)} className="gap-1.5 flex-shrink-0">
+                  <PencilSimple size={13} /> Editar grupo
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap gap-3 mt-4">
+                {[
+                  { label: 'leads no grupo', value: members.length, icon: UsersThree },
+                  { label: 'com e-mail',     value: withEmail,      icon: EnvelopeSimple },
+                  { label: 'com telefone',   value: withPhone,      icon: Phone },
+                ].map(s => (
+                  <div
+                    key={s.label}
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium"
+                    style={{ background: `${group.color}18`, color: group.color, border: `1px solid ${group.color}30` }}
+                  >
+                    <s.icon size={12} weight="fill" />
+                    <span className="font-bold">{s.value}</span>
+                    <span className="opacity-70">{s.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Toolbar ── */}
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="relative flex-1 min-w-[200px]">
+          <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <Input placeholder="Buscar leads no grupo..." value={search} onChange={e => setSearch(e.target.value)} className="pl-8" />
+          {search && (
+            <button className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setSearch('')}>
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
+        <div className="relative">
+          <select
+            value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
+            className="h-9 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
+          >
+            <option value="todos">Todos os status</option>
+            <option value="novo">Novo</option>
+            <option value="em_contato">Em contato</option>
+            <option value="convertido">Convertido</option>
+            <option value="descartado">Descartado</option>
+          </select>
+          <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+        </div>
+
+        {bulkSelected.size > 0 && (
+          <Button variant="destructive" size="sm" onClick={() => setBulkDeleteOpen(true)} className="gap-1.5">
+            <UserMinus size={14} />
+            Remover {bulkSelected.size} selecionado{bulkSelected.size > 1 ? 's' : ''}
+          </Button>
+        )}
+
+        <Button onClick={() => setAddOpen(true)} className="gap-1.5 ml-auto" style={{ background: group.color, color: '#fff' }}>
+          <Plus size={14} weight="bold" /> Adicionar leads
+        </Button>
+      </div>
+
+      {/* ── Tabela ── */}
+      <div className="rounded-2xl border bg-card overflow-hidden">
+        {/* Cabeçalho */}
+        <div className="px-4 py-3 border-b bg-muted/30 flex items-center gap-3">
+          <button
+            className="w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-all"
+            style={allChecked ? { background: group.color, borderColor: group.color } : someChecked ? { background: `${group.color}50`, borderColor: group.color } : { borderColor: '#d1d5db' }}
+            onClick={toggleAllBulk}
+          >
+            {(allChecked || someChecked) && <Check size={10} className="text-white" weight="bold" />}
+          </button>
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex-1">Lead</span>
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide hidden sm:block w-36">Contato</span>
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide hidden md:block w-28">Cidade</span>
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide hidden lg:block w-24">Status</span>
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide hidden lg:block w-32">Adicionado</span>
+          <span className="w-8" />
+        </div>
+
+        {loadingMembers ? (
+          <div className="py-16 text-center text-sm text-muted-foreground">Carregando leads...</div>
+        ) : filtered.length === 0 ? (
+          <div className="py-16 text-center">
+            <UsersThree size={36} className="text-muted-foreground/20 mx-auto mb-3" />
+            <p className="text-sm text-muted-foreground">
+              {members.length === 0 ? 'Este grupo ainda não tem leads.' : 'Nenhum lead corresponde ao filtro.'}
+            </p>
+            {members.length === 0 && (
+              <Button size="sm" className="mt-3 gap-1.5" style={{ background: group.color, color: '#fff' }} onClick={() => setAddOpen(true)}>
+                <Plus size={13} weight="bold" /> Adicionar primeiro lead
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="divide-y">
+            {filtered.map(member => {
+              const lead = member.leads
+              const isSel = bulkSelected.has(member.id)
+              return (
+                <div
+                  key={member.id}
+                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
+                  style={isSel ? { background: `${group.color}08` } : {}}
+                >
+                  <button
+                    className="w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-all"
+                    style={isSel ? { background: group.color, borderColor: group.color } : { borderColor: '#d1d5db' }}
+                    onClick={() => toggleBulk(member.id)}
+                  >
+                    {isSel && <Check size={10} className="text-white" weight="bold" />}
+                  </button>
+
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                    <div
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0"
+                      style={{ background: isSel ? group.color : '#94a3b8' }}
+                    >
+                      {(lead?.name ?? '?').slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-foreground truncate">{lead?.name ?? 'Lead desconhecido'}</p>
+                      {lead?.category && (
+                        <p className="text-[11px] text-muted-foreground flex items-center gap-1 truncate">
+                          <Tag size={9} />{lead.category}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="hidden sm:flex flex-col gap-0.5 w-36 min-w-0">
+                    {lead?.email && <span className="text-[11px] text-muted-foreground flex items-center gap-1 truncate"><EnvelopeSimple size={10} />{lead.email}</span>}
+                    {lead?.phone && <span className="text-[11px] text-muted-foreground flex items-center gap-1"><Phone size={10} />{lead.phone}</span>}
+                  </div>
+
+                  {lead?.city && (
+                    <span className="hidden md:flex items-center gap-1 text-[11px] text-muted-foreground w-28 truncate">
+                      <MapPin size={10} />{lead.city}
+                    </span>
+                  )}
+
+                  <div className="hidden lg:block w-24">
+                    {lead?.status && (
+                      <Badge variant={STATUS_VARIANT[lead.status] ?? 'secondary'} className="text-[10px]">
+                        {STATUS_LABEL[lead.status]}
+                      </Badge>
+                    )}
+                  </div>
+
+                  <span className="hidden lg:block text-[10px] text-muted-foreground w-32 text-right">
+                    {new Date(member.added_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: '2-digit' })}
+                  </span>
+
+                  <button
+                    onClick={() => setRemoveTarget(member)}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors flex-shrink-0"
+                    title="Remover do grupo"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {filtered.length > 0 && (
+          <div className="px-4 py-2.5 border-t bg-muted/20 flex items-center justify-between">
+            <p className="text-xs text-muted-foreground">
+              {filtered.length === members.length
+                ? `${members.length} lead${members.length !== 1 ? 's' : ''} no grupo`
+                : `${filtered.length} de ${members.length} exibidos`}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* ── Modais ── */}
+      <AddLeadsDialog open={addOpen} group={group} existingLeadIds={existingLeadIds} onClose={() => setAddOpen(false)} />
+
+      <GroupFormDialog
+        open={editOpen}
+        initial={group}
+        onClose={() => {
+          setEditOpen(false)
+          invalidateGroups(qc)
+        }}
+      />
+
+      <AlertDialog
+        open={!!removeTarget}
+        title={`Remover "${removeTarget?.leads?.name}" do grupo?`}
+        description="O lead não será excluído do sistema, apenas removido deste grupo."
+        confirmLabel="Remover"
+        variant="destructive"
+        onConfirm={() => removeTarget && removeMutation.mutate(removeTarget.id)}
+        onCancel={() => setRemoveTarget(null)}
+      />
+
+      <AlertDialog
+        open={bulkDeleteOpen}
+        title={`Remover ${bulkSelected.size} lead${bulkSelected.size > 1 ? 's' : ''} do grupo?`}
+        description={`Os leads serão removidos de "${group.name}" mas não serão apagados do sistema.`}
+        confirmLabel={`Remover ${bulkSelected.size} lead${bulkSelected.size > 1 ? 's' : ''}`}
+        variant="destructive"
+        onConfirm={() => bulkRemoveMutation.mutate([...bulkSelected])}
+        onCancel={() => setBulkDeleteOpen(false)}
+      />
+
+      {/* Warning icon decorativo para bulk delete */}
+      {bulkDeleteOpen && <WarningCircle size={0} className="hidden" />}
+    </div>
+  )
+}

@@ -1,0 +1,135 @@
+import { FileText } from '@phosphor-icons/react'
+import PublicLayout from '@/components/layout/PublicLayout'
+
+const sections = [
+  {
+    title: '1. Aceitação dos Termos',
+    body: `Ao criar uma conta ou acessar a plataforma DizPara, operada pela VN One Tecnologia da Informação Ltda. (CNPJ 62.924.262/0001-08), doravante denominada "DizPara", você concorda com estes Termos de Uso. Se você representar uma empresa, declara ter poderes para aceitar estes termos em nome da organização.
+
+Estes termos devem ser lidos em conjunto com nossa Política de Privacidade e com a Política de LGPD, que integram o presente instrumento por referência.`,
+  },
+  {
+    title: '2. Descrição do Serviço',
+    body: `O DizPara é uma plataforma SaaS (Software as a Service) de captura e disparo de leads que oferece:
+
+• Coleta de dados de empresas via Google Maps Places API, incluindo nome, telefone, e-mail, endereço e avaliações;
+• Disparo de campanhas por e-mail via servidor SMTP configurado pelo próprio usuário;
+• Disparo de mensagens via WhatsApp mediante integração com Evolution API;
+• Dashboard de acompanhamento de métricas de campanhas;
+• Gestão multi-usuário com isolamento de dados por organização.
+
+O serviço é fornecido em modelo de assinatura mensal, com planos Básico, Profissional e Elite.`,
+  },
+  {
+    title: '3. Cadastro e Conta',
+    body: `Para utilizar o DizPara, você deve: (a) ter pelo menos 18 anos ou a maioridade legal aplicável; (b) fornecer informações verdadeiras e completas no cadastro; (c) manter suas credenciais de acesso em segurança; (d) notificar imediatamente o DizPara em caso de uso não autorizado da sua conta.
+
+Cada conta está vinculada a uma única organização. Você é responsável por todas as ações realizadas através da sua conta.`,
+  },
+  {
+    title: '4. Uso Aceitável',
+    body: `Ao utilizar o DizPara, você concorda em NÃO:
+
+• Enviar spam ou mensagens não solicitadas em volume que viole as políticas anti-spam (CAN-SPAM, LGPD, Marco Civil da Internet);
+• Coletar dados de pessoas físicas sem base legal adequada prevista na LGPD;
+• Usar a plataforma para phishing, golpes ou atividades fraudulentas;
+• Tentar burlar limites de cotas ou planos;
+• Revender ou sublicenciar o acesso à plataforma sem autorização prévia;
+• Realizar engenharia reversa do software.
+
+O DizPara pode suspender contas que violem estas diretrizes sem aviso prévio.`,
+  },
+  {
+    title: '5. Planos e Pagamento',
+    body: `Os planos de assinatura são cobrados mensalmente via cartão de crédito processado pelo Stripe. As cobranças são automáticas na data de renovação.
+
+Não há reembolso por períodos não utilizados, exceto quando exigido por lei. O downgrade de plano entra em vigor no próximo ciclo. O upgrade é imediato com ajuste proporcional (pro-rata).
+
+Os preços podem ser alterados com aviso de 30 dias. O uso continuado após a vigência do reajuste implica aceitação.`,
+  },
+  {
+    title: '6. Propriedade Intelectual',
+    body: `O DizPara e todos os seus elementos (código-fonte, design, marca, documentação) são propriedade exclusiva da VN One Tecnologia. A assinatura concede uma licença limitada, não exclusiva e intransferível para usar a plataforma.
+
+Seus dados (leads capturados, conteúdo de campanhas, configurações) permanecem de sua propriedade. Ao encerrar a conta, você tem 30 dias para exportar seus dados.`,
+  },
+  {
+    title: '7. Limitação de Responsabilidade',
+    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas do Meta; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps.
+
+A responsabilidade máxima do DizPara está limitada ao valor pago nos últimos 3 meses de assinatura.`,
+  },
+  {
+    title: '8. Privacidade e LGPD',
+    body: `O tratamento de dados pessoais pelo DizPara segue nossa Política de Privacidade e as disposições da Lei nº 13.709/2018 (LGPD). Dados de leads capturados ficam armazenados nos servidores do Supabase (AWS São Paulo - sa-east-1) e nunca são compartilhados com terceiros para fins comerciais.
+
+Consulte nossa Política de LGPD para detalhes sobre seus direitos como titular de dados.`,
+  },
+  {
+    title: '9. Rescisão',
+    body: `Você pode cancelar a assinatura a qualquer momento pelo painel de Faturamento. O acesso permanece ativo até o fim do período já pago. O DizPara pode encerrar contas que violem estes termos, com ou sem aviso prévio.
+
+Após o encerramento, os dados são mantidos por 90 dias em backup antes da exclusão definitiva.`,
+  },
+  {
+    title: '10. Disposições Gerais',
+    body: `Estes termos são regidos pela legislação brasileira. O foro eleito para dirimir eventuais conflitos é o da Comarca de Recife/PE, com renúncia a qualquer outro.
+
+Caso alguma disposição destes termos seja considerada inválida ou inexequível, as demais permanecem em plena vigência.
+
+Última atualização: 16 de maio de 2026.`,
+  },
+]
+
+export default function TermosPage() {
+  return (
+    <PublicLayout>
+      {/* Header */}
+      <section className="py-16 relative overflow-hidden" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>
+        <div className="absolute inset-0 opacity-10 pointer-events-none" style={{
+          backgroundImage: 'linear-gradient(rgba(9,192,224,0.2) 1px, transparent 1px), linear-gradient(90deg, rgba(9,192,224,0.2) 1px, transparent 1px)',
+          backgroundSize: '40px 40px',
+        }} />
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 relative z-10">
+          <div className="flex items-center gap-4 mb-6">
+            <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(9,192,224,0.15)', border: '1px solid rgba(9,192,224,0.3)' }}>
+              <FileText size={24} weight="fill" className="text-cyan-400" />
+            </div>
+            <div>
+              <p className="text-cyan-400 text-xs font-bold uppercase tracking-widest mb-1">Documento Legal</p>
+              <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
+            </div>
+          </div>
+          <p className="text-white/60">Última atualização: 16 de maio de 2026</p>
+        </div>
+      </section>
+
+      {/* Content */}
+      <section className="py-16 bg-background">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6">
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-10">
+            <p className="text-amber-800 text-sm">
+              <strong>Resumo rápido:</strong> O DizPara é uma ferramenta de prospecção. Você é responsável pelo conteúdo das campanhas que dispara e pelo cumprimento das leis anti-spam e da LGPD. Não é permitido usar a plataforma para fins ilícitos.
+            </p>
+          </div>
+
+          <div className="space-y-10">
+            {sections.map(s => (
+              <div key={s.title} className="scroll-mt-20">
+                <h2 className="text-xl font-bold text-foreground mb-4 pb-2 border-b border-border">{s.title}</h2>
+                <div className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">{s.body}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-16 p-6 rounded-2xl bg-muted/40 border border-border/60">
+            <p className="text-sm text-muted-foreground">
+              Dúvidas sobre estes termos? Entre em contato:{' '}
+              <a href="mailto:contato@vnone.com.br" className="font-semibold" style={{ color: '#0A0A93' }}>contato@vnone.com.br</a>
+            </p>
+          </div>
+        </div>
+      </section>
+    </PublicLayout>
+  )
+}

@@ -1,0 +1,201 @@
+import { useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
+import {
+  ChartBar,
+  Users,
+  UsersThree,
+  MegaphoneSimple,
+  CalendarBlank,
+  PlugsConnected,
+  CreditCard,
+  Gear,
+  PaperPlaneTilt,
+  CaretLeft,
+  CaretRight,
+  Lightning,
+  Robot,
+} from '@phosphor-icons/react'
+import { cn } from '@/lib/utils'
+import { useOrg } from '@/contexts/OrgContext'
+
+interface NavItem {
+  label: string
+  href: string
+  icon: React.ElementType
+}
+
+interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+const navGroups: NavGroup[] = [
+  {
+    label: 'Visão Geral',
+    items: [
+      { label: 'Dashboard', href: '/dashboard', icon: ChartBar },
+    ],
+  },
+  {
+    label: 'Prospecção',
+    items: [
+      { label: 'Leads', href: '/leads', icon: Users },
+      { label: 'Grupos', href: '/groups', icon: UsersThree },
+    ],
+  },
+  {
+    label: 'Campanhas',
+    items: [
+      { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple },
+      { label: 'Calendário', href: '/calendar', icon: CalendarBlank },
+      { label: 'Automações', href: '/automations', icon: Robot },
+    ],
+  },
+  {
+    label: 'Sistema',
+    items: [
+      { label: 'Conexões', href: '/connections', icon: PlugsConnected },
+      { label: 'Planos', href: '/billing', icon: CreditCard },
+      { label: 'Configurações', href: '/settings', icon: Gear },
+    ],
+  },
+]
+
+const planLabels: Record<string, string> = {
+  inicial: 'Inicial',
+  pro: 'Pro',
+  business: 'Business',
+}
+
+function isItemActive(href: string, pathname: string) {
+  if (href === '/campaigns') return pathname === '/campaigns' || pathname.startsWith('/campaigns/')
+  if (href === '/groups')    return pathname === '/groups'    || pathname.startsWith('/groups/')
+  return pathname === href
+}
+
+export default function Sidebar() {
+  const [collapsed, setCollapsed] = useState(false)
+  const location = useLocation()
+  const { org, leadsUsed, leadsLimit, leadsPercent, plan } = useOrg()
+
+  return (
+    <aside
+      className={cn(
+        'relative flex flex-col bg-white dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-in-out select-none flex-shrink-0',
+        collapsed ? 'w-[64px]' : 'w-[220px]',
+      )}
+    >
+      {/* Logo */}
+      <div className={cn(
+        'flex items-center h-[60px] border-b border-zinc-100 dark:border-zinc-800/80 flex-shrink-0',
+        collapsed ? 'justify-center px-0' : 'px-5 gap-2.5',
+      )}>
+        <div className="flex-shrink-0 w-8 h-8 rounded-xl flex items-center justify-center shadow-sm"
+          style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+        >
+          <PaperPlaneTilt size={15} weight="fill" className="text-white" />
+        </div>
+        {!collapsed && (
+          <span className="font-extrabold text-base text-zinc-900 dark:text-white tracking-tight">
+            DizPara
+          </span>
+        )}
+      </div>
+
+      {/* Nav */}
+      <nav className="flex-1 overflow-y-auto py-4 space-y-5 px-3">
+        {navGroups.map((group) => (
+          <div key={group.label}>
+            {!collapsed && (
+              <p className="text-[10px] font-black uppercase tracking-[0.13em] text-zinc-400 dark:text-zinc-600 px-2 mb-1.5">
+                {group.label}
+              </p>
+            )}
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const active = isItemActive(item.href, location.pathname)
+                return (
+                  <NavLink
+                    key={item.href}
+                    to={item.href}
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      'flex items-center rounded-xl px-2.5 py-2 text-sm font-semibold transition-all duration-150 group',
+                      active
+                        ? 'bg-brand-navy text-white shadow-sm'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100',
+                      collapsed && 'justify-center px-0 w-10 h-10 mx-auto',
+                    )}
+                  >
+                    <item.icon
+                      size={18}
+                      weight={active ? 'fill' : 'regular'}
+                      className={cn(
+                        'flex-shrink-0 transition-colors',
+                        !collapsed && 'mr-2.5',
+                        active ? 'text-white' : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
+                      )}
+                    />
+                    {!collapsed && (
+                      <span className="truncate">{item.label}</span>
+                    )}
+                  </NavLink>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Usage + Plan */}
+      {!collapsed && org && (
+        <div className="px-3 py-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-zinc-400 font-medium">Leads este mês</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-bold">
+              {planLabels[plan]}
+            </span>
+          </div>
+          <div>
+            <div className="h-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
+              <div
+                className={cn(
+                  'h-full rounded-full transition-all',
+                  leadsPercent > 90 ? 'bg-red-400' : leadsPercent > 70 ? 'bg-amber-400' : 'bg-brand-cyan',
+                )}
+                style={{ width: `${Math.min(leadsPercent, 100)}%` }}
+              />
+            </div>
+            <p className="text-[10px] text-zinc-400 mt-1">
+              {leadsUsed.toLocaleString('pt-BR')} / {leadsLimit.toLocaleString('pt-BR')} leads
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Upgrade CTA */}
+      {!collapsed && plan === 'inicial' && (
+        <NavLink
+          to="/billing"
+          className="mx-3 mb-3 flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors border"
+          style={{ background: 'rgba(10,10,147,0.05)', borderColor: 'rgba(10,10,147,0.12)' }}
+        >
+          <Lightning size={14} weight="fill" className="text-brand-blue flex-shrink-0" />
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-brand-navy dark:text-brand-blue leading-tight">Fazer upgrade</p>
+            <p className="text-[10px] text-zinc-400 leading-tight">WhatsApp + mais leads</p>
+          </div>
+        </NavLink>
+      )}
+
+      {/* Collapse toggle */}
+      <button
+        onClick={() => setCollapsed(!collapsed)}
+        className="absolute -right-3 top-[68px] w-6 h-6 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shadow-sm z-10"
+        title={collapsed ? 'Expandir menu' : 'Recolher menu'}
+      >
+        {collapsed ? <CaretRight size={10} /> : <CaretLeft size={10} />}
+      </button>
+    </aside>
+  )
+}

@@ -1,0 +1,116 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import nodemailer from 'npm:nodemailer'
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+// Bloqueia IPs privados/localhost para prevenir SSRF
+function isPrivateHost(host: string): boolean {
+  const h = host.trim().toLowerCase()
+  return (
+    h === 'localhost' ||
+    h === '0.0.0.0' ||
+    h === '::1' ||
+    /^127\./.test(h) ||
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+    /^169\.254\./.test(h) ||
+    /^fc00:/i.test(h) ||
+    /^fd[0-9a-f]{2}:/i.test(h) ||
+    /^metadata\.google\.internal/i.test(h)
+  )
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!
+
+    const authHeader = req.headers.get('Authorization')
+    if (!authHeader) throw new Error('Não autorizado')
+
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    })
+    const { data: { user }, error: authError } = await userClient.auth.getUser()
+    if (authError || !user) throw new Error('Sessão inválida')
+
+    const adminClient = createClient(supabaseUrl, serviceKey)
+    const { data: profile } = await adminClient
+      .from('profiles')
+      .select('org_id')
+      .eq('id', user.id)
+      .single()
+    if (!profile) throw new Error('Perfil não encontrado')
+
+    const { config_id } = await req.json()
+    if (!config_id) throw new Error('config_id obrigatório')
+
+    const { data: config, error: configErr } = await adminClient
+      .from('email_configs')
+      .select('*')
+      .eq('id', config_id)
+      .eq('org_id', profile.org_id)
+      .single()
+
+    if (configErr || !config) throw new Error('Configuração não encontrada')
+
+    // Bloquear hosts privados (SSRF)
+    if (isPrivateHost(config.smtp_host)) {
+      return new Response(JSON.stringify({ ok: false, error: 'Host SMTP inválido' }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: config.smtp_host,
+      port: config.smtp_port,
+      secure: config.smtp_port === 465,
+      auth: {
+        user: config.smtp_user,
+        pass: config.smtp_password,
+      },
+      tls: { rejectUnauthorized: false },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+    })
+
+    try {
+      await transporter.verify()
+    } catch (smtpErr: unknown) {
+      // Logar o erro real, mas não expor detalhes técnicos para o cliente
+      console.error('SMTP verify failed:', smtpErr)
+      const msg = smtpErr instanceof Error ? smtpErr.message : String(smtpErr)
+      // Erros comuns de credenciais / configuração — safe to show a hint
+      const safeMsg = /invalid login|authentication|credentials|535|534|530/i.test(msg)
+        ? 'Credenciais inválidas ou autenticação falhou'
+        : /connection|timeout|ECONNREFUSED|ETIMEDOUT/i.test(msg)
+        ? 'Não foi possível conectar ao servidor SMTP. Verifique host e porta.'
+        : 'Falha na conexão SMTP. Verifique as configurações.'
+      await adminClient.from('email_configs').update({ is_verified: false }).eq('id', config_id)
+      return new Response(JSON.stringify({ ok: false, error: safeMsg }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    await adminClient.from('email_configs').update({ is_verified: true }).eq('id', config_id)
+
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return new Response(JSON.stringify({ error: msg }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+})

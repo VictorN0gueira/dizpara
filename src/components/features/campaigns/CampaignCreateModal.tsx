@@ -1,0 +1,1526 @@
+import { useRef, useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { useQuery } from '@tanstack/react-query'
+import {
+  X,
+  EnvelopeSimple,
+  WhatsappLogo,
+  Users,
+  UsersThree,
+  CircleNotch,
+  MegaphoneSimple,
+  CalendarBlank,
+  Tag,
+  Check,
+  PaperPlaneTilt,
+  Clock,
+  Image,
+  FileText,
+  Paperclip,
+  Microphone,
+  Phone,
+  VideoCamera,
+  Gauge,
+  Lightning,
+  Timer,
+  Prohibit,
+  SunHorizon,
+  Plus,
+  Shuffle,
+} from '@phosphor-icons/react'
+import { supabase, db } from '@/lib/supabase'
+import { MessageTemplatesModal } from './MessageTemplates'
+import { AiMessageGenerator } from './AiMessageGenerator'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { CustomCalendar } from '@/components/ui/custom-calendar'
+import { CustomSelect } from '@/components/ui/custom-select'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed } from '@/types/database'
+
+const schema = z.object({
+  name: z.string().min(2, 'Mínimo 2 caracteres'),
+  channel: z.enum(['email', 'whatsapp']),
+  subject: z.string().optional(),
+  body_text: z.string().min(1, 'Mensagem obrigatória'),
+  email_config_id: z.string().optional(),
+  whatsapp_instance_id: z.string().optional(),
+  scheduled_at: z.string().optional(),
+})
+
+type FormData = z.infer<typeof schema>
+
+export interface CampaignPrefill {
+  id?: string
+  name?: string
+  channel?: CampaignChannel
+  subject?: string
+  body_text?: string
+  body_variants?: string[]
+  email_config_id?: string
+  whatsapp_instance_id?: string
+  scheduled_at?: string
+  send_speed?: SendSpeed
+  daily_limit?: number | null
+  random_interval?: boolean
+  work_hours_start?: string | null
+  work_hours_end?: string | null
+  end_at?: string | null
+}
+
+const VARIABLES: { tag: string; label: string; desc: string }[] = [
+  { tag: '{nome}', label: 'Nome', desc: 'Nome do lead' },
+  { tag: '{email}', label: 'Email', desc: 'Email do lead' },
+  { tag: '{telefone}', label: 'Telefone', desc: 'Telefone do lead' },
+  { tag: '{cidade}', label: 'Cidade', desc: 'Cidade do lead' },
+  { tag: '{empresa}', label: 'Empresa', desc: 'Categoria/empresa' },
+  { tag: '{data}', label: 'Data', desc: 'Data atual (DD/MM/AAAA)' },
+  { tag: '{hora}', label: 'Hora', desc: 'Hora atual (HH:MM)' },
+]
+
+const STEPS = [
+  { title: 'Canal', subtitle: 'Tipo de disparo', icon: MegaphoneSimple },
+  { title: 'Mensagem', subtitle: 'Texto e mídia', icon: EnvelopeSimple },
+  { title: 'Destinatários', subtitle: 'Selecionar leads', icon: Users },
+  { title: 'Agendamento', subtitle: 'Data e hora do envio', icon: CalendarBlank },
+]
+
+// ── WhatsApp phone mockup ─────────────────────────────────────────────────────
+function WhatsAppPhonePreview({
+  body,
+  mediaPreviewUrl,
+  mediaType,
+}: {
+  body: string
+  mediaPreviewUrl: string | null
+  mediaType: string | null
+}) {
+  const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+  // Replace variables with example values for preview
+  const previewText = body
+    .replace(/\{nome\}/g, 'João Silva')
+    .replace(/\{email\}/g, 'joao@email.com')
+    .replace(/\{telefone\}/g, '(11) 98765-4321')
+    .replace(/\{cidade\}/g, 'São Paulo')
+    .replace(/\{empresa\}/g, 'Restaurante Bom Sabor')
+    .replace(/\{data\}/g, new Date().toLocaleDateString('pt-BR'))
+    .replace(/\{hora\}/g, time)
+    || 'Mensagem da campanha aparecerá aqui...'
+
+  return (
+    <div className="flex flex-col items-center w-full px-3 py-4">
+      <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3">
+        Preview WhatsApp
+      </p>
+
+      {/* Phone frame */}
+      <div className="w-[188px] bg-[#111] rounded-[36px] p-[6px] shadow-2xl border border-white/10 ring-1 ring-white/5">
+        {/* Notch */}
+        <div className="flex justify-center mb-1">
+          <div className="w-12 h-1 bg-[#333] rounded-full" />
+        </div>
+
+        {/* Screen */}
+        <div className="rounded-[28px] overflow-hidden flex flex-col" style={{ height: 360, background: '#E5DDD5' }}>
+
+          {/* WA Header */}
+          <div className="flex items-center gap-2 px-3 py-2 flex-shrink-0" style={{ background: '#075E54' }}>
+            <div
+              className="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold text-[11px] flex-shrink-0"
+              style={{ background: '#128C7E' }}
+            >
+              J
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-white text-[11px] font-semibold leading-tight">João Silva</p>
+              <p className="text-[9px]" style={{ color: 'rgba(255,255,255,0.6)' }}>online</p>
+            </div>
+            <Phone size={12} className="text-white/60" weight="fill" />
+            <VideoCamera size={12} className="text-white/60" weight="fill" />
+          </div>
+
+          {/* Chat background */}
+          <div
+            className="flex-1 p-2 overflow-hidden flex flex-col justify-end gap-1"
+            style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'20\' height=\'20\' viewBox=\'0 0 20 20\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cpath d=\'M0 0h20v20H0V0zm10 17.5c4.14 0 7.5-3.36 7.5-7.5S14.14 2.5 10 2.5 2.5 5.86 2.5 10s3.36 7.5 7.5 7.5z\' fill=\'%23B9B9B9\' fill-opacity=\'0.08\' fill-rule=\'evenodd\'/%3E%3C/svg%3E")' }}
+          >
+            {/* Received message bubble */}
+            <div className="max-w-[88%] self-start">
+              <div
+                className="rounded-b-2xl rounded-tr-2xl shadow-sm overflow-hidden"
+                style={{ background: '#fff' }}
+              >
+                {/* Media preview */}
+                {mediaPreviewUrl && mediaType === 'image' && (
+                  <img
+                    src={mediaPreviewUrl}
+                    alt="preview"
+                    className="w-full object-cover"
+                    style={{ maxHeight: 100 }}
+                  />
+                )}
+                {mediaPreviewUrl && (mediaType === 'document' || mediaType === 'pdf') && (
+                  <div className="flex items-center gap-2 px-2 py-2" style={{ background: '#f0f0f0' }}>
+                    <div className="w-7 h-7 rounded flex items-center justify-center" style={{ background: '#2196F3' }}>
+                      <FileText size={14} className="text-white" weight="fill" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[10px] text-gray-700 font-medium truncate">documento.pdf</p>
+                      <p className="text-[9px] text-gray-400">PDF</p>
+                    </div>
+                  </div>
+                )}
+                {mediaPreviewUrl && mediaType === 'video' && (
+                  <div className="relative flex items-center justify-center" style={{ height: 72, background: '#000' }}>
+                    <VideoCamera size={22} className="text-white/70" weight="fill" />
+                    <span className="absolute bottom-1 right-1 text-white text-[9px] bg-black/50 px-1 rounded">0:15</span>
+                  </div>
+                )}
+
+                {/* Text */}
+                <div className="px-2 py-1.5">
+                  <p className="text-[11px] text-gray-800 whitespace-pre-wrap leading-relaxed break-words">
+                    {previewText.slice(0, 200)}{previewText.length > 200 ? '...' : ''}
+                  </p>
+                  <p className="text-[9px] text-right mt-0.5" style={{ color: '#999' }}>
+                    {time} ✓✓
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* WA Input bar */}
+          <div className="flex items-center gap-1.5 px-2 py-1.5 flex-shrink-0" style={{ background: '#F0F0F0' }}>
+            <div className="flex-1 rounded-full px-3 py-1 flex items-center" style={{ background: '#fff' }}>
+              <p className="text-[9px]" style={{ color: '#aaa' }}>Mensagem</p>
+            </div>
+            <div className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: '#075E54' }}>
+              <Microphone size={10} className="text-white" weight="fill" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p className="text-[9px] text-muted-foreground mt-2 text-center leading-tight">
+        Prévia de como o destinatário<br />verá a mensagem
+      </p>
+    </div>
+  )
+}
+
+// ── Media upload section ──────────────────────────────────────────────────────
+function MediaUploadSection({
+  mediaFile,
+  mediaPreviewUrl,
+  mediaType,
+  onSelect,
+  onRemove,
+  fileInputRef,
+}: {
+  mediaFile: File | null
+  mediaPreviewUrl: string | null
+  mediaType: string | null
+  onSelect: (e: React.ChangeEvent<HTMLInputElement>) => void
+  onRemove: () => void
+  fileInputRef: React.RefObject<HTMLInputElement>
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label className="flex items-center gap-1.5">
+        <Paperclip size={12} className="text-muted-foreground" />
+        Mídia anexada <span className="text-muted-foreground font-normal">(opcional)</span>
+      </Label>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,video/mp4,video/quicktime,application/pdf,.doc,.docx"
+        className="hidden"
+        onChange={onSelect}
+      />
+
+      {!mediaFile ? (
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="w-full border-2 border-dashed border-border rounded-xl p-4 flex flex-col items-center gap-2 text-muted-foreground hover:border-brand-blue/40 hover:bg-brand-blue/3 transition-all group"
+        >
+          <div className="flex gap-3">
+            <Image size={20} className="opacity-50 group-hover:opacity-80 group-hover:text-brand-blue transition-all" weight="duotone" />
+            <FileText size={20} className="opacity-50 group-hover:opacity-80 group-hover:text-brand-blue transition-all" weight="duotone" />
+            <VideoCamera size={20} className="opacity-50 group-hover:opacity-80 group-hover:text-brand-blue transition-all" weight="duotone" />
+          </div>
+          <div className="text-center">
+            <p className="text-xs font-medium group-hover:text-brand-blue transition-colors">Clique para anexar arquivo</p>
+            <p className="text-[10px] mt-0.5">Imagem, vídeo, PDF ou documento · Máx 50 MB</p>
+          </div>
+        </button>
+      ) : (
+        <div className="flex items-center gap-3 p-3 rounded-xl border bg-muted/30">
+          {/* Thumbnail / icon */}
+          <div className="w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center border bg-muted">
+            {mediaPreviewUrl && mediaType === 'image' ? (
+              <img src={mediaPreviewUrl} alt="" className="w-full h-full object-cover" />
+            ) : mediaType === 'video' ? (
+              <VideoCamera size={20} className="text-brand-blue" weight="fill" />
+            ) : (
+              <FileText size={20} className="text-brand-blue" weight="fill" />
+            )}
+          </div>
+
+          {/* Info */}
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium truncate">{mediaFile.name}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {(mediaFile.size / 1024 / 1024).toFixed(1)} MB · {
+                mediaType === 'image' ? 'Imagem' :
+                mediaType === 'video' ? 'Vídeo' :
+                'Documento'
+              }
+            </p>
+          </div>
+
+          {/* Actions */}
+          <div className="flex gap-1.5 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="text-[11px] text-brand-blue hover:underline font-medium"
+            >
+              Trocar
+            </button>
+            <button
+              type="button"
+              onClick={onRemove}
+              className="p-1 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Tipo auxiliar para grupos com membros ─────────────────────────────────────
+interface GroupWithMemberIds {
+  id: string
+  name: string
+  color: string
+  icon: string
+  description: string | null
+  lead_group_members: { lead_id: string }[]
+}
+
+// ── Main modal ────────────────────────────────────────────────────────────────
+export function CampaignCreateModal({
+  onClose,
+  onSuccess,
+  prefill,
+}: {
+  onClose: () => void
+  onSuccess: () => void
+  prefill?: CampaignPrefill
+}) {
+  const { org, canUseWhatsApp } = useOrg()
+  const [step, setStep] = useState(0)
+  const [channel, setChannel] = useState<CampaignChannel>(prefill?.channel ?? 'email')
+  const [selectedLeads, setSelectedLeads] = useState<Set<string>>(new Set())
+  const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
+  const [recipientMode, setRecipientMode] = useState<'leads' | 'groups'>('leads')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [leadSearch, setLeadSearch] = useState('')
+  const [scheduleMode, setScheduleMode] = useState(!!prefill?.scheduled_at)
+  const [scheduledAt, setScheduledAt] = useState(
+    prefill?.scheduled_at ? new Date(prefill.scheduled_at).toISOString().slice(0, 16) : ''
+  )
+
+  // Anti-ban settings
+  const [sendSpeed, setSendSpeed] = useState<SendSpeed>(prefill?.send_speed ?? 'medio')
+  const [dailyLimitEnabled, setDailyLimitEnabled] = useState(prefill?.daily_limit != null)
+  const [dailyLimit, setDailyLimit] = useState(prefill?.daily_limit ?? 100)
+  const [randomInterval, setRandomInterval] = useState(prefill?.random_interval ?? false)
+  const [workHoursEnabled, setWorkHoursEnabled] = useState(prefill?.work_hours_start != null)
+  const [workHoursStart, setWorkHoursStart] = useState(prefill?.work_hours_start ?? '08:00')
+  const [workHoursEnd, setWorkHoursEnd] = useState(prefill?.work_hours_end ?? '20:00')
+  const [endAtEnabled, setEndAtEnabled] = useState(prefill?.end_at != null)
+  const [endAt, setEndAt] = useState(prefill?.end_at ? new Date(prefill.end_at).toISOString().slice(0, 16) : '')
+
+  const [showTemplates, setShowTemplates] = useState(false)
+  const [showAiGenerator, setShowAiGenerator] = useState(false)
+
+  const isEditing = !!prefill?.id
+
+  // Variantes de mensagem A/B/C
+  const [variantBodies, setVariantBodies] = useState<string[]>(
+    prefill?.body_variants && prefill.body_variants.length > 0
+      ? prefill.body_variants
+      : [prefill?.body_text ?? '']
+  )
+  const [activeVariant, setActiveVariant] = useState(0)
+  const variantRefs = useRef<(HTMLTextAreaElement | null)[]>([null, null, null])
+
+  // Media state
+  const [mediaFile, setMediaFile] = useState<File | null>(null)
+  const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null)
+  const [mediaType, setMediaType] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Revoke blob URL on unmount to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl)
+    }
+  }, [mediaPreviewUrl])
+
+  const isDuplicate = !!prefill?.name && !isEditing
+
+  const { register, handleSubmit, formState: { errors }, watch, setValue, trigger } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      channel: prefill?.channel ?? 'email',
+      name: prefill?.name ?? '',
+      subject: prefill?.subject ?? '',
+      body_text: prefill?.body_text ?? '',
+      email_config_id: prefill?.email_config_id ?? '',
+      whatsapp_instance_id: prefill?.whatsapp_instance_id ?? '',
+    },
+  })
+
+  const { data: emailConfigs } = useQuery<DbEmailConfig[]>({
+    queryKey: ['email-configs', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('email_configs').select('*').eq('is_verified', true)
+      if (error) throw error
+      return (data ?? []) as DbEmailConfig[]
+    },
+    enabled: !!org?.id,
+  })
+
+  const { data: whatsappInstances } = useQuery<DbWhatsAppInstance[]>({
+    queryKey: ['whatsapp-instances', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('whatsapp_instances').select('*').eq('status', 'connected')
+      if (error) throw error
+      return (data ?? []) as DbWhatsAppInstance[]
+    },
+    enabled: !!org?.id && canUseWhatsApp,
+  })
+
+  const { data: leads } = useQuery<DbLead[]>({
+    queryKey: ['leads-all', org?.id, leadSearch],
+    queryFn: async () => {
+      let q = supabase.from('leads').select('*').order('name').limit(500)
+      if (leadSearch.trim()) q = q.ilike('name', `%${leadSearch.trim()}%`)
+      const { data, error } = await q
+      if (error) throw error
+      return (data ?? []) as DbLead[]
+    },
+    enabled: step === 2 && !!org?.id,
+  })
+
+  const { data: leadGroups } = useQuery<GroupWithMemberIds[]>({
+    queryKey: ['lead-groups-campaign', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('lead_groups')
+        .select('id, name, color, icon, description, lead_group_members(lead_id)')
+        .order('name')
+      if (error) throw error
+      return (data ?? []) as GroupWithMemberIds[]
+    },
+    enabled: step === 2 && !!org?.id,
+  })
+
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setMediaFile(file)
+    if (file.type.startsWith('image/')) setMediaType('image')
+    else if (file.type.startsWith('video/')) setMediaType('video')
+    else setMediaType('document')
+    const url = URL.createObjectURL(file)
+    setMediaPreviewUrl(url)
+  }
+
+  function handleRemoveMedia() {
+    if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl)
+    setMediaFile(null)
+    setMediaPreviewUrl(null)
+    setMediaType(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  function toggleLead(id: string) {
+    setSelectedLeads(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }
+
+  function toggleAll() {
+    if (!leads) return
+    if (selectedLeads.size === leads.length) setSelectedLeads(new Set())
+    else setSelectedLeads(new Set(leads.map(l => l.id)))
+  }
+
+  function toggleGroup(group: GroupWithMemberIds) {
+    const groupLeadIds = group.lead_group_members.map(m => m.lead_id)
+    setSelectedGroups(prev => {
+      const next = new Set(prev)
+      if (next.has(group.id)) {
+        next.delete(group.id)
+        // Remove leads que pertencem SOMENTE a este grupo
+        const otherGroupLeadIds = new Set(
+          (leadGroups ?? [])
+            .filter(g => next.has(g.id))
+            .flatMap(g => g.lead_group_members.map(m => m.lead_id))
+        )
+        setSelectedLeads(prev2 => {
+          const next2 = new Set(prev2)
+          for (const id of groupLeadIds) {
+            if (!otherGroupLeadIds.has(id)) next2.delete(id)
+          }
+          return next2
+        })
+      } else {
+        next.add(group.id)
+        setSelectedLeads(prev2 => {
+          const next2 = new Set(prev2)
+          for (const id of groupLeadIds) next2.add(id)
+          return next2
+        })
+      }
+      return next
+    })
+  }
+
+  function updateVariant(idx: number, value: string) {
+    setVariantBodies(prev => { const next = [...prev]; next[idx] = value; return next })
+    if (idx === 0) setValue('body_text', value)
+  }
+
+  function insertVariable(tag: string) {
+    const idx = activeVariant
+    const el = variantRefs.current[idx]
+    const current = variantBodies[idx] ?? ''
+    if (!el) { updateVariant(idx, current + tag); return }
+    const start = el.selectionStart ?? 0
+    const end = el.selectionEnd ?? 0
+    updateVariant(idx, current.slice(0, start) + tag + current.slice(end))
+    setTimeout(() => { el.focus(); el.setSelectionRange(start + tag.length, start + tag.length) }, 0)
+  }
+
+  async function goNext() {
+    setError(null)
+    if (step === 0) {
+      setStep(1)
+    } else if (step === 1) {
+      const fields: (keyof FormData)[] = ['name', 'body_text']
+      if (channel === 'email') fields.push('email_config_id', 'subject')
+      else fields.push('whatsapp_instance_id')
+      const ok = await trigger(fields)
+      if (!ok) return
+      // In edit mode skip recipient step (recipients are already saved)
+      setStep(isEditing ? 3 : 2)
+    } else if (step === 2) {
+      if (selectedLeads.size === 0) { setError('Selecione pelo menos 1 lead'); return }
+      setStep(3)
+    } else {
+      handleSubmit(onSubmit)()
+    }
+  }
+
+  function goBack() {
+    setError(null)
+    // In edit mode skip recipient step going backwards
+    if (step === 3 && isEditing) { setStep(1); return }
+    setStep(s => Math.max(0, s - 1))
+  }
+
+  async function onSubmit(data: FormData) {
+    setLoading(true)
+    setError(null)
+    try {
+      // Validate scheduled date is in the future
+      if (scheduleMode && scheduledAt) {
+        if (new Date(scheduledAt) <= new Date()) {
+          setError('A data de agendamento deve ser no futuro.')
+          setLoading(false)
+          return
+        }
+      }
+
+      // Upload media if selected
+      let uploadedMediaUrl: string | null = null
+      let uploadedMediaType: string | null = null
+
+      if (mediaFile && mediaType) {
+        const ext = mediaFile.name.split('.').pop() ?? 'bin'
+        const path = `${org!.id}/${Date.now()}.${ext}`
+        const { error: uploadErr } = await supabase.storage
+          .from('campaign-media')
+          .upload(path, mediaFile, { contentType: mediaFile.type, upsert: false })
+        if (uploadErr) throw new Error(`Erro ao enviar mídia: ${uploadErr.message}`)
+        const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
+        uploadedMediaUrl = publicUrl
+        uploadedMediaType = mediaType
+      }
+
+      const status = scheduleMode && scheduledAt ? 'agendada' : 'rascunho'
+      const antiBanPayload = {
+        send_speed: sendSpeed,
+        daily_limit: dailyLimitEnabled ? dailyLimit : null,
+        random_interval: randomInterval,
+        work_hours_start: workHoursEnabled ? workHoursStart : null,
+        work_hours_end: workHoursEnabled ? workHoursEnd : null,
+        end_at: endAtEnabled && endAt ? new Date(endAt).toISOString() : null,
+      }
+
+      if (isEditing && prefill?.id) {
+        // UPDATE existing campaign (do not touch recipients)
+        const updatePayload: Record<string, unknown> = {
+          name: data.name,
+          subject: data.subject || null,
+          body_text: variantBodies[0],
+          body_variants: variantBodies.length > 1 ? variantBodies.map(body => ({ body })) : null,
+          email_config_id: data.email_config_id || null,
+          whatsapp_instance_id: data.whatsapp_instance_id || null,
+          status,
+          scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+          ...antiBanPayload,
+        }
+        // Only overwrite media if a new file was selected
+        if (mediaFile) {
+          updatePayload.media_url = uploadedMediaUrl
+          updatePayload.media_type = uploadedMediaType
+        }
+        const { error: campErr } = await db
+          .from('campaigns')
+          .update(updatePayload)
+          .eq('id', prefill.id)
+        if (campErr) throw campErr
+      } else {
+        // INSERT new campaign
+        const { data: campaign, error: campErr } = await db
+          .from('campaigns')
+          .insert({
+            org_id: org!.id,
+            name: data.name,
+            channel: data.channel,
+            subject: data.subject || null,
+            body_text: variantBodies[0],
+            body_variants: variantBodies.length > 1 ? variantBodies.map(body => ({ body })) : null,
+            email_config_id: data.email_config_id || null,
+            whatsapp_instance_id: data.whatsapp_instance_id || null,
+            total_recipients: selectedLeads.size,
+            status,
+            scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+            media_url: uploadedMediaUrl,
+            media_type: uploadedMediaType,
+            ...antiBanPayload,
+          })
+          .select()
+          .single()
+
+        if (campErr) throw campErr
+        const campaignId = (campaign as { id: string }).id
+        const recipients = Array.from(selectedLeads).map((lead_id: string) => ({
+          campaign_id: campaignId,
+          lead_id,
+          status: 'pendente',
+        }))
+        const { error: recipErr } = await db.from('campaign_recipients').insert(recipients)
+        if (recipErr) throw recipErr
+      }
+      onSuccess()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const nameValue = watch('name')
+  const activeBody = variantBodies[activeVariant] ?? ''
+  register('body_text') // rastreado via setValue em updateVariant
+
+  const channelColor = channel === 'email' ? 'text-brand-blue' : 'text-green-500'
+  const StepIcon = STEPS[step].icon
+
+  // Wider modal when step 1 + whatsapp (to accommodate phone preview)
+  const showPhonePreview = step === 1 && channel === 'whatsapp'
+  const modalMaxW = showPhonePreview ? 'max-w-[980px]' : 'max-w-[780px]'
+
+  return (
+    <>
+    {showTemplates && (
+      <MessageTemplatesModal
+        channel={channel}
+        onSelect={body => updateVariant(activeVariant, body)}
+        onClose={() => setShowTemplates(false)}
+      />
+    )}
+    {showAiGenerator && (
+      <AiMessageGenerator
+        channel={channel}
+        onUse={body => updateVariant(activeVariant, body)}
+        onClose={() => setShowAiGenerator(false)}
+      />
+    )}
+    {createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+
+      <div className={`relative flex w-full ${modalMaxW} max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in transition-all duration-300`}>
+
+        {/* ── Left Panel ── */}
+        <div
+          className="hidden sm:flex w-56 flex-shrink-0 flex-col p-6"
+          style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}
+        >
+          {/* Preview icon */}
+          <div className="flex flex-col items-center gap-2 mb-8 pt-2">
+            <div className={`w-16 h-16 rounded-2xl flex items-center justify-center ${
+              channel === 'email' ? 'bg-brand-blue/20' : 'bg-green-500/20'
+            } transition-colors duration-300`}>
+              {channel === 'email'
+                ? <EnvelopeSimple size={30} className="text-brand-blue" weight="fill" />
+                : <WhatsappLogo size={30} className="text-green-400" weight="fill" />
+              }
+            </div>
+            <p className="text-white font-bold text-sm text-center mt-1 leading-snug">
+              {nameValue?.trim() || (isEditing ? 'Editar campanha' : isDuplicate ? 'Duplicar campanha' : 'Nova campanha')}
+            </p>
+            <p className="text-white/40 text-[11px] text-center">{STEPS[step].subtitle}</p>
+          </div>
+
+          {/* Steps list */}
+          <div className="flex flex-col gap-4 flex-1">
+            {STEPS.map((s, i) => {
+              const done = i < step
+              const active = i === step
+              return (
+                <div key={i} className="flex items-start gap-3">
+                  <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5 transition-all duration-300 ${
+                    done ? 'bg-brand-cyan text-[#050540]' :
+                    active ? 'bg-white text-[#0A0A93]' :
+                    'bg-white/10 text-white/30'
+                  }`}>
+                    {done ? <Check size={12} weight="bold" /> : i + 1}
+                  </div>
+                  <div>
+                    <p className={`text-sm font-semibold transition-colors duration-300 ${
+                      active ? 'text-white' : done ? 'text-white/60' : 'text-white/25'
+                    }`}>{s.title}</p>
+                    <p className={`text-[10px] transition-colors duration-300 ${
+                      active ? 'text-white/50' : 'text-white/20'
+                    }`}>{s.subtitle}</p>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Progress */}
+          <div className="mt-6">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[9px] font-black text-white/30 uppercase tracking-widest">Progresso</span>
+              <span className="text-[10px] text-white/50 font-semibold">Etapa {step + 1} de {STEPS.length}</span>
+            </div>
+            <div className="h-1 bg-white/10 rounded-full overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-500 ease-out"
+                style={{
+                  width: `${((step + 1) / STEPS.length) * 100}%`,
+                  background: 'linear-gradient(90deg, #008BFE, #09C0E0)',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* ── Right Panel ── */}
+        <div className="flex-1 flex flex-col bg-card min-w-0">
+          {/* Header */}
+          <div className="flex items-center justify-between px-7 pt-6 pb-5 border-b flex-shrink-0">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <div className={`w-5 h-5 rounded-md flex items-center justify-center ${
+                  channel === 'email' ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
+                }`}>
+                  <StepIcon size={12} className={channelColor} weight="fill" />
+                </div>
+                <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+                  {isEditing ? 'Editar campanha' : isDuplicate ? 'Duplicar campanha' : 'Nova campanha'} · Etapa {step + 1}/{STEPS.length}
+                </span>
+              </div>
+              <h3 className="text-lg font-bold">{STEPS[step].title}</h3>
+            </div>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            >
+              <X size={17} />
+            </button>
+          </div>
+
+          {/* Content area — flex-row when whatsapp preview is active */}
+          <div className="flex-1 flex min-h-0">
+            {/* Scrollable form content */}
+            <div className="flex-1 overflow-y-auto px-7 py-5 space-y-4 scrollbar-thin">
+
+              {/* ── Step 0: Canal ── */}
+              {step === 0 && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Escolha como quer se comunicar com seus leads.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3 mt-2">
+                    {(['email', 'whatsapp'] as const).map(ch => {
+                      const isEmail = ch === 'email'
+                      const available = isEmail || canUseWhatsApp
+                      const selected = channel === ch
+                      return (
+                        <button
+                          key={ch}
+                          type="button"
+                          disabled={!available}
+                          onClick={() => { setChannel(ch); setValue('channel', ch) }}
+                          className={[
+                            'p-5 rounded-2xl border-2 text-left transition-all flex flex-col gap-3 group relative',
+                            selected
+                              ? isEmail
+                                ? 'border-brand-blue bg-brand-blue/5 shadow-lg shadow-brand-blue/10'
+                                : 'border-green-500 bg-green-50 dark:bg-green-950/20 shadow-lg shadow-green-500/10'
+                              : available
+                                ? 'border-border hover:border-muted-foreground/30 hover:bg-muted/20'
+                                : 'border-border opacity-40 cursor-not-allowed',
+                          ].join(' ')}
+                        >
+                          {selected && (
+                            <div className={`absolute top-3 right-3 w-5 h-5 rounded-full flex items-center justify-center ${isEmail ? 'bg-brand-blue' : 'bg-green-500'}`}>
+                              <Check size={11} className="text-white" weight="bold" />
+                            </div>
+                          )}
+                          <div className={`w-12 h-12 rounded-xl flex items-center justify-center transition-colors ${
+                            selected
+                              ? isEmail ? 'bg-brand-blue' : 'bg-green-500'
+                              : 'bg-muted'
+                          }`}>
+                            {isEmail
+                              ? <EnvelopeSimple size={22} className={selected ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                              : <WhatsappLogo size={22} className={selected ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                            }
+                          </div>
+                          <div>
+                            <p className="font-bold text-sm">{isEmail ? 'Email' : 'WhatsApp'}</p>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              {isEmail ? 'Via SMTP — Gmail, Outlook e outros' : 'Via Evolution API'}
+                            </p>
+                            {!available && (
+                              <p className="text-[11px] text-amber-600 mt-1 font-semibold">Plano Profissional+</p>
+                            )}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
+
+              {/* ── Step 1: Mensagem ── */}
+              {step === 1 && (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="name">Nome da campanha *</Label>
+                    <Input id="name" {...register('name')} placeholder="Ex: Black Friday 2025" />
+                    {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+                  </div>
+
+                  {channel === 'email' && (
+                    <>
+                      <div className="space-y-1.5">
+                        <Label>Conta de email *</Label>
+                        <CustomSelect
+                          value={watch('email_config_id') ?? ''}
+                          onValueChange={v => setValue('email_config_id', v, { shouldValidate: true })}
+                          placeholder="Selecione uma conta de email..."
+                          options={(emailConfigs ?? []).map(c => ({
+                            value: c.id,
+                            label: c.name,
+                            sublabel: c.from_email,
+                          }))}
+                        />
+                        {emailConfigs?.length === 0 && (
+                          <p className="text-xs text-amber-600">Nenhuma conta verificada. Configure em Conexões.</p>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="subject">Assunto do email *</Label>
+                        <Input id="subject" {...register('subject')} placeholder="Ex: Oferta especial para você!" />
+                      </div>
+                    </>
+                  )}
+
+                  {channel === 'whatsapp' && (
+                    <div className="space-y-1.5">
+                      <Label>Instância WhatsApp *</Label>
+                      <CustomSelect
+                        value={watch('whatsapp_instance_id') ?? ''}
+                        onValueChange={v => setValue('whatsapp_instance_id', v, { shouldValidate: true })}
+                        placeholder="Selecione uma instância..."
+                        options={(whatsappInstances ?? []).map(i => ({
+                          value: i.id,
+                          label: i.instance_name,
+                          sublabel: i.phone_number ?? undefined,
+                        }))}
+                      />
+                      {whatsappInstances?.length === 0 && (
+                        <p className="text-xs text-amber-600">Nenhuma instância conectada. Configure em Conexões.</p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="body_text">Mensagem *</Label>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowTemplates(true)}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:text-brand-blue/80 transition-colors"
+                        >
+                          <Lightning size={11} weight="fill" /> Templates
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowAiGenerator(true)}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-brand-cyan hover:text-brand-cyan/80 transition-colors"
+                        >
+                          ✦ IA
+                        </button>
+                        <span className="text-[10px] text-muted-foreground">{activeBody.length} caracteres</span>
+                      </div>
+                    </div>
+
+                    {/* ── Tabs de variantes (WhatsApp only) ── */}
+                    {channel === 'whatsapp' && (
+                      <div className="flex items-center gap-1.5">
+                        <Shuffle size={11} className="text-muted-foreground flex-shrink-0" />
+                        {variantBodies.map((_, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setActiveVariant(i)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                              activeVariant === i
+                                ? 'bg-brand-blue text-white shadow-sm'
+                                : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                            }`}
+                          >
+                            {String.fromCharCode(65 + i)}
+                          </button>
+                        ))}
+                        {variantBodies.length < 3 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVariantBodies(prev => [...prev, ''])
+                              setActiveVariant(variantBodies.length)
+                            }}
+                            className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/5 border border-dashed border-border hover:border-brand-blue/40 transition-all"
+                          >
+                            <Plus size={9} /> Variante
+                          </button>
+                        )}
+                        {variantBodies.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVariantBodies(prev => prev.filter((_, i) => i !== activeVariant))
+                              setActiveVariant(Math.max(0, activeVariant - 1))
+                            }}
+                            className="ml-auto text-[10px] text-destructive/60 hover:text-destructive transition-colors"
+                          >
+                            Remover {String.fromCharCode(65 + activeVariant)}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-1 p-2.5 bg-muted/40 rounded-xl border border-dashed">
+                      <span className="text-[10px] text-muted-foreground flex items-center gap-1 w-full mb-1">
+                        <Tag size={10} /> Clique para inserir variáveis na mensagem:
+                      </span>
+                      {VARIABLES.map(v => (
+                        <button
+                          key={v.tag}
+                          type="button"
+                          title={v.desc}
+                          onClick={() => insertVariable(v.tag)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-brand-blue/10 text-brand-blue text-[11px] font-mono font-medium hover:bg-brand-blue/20 transition-colors border border-brand-blue/20"
+                        >
+                          {v.tag}
+                        </button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      id="body_text"
+                      ref={el => { variantRefs.current[activeVariant] = el }}
+                      value={activeBody}
+                      onChange={e => updateVariant(activeVariant, e.target.value)}
+                      rows={channel === 'whatsapp' ? 5 : 7}
+                      placeholder={`Olá {nome},\n\nTemos uma oferta especial para você!\n\nAbraços,\nEquipe`}
+                      className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue resize-none font-mono transition-colors"
+                    />
+                    {errors.body_text && activeVariant === 0 && (
+                      <p className="text-xs text-destructive">{errors.body_text.message}</p>
+                    )}
+                    {variantBodies.length > 1 && (
+                      <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                        <Shuffle size={9} />
+                        {variantBodies.length} variantes — o sistema sorteia uma por destinatário automaticamente
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Media upload */}
+                  <MediaUploadSection
+                    mediaFile={mediaFile}
+                    mediaPreviewUrl={mediaPreviewUrl}
+                    mediaType={mediaType}
+                    onSelect={handleFileSelect}
+                    onRemove={handleRemoveMedia}
+                    fileInputRef={fileInputRef as React.RefObject<HTMLInputElement>}
+                  />
+                </>
+              )}
+
+              {/* ── Step 2: Destinatários ── */}
+              {step === 2 && (
+                <>
+                  {/* Seletor de modo */}
+                  <div className="flex gap-1 p-1 bg-muted/50 rounded-xl border border-border/50">
+                    <button
+                      type="button"
+                      onClick={() => setRecipientMode('leads')}
+                      className={[
+                        'flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
+                        recipientMode === 'leads'
+                          ? 'bg-card shadow-sm text-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      ].join(' ')}
+                    >
+                      <Users size={13} /> Leads individuais
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecipientMode('groups')}
+                      className={[
+                        'flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
+                        recipientMode === 'groups'
+                          ? 'bg-card shadow-sm text-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      ].join(' ')}
+                    >
+                      <UsersThree size={13} /> Por grupo
+                    </button>
+                  </div>
+
+                  {/* Contador de selecionados */}
+                  {selectedLeads.size > 0 && (
+                    <div className="flex items-center gap-2 px-3 py-2 bg-brand-blue/5 border border-brand-blue/20 rounded-xl text-sm">
+                      <Users size={14} className="text-brand-blue" />
+                      <span className="font-bold text-brand-blue">{selectedLeads.size} lead{selectedLeads.size !== 1 ? 's' : ''} selecionado{selectedLeads.size !== 1 ? 's' : ''}</span>
+                      {recipientMode === 'groups' && selectedGroups.size > 0 && (
+                        <span className="text-muted-foreground text-xs">— {selectedGroups.size} grupo{selectedGroups.size !== 1 ? 's' : ''}</span>
+                      )}
+                      <span className="text-muted-foreground text-xs ml-auto">via {channel === 'email' ? 'email' : 'WhatsApp'}</span>
+                    </div>
+                  )}
+
+                  {/* ── Aba: Leads individuais ── */}
+                  {recipientMode === 'leads' && (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm text-muted-foreground">
+                          Selecione os leads que receberão esta campanha.
+                        </p>
+                        <button type="button" onClick={toggleAll} className="text-xs text-brand-blue hover:underline font-semibold whitespace-nowrap ml-4">
+                          {selectedLeads.size === (leads?.length ?? 0) && leads?.length ? 'Desmarcar todos' : 'Selecionar todos'}
+                        </button>
+                      </div>
+
+                      <div className="relative">
+                        <Input
+                          placeholder="Filtrar por nome..."
+                          value={leadSearch}
+                          onChange={e => setLeadSearch(e.target.value)}
+                          className="pl-9"
+                        />
+                        <Users size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                      </div>
+
+                      <div className="space-y-1.5 max-h-56 min-h-[120px] overflow-y-auto scrollbar-thin pr-1">
+                        {!leads && (
+                          <div className="flex justify-center py-8">
+                            <CircleNotch size={22} className="animate-spin text-muted-foreground/40" />
+                          </div>
+                        )}
+                        {leads?.map(lead => {
+                          const contact = channel === 'email' ? lead.email : lead.phone
+                          const hasContact = !!contact
+                          const selected = selectedLeads.has(lead.id)
+                          return (
+                            <div
+                              key={lead.id}
+                              role="checkbox"
+                              aria-checked={selected}
+                              onClick={() => hasContact && toggleLead(lead.id)}
+                              className={[
+                                'flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-all select-none',
+                                hasContact ? 'cursor-pointer' : 'cursor-not-allowed',
+                                selected
+                                  ? 'border-brand-blue bg-brand-blue/5 shadow-sm'
+                                  : hasContact
+                                    ? 'border-border bg-muted/20 hover:border-brand-blue/40 hover:bg-muted/40'
+                                    : 'border-border/50 bg-muted/10 opacity-50',
+                              ].join(' ')}
+                            >
+                              <div className={`w-4 h-4 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-all ${
+                                selected ? 'bg-brand-blue border-brand-blue' : 'border-input bg-background'
+                              }`}>
+                                {selected && <Check size={10} className="text-white" weight="bold" />}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-medium truncate">{lead.name}</p>
+                                <p className={`text-xs truncate ${hasContact ? 'text-muted-foreground' : 'text-muted-foreground/60'}`}>
+                                  {contact ?? `sem ${channel === 'email' ? 'email' : 'telefone'}`}
+                                </p>
+                              </div>
+                              {lead.city && (
+                                <span className="text-[10px] text-muted-foreground/70 flex-shrink-0 bg-muted/60 px-1.5 py-0.5 rounded-md">{lead.city}</span>
+                              )}
+                            </div>
+                          )
+                        })}
+                        {leads?.length === 0 && (
+                          <div className="text-center py-10 text-sm text-muted-foreground">
+                            <Users size={28} className="mx-auto mb-2 opacity-25" />
+                            Nenhum lead encontrado
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {/* ── Aba: Por grupo ── */}
+                  {recipientMode === 'groups' && (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        Selecione um ou mais grupos. Todos os leads do grupo serão incluídos como destinatários.
+                      </p>
+
+                      <div className="space-y-2 max-h-52 overflow-y-auto scrollbar-thin pr-1">
+                        {!leadGroups && (
+                          <div className="text-center py-8">
+                            <CircleNotch size={22} className="mx-auto animate-spin text-muted-foreground/40" />
+                          </div>
+                        )}
+                        {leadGroups?.length === 0 && (
+                          <div className="text-center py-10 text-sm text-muted-foreground">
+                            <UsersThree size={28} className="mx-auto mb-2 opacity-25" />
+                            <p>Nenhum grupo criado ainda.</p>
+                            <p className="text-xs mt-1">Crie grupos em <span className="font-semibold">Grupos de Leads</span>.</p>
+                          </div>
+                        )}
+                        {leadGroups?.map(group => {
+                          const selected = selectedGroups.has(group.id)
+                          const count = group.lead_group_members.length
+                          return (
+                            <button
+                              key={group.id}
+                              type="button"
+                              disabled={count === 0}
+                              onClick={() => toggleGroup(group)}
+                              className={[
+                                'w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all',
+                                selected
+                                  ? 'border-brand-blue bg-brand-blue/5 shadow-sm'
+                                  : count > 0
+                                    ? 'border-border hover:border-brand-blue/30 hover:bg-muted/30'
+                                    : 'border-border opacity-40 cursor-not-allowed',
+                              ].join(' ')}
+                            >
+                              <div className={`w-4 h-4 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-all ${
+                                selected ? 'bg-brand-blue border-brand-blue' : 'border-input'
+                              }`}>
+                                {selected && <Check size={10} className="text-white" weight="bold" />}
+                              </div>
+                              <div
+                                className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                                style={{ background: `${group.color}20`, border: `1px solid ${group.color}40` }}
+                              >
+                                <UsersThree size={16} style={{ color: group.color }} />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-semibold truncate">{group.name}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {count === 0 ? 'Grupo vazio' : `${count} lead${count !== 1 ? 's' : ''}`}
+                                </p>
+                              </div>
+                              <div
+                                className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                                style={{ background: group.color }}
+                              />
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              {/* ── Step 3: Agendamento ── */}
+              {step === 3 && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Escolha enviar imediatamente ou agendar para uma data futura.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setScheduleMode(false)}
+                      className={[
+                        'p-5 rounded-2xl border-2 text-left flex flex-col gap-3 transition-all relative',
+                        !scheduleMode
+                          ? 'border-brand-blue bg-brand-blue/5 shadow-lg shadow-brand-blue/10'
+                          : 'border-border hover:border-muted-foreground/30 hover:bg-muted/20',
+                      ].join(' ')}
+                    >
+                      {!scheduleMode && (
+                        <div className="absolute top-3 right-3 w-5 h-5 rounded-full bg-brand-blue flex items-center justify-center">
+                          <Check size={11} className="text-white" weight="bold" />
+                        </div>
+                      )}
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${!scheduleMode ? 'bg-brand-blue' : 'bg-muted'}`}>
+                        <PaperPlaneTilt size={20} className={!scheduleMode ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm">Enviar agora</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Disparo imediato após criar</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setScheduleMode(true)}
+                      className={[
+                        'p-5 rounded-2xl border-2 text-left flex flex-col gap-3 transition-all relative',
+                        scheduleMode
+                          ? 'border-brand-cyan bg-brand-cyan/5 shadow-lg shadow-brand-cyan/10'
+                          : 'border-border hover:border-muted-foreground/30 hover:bg-muted/20',
+                      ].join(' ')}
+                    >
+                      {scheduleMode && (
+                        <div className="absolute top-3 right-3 w-5 h-5 rounded-full bg-brand-cyan flex items-center justify-center">
+                          <Check size={11} className="text-white" weight="bold" />
+                        </div>
+                      )}
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${scheduleMode ? 'bg-brand-cyan' : 'bg-muted'}`}>
+                        <Clock size={20} className={scheduleMode ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm">Agendar</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Escolher data e hora</p>
+                      </div>
+                    </button>
+                  </div>
+
+                  {scheduleMode && (
+                    <div className="space-y-2 mt-1">
+                      <Label>Data e hora do envio</Label>
+                      <CustomCalendar
+                        value={scheduledAt}
+                        onChange={setScheduledAt}
+                        withTime
+                        minDate={new Date()}
+                        placeholder="Selecionar data e horário..."
+                      />
+                      {scheduledAt && (
+                        <div className="flex items-start gap-2 p-3 bg-brand-cyan/5 border border-brand-cyan/20 rounded-xl">
+                          <CalendarBlank size={14} className="text-brand-cyan flex-shrink-0 mt-0.5" />
+                          <p className="text-xs text-muted-foreground">
+                            Use <code className="font-mono text-brand-blue bg-brand-blue/10 px-1 py-0.5 rounded">{'{data}'}</code> e{' '}
+                            <code className="font-mono text-brand-blue bg-brand-blue/10 px-1 py-0.5 rounded">{'{hora}'}</code> na mensagem
+                            para inserir a data e hora automaticamente no momento do envio.
+                          </p>
+                        </div>
+                      )}
+                      {scheduleMode && !scheduledAt && (
+                        <p className="text-xs text-amber-600">Selecione a data e horário para agendar o envio.</p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* ── Configurações anti-ban (WhatsApp only) ── */}
+                  {channel === 'whatsapp' && (
+                    <div className="mt-2 rounded-2xl border overflow-hidden">
+                      <div className="flex items-center gap-2 px-4 py-3 bg-green-50 dark:bg-green-950/20 border-b border-green-100 dark:border-green-900/30">
+                        <Gauge size={14} className="text-green-600" weight="fill" />
+                        <p className="text-xs font-bold text-green-700 dark:text-green-400">Configurações anti-ban</p>
+                        <span className="ml-auto text-[10px] text-green-600/70 font-medium">Protege seu número</span>
+                      </div>
+                      <div className="p-4 space-y-4">
+
+                        {/* Velocidade de envio */}
+                        <div>
+                          <p className="text-xs font-semibold mb-2 flex items-center gap-1.5">
+                            <Lightning size={12} className="text-amber-500" />
+                            Velocidade de envio
+                          </p>
+                          <div className="grid grid-cols-3 gap-2">
+                            {([
+                              { key: 'lento' as SendSpeed, label: 'Lento', desc: '~2 min/msg', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-950/30', border: 'border-green-300 dark:border-green-800' },
+                              { key: 'medio' as SendSpeed, label: 'Médio', desc: '~30s/msg', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800' },
+                              { key: 'rapido' as SendSpeed, label: 'Rápido', desc: '~10s/msg', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-300 dark:border-red-800' },
+                            ] as const).map(({ key, label, desc, color, bg, border }) => (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => setSendSpeed(key)}
+                                className={`relative flex flex-col items-center gap-1 p-3 rounded-xl border-2 text-center transition-all ${
+                                  sendSpeed === key
+                                    ? `${border} ${bg} shadow-sm`
+                                    : 'border-border hover:border-muted-foreground/30'
+                                }`}
+                              >
+                                {sendSpeed === key && (
+                                  <div className="absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-foreground flex items-center justify-center">
+                                    <Check size={8} className="text-background" weight="bold" />
+                                  </div>
+                                )}
+                                <p className={`text-xs font-bold ${sendSpeed === key ? color : 'text-foreground'}`}>{label}</p>
+                                <p className="text-[10px] text-muted-foreground">{desc}</p>
+                              </button>
+                            ))}
+                          </div>
+                          {sendSpeed === 'rapido' && (
+                            <p className="text-[10px] text-amber-600 mt-1.5 flex items-center gap-1">
+                              ⚠️ Velocidade alta aumenta o risco de banimento do número
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Intervalo aleatório */}
+                        <div className="flex items-center justify-between py-2 border-t">
+                          <div className="flex items-center gap-2">
+                            <Timer size={13} className="text-brand-blue" />
+                            <div>
+                              <p className="text-xs font-semibold">Intervalo aleatório</p>
+                              <p className="text-[10px] text-muted-foreground">Adiciona variação de 5–30s entre mensagens</p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setRandomInterval(v => !v)}
+                            className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 ${randomInterval ? 'bg-brand-blue' : 'bg-muted-foreground/20'}`}
+                            style={{ height: 22 }}
+                          >
+                            <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${randomInterval ? 'translate-x-4' : 'translate-x-0'}`} />
+                          </button>
+                        </div>
+
+                        {/* Limite diário */}
+                        <div className="flex items-start justify-between py-2 border-t gap-3">
+                          <div className="flex items-center gap-2">
+                            <Prohibit size={13} className="text-brand-cyan" />
+                            <div>
+                              <p className="text-xs font-semibold">Limite diário</p>
+                              <p className="text-[10px] text-muted-foreground">Máx. de mensagens por dia</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {dailyLimitEnabled && (
+                              <input
+                                type="number"
+                                min={1}
+                                max={9999}
+                                value={dailyLimit}
+                                onChange={e => setDailyLimit(Math.max(1, Number(e.target.value)))}
+                                className="w-20 text-right border border-input rounded-lg px-2 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDailyLimitEnabled(v => !v)}
+                              className={`w-10 rounded-full transition-all flex items-center px-0.5 ${dailyLimitEnabled ? 'bg-brand-cyan' : 'bg-muted-foreground/20'}`}
+                              style={{ height: 22 }}
+                            >
+                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${dailyLimitEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Horário de funcionamento */}
+                        <div className="flex items-start justify-between py-2 border-t gap-3">
+                          <div className="flex items-center gap-2">
+                            <SunHorizon size={13} className="text-amber-500" />
+                            <div>
+                              <p className="text-xs font-semibold">Horário de funcionamento</p>
+                              <p className="text-[10px] text-muted-foreground">Enviar apenas no intervalo definido</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {workHoursEnabled && (
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="time"
+                                  value={workHoursStart}
+                                  onChange={e => setWorkHoursStart(e.target.value)}
+                                  className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30 w-20"
+                                />
+                                <span className="text-[10px] text-muted-foreground">às</span>
+                                <input
+                                  type="time"
+                                  value={workHoursEnd}
+                                  onChange={e => setWorkHoursEnd(e.target.value)}
+                                  className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30 w-20"
+                                />
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setWorkHoursEnabled(v => !v)}
+                              className={`w-10 rounded-full transition-all flex items-center px-0.5 ${workHoursEnabled ? 'bg-amber-500' : 'bg-muted-foreground/20'}`}
+                              style={{ height: 22 }}
+                            >
+                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${workHoursEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Encerramento automático */}
+                        <div className="flex items-start justify-between py-2 border-t gap-3">
+                          <div className="flex items-center gap-2">
+                            <Clock size={13} className="text-muted-foreground" />
+                            <div>
+                              <p className="text-xs font-semibold">Encerramento automático</p>
+                              <p className="text-[10px] text-muted-foreground">Parar campanha numa data/hora</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {endAtEnabled && (
+                              <input
+                                type="datetime-local"
+                                value={endAt}
+                                min={new Date().toISOString().slice(0, 16)}
+                                onChange={e => setEndAt(e.target.value)}
+                                className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEndAtEnabled(v => !v)}
+                              className={`w-10 rounded-full transition-all flex items-center px-0.5 ${endAtEnabled ? 'bg-foreground' : 'bg-muted-foreground/20'}`}
+                              style={{ height: 22 }}
+                            >
+                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${endAtEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Summary */}
+                  <div className="mt-2 p-4 rounded-2xl bg-muted/40 border space-y-2">
+                    <p className="text-xs font-black text-muted-foreground uppercase tracking-widest mb-3">Resumo da campanha</p>
+                    {[
+                      { label: 'Canal', value: channel === 'email' ? 'Email' : 'WhatsApp' },
+                      { label: 'Destinatários', value: isEditing ? 'Mantidos da campanha' : `${selectedLeads.size} lead${selectedLeads.size !== 1 ? 's' : ''}` },
+                      { label: 'Mídia', value: mediaFile ? mediaFile.name : 'Nenhuma' },
+                      { label: 'Envio', value: scheduleMode && scheduledAt ? 'Agendado' : 'Imediato (como rascunho)' },
+                    ].map(r => (
+                      <div key={r.label} className="flex items-center justify-between text-sm">
+                        <span className="text-muted-foreground">{r.label}</span>
+                        <span className="font-semibold truncate max-w-[60%] text-right">{r.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {error && (
+                <div className="p-3 bg-destructive/10 text-destructive rounded-xl text-sm border border-destructive/20">
+                  {error}
+                </div>
+              )}
+            </div>
+
+            {/* ── Phone preview panel (step 1 + whatsapp only) ── */}
+            {showPhonePreview && (
+              <div className="w-60 flex-shrink-0 border-l overflow-y-auto scrollbar-thin" style={{ background: 'rgba(0,0,0,0.02)' }}>
+                <WhatsAppPhonePreview
+                  body={activeBody}
+                  mediaPreviewUrl={mediaPreviewUrl}
+                  mediaType={mediaType}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="border-t px-7 py-4 flex items-center justify-between flex-shrink-0 bg-muted/5">
+            <Button type="button" variant="ghost" onClick={onClose} className="text-muted-foreground">
+              Cancelar
+            </Button>
+            <div className="flex gap-2">
+              {step > 0 && (
+                <Button type="button" variant="outline" onClick={goBack}>
+                  ← Voltar
+                </Button>
+              )}
+              {step < STEPS.length - 1 ? (
+                <Button type="button" onClick={goNext} className="btn-shimmer">
+                  Próximo →
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  disabled={loading || (scheduleMode && !scheduledAt)}
+                  onClick={goNext}
+                  className="btn-shimmer"
+                >
+                  {loading ? (
+                    <><CircleNotch size={14} className="animate-spin" /> {mediaFile && !isEditing ? 'Enviando mídia...' : 'Salvando...'}</>
+                  ) : isEditing ? (
+                    <><Check size={14} weight="bold" /> Salvar alterações</>
+                  ) : (
+                    <><Check size={14} weight="bold" /> {scheduleMode ? 'Agendar campanha' : 'Criar campanha'}</>
+                  )}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  , document.body)}
+    </>
+  )
+}

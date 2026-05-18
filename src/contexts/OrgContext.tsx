@@ -1,0 +1,165 @@
+import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from './AuthContext'
+import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
+
+const PLAN_LIMITS: Record<Plan, number> = {
+  inicial: 2500,
+  pro: 6000,
+  business: 15000,
+}
+
+const WHATSAPP_LIMITS: Record<Plan, number> = { inicial: 0, pro: 1, business: 3 }
+const EMAIL_LIMITS: Record<Plan, number> = { inicial: 1, pro: 3, business: 5 }
+
+const CYCLE_DAYS = 30
+
+interface OrgContextValue {
+  org: DbOrganization | null
+  subscription: DbSubscription | null
+  loading: boolean
+  leadsUsed: number
+  leadsLimit: number
+  leadsPercent: number
+  plan: Plan
+  canUseWhatsApp: boolean
+  whatsappLimit: number
+  emailLimit: number
+  // Cycle info
+  cycleStart: Date | null
+  cycleResetDate: Date | null
+  daysUntilReset: number | null
+  // Subscription state
+  needsPlan: boolean      // sem plano pago — redireciona para /billing?welcome=true
+  isInGrace: boolean      // pagamento falhou mas ainda no grace period de 3 dias
+  isOverdue: boolean      // grace period expirado — bloqueia igual a sem plano
+  graceDaysLeft: number   // dias restantes no grace period (0 se não estiver em grace)
+  refetch: () => void
+}
+
+const OrgContext = createContext<OrgContextValue | null>(null)
+
+export function OrgProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const [org, setOrg] = useState<DbOrganization | null>(null)
+  const [subscription, setSubscription] = useState<DbSubscription | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [tick, setTick] = useState(0)
+
+  useEffect(() => {
+    if (!user) {
+      setOrg(null)
+      setSubscription(null)
+      setLoading(false)
+      return
+    }
+
+    // Só mostra spinner se ainda não temos dados (primeira carga).
+    // Em re-fetches (troca de página, refetch manual) mantém dados anteriores visíveis.
+    if (!org) setLoading(true)
+
+    async function load() {
+      const profileRes = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', user!.id)
+        .single()
+      const profile = profileRes.data as DbProfile | null
+
+      if (!profile) {
+        setLoading(false)
+        return
+      }
+
+      const [orgRes, subRes] = await Promise.all([
+        supabase.from('organizations').select('*').eq('id', profile.org_id).single(),
+        supabase.from('subscriptions').select('*').eq('org_id', profile.org_id).maybeSingle(),
+      ])
+      const orgData = orgRes.data as DbOrganization | null
+      const subData = subRes.data as DbSubscription | null
+
+      setOrg(orgData ?? null)
+      setSubscription(subData ?? null)
+      setLoading(false)
+    }
+
+    load()
+  }, [user, tick])
+
+  const plan: Plan = org?.plan ?? 'inicial'
+  const leadsUsed = org?.leads_used ?? 0
+  const leadsLimit = org?.leads_limit ?? PLAN_LIMITS[plan]
+  const leadsPercent = leadsLimit > 0 ? Math.min(100, Math.round((leadsUsed / leadsLimit) * 100)) : 0
+  const canUseWhatsApp = plan === 'pro' || plan === 'business'
+  const whatsappLimit = WHATSAPP_LIMITS[plan]
+  const emailLimit = EMAIL_LIMITS[plan]
+
+  // Cycle calculations
+  const cycleStart = org?.leads_cycle_start ? new Date(org.leads_cycle_start) : null
+  const cycleResetDate = cycleStart
+    ? new Date(cycleStart.getTime() + CYCLE_DAYS * 24 * 60 * 60 * 1000)
+    : null
+  const daysUntilReset = cycleResetDate
+    ? Math.max(0, Math.ceil((cycleResetDate.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+    : null
+
+  // Subscription state — needs plan if no subscription OR trialing without Stripe sub
+  const needsPlan = !loading
+    && (
+      subscription === null
+      || (subscription.status === 'trialing' && !subscription.stripe_subscription_id)
+    )
+
+  const gracePeriodEnd = subscription?.grace_period_end
+    ? new Date(subscription.grace_period_end)
+    : null
+
+  const isInGrace = !loading
+    && subscription?.status === 'past_due'
+    && gracePeriodEnd != null
+    && gracePeriodEnd > new Date()
+
+  const isOverdue = !loading
+    && !needsPlan
+    && !!subscription?.stripe_subscription_id
+    && (
+      subscription?.status === 'canceled' ||
+      subscription?.status === 'unpaid' ||
+      (subscription?.status === 'past_due' && !isInGrace)
+    )
+
+  const graceDaysLeft = isInGrace && gracePeriodEnd
+    ? Math.max(0, Math.ceil((gracePeriodEnd.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+    : 0
+
+  return (
+    <OrgContext.Provider value={{
+      org,
+      subscription,
+      loading,
+      leadsUsed,
+      leadsLimit,
+      leadsPercent,
+      plan,
+      canUseWhatsApp,
+      whatsappLimit,
+      emailLimit,
+      cycleStart,
+      cycleResetDate,
+      daysUntilReset,
+      needsPlan,
+      isInGrace,
+      isOverdue,
+      graceDaysLeft,
+      refetch: () => setTick(t => t + 1),
+    }}>
+      {children}
+    </OrgContext.Provider>
+  )
+}
+
+export function useOrg() {
+  const ctx = useContext(OrgContext)
+  if (!ctx) throw new Error('useOrg must be used within OrgProvider')
+  return ctx
+}

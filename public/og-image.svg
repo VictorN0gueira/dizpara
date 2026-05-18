@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <title>DizPara — Capture leads. Dispare campanhas. Feche negócios.</title>
+
+  <defs>
+    <!-- Background gradient -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A0A93"/>
+      <stop offset="60%" stop-color="#060650"/>
+      <stop offset="100%" stop-color="#030320"/>
+    </linearGradient>
+
+    <!-- Badge gradient -->
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1a1ae0"/>
+      <stop offset="100%" stop-color="#09C0E0"/>
+    </linearGradient>
+
+    <!-- Glow radial -->
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#09C0E0" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#09C0E0" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Grid pattern -->
+    <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
+      <path d="M60 0L0 0L0 60" fill="none" stroke="rgba(9,192,224,0.07)" stroke-width="1"/>
+    </pattern>
+
+    <!-- Lime accent gradient for bottom bar -->
+    <linearGradient id="lime" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#BCE34F" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#BCE34F"/>
+      <stop offset="100%" stop-color="#BCE34F" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="630" fill="url(#bg)"/>
+
+  <!-- Grid overlay -->
+  <rect width="1200" height="630" fill="url(#grid)"/>
+
+  <!-- Glow behind logo -->
+  <ellipse cx="600" cy="220" rx="280" ry="200" fill="url(#glow)"/>
+
+  <!-- Decorative corner accents -->
+  <circle cx="80" cy="80" r="120" fill="rgba(9,192,224,0.04)"/>
+  <circle cx="1120" cy="550" r="150" fill="rgba(10,10,147,0.15)"/>
+  <circle cx="1100" cy="80" r="80" fill="rgba(188,227,79,0.04)"/>
+
+  <!-- Logo badge 100×100 centered (x=550, y=145) -->
+  <g transform="translate(550, 145)">
+    <rect width="100" height="100" rx="22" fill="url(#badge)"/>
+    <!-- Paper plane scaled ×(100/48 = 2.083): M91.7 50 L12.5 20.8 L41.7 50 L12.5 79.2 Z -->
+    <!-- Upper wing -->
+    <path d="M91 50L12 21L41 50Z" fill="white"/>
+    <!-- Lower wing -->
+    <path d="M91 50L41 50L12 79Z" fill="white" fill-opacity="0.5"/>
+    <!-- Spine crease -->
+    <line x1="91" y1="50" x2="41" y2="50" stroke="white" stroke-width="1.2" stroke-opacity="0.35"/>
+  </g>
+
+  <!-- Brand name "DizPara" -->
+  <text
+    x="600"
+    y="310"
+    text-anchor="middle"
+    font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
+    font-size="78"
+    letter-spacing="-2"
+    fill="white"
+  >
+    <tspan font-weight="200">Diz</tspan><tspan font-weight="800">Para</tspan>
+  </text>
+
+  <!-- Tagline -->
+  <text
+    x="600"
+    y="368"
+    text-anchor="middle"
+    font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
+    font-size="24"
+    font-weight="400"
+    letter-spacing="0.5"
+    fill="rgba(255,255,255,0.55)"
+  >
+    Capture leads · Dispare campanhas · Feche negócios
+  </text>
+
+  <!-- Feature pills -->
+  <g transform="translate(600, 430)" text-anchor="middle">
+    <!-- Google Maps pill -->
+    <rect x="-320" y="-18" width="170" height="36" rx="18" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+    <text x="-235" y="6" font-family="sans-serif" font-size="14" fill="rgba(255,255,255,0.7)" text-anchor="middle">Google Maps</text>
+
+    <!-- E-mail pill -->
+    <rect x="-125" y="-18" width="110" height="36" rx="18" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+    <text x="-70" y="6" font-family="sans-serif" font-size="14" fill="rgba(255,255,255,0.7)" text-anchor="middle">E-mail</text>
+
+    <!-- WhatsApp pill -->
+    <rect x="15" y="-18" width="130" height="36" rx="18" fill="rgba(37,211,102,0.12)" stroke="rgba(37,211,102,0.25)" stroke-width="1"/>
+    <text x="80" y="6" font-family="sans-serif" font-size="14" fill="rgba(37,211,102,0.9)" text-anchor="middle">WhatsApp</text>
+
+    <!-- Analytics pill -->
+    <rect x="170" y="-18" width="130" height="36" rx="18" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+    <text x="235" y="6" font-family="sans-serif" font-size="14" fill="rgba(255,255,255,0.7)" text-anchor="middle">Analytics</text>
+  </g>
+
+  <!-- Lime accent bar at bottom -->
+  <rect x="200" y="546" width="800" height="2" rx="1" fill="url(#lime)" opacity="0.6"/>
+
+  <!-- URL -->
+  <text
+    x="600"
+    y="592"
+    text-anchor="middle"
+    font-family="Montserrat, sans-serif"
+    font-size="18"
+    font-weight="500"
+    letter-spacing="1.5"
+    fill="rgba(255,255,255,0.3)"
+  >
+    DIZPARA.COM.BR
+  </text>
+
+  <!-- Operational status dot -->
+  <circle cx="490" cy="588" r="5" fill="#22c55e"/>
+  <text x="502" y="592" font-family="sans-serif" font-size="13" fill="rgba(255,255,255,0.25)">Plataforma ativa</text>
+</svg>

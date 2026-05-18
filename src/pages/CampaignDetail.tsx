@@ -1,0 +1,612 @@
+import { useState, useEffect } from 'react'
+import { useParams, Link } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  ArrowLeft,
+  EnvelopeSimple,
+  WhatsappLogo,
+  Users,
+  CheckCircle,
+  XCircle,
+  Clock,
+  ArrowClockwise,
+  WarningCircle,
+  MagnifyingGlass,
+  FileText,
+  VideoCamera,
+  DownloadSimple,
+  ShieldCheck,
+  Hourglass,
+} from '@phosphor-icons/react'
+import { supabase, db } from '@/lib/supabase'
+import { invalidateCampaigns } from '@/lib/invalidate'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Progress } from '@/components/ui/progress'
+import { toast } from 'sonner'
+import type { DbCampaign, DbCampaignRecipient, RecipientStatus } from '@/types/database'
+
+interface RecipientWithLead extends DbCampaignRecipient {
+  leads: { name: string; email: string | null; phone: string | null } | null
+}
+
+const statusConfig: Record<string, { label: string; variant: 'default' | 'cyan' | 'success' | 'destructive' | 'warning' | 'secondary' }> = {
+  rascunho: { label: 'Rascunho', variant: 'secondary' },
+  agendada: { label: 'Agendada', variant: 'warning' },
+  enviando: { label: 'Enviando', variant: 'cyan' },
+  concluida: { label: 'Concluída', variant: 'success' },
+  pausada: { label: 'Pausada', variant: 'warning' },
+  erro: { label: 'Erro', variant: 'destructive' },
+}
+
+const recipientStatusConfig: Record<RecipientStatus, { label: string; icon: React.ReactNode; color: string }> = {
+  pendente: { label: 'Pendente', icon: <Clock size={12} />, color: 'text-muted-foreground' },
+  enviado: { label: 'Enviado', icon: <CheckCircle size={12} />, color: 'text-green-500' },
+  falhou: { label: 'Falhou', icon: <XCircle size={12} />, color: 'text-destructive' },
+  abriu: { label: 'Abriu', icon: <CheckCircle size={12} />, color: 'text-brand-cyan' },
+  clicou: { label: 'Clicou', icon: <CheckCircle size={12} />, color: 'text-brand-blue' },
+}
+
+type FilterTab = 'todos' | 'falhou' | 'enviado' | 'pendente'
+
+export default function CampaignDetailPage() {
+  const { id } = useParams<{ id: string }>()
+  const { org } = useOrg()
+  const qc = useQueryClient()
+  const [filter, setFilter] = useState<FilterTab>('todos')
+  const [search, setSearch] = useState('')
+
+  const { data: campaign, isLoading: loadingCampaign } = useQuery<DbCampaign>({
+    queryKey: ['campaign', id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .select('*')
+        .eq('id', id!)
+        .single()
+      if (error) throw error
+      return data as DbCampaign
+    },
+    enabled: !!id && !!org?.id,
+  })
+
+  const { data: recipients, isLoading: loadingRecipients } = useQuery<RecipientWithLead[]>({
+    queryKey: ['campaign-recipients', id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaign_recipients')
+        .select('*, leads(name, email, phone)')
+        .eq('campaign_id', id!)
+        .order('created_at', { ascending: true })
+      if (error) throw error
+      return (data ?? []) as RecipientWithLead[]
+    },
+    enabled: !!id,
+    // Polling de fallback a cada 30s caso o Realtime caia; desativa quando concluída
+    refetchInterval: campaign?.status === 'enviando' ? 30_000 : false,
+  })
+
+  // ── Realtime: atualiza destinatários e contadores em tempo real ───────────
+  useEffect(() => {
+    if (!id || campaign?.status !== 'enviando') return
+
+    const channel = supabase
+      .channel(`campaign-detail-${id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'campaign_recipients',
+          filter: `campaign_id=eq.${id}`,
+        },
+        (payload) => {
+          qc.setQueryData<RecipientWithLead[]>(['campaign-recipients', id], (old) => {
+            if (!old) return old
+            return old.map(r =>
+              r.id === payload.new.id ? { ...r, ...(payload.new as RecipientWithLead) } : r
+            )
+          })
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'campaigns',
+          filter: `id=eq.${id}`,
+        },
+        (payload) => {
+          qc.setQueryData<DbCampaign>(['campaign', id], (old) => {
+            if (!old) return old
+            return { ...old, ...(payload.new as DbCampaign) }
+          })
+          // Revalidar quando concluída para parar subscription
+          if (payload.new.status === 'concluida') {
+            qc.invalidateQueries({ queryKey: ['campaign', id] })
+          }
+        }
+      )
+      .subscribe()
+
+    return () => { supabase.removeChannel(channel) }
+  }, [id, campaign?.status, qc])
+
+  const dispatchMutation = useMutation({
+    mutationFn: async () => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Não autenticado')
+
+      const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+
+      const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ campaign_id: id }),
+      })
+
+      if (!res.ok) {
+        const err = await res.json()
+        throw new Error(err.error ?? 'Erro ao disparar')
+      }
+      return res.json()
+    },
+    onSuccess: () => {
+      toast.success('Campanha disparada!')
+      invalidateCampaigns(qc)
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  const retryFailedMutation = useMutation({
+    mutationFn: async () => {
+      const failed = recipients?.filter(r => r.status === 'falhou') ?? []
+      if (failed.length === 0) throw new Error('Nenhum destinatário com falha')
+
+      // Reset failed to pendente
+      const { error } = await db
+        .from('campaign_recipients')
+        .update({ status: 'pendente', error_msg: null })
+        .in('id', failed.map(r => r.id))
+      if (error) throw new Error(error.message)
+
+      // Reset campaign to rascunho so send-email picks it up
+      await db.from('campaigns').update({ status: 'rascunho' }).eq('id', id!)
+
+      // Immediately re-dispatch
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Não autenticado')
+
+      const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+
+      const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ campaign_id: id }),
+      })
+
+      if (!res.ok) {
+        const err = await res.json()
+        throw new Error(err.error ?? 'Erro ao reenviar')
+      }
+      return res.json()
+    },
+    onSuccess: () => {
+      toast.success('Reenvio das falhas iniciado!')
+      invalidateCampaigns(qc)
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  const isEmail = campaign?.channel === 'email'
+  const deliveryRate = campaign && campaign.sent_count + campaign.failed_count > 0
+    ? Math.round((campaign.sent_count / (campaign.sent_count + campaign.failed_count)) * 100)
+    : null
+
+  // ── Progresso e ETA ───────────────────────────────────────────────────────
+  const processed = (campaign?.sent_count ?? 0) + (campaign?.failed_count ?? 0)
+  const total = campaign?.total_recipients ?? 0
+  const pending = Math.max(0, total - processed)
+  const progressPct = total > 0 ? Math.round((processed / total) * 100) : 0
+  // Média de 9,5s por mensagem (entre 6s e 13s do delay anti-ban)
+  const etaSeconds = Math.round(pending * 9.5)
+  const etaMin = Math.floor(etaSeconds / 60)
+  const etaSec = etaSeconds % 60
+  const etaText = etaMin > 0
+    ? `~${etaMin}min${etaSec > 0 ? ` ${etaSec}s` : ''}`
+    : `~${etaSec}s`
+
+  const filteredRecipients = (recipients ?? []).filter(r => {
+    if (filter !== 'todos' && r.status !== filter) return false
+    if (search) {
+      const q = search.toLowerCase()
+      return (
+        r.leads?.name?.toLowerCase().includes(q) ||
+        r.leads?.email?.toLowerCase().includes(q) ||
+        false
+      )
+    }
+    return true
+  })
+
+  const failedCount = recipients?.filter(r => r.status === 'falhou').length ?? 0
+
+  if (loadingCampaign) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="w-8 h-8 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  if (!campaign) {
+    return (
+      <div className="text-center py-20">
+        <p className="text-muted-foreground">Campanha não encontrada.</p>
+        <Link to="/campaigns">
+          <Button variant="outline" className="mt-4">Voltar</Button>
+        </Link>
+      </div>
+    )
+  }
+
+  const s = statusConfig[campaign.status]
+
+  return (
+    <div className="space-y-6">
+      {/* Back + header */}
+      <div className="flex items-start gap-3">
+        <Link to="/campaigns">
+          <Button variant="ghost" size="sm" className="h-8 px-2 mt-0.5">
+            <ArrowLeft size={15} />
+          </Button>
+        </Link>
+        <div className="flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-2xl font-bold">{campaign.name}</h2>
+            <Badge variant={s.variant}>{s.label}</Badge>
+            <Badge variant="outline">{isEmail ? 'Email' : 'WhatsApp'}</Badge>
+          </div>
+          {campaign.subject && (
+            <p className="text-sm text-muted-foreground mt-1">Assunto: {campaign.subject}</p>
+          )}
+        </div>
+
+        <div className="flex gap-2 flex-shrink-0">
+          {failedCount > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => retryFailedMutation.mutate()}
+              disabled={retryFailedMutation.isPending}
+            >
+              <ArrowClockwise size={14} className={retryFailedMutation.isPending ? 'animate-spin' : ''} />
+              Retry falhas ({failedCount})
+            </Button>
+          )}
+          {(campaign.status === 'rascunho' || campaign.status === 'pausada') && (
+            <Button
+              size="sm"
+              onClick={() => dispatchMutation.mutate()}
+              disabled={dispatchMutation.isPending}
+            >
+              <ArrowClockwise size={14} className={dispatchMutation.isPending ? 'animate-spin' : ''} />
+              Disparar
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {[
+          { label: 'Destinatários', value: campaign.total_recipients, icon: Users, color: 'text-brand-blue', bg: 'bg-brand-blue/10' },
+          { label: 'Enviados', value: campaign.sent_count, icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-100 dark:bg-green-950/40' },
+          { label: 'Falhas', value: campaign.failed_count, icon: XCircle, color: 'text-destructive', bg: 'bg-destructive/10' },
+          { label: 'Taxa de entrega', value: deliveryRate !== null ? `${deliveryRate}%` : '—', icon: Clock, color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-950/40' },
+        ].map(s => (
+          <div key={s.label} className="bg-card border rounded-xl p-4 flex items-center gap-3">
+            <div className={`w-9 h-9 rounded-lg ${s.bg} flex items-center justify-center flex-shrink-0`}>
+              <s.icon size={17} className={s.color} weight="fill" />
+            </div>
+            <div>
+              <p className="text-lg font-bold leading-tight">{s.value}</p>
+              <p className="text-[11px] text-muted-foreground">{s.label}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Banner de progresso em tempo real (somente WhatsApp em andamento) ── */}
+      {campaign.status === 'enviando' && !isEmail && (
+        <div className="relative overflow-hidden rounded-2xl border border-green-200 dark:border-green-900/40 bg-gradient-to-r from-green-50 via-emerald-50 to-cyan-50 dark:from-green-950/20 dark:to-cyan-950/20 p-5">
+          {/* Animated glow strip */}
+          <div
+            className="absolute top-0 left-0 h-0.5 bg-gradient-to-r from-green-400 to-cyan-400 transition-all duration-1000"
+            style={{ width: `${progressPct}%` }}
+          />
+
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex-1 min-w-0">
+              {/* Header */}
+              <div className="flex items-center gap-2 mb-3">
+                <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse flex-shrink-0" />
+                <p className="text-sm font-semibold text-foreground">Enviando em tempo real</p>
+                <Badge variant="secondary" className="text-green-700 bg-green-100 border-green-200 dark:bg-green-900/30 dark:text-green-400 text-[10px] px-1.5 py-0">
+                  WhatsApp
+                </Badge>
+              </div>
+
+              {/* Progress bar */}
+              <div className="mb-3">
+                <div className="flex justify-between text-xs text-muted-foreground mb-1.5">
+                  <span className="font-medium">
+                    {processed} de {total} processados
+                  </span>
+                  <span className="font-bold tabular-nums">{progressPct}%</span>
+                </div>
+                <Progress
+                  value={progressPct}
+                  className="h-2.5 [&>div]:bg-gradient-to-r [&>div]:from-green-500 [&>div]:to-cyan-400 [&>div]:transition-all [&>div]:duration-700"
+                />
+              </div>
+
+              {/* Métricas */}
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <span className="flex items-center gap-1.5 text-green-600 font-medium">
+                  <CheckCircle size={12} weight="fill" />
+                  {campaign.sent_count} enviados
+                </span>
+                {campaign.failed_count > 0 && (
+                  <span className="flex items-center gap-1.5 text-destructive font-medium">
+                    <XCircle size={12} weight="fill" />
+                    {campaign.failed_count} falhas
+                  </span>
+                )}
+                {pending > 0 && (
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <Hourglass size={12} />
+                    {pending} restantes · {etaText}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Ícone direita */}
+            <div className="w-12 h-12 rounded-2xl bg-green-100 dark:bg-green-900/30 flex items-center justify-center flex-shrink-0">
+              <WhatsappLogo size={22} weight="fill" className="text-green-600" />
+            </div>
+          </div>
+
+          {/* Rodapé informativo */}
+          <div className="mt-3 pt-3 border-t border-green-200/60 dark:border-green-800/30 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <ShieldCheck size={11} className="text-green-600 flex-shrink-0" />
+            Delay anti-ban ativo (6–13s entre mensagens) · O envio continua mesmo que você navegue para outra página
+          </div>
+        </div>
+      )}
+
+      {/* Failed errors callout */}
+      {failedCount > 0 && (
+        <div className="flex items-start gap-3 p-4 rounded-xl border border-destructive/30 bg-destructive/5">
+          <WarningCircle size={18} className="text-destructive flex-shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-destructive">
+              {failedCount} envio{failedCount !== 1 ? 's' : ''} falharam
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Veja o erro de cada destinatário abaixo. Corrija as configurações SMTP e use "Retry falhas".
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Recipients table */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="px-5 pt-4 pb-3 border-b">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <h3 className="text-base font-semibold">Destinatários</h3>
+
+            {/* Search */}
+            <div className="relative">
+              <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Buscar..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="pl-8 pr-3 py-1.5 text-sm border border-input rounded-xl bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 w-48"
+              />
+            </div>
+          </div>
+
+          {/* Filter tabs */}
+          <div className="flex gap-1 mt-3">
+            {(['todos', 'enviado', 'falhou', 'pendente'] as FilterTab[]).map(tab => (
+              <button
+                key={tab}
+                onClick={() => setFilter(tab)}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+                  filter === tab
+                    ? 'bg-foreground text-background'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                }`}
+              >
+                {tab === 'todos' ? 'Todos' : tab === 'enviado' ? 'Enviados' : tab === 'falhou' ? 'Falhas' : 'Pendentes'}
+                {tab !== 'todos' && (
+                  <span className="ml-1 opacity-60">
+                    ({recipients?.filter(r => r.status === tab).length ?? 0})
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          {loadingRecipients ? (
+            <div className="p-8 text-center">
+              <div className="w-6 h-6 border-2 border-brand-blue border-t-transparent rounded-full animate-spin mx-auto" />
+            </div>
+          ) : filteredRecipients.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted-foreground">
+              {search ? 'Nenhum resultado encontrado.' : 'Nenhum destinatário.'}
+            </div>
+          ) : (
+            <div className="divide-y">
+              {filteredRecipients.map(r => {
+                const rs = recipientStatusConfig[r.status]
+                return (
+                  <div key={r.id} className="px-5 py-3">
+                    <div className="flex items-start gap-3">
+                      {/* Channel icon */}
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                        isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
+                      }`}>
+                        {isEmail
+                          ? <EnvelopeSimple size={14} className="text-brand-blue" />
+                          : <WhatsappLogo size={14} className="text-green-600" />
+                        }
+                      </div>
+
+                      {/* Info */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium truncate">{r.leads?.name ?? 'Lead desconhecido'}</p>
+                          <span className={`flex items-center gap-1 text-xs ${rs.color}`}>
+                            {rs.icon} {rs.label}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {isEmail ? (r.leads?.email ?? 'Sem email') : (r.leads?.phone ?? 'Sem telefone')}
+                        </p>
+                        {r.sent_at && (
+                          <p className="text-[10px] text-muted-foreground mt-0.5">
+                            Enviado em {new Date(r.sent_at).toLocaleString('pt-BR')}
+                          </p>
+                        )}
+                        {r.error_msg && (
+                          <div className="mt-1.5 px-2 py-1.5 rounded-md bg-destructive/8 border border-destructive/20">
+                            <p className="text-[11px] text-destructive font-mono break-all leading-relaxed">
+                              {r.error_msg}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Body + media preview */}
+      {(campaign.body_text || campaign.media_url) && (
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b">
+            <h3 className="text-base font-semibold">Mensagem enviada</h3>
+          </div>
+          <div className="p-5 space-y-4">
+
+            {/* Media preview */}
+            {campaign.media_url && (() => {
+              const url = campaign.media_url!
+              const type = campaign.media_type ?? 'document'
+              const filename = decodeURIComponent(url.split('/').pop()?.split('?')[0] ?? 'arquivo')
+
+              if (type === 'image') {
+                return (
+                  <div className="rounded-xl overflow-hidden border bg-muted/20 inline-block max-w-sm">
+                    <img
+                      src={url}
+                      alt="Mídia da campanha"
+                      className="w-full object-cover max-h-72"
+                    />
+                    <div className="px-3 py-2 flex items-center justify-between border-t">
+                      <span className="text-xs text-muted-foreground truncate max-w-[200px]">{filename}</span>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 text-xs text-brand-blue hover:underline font-medium flex-shrink-0 ml-2"
+                      >
+                        <DownloadSimple size={12} weight="bold" /> Baixar
+                      </a>
+                    </div>
+                  </div>
+                )
+              }
+
+              if (type === 'video') {
+                return (
+                  <div className="rounded-xl overflow-hidden border bg-black max-w-sm">
+                    <video
+                      src={url}
+                      controls
+                      className="w-full max-h-64 object-contain"
+                    />
+                    <div className="px-3 py-2 flex items-center justify-between bg-muted/20">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <VideoCamera size={14} className="text-brand-blue flex-shrink-0" weight="fill" />
+                        <span className="text-xs text-muted-foreground truncate">{filename}</span>
+                      </div>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 text-xs text-brand-blue hover:underline font-medium flex-shrink-0 ml-2"
+                      >
+                        <DownloadSimple size={12} weight="bold" /> Baixar
+                      </a>
+                    </div>
+                  </div>
+                )
+              }
+
+              // document / pdf
+              const ext = filename.split('.').pop()?.toUpperCase() ?? 'DOC'
+              return (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-3 px-4 py-3 rounded-xl border bg-muted/20 hover:bg-muted/40 transition-colors group max-w-sm w-full"
+                >
+                  <div className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 bg-brand-blue/10">
+                    <FileText size={20} className="text-brand-blue" weight="fill" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate group-hover:text-brand-blue transition-colors">
+                      {filename}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{ext} · Clique para abrir</p>
+                  </div>
+                  <DownloadSimple size={16} className="text-muted-foreground group-hover:text-brand-blue transition-colors flex-shrink-0" weight="bold" />
+                </a>
+              )
+            })()}
+
+            {/* Text body */}
+            {campaign.body_text && (
+              <pre className="text-sm text-muted-foreground whitespace-pre-wrap font-sans leading-relaxed bg-muted/30 rounded-lg p-4">
+                {campaign.body_text}
+              </pre>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

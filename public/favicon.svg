@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" role="img" aria-label="DizPara">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A0A93"/>
+      <stop offset="100%" stop-color="#09C0E0"/>
+    </linearGradient>
+  </defs>
+  <!-- Badge -->
+  <rect width="48" height="48" rx="11" fill="url(#g)"/>
+  <!-- Paper plane: tip (44,24) → upper-back (6,10) → fold (20,24) → lower-back (6,38) -->
+  <!-- Upper wing (bright) -->
+  <path d="M44 24L6 10L20 24Z" fill="white"/>
+  <!-- Lower wing (fold shadow) -->
+  <path d="M44 24L20 24L6 38Z" fill="white" fill-opacity="0.5"/>
+  <!-- Spine crease line -->
+  <line x1="44" y1="24" x2="20" y2="24" stroke="white" stroke-width="0.6" stroke-opacity="0.35"/>
+</svg>

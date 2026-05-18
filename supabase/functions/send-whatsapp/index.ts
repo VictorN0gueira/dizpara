@@ -1,0 +1,412 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+// ─── Configuração por velocidade ──────────────────────────────────────────────
+// lento  (~2min/msg): batchSize=1, base 110s
+// medio  (~30s/msg):  batchSize=4, base 25s
+// rapido (~10s/msg):  batchSize=10, base 8s
+const SPEED_CONFIG = {
+  lento:  { baseMs: 110_000, batchSize: 1  },
+  medio:  { baseMs: 25_000,  batchSize: 4  },
+  rapido: { baseMs: 8_000,   batchSize: 10 },
+} as const
+type SendSpeed = keyof typeof SPEED_CONFIG
+
+function antibanDelay(baseMs: number, addRandom: boolean): Promise<void> {
+  // Se intervalo aleatório ativo: +0-30s extra. Caso contrário: jitter ±15% do base.
+  const jitter = addRandom
+    ? Math.floor(Math.random() * 30_000)
+    : Math.floor(Math.random() * (baseMs * 0.15))
+  return new Promise(r => setTimeout(r, baseMs + jitter))
+}
+
+// ─── Horário de funcionamento (UTC-3, Brasília) ───────────────────────────────
+function isWithinWorkHours(start: string | null, end: string | null): boolean {
+  if (!start || !end) return true
+  const brtMs = Date.now() - 3 * 60 * 60 * 1000
+  const brt = new Date(brtMs)
+  const currentMinutes = brt.getUTCHours() * 60 + brt.getUTCMinutes()
+  const [sh, sm] = start.split(':').map(Number)
+  const [eh, em] = end.split(':').map(Number)
+  return currentMinutes >= sh * 60 + (sm || 0) && currentMinutes < eh * 60 + (em || 0)
+}
+
+const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
+const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
+
+// ─── Notificação de conclusão ─────────────────────────────────────────────────
+async function insertCompletionNotification(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  campaign: { id: string; org_id: string; name: string; total_recipients: number },
+  sent: number,
+  failed: number,
+) {
+  const type = failed > 0 ? 'warning' : 'success'
+  const total = campaign.total_recipients ?? sent + failed
+  const failNote = failed > 0 ? ` · ${failed} falha${failed > 1 ? 's' : ''}` : ' com sucesso'
+
+  await supabase.from('notifications').insert({
+    org_id: campaign.org_id,
+    title: `Campanha "${campaign.name}" finalizada`,
+    body: `${sent} de ${total} mensagens enviadas${failNote}.`,
+    type,
+    link: `/campaigns/${campaign.id}`,
+  })
+}
+
+// ─── Self-invocation para próximo lote ────────────────────────────────────────
+function scheduleNextBatch(campaign_id: string) {
+  fetch(`${SUPABASE_URL}/functions/v1/send-whatsapp`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${SERVICE_KEY}`,
+    },
+    body: JSON.stringify({ campaign_id }),
+  }).catch(() => {})
+}
+
+// ─── Handler principal ────────────────────────────────────────────────────────
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  // ─── Autenticação: aceita SERVICE_KEY (interno) ou JWT de usuário ─────────
+  const authHeader = req.headers.get('Authorization')
+  if (!authHeader) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+
+  const token = authHeader.replace('Bearer ', '')
+  let callerOrgId: string | null = null
+
+  if (token !== SERVICE_KEY) {
+    const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
+      global: { headers: { Authorization: authHeader } },
+    })
+    const { data: { user }, error: authErr } = await anonClient.auth.getUser()
+    if (authErr || !user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    const { data: profile } = await supabase
+      .from('profiles').select('org_id').eq('id', user.id).single()
+    if (!profile) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    callerOrgId = profile.org_id
+  }
+
+  const { campaign_id } = await req.json()
+  if (!campaign_id) {
+    return new Response(JSON.stringify({ error: 'campaign_id required' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Buscar campanha + instância WhatsApp
+  const { data: campaign } = await supabase
+    .from('campaigns')
+    .select('*, whatsapp_instances(*)')
+    .eq('id', campaign_id)
+    .single()
+
+  if (!campaign || campaign.channel !== 'whatsapp') {
+    return new Response(JSON.stringify({ error: 'Campanha não encontrada ou não é WhatsApp' }), {
+      status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Verificar que a campanha pertence ao org do chamador (para chamadas via JWT de usuário)
+  if (callerOrgId !== null && campaign.org_id !== callerOrgId) {
+    return new Response(JSON.stringify({ error: 'Campanha não encontrada' }), {
+      status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const instance = campaign.whatsapp_instances
+  if (!instance || instance.status !== 'connected') {
+    return new Response(JSON.stringify({ error: 'Instância WhatsApp não está conectada' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // ─── Ler configurações anti-ban da campanha ───────────────────────────────
+  const sendSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
+  const speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
+  const randomInterval: boolean = campaign.random_interval ?? false
+  const dailyLimit: number | null = campaign.daily_limit ?? null
+  const sentToday: number = campaign.sent_today ?? 0
+  const workStart: string | null = campaign.work_hours_start ?? null
+  const workEnd: string | null = campaign.work_hours_end ?? null
+  const endAt: string | null = campaign.end_at ?? null
+
+  // Verificar encerramento automático por data/hora
+  if (endAt && new Date() > new Date(endAt)) {
+    const { data: finalCampaign } = await supabase
+      .from('campaigns')
+      .select('sent_count, failed_count, total_recipients')
+      .eq('id', campaign_id)
+      .single()
+    await supabase.from('campaigns').update({
+      status: 'concluida',
+      completed_at: new Date().toISOString(),
+    }).eq('id', campaign_id)
+    await insertCompletionNotification(supabase, campaign, finalCampaign?.sent_count ?? 0, finalCampaign?.failed_count ?? 0)
+    return new Response(JSON.stringify({ sent: 0, message: 'Campaign expired (end_at reached)' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Verificar horário de funcionamento
+  if (!isWithinWorkHours(workStart, workEnd)) {
+    // Fora do horário — o campaign-scheduler vai retentar quando entrar no horário
+    return new Response(JSON.stringify({ sent: 0, message: 'Outside working hours' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Verificar limite diário
+  if (dailyLimit !== null && sentToday >= dailyLimit) {
+    // Pausar até que o scheduler resete sent_today amanhã
+    await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaign_id)
+    return new Response(JSON.stringify({ sent: 0, message: 'Daily send limit reached' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Tamanho do lote: respeita velocidade e saldo diário restante
+  const remainingToday = dailyLimit !== null ? dailyLimit - sentToday : Infinity
+  const batchSize = Math.min(speedCfg.batchSize, remainingToday === Infinity ? speedCfg.batchSize : remainingToday)
+
+  // Marcar como "enviando" (apenas na primeira invocação)
+  if (campaign.status !== 'enviando') {
+    await supabase.from('campaigns').update({
+      status: 'enviando',
+      started_at: new Date().toISOString(),
+    }).eq('id', campaign_id)
+  }
+
+  // Buscar próximo lote de destinatários pendentes
+  const { data: recipients } = await supabase
+    .from('campaign_recipients')
+    .select('id, lead_id, leads(name, phone, email, city, category)')
+    .eq('campaign_id', campaign_id)
+    .eq('status', 'pendente')
+    .limit(batchSize)
+
+  if (!recipients || recipients.length === 0) {
+    // Sem pendentes → finalizar se não estiver finalizada
+    const { count: stillPending } = await supabase
+      .from('campaign_recipients')
+      .select('*', { count: 'exact', head: true })
+      .eq('campaign_id', campaign_id)
+      .eq('status', 'pendente')
+
+    if (!stillPending || stillPending === 0) {
+      const { data: finalCampaign } = await supabase
+        .from('campaigns')
+        .select('sent_count, failed_count, total_recipients, status')
+        .eq('id', campaign_id)
+        .single()
+
+      if (finalCampaign?.status !== 'concluida') {
+        await supabase.from('campaigns').update({
+          status: 'concluida',
+          completed_at: new Date().toISOString(),
+        }).eq('id', campaign_id)
+
+        await insertCompletionNotification(
+          supabase,
+          campaign,
+          finalCampaign?.sent_count ?? 0,
+          finalCampaign?.failed_count ?? 0,
+        )
+      }
+    }
+
+    return new Response(JSON.stringify({ sent: 0, message: 'No pending recipients' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const instanceName = instance.instance_name
+  // deno-lint-ignore no-explicit-any
+  const mediaUrl = (campaign as any).media_url as string | null ?? null
+  // deno-lint-ignore no-explicit-any
+  const mediaType = (campaign as any).media_type as string | null ?? null
+  // deno-lint-ignore no-explicit-any
+  const bodyVariants = (campaign as any).body_variants as { body: string }[] | null
+
+  const MIME_MAP: Record<string, string> = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
+    gif: 'image/gif', webp: 'image/webp',
+    mp4: 'video/mp4', mov: 'video/quicktime',
+  }
+
+  let sent = 0
+  let failed = 0
+
+  for (let i = 0; i < recipients.length; i++) {
+    const recipient = recipients[i]
+    const lead = recipient.leads as {
+      name: string; phone: string | null; email?: string | null
+      city?: string | null; category?: string | null
+    } | null
+
+    if (!lead?.phone) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: 'Lead sem telefone',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
+
+    // Normalizar número: somente dígitos, prefixo 55 (Brasil)
+    let phone = lead.phone.replace(/\D/g, '')
+    if (!phone.startsWith('55')) phone = `55${phone}`
+
+    try {
+      const now = new Date()
+      // Sortear variante de mensagem aleatoriamente por destinatário (anti-ban A/B/C)
+      const rawBody = bodyVariants && bodyVariants.length > 0
+        ? bodyVariants[Math.floor(Math.random() * bodyVariants.length)].body
+        : (campaign.body_text ?? '')
+      // Escapa $ porque .replace() trata $$, $&, $1 etc. como padrões especiais no replacement
+      const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
+      const body = rawBody
+        .replace(/\{nome\}/g, esc(lead.name))
+        .replace(/\{email\}/g, esc(lead.email))
+        .replace(/\{telefone\}/g, esc(lead.phone))
+        .replace(/\{cidade\}/g, esc(lead.city))
+        .replace(/\{empresa\}/g, esc(lead.category))
+        .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
+        .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+
+      if (mediaUrl && mediaType) {
+        const fileName = decodeURIComponent(
+          mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
+        )
+        const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
+        const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+
+        const payload: Record<string, unknown> = {
+          number: phone,
+          mediatype: mediaType,
+          media: mediaUrl,
+          delay: 1000,
+        }
+        if (mediaType === 'document') {
+          payload.fileName = fileName
+          payload.mimetype = mimetype
+          if (body.trim()) payload.caption = body
+        } else {
+          payload.caption = body
+        }
+
+        const res = await fetch(`${EVO_URL}/message/sendMedia/${instanceName}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+          body: JSON.stringify(payload),
+        })
+        if (!res.ok) throw new Error(await res.text())
+      } else {
+        const res = await fetch(`${EVO_URL}/message/sendText/${instanceName}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+          body: JSON.stringify({
+            number: phone,
+            text: body,
+            delay: 1000,
+            linkPreview: true,
+          }),
+        })
+        if (!res.ok) throw new Error(await res.text())
+      }
+
+      await supabase.from('campaign_recipients').update({
+        status: 'enviado',
+        sent_at: new Date().toISOString(),
+      }).eq('id', recipient.id)
+      sent++
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err)
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: errMsg,
+      }).eq('id', recipient.id)
+      failed++
+    }
+
+    // ── Delay anti-ban entre mensagens (não aplica após a última do lote) ──
+    if (i < recipients.length - 1) {
+      await antibanDelay(speedCfg.baseMs, randomInterval)
+    }
+  }
+
+  // Atualizar contador diário
+  if (sent > 0) {
+    await supabase.from('campaigns').update({ sent_today: sentToday + sent }).eq('id', campaign_id)
+  }
+
+  // Verificar se há mais pendentes
+  const { count: remaining } = await supabase
+    .from('campaign_recipients')
+    .select('*', { count: 'exact', head: true })
+    .eq('campaign_id', campaign_id)
+    .eq('status', 'pendente')
+
+  // Verificar se atingiu limite diário neste lote
+  const hitDailyLimit = dailyLimit !== null && (sentToday + sent) >= dailyLimit
+
+  if (remaining && remaining > 0) {
+    if (hitDailyLimit) {
+      // Pausar até que o scheduler resete sent_today no dia seguinte
+      await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaign_id)
+    } else {
+      // Mais mensagens para enviar → encadear próxima invocação
+      scheduleNextBatch(campaign_id)
+    }
+  } else {
+    // Tudo enviado → finalizar campanha
+    const { data: finalCampaign } = await supabase
+      .from('campaigns')
+      .select('sent_count, failed_count, total_recipients')
+      .eq('id', campaign_id)
+      .single()
+
+    await supabase.from('campaigns').update({
+      status: 'concluida',
+      completed_at: new Date().toISOString(),
+    }).eq('id', campaign_id)
+
+    await insertCompletionNotification(
+      supabase,
+      campaign,
+      finalCampaign?.sent_count ?? campaign.sent_count + sent,
+      finalCampaign?.failed_count ?? campaign.failed_count + failed,
+    )
+  }
+
+  return new Response(JSON.stringify({ sent, failed, remaining: remaining ?? 0 }), {
+    headers: { ...CORS, 'Content-Type': 'application/json' },
+  })
+})

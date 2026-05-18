@@ -1,0 +1,204 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+// Segredo que a Evolution API envia como header "apikey" em cada webhook
+const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? Deno.env.get('EVOLUTION_API_KEY') ?? ''
+
+interface EvoMessageKey {
+  id: string
+  remoteJid: string
+  fromMe: boolean
+}
+
+interface EvoMessage {
+  key: EvoMessageKey
+  message?: {
+    conversation?: string
+    extendedTextMessage?: { text: string }
+    imageMessage?: { caption?: string }
+    videoMessage?: { caption?: string }
+    documentMessage?: { title?: string }
+  }
+  pushName?: string
+  messageTimestamp?: number
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  if (req.method !== 'POST') {
+    return new Response('Method not allowed', { status: 405, headers: CORS })
+  }
+
+  // Validar segredo do webhook enviado pela Evolution API.
+  // Fail-closed: se o segredo não estiver configurado no servidor, recusa toda requisição
+  // em vez de aceitar tudo (proteção contra misconfiguration que abriria o webhook ao mundo).
+  if (!WEBHOOK_SECRET) {
+    console.error('[CRITICAL] EVOLUTION_WEBHOOK_SECRET (ou EVOLUTION_API_KEY) não configurado. Webhook recusando todas as requisições.')
+    return new Response('Server misconfiguration', { status: 503, headers: CORS })
+  }
+  const incomingKey = req.headers.get('apikey') ?? req.headers.get('x-api-key') ?? ''
+  if (incomingKey !== WEBHOOK_SECRET) {
+    return new Response('Unauthorized', { status: 401, headers: CORS })
+  }
+
+  try {
+    const payload = await req.json()
+    const { event, instance: instanceName, data } = payload
+
+    if (!event || !instanceName) {
+      return new Response('Invalid payload', { status: 400, headers: CORS })
+    }
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+
+    // Resolve instance_name → row
+    const { data: instanceRow } = await supabase
+      .from('whatsapp_instances')
+      .select('id, org_id, status')
+      .eq('instance_name', instanceName)
+      .maybeSingle()
+
+    if (!instanceRow) {
+      // Instância desconhecida — ignora (pode ser de outro tenant)
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const { id: instanceId, org_id } = instanceRow
+    // Normaliza: "messages.upsert" → "MESSAGES_UPSERT"
+    const eventNorm = event.toUpperCase().replace(/\./g, '_')
+
+    if (eventNorm === 'MESSAGES_UPSERT') {
+      const messages: EvoMessage[] = Array.isArray(data) ? data : [data]
+      await handleMessages(supabase, messages, instanceId, org_id)
+    } else if (eventNorm === 'CONNECTION_UPDATE') {
+      await handleConnectionUpdate(supabase, instanceId, data)
+    }
+
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  } catch (err) {
+    console.error('whatsapp-webhook error:', err)
+    return new Response(JSON.stringify({ error: 'Erro interno' }), {
+      status: 500,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+})
+
+// ── Mensagens recebidas → dispara automações ────────────────────────────────
+async function handleMessages(
+  supabase: ReturnType<typeof createClient>,
+  messages: EvoMessage[],
+  instanceId: string,
+  org_id: string,
+) {
+  for (const msg of messages) {
+    // Ignora mensagens enviadas por nós (eco da Evolution API)
+    if (msg.key?.fromMe) continue
+
+    const phone = normalizePhone(msg.key?.remoteJid ?? '')
+    if (!phone) continue // ignora grupos
+
+    // Tenta encontrar o lead pelo telefone
+    const leadId = await findLeadId(supabase, phone, org_id)
+    if (!leadId) continue
+
+    const body = extractBody(msg)
+
+    // Dispara trigger-processor para o evento "message_received"
+    fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      },
+      body: JSON.stringify({
+        event: 'message_received',
+        lead_id: leadId,
+        org_id,
+        message_body: body,
+      }),
+    }).catch(e => console.error('trigger-processor call failed:', e))
+  }
+}
+
+// ── Mudança de estado da instância → atualiza banco ────────────────────────
+async function handleConnectionUpdate(
+  supabase: ReturnType<typeof createClient>,
+  instanceId: string,
+  data: Record<string, unknown>,
+) {
+  // Evolution API v2 envia { state: "open" | "close" | "connecting" }
+  const state = (data?.state ?? data?.instance?.state ?? '') as string
+
+  const statusMap: Record<string, string> = {
+    open: 'connected',
+    close: 'disconnected',
+    closed: 'disconnected',
+    connecting: 'qr_pending',
+  }
+
+  const newStatus = statusMap[state.toLowerCase()]
+  if (!newStatus) return
+
+  const update: Record<string, unknown> = { status: newStatus }
+  if (newStatus === 'disconnected') {
+    update.qr_code = null
+    update.phone_number = null
+  }
+
+  await supabase
+    .from('whatsapp_instances')
+    .update(update)
+    .eq('id', instanceId)
+
+  console.log(`Instance ${instanceId} status updated to ${newStatus} (state: ${state})`)
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+function normalizePhone(jid: string): string | null {
+  if (!jid) return null
+  if (jid.endsWith('@g.us')) return null // ignora grupos
+  return jid.replace('@s.whatsapp.net', '').replace(/\D/g, '') || null
+}
+
+function extractBody(msg: EvoMessage): string {
+  const m = msg.message
+  if (!m) return ''
+  return (
+    m.conversation ??
+    m.extendedTextMessage?.text ??
+    m.imageMessage?.caption ??
+    m.videoMessage?.caption ??
+    m.documentMessage?.title ??
+    ''
+  )
+}
+
+async function findLeadId(
+  supabase: ReturnType<typeof createClient>,
+  phone: string,
+  org_id: string,
+): Promise<string | null> {
+  // Busca pelos últimos 8 dígitos para cobrir variações de código de país
+  // Escapar caracteres especiais do ILIKE para evitar injeção de wildcard
+  const suffix = phone.slice(-8).replace(/[%_\\]/g, '\\$&')
+  const { data } = await supabase
+    .from('leads')
+    .select('id')
+    .eq('org_id', org_id)
+    .ilike('phone', `%${suffix}`)
+    .limit(1)
+    .maybeSingle()
+
+  return data?.id ?? null
+}

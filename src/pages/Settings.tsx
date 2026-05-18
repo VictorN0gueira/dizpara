@@ -1,0 +1,559 @@
+﻿import { useState, useEffect, useRef } from 'react'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import {
+  CircleNotch,
+  User,
+  Buildings,
+  SignOut,
+  Envelope,
+  IdentificationCard,
+  Warning,
+  Plus,
+  Trash,
+  TextT,
+  Hash,
+  CalendarBlank,
+  ToggleLeft,
+  ListBullets,
+  Tag,
+  Camera,
+} from '@phosphor-icons/react'
+import { toast } from 'sonner'
+import { supabase, db } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
+import { getInitials } from '@/lib/utils'
+import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/types/database'
+
+const profileSchema = z.object({
+  name: z.string().min(1, 'Obrigatório'),
+})
+
+const orgSchema = z.object({
+  name: z.string().min(1, 'Obrigatório'),
+})
+
+const fieldSchema = z.object({
+  name: z.string().min(1, 'Obrigatório'),
+  key: z.string().min(1, 'Obrigatório').regex(/^[a-z_][a-z0-9_]*$/, 'Use letras minúsculas, números e _'),
+  field_type: z.enum(['text', 'number', 'date', 'boolean', 'select']),
+  options: z.string().optional(),
+})
+
+type FieldForm = z.infer<typeof fieldSchema>
+
+const FIELD_TYPE_ICONS: Record<CustomFieldType, React.ElementType> = {
+  text: TextT,
+  number: Hash,
+  date: CalendarBlank,
+  boolean: ToggleLeft,
+  select: ListBullets,
+}
+
+const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
+  text: 'Texto',
+  number: 'Número',
+  date: 'Data',
+  boolean: 'Sim/Não',
+  select: 'Seleção',
+}
+
+function SettingRow({
+  label,
+  description,
+  children,
+}: {
+  label: string
+  description?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 py-6 border-b last:border-0">
+      <div className="lg:col-span-1">
+        <p className="text-sm font-semibold text-foreground">{label}</p>
+        {description && <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{description}</p>}
+      </div>
+      <div className="lg:col-span-2">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function CustomFieldsSection() {
+  const { org } = useOrg()
+  const [fields, setFields] = useState<DbLeadCustomFieldDefinition[]>([])
+  const [loading, setLoading] = useState(true)
+  const [showForm, setShowForm] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const { register, handleSubmit, watch, reset, setValue, formState: { errors } } = useForm<FieldForm>({
+    resolver: zodResolver(fieldSchema),
+    defaultValues: { field_type: 'text', name: '', key: '', options: '' },
+  })
+
+  const fieldType = watch('field_type')
+  const nameValue = watch('name')
+  const keyTouched = useRef(false)
+
+  // Auto-generate key from name only until user manually edits the key field
+  useEffect(() => {
+    if (nameValue && !keyTouched.current) {
+      const key = nameValue
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '')
+      setValue('key', key)
+    }
+  }, [nameValue, setValue])
+
+  useEffect(() => { fetchFields() }, [])
+
+  async function fetchFields() {
+    setLoading(true)
+    const { data } = await supabase.from('lead_custom_field_definitions').select('*').order('sort_order')
+    setFields((data ?? []) as DbLeadCustomFieldDefinition[])
+    setLoading(false)
+  }
+
+  async function onSubmit(data: FieldForm) {
+    setSaving(true)
+    try {
+      const options = data.field_type === 'select' && data.options
+        ? data.options.split(',').map(o => o.trim()).filter(Boolean)
+        : null
+
+      const { error } = await (db as any).from('lead_custom_field_definitions').insert({
+        org_id: org!.id,
+        name: data.name,
+        key: data.key,
+        field_type: data.field_type,
+        options,
+        sort_order: fields.length,
+      })
+
+      if (error) throw error
+      toast.success('Campo criado!')
+      reset()
+      keyTouched.current = false
+      setShowForm(false)
+      fetchFields()
+    } catch (err) {
+      toast.error('Erro: ' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function deleteField(id: string) {
+    const { error } = await (db as any).from('lead_custom_field_definitions').delete().eq('id', id)
+    if (error) {
+      toast.error('Erro ao excluir campo')
+    } else {
+      toast.success('Campo removido')
+      fetchFields()
+    }
+  }
+
+  return (
+    <div className="bg-card border rounded-2xl overflow-hidden">
+      <div className="px-6 py-4 border-b flex items-center justify-between">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Campos Personalizados</p>
+        <Button size="sm" variant="outline" onClick={() => { setShowForm(v => !v); if (showForm) { reset(); keyTouched.current = false } }}>
+          <Plus size={13} />
+          Novo campo
+        </Button>
+      </div>
+
+      <div className="px-6">
+        <SettingRow
+          label="Campos de leads"
+          description="Adicione campos extras para armazenar informações específicas do seu negócio. Use {nome_do_campo} nas mensagens."
+        >
+          <div className="space-y-3">
+            {/* Form */}
+            {showForm && (
+              <form onSubmit={handleSubmit(onSubmit)} className="border rounded-xl p-4 bg-muted/30 space-y-3">
+                <p className="text-sm font-semibold">Novo campo</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Nome</Label>
+                    <Input placeholder="Ex: Cargo" {...register('name')} />
+                    {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Chave (automática)</Label>
+                    <Input placeholder="Ex: cargo" {...register('key')} className="font-mono text-sm" onFocus={() => { keyTouched.current = true }} />
+                    {errors.key && <p className="text-xs text-destructive">{errors.key.message}</p>}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Tipo</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {(Object.keys(FIELD_TYPE_LABELS) as CustomFieldType[]).map(type => {
+                      const Icon = FIELD_TYPE_ICONS[type]
+                      const selected = fieldType === type
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => setValue('field_type', type)}
+                          className={[
+                            'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors',
+                            selected
+                              ? 'bg-brand-navy text-white border-brand-navy'
+                              : 'bg-background text-muted-foreground border-border hover:border-brand-navy/30',
+                          ].join(' ')}
+                        >
+                          <Icon size={12} weight={selected ? 'fill' : 'regular'} />
+                          {FIELD_TYPE_LABELS[type]}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {fieldType === 'select' && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Opções (separadas por vírgula)</Label>
+                    <Input placeholder="Ex: Ativo, Inativo, Pendente" {...register('options')} />
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-1">
+                  <Button type="submit" size="sm" disabled={saving}>
+                    {saving ? <CircleNotch size={13} className="animate-spin" /> : <Plus size={13} />}
+                    Criar campo
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => { setShowForm(false); reset(); keyTouched.current = false }}>
+                    Cancelar
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {/* Field list */}
+            {loading ? (
+              <div className="flex items-center gap-2 py-4 text-muted-foreground text-sm">
+                <CircleNotch size={14} className="animate-spin" />
+                Carregando...
+              </div>
+            ) : fields.length === 0 && !showForm ? (
+              <div className="py-8 text-center">
+                <Tag size={28} className="mx-auto text-muted-foreground/40 mb-2" />
+                <p className="text-sm text-muted-foreground">Nenhum campo personalizado ainda.</p>
+                <p className="text-xs text-muted-foreground mt-1">Clique em "Novo campo" para começar.</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {fields.map(field => {
+                  const Icon = FIELD_TYPE_ICONS[field.field_type]
+                  return (
+                    <div
+                      key={field.id}
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl border bg-background"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-brand-navy/8 flex items-center justify-center flex-shrink-0">
+                        <Icon size={14} className="text-brand-navy" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold truncate">{field.name}</p>
+                        <p className="text-xs text-muted-foreground font-mono">{`{${field.key}}`} · {FIELD_TYPE_LABELS[field.field_type]}</p>
+                        {field.options && field.options.length > 0 && (
+                          <p className="text-xs text-muted-foreground mt-0.5">{field.options.join(', ')}</p>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => deleteField(field.id)}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
+                        title="Excluir campo"
+                      >
+                        <Trash size={14} />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </SettingRow>
+      </div>
+    </div>
+  )
+}
+
+export default function SettingsPage() {
+  const { user, signOut } = useAuth()
+  const { org, refetch } = useOrg()
+
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [orgSaving, setOrgSaving] = useState(false)
+  const [avatarUploading, setAvatarUploading] = useState(false)
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    (user?.user_metadata?.avatar_url as string | undefined) ?? null
+  )
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const name = (user?.user_metadata?.name as string | undefined) ?? user?.email ?? ''
+  const initials = getInitials(name || 'U')
+
+  async function uploadAvatar(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Imagem muito grande. Máximo 10MB.')
+      return
+    }
+    if (!file.type.startsWith('image/')) {
+      toast.error('Selecione uma imagem válida (JPG, PNG, GIF ou WebP).')
+      return
+    }
+
+    setAvatarUploading(true)
+    try {
+      const path = `${user!.id}/avatar`
+      const { error: uploadError } = await supabase.storage
+        .from('avatars')
+        .upload(path, file, { upsert: true, contentType: file.type })
+
+      if (uploadError) throw uploadError
+
+      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(path)
+      const urlWithBust = `${publicUrl}?t=${Date.now()}`
+
+      await supabase.auth.updateUser({ data: { avatar_url: urlWithBust } })
+      await db.from('profiles').update({ avatar_url: urlWithBust }).eq('id', user!.id)
+
+      setAvatarUrl(urlWithBust)
+      toast.success('Foto de perfil atualizada!')
+    } catch (err) {
+      toast.error('Erro ao enviar foto: ' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setAvatarUploading(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  const { register: regProfile, handleSubmit: submitProfile, formState: { errors: errProfile } } = useForm({
+    resolver: zodResolver(profileSchema),
+    defaultValues: { name: (user?.user_metadata?.name as string | undefined) ?? '' },
+  })
+
+  const { register: regOrg, handleSubmit: submitOrg, formState: { errors: errOrg } } = useForm({
+    resolver: zodResolver(orgSchema),
+    defaultValues: { name: org?.name ?? '' },
+  })
+
+  async function saveProfile(data: { name: string }) {
+    setProfileSaving(true)
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { name: data.name } })
+      if (error) throw error
+      await db.from('profiles').update({ name: data.name }).eq('id', user!.id)
+      toast.success('Perfil atualizado!')
+    } catch (err) {
+      toast.error('Erro ao salvar: ' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setProfileSaving(false)
+    }
+  }
+
+  async function saveOrg(data: { name: string }) {
+    setOrgSaving(true)
+    try {
+      const { error } = await db.from('organizations').update({ name: data.name }).eq('id', org!.id)
+      if (error) throw error
+      refetch()
+      toast.success('Empresa atualizada!')
+    } catch (err) {
+      toast.error('Erro ao salvar: ' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setOrgSaving(false)
+    }
+  }
+
+  return (
+    <div className="max-w-4xl space-y-8">
+      {/* Header */}
+      <div>
+        <h2 className="text-2xl font-bold">Configurações</h2>
+        <p className="text-sm text-muted-foreground mt-1">Gerencie seu perfil e dados da empresa</p>
+      </div>
+
+      {/* Perfil */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Perfil</p>
+        </div>
+        <div className="px-6">
+          <SettingRow label="Foto de perfil" description="Clique na foto para alterar. Formatos aceitos: JPG, PNG, GIF, WebP. Máximo 10MB.">
+            <div className="flex items-center gap-4">
+              <div className="relative group">
+                <Avatar
+                  className="h-16 w-16 ring-2 ring-border cursor-pointer"
+                  onClick={() => !avatarUploading && fileInputRef.current?.click()}
+                >
+                  {avatarUrl && <AvatarImage src={avatarUrl} alt={name} className="object-cover" />}
+                  <AvatarFallback className="bg-gradient-to-br from-brand-navy to-brand-blue text-white text-xl font-bold">
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <button
+                  type="button"
+                  onClick={() => !avatarUploading && fileInputRef.current?.click()}
+                  className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  disabled={avatarUploading}
+                >
+                  {avatarUploading
+                    ? <CircleNotch size={18} className="text-white animate-spin" />
+                    : <Camera size={18} className="text-white" weight="fill" />
+                  }
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/jpg,image/png,image/gif,image/webp"
+                  className="hidden"
+                  onChange={uploadAvatar}
+                />
+              </div>
+              <div>
+                <p className="font-semibold text-sm">{name}</p>
+                <p className="text-xs text-muted-foreground">{user?.email}</p>
+                <button
+                  type="button"
+                  onClick={() => !avatarUploading && fileInputRef.current?.click()}
+                  className="text-xs text-brand-blue hover:text-brand-navy transition-colors mt-1.5 font-medium disabled:opacity-50"
+                  disabled={avatarUploading}
+                >
+                  {avatarUploading ? 'Enviando...' : 'Alterar foto'}
+                </button>
+              </div>
+            </div>
+          </SettingRow>
+
+          <SettingRow label="Nome completo" description="Exibido em notificações e relatórios.">
+            <form onSubmit={submitProfile(saveProfile)} className="space-y-3 max-w-sm">
+              <div className="space-y-1.5">
+                <Label htmlFor="profile-name" className="flex items-center gap-1.5 text-xs">
+                  <IdentificationCard size={12} className="text-muted-foreground" />
+                  Nome completo
+                </Label>
+                <Input id="profile-name" {...regProfile('name')} />
+                {errProfile.name && <p className="text-xs text-destructive">{String(errProfile.name.message)}</p>}
+              </div>
+              <Button type="submit" size="sm" disabled={profileSaving}>
+                {profileSaving ? <CircleNotch size={13} className="animate-spin" /> : <User size={13} />}
+                Salvar
+              </Button>
+            </form>
+          </SettingRow>
+
+          <SettingRow label="Email" description="O email é usado para login e não pode ser alterado aqui.">
+            <div className="max-w-sm space-y-1.5">
+              <Label className="flex items-center gap-1.5 text-xs">
+                <Envelope size={12} className="text-muted-foreground" />
+                Email
+              </Label>
+              <Input value={user?.email ?? ''} disabled className="bg-muted/50 text-muted-foreground" />
+            </div>
+          </SettingRow>
+        </div>
+      </div>
+
+      {/* Empresa */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Empresa</p>
+        </div>
+        <div className="px-6">
+          <SettingRow label="Dados da empresa" description="Informações da sua organização no DizPara.">
+            <form onSubmit={submitOrg(saveOrg)} className="space-y-3 max-w-sm">
+              <div className="space-y-1.5">
+                <Label htmlFor="org-name" className="text-xs">Nome da empresa</Label>
+                <Input id="org-name" {...regOrg('name')} />
+                {errOrg.name && <p className="text-xs text-destructive">{errOrg.name.message}</p>}
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Identificador (slug)</Label>
+                <Input value={org?.slug ?? ''} disabled className="bg-muted/50 font-mono text-sm text-muted-foreground" />
+                <p className="text-[10px] text-muted-foreground">Não pode ser alterado.</p>
+              </div>
+              <Button type="submit" size="sm" disabled={orgSaving}>
+                {orgSaving ? <CircleNotch size={13} className="animate-spin" /> : <Buildings size={13} />}
+                Salvar
+              </Button>
+            </form>
+          </SettingRow>
+        </div>
+      </div>
+
+      {/* Campos Personalizados */}
+      <CustomFieldsSection />
+
+      {/* Segurança */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Segurança</p>
+        </div>
+        <div className="px-6">
+          <SettingRow label="Sessão" description="Encerra seu acesso neste dispositivo.">
+            <div className="flex items-center justify-between max-w-sm">
+              <div>
+                <p className="text-sm font-medium">Sair da conta</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Encerra sua sessão atual</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={signOut}>
+                <SignOut size={14} />
+                Sair
+              </Button>
+            </div>
+          </SettingRow>
+        </div>
+      </div>
+
+      {/* Zona de risco */}
+      <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-destructive/10 bg-destructive/5">
+          <p className="text-xs font-semibold text-destructive uppercase tracking-wider">Zona de risco</p>
+        </div>
+        <div className="px-6">
+          <SettingRow label="Excluir conta" description="Remove permanentemente sua conta e todos os dados associados. Esta ação é irreversível.">
+            <div className="space-y-3">
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-destructive/30 text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                onClick={() => toast.error('Para excluir sua conta, entre em contato com o suporte.', {
+                  description: 'Envie um e-mail para suporte@dizpara.com.br com o assunto "Excluir conta".',
+                  duration: 8000,
+                })}
+              >
+                <Warning size={14} weight="fill" />
+                Excluir conta
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Para solicitar a exclusão, envie um e-mail para{' '}
+                <a
+                  href="mailto:suporte@dizpara.com.br?subject=Excluir%20conta"
+                  className="text-brand-blue hover:underline"
+                >
+                  suporte@dizpara.com.br
+                </a>
+              </p>
+            </div>
+          </SettingRow>
+        </div>
+      </div>
+    </div>
+  )
+}

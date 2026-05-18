@@ -1,0 +1,447 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import {
+  Users,
+  MegaphoneSimple,
+  PlugsConnected,
+  ArrowRight,
+  Plus,
+  TrendUp,
+  Lightning,
+  MapPin,
+} from '@phosphor-icons/react'
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  Cell,
+} from 'recharts'
+import { format, subDays } from 'date-fns'
+import { supabase } from '@/lib/supabase'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { formatNumber } from '@/lib/utils'
+import type { DbCampaign } from '@/types/database'
+import { useAuth } from '@/contexts/AuthContext'
+
+const campaignStatusMap: Record<string, { label: string; color: string }> = {
+  rascunho: { label: 'Rascunho', color: 'bg-muted-foreground/20 text-muted-foreground' },
+  agendada: { label: 'Agendada', color: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400' },
+  enviando: { label: 'Enviando', color: 'bg-brand-cyan/10 text-brand-cyan' },
+  concluida: { label: 'Concluída', color: 'bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-400' },
+  pausada: { label: 'Pausada', color: 'bg-amber-100 text-amber-700' },
+  erro: { label: 'Erro', color: 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-400' },
+}
+
+interface StatCardProps {
+  title: string
+  value: string | number
+  subtitle?: string
+  icon: React.ElementType
+  iconBg: string
+  iconColor: string
+}
+
+function StatCard({ title, value, subtitle, icon: Icon, iconBg, iconColor }: StatCardProps) {
+  return (
+    <div className="bg-card border rounded-xl p-5 hover:shadow-sm transition-shadow">
+      <div className="flex items-center justify-between mb-3">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{title}</p>
+        <div className={`w-8 h-8 rounded-lg ${iconBg} flex items-center justify-center`}>
+          <Icon size={16} weight="fill" className={iconColor} />
+        </div>
+      </div>
+      <p className="text-2xl font-bold text-foreground">{value}</p>
+      {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
+    </div>
+  )
+}
+
+export default function DashboardPage() {
+  const { user } = useAuth()
+  const { org, leadsUsed, leadsLimit, plan } = useOrg()
+
+  const { data: campaigns } = useQuery<DbCampaign[]>({
+    queryKey: ['campaigns-recent', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(5)
+      if (error) throw error
+      return data ?? []
+    },
+    enabled: !!org?.id,
+  })
+
+  const { data: campaignStats } = useQuery({
+    queryKey: ['campaigns-alltime-stats', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .select('status, sent_count, failed_count')
+      if (error) throw error
+      const rows = data ?? []
+      const sentTotal = rows.reduce((a, c) => a + (c.sent_count ?? 0), 0)
+      const failedTotal = rows.reduce((a, c) => a + (c.failed_count ?? 0), 0)
+      const concluded = rows.filter(c => c.status === 'concluida').length
+      return { sentTotal, failedTotal, concluded }
+    },
+    enabled: !!org?.id,
+  })
+
+  const { data: leadsByDay } = useQuery({
+    queryKey: ['leads-by-day', org?.id],
+    queryFn: async () => {
+      const since = subDays(new Date(), 30).toISOString()
+      const { data, error } = await supabase
+        .from('leads')
+        .select('id, created_at')
+        .gte('created_at', since)
+        .order('created_at')
+      if (error) throw error
+
+      const map: Record<string, number> = {}
+      for (let i = 29; i >= 0; i--) {
+        const d = format(subDays(new Date(), i), 'dd/MM')
+        map[d] = 0
+      }
+      for (const row of (data ?? []) as { created_at: string }[]) {
+        const d = format(new Date(row.created_at), 'dd/MM')
+        if (d in map) map[d]++
+      }
+      return Object.entries(map).map(([date, leads]) => ({ date, leads }))
+    },
+    enabled: !!org?.id,
+  })
+
+  const { data: leadsByState } = useQuery({
+    queryKey: ['leads-by-state', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('leads')
+        .select('state')
+        .not('state', 'is', null)
+      if (error) throw error
+      const map: Record<string, number> = {}
+      for (const row of (data ?? []) as { state: string | null }[]) {
+        if (row.state) map[row.state] = (map[row.state] ?? 0) + 1
+      }
+      return Object.entries(map)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([state, count]) => ({ state, count }))
+    },
+    enabled: !!org?.id,
+  })
+
+  const { data: connectionsCount } = useQuery({
+    queryKey: ['connections-count', org?.id],
+    queryFn: async () => {
+      const [{ count: emailCount }, { count: waCount }] = await Promise.all([
+        supabase.from('email_configs').select('*', { count: 'exact', head: true }).eq('is_verified', true),
+        supabase.from('whatsapp_instances').select('*', { count: 'exact', head: true }).eq('status', 'connected'),
+      ])
+      return { email: emailCount ?? 0, whatsapp: waCount ?? 0 }
+    },
+    enabled: !!org?.id,
+  })
+
+  const sentCampaigns = campaignStats?.concluded ?? 0
+  const totalSent = campaignStats?.sentTotal ?? 0
+  const totalFailed = campaignStats?.failedTotal ?? 0
+  const deliveryRate = totalSent + totalFailed > 0
+    ? Math.round((totalSent / (totalSent + totalFailed)) * 100)
+    : 0
+
+  const planLabels: Record<string, string> = { inicial: 'Inicial', pro: 'Pro', business: 'Business' }
+  const firstName = (user?.user_metadata?.name as string | undefined)?.split(' ')[0] ?? 'usuário'
+
+  const maxLeads = Math.max(...(leadsByDay?.map(d => d.leads) ?? [0]), 1)
+
+  return (
+    <div className="space-y-6">
+
+      {/* Welcome */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Bem-vindo de volta</p>
+          <h2 className="text-2xl font-bold mt-1">{firstName}</h2>
+          <div className="flex items-center gap-2 mt-1.5">
+            <span className="text-sm text-muted-foreground">{org?.name}</span>
+            <span className="w-1 h-1 rounded-full bg-muted-foreground/30 inline-block" />
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-brand-navy/8 text-brand-navy text-xs font-semibold border border-brand-navy/15 dark:bg-brand-blue/10 dark:text-brand-blue dark:border-brand-blue/20">
+              <Lightning size={10} weight="fill" />
+              {planLabels[plan]}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link to="/leads">
+            <Button variant="outline" size="sm">
+              <Users size={15} />
+              Capturar leads
+            </Button>
+          </Link>
+          <Link to="/campaigns">
+            <Button size="sm">
+              <Plus size={15} weight="bold" />
+              Nova campanha
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Stat cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          title="Leads capturados"
+          value={formatNumber(leadsUsed)}
+          subtitle={`de ${formatNumber(leadsLimit)} neste mês`}
+          icon={Users}
+          iconBg="bg-brand-cyan/10"
+          iconColor="text-brand-cyan"
+        />
+        <StatCard
+          title="Campanhas enviadas"
+          value={sentCampaigns}
+          subtitle="campanhas concluídas"
+          icon={MegaphoneSimple}
+          iconBg="bg-brand-blue/10"
+          iconColor="text-brand-blue"
+        />
+        <StatCard
+          title="Taxa de entrega"
+          value={`${deliveryRate}%`}
+          subtitle={`${formatNumber(totalSent)} mensagens`}
+          icon={TrendUp}
+          iconBg="bg-green-100 dark:bg-green-950/40"
+          iconColor="text-green-600 dark:text-green-400"
+        />
+        <StatCard
+          title="Conexões ativas"
+          value={(connectionsCount?.email ?? 0) + (connectionsCount?.whatsapp ?? 0)}
+          subtitle={`${connectionsCount?.email ?? 0} email · ${connectionsCount?.whatsapp ?? 0} WhatsApp`}
+          icon={PlugsConnected}
+          iconBg="bg-amber-100 dark:bg-amber-950/40"
+          iconColor="text-amber-600 dark:text-amber-400"
+        />
+      </div>
+
+      {/* Charts + Recent campaigns */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Leads por dia */}
+        <div className="lg:col-span-2 bg-card border rounded-2xl overflow-hidden">
+          <div className="flex items-center justify-between p-5 pb-0">
+            <div>
+              <h3 className="font-semibold text-sm">Leads capturados</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Últimos 30 dias</p>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 px-2.5 py-1 rounded-full">
+              <div className="w-2 h-2 rounded-full bg-brand-cyan" />
+              Leads/dia
+            </div>
+          </div>
+
+          <div className="p-5">
+            {leadsByDay && leadsByDay.some(d => d.leads > 0) ? (
+              <ResponsiveContainer width="100%" height={200}>
+                <AreaChart data={leadsByDay} margin={{ top: 5, right: 5, bottom: 0, left: -25 }}>
+                  <defs>
+                    <linearGradient id="gradLeads" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#09C0E0" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#09C0E0" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                    tickLine={false}
+                    axisLine={false}
+                    interval="preserveStartEnd"
+                  />
+                  <YAxis
+                    tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                    tickLine={false}
+                    axisLine={false}
+                    allowDecimals={false}
+                    domain={[0, maxLeads + 1]}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      background: 'hsl(var(--card))',
+                      border: '1px solid hsl(var(--border))',
+                      borderRadius: 10,
+                      fontSize: 12,
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+                    }}
+                    labelStyle={{ fontWeight: 600, marginBottom: 2 }}
+                    formatter={(v) => [`${v} leads`, 'Capturados']}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="leads"
+                    stroke="#09C0E0"
+                    strokeWidth={2}
+                    fill="url(#gradLeads)"
+                    dot={false}
+                    activeDot={{ r: 5, fill: '#09C0E0', strokeWidth: 2, stroke: 'white' }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-[200px] flex items-center justify-center">
+                <div className="text-center">
+                  <div className="w-14 h-14 rounded-2xl bg-brand-cyan/10 flex items-center justify-center mx-auto mb-3">
+                    <Users size={24} className="text-brand-cyan" />
+                  </div>
+                  <p className="text-sm font-medium">Nenhum lead ainda</p>
+                  <p className="text-xs text-muted-foreground mt-1 mb-3">Comece capturando leads pelo Google Maps</p>
+                  <Link to="/leads">
+                    <Button size="sm" variant="outline" className="text-xs">
+                      Buscar leads
+                      <ArrowRight size={12} />
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Campanhas recentes — col-3 da linha 1 */}
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="flex items-center justify-between p-5 pb-3 border-b">
+            <h3 className="font-semibold text-sm">Campanhas recentes</h3>
+            <Link to="/campaigns">
+              <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground hover:text-foreground">
+                Ver todas
+                <ArrowRight size={11} />
+              </Button>
+            </Link>
+          </div>
+
+          <div className="divide-y">
+            {campaigns && campaigns.length > 0 ? (
+              campaigns.map((c) => {
+                const s = campaignStatusMap[c.status]
+                const rate = c.sent_count + c.failed_count > 0
+                  ? Math.round((c.sent_count / (c.sent_count + c.failed_count)) * 100)
+                  : null
+
+                return (
+                  <Link key={c.id} to={`/campaigns/${c.id}`}>
+                    <div className="flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors">
+                      <div className="w-8 h-8 rounded-lg bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
+                        <MegaphoneSimple size={14} weight="fill" className="text-brand-blue" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium truncate">{c.name}</p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${s.color}`}>
+                            {s.label}
+                          </span>
+                          {rate !== null && (
+                            <span className="text-[10px] text-muted-foreground">{rate}% entregues</span>
+                          )}
+                        </div>
+                      </div>
+                      <ArrowRight size={12} className="text-muted-foreground/40 flex-shrink-0" />
+                    </div>
+                  </Link>
+                )
+              })
+            ) : (
+              <div className="py-10 text-center px-4">
+                <div className="w-12 h-12 rounded-2xl bg-brand-blue/10 flex items-center justify-center mx-auto mb-3">
+                  <MegaphoneSimple size={20} className="text-brand-blue" />
+                </div>
+                <p className="text-sm font-medium">Nenhuma campanha</p>
+                <p className="text-xs text-muted-foreground mt-1 mb-3">Crie sua primeira campanha</p>
+                <Link to="/campaigns">
+                  <Button size="sm" variant="outline" className="text-xs">
+                    Criar campanha
+                    <Plus size={12} />
+                  </Button>
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Leads por Estado — linha 2, largura total */}
+        <div className="lg:col-span-3 bg-card border rounded-2xl overflow-hidden">
+          <div className="flex items-center justify-between p-5 pb-0">
+            <div>
+              <h3 className="font-semibold text-sm">Leads por Estado</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Top 10 estados com mais leads</p>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 px-2.5 py-1 rounded-full">
+              <MapPin size={12} weight="fill" />
+              Por UF
+            </div>
+          </div>
+
+          <div className="p-5">
+            {leadsByState && leadsByState.length > 0 ? (
+              <ResponsiveContainer width="100%" height={200}>
+                <BarChart data={leadsByState} margin={{ top: 5, right: 5, bottom: 0, left: -25 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                  <XAxis
+                    dataKey="state"
+                    tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                    tickLine={false}
+                    axisLine={false}
+                    allowDecimals={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      background: 'hsl(var(--card))',
+                      border: '1px solid hsl(var(--border))',
+                      borderRadius: 10,
+                      fontSize: 12,
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+                    }}
+                    formatter={(v) => [`${v} leads`, 'Total']}
+                  />
+                  <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                    {(leadsByState ?? []).map((_entry, index) => (
+                      <Cell
+                        key={index}
+                        fill={index === 0 ? '#008BFE' : index === 1 ? '#09C0E0' : `hsl(${210 + index * 15}, 70%, ${55 + index * 3}%)`}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-[200px] flex items-center justify-center">
+                <div className="text-center">
+                  <div className="w-14 h-14 rounded-2xl bg-brand-blue/10 flex items-center justify-center mx-auto mb-3">
+                    <MapPin size={24} className="text-brand-blue" />
+                  </div>
+                  <p className="text-sm font-medium">Nenhum dado geográfico</p>
+                  <p className="text-xs text-muted-foreground mt-1">Capture leads para ver a distribuição por estado</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+    </div>
+  )
+}

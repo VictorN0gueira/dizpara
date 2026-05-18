@@ -1,0 +1,850 @@
+import { useState } from 'react'
+import { useSearchParams, useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
+import { useOrg } from '@/contexts/OrgContext'
+import { supabase } from '@/lib/supabase'
+import {
+  Check,
+  Crown,
+  Lightning,
+  Star,
+  EnvelopeSimple,
+  WhatsappLogo,
+  Headset,
+  ArrowUpRight,
+  MapPin,
+  DownloadSimple,
+  CalendarBlank,
+  ShieldCheck,
+  MegaphoneSimple,
+  ChartBar,
+  CheckCircle,
+  X,
+  CaretDown,
+  UsersThree,
+  Sparkle,
+  CreditCard,
+  ArrowRight,
+  Warning,
+  Prohibit,
+} from '@phosphor-icons/react'
+
+// ─── Tipos ────────────────────────────────────────────────────────────────────
+interface Feature {
+  icon: React.ElementType
+  text: string
+  disabled?: boolean
+}
+
+interface Plan {
+  key: string
+  name: string
+  price: string
+  monthly: number
+  period: string
+  description: string
+  icon: React.ElementType
+  accentColor: string
+  highlight: boolean
+  priceId: string
+  features: Feature[]
+  cta: string
+}
+
+// ─── Dados dos planos ─────────────────────────────────────────────────────────
+const plans: Plan[] = [
+  {
+    key: 'inicial',
+    name: 'Inicial',
+    price: 'R$75',
+    monthly: 75,
+    period: '/mês',
+    description: 'Para quem está começando a prospectar',
+    icon: Star,
+    accentColor: '#008BFE',
+    highlight: false,
+    priceId: 'price_1TY6WlDEIM6JilOtABykzgoK',
+    cta: 'Começar agora',
+    features: [
+      { icon: MapPin, text: '2.500 leads/mês via Google Maps' },
+      { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },
+      { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
+      { icon: DownloadSimple, text: 'Export CSV de leads' },
+      { icon: ChartBar, text: 'Dashboard e métricas básicos' },
+      { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
+      { icon: Headset, text: 'Suporte por e-mail' },
+      { icon: WhatsappLogo, text: 'WhatsApp não incluído', disabled: true },
+    ],
+  },
+  {
+    key: 'pro',
+    name: 'Pro',
+    price: 'R$237',
+    monthly: 237,
+    period: '/mês',
+    description: 'Para quem quer escalar a prospecção',
+    icon: Lightning,
+    accentColor: '#09C0E0',
+    highlight: true,
+    priceId: 'price_1TY6XFDEIM6JilOtv1CQgbJy',
+    cta: 'Escolher Pro',
+    features: [
+      { icon: MapPin, text: '6.000 leads/mês via Google Maps' },
+      { icon: EnvelopeSimple, text: '3 contas de e-mail SMTP' },
+      { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
+      { icon: WhatsappLogo, text: '1 instância WhatsApp conectada' },
+      { icon: CalendarBlank, text: 'Agendamento de campanhas' },
+      { icon: DownloadSimple, text: 'Export CSV de leads' },
+      { icon: ChartBar, text: 'Analytics avançados' },
+      { icon: Headset, text: 'Suporte prioritário' },
+    ],
+  },
+  {
+    key: 'business',
+    name: 'Business',
+    price: 'R$447',
+    monthly: 447,
+    period: '/mês',
+    description: 'Para operações de alto volume e resultado',
+    icon: Crown,
+    accentColor: '#BCE34F',
+    highlight: false,
+    priceId: 'price_1TY6XHDEIM6JilOtpAQy6e0S',
+    cta: 'Ir para Business',
+    features: [
+      { icon: MapPin, text: '15.000 leads/mês via Google Maps' },
+      { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
+      { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
+      { icon: WhatsappLogo, text: '3 instâncias WhatsApp simultâneas' },
+      { icon: CalendarBlank, text: 'Agendamento de campanhas' },
+      { icon: DownloadSimple, text: 'Export CSV de leads' },
+      { icon: ChartBar, text: 'Analytics exclusivos' },
+      { icon: UsersThree, text: 'Onboarding dedicado' },
+      { icon: Headset, text: 'Suporte 24/7 dedicado' },
+      { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
+    ],
+  },
+]
+
+const tableRows = [
+  { label: 'Leads/mês via Google Maps', inicial: '2.500', pro: '6.000', business: '15.000' },
+  { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: '5' },
+  { label: 'Campanhas de e-mail', inicial: true, pro: true, business: true },
+  { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
+  { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: '3' },
+  { label: 'Agendamento de campanhas', inicial: false, pro: true, business: true },
+  { label: 'Analytics avançados', inicial: false, pro: true, business: true },
+  { label: 'Dedup inteligente', inicial: true, pro: true, business: true },
+  { label: 'Onboarding dedicado', inicial: false, pro: false, business: true },
+  { label: 'Suporte', inicial: 'E-mail', pro: 'Prioritário', business: '24/7 dedicado' },
+]
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+async function redirectToCheckout(priceId: string) {
+  if (!priceId) {
+    toast.warning('Checkout não configurado')
+    return
+  }
+
+  const { data: { session } } = await (await import('@/lib/supabase')).supabase.auth.getSession()
+  if (!session) {
+    toast.error('Sessão expirada. Faça login novamente.')
+    return
+  }
+
+  const toastId = toast.loading('Redirecionando para o pagamento...')
+
+  try {
+    const res = await fetch(
+      `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-checkout-session`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ priceId }),
+      },
+    )
+    const json = await res.json()
+    if (!res.ok || !json.url) throw new Error(json.error ?? 'Erro ao criar sessão de pagamento')
+    toast.dismiss(toastId)
+    window.location.href = json.url
+  } catch (err) {
+    toast.dismiss(toastId)
+    toast.error('Erro ao redirecionar', {
+      description: err instanceof Error ? err.message : 'Tente novamente.',
+    })
+  }
+}
+
+// ─── Componentes internos ─────────────────────────────────────────────────────
+function FeatureLine({
+  feature,
+  dark,
+}: {
+  feature: Feature
+  dark?: boolean
+}) {
+  const Icon = feature.icon
+  const included = !feature.disabled
+  return (
+    <li
+      className={`flex items-center gap-2.5 text-sm transition-opacity ${
+        !included ? 'opacity-30' : ''
+      }`}
+    >
+      {included ? (
+        <CheckCircle
+          size={15}
+          weight="fill"
+          className="flex-shrink-0"
+          style={{ color: dark ? '#BCE34F' : '#22c55e' }}
+        />
+      ) : (
+        <X size={15} weight="bold" className="flex-shrink-0 text-muted-foreground" />
+      )}
+      <Icon
+        size={13}
+        weight={included ? 'fill' : 'regular'}
+        className={`flex-shrink-0 ${dark ? 'text-white/40' : 'text-muted-foreground'}`}
+      />
+      <span
+        className={`${!included ? 'line-through' : ''} ${
+          dark ? 'text-white/80' : 'text-foreground'
+        }`}
+      >
+        {feature.text}
+      </span>
+    </li>
+  )
+}
+
+function TableCell({ value }: { value: boolean | string }) {
+  if (value === true) return <CheckCircle size={18} weight="fill" className="mx-auto text-green-500" />
+  if (value === false) return <X size={16} weight="bold" className="mx-auto text-muted-foreground/30" />
+  return <span className="text-sm font-medium text-foreground">{value as string}</span>
+}
+
+// ─── Página principal ─────────────────────────────────────────────────────────
+export default function BillingPage() {
+  const { subscription, leadsUsed, leadsLimit, leadsPercent, plan, graceDaysLeft, refetch } = useOrg()
+  const [showTable, setShowTable] = useState(false)
+  const [showCancelModal, setShowCancelModal] = useState(false)
+  const [canceling, setCanceling] = useState(false)
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const isWelcome = searchParams.get('welcome') === 'true'
+  const isOverdue = searchParams.get('overdue') === 'true'
+
+  // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
+  const planPriceMap: Record<string, number> = { inicial: 75, pro: 237, business: 447 }
+  const estimatedRefund = (() => {
+    if (!subscription?.current_period_end) return 0
+    const periodEnd = new Date(subscription.current_period_end).getTime()
+    // Estima o period_start como 30 dias antes do period_end
+    const periodStart = periodEnd - 30 * 24 * 60 * 60 * 1000
+    const now = Date.now()
+    const totalMs = periodEnd - periodStart
+    const remainingMs = Math.max(0, periodEnd - now)
+    const proportion = totalMs > 0 ? remainingMs / totalMs : 0
+    return Math.round(planPriceMap[plan] * proportion * 100) / 100
+  })()
+
+  const daysRemainingInPeriod = subscription?.current_period_end
+    ? Math.max(0, Math.ceil((new Date(subscription.current_period_end).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+    : 0
+
+  async function handleCancelSubscription() {
+    setCanceling(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/cancel-subscription`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session?.access_token}`,
+          },
+        },
+      )
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Erro ao cancelar')
+
+      toast.success('Assinatura cancelada', {
+        description: json.refund_amount_brl > 0
+          ? `Reembolso de R$${json.refund_amount_brl.toFixed(2)} processado no seu cartão em até 5 dias úteis.`
+          : 'Sua assinatura foi cancelada com sucesso.',
+      })
+
+      refetch()
+      setShowCancelModal(false)
+      navigate('/billing?overdue=true')
+    } catch (err) {
+      toast.error('Erro ao cancelar', {
+        description: err instanceof Error ? err.message : 'Tente novamente ou contate o suporte.',
+      })
+    } finally {
+      setCanceling(false)
+    }
+  }
+
+  const planLabels: Record<string, string> = {
+    inicial: 'Inicial',
+    pro: 'Pro',
+    business: 'Business',
+  }
+  const planPrices: Record<string, string> = {
+    inicial: 'R$75',
+    pro: 'R$237',
+    business: 'R$447',
+  }
+
+  const subStatusConfig: Record<string, { label: string; dot: string; text: string }> = {
+    active: { label: 'Ativo', dot: '#22c55e', text: 'text-green-400' },
+    trialing: { label: 'Trial gratuito', dot: '#09C0E0', text: 'text-cyan-400' },
+    past_due: { label: 'Pagamento pendente', dot: '#f59e0b', text: 'text-amber-400' },
+    canceled: { label: 'Cancelado', dot: '#ef4444', text: 'text-red-400' },
+    unpaid: { label: 'Inadimplente', dot: '#ef4444', text: 'text-red-400' },
+    incomplete: { label: 'Incompleto', dot: '#f59e0b', text: 'text-amber-400' },
+  }
+  const currentStatus = subscription?.status ? subStatusConfig[subscription.status] : null
+
+  const daysLeft = subscription?.current_period_end
+    ? Math.max(
+        0,
+        Math.ceil(
+          (new Date(subscription.current_period_end).getTime() - Date.now()) /
+            (1000 * 60 * 60 * 24)
+        )
+      )
+    : null
+
+  const ringColor =
+    leadsPercent > 90 ? '#ef4444' : leadsPercent > 70 ? '#f59e0b' : '#09C0E0'
+
+  return (
+    <div className="space-y-8">
+      {/* ── Banner de boas-vindas (onboarding gate) ── */}
+      {isWelcome && (
+        <div
+          className="rounded-2xl p-5 flex items-start gap-4"
+          style={{ background: 'linear-gradient(135deg, #0A0A93 0%, #050550 100%)', border: '1px solid rgba(9,192,224,0.25)' }}
+        >
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(188,227,79,0.2)' }}>
+            <Sparkle size={20} weight="fill" style={{ color: '#BCE34F' }} />
+          </div>
+          <div>
+            <p className="font-bold text-white text-base">Bem-vindo ao DizPara!</p>
+            <p className="text-sm mt-0.5" style={{ color: 'rgba(255,255,255,0.65)' }}>
+              Sua conta foi criada com sucesso. Escolha um plano abaixo para ativar sua conta e começar a capturar leads.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* ── Banner de inadimplência (grace period expirado) ── */}
+      {isOverdue && (
+        <div className="rounded-2xl p-5 flex items-start gap-4 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 bg-red-100 dark:bg-red-900/50">
+            <X size={20} weight="bold" className="text-red-600 dark:text-red-400" />
+          </div>
+          <div>
+            <p className="font-bold text-red-800 dark:text-red-300 text-base">Acesso suspenso por inadimplência</p>
+            <p className="text-sm text-red-700 dark:text-red-400 mt-0.5">
+              O período de carência de {graceDaysLeft === 0 ? 3 : graceDaysLeft} dias expirou sem pagamento.
+              Renove seu plano abaixo para restaurar o acesso imediatamente.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* ── Título ── */}
+      <div>
+        <h2 className="text-2xl font-bold text-foreground">Planos & Faturamento</h2>
+        <p className="text-sm text-muted-foreground mt-1">
+          Gerencie sua assinatura e acompanhe o consumo de recursos
+        </p>
+      </div>
+
+      {/* ── Banner do plano atual ── */}
+      <div className="bg-card border rounded-2xl p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Info */}
+          <div className="lg:col-span-2">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Plano atual</p>
+            <div className="flex flex-wrap items-center gap-3 mb-1">
+              <h3 className="text-3xl font-extrabold text-foreground">{planLabels[plan]}</h3>
+              {currentStatus && (
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border"
+                  style={{ color: currentStatus.dot, background: `${currentStatus.dot}12`, borderColor: `${currentStatus.dot}30` }}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: currentStatus.dot }} />
+                  {currentStatus.label}
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-muted-foreground mb-5">
+              {planPrices[plan]}/mês
+              {daysLeft !== null && (
+                <> · Renova em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
+              )}
+            </p>
+
+            {plan !== 'business' && (
+              <button
+                onClick={() => {
+                  const next = plans.find(p => p.key !== 'inicial' && p.key !== plan)
+                  if (next) redirectToCheckout(next.priceId)
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90 active:scale-95"
+                style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)', color: 'white' }}
+              >
+                <Sparkle size={14} weight="fill" />
+                Fazer upgrade
+                <ArrowRight size={13} weight="bold" />
+              </button>
+            )}
+          </div>
+
+          {/* Quota stat — sempre visível à direita */}
+          <div className="flex flex-col justify-center gap-3 lg:border-l lg:pl-6">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground font-medium">Leads este mês</span>
+              <span className="text-xs font-bold tabular-nums">
+                {leadsPercent}%
+              </span>
+            </div>
+
+            {/* Ring SVG compacto */}
+            <div className="flex items-center gap-4">
+              <svg width="72" height="72" viewBox="0 0 72 72" className="flex-shrink-0">
+                <circle cx="36" cy="36" r="28" fill="none" stroke="hsl(var(--muted))" strokeWidth="7" />
+                <circle
+                  cx="36" cy="36" r="28"
+                  fill="none"
+                  stroke={ringColor}
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  strokeDasharray={`${(leadsPercent / 100) * 2 * Math.PI * 28} ${2 * Math.PI * 28}`}
+                  transform="rotate(-90 36 36)"
+                  style={{ transition: 'stroke-dasharray 0.8s ease' }}
+                />
+                <text x="36" y="40" textAnchor="middle" fill="currentColor" fontSize="13" fontWeight="800" fontFamily="Montserrat, sans-serif">
+                  {leadsPercent}%
+                </text>
+              </svg>
+              <div className="min-w-0">
+                <p className="text-xl font-extrabold tabular-nums leading-tight">
+                  {leadsUsed.toLocaleString('pt-BR')}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  de {leadsLimit.toLocaleString('pt-BR')} leads
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {leadsLimit - leadsUsed > 0
+                    ? `${(leadsLimit - leadsUsed).toLocaleString('pt-BR')} disponíveis`
+                    : 'Cota atingida'}
+                </p>
+              </div>
+            </div>
+
+            <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                style={{ width: `${leadsPercent}%`, background: ringColor }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Cards de planos ── */}
+      <div>
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2 mb-6">
+          <div>
+            <h3 className="text-xl font-bold text-foreground">Escolha seu plano</h3>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Mude de plano a qualquer momento. Upgrade é imediato, downgrade no próximo ciclo.
+            </p>
+          </div>
+          <p className="text-xs text-muted-foreground">Todos os preços em BRL · Cobrado mensalmente</p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+          {plans.map(p => {
+            const isCurrent = plan === p.key
+            const Icon = p.icon
+            const isDark = p.highlight
+
+            return (
+              <div
+                key={p.key}
+                className="relative flex flex-col rounded-3xl overflow-hidden transition-all duration-300"
+                style={
+                  isDark
+                    ? {
+                        background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
+                        boxShadow: '0 20px 60px rgba(10,10,147,0.4)',
+                        transform: 'scale(1.02)',
+                      }
+                    : {
+                        background: 'white',
+                        border: `1px solid ${isCurrent ? '#BCE34F' : '#e5e7eb'}`,
+                        boxShadow: isCurrent ? '0 0 0 2px rgba(188,227,79,0.3)' : undefined,
+                      }
+                }
+              >
+                {/* Popular badge */}
+                {p.highlight && (
+                  <div className="absolute top-4 right-4">
+                    <span
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider"
+                      style={{ background: '#BCE34F', color: '#0A0A93' }}
+                    >
+                      <Sparkle size={9} weight="fill" />
+                      Mais popular
+                    </span>
+                  </div>
+                )}
+
+                {/* Current plan badge */}
+                {isCurrent && !isDark && (
+                  <div className="absolute top-4 right-4">
+                    <span
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold"
+                      style={{ background: 'rgba(188,227,79,0.15)', color: '#5a7a00', border: '1px solid rgba(188,227,79,0.3)' }}
+                    >
+                      <Check size={9} weight="bold" />
+                      Plano atual
+                    </span>
+                  </div>
+                )}
+
+                <div className="p-6 pb-0">
+                  {/* Icon */}
+                  <div
+                    className="w-12 h-12 rounded-2xl flex items-center justify-center mb-5"
+                    style={{
+                      background: isDark ? 'rgba(9,192,224,0.15)' : `${p.accentColor}15`,
+                      border: `1px solid ${isDark ? 'rgba(9,192,224,0.3)' : p.accentColor + '30'}`,
+                    }}
+                  >
+                    <Icon size={22} weight="fill" style={{ color: isDark ? '#09C0E0' : p.accentColor }} />
+                  </div>
+
+                  {/* Name + price */}
+                  <h4 className={`text-lg font-bold mb-1 ${isDark ? 'text-white' : 'text-foreground'}`}>
+                    {p.name}
+                  </h4>
+                  <div className="flex items-baseline gap-1 mb-1">
+                    <span className={`text-4xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-foreground'}`}>
+                      {p.price}
+                    </span>
+                    <span className={`text-sm ${isDark ? 'text-white/50' : 'text-muted-foreground'}`}>
+                      {p.period}
+                    </span>
+                  </div>
+                  <p className={`text-xs mb-6 ${isDark ? 'text-white/50' : 'text-muted-foreground'}`}>
+                    {p.description}
+                  </p>
+
+                  {/* Divider */}
+                  <div
+                    className="h-px mb-5"
+                    style={{ background: isDark ? 'rgba(255,255,255,0.08)' : '#f3f4f6' }}
+                  />
+
+                  {/* Features */}
+                  <ul className="space-y-3 mb-6">
+                    {p.features.map((f, i) => (
+                      <FeatureLine key={i} feature={f} dark={isDark} />
+                    ))}
+                  </ul>
+                </div>
+
+                {/* CTA */}
+                <div className="mt-auto p-6 pt-0">
+                  {isCurrent ? (
+                    <div
+                      className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold"
+                      style={{
+                        background: isDark ? 'rgba(255,255,255,0.08)' : '#f9fafb',
+                        color: isDark ? 'rgba(255,255,255,0.5)' : '#9ca3af',
+                        border: `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : '#e5e7eb'}`,
+                      }}
+                    >
+                      <Check size={14} weight="bold" />
+                      Plano atual
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => redirectToCheckout(p.priceId)}
+                      className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all group"
+                      style={
+                        isDark
+                          ? {
+                              background: 'linear-gradient(135deg, #BCE34F, #a8cc44)',
+                              color: '#0A0A93',
+                              boxShadow: '0 4px 20px rgba(188,227,79,0.3)',
+                            }
+                          : p.key === 'business'
+                          ? {
+                              background: 'linear-gradient(135deg, #0A0A93, #008BFE)',
+                              color: 'white',
+                            }
+                          : {
+                              background: 'white',
+                              color: '#0A0A93',
+                              border: '2px solid #0A0A93',
+                            }
+                      }
+                    >
+                      {plan === 'inicial' && p.key !== 'inicial' ? 'Fazer upgrade' : p.cta}
+                      <ArrowUpRight size={14} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* ── Tabela comparativa (expansível) ── */}
+      <div>
+        <button
+          onClick={() => setShowTable(t => !t)}
+          className="w-full py-3 rounded-2xl border border-dashed flex items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground hover:border-muted-foreground/50 transition-all"
+        >
+          <CaretDown
+            size={14}
+            weight="bold"
+            style={{ transform: showTable ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}
+          />
+          {showTable ? 'Ocultar' : 'Ver'} comparação completa dos planos
+        </button>
+
+        {showTable && (
+          <div className="mt-4 border border-border/60 rounded-2xl overflow-hidden">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-border/60">
+                  <th className="text-left px-5 py-4 text-xs font-black uppercase tracking-widest text-muted-foreground w-1/2">
+                    Recurso
+                  </th>
+                  {['Inicial', 'Pro', 'Business'].map(n => (
+                    <th
+                      key={n}
+                      className="px-4 py-4 text-center text-xs font-black uppercase tracking-widest"
+                      style={{ color: n === 'Pro' ? '#0A0A93' : undefined }}
+                    >
+                      {n}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {tableRows.map((row, i) => (
+                  <tr
+                    key={row.label}
+                    className={`border-b border-border/40 last:border-0 ${i % 2 === 0 ? 'bg-muted/20' : 'bg-white'}`}
+                  >
+                    <td className="px-5 py-3.5 text-sm text-foreground font-medium">{row.label}</td>
+                    <td className="px-4 py-3.5 text-center"><TableCell value={row.inicial} /></td>
+                    <td className="px-4 py-3.5 text-center"><TableCell value={row.pro} /></td>
+                    <td className="px-4 py-3.5 text-center"><TableCell value={row.business} /></td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-border bg-muted/30">
+                  <td className="px-5 py-4 text-sm font-bold text-foreground">Preço mensal</td>
+                  {['R$75', 'R$237', 'R$447'].map(price => (
+                    <td key={price} className="px-4 py-4 text-center text-sm font-extrabold" style={{ color: '#0A0A93' }}>
+                      {price}
+                    </td>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* ── Gestão de faturamento ── */}
+      <div className="grid sm:grid-cols-2 gap-4">
+        {/* Portal Stripe */}
+        {subscription?.stripe_customer_id ? (
+          <div className="rounded-2xl border border-border/60 bg-white p-6 flex flex-col gap-3">
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: '#0A0A9310' }}>
+              <CreditCard size={18} weight="fill" style={{ color: '#0A0A93' }} />
+            </div>
+            <div>
+              <p className="font-bold text-foreground">Portal de cobrança</p>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                Atualize método de pagamento, baixe faturas ou cancele a assinatura.
+              </p>
+            </div>
+            <button
+              onClick={() => window.open('https://billing.stripe.com', '_blank')}
+              className="mt-auto inline-flex items-center gap-2 text-sm font-bold transition-colors"
+              style={{ color: '#0A0A93' }}
+            >
+              Acessar portal
+              <ArrowUpRight size={14} />
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-border/60 bg-muted/20 p-6 flex flex-col gap-3">
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-muted">
+              <CreditCard size={18} weight="fill" className="text-muted-foreground" />
+            </div>
+            <div>
+              <p className="font-bold text-foreground">Faturamento via Stripe</p>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                O portal de faturas e gerenciamento de cartão estará disponível após assinar um plano.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Suporte */}
+        <div className="rounded-2xl border border-border/60 bg-muted/20 p-6 flex flex-col gap-3">
+          <div
+            className="w-10 h-10 rounded-xl flex items-center justify-center"
+            style={{ background: 'rgba(9,192,224,0.1)' }}
+          >
+            <Headset size={18} weight="fill" style={{ color: '#09C0E0' }} />
+          </div>
+          <div>
+            <p className="font-bold text-foreground">Precisa de ajuda?</p>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Nossa equipe responde em até 24 horas úteis. Clientes Elite têm suporte dedicado 24/7.
+            </p>
+          </div>
+          <a
+            href="mailto:contato@vnone.com.br"
+            className="mt-auto inline-flex items-center gap-2 text-sm font-bold transition-colors"
+            style={{ color: '#09C0E0' }}
+          >
+            Falar com suporte
+            <ArrowUpRight size={14} />
+          </a>
+        </div>
+      </div>
+
+      {/* ── Zona de cancelamento ── */}
+      {subscription?.stripe_subscription_id && subscription.status === 'active' && (
+        <div className="rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-red-100 dark:bg-red-900/50 flex-shrink-0 mt-0.5">
+                <Prohibit size={17} weight="fill" className="text-red-500" />
+              </div>
+              <div>
+                <p className="font-bold text-red-800 dark:text-red-300">Cancelar assinatura</p>
+                <p className="text-sm text-red-600 dark:text-red-400 mt-0.5 max-w-md">
+                  Você receberá um <strong>reembolso proporcional</strong> pelos dias não utilizados.
+                  O acesso é suspenso imediatamente após o cancelamento.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowCancelModal(true)}
+              className="flex-shrink-0 px-4 py-2 rounded-xl text-sm font-bold border border-red-300 dark:border-red-700 text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors"
+            >
+              Cancelar plano
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal de confirmação de cancelamento ── */}
+      {showCancelModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          {/* Overlay */}
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            onClick={() => !canceling && setShowCancelModal(false)}
+          />
+
+          {/* Modal */}
+          <div className="relative bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl max-w-md w-full p-6 animate-fade-in">
+            {/* Header */}
+            <div className="flex items-start justify-between mb-5">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-red-100 dark:bg-red-900/50">
+                  <Warning size={20} weight="fill" className="text-red-500" />
+                </div>
+                <h3 className="font-bold text-foreground text-lg">Cancelar assinatura</h3>
+              </div>
+              <button
+                onClick={() => !canceling && setShowCancelModal(false)}
+                className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-muted"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Reembolso */}
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-4 mb-5">
+              <p className="text-sm font-semibold text-amber-800 dark:text-amber-300 mb-1">
+                Reembolso proporcional estimado
+              </p>
+              <p className="text-3xl font-extrabold text-amber-900 dark:text-amber-200">
+                R${estimatedRefund.toFixed(2)}
+              </p>
+              <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
+                Referente a {daysRemainingInPeriod} dias restantes no ciclo atual.
+                Creditado no cartão em até 5 dias úteis.
+              </p>
+            </div>
+
+            {/* O que acontece */}
+            <div className="space-y-2.5 mb-6">
+              <p className="text-sm font-semibold text-foreground">O que acontece ao cancelar:</p>
+              {[
+                'Acesso suspenso imediatamente',
+                `Reembolso de R$${estimatedRefund.toFixed(2)} processado automaticamente`,
+                'Seus dados ficam preservados por 30 dias',
+                'Para retomar, basta assinar um novo plano',
+              ].map((item, i) => (
+                <div key={i} className="flex items-start gap-2.5">
+                  <div className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${i === 0 ? 'bg-red-100 dark:bg-red-900/50' : 'bg-green-100 dark:bg-green-900/50'}`}>
+                    {i === 0
+                      ? <X size={8} weight="bold" className="text-red-500" />
+                      : <Check size={8} weight="bold" className="text-green-500" />
+                    }
+                  </div>
+                  <p className="text-sm text-muted-foreground">{item}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Botões */}
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowCancelModal(false)}
+                disabled={canceling}
+                className="flex-1 h-11 rounded-xl border border-border text-sm font-bold text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+              >
+                Manter plano
+              </button>
+              <button
+                onClick={handleCancelSubscription}
+                disabled={canceling}
+                className="flex-1 h-11 rounded-xl text-sm font-bold text-white transition-all disabled:opacity-60"
+                style={{ background: canceling ? '#9ca3af' : 'linear-gradient(135deg, #dc2626, #b91c1c)' }}
+              >
+                {canceling ? 'Cancelando...' : 'Confirmar cancelamento'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

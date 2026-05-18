@@ -1,0 +1,143 @@
+import Stripe from 'https://esm.sh/stripe@17?target=deno'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, {
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'authorization, content-type',
+      },
+    })
+  }
+
+  const authHeader = req.headers.get('Authorization')
+  if (!authHeader) {
+    return new Response(JSON.stringify({ error: 'Não autorizado' }), { status: 401 })
+  }
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  )
+
+  // Valida o JWT do usuário e busca o org_id
+  const supabaseUser = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_ANON_KEY')!,
+    { global: { headers: { Authorization: authHeader } } },
+  )
+  const { data: { user }, error: authError } = await supabaseUser.auth.getUser()
+  if (authError || !user) {
+    return new Response(JSON.stringify({ error: 'Não autorizado' }), { status: 401 })
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('org_id')
+    .eq('id', user.id)
+    .single()
+  if (!profile) {
+    return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), { status: 404 })
+  }
+
+  const { data: subscription } = await supabase
+    .from('subscriptions')
+    .select('stripe_subscription_id, stripe_customer_id, status, current_period_end')
+    .eq('org_id', profile.org_id)
+    .single()
+
+  if (!subscription?.stripe_subscription_id) {
+    return new Response(JSON.stringify({ error: 'Nenhuma assinatura ativa encontrada' }), { status: 400 })
+  }
+
+  if (subscription.status === 'canceled' || subscription.status === 'canceling') {
+    return new Response(JSON.stringify({ error: 'Assinatura já cancelada ou cancelamento em andamento' }), { status: 400 })
+  }
+
+  // Marcar como "canceling" atomicamente antes de chamar o Stripe
+  // Previne que duas requisições simultâneas emitam dois reembolsos
+  const { count: lockCount } = await supabase
+    .from('subscriptions')
+    .update({ status: 'canceling' } as Record<string, unknown>)
+    .eq('org_id', profile.org_id)
+    .not('status', 'in', '("canceled","canceling")')
+    .select('*', { count: 'exact', head: true })
+
+  if (!lockCount || lockCount === 0) {
+    return new Response(JSON.stringify({ error: 'Cancelamento já está em andamento. Aguarde.' }), { status: 409 })
+  }
+
+  const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
+
+  // Busca a subscription no Stripe para obter o período e último pagamento
+  const stripeSub = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id, {
+    expand: ['latest_invoice.payment_intent'],
+  })
+
+  const periodStart = stripeSub.current_period_start * 1000
+  const periodEnd = stripeSub.current_period_end * 1000
+  const now = Date.now()
+
+  const totalMs = periodEnd - periodStart
+  const usedMs = Math.max(0, now - periodStart)
+  const remainingMs = Math.max(0, periodEnd - now)
+  const proportion = totalMs > 0 ? remainingMs / totalMs : 0
+
+  // Valor pago na última fatura
+  const latestInvoice = stripeSub.latest_invoice as Stripe.Invoice & {
+    payment_intent: Stripe.PaymentIntent | null
+  } | null
+
+  const amountPaid = latestInvoice?.amount_paid ?? 0
+  const paymentIntentId = latestInvoice?.payment_intent?.id ?? null
+
+  // Calcula reembolso proporcional (em centavos)
+  const refundAmountCents = Math.round(amountPaid * proportion)
+
+  // Cancela a subscription imediatamente no Stripe
+  await stripe.subscriptions.cancel(subscription.stripe_subscription_id)
+
+  // Emite reembolso proporcional se houver valor a restituir
+  // Verifica idempotência: se já existe reembolso para esse payment_intent, não cria outro
+  let refundId: string | null = null
+  if (refundAmountCents > 0 && paymentIntentId) {
+    const existingRefunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 1 })
+    if (existingRefunds.data.length > 0) {
+      refundId = existingRefunds.data[0].id
+    } else {
+      const refund = await stripe.refunds.create({
+        payment_intent: paymentIntentId,
+        amount: refundAmountCents,
+        reason: 'requested_by_customer',
+      })
+      refundId = refund.id
+    }
+  }
+
+  // O webhook customer.subscription.deleted vai atualizar o banco automaticamente,
+  // mas atualizamos o status aqui também para resposta imediata no frontend
+  await supabase.from('subscriptions').update({
+    status: 'canceled',
+    grace_period_end: null,
+    cancel_at_period_end: false,
+  }).eq('org_id', profile.org_id)
+
+  await supabase.from('organizations').update({
+    plan: 'inicial',
+    leads_limit: 2500,
+  }).eq('id', profile.org_id)
+
+  return new Response(JSON.stringify({
+    canceled: true,
+    refund_amount_cents: refundAmountCents,
+    refund_amount_brl: refundAmountCents / 100,
+    refund_id: refundId,
+    days_remaining: Math.ceil(remainingMs / (1000 * 60 * 60 * 24)),
+  }), {
+    headers: {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+    },
+  })
+})

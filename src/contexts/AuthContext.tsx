@@ -1,0 +1,80 @@
+import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import type { User, Session } from '@supabase/supabase-js'
+import { supabase } from '@/lib/supabase'
+
+interface AuthContextValue {
+  user: User | null
+  session: Session | null
+  loading: boolean
+  signOut: () => Promise<void>
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null)
+
+// Lê a sessão do localStorage de forma síncrona para evitar flash inicial.
+// O Supabase v2 armazena sob 'sb-<ref>-auth-token'.
+function readStoredSession(): { session: Session | null; user: User | null } {
+  try {
+    const key = Object.keys(localStorage).find(
+      k => k.startsWith('sb-') && k.endsWith('-auth-token')
+    )
+    if (!key) return { session: null, user: null }
+    const parsed = JSON.parse(localStorage.getItem(key) ?? 'null')
+    const session: Session | null = parsed?.currentSession ?? parsed?.session ?? null
+    if (!session) return { session: null, user: null }
+    // Descarta se expirado (Supabase vai renovar via getSession, mas evitamos flash errado)
+    const exp = (session as any).expires_at
+    if (exp && exp * 1000 < Date.now() + 30_000) return { session: null, user: null }
+    return { session, user: session.user }
+  } catch {
+    return { session: null, user: null }
+  }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const stored = readStoredSession()
+
+  // Inicializa sincronamente: se há sessão no cache, não há loading inicial
+  const [user, setUser] = useState<User | null>(stored.user)
+  const [session, setSession] = useState<Session | null>(stored.session)
+  const [loading, setLoading] = useState(!stored.session)
+
+  useEffect(() => {
+    // Failsafe: se o Supabase demorar mais de 5s, para de bloquear
+    const timeout = setTimeout(() => setLoading(false), 5000)
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session)
+      setUser(session?.user ?? null)
+      setLoading(false)
+      clearTimeout(timeout)
+    })
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session)
+      setUser(session?.user ?? null)
+      setLoading(false)
+    })
+
+    return () => {
+      subscription.unsubscribe()
+      clearTimeout(timeout)
+    }
+  }, [])
+
+  async function signOut() {
+    await supabase.auth.signOut()
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, session, loading, signOut }}>
+      {children}
+    </AuthContext.Provider>
+  )
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext)
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider')
+  return ctx
+}

@@ -1,0 +1,476 @@
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import {
+  MegaphoneSimple,
+  Plus,
+  EnvelopeSimple,
+  WhatsappLogo,
+  Users,
+  CheckCircle,
+  XCircle,
+  Clock,
+  ArrowRight,
+  Trash,
+  PaperPlaneTilt,
+  TrendUp,
+  CopySimple,
+  CaretLeft,
+  CaretRight,
+  PencilSimple,
+} from '@phosphor-icons/react'
+import { supabase, db } from '@/lib/supabase'
+import { invalidateCampaigns } from '@/lib/invalidate'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { CampaignCreateModal } from '@/components/features/campaigns/CampaignCreateModal'
+import type { CampaignPrefill } from '@/components/features/campaigns/CampaignCreateModal'
+import type { DbCampaign, CampaignStatus } from '@/types/database'
+import { formatNumber } from '@/lib/utils'
+import { toast } from 'sonner'
+
+const PAGE_SIZE = 15
+
+const statusConfig: Record<CampaignStatus, { label: string; dot: string; bg: string; text: string }> = {
+  rascunho: { label: 'Rascunho', dot: 'bg-muted-foreground', bg: 'bg-muted/50', text: 'text-muted-foreground' },
+  agendada: { label: 'Agendada', dot: 'bg-amber-400', bg: 'bg-amber-50 dark:bg-amber-950/30', text: 'text-amber-700 dark:text-amber-400' },
+  enviando: { label: 'Enviando', dot: 'bg-brand-cyan animate-pulse', bg: 'bg-brand-cyan/10', text: 'text-brand-cyan' },
+  concluida: { label: 'Concluída', dot: 'bg-green-500', bg: 'bg-green-50 dark:bg-green-950/30', text: 'text-green-700 dark:text-green-400' },
+  pausada: { label: 'Pausada', dot: 'bg-amber-400', bg: 'bg-amber-50 dark:bg-amber-950/30', text: 'text-amber-700 dark:text-amber-400' },
+  erro: { label: 'Erro', dot: 'bg-red-500', bg: 'bg-red-50 dark:bg-red-950/30', text: 'text-red-700 dark:text-red-400' },
+}
+
+export default function CampaignsPage() {
+  const { org } = useOrg()
+  const qc = useQueryClient()
+  const [showCreate, setShowCreate] = useState(false)
+  const [prefill, setPrefill] = useState<CampaignPrefill | undefined>()
+  const [page, setPage] = useState(0)
+  const [sendingCampaignId, setSendingCampaignId] = useState<string | null>(null)
+  const { confirm, dialog } = useAlertDialog()
+
+  const { data, isLoading } = useQuery<{ campaigns: DbCampaign[]; count: number }>({
+    queryKey: ['campaigns', org?.id, page],
+    queryFn: async () => {
+      const from = page * PAGE_SIZE
+      const to = from + PAGE_SIZE - 1
+      const { data, error, count } = await supabase
+        .from('campaigns')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(from, to)
+      if (error) throw error
+      return { campaigns: (data ?? []) as DbCampaign[], count: count ?? 0 }
+    },
+    enabled: !!org?.id,
+  })
+
+  const { data: allStats } = useQuery<{ totalEnviados: number; totalFailed: number; concluidas: number; total: number }>({
+    queryKey: ['campaigns-stats', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .select('status, sent_count, failed_count') as unknown as { data: { status: string; sent_count: number; failed_count: number }[] | null; error: unknown }
+      if (error) throw error
+      const rows = data ?? []
+      return {
+        total: rows.length,
+        concluidas: rows.filter(c => c.status === 'concluida').length,
+        totalEnviados: rows.reduce((acc, c) => acc + c.sent_count, 0),
+        totalFailed: rows.reduce((acc, c) => acc + c.failed_count, 0),
+      }
+    },
+    enabled: !!org?.id,
+  })
+
+  const campaigns = data?.campaigns ?? []
+  const totalCount = data?.count ?? 0
+  const totalPages = Math.ceil(totalCount / PAGE_SIZE)
+
+  const total = allStats?.total ?? 0
+  const concluidas = allStats?.concluidas ?? 0
+  const totalEnviados = allStats?.totalEnviados ?? 0
+  const totalFailed = allStats?.totalFailed ?? 0
+  const deliveryRate = totalEnviados + totalFailed > 0
+    ? Math.round((totalEnviados / (totalEnviados + totalFailed)) * 100)
+    : 0
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await db.from('campaigns').delete().eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      invalidateCampaigns(qc)
+      toast.success('Campanha excluída')
+    },
+    onError: () => toast.error('Erro ao excluir campanha'),
+  })
+
+  const sendMutation = useMutation({
+    mutationFn: async (campaign: DbCampaign) => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Não autenticado')
+
+      const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+
+      const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ campaign_id: campaign.id }),
+      })
+
+      if (!res.ok) {
+        const err = await res.json()
+        throw new Error(err.error ?? 'Erro ao disparar campanha')
+      }
+    },
+    onMutate: (campaign) => {
+      setSendingCampaignId(campaign.id)
+      const toastId = toast.loading(`Disparando "${campaign.name}"...`)
+      return { toastId }
+    },
+    onSuccess: (_, __, context) => {
+      setSendingCampaignId(null)
+      invalidateCampaigns(qc)
+      toast.success('Campanha disparada!', { id: context?.toastId })
+    },
+    onError: (err: Error, _, context) => {
+      setSendingCampaignId(null)
+      toast.error(err.message, { id: context?.toastId })
+    },
+  })
+
+  function handleDuplicate(c: DbCampaign) {
+    setPrefill({
+      name: `${c.name} (cópia)`,
+      channel: c.channel as 'email' | 'whatsapp',
+      subject: c.subject ?? undefined,
+      body_text: c.body_text ?? undefined,
+      body_variants: c.body_variants?.map(v => v.body),
+      email_config_id: c.email_config_id ?? undefined,
+      whatsapp_instance_id: c.whatsapp_instance_id ?? undefined,
+    })
+    setShowCreate(true)
+  }
+
+  function handleEdit(c: DbCampaign) {
+    setPrefill({
+      id: c.id,
+      name: c.name,
+      channel: c.channel as 'email' | 'whatsapp',
+      subject: c.subject ?? undefined,
+      body_text: c.body_text ?? undefined,
+      body_variants: c.body_variants?.map(v => v.body),
+      email_config_id: c.email_config_id ?? undefined,
+      whatsapp_instance_id: c.whatsapp_instance_id ?? undefined,
+      scheduled_at: c.scheduled_at ?? undefined,
+      send_speed: c.send_speed,
+      daily_limit: c.daily_limit,
+      random_interval: c.random_interval,
+      work_hours_start: c.work_hours_start,
+      work_hours_end: c.work_hours_end,
+      end_at: c.end_at ?? undefined,
+    })
+    setShowCreate(true)
+  }
+
+  function handleCloseCreate() {
+    setShowCreate(false)
+    setPrefill(undefined)
+  }
+
+  return (
+    <div className="space-y-6">
+      {dialog}
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold">Campanhas</h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            {total} campanha{total !== 1 ? 's' : ''} · {formatNumber(totalEnviados)} mensagens enviadas
+          </p>
+        </div>
+        <Button onClick={() => { setPrefill(undefined); setShowCreate(true) }}>
+          <Plus size={16} weight="bold" />
+          Nova campanha
+        </Button>
+      </div>
+
+      {/* Summary stat cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {[
+          { label: 'Total', value: total, icon: MegaphoneSimple, color: 'text-brand-blue', bg: 'bg-brand-blue/10' },
+          { label: 'Concluídas', value: concluidas, icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-100 dark:bg-green-950/40' },
+          { label: 'Enviadas', value: formatNumber(totalEnviados), icon: PaperPlaneTilt, color: 'text-brand-cyan', bg: 'bg-brand-cyan/10' },
+          { label: 'Taxa entrega', value: `${deliveryRate}%`, icon: TrendUp, color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-950/40' },
+        ].map(s => (
+          <div key={s.label} className="bg-card border rounded-xl p-4 flex items-center gap-3">
+            <div className={`w-9 h-9 rounded-lg ${s.bg} flex items-center justify-center flex-shrink-0`}>
+              <s.icon size={17} className={s.color} weight="fill" />
+            </div>
+            <div>
+              <p className="text-lg font-bold leading-tight">{s.value}</p>
+              <p className="text-[11px] text-muted-foreground">{s.label}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Campaigns list */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b">
+          <h3 className="font-semibold text-sm">Todas as campanhas</h3>
+          {totalCount > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {totalCount} campanha{totalCount !== 1 ? 's' : ''}
+            </span>
+          )}
+        </div>
+
+        {isLoading ? (
+          <div className="p-10 text-center">
+            <div className="w-7 h-7 border-2 border-brand-blue border-t-transparent rounded-full animate-spin mx-auto" />
+          </div>
+        ) : campaigns.length === 0 && page === 0 ? (
+          <div className="p-14 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-brand-blue/10 flex items-center justify-center mx-auto mb-3">
+              <MegaphoneSimple size={26} className="text-brand-blue" />
+            </div>
+            <p className="font-semibold">Nenhuma campanha ainda</p>
+            <p className="text-sm text-muted-foreground mt-1 mb-4">
+              Crie sua primeira campanha de email ou WhatsApp
+            </p>
+            <Button onClick={() => { setPrefill(undefined); setShowCreate(true) }}>
+              <Plus size={15} weight="bold" />
+              Nova campanha
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="divide-y">
+              {campaigns.map(c => (
+                <CampaignRow
+                  key={c.id}
+                  campaign={c}
+                  onDelete={() => confirm({
+                    title: `Excluir "${c.name}"?`,
+                    description: 'Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.',
+                    confirmLabel: 'Excluir',
+                    onConfirm: () => deleteMutation.mutate(c.id),
+                  })}
+                  onSend={() => sendMutation.mutate(c)}
+                  onDuplicate={() => handleDuplicate(c)}
+                  onEdit={() => handleEdit(c)}
+                  sending={sendingCampaignId === c.id}
+                />
+              ))}
+            </div>
+
+            {/* Pagination */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between px-5 py-3 border-t">
+                <span className="text-xs text-muted-foreground">
+                  Página {page + 1} de {totalPages}
+                </span>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-8 p-0"
+                    disabled={page === 0}
+                    onClick={() => setPage(p => Math.max(0, p - 1))}
+                  >
+                    <CaretLeft size={13} />
+                  </Button>
+                  {Array.from({ length: totalPages }, (_, i) => i)
+                    .filter(i => Math.abs(i - page) <= 2)
+                    .map(i => (
+                      <Button
+                        key={i}
+                        variant={i === page ? 'default' : 'outline'}
+                        size="sm"
+                        className="h-8 w-8 p-0 text-xs"
+                        onClick={() => setPage(i)}
+                      >
+                        {i + 1}
+                      </Button>
+                    ))}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-8 p-0"
+                    disabled={page >= totalPages - 1}
+                    onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
+                  >
+                    <CaretRight size={13} />
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {showCreate && (
+        <CampaignCreateModal
+          prefill={prefill}
+          onClose={handleCloseCreate}
+          onSuccess={() => {
+            invalidateCampaigns(qc)
+            handleCloseCreate()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function CampaignRow({
+  campaign: c,
+  onDelete,
+  onSend,
+  onDuplicate,
+  onEdit,
+  sending,
+}: {
+  campaign: DbCampaign
+  onDelete: () => void
+  onSend: () => void
+  onDuplicate: () => void
+  onEdit: () => void
+  sending: boolean
+}) {
+  const s = statusConfig[c.status]
+  const isEmail = c.channel === 'email'
+  const canSend = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'erro'
+  const canEdit = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'agendada'
+  const deliveryRate = c.sent_count + c.failed_count > 0
+    ? Math.round((c.sent_count / (c.sent_count + c.failed_count)) * 100)
+    : null
+
+  return (
+    <div className="flex items-center gap-4 px-5 py-4 hover:bg-muted/20 transition-colors group">
+      {/* Channel icon */}
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+        isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
+      }`}>
+        {isEmail
+          ? <EnvelopeSimple size={18} className="text-brand-blue" weight="fill" />
+          : <WhatsappLogo size={18} className="text-green-600" weight="fill" />
+        }
+      </div>
+
+      {/* Info */}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <p className="font-semibold text-sm">{c.name}</p>
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${s.bg} ${s.text}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
+            {s.label}
+          </span>
+          <span className="text-[10px] text-muted-foreground/60 px-1.5 py-0.5 bg-muted/50 rounded-full">
+            {isEmail ? 'Email' : 'WhatsApp'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-4 mt-1.5 flex-wrap">
+          <span className="text-xs text-muted-foreground flex items-center gap-1">
+            <Users size={11} />
+            {c.total_recipients} dest.
+          </span>
+          {c.sent_count > 0 && (
+            <span className="text-xs text-green-600 flex items-center gap-1">
+              <CheckCircle size={11} />
+              {c.sent_count} enviados
+            </span>
+          )}
+          {c.failed_count > 0 && (
+            <span className="text-xs text-red-500 flex items-center gap-1">
+              <XCircle size={11} />
+              {c.failed_count} falhas
+            </span>
+          )}
+          {c.scheduled_at && c.status === 'agendada' && (
+            <span className="text-xs text-muted-foreground flex items-center gap-1">
+              <Clock size={11} />
+              {new Date(c.scheduled_at).toLocaleString('pt-BR')}
+            </span>
+          )}
+        </div>
+
+        {/* Delivery rate bar */}
+        {deliveryRate !== null && (
+          <div className="flex items-center gap-2 mt-2">
+            <div className="flex-1 max-w-32 h-1 bg-muted rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full ${deliveryRate === 100 ? 'bg-green-500' : deliveryRate > 50 ? 'bg-brand-cyan' : 'bg-amber-400'}`}
+                style={{ width: `${deliveryRate}%` }}
+              />
+            </div>
+            <span className="text-[10px] text-muted-foreground tabular-nums">{deliveryRate}%</span>
+          </div>
+        )}
+      </div>
+
+      {/* Navigate arrow — always visible */}
+      <Link to={`/campaigns/${c.id}`} className="flex-shrink-0">
+        <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-muted-foreground">
+          <ArrowRight size={14} />
+        </Button>
+      </Link>
+
+      {/* Hover actions */}
+      <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+        {canSend && (
+          <Button
+            size="sm"
+            className="h-8 text-xs gap-1"
+            onClick={onSend}
+            disabled={sending}
+          >
+            {sending
+              ? <><span className="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Enviando...</>
+              : <><PaperPlaneTilt size={12} /> Enviar</>
+            }
+          </Button>
+        )}
+        {canEdit && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 w-8 p-0 text-muted-foreground hover:text-brand-blue"
+            title="Editar campanha"
+            onClick={onEdit}
+          >
+            <PencilSimple size={14} />
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 w-8 p-0 text-muted-foreground hover:text-brand-blue"
+          title="Duplicar campanha"
+          onClick={onDuplicate}
+        >
+          <CopySimple size={14} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+          title="Excluir campanha"
+          onClick={onDelete}
+        >
+          <Trash size={14} />
+        </Button>
+      </div>
+    </div>
+  )
+}

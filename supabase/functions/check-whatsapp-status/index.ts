@@ -1,0 +1,183 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
+const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+
+async function registerWebhook(instanceName: string, evoUrl: string, apiKey: string): Promise<boolean> {
+  const webhookUrl = `${SUPABASE_URL}/functions/v1/whatsapp-webhook`
+  try {
+    const res = await fetch(`${evoUrl}/webhook/set/${encodeURIComponent(instanceName)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: apiKey },
+      body: JSON.stringify({
+        webhook: {
+          enabled: true,
+          url: webhookUrl,
+          events: [
+            'MESSAGES_UPSERT',
+            'MESSAGES_UPDATE',
+            'CONNECTION_UPDATE',
+          ],
+          webhookByEvents: false,
+          webhookBase64: false,
+        },
+      }),
+    })
+    const json = await res.json()
+    console.log('registerWebhook response:', JSON.stringify(json))
+    if (!res.ok) {
+      console.error('registerWebhook non-ok status:', res.status)
+      return false
+    }
+    return true
+  } catch (e) {
+    console.error('registerWebhook failed:', e)
+    return false
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  )
+
+  // Validate caller JWT + resolve org_id
+  const authHeader = req.headers.get('Authorization')
+  if (!authHeader) {
+    return new Response(JSON.stringify({ error: 'Não autenticado' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  const token = authHeader.replace('Bearer ', '')
+  const { data: { user }, error: authErr } = await supabase.auth.getUser(token)
+  if (authErr || !user) {
+    return new Response(JSON.stringify({ error: 'Token inválido' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  const { data: profile } = await supabase.from('profiles').select('org_id').eq('id', user.id).single()
+  if (!profile) {
+    return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
+      status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const body = await req.json()
+  const { instance_id, force_register } = body
+  if (!instance_id) {
+    return new Response(JSON.stringify({ error: 'instance_id required' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const { data: inst } = await supabase.from('whatsapp_instances').select('*')
+    .eq('id', instance_id)
+    .eq('org_id', profile.org_id)
+    .single()
+  if (!inst) {
+    return new Response(JSON.stringify({ error: 'Instance not found' }), {
+      status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  try {
+    const res = await fetch(`${EVO_URL}/instance/connectionState/${inst.instance_name}`, {
+      headers: { 'apikey': EVO_KEY },
+    })
+
+    if (!res.ok) {
+      throw new Error(`Evolution API returned ${res.status}`)
+    }
+
+    const json = await res.json()
+    const state = json?.instance?.state ?? json?.state ?? 'close'
+
+    let newStatus: 'connected' | 'disconnected' | 'qr_pending' = 'qr_pending'
+    let phone_number: string | null = null
+
+    if (state === 'open') {
+      newStatus = 'connected'
+
+      // Fetch detailed instance info to get the phone number
+      try {
+        const detailRes = await fetch(
+          `${EVO_URL}/instance/fetchInstances?instanceName=${encodeURIComponent(inst.instance_name)}`,
+          { headers: { 'apikey': EVO_KEY } },
+        )
+        if (detailRes.ok) {
+          const detailJson = await detailRes.json()
+          // Response is an array; find matching instance
+          const instances = Array.isArray(detailJson) ? detailJson : [detailJson]
+          const match = instances.find(
+            (i: Record<string, unknown>) =>
+              (i as { instance?: { instanceName?: string } })?.instance?.instanceName === inst.instance_name
+              || (i as { instanceName?: string })?.instanceName === inst.instance_name
+          )
+          if (match) {
+            // Evolution API v2: number is in "owner" like "5581XXXXXX@s.whatsapp.net"
+            // or in instance.owner / instance.number / instance.phoneNumber
+            const raw: string =
+              match?.instance?.owner ??
+              match?.instance?.number ??
+              match?.instance?.phoneNumber ??
+              match?.owner ??
+              match?.number ??
+              match?.phoneNumber ??
+              ''
+            // Strip @s.whatsapp.net suffix and any non-digit chars at the end
+            phone_number = raw.split('@')[0].replace(/\D/g, '') || null
+          }
+        }
+      } catch {
+        // Non-fatal — phone_number stays null
+      }
+
+    } else if (state === 'close') {
+      newStatus = 'disconnected'
+    } else {
+      newStatus = 'qr_pending'
+    }
+
+    const evoUrl = (inst.evolution_url || EVO_URL).replace(/\/$/, '')
+    const apiKey = inst.evolution_key || EVO_KEY
+
+    const updatePayload: Record<string, unknown> = { status: newStatus }
+    let webhookRegistered: boolean = inst.webhook_registered ?? false
+
+    if (newStatus === 'connected') {
+      updatePayload.connected_at = new Date().toISOString()
+      updatePayload.qr_code = null
+      if (phone_number) updatePayload.phone_number = phone_number
+
+      // Register webhook on first connection or when explicitly requested
+      if (inst.status !== 'connected' || force_register) {
+        webhookRegistered = await registerWebhook(inst.instance_name, evoUrl, apiKey)
+        updatePayload.webhook_registered = webhookRegistered
+      }
+    } else {
+      // When disconnecting, clear webhook registration flag
+      updatePayload.webhook_registered = false
+      webhookRegistered = false
+    }
+
+    await supabase.from('whatsapp_instances').update(updatePayload).eq('id', instance_id)
+
+    return new Response(JSON.stringify({ status: newStatus, phone_number, webhook_registered: webhookRegistered }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    return new Response(JSON.stringify({ error: msg, status: 'error' }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+})

@@ -1,0 +1,127 @@
+import { lazy, Suspense } from 'react'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useAuth } from '@/contexts/AuthContext'
+
+// Eager — public pages
+import LandingPage from '@/pages/Landing'
+import AuthPage from '@/pages/Auth'
+import AjudaPage from '@/pages/legal/Ajuda'
+import TermosPage from '@/pages/legal/Termos'
+import PrivacidadePage from '@/pages/legal/Privacidade'
+import LGPDPage from '@/pages/legal/LGPD'
+import StatusPage from '@/pages/legal/Status'
+import SobrePage from '@/pages/legal/Sobre'
+import BlogPage from '@/pages/legal/Blog'
+import ParceirosPage from '@/pages/legal/Parceiros'
+import AfiliadosPage from '@/pages/legal/Afiliados'
+import ChangelogPage from '@/pages/legal/Changelog'
+
+// Lazy — authenticated pages
+const AppLayout = lazy(() => import('@/components/layout/AppLayout'))
+const DashboardPage = lazy(() => import('@/pages/Dashboard'))
+const LeadsPage = lazy(() => import('@/pages/Leads'))
+const CampaignsPage = lazy(() => import('@/pages/Campaigns'))
+const CampaignDetailPage = lazy(() => import('@/pages/CampaignDetail'))
+const ConnectionsPage = lazy(() => import('@/pages/Connections'))
+const BillingPage = lazy(() => import('@/pages/Billing'))
+const SettingsPage = lazy(() => import('@/pages/Settings'))
+const CalendarPage = lazy(() => import('@/pages/CalendarPage'))
+const LeadGroupsPage = lazy(() => import('@/pages/LeadGroups'))
+const LeadGroupDetailPage = lazy(() => import('@/pages/LeadGroupDetail'))
+const AutomationsPage = lazy(() => import('@/pages/Automations'))
+
+// Tela de carregamento centralizada — substitui todos os "return null"
+function AppLoadingScreen() {
+  return (
+    <div className="fixed inset-0 flex items-center justify-center bg-background z-50">
+      <div className="flex flex-col items-center gap-4">
+        <div
+          className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-lg"
+          style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+        </div>
+        <div className="w-6 h-6 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
+      </div>
+    </div>
+  )
+}
+
+// Fallback leve para Suspense em trocas de página (lazy chunks)
+function PageLoadingFallback() {
+  return (
+    <div className="flex-1 flex items-center justify-center h-full min-h-[200px]">
+      <div className="w-6 h-6 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
+    </div>
+  )
+}
+
+function PrivateRoute({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth()
+  if (loading) return <AppLoadingScreen />
+  if (!user) return <Navigate to="/auth" replace />
+  return <>{children}</>
+}
+
+function PublicRoute({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth()
+  if (loading) return <AppLoadingScreen />
+  if (user) return <Navigate to="/dashboard" replace />
+  return <>{children}</>
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+
+        {/* Public legal/info pages */}
+        <Route path="/ajuda" element={<AjudaPage />} />
+        <Route path="/termos" element={<TermosPage />} />
+        <Route path="/privacidade" element={<PrivacidadePage />} />
+        <Route path="/lgpd" element={<LGPDPage />} />
+        <Route path="/status" element={<StatusPage />} />
+        <Route path="/sobre" element={<SobrePage />} />
+        <Route path="/blog" element={<BlogPage />} />
+        <Route path="/parceiros" element={<ParceirosPage />} />
+        <Route path="/afiliados" element={<AfiliadosPage />} />
+        <Route path="/changelog" element={<ChangelogPage />} />
+
+        <Route
+          path="/auth"
+          element={
+            <PublicRoute>
+              <AuthPage />
+            </PublicRoute>
+          }
+        />
+
+        <Route
+          element={
+            <PrivateRoute>
+              <Suspense fallback={<AppLoadingScreen />}>
+                <AppLayout />
+              </Suspense>
+            </PrivateRoute>
+          }
+        >
+          <Route path="/dashboard" element={<Suspense fallback={<PageLoadingFallback />}><DashboardPage /></Suspense>} />
+          <Route path="/leads" element={<Suspense fallback={<PageLoadingFallback />}><LeadsPage /></Suspense>} />
+          <Route path="/groups" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupsPage /></Suspense>} />
+          <Route path="/groups/:id" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupDetailPage /></Suspense>} />
+          <Route path="/campaigns" element={<Suspense fallback={<PageLoadingFallback />}><CampaignsPage /></Suspense>} />
+          <Route path="/campaigns/:id" element={<Suspense fallback={<PageLoadingFallback />}><CampaignDetailPage /></Suspense>} />
+          <Route path="/calendar" element={<Suspense fallback={<PageLoadingFallback />}><CalendarPage /></Suspense>} />
+          <Route path="/connections" element={<Suspense fallback={<PageLoadingFallback />}><ConnectionsPage /></Suspense>} />
+          <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><BillingPage /></Suspense>} />
+          <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />
+          <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><AutomationsPage /></Suspense>} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  )
+}

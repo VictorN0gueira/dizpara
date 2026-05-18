@@ -1,0 +1,205 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
+const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
+
+type Action = 'delete' | 'logout' | 'restart' | 'connectionState'
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  // Autenticação via JWT de usuário
+  const authHeader = req.headers.get('Authorization')
+  if (!authHeader) {
+    return new Response(JSON.stringify({ error: 'Não autenticado' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+
+  const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
+    global: { headers: { Authorization: authHeader } },
+  })
+  const { data: { user }, error: authErr } = await anonClient.auth.getUser()
+  if (authErr || !user) {
+    return new Response(JSON.stringify({ error: 'Token inválido' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const { data: profile } = await supabase.from('profiles').select('org_id').eq('id', user.id).single()
+  if (!profile) {
+    return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
+      status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const body = await req.json() as { action: Action; instance_id: string }
+  const { action, instance_id } = body
+
+  if (!action || !instance_id) {
+    return new Response(JSON.stringify({ error: '"action" e "instance_id" são obrigatórios' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const validActions: Action[] = ['delete', 'logout', 'restart', 'connectionState']
+  if (!validActions.includes(action)) {
+    return new Response(JSON.stringify({ error: `Ação inválida: ${action}` }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Buscar instância — verifica que pertence ao org do usuário
+  const { data: inst } = await supabase
+    .from('whatsapp_instances')
+    .select('*')
+    .eq('id', instance_id)
+    .eq('org_id', profile.org_id)
+    .single()
+
+  if (!inst) {
+    return new Response(JSON.stringify({ error: 'Instância não encontrada' }), {
+      status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const instanceName = inst.instance_name
+  const evoUrl = inst.evolution_url || EVO_URL
+  const apiKey = inst.evolution_key || EVO_KEY
+
+  try {
+    switch (action) {
+      // ─── DELETE — apaga da Evolution API e do banco ───────────────────────
+      case 'delete': {
+        // Tenta apagar da Evolution API (não falha se a instância não existir lá)
+        await fetch(`${evoUrl}/instance/delete/${instanceName}`, {
+          method: 'DELETE',
+          headers: { apikey: apiKey },
+        }).catch(e => console.warn('Evolution API delete warning:', e))
+
+        // Remove do banco independente do resultado da Evolution API
+        const { error: dbErr } = await supabase
+          .from('whatsapp_instances')
+          .delete()
+          .eq('id', instance_id)
+          .eq('org_id', profile.org_id)
+
+        if (dbErr) throw new Error(dbErr.message)
+
+        return new Response(JSON.stringify({ ok: true, action: 'delete' }), {
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+
+      // ─── LOGOUT — desconecta da Evolution API, mantém registro no banco ──
+      case 'logout': {
+        const res = await fetch(`${evoUrl}/instance/logout/${instanceName}`, {
+          method: 'DELETE',
+          headers: { apikey: apiKey },
+        })
+
+        // 404 significa que a instância já não estava conectada na Evolution API — tudo bem
+        if (!res.ok && res.status !== 404) {
+          const errText = await res.text()
+          throw new Error(`Evolution API logout error: ${errText}`)
+        }
+
+        await supabase
+          .from('whatsapp_instances')
+          .update({
+            status: 'disconnected',
+            qr_code: null,
+            phone_number: null,
+            webhook_registered: false,
+          })
+          .eq('id', instance_id)
+
+        return new Response(JSON.stringify({ ok: true, action: 'logout' }), {
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+
+      // ─── RESTART — reinicia a instância na Evolution API ─────────────────
+      case 'restart': {
+        const res = await fetch(`${evoUrl}/instance/restart/${instanceName}`, {
+          method: 'POST',
+          headers: { apikey: apiKey },
+        })
+
+        if (!res.ok) {
+          const errText = await res.text()
+          throw new Error(`Evolution API restart error: ${errText}`)
+        }
+
+        // Aguarda instância estabilizar após restart
+        await new Promise(r => setTimeout(r, 1500))
+
+        return new Response(JSON.stringify({ ok: true, action: 'restart' }), {
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+
+      // ─── CONNECTION STATE — consulta estado atual na Evolution API ────────
+      case 'connectionState': {
+        const res = await fetch(`${evoUrl}/instance/connectionState/${instanceName}`, {
+          headers: { apikey: apiKey },
+        })
+
+        if (!res.ok && res.status !== 404) {
+          const errText = await res.text()
+          throw new Error(`Evolution API connectionState error: ${errText}`)
+        }
+
+        let evoState = 'close'
+        if (res.ok) {
+          const json = await res.json() as { instance?: { state?: string } }
+          evoState = json?.instance?.state ?? 'close'
+        }
+
+        const statusMap: Record<string, string> = {
+          open: 'connected',
+          close: 'disconnected',
+          closed: 'disconnected',
+          connecting: 'qr_pending',
+        }
+        const newStatus = statusMap[evoState.toLowerCase()] ?? 'disconnected'
+
+        // Sincronizar status no banco se divergir
+        if (inst.status !== newStatus) {
+          const update: Record<string, unknown> = { status: newStatus }
+          if (newStatus === 'disconnected') {
+            update.qr_code = null
+            update.phone_number = null
+            update.webhook_registered = false
+          }
+          await supabase.from('whatsapp_instances').update(update).eq('id', instance_id)
+        }
+
+        return new Response(JSON.stringify({
+          ok: true,
+          action: 'connectionState',
+          evo_state: evoState,
+          status: newStatus,
+        }), {
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+    }
+  } catch (err) {
+    console.error(`manage-whatsapp-instance [${action}] error:`, err)
+    const msg = err instanceof Error ? err.message : String(err)
+    return new Response(JSON.stringify({ error: msg }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+})

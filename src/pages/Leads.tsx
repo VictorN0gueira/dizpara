@@ -1,0 +1,918 @@
+import { useState, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import {
+  Users,
+  MagnifyingGlass,
+  Export,
+  UploadSimple,
+  Trash,
+  Phone,
+  EnvelopeSimple,
+  Globe,
+  MapPin,
+  Star,
+  CheckSquare,
+  Square,
+  X,
+  Plus,
+  PencilSimple,
+  Tag,
+  CaretDown,
+  CircleNotch,
+  Warning,
+  CheckCircle,
+} from '@phosphor-icons/react'
+import { supabase, db } from '@/lib/supabase'
+import { invalidateLeads } from '@/lib/invalidate'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Progress } from '@/components/ui/progress'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { LeadSearchModal } from '@/components/features/leads/LeadSearchModal'
+import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
+import type { DbLead, LeadStatus } from '@/types/database'
+
+// ── CSV column aliases (case-insensitive) ──────────────────────────────────
+const COL_MAP: Record<string, keyof CsvRow> = {
+  nome: 'name', name: 'name',
+  email: 'email', 'e-mail': 'email',
+  telefone: 'phone', phone: 'phone', tel: 'phone', fone: 'phone',
+  categoria: 'category', category: 'category',
+  endereço: 'address', endereco: 'address', address: 'address',
+  cidade: 'city', city: 'city',
+  estado: 'state', state: 'state', uf: 'state',
+  website: 'website', site: 'website', url: 'website',
+  avaliação: 'rating', avaliacao: 'rating', rating: 'rating',
+  status: 'status',
+  tags: 'tags',
+}
+
+interface CsvRow {
+  name: string; email: string; phone: string; category: string
+  address: string; city: string; state: string; website: string
+  rating: string; status: string; tags: string
+}
+
+function parseCSV(text: string): CsvRow[] {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+  if (lines.length < 2) return []
+
+  function splitLine(line: string): string[] {
+    const result: string[] = []
+    let cur = ''; let inQ = false
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i]
+      if (c === '"') { if (inQ && line[i + 1] === '"') { cur += '"'; i++ } else inQ = !inQ }
+      else if (c === ',' && !inQ) { result.push(cur.trim()); cur = '' }
+      else cur += c
+    }
+    result.push(cur.trim())
+    return result
+  }
+
+  const headers = splitLine(lines[0]).map(h => h.toLowerCase().replace(/[^a-záéíóúâêîôûãõç\-_]/g, '').trim())
+  const colKeys = headers.map(h => COL_MAP[h] ?? null)
+
+  return lines.slice(1).filter(l => l.trim()).map(line => {
+    const cells = splitLine(line)
+    const row: CsvRow = { name: '', email: '', phone: '', category: '', address: '', city: '', state: '', website: '', rating: '', status: '', tags: '' }
+    colKeys.forEach((key, i) => { if (key && cells[i] !== undefined) row[key] = cells[i] })
+    return row
+  }).filter(r => r.name.trim())
+}
+
+// ── CSV Import Modal ────────────────────────────────────────────────────────
+function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const { org } = useOrg()
+  const [rows, setRows] = useState<CsvRow[]>([])
+  const [fileName, setFileName] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [done, setDone] = useState<{ inserted: number; skipped: number } | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  function handleFile(file: File) {
+    setFileName(file.name)
+    const reader = new FileReader()
+    reader.onload = e => {
+      const text = e.target?.result as string
+      const parsed = parseCSV(text)
+      setRows(parsed)
+      setDone(null)
+    }
+    reader.readAsText(file, 'UTF-8')
+  }
+
+  async function doImport() {
+    if (!org || rows.length === 0) return
+    setImporting(true)
+    let inserted = 0; let skipped = 0
+
+    const BATCH = 50
+    for (let i = 0; i < rows.length; i += BATCH) {
+      const batch = rows.slice(i, i + BATCH).map(r => ({
+        org_id: org.id,
+        name: r.name.trim(),
+        email: r.email.trim() || null,
+        phone: r.phone.trim() || null,
+        category: r.category.trim() || null,
+        address: r.address.trim() || null,
+        city: r.city.trim() || null,
+        state: r.state.trim().toUpperCase().slice(0, 2) || null,
+        website: r.website.trim() || null,
+        rating: r.rating ? Number(r.rating) : null,
+        status: (['novo', 'em_contato', 'convertido', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
+        tags: r.tags ? r.tags.split(';').map(t => t.trim()).filter(Boolean) : [],
+        source: 'csv' as const,
+        source_id: null,
+        custom_fields: {},
+      }))
+
+      const { data, error } = await (db as any)
+        .from('leads')
+        .upsert(batch, { onConflict: 'org_id,source,source_id', ignoreDuplicates: true })
+        .select('id')
+
+      if (error) {
+        // Fallback: insert individualmente para registrar o que passou/falhou
+        for (const row of batch) {
+          const { error: e2 } = await (db as any).from('leads').insert(row)
+          if (e2) skipped++; else inserted++
+        }
+      } else {
+        inserted += (data?.length ?? batch.length)
+        skipped += batch.length - (data?.length ?? batch.length)
+      }
+    }
+
+    setImporting(false)
+    setDone({ inserted, skipped })
+    onSuccess()
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-lg bg-card rounded-2xl shadow-2xl overflow-hidden animate-scale-in">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b">
+          <div>
+            <h3 className="font-bold text-base">Importar leads via CSV</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">Colunas reconhecidas automaticamente</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {done ? (
+            <div className="text-center py-6 space-y-3">
+              <CheckCircle size={40} weight="fill" className="mx-auto text-green-500" />
+              <div>
+                <p className="font-bold text-lg">{done.inserted} leads importados</p>
+                {done.skipped > 0 && <p className="text-sm text-muted-foreground">{done.skipped} ignorados (erro ou duplicata)</p>}
+              </div>
+              <Button onClick={onClose}>Fechar</Button>
+            </div>
+          ) : (
+            <>
+              {/* Drop zone */}
+              <div
+                className="border-2 border-dashed rounded-xl p-8 text-center cursor-pointer hover:border-brand-blue/50 hover:bg-brand-blue/5 transition-colors"
+                onClick={() => fileRef.current?.click()}
+                onDragOver={e => e.preventDefault()}
+                onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) handleFile(f) }}
+              >
+                <UploadSimple size={28} className="mx-auto text-muted-foreground mb-2" />
+                {fileName ? (
+                  <p className="text-sm font-medium">{fileName}</p>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium">Clique ou arraste o arquivo CSV</p>
+                    <p className="text-xs text-muted-foreground mt-1">Exportado do DizPara ou de qualquer outra fonte</p>
+                  </>
+                )}
+                <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f) }} />
+              </div>
+
+              {/* Column guide */}
+              <div className="bg-muted/50 rounded-xl p-3 text-xs text-muted-foreground space-y-1">
+                <p className="font-semibold text-foreground mb-1.5">Colunas aceitas (em qualquer ordem):</p>
+                <div className="grid grid-cols-3 gap-1">
+                  {['nome / name', 'email', 'telefone / phone', 'categoria', 'endereço', 'cidade', 'estado (SP)', 'website', 'avaliação (0-5)', 'status', 'tags (;)'].map(c => (
+                    <span key={c} className="font-mono bg-background rounded px-1.5 py-0.5">{c}</span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Preview */}
+              {rows.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle size={14} className="text-green-500 flex-shrink-0" />
+                    <span><strong>{rows.length}</strong> leads encontrados no arquivo</span>
+                  </div>
+                  <div className="max-h-36 overflow-y-auto rounded-xl border text-xs">
+                    <table className="w-full">
+                      <thead className="sticky top-0 bg-muted/80">
+                        <tr>{['Nome', 'Email', 'Telefone', 'Cidade'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {rows.slice(0, 10).map((r, i) => (
+                          <tr key={i} className="border-t">
+                            <td className="px-3 py-1.5 truncate max-w-[100px]">{r.name}</td>
+                            <td className="px-3 py-1.5 truncate max-w-[120px] text-muted-foreground">{r.email || '—'}</td>
+                            <td className="px-3 py-1.5 text-muted-foreground">{r.phone || '—'}</td>
+                            <td className="px-3 py-1.5 text-muted-foreground">{r.city || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {rows.length > 10 && <p className="text-center py-2 text-muted-foreground">+ {rows.length - 10} mais...</p>}
+                  </div>
+                </div>
+              )}
+
+              {rows.length === 0 && fileName && (
+                <div className="flex items-center gap-2 text-sm text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
+                  <Warning size={14} weight="fill" />
+                  Nenhum lead encontrado. Verifique se o arquivo tem a coluna "nome" ou "name".
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {!done && (
+          <div className="px-6 pb-5 flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+            <Button onClick={doImport} disabled={rows.length === 0 || importing}>
+              {importing ? <><CircleNotch size={14} className="animate-spin" /> Importando...</> : <>Importar {rows.length > 0 ? rows.length : ''} leads</>}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+const PAGE_SIZE = 20
+
+const statusConfig: Record<LeadStatus, { label: string; variant: 'default' | 'cyan' | 'success' | 'destructive' | 'secondary'; dot: string; bg: string; text: string }> = {
+  novo: { label: 'Novo', variant: 'cyan', dot: 'bg-brand-cyan', bg: 'bg-brand-cyan/10', text: 'text-brand-cyan' },
+  em_contato: { label: 'Em contato', variant: 'default', dot: 'bg-brand-blue', bg: 'bg-brand-blue/10', text: 'text-brand-blue' },
+  convertido: { label: 'Convertido', variant: 'success', dot: 'bg-green-500', bg: 'bg-green-100 dark:bg-green-950/40', text: 'text-green-700 dark:text-green-400' },
+  descartado: { label: 'Descartado', variant: 'destructive', dot: 'bg-red-500', bg: 'bg-red-100 dark:bg-red-950/40', text: 'text-red-700 dark:text-red-400' },
+}
+
+export default function LeadsPage() {
+  const { org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg } = useOrg()
+  const qc = useQueryClient()
+  const { confirm, dialog } = useAlertDialog()
+
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
+  const [showTagDropdown, setShowTagDropdown] = useState(false)
+  const [page, setPage] = useState(0)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [showSearch, setShowSearch] = useState(false)
+  const [showCreate, setShowCreate] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const [editingLead, setEditingLead] = useState<DbLead | null>(null)
+  const [exporting, setExporting] = useState(false)
+
+  const { data: allTagsData } = useQuery<string[]>({
+    queryKey: ['leads-tags', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('leads').select('tags').not('tags', 'eq', '{}')
+      if (error) throw error
+      const tagSet = new Set<string>()
+      for (const row of (data ?? []) as { tags: string[] }[]) {
+        for (const t of row.tags ?? []) tagSet.add(t)
+      }
+      return Array.from(tagSet).sort()
+    },
+    enabled: !!org?.id,
+  })
+
+  const { data, isLoading } = useQuery<{ leads: DbLead[]; total: number }>({
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, page],
+    queryFn: async () => {
+      let q = supabase
+        .from('leads')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
+
+      if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
+      if (statusFilter !== 'all') q = q.eq('status', statusFilter)
+      if (tagFilter) q = q.contains('tags', [tagFilter])
+
+      const { data: leads, count, error } = await q
+      if (error) throw error
+      return { leads: (leads ?? []) as DbLead[], total: count ?? 0 }
+    },
+    enabled: !!org?.id,
+    placeholderData: prev => prev,
+  })
+
+  const leads = data?.leads ?? []
+  const total = data?.total ?? 0
+  const totalPages = Math.ceil(total / PAGE_SIZE)
+
+  const deleteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await db.from('leads').delete().in('id', ids)
+      if (error) throw error
+    },
+    onSuccess: (_, ids) => {
+      setSelected(new Set())
+      invalidateLeads(qc)
+      refetchOrg()
+      toast.success(`${ids.length} lead${ids.length !== 1 ? 's' : ''} excluído${ids.length !== 1 ? 's' : ''}`)
+    },
+    onError: () => toast.error('Erro ao excluir leads'),
+  })
+
+  const updateStatusMutation = useMutation({
+    mutationFn: async ({ ids, status }: { ids: string[]; status: LeadStatus }) => {
+      const { error } = await db.from('leads').update({ status }).in('id', ids)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      setSelected(new Set())
+      invalidateLeads(qc)
+      toast.success('Status atualizado')
+    },
+    onError: () => toast.error('Erro ao atualizar status'),
+  })
+
+  function toggleSelect(id: string) {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleAll() {
+    if (selected.size === leads.length) setSelected(new Set())
+    else setSelected(new Set(leads.map(l => l.id)))
+  }
+
+  async function exportCSV() {
+    if (exporting) return
+    setExporting(true)
+    try {
+      let target: DbLead[]
+
+      if (selected.size > 0) {
+        // Export only the selected leads (already in memory)
+        target = leads.filter(l => selected.has(l.id))
+      } else {
+        // Fetch ALL leads matching current filters (no pagination limit)
+        let q = supabase
+          .from('leads')
+          .select('*')
+          .order('created_at', { ascending: false })
+        if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
+        if (statusFilter !== 'all') q = q.eq('status', statusFilter)
+        if (tagFilter) q = q.contains('tags', [tagFilter])
+        const { data: allLeads, error } = await q
+        if (error) throw error
+        target = (allLeads ?? []) as DbLead[]
+      }
+
+      if (target.length === 0) {
+        toast.info('Nenhum lead para exportar.')
+        return
+      }
+
+      const headers = [
+        'Nome', 'Email', 'Telefone', 'Categoria',
+        'Endereço', 'Cidade', 'Estado', 'Website',
+        'Avaliação', 'Status', 'Tags', 'Fonte',
+      ]
+      const rows = target.map(l => [
+        l.name,
+        l.email ?? '',
+        l.phone ?? '',
+        l.category ?? '',
+        l.address ?? '',
+        l.city ?? '',
+        l.state ?? '',
+        l.website ?? '',
+        l.rating != null ? l.rating.toString() : '',
+        l.status,
+        l.tags?.join('; ') ?? '',
+        l.source ?? '',
+      ])
+
+      const csvLines = [headers, ...rows].map(r =>
+        r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')
+      )
+      const csv = '﻿' + csvLines.join('\n') // BOM for Excel UTF-8
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `leads-${new Date().toISOString().slice(0, 10)}.csv`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+
+      toast.success(`${target.length} lead${target.length !== 1 ? 's' : ''} exportado${target.length !== 1 ? 's' : ''} com sucesso.`)
+    } catch (err) {
+      toast.error('Erro ao exportar: ' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  function handleSuccess() {
+    setPage(0)
+    invalidateLeads(qc)
+    refetchOrg()
+  }
+
+  return (
+    <div className="space-y-6">
+      {dialog}
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-foreground">Leads</h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            {total.toLocaleString('pt-BR')} leads cadastrados
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setShowImport(true)}>
+            <UploadSimple size={16} weight="bold" />
+            Importar CSV
+          </Button>
+          <Button variant="outline" onClick={() => setShowCreate(true)}>
+            <Plus size={16} weight="bold" />
+            Adicionar manual
+          </Button>
+          <Button onClick={() => setShowSearch(true)} className="btn-shimmer">
+            <MagnifyingGlass size={16} weight="bold" />
+            Buscar no Maps
+          </Button>
+        </div>
+      </div>
+
+      {/* Usage */}
+      <div className="relative rounded-xl border overflow-hidden">
+        <div className={`absolute top-0 left-0 right-0 h-0.5 ${leadsPercent > 90 ? 'bg-destructive' : leadsPercent > 70 ? 'bg-amber-400' : 'bg-brand-cyan'}`} />
+        <div className="p-4 flex items-center gap-4">
+          <div className="w-9 h-9 rounded-lg bg-brand-cyan/10 flex items-center justify-center flex-shrink-0">
+            <Users size={17} className="text-brand-cyan" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-sm font-medium">Cota de leads este mês</span>
+              <span className="text-sm font-bold tabular-nums">
+                {leadsUsed.toLocaleString('pt-BR')}
+                <span className="text-muted-foreground font-normal"> / {leadsLimit.toLocaleString('pt-BR')}</span>
+              </span>
+            </div>
+            <Progress
+              value={leadsPercent}
+              className={`h-2 ${leadsPercent > 90 ? '[&>div]:bg-destructive' : leadsPercent > 70 ? '[&>div]:bg-amber-500' : '[&>div]:bg-brand-cyan'}`}
+            />
+            {leadsPercent >= 90 && (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-1.5 flex items-center gap-1">
+                ⚠️ Cota quase no limite — considere fazer upgrade do plano.
+              </p>
+            )}
+          </div>
+          <span className={`text-sm font-bold flex-shrink-0 ${leadsPercent > 90 ? 'text-destructive' : leadsPercent > 70 ? 'text-amber-500' : 'text-brand-cyan'}`}>
+            {leadsPercent}%
+          </span>
+        </div>
+      </div>
+
+      {/* Filters + Table */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="px-5 pt-4 pb-3 border-b">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Buscar por nome..."
+                value={search}
+                onChange={e => { setSearch(e.target.value); setPage(0); setSelected(new Set()) }}
+                className="pl-9"
+              />
+            </div>
+
+            <div className="flex gap-1 flex-wrap p-1 bg-muted/40 rounded-lg border">
+              {(['all', 'novo', 'em_contato', 'convertido', 'descartado'] as const).map(s => (
+                <button
+                  key={s}
+                  onClick={() => { setStatusFilter(s); setPage(0); setSelected(new Set()) }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md font-medium transition-all duration-150 ${
+                    statusFilter === s
+                      ? 'bg-background shadow-sm text-foreground border border-border'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {s !== 'all' && (
+                    <span className={`w-1.5 h-1.5 rounded-full ${statusConfig[s].dot}`} />
+                  )}
+                  {s === 'all' ? 'Todos' : statusConfig[s].label}
+                </button>
+              ))}
+            </div>
+
+            {/* Tag filter */}
+            {allTagsData && allTagsData.length > 0 && (
+              <div className="relative">
+                <button
+                  onClick={() => setShowTagDropdown(v => !v)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
+                    tagFilter
+                      ? 'bg-brand-cyan/10 text-brand-cyan border-brand-cyan/30'
+                      : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
+                  }`}
+                >
+                  <Tag size={12} />
+                  {tagFilter ?? 'Tag'}
+                  {tagFilter && (
+                    <span
+                      className="ml-0.5 hover:text-destructive"
+                      onClick={e => { e.stopPropagation(); setTagFilter(null); setShowTagDropdown(false) }}
+                    >
+                      <X size={11} />
+                    </span>
+                  )}
+                  {!tagFilter && <CaretDown size={10} />}
+                </button>
+                {showTagDropdown && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setShowTagDropdown(false)} />
+                  <div className="absolute top-full left-0 mt-1 z-20 bg-card border rounded-xl shadow-lg py-1 min-w-32 max-h-48 overflow-y-auto">
+                    {allTagsData.map(tag => (
+                      <button
+                        key={tag}
+                        onClick={() => { setTagFilter(tag); setShowTagDropdown(false); setPage(0); setSelected(new Set()) }}
+                        className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/50 transition-colors flex items-center gap-2 ${
+                          tagFilter === tag ? 'text-brand-cyan font-semibold' : 'text-foreground'
+                        }`}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-brand-cyan flex-shrink-0" />
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={exportCSV}
+              disabled={exporting || total === 0}
+              title={
+                selected.size > 0
+                  ? `Exportar ${selected.size} lead${selected.size !== 1 ? 's' : ''} selecionado${selected.size !== 1 ? 's' : ''}`
+                  : `Exportar todos os ${total} lead${total !== 1 ? 's' : ''} filtrados`
+              }
+            >
+              {exporting
+                ? <CircleNotch size={15} className="animate-spin" />
+                : <Export size={15} />
+              }
+              {selected.size > 0
+                ? `Exportar ${selected.size}`
+                : `Exportar CSV${total > 0 ? ` (${total.toLocaleString('pt-BR')})` : ''}`
+              }
+            </Button>
+          </div>
+
+          {/* Bulk actions bar */}
+          {selected.size > 0 && (
+            <div className="flex items-center gap-2 mt-2 p-2 bg-primary/5 rounded-lg border border-primary/20 flex-wrap">
+              <span className="text-sm font-medium text-primary">{selected.size} selecionados</span>
+              <div className="flex gap-1 ml-auto flex-wrap">
+                {(['em_contato', 'convertido', 'descartado'] as LeadStatus[]).map(s => (
+                  <Button
+                    key={s}
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => updateStatusMutation.mutate({ ids: Array.from(selected), status: s })}
+                  >
+                    {statusConfig[s].label}
+                  </Button>
+                ))}
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => confirm({
+                    title: `Excluir ${selected.size} lead${selected.size !== 1 ? 's' : ''}?`,
+                    description: 'Esta ação não pode ser desfeita.',
+                    confirmLabel: 'Excluir',
+                    onConfirm: () => deleteMutation.mutate(Array.from(selected)),
+                  })}
+                >
+                  <Trash size={13} />
+                  Excluir
+                </Button>
+                <button onClick={() => setSelected(new Set())} className="ml-1 text-muted-foreground hover:text-foreground">
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div>
+          {isLoading ? (
+            <div className="p-10 text-center">
+              <div className="w-7 h-7 border-2 border-brand-blue border-t-transparent rounded-full animate-spin mx-auto" />
+            </div>
+          ) : leads.length === 0 ? (
+            <div className="p-14 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-brand-cyan/10 flex items-center justify-center mx-auto mb-3">
+                <Users size={26} className="text-brand-cyan" />
+              </div>
+              <p className="font-semibold">Nenhum lead encontrado</p>
+              <p className="text-sm text-muted-foreground mt-1 mb-4">
+                Adicione manualmente ou busque via Google Maps
+              </p>
+              <div className="flex gap-2 justify-center">
+                <Button variant="outline" onClick={() => setShowCreate(true)}>
+                  <Plus size={15} />
+                  Adicionar manual
+                </Button>
+                <Button onClick={() => setShowSearch(true)}>
+                  <MagnifyingGlass size={15} />
+                  Buscar no Maps
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Table header */}
+              <div className="px-5 py-2.5 border-b flex items-center gap-3 bg-muted/30 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                <button onClick={toggleAll} className="flex-shrink-0 w-9 flex justify-center">
+                  {selected.size === leads.length && leads.length > 0
+                    ? <CheckSquare size={15} className="text-brand-blue" />
+                    : <Square size={15} />
+                  }
+                </button>
+                <span className="flex-1">Lead</span>
+                <span className="w-40 hidden sm:block">Contato</span>
+                <span className="w-20 hidden md:block">Avaliação</span>
+                <span className="w-28 text-right hidden lg:block">Status</span>
+                <span className="w-16 text-right">Ações</span>
+              </div>
+
+              <div className="divide-y">
+                {leads.map(lead => (
+                  <LeadRow
+                    key={lead.id}
+                    lead={lead}
+                    selected={selected.has(lead.id)}
+                    onToggle={() => toggleSelect(lead.id)}
+                    onEdit={() => setEditingLead(lead)}
+                    onDelete={() => confirm({
+                      title: `Excluir "${lead.name}"?`,
+                      description: 'Esta ação não pode ser desfeita.',
+                      confirmLabel: 'Excluir',
+                      onConfirm: () => deleteMutation.mutate([lead.id]),
+                    })}
+                  />
+                ))}
+              </div>
+
+              {/* Pagination */}
+              <div className="flex items-center justify-between px-4 py-3 border-t bg-muted/10">
+                <span className="text-xs text-muted-foreground">
+                  Mostrando <span className="font-semibold text-foreground">{page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)}</span> de <span className="font-semibold text-foreground">{total.toLocaleString('pt-BR')}</span> leads
+                </span>
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-1">
+                    <Button variant="outline" size="sm" className="h-7 text-xs" disabled={page === 0} onClick={() => { setPage(p => p - 1); setSelected(new Set()) }}>
+                      ← Anterior
+                    </Button>
+                    {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+                      const pageNum = totalPages <= 5 ? i : Math.max(0, Math.min(page - 2, totalPages - 5)) + i
+                      return (
+                        <button
+                          key={pageNum}
+                          onClick={() => { setPage(pageNum); setSelected(new Set()) }}
+                          className={`w-7 h-7 text-xs rounded-md font-medium transition-colors ${
+                            pageNum === page
+                              ? 'bg-foreground text-background'
+                              : 'text-muted-foreground hover:bg-muted'
+                          }`}
+                        >
+                          {pageNum + 1}
+                        </button>
+                      )
+                    })}
+                    <Button variant="outline" size="sm" className="h-7 text-xs" disabled={page >= totalPages - 1} onClick={() => { setPage(p => p + 1); setSelected(new Set()) }}>
+                      Próxima →
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Modals */}
+      {showImport && (
+        <CsvImportModal
+          onClose={() => setShowImport(false)}
+          onSuccess={handleSuccess}
+        />
+      )}
+      {showSearch && (
+        <LeadSearchModal
+          onClose={() => setShowSearch(false)}
+          onSuccess={handleSuccess}
+        />
+      )}
+      {showCreate && (
+        <LeadFormModal
+          onClose={() => setShowCreate(false)}
+          onSuccess={handleSuccess}
+        />
+      )}
+      {editingLead && (
+        <LeadFormModal
+          lead={editingLead}
+          onClose={() => setEditingLead(null)}
+          onSuccess={handleSuccess}
+        />
+      )}
+    </div>
+  )
+}
+
+const avatarBg: Record<LeadStatus, string> = {
+  novo:       'bg-brand-cyan/15 text-brand-cyan',
+  em_contato: 'bg-brand-blue/15 text-brand-blue',
+  convertido: 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400',
+  descartado: 'bg-muted text-muted-foreground',
+}
+
+function LeadAvatar({ lead, initial }: { lead: DbLead; initial: string }) {
+  const [imgFailed, setImgFailed] = useState(false)
+  if (lead.photo_url && !imgFailed) {
+    return (
+      <div className="w-9 h-9 rounded-xl overflow-hidden flex-shrink-0 bg-muted ring-1 ring-border/40">
+        <img
+          src={lead.photo_url}
+          alt={lead.name}
+          className="w-full h-full object-cover"
+          onError={() => setImgFailed(true)}
+        />
+      </div>
+    )
+  }
+  return (
+    <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold flex-shrink-0 ${avatarBg[lead.status]}`}>
+      {initial}
+    </div>
+  )
+}
+
+function LeadRow({
+  lead,
+  selected,
+  onToggle,
+  onEdit,
+  onDelete,
+}: {
+  lead: DbLead
+  selected: boolean
+  onToggle: () => void
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const s = statusConfig[lead.status]
+  const initial = lead.name.trim().charAt(0).toUpperCase()
+
+  return (
+    <div className={`px-5 py-3 flex items-center gap-3 hover:bg-muted/20 transition-colors group ${selected ? 'bg-brand-blue/3' : ''}`}>
+      <button onClick={onToggle} className="flex-shrink-0 w-9 flex justify-center">
+        {selected
+          ? <CheckSquare size={15} className="text-brand-blue" />
+          : <Square size={15} className="text-muted-foreground/40 group-hover:text-muted-foreground transition-colors" />
+        }
+      </button>
+
+      {/* Avatar */}
+      <LeadAvatar lead={lead} initial={initial} />
+
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <p className="font-semibold text-sm truncate">{lead.name}</p>
+          {lead.source === 'manual' && (
+            <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground flex-shrink-0 font-medium">manual</span>
+          )}
+        </div>
+        <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+          {lead.category && (
+            <span className="text-xs text-muted-foreground capitalize">{lead.category}</span>
+          )}
+          {(lead.city || lead.address) && (
+            <span className="text-xs text-muted-foreground/60 flex items-center gap-0.5">
+              <MapPin size={10} />
+              {lead.city ?? lead.address?.split(',').slice(-2).join(',').trim()}
+            </span>
+          )}
+          {lead.tags && lead.tags.length > 0 && (
+            <div className="flex gap-1">
+              {lead.tags.slice(0, 2).map(tag => (
+                <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded-full bg-brand-cyan/10 text-brand-cyan font-medium">
+                  {tag}
+                </span>
+              ))}
+              {lead.tags.length > 2 && (
+                <span className="text-[10px] text-muted-foreground/60">+{lead.tags.length - 2}</span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="w-40 hidden sm:flex flex-col gap-0.5">
+        {lead.phone && (
+          <a href={`tel:${lead.phone}`} className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1.5 truncate transition-colors">
+            <Phone size={11} className="flex-shrink-0" />
+            <span className="truncate">{lead.phone}</span>
+          </a>
+        )}
+        {lead.email && (
+          <a href={`mailto:${lead.email}`} className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1.5 truncate transition-colors">
+            <EnvelopeSimple size={11} className="flex-shrink-0" />
+            <span className="truncate">{lead.email}</span>
+          </a>
+        )}
+        {!lead.phone && !lead.email && lead.website && (
+          <a href={lead.website} target="_blank" rel="noopener noreferrer" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1.5 truncate transition-colors">
+            <Globe size={11} className="flex-shrink-0" />
+            <span className="truncate">{lead.website.replace(/^https?:\/\//, '')}</span>
+          </a>
+        )}
+        {!lead.phone && !lead.email && !lead.website && (
+          <span className="text-xs text-muted-foreground/40 italic">sem contato</span>
+        )}
+      </div>
+
+      <div className="w-20 hidden md:flex items-center gap-1.5">
+        {lead.rating ? (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/30">
+            <Star size={11} weight="fill" className="text-amber-400 flex-shrink-0" />
+            <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{lead.rating.toFixed(1)}</span>
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground/40">—</span>
+        )}
+      </div>
+
+      <div className="w-28 hidden lg:flex justify-end">
+        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${s.bg} ${s.text}`}>
+          <span className={`w-1.5 h-1.5 rounded-full ${s.dot} flex-shrink-0`} />
+          {s.label}
+        </span>
+      </div>
+
+      {/* Row actions — visíveis no hover */}
+      <div className="w-16 flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button
+          onClick={onEdit}
+          className="p-1.5 rounded-lg text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/10 transition-colors"
+          title="Editar"
+        >
+          <PencilSimple size={14} />
+        </button>
+        <button
+          onClick={onDelete}
+          className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+          title="Excluir"
+        >
+          <Trash size={14} />
+        </button>
+      </div>
+    </div>
+  )
+}

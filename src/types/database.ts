@@ -1,0 +1,307 @@
+export type Plan = 'inicial' | 'pro' | 'business'
+export type TriggerEventType = 'lead_created' | 'lead_status_changed' | 'scheduled' | 'message_received'
+export type TriggerActionType = 'send_whatsapp' | 'send_email' | 'add_tag' | 'change_status'
+export type CustomFieldType = 'text' | 'number' | 'date' | 'boolean' | 'select'
+export type MessageDirection = 'inbound' | 'outbound'
+export type MessageStatus = 'pending' | 'delivered' | 'read' | 'failed'
+export type OrgRole = 'owner' | 'admin' | 'member'
+export type SubscriptionStatus = 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete' | 'unpaid'
+export type EmailProvider = 'smtp' | 'gmail'
+export type WhatsAppStatus = 'disconnected' | 'qr_pending' | 'connected' | 'error'
+export type LeadStatus = 'novo' | 'em_contato' | 'convertido' | 'descartado'
+export type CampaignChannel = 'email' | 'whatsapp'
+export type CampaignStatus = 'rascunho' | 'agendada' | 'enviando' | 'concluida' | 'pausada' | 'erro'
+export type SendSpeed = 'lento' | 'medio' | 'rapido'
+export type RecipientStatus = 'pendente' | 'enviado' | 'falhou' | 'abriu' | 'clicou'
+export type LogLevel = 'info' | 'warn' | 'error'
+export type NotificationType = 'info' | 'success' | 'warning' | 'error'
+
+export interface DbOrganization {
+  id: string
+  name: string
+  slug: string
+  plan: Plan
+  leads_used: number
+  leads_limit: number
+  leads_cycle_start: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DbProfile {
+  id: string
+  org_id: string
+  name: string
+  role: OrgRole
+  avatar_url: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DbSubscription {
+  id: string
+  org_id: string
+  stripe_customer_id: string | null
+  stripe_subscription_id: string | null
+  status: SubscriptionStatus
+  plan: Plan
+  current_period_end: string | null
+  grace_period_end: string | null
+  cancel_at_period_end: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface DbEmailConfig {
+  id: string
+  org_id: string
+  name: string
+  provider: EmailProvider
+  smtp_host: string | null
+  smtp_port: number | null
+  smtp_user: string | null
+  smtp_password: string | null
+  from_name: string
+  from_email: string
+  gmail_refresh_token: string | null
+  is_verified: boolean
+  created_at: string
+}
+
+export interface DbWhatsAppInstance {
+  id: string
+  org_id: string
+  instance_name: string
+  phone_number: string | null
+  status: WhatsAppStatus
+  evolution_url: string
+  evolution_key: string
+  qr_code: string | null
+  connected_at: string | null
+  webhook_registered: boolean
+  created_at: string
+}
+
+export interface DbLead {
+  id: string
+  org_id: string
+  name: string
+  email: string | null
+  phone: string | null
+  category: string | null
+  address: string | null
+  city: string | null
+  state: string | null
+  website: string | null
+  rating: number | null
+  source: string
+  source_id: string | null
+  tags: string[]
+  status: LeadStatus
+  custom_fields: Record<string, unknown>
+  photo_url: string | null
+  created_at: string
+}
+
+export interface DbCampaign {
+  id: string
+  org_id: string
+  name: string
+  channel: CampaignChannel
+  status: CampaignStatus
+  subject: string | null
+  body_html: string | null
+  body_text: string | null
+  email_config_id: string | null
+  whatsapp_instance_id: string | null
+  scheduled_at: string | null
+  started_at: string | null
+  completed_at: string | null
+  total_recipients: number
+  sent_count: number
+  failed_count: number
+  media_url: string | null
+  media_type: string | null
+  // Anti-ban settings
+  send_speed: SendSpeed
+  daily_limit: number | null
+  random_interval: boolean
+  work_hours_start: string | null
+  work_hours_end: string | null
+  end_at: string | null
+  sent_today: number
+  body_variants: { body: string }[] | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DbCampaignRecipient {
+  id: string
+  campaign_id: string
+  lead_id: string
+  status: RecipientStatus
+  sent_at: string | null
+  error_msg: string | null
+  created_at: string
+}
+
+export interface DbLeadGroup {
+  id: string
+  org_id: string
+  name: string
+  description: string | null
+  color: string
+  icon: string
+  created_at: string
+  updated_at: string
+}
+
+export interface DbLeadGroupMember {
+  id: string
+  group_id: string
+  lead_id: string
+  org_id: string
+  added_at: string
+}
+
+export interface DbNotification {
+  id: string
+  org_id: string
+  title: string
+  body: string
+  type: NotificationType
+  read: boolean
+  link: string | null
+  metadata: Record<string, unknown> | null
+  created_at: string
+}
+
+export interface DbTrigger {
+  id: string
+  org_id: string
+  name: string
+  event_type: TriggerEventType
+  conditions: Record<string, unknown>
+  action_type: TriggerActionType
+  action_payload: Record<string, unknown>
+  enabled: boolean
+  last_run_at: string | null
+  run_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface DbLeadCustomFieldDefinition {
+  id: string
+  org_id: string
+  name: string
+  key: string
+  field_type: CustomFieldType
+  options: string[] | null
+  sort_order: number
+  created_at: string
+}
+
+export interface DbWhatsAppMessage {
+  id: string
+  org_id: string
+  instance_id: string | null
+  lead_id: string | null
+  phone: string
+  direction: MessageDirection
+  body: string
+  media_url: string | null
+  media_type: string | null
+  status: MessageStatus
+  external_id: string | null
+  sent_at: string
+  created_at: string
+}
+
+export interface DbCampaignLog {
+  id: string
+  campaign_id: string
+  org_id: string
+  level: LogLevel
+  message: string
+  metadata: Record<string, unknown> | null
+  created_at: string
+}
+
+type TableDef<R, I, U> = {
+  Row: R
+  Insert: I
+  Update: U
+  Relationships: []
+}
+
+export interface Database {
+  public: {
+    Tables: {
+      organizations: TableDef<
+        DbOrganization,
+        Omit<DbOrganization, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbOrganization, 'id' | 'created_at'>>
+      >
+      profiles: TableDef<
+        DbProfile,
+        Omit<DbProfile, 'created_at' | 'updated_at'>,
+        Partial<Omit<DbProfile, 'id' | 'created_at'>>
+      >
+      subscriptions: TableDef<
+        DbSubscription,
+        Omit<DbSubscription, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbSubscription, 'id' | 'created_at'>>
+      >
+      email_configs: TableDef<
+        DbEmailConfig,
+        Omit<DbEmailConfig, 'id' | 'created_at'>,
+        Partial<Omit<DbEmailConfig, 'id' | 'created_at'>>
+      >
+      whatsapp_instances: TableDef<
+        DbWhatsAppInstance,
+        Omit<DbWhatsAppInstance, 'id' | 'created_at'>,
+        Partial<Omit<DbWhatsAppInstance, 'id' | 'created_at'>>
+      >
+      leads: TableDef<
+        DbLead,
+        Omit<DbLead, 'id' | 'created_at'>,
+        Partial<Omit<DbLead, 'id' | 'created_at'>>
+      >
+      campaigns: TableDef<
+        DbCampaign,
+        Omit<DbCampaign, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbCampaign, 'id' | 'created_at'>>
+      >
+      campaign_recipients: TableDef<
+        DbCampaignRecipient,
+        Omit<DbCampaignRecipient, 'id' | 'created_at'>,
+        Partial<Omit<DbCampaignRecipient, 'id' | 'created_at'>>
+      >
+      campaign_logs: TableDef<
+        DbCampaignLog,
+        Omit<DbCampaignLog, 'id' | 'created_at'>,
+        Partial<Omit<DbCampaignLog, 'id' | 'created_at'>>
+      >
+      lead_groups: TableDef<
+        DbLeadGroup,
+        Omit<DbLeadGroup, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbLeadGroup, 'id' | 'created_at'>>
+      >
+      lead_group_members: TableDef<
+        DbLeadGroupMember,
+        Omit<DbLeadGroupMember, 'id' | 'added_at'>,
+        never
+      >
+      notifications: TableDef<
+        DbNotification,
+        Omit<DbNotification, 'id' | 'created_at' | 'read'>,
+        Partial<Omit<DbNotification, 'id' | 'created_at'>>
+      >
+    }
+    Views: Record<string, never>
+    Functions: Record<string, never>
+    Enums: Record<string, never>
+    CompositeTypes: Record<string, never>
+  }
+}
