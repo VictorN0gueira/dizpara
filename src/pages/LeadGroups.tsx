@@ -58,7 +58,7 @@ export function GroupIcon({
 
 // ── Schema ────────────────────────────────────────────────────────────────────
 const groupSchema = z.object({
-  name:        z.string().min(2, 'Mínimo 2 caracteres').max(50, 'Máximo 50 caracteres'),
+  name:        z.string().trim().min(2, 'Mínimo 2 caracteres').max(50, 'Máximo 50 caracteres'),
   description: z.string().max(200).optional(),
   color:       z.string(),
   icon:        z.string(),

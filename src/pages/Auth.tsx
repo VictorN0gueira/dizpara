@@ -25,8 +25,8 @@ const loginSchema = z.object({
   password: z.string().min(6, 'Mínimo 6 caracteres'),
 })
 const signupSchema = z.object({
-  name: z.string().min(2, 'Mínimo 2 caracteres'),
-  company: z.string().min(2, 'Mínimo 2 caracteres'),
+  name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
+  company: z.string().trim().min(2, 'Mínimo 2 caracteres'),
   email: z.string().email('E-mail inválido'),
   password: z.string().min(8, 'Mínimo 8 caracteres'),
 })

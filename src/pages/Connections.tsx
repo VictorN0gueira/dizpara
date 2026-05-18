@@ -33,12 +33,12 @@ import type { DbEmailConfig, DbWhatsAppInstance } from '@/types/database'
 // ─── Email Configs ────────────────────────────────────────────
 
 const smtpSchema = z.object({
-  name: z.string().min(1, 'Obrigatório'),
-  smtp_host: z.string().min(1, 'Obrigatório'),
+  name: z.string().trim().min(1, 'Obrigatório'),
+  smtp_host: z.string().trim().min(1, 'Obrigatório'),
   smtp_port: z.coerce.number().int().min(1).max(65535),
   smtp_user: z.string().email('Email inválido'),
   smtp_password: z.string().min(1, 'Obrigatório'),
-  from_name: z.string().min(1, 'Obrigatório'),
+  from_name: z.string().trim().min(1, 'Obrigatório'),
   from_email: z.string().email('Email inválido'),
 })
 

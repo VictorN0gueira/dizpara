@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Warning, Trash, X } from '@phosphor-icons/react'
 import { Button } from './button'
 
@@ -24,7 +25,9 @@ export function AlertDialog({
 }: AlertDialogProps) {
   if (!open) return null
 
-  return (
+  // Renderiza via portal no body — modais nunca devem ficar no fluxo da página
+  // (renderizar inline dentro de um container space-y/flex causa espaço em branco no layout).
+  return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onCancel} />
       <div className="relative bg-card border rounded-2xl shadow-2xl w-full max-w-sm animate-scale-in p-6 space-y-4">
@@ -59,7 +62,8 @@ export function AlertDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

@@ -26,7 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
 const schema = z.object({
-  query: z.string().min(2, 'Mínimo 2 caracteres'),
+  query: z.string().trim().min(2, 'Mínimo 2 caracteres'),
   location: z.string().trim().min(2, 'Informe a cidade ou região para buscar'),
   maxResults: z.coerce.number().int().min(1).max(100),
 })

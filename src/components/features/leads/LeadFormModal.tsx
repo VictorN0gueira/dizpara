@@ -28,7 +28,7 @@ import { Label } from '@/components/ui/label'
 import type { DbLead, DbLeadCustomFieldDefinition, LeadStatus } from '@/types/database'
 
 const schema = z.object({
-  name: z.string().min(1, 'Nome obrigatório'),
+  name: z.string().trim().min(1, 'Nome obrigatório'),
   email: z.string().email('Email inválido').optional().or(z.literal('')),
   phone: z.string().optional(),
   category: z.string().optional(),

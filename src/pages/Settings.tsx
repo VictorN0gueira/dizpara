@@ -33,15 +33,15 @@ import { getInitials } from '@/lib/utils'
 import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/types/database'
 
 const profileSchema = z.object({
-  name: z.string().min(1, 'Obrigatório'),
+  name: z.string().trim().min(1, 'Obrigatório'),
 })
 
 const orgSchema = z.object({
-  name: z.string().min(1, 'Obrigatório'),
+  name: z.string().trim().min(1, 'Obrigatório'),
 })
 
 const fieldSchema = z.object({
-  name: z.string().min(1, 'Obrigatório'),
+  name: z.string().trim().min(1, 'Obrigatório'),
   key: z.string().min(1, 'Obrigatório').regex(/^[a-z_][a-z0-9_]*$/, 'Use letras minúsculas, números e _'),
   field_type: z.enum(['text', 'number', 'date', 'boolean', 'select']),
   options: z.string().optional(),

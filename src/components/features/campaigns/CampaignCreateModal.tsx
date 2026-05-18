@@ -43,10 +43,10 @@ import { CustomSelect } from '@/components/ui/custom-select'
 import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed } from '@/types/database'
 
 const schema = z.object({
-  name: z.string().min(2, 'Mínimo 2 caracteres'),
+  name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
   channel: z.enum(['email', 'whatsapp']),
   subject: z.string().optional(),
-  body_text: z.string().min(1, 'Mensagem obrigatória'),
+  body_text: z.string().trim().min(1, 'Mensagem obrigatória'),
   email_config_id: z.string().optional(),
   whatsapp_instance_id: z.string().optional(),
   scheduled_at: z.string().optional(),

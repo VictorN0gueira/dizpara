@@ -90,6 +90,13 @@ function insertVar(
   })
 }
 
+// Serializa o payload com chaves ordenadas — para comparar gatilhos ignorando ordem das chaves
+function normalizePayload(p: Record<string, unknown>): string {
+  return JSON.stringify(
+    Object.keys(p).sort().reduce((acc, k) => { acc[k] = p[k]; return acc }, {} as Record<string, unknown>),
+  )
+}
+
 function VarChips({ vars, onInsert }: { vars: string[]; onInsert: (v: string) => void }) {
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -178,6 +185,25 @@ function TriggerModal({ initial, onClose, onSuccess }: {
     }
     setLoading(true)
     try {
+      // Bloqueia gatilho duplicado — mesmo evento + ação + configuração idêntica
+      const { data: existing } = await supabase
+        .from('triggers')
+        .select('id, action_payload')
+        .eq('org_id', org!.id)
+        .eq('event_type', eventType)
+        .eq('action_type', actionType)
+      const existingRows = (existing ?? []) as { id: string; action_payload: Record<string, unknown> | null }[]
+      const normalized = normalizePayload(actionPayload)
+      const dup = existingRows.find(t =>
+        t.id !== initial?.id &&
+        normalizePayload(t.action_payload ?? {}) === normalized,
+      )
+      if (dup) {
+        toast.error('Já existe um gatilho idêntico — mesmo evento, ação e configuração.')
+        setLoading(false)
+        return
+      }
+
       if (isEdit) {
         const { error } = await db.from('triggers').update({
           name: name.trim(),

@@ -1,11 +1,11 @@
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useMemo, useCallback, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, MagnifyingGlass, Plus, X, Check,
   EnvelopeSimple, Phone, MapPin, Tag, UserMinus,
   CheckSquare, Square, UsersThree, PencilSimple,
-  WarningCircle, CaretDown,
+  WarningCircle, CaretDown, CaretLeft, CaretRight,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateGroups } from '@/lib/invalidate'
@@ -267,6 +267,9 @@ export default function LeadGroupDetailPage() {
   const [removeTarget, setRemoveTarget]   = useState<MemberWithLead | null>(null)
   const [bulkSelected, setBulkSelected]   = useState<Set<string>>(new Set())
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
+  const [page, setPage]                   = useState(0)
+
+  const PAGE_SIZE = 20
 
   const { data: group, isLoading: loadingGroup } = useQuery<DbLeadGroup>({
     queryKey: ['lead-group', id],
@@ -333,6 +336,15 @@ export default function LeadGroupDetailPage() {
     if (filterStatus !== 'todos') list = list.filter(m => m.leads?.status === filterStatus)
     return list
   }, [members, search, filterStatus])
+
+  // Paginação da lista de membros — 20 por página
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const pageItems = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+
+  useEffect(() => { setPage(0) }, [search, filterStatus])
+  useEffect(() => {
+    if (page > totalPages - 1) setPage(totalPages - 1)
+  }, [page, totalPages])
 
   const existingLeadIds = useMemo(() => members.map(m => m.lead_id), [members])
   const withEmail  = members.filter(m => m.leads?.email).length
@@ -496,7 +508,7 @@ export default function LeadGroupDetailPage() {
           </div>
         ) : (
           <div className="divide-y">
-            {filtered.map(member => {
+            {pageItems.map(member => {
               const lead = member.leads
               const isSel = bulkSelected.has(member.id)
               return (
@@ -567,12 +579,35 @@ export default function LeadGroupDetailPage() {
         )}
 
         {filtered.length > 0 && (
-          <div className="px-4 py-2.5 border-t bg-muted/20 flex items-center justify-between">
+          <div className="px-4 py-2.5 border-t bg-muted/20 flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
               {filtered.length === members.length
                 ? `${members.length} lead${members.length !== 1 ? 's' : ''} no grupo`
                 : `${filtered.length} de ${members.length} exibidos`}
             </p>
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setPage(p => Math.max(0, p - 1))}
+                  disabled={page === 0}
+                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                  title="Página anterior"
+                >
+                  <CaretLeft size={14} />
+                </button>
+                <span className="text-xs text-muted-foreground tabular-nums px-1">
+                  {page + 1} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
+                  disabled={page >= totalPages - 1}
+                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                  title="Próxima página"
+                >
+                  <CaretRight size={14} />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
