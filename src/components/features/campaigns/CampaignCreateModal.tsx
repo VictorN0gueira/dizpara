@@ -329,7 +329,7 @@ export function CampaignCreateModal({
   onSuccess: () => void
   prefill?: CampaignPrefill
 }) {
-  const { org, canUseWhatsApp } = useOrg()
+  const { org, canUseWhatsApp, plan } = useOrg()
   const [step, setStep] = useState(0)
   const [channel, setChannel] = useState<CampaignChannel>(prefill?.channel ?? 'email')
   const [selectedLeads, setSelectedLeads] = useState<Set<string>>(new Set())
@@ -902,13 +902,16 @@ export function CampaignCreateModal({
                         >
                           <Lightning size={11} weight="fill" /> Templates
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowAiGenerator(true)}
-                          className="flex items-center gap-1 text-[11px] font-semibold text-brand-cyan hover:text-brand-cyan/80 transition-colors"
-                        >
-                          ✦ IA
-                        </button>
+                        {/* Gerar com IA — exclusivo dos planos Pro e Business */}
+                        {plan !== 'inicial' && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAiGenerator(true)}
+                            className="flex items-center gap-1 text-[11px] font-semibold text-brand-cyan hover:text-brand-cyan/80 transition-colors"
+                          >
+                            ✦ IA
+                          </button>
+                        )}
                         <span className="text-[10px] text-muted-foreground">{activeBody.length} caracteres</span>
                       </div>
                     </div>

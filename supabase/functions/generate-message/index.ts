@@ -32,6 +32,19 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Gate de plano — o gerador com IA é exclusivo dos planos Pro e Business.
+  // Backend é o árbitro: bloqueia mesmo que alguém chame a função direto.
+  const { data: profile } = await userClient
+    .from('profiles').select('org_id').eq('id', user.id).single()
+  const { data: org } = profile
+    ? await userClient.from('organizations').select('plan').eq('id', profile.org_id).single()
+    : { data: null }
+  if (!org || org.plan === 'inicial') {
+    return new Response(JSON.stringify({ error: 'O gerador com IA está disponível apenas nos planos Pro e Business.' }), {
+      status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
   const { prompt, channel, tone, model } = await req.json() as {
     prompt: string
     channel: 'whatsapp' | 'email'

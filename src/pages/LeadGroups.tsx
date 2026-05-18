@@ -154,17 +154,17 @@ export function GroupFormDialog({
             <p className="text-white font-bold text-sm text-center mt-1 leading-snug">
               {nameValue?.trim() || (initial ? 'Editar grupo' : 'Novo grupo')}
             </p>
-            <p className="text-white/40 text-[11px] text-center">
+            <p className="text-white/70 text-[11px] text-center">
               {descValue?.trim() || 'Grupo de leads'}
             </p>
           </div>
 
           {/* Cor selecionada */}
           <div className="mt-auto flex flex-col gap-2">
-            <p className="text-[9px] font-black text-white/30 uppercase tracking-widest">Cor selecionada</p>
+            <p className="text-[9px] font-black text-white/60 uppercase tracking-widest">Cor selecionada</p>
             <div className="flex items-center gap-2">
               <div className="w-5 h-5 rounded-md transition-colors duration-300" style={{ background: color }} />
-              <span className="text-white/50 text-[11px] font-mono">{color}</span>
+              <span className="text-white/80 text-[11px] font-mono">{color}</span>
             </div>
           </div>
         </div>

@@ -230,7 +230,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
           {/* Quota donut-style card */}
           <div className="rounded-2xl bg-white/5 border border-white/10 p-4 mb-6">
-            <p className="text-[9px] font-black text-white/30 uppercase tracking-widest mb-3">
+            <p className="text-[9px] font-black text-white/60 uppercase tracking-widest mb-3">
               Cota do plano
             </p>
             {/* Progress ring simulation via bar */}
@@ -250,17 +250,17 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                   />
                 </div>
               </div>
-              <span className="text-[10px] font-bold text-white/70 tabular-nums">{usedPercent}%</span>
+              <span className="text-[10px] font-bold text-white tabular-nums">{usedPercent}%</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[10px] text-white/40">{leadsUsed.toLocaleString('pt-BR')} usados</span>
-              <span className="text-[10px] text-white/60 font-semibold">{remaining.toLocaleString('pt-BR')} livres</span>
+              <span className="text-[10px] text-white/70">{leadsUsed.toLocaleString('pt-BR')} usados</span>
+              <span className="text-[10px] text-white font-semibold">{remaining.toLocaleString('pt-BR')} livres</span>
             </div>
             {/* Reset info */}
             <div className="mt-2 pt-2 border-t border-white/10">
               <div className="flex items-center gap-1.5">
-                <ArrowCounterClockwise size={10} className="text-white/30" />
-                <span className="text-[9px] text-white/30">
+                <ArrowCounterClockwise size={10} className="text-white/60" />
+                <span className="text-[9px] text-white/70">
                   {daysUntilReset === null
                     ? 'Inicia na 1ª captura'
                     : daysUntilReset === 0
@@ -274,13 +274,13 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
           {/* Tips */}
           <div className="flex flex-col gap-3 flex-1">
-            <p className="text-[9px] font-black text-white/30 uppercase tracking-widest">Dicas</p>
+            <p className="text-[9px] font-black text-white/60 uppercase tracking-widest">Dicas</p>
             {TIPS.map(({ icon: Icon, text }, i) => (
               <div key={i} className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-lg bg-white/8 flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <Icon size={11} className="text-white/40" />
+                <div className="w-5 h-5 rounded-lg bg-white/15 flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <Icon size={11} className="text-white" />
                 </div>
-                <p className="text-[10px] text-white/35 leading-snug">{text}</p>
+                <p className="text-[10px] text-white/85 leading-snug">{text}</p>
               </div>
             ))}
           </div>
