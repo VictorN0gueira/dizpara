@@ -33,6 +33,7 @@ import { Progress } from '@/components/ui/progress'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { LeadSearchModal } from '@/components/features/leads/LeadSearchModal'
 import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
+import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
 import type { DbLead, LeadStatus } from '@/types/database'
 
 // ── CSV column aliases (case-insensitive) ──────────────────────────────────
@@ -284,6 +285,7 @@ export default function LeadsPage() {
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const [editingLead, setEditingLead] = useState<DbLead | null>(null)
+  const [viewingLead, setViewingLead] = useState<DbLead | null>(null)
   const [exporting, setExporting] = useState(false)
 
   const { data: allTagsData } = useQuery<string[]>({
@@ -688,6 +690,7 @@ export default function LeadsPage() {
                     lead={lead}
                     selected={selected.has(lead.id)}
                     onToggle={() => toggleSelect(lead.id)}
+                    onView={() => setViewingLead(lead)}
                     onEdit={() => setEditingLead(lead)}
                     onDelete={() => confirm({
                       title: `Excluir "${lead.name}"?`,
@@ -762,6 +765,13 @@ export default function LeadsPage() {
           onSuccess={handleSuccess}
         />
       )}
+      {viewingLead && (
+        <LeadDetailModal
+          lead={viewingLead}
+          onClose={() => setViewingLead(null)}
+          onEdit={() => { setEditingLead(viewingLead); setViewingLead(null) }}
+        />
+      )}
     </div>
   )
 }
@@ -798,12 +808,14 @@ function LeadRow({
   lead,
   selected,
   onToggle,
+  onView,
   onEdit,
   onDelete,
 }: {
   lead: DbLead
   selected: boolean
   onToggle: () => void
+  onView: () => void
   onEdit: () => void
   onDelete: () => void
 }) {
@@ -824,7 +836,13 @@ function LeadRow({
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <p className="font-semibold text-sm truncate">{lead.name}</p>
+          <button
+            onClick={onView}
+            className="font-semibold text-sm truncate hover:text-brand-blue hover:underline underline-offset-2 transition-colors text-left"
+            title="Ver detalhes do lead"
+          >
+            {lead.name}
+          </button>
           {lead.source === 'manual' && (
             <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground flex-shrink-0 font-medium">manual</span>
           )}
