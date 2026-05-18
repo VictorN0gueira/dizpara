@@ -7,6 +7,7 @@ const CORS = {
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? ''
 
 interface ScheduledSearch {
   id: string
@@ -22,9 +23,11 @@ const MAX_BATCH = 5
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
-  // Apenas chamadas internas (service role) — invocadas pelo pg_cron
+  // Apenas chamadas internas — pg_cron usa CRON_SECRET; outras chamadas internas
+  // (Edge Function → Edge Function) usam SUPABASE_SERVICE_ROLE_KEY
   const auth = req.headers.get('Authorization')
-  if (!auth || auth !== `Bearer ${SERVICE_KEY}`) {
+  const valid = [SERVICE_KEY, CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
+  if (!auth || !valid.includes(auth)) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
