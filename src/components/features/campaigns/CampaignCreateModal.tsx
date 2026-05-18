@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -338,6 +338,7 @@ export function CampaignCreateModal({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [leadSearch, setLeadSearch] = useState('')
+  const [leadTagFilter, setLeadTagFilter] = useState<string>('todos')
   const [scheduleMode, setScheduleMode] = useState(!!prefill?.scheduled_at)
   const [scheduledAt, setScheduledAt] = useState(
     prefill?.scheduled_at ? new Date(prefill.scheduled_at).toISOString().slice(0, 16) : ''
@@ -467,10 +468,32 @@ export function CampaignCreateModal({
     })
   }
 
+  // Tags presentes nos leads carregados — alimenta o filtro de tag do picker
+  const availableLeadTags = useMemo(() => {
+    if (!leads) return []
+    const set = new Set<string>()
+    leads.forEach(l => l.tags?.forEach(t => t && set.add(t)))
+    return Array.from(set).sort()
+  }, [leads])
+
+  // Lista exibida após aplicar o filtro de tag
+  const displayLeads = useMemo(() => {
+    if (!leads) return []
+    if (leadTagFilter === 'todos') return leads
+    return leads.filter(l => l.tags?.includes(leadTagFilter))
+  }, [leads, leadTagFilter])
+
   function toggleAll() {
-    if (!leads) return
-    if (selectedLeads.size === leads.length) setSelectedLeads(new Set())
-    else setSelectedLeads(new Set(leads.map(l => l.id)))
+    if (selectedLeads.size === displayLeads.length && displayLeads.length > 0) {
+      // Desmarca apenas os atualmente exibidos
+      const next = new Set(selectedLeads)
+      displayLeads.forEach(l => next.delete(l.id))
+      setSelectedLeads(next)
+    } else {
+      const next = new Set(selectedLeads)
+      displayLeads.forEach(l => next.add(l.id))
+      setSelectedLeads(next)
+    }
   }
 
   function toggleGroup(group: GroupWithMemberIds) {
@@ -1065,14 +1088,26 @@ export function CampaignCreateModal({
                         </button>
                       </div>
 
-                      <div className="relative">
-                        <Input
-                          placeholder="Filtrar por nome..."
-                          value={leadSearch}
-                          onChange={e => setLeadSearch(e.target.value)}
-                          className="pl-9"
-                        />
-                        <Users size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="relative flex-1">
+                          <Input
+                            placeholder="Filtrar por nome..."
+                            value={leadSearch}
+                            onChange={e => setLeadSearch(e.target.value)}
+                            className="pl-9"
+                          />
+                          <Users size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                        </div>
+                        {availableLeadTags.length > 0 && (
+                          <select
+                            value={leadTagFilter}
+                            onChange={e => setLeadTagFilter(e.target.value)}
+                            className="h-10 w-full sm:w-44 rounded-xl border border-input bg-background text-sm px-3 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 cursor-pointer"
+                          >
+                            <option value="todos">Todas as tags</option>
+                            {availableLeadTags.map(t => <option key={t} value={t}>{t}</option>)}
+                          </select>
+                        )}
                       </div>
 
                       <div className="space-y-1.5 max-h-56 min-h-[120px] overflow-y-auto scrollbar-thin pr-1">
@@ -1081,7 +1116,12 @@ export function CampaignCreateModal({
                             <CircleNotch size={22} className="animate-spin text-muted-foreground/40" />
                           </div>
                         )}
-                        {leads?.map(lead => {
+                        {leads && displayLeads.length === 0 && (
+                          <p className="text-xs text-center text-muted-foreground/70 py-6">
+                            Nenhum lead corresponde aos filtros atuais.
+                          </p>
+                        )}
+                        {displayLeads.map(lead => {
                           const contact = channel === 'email' ? lead.email : lead.phone
                           const hasContact = !!contact
                           const selected = selectedLeads.has(lead.id)

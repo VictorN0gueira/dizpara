@@ -35,6 +35,8 @@ import { LeadSearchModal } from '@/components/features/leads/LeadSearchModal'
 import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
 import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
 import { ScheduledSearchesSection } from '@/components/features/leads/ScheduledSearchesSection'
+import { TagPicker } from '@/components/ui/tag-picker'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import type { DbLead, LeadStatus } from '@/types/database'
 
 // ── CSV column aliases (case-insensitive) ──────────────────────────────────
@@ -287,6 +289,8 @@ export default function LeadsPage() {
   const [showImport, setShowImport] = useState(false)
   const [editingLead, setEditingLead] = useState<DbLead | null>(null)
   const [viewingLead, setViewingLead] = useState<DbLead | null>(null)
+  const [bulkTagAction, setBulkTagAction] = useState<'add' | 'remove' | null>(null)
+  const [bulkTags, setBulkTags] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
 
   const { data: allTagsData } = useQuery<string[]>({
@@ -353,6 +357,27 @@ export default function LeadsPage() {
       toast.success('Status atualizado')
     },
     onError: () => toast.error('Erro ao atualizar status'),
+  })
+
+  const bulkTagMutation = useMutation({
+    mutationFn: async ({ action, ids, tags }: { action: 'add' | 'remove'; ids: string[]; tags: string[] }) => {
+      const fn = action === 'add' ? 'bulk_add_tags' : 'bulk_remove_tags'
+      const { data, error } = await db.rpc(fn, { p_lead_ids: ids, p_tags: tags })
+      if (error) throw error
+      return { count: (data ?? 0) as number, action }
+    },
+    onSuccess: ({ count, action }) => {
+      toast.success(
+        action === 'add'
+          ? `Tags adicionadas em ${count} lead${count !== 1 ? 's' : ''}`
+          : `Tags removidas de ${count} lead${count !== 1 ? 's' : ''}`,
+      )
+      invalidateLeads(qc)
+      setBulkTagAction(null)
+      setBulkTags([])
+      setSelected(new Set())
+    },
+    onError: () => toast.error('Erro ao atualizar tags'),
   })
 
   function toggleSelect(id: string) {
@@ -624,6 +649,24 @@ export default function LeadsPage() {
                   </Button>
                 ))}
                 <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => { setBulkTags([]); setBulkTagAction('add') }}
+                >
+                  <Tag size={13} />
+                  Adicionar tag
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => { setBulkTags([]); setBulkTagAction('remove') }}
+                >
+                  <Tag size={13} />
+                  Remover tag
+                </Button>
+                <Button
                   variant="destructive"
                   size="sm"
                   className="h-7 text-xs"
@@ -775,6 +818,55 @@ export default function LeadsPage() {
           onClose={() => setViewingLead(null)}
           onEdit={() => { setEditingLead(viewingLead); setViewingLead(null) }}
         />
+      )}
+
+      {/* Bulk tag — adicionar/remover tag em N leads selecionados */}
+      {bulkTagAction && (
+        <Dialog open onOpenChange={v => !v && setBulkTagAction(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Tag size={16} className="text-brand-cyan" weight="fill" />
+                {bulkTagAction === 'add'
+                  ? `Adicionar tags a ${selected.size} lead${selected.size !== 1 ? 's' : ''}`
+                  : `Remover tags de ${selected.size} lead${selected.size !== 1 ? 's' : ''}`}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2">
+              <TagPicker
+                value={bulkTags}
+                onChange={setBulkTags}
+                suggestions={allTagsData ?? []}
+                placeholder={
+                  bulkTagAction === 'add'
+                    ? 'Selecione tags existentes ou digite para criar...'
+                    : 'Selecione as tags a remover...'
+                }
+              />
+              <p className="text-[11px] text-muted-foreground">
+                {bulkTagAction === 'add'
+                  ? 'Tags já presentes em algum dos leads serão preservadas — não duplicam.'
+                  : 'Leads que não tinham essas tags não são afetados.'}
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setBulkTagAction(null)}>Cancelar</Button>
+              <Button
+                onClick={() => bulkTagMutation.mutate({
+                  action: bulkTagAction,
+                  ids: Array.from(selected),
+                  tags: bulkTags,
+                })}
+                disabled={bulkTags.length === 0 || bulkTagMutation.isPending}
+                variant={bulkTagAction === 'remove' ? 'destructive' : 'default'}
+              >
+                {bulkTagMutation.isPending
+                  ? 'Aplicando...'
+                  : bulkTagAction === 'add' ? 'Adicionar' : 'Remover'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   )

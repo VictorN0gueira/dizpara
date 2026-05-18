@@ -136,6 +136,20 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   const [waInstances, setWaInstances] = useState<DbWhatsAppInstance[]>([])
   const [emailConfigs, setEmailConfigs] = useState<DbEmailConfig[]>([])
 
+  // Tags da org — alimenta o filtro "tag_contains" das condições
+  const { data: allOrgTags = [] } = useQuery<string[]>({
+    queryKey: ['leads-tags', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from('leads').select('tags').not('tags', 'eq', '{}')
+      const set = new Set<string>()
+      for (const row of (data ?? []) as { tags: string[] }[]) {
+        for (const t of row.tags ?? []) set.add(t)
+      }
+      return Array.from(set).sort()
+    },
+    enabled: !!org?.id,
+  })
+
   const waMessageRef = useRef<HTMLTextAreaElement>(null)
   const emailSubjectRef = useRef<HTMLInputElement>(null)
   const emailMessageRef = useRef<HTMLTextAreaElement>(null)
@@ -299,6 +313,20 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                       options={STATUS_ANY}
                     />
                   </div>
+                </div>
+              )}
+
+              {allOrgTags.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Filtrar por tag <span className="text-muted-foreground font-normal">(opcional)</span></Label>
+                  <CustomSelect
+                    value={toSel(conditions.tag_contains)}
+                    onValueChange={v => setConditions(p => ({ ...p, tag_contains: fromSel(v) }))}
+                    options={[{ value: 'any', label: 'Qualquer tag' }, ...allOrgTags.map(t => ({ value: t, label: t }))]}
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    O gatilho só dispara se o lead tiver essa tag. Útil para campanhas segmentadas.
+                  </p>
                 </div>
               )}
 
