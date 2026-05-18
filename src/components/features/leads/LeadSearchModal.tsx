@@ -55,27 +55,44 @@ const TIPS = [
 ]
 
 // ── Sugestões de regiões por cidade ──────────────────────────────────────────
+const ZONE_KEYWORDS = ['centro', 'zona sul', 'zona norte', 'zona leste', 'zona oeste']
+
 function getRegionSuggestions(location = ''): string[] {
   const loc = location.toLowerCase().trim()
   if (!loc || loc === 'brasil') return ['São Paulo', 'Rio de Janeiro', 'Belo Horizonte', 'Curitiba']
+
+  let raw: string[]
   if (loc.includes('são paulo') || loc === 'sp' || loc === 'sao paulo')
-    return ['São Paulo - Zona Sul', 'São Paulo - Zona Norte', 'São Paulo - Zona Leste', 'Pinheiros', 'Moema', 'Tatuapé', 'Santo André', 'Guarulhos', 'Campinas', 'Osasco']
-  if (loc.includes('rio de janeiro') || loc === 'rj' || loc === 'rio')
-    return ['Barra da Tijuca', 'Ipanema', 'Botafogo', 'Tijuca', 'Niterói', 'Nova Iguaçu', 'São Gonçalo', 'Duque de Caxias']
-  if (loc.includes('belo horizonte') || loc === 'bh')
-    return ['Savassi', 'Lourdes', 'Buritis', 'Pampulha', 'Contagem', 'Betim', 'Venda Nova']
-  if (loc.includes('curitiba') || loc === 'cwb')
-    return ['Batel', 'Água Verde', 'Portão', 'Maringá', 'Londrina', 'São José dos Pinhais', 'Colombo']
-  if (loc.includes('salvador') || loc === 'ssa')
-    return ['Barra', 'Pituba', 'Itapuã', 'Lauro de Freitas', 'Camaçari', 'Feira de Santana']
-  if (loc.includes('fortaleza') || loc === 'for')
-    return ['Meireles', 'Aldeota', 'Messejana', 'Maracanaú', 'Caucaia', 'Sobral']
-  if (loc.includes('recife') || loc === 'rec')
-    return ['Boa Viagem', 'Casa Forte', 'Olinda', 'Caruaru', 'Jaboatão dos Guararapes']
-  if (loc.includes('porto alegre') || loc === 'poa')
-    return ['Moinhos de Vento', 'Bom Fim', 'Canoas', 'São Leopoldo', 'Gravataí', 'Caxias do Sul']
-  // Cidade genérica — sugere zonas/bairros comuns
-  return [`${location} - Centro`, `${location} - Zona Sul`, `${location} - Zona Norte`, `${location} - Zona Leste`]
+    raw = ['São Paulo - Zona Sul', 'São Paulo - Zona Norte', 'São Paulo - Zona Leste', 'Pinheiros', 'Moema', 'Tatuapé', 'Santo André', 'Guarulhos', 'Campinas', 'Osasco']
+  else if (loc.includes('rio de janeiro') || loc === 'rj' || loc === 'rio')
+    raw = ['Barra da Tijuca', 'Ipanema', 'Botafogo', 'Tijuca', 'Niterói', 'Nova Iguaçu', 'São Gonçalo', 'Duque de Caxias']
+  else if (loc.includes('belo horizonte') || loc === 'bh')
+    raw = ['Savassi', 'Lourdes', 'Buritis', 'Pampulha', 'Contagem', 'Betim', 'Venda Nova']
+  else if (loc.includes('curitiba') || loc === 'cwb')
+    raw = ['Batel', 'Água Verde', 'Portão', 'Maringá', 'Londrina', 'São José dos Pinhais', 'Colombo']
+  else if (loc.includes('salvador') || loc === 'ssa')
+    raw = ['Barra', 'Pituba', 'Itapuã', 'Lauro de Freitas', 'Camaçari', 'Feira de Santana']
+  else if (loc.includes('fortaleza') || loc === 'for')
+    raw = ['Meireles', 'Aldeota', 'Messejana', 'Maracanaú', 'Caucaia', 'Sobral']
+  else if (loc.includes('recife') || loc === 'rec')
+    raw = ['Boa Viagem', 'Casa Forte', 'Olinda', 'Caruaru', 'Jaboatão dos Guararapes']
+  else if (loc.includes('porto alegre') || loc === 'poa')
+    raw = ['Moinhos de Vento', 'Bom Fim', 'Canoas', 'São Leopoldo', 'Gravataí', 'Caxias do Sul']
+  else {
+    // Cidade genérica — remove zona/"e região" já presente para não duplicar (ex: "X - Centro - Centro")
+    let base = location.trim().replace(/\s+e\s+regi[ãa]o\s*$/i, '').trim()
+    const parts = base.split(/\s*-\s*/)
+    let usedZone = ''
+    if (parts.length > 1 && ZONE_KEYWORDS.includes(parts[parts.length - 1].toLowerCase())) {
+      usedZone = parts.pop()!.toLowerCase()
+      base = parts.join(' - ').trim()
+    }
+    const zones = ['Centro', 'Zona Sul', 'Zona Norte', 'Zona Leste', 'Zona Oeste']
+    raw = zones.filter(z => z.toLowerCase() !== usedZone).map(z => `${base} - ${z}`)
+  }
+
+  // Nunca sugerir a localização exata que o usuário acabou de buscar
+  return raw.filter(s => s.toLowerCase().trim() !== loc)
 }
 
 function getQueryVariations(query: string): string[] {
