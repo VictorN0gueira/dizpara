@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { Buffer } from 'node:buffer'
+import { classifyEmailError } from '../_shared/send-errors.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -173,7 +174,8 @@ Deno.serve(async (req) => {
     if (!lead?.email) {
       await supabase.from('campaign_recipients').update({
         status: 'falhou',
-        error_msg: 'Lead sem e-mail',
+        error_msg: 'Lead não tem e-mail cadastrado.',
+        error_kind: 'missing_email',
       }).eq('id', recipient.id)
       failed++
       continue
@@ -212,20 +214,23 @@ Deno.serve(async (req) => {
       }).eq('id', recipient.id)
       sent++
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      if (isRateLimitError(errMsg)) {
+      const rawMsg = err instanceof Error ? err.message : String(err)
+      if (isRateLimitError(rawMsg)) {
         // Limite de envio do provedor atingido — os próximos também falhariam
         rateLimited = true
         await supabase.from('campaign_recipients').update({
           status: 'falhou',
-          error_msg: 'Limite de envios da conta de e-mail atingido — o provedor SMTP recusou o envio.',
+          error_msg: 'Limite de envios da conta SMTP atingido — o provedor recusou o envio.',
+          error_kind: 'rate_limited',
         }).eq('id', recipient.id)
         failed++
         break
       }
+      const classified = classifyEmailError(rawMsg)
       await supabase.from('campaign_recipients').update({
         status: 'falhou',
-        error_msg: errMsg,
+        error_msg: classified.message,
+        error_kind: classified.kind,
       }).eq('id', recipient.id)
       failed++
     }

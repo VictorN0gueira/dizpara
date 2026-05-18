@@ -1,0 +1,233 @@
+// Traduz erros crus do Evolution API (WhatsApp) e do SMTP (email) em
+// mensagens amigaveis em pt-BR + categoria pra UI exibir bonito.
+//
+// Usado por send-whatsapp e send-email pra preencher os campos
+// campaign_recipients.error_msg (mensagem amigavel) e error_kind (categoria).
+
+export type WhatsAppErrorKind =
+  | 'invalid_number'         // numero nao tem WhatsApp ou eh invalido
+  | 'invalid_format'         // telefone com formato errado
+  | 'instance_disconnected'  // instancia caiu / 401
+  | 'instance_unauthorized'  // API key errada / 403
+  | 'rate_limited'           // 429
+  | 'server_error'           // 5xx
+  | 'network'                // timeout, ECONNREFUSED
+  | 'missing_phone'          // lead sem telefone
+  | 'unknown'
+
+export type EmailErrorKind =
+  | 'recipient_invalid'      // 550, 553 - sintaxe ou formato
+  | 'recipient_inexistent'   // 5.1.1, 5.4.1 - mailbox nao existe
+  | 'recipient_blocked'      // 5.7.x - blacklist/spam
+  | 'auth_failure'           // 535, 530 - login/senha rejeitados
+  | 'rate_limited'           // 421, 4.7.0 - rate limit
+  | 'quota_exceeded'         // 4.4.5, 5.4.5 - quota
+  | 'connection'             // timeout, refused
+  | 'tls_error'              // SSL/TLS handshake
+  | 'relay_denied'           // 550 5.7.1 - relay nao permitido
+  | 'missing_email'          // lead sem email
+  | 'unknown'
+
+export interface ClassifiedError {
+  kind: WhatsAppErrorKind | EmailErrorKind | 'missing_phone' | 'missing_email'
+  message: string
+}
+
+// ─── WhatsApp / Evolution API ────────────────────────────────────────────
+
+export function classifyWhatsAppError(rawError: string): ClassifiedError {
+  const e = (rawError || '').toLowerCase()
+
+  // Evolution retorna JSON dentro do body de erro:
+  //   {"status":400,"error":"Bad Request","response":{"message":[{"jid":"...","exists":false,"number":"..."}]}}
+  // exists:false eh o sinal mais comum — numero nao tem WhatsApp.
+  if (e.includes('"exists":false') || e.includes("'exists':false") || e.includes('exists:false') || e.includes('exists" : false')) {
+    return {
+      kind: 'invalid_number',
+      message: 'Número não possui conta no WhatsApp.',
+    }
+  }
+
+  // Formato invalido — Evolution aceita E.164 com DDI
+  if (e.includes('invalid number') || e.includes('invalid phone') || e.includes('number format') || e.includes('jid invalid')) {
+    return {
+      kind: 'invalid_format',
+      message: 'Formato de telefone inválido. Confirme se o número tem DDD e está completo.',
+    }
+  }
+
+  // Instancia caiu — geralmente 401 ou mensagem clara
+  if (e.includes('connection closed') || e.includes('not logged') || e.includes('instance not found') ||
+      e.includes('disconnect') || e.includes('not connected') || e.startsWith('401') ||
+      e.includes('unauthorized') && e.includes('instance')) {
+    return {
+      kind: 'instance_disconnected',
+      message: 'Instância do WhatsApp desconectada. Reconecte em "Conexões" e tente novamente.',
+    }
+  }
+
+  // API key errada
+  if (e.startsWith('403') || (e.includes('forbidden') && !e.includes('blocked'))) {
+    return {
+      kind: 'instance_unauthorized',
+      message: 'API do WhatsApp recusou a credencial. Verifique a configuração em "Conexões".',
+    }
+  }
+
+  // Rate limit
+  if (e.startsWith('429') || e.includes('too many requests') || e.includes('rate limit')) {
+    return {
+      kind: 'rate_limited',
+      message: 'WhatsApp está limitando o ritmo de envio. Espere alguns minutos antes de reenviar.',
+    }
+  }
+
+  // 5xx do servidor
+  if (e.startsWith('500') || e.startsWith('502') || e.startsWith('503') || e.startsWith('504') ||
+      e.includes('internal server error') || e.includes('bad gateway') || e.includes('gateway timeout')) {
+    return {
+      kind: 'server_error',
+      message: 'Servidor do WhatsApp respondeu com erro. Aguarde e use "Reenviar falhas".',
+    }
+  }
+
+  // Rede / timeout
+  if (e.includes('econnrefused') || e.includes('etimedout') || e.includes('enotfound') ||
+      e.includes('timeout') || e.includes('fetch failed') || e.includes('network')) {
+    return {
+      kind: 'network',
+      message: 'Falha de conexão com o servidor do WhatsApp.',
+    }
+  }
+
+  // Catch-all
+  return {
+    kind: 'unknown',
+    message: 'Erro inesperado no WhatsApp. Tente "Reenviar falhas".',
+  }
+}
+
+// ─── Email / SMTP ────────────────────────────────────────────────────────
+
+export function classifyEmailError(rawError: string): ClassifiedError {
+  const e = (rawError || '').toLowerCase()
+
+  // ─ Códigos enhanced (RFC 3463): 5.x.x ou 4.x.x ───────────────────────
+
+  // IMPORTANTE: Auth ANTES de blocked. O código 535 5.7.8 traz "5.7.x" no
+  // status estendido mas é falha de autenticação (não bloqueio do destinatário).
+  // Checar status base primeiro: 535/530 = auth.
+  if (/\b53[05]\b/.test(e) || e.includes('authentication') || e.includes('invalid login') ||
+      e.includes('username and password') || e.includes('auth failed') ||
+      e.includes('credentials')) {
+    return {
+      kind: 'auth_failure',
+      message: 'Servidor SMTP rejeitou login/senha. Verifique em "Conexões → SMTP".',
+    }
+  }
+
+  // Mailbox não existe
+  if (/\b5\.1\.[01]\b/.test(e) || /\b5\.4\.1\b/.test(e) ||
+      e.includes('user unknown') || e.includes('no such user') ||
+      e.includes('recipient address rejected') || e.includes('mailbox unavailable') ||
+      e.includes('does not exist')) {
+    return {
+      kind: 'recipient_inexistent',
+      message: 'Endereço de e-mail não existe (caixa postal não encontrada).',
+    }
+  }
+
+  // Blocked / spam / blacklist
+  if (/\b5\.7\.[0-9]\b/.test(e) ||
+      e.includes('blocked') || e.includes('blacklist') || e.includes('spam') ||
+      e.includes('reputation') || e.includes('policy violation')) {
+    // 5.7.1 também pode ser relay denied — distinguir
+    if (e.includes('relay') || e.includes('not allowed to send')) {
+      return {
+        kind: 'relay_denied',
+        message: 'Servidor SMTP recusou enviar pra este destinatário (relay não permitido).',
+      }
+    }
+    return {
+      kind: 'recipient_blocked',
+      message: 'E-mail rejeitado pelo destinatário (anti-spam ou lista negra).',
+    }
+  }
+
+  // Quota
+  if (/\b[45]\.4\.5\b/.test(e) || e.includes('quota') || e.includes('mailbox full') ||
+      e.includes('storage full') || e.includes('over limit')) {
+    return {
+      kind: 'quota_exceeded',
+      message: 'Caixa do destinatário cheia (quota excedida).',
+    }
+  }
+
+  // Rate limit
+  if (/\b421\b/.test(e) || /\b4\.7\.[0-9]\b/.test(e) ||
+      e.includes('too many') || e.includes('rate limit') || e.includes('throttle') ||
+      e.includes('try later')) {
+    return {
+      kind: 'rate_limited',
+      message: 'Servidor SMTP limitou o envio. Aguarde e use "Reenviar falhas".',
+    }
+  }
+
+  // TLS
+  if (e.includes('tls') || e.includes('ssl') || e.includes('certificate') ||
+      e.includes('handshake')) {
+    return {
+      kind: 'tls_error',
+      message: 'Erro de TLS/SSL ao conectar com o servidor SMTP.',
+    }
+  }
+
+  // Conexão
+  if (e.includes('econnrefused') || e.includes('etimedout') || e.includes('enotfound') ||
+      e.includes('timeout') || e.includes('connect') || e.includes('host')) {
+    return {
+      kind: 'connection',
+      message: 'Não conseguimos conectar ao servidor SMTP. Confirme host e porta.',
+    }
+  }
+
+  // Sintaxe / formato do email
+  if (/\b550\b/.test(e) || /\b553\b/.test(e) || e.includes('invalid address') ||
+      e.includes('malformed') || e.includes('invalid recipient')) {
+    return {
+      kind: 'recipient_invalid',
+      message: 'Endereço de e-mail inválido.',
+    }
+  }
+
+  return {
+    kind: 'unknown',
+    message: 'Erro inesperado no envio de e-mail.',
+  }
+}
+
+// ─── Labels pt-BR pra UI ─────────────────────────────────────────────────
+
+export const ERROR_KIND_LABEL: Record<string, string> = {
+  // WhatsApp
+  invalid_number:         'Número sem WhatsApp',
+  invalid_format:         'Telefone com formato inválido',
+  instance_disconnected:  'WhatsApp desconectado',
+  instance_unauthorized:  'Credencial do WhatsApp inválida',
+  // Email
+  recipient_invalid:      'E-mail inválido',
+  recipient_inexistent:   'E-mail inexistente',
+  recipient_blocked:      'E-mail bloqueado / spam',
+  auth_failure:           'Login SMTP rejeitado',
+  quota_exceeded:         'Caixa cheia',
+  connection:             'Falha de conexão SMTP',
+  tls_error:              'Erro TLS/SSL',
+  relay_denied:           'Relay não permitido',
+  // Compartilhados
+  rate_limited:           'Limite de envios',
+  server_error:           'Erro do servidor',
+  network:                'Falha de rede',
+  missing_phone:          'Lead sem telefone',
+  missing_email:          'Lead sem e-mail',
+  unknown:                'Erro desconhecido',
+}

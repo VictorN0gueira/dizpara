@@ -28,8 +28,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { toast } from 'sonner'
-import type { DbCampaign, DbCampaignRecipient, RecipientStatus } from '@/types/database'
+import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null } | null
@@ -312,7 +313,17 @@ export default function CampaignDetailPage() {
     return true
   })
 
-  const failedCount = recipients?.filter(r => r.status === 'falhou').length ?? 0
+  const failedRecipients = recipients?.filter(r => r.status === 'falhou') ?? []
+  const failedCount = failedRecipients.length
+
+  // Agrupa falhas por error_kind pra o banner mostrar contagens claras
+  // ("3 números sem WhatsApp, 1 instância desconectada") em vez de só "4 falhas"
+  const failedByKind = failedRecipients.reduce<Record<string, number>>((acc, r) => {
+    const k = (r.error_kind ?? 'unknown') as string
+    acc[k] = (acc[k] ?? 0) + 1
+    return acc
+  }, {})
+  const failedKindsSorted = Object.entries(failedByKind).sort((a, b) => b[1] - a[1])
 
   if (loadingCampaign) {
     return (
@@ -518,17 +529,43 @@ export default function CampaignDetailPage() {
         </div>
       )}
 
-      {/* Failed errors callout */}
+      {/* Failed errors callout — agrupado por motivo */}
       {failedCount > 0 && (
-        <div className="flex items-start gap-3 p-4 rounded-xl border border-destructive/30 bg-destructive/5">
-          <WarningCircle size={18} className="text-destructive flex-shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-destructive">
-              {failedCount} envio{failedCount !== 1 ? 's' : ''} falharam
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Veja o erro de cada destinatário abaixo. Corrija as configurações SMTP e use "Reenviar falhas".
-            </p>
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 overflow-hidden">
+          <div className="flex items-start gap-3 p-4 border-b border-destructive/20">
+            <WarningCircle size={18} className="text-destructive flex-shrink-0 mt-0.5" weight="fill" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-destructive">
+                {failedCount} envio{failedCount !== 1 ? 's' : ''} falharam — agrupados por motivo abaixo
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Cada categoria tem uma dica de como resolver. Após corrigir, use "Reenviar falhas".
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-destructive/15">
+            {failedKindsSorted.map(([kind, count]) => {
+              const meta = getErrorMeta(kind as RecipientErrorKind)
+              const tone = TONE_CLASSES[meta.tone]
+              return (
+                <div key={kind} className="flex items-start gap-3 px-4 py-3">
+                  <div className={`w-8 h-8 rounded-lg ${tone.bg} ${tone.text} border ${tone.border} flex items-center justify-center flex-shrink-0`}>
+                    <meta.Icon size={15} weight="fill" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className={`text-sm font-semibold ${tone.text}`}>{meta.fullLabel}</p>
+                      <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md ${tone.bg} ${tone.text} border ${tone.border}`}>
+                        {count}×
+                      </span>
+                    </div>
+                    {meta.actionHint && (
+                      <p className="text-xs text-muted-foreground mt-0.5">{meta.actionHint}</p>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
           </div>
         </div>
       )}
@@ -617,12 +654,24 @@ export default function CampaignDetailPage() {
                             Enviado em {new Date(r.sent_at).toLocaleString('pt-BR')}
                           </p>
                         )}
-                        {r.error_msg && (
-                          <div className="mt-1.5 px-2 py-1.5 rounded-md bg-destructive/8 border border-destructive/20">
-                            <p className="text-[11px] text-destructive font-mono break-all leading-relaxed">
-                              {r.error_msg}
-                            </p>
-                          </div>
+                        {r.status === 'falhou' && (
+                          (() => {
+                            const meta = getErrorMeta(r.error_kind as RecipientErrorKind)
+                            const tone = TONE_CLASSES[meta.tone]
+                            return (
+                              <div className={`mt-1.5 px-2 py-1.5 rounded-md ${tone.bg} border ${tone.border} flex items-start gap-2`}>
+                                <meta.Icon size={12} weight="fill" className={`${tone.text} flex-shrink-0 mt-0.5`} />
+                                <div className="flex-1 min-w-0">
+                                  <p className={`text-[11px] font-semibold ${tone.text}`}>{meta.label}</p>
+                                  {r.error_msg && (
+                                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                      {r.error_msg}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })()
                         )}
                       </div>
                     </div>

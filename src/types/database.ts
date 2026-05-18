@@ -176,6 +176,29 @@ export interface DbCampaign {
   updated_at: string
 }
 
+export type RecipientErrorKind =
+  // WhatsApp
+  | 'invalid_number'
+  | 'invalid_format'
+  | 'instance_disconnected'
+  | 'instance_unauthorized'
+  | 'missing_phone'
+  // Email
+  | 'recipient_invalid'
+  | 'recipient_inexistent'
+  | 'recipient_blocked'
+  | 'auth_failure'
+  | 'quota_exceeded'
+  | 'connection'
+  | 'tls_error'
+  | 'relay_denied'
+  | 'missing_email'
+  // Compartilhados
+  | 'rate_limited'
+  | 'server_error'
+  | 'network'
+  | 'unknown'
+
 export interface DbCampaignRecipient {
   id: string
   campaign_id: string
@@ -183,6 +206,7 @@ export interface DbCampaignRecipient {
   status: RecipientStatus
   sent_at: string | null
   error_msg: string | null
+  error_kind: RecipientErrorKind | null
   created_at: string
 }
 

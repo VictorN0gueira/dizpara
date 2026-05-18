@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { classifyWhatsAppError } from '../_shared/send-errors.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -288,7 +289,8 @@ Deno.serve(async (req) => {
     if (!lead?.phone) {
       await supabase.from('campaign_recipients').update({
         status: 'falhou',
-        error_msg: 'Lead sem telefone',
+        error_msg: 'Lead não tem telefone cadastrado.',
+        error_kind: 'missing_phone',
       }).eq('id', recipient.id)
       failed++
       continue
@@ -362,10 +364,12 @@ Deno.serve(async (req) => {
       }).eq('id', recipient.id)
       sent++
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
+      const rawMsg = err instanceof Error ? err.message : String(err)
+      const classified = classifyWhatsAppError(rawMsg)
       await supabase.from('campaign_recipients').update({
         status: 'falhou',
-        error_msg: errMsg,
+        error_msg: classified.message,
+        error_kind: classified.kind,
       }).eq('id', recipient.id)
       failed++
     }
