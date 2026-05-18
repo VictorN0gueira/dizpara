@@ -103,14 +103,20 @@ export default function AdminOrgDetail() {
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['admin-org', orgId] })
     qc.invalidateQueries({ queryKey: ['admin-org-sub', orgId] })
+    qc.invalidateQueries({ queryKey: ['admin-org-users', orgId] })
     qc.invalidateQueries({ queryKey: ['admin-orgs'] })
     qc.invalidateQueries({ queryKey: ['admin-stats'] })
+    qc.invalidateQueries({ queryKey: ['admin-audit'] })
   }
 
   const planMutation = useMutation({
     mutationFn: async () => {
       const payload: Record<string, unknown> = { org_id: orgId, plan: newPlan }
-      if (newLimit.trim()) payload.leads_limit = Number(newLimit)
+      if (newLimit.trim()) {
+        const n = Number(newLimit)
+        if (!Number.isFinite(n) || n < 0) throw new Error('Limite de leads inválido')
+        payload.leads_limit = n
+      }
       return adminCall('update_org_plan', payload)
     },
     onSuccess: () => {
@@ -122,7 +128,11 @@ export default function AdminOrgDetail() {
   })
 
   const leadsMutation = useMutation({
-    mutationFn: () => adminCall('update_org_leads', { org_id: orgId, leads_limit: Number(leadsLimitInput) }),
+    mutationFn: () => {
+      const n = Number(leadsLimitInput)
+      if (!Number.isFinite(n) || n < 0) throw new Error('Limite de leads inválido')
+      return adminCall('update_org_leads', { org_id: orgId, leads_limit: n })
+    },
     onSuccess: () => {
       toast.success('Limite de leads atualizado')
       invalidate()
@@ -161,6 +171,8 @@ export default function AdminOrgDetail() {
       toast.success('Organização excluída')
       qc.invalidateQueries({ queryKey: ['admin-orgs'] })
       qc.invalidateQueries({ queryKey: ['admin-stats'] })
+      qc.invalidateQueries({ queryKey: ['admin-audit'] })
+      qc.invalidateQueries({ queryKey: ['admin-profiles'] })
       navigate('/admin/orgs')
     },
     onError: (e: Error) => toast.error(e.message),

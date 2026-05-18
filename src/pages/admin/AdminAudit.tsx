@@ -63,7 +63,12 @@ export default function AdminAudit() {
     ])
     const csv = [headers, ...rows].map(r =>
       r.map(cell => {
-        const s = String(cell ?? '')
+        let s = String(cell ?? '')
+        // CSV injection guard: prefixa apóstrofo em células que comecem com
+        // caracteres que o Excel/LibreOffice interpretam como fórmula (=, +, -, @, tab, CR).
+        // Sem isso, um org owner malicioso renomeando a org pra =cmd|..!A1 conseguiria
+        // executar fórmula no Excel do admin quando ele abrisse o CSV exportado.
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
         return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
       }).join(',')
     ).join('\n')
@@ -76,8 +81,9 @@ export default function AdminAudit() {
     URL.revokeObjectURL(url)
   }
 
-  // Hydrate admin + org names em paralelo
-  const adminIds = [...new Set(logs.map(l => l.admin_id))]
+  // Hydrate admin + org names em paralelo.
+  // admin_id pode ser null (FK ON DELETE SET NULL após migration 026).
+  const adminIds = [...new Set(logs.map(l => l.admin_id).filter((x): x is string => !!x))]
   const orgIds = [...new Set(logs.map(l => l.target_org_id).filter(Boolean))] as string[]
   const { data: profiles = [] } = useQuery({
     queryKey: ['audit-profiles', adminIds.join(',')],
@@ -87,6 +93,19 @@ export default function AdminAudit() {
       return (data ?? []) as { id: string; name: string }[]
     },
     enabled: adminIds.length > 0,
+  })
+
+  // Lista de TODOS os platform admins (independente dos filtros aplicados)
+  // pra povoar o dropdown sem sumir admins quando filtro action ativa.
+  const { data: allAdminProfiles = [] } = useQuery({
+    queryKey: ['all-platform-admin-profiles'],
+    queryFn: async () => {
+      const { data: pa } = await supabase.from('platform_admins').select('user_id')
+      const ids = (pa ?? []).map((r: { user_id: string }) => r.user_id)
+      if (ids.length === 0) return []
+      const { data } = await supabase.from('profiles').select('id, name').in('id', ids)
+      return (data ?? []) as { id: string; name: string }[]
+    },
   })
   const { data: orgs = [] } = useQuery({
     queryKey: ['audit-orgs', orgIds.join(',')],
@@ -108,7 +127,7 @@ export default function AdminAudit() {
         </div>
         <div>
           <h1 className="text-2xl font-bold">Auditoria</h1>
-          <p className="text-sm text-muted-foreground">Histórico das últimas 200 ações administrativas</p>
+          <p className="text-sm text-muted-foreground">Histórico das últimas 500 ações administrativas{logs.length === 500 ? ' (truncado)' : ''}</p>
         </div>
       </div>
 
@@ -129,7 +148,7 @@ export default function AdminAudit() {
           className="h-9 px-3 rounded-md border bg-background text-sm"
         >
           <option value="all">Todos os admins</option>
-          {profiles.map(p => (
+          {allAdminProfiles.map(p => (
             <option key={p.id} value={p.id}>{p.name}</option>
           ))}
         </select>
@@ -164,7 +183,11 @@ export default function AdminAudit() {
                       {meta.label}
                     </span>
                     <div className="flex-1 min-w-0 text-sm">
-                      <span className="font-medium">{adminMap.get(log.admin_id) ?? log.admin_id.slice(0, 8)}</span>
+                      <span className="font-medium">
+                        {log.admin_id
+                          ? (adminMap.get(log.admin_id) ?? log.admin_id.slice(0, 8))
+                          : <span className="italic text-muted-foreground">admin deletado</span>}
+                      </span>
                       {log.target_org_id && (
                         <>
                           <span className="text-muted-foreground"> em </span>

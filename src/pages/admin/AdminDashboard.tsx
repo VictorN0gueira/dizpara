@@ -34,7 +34,7 @@ export default function AdminDashboard() {
     staleTime: 60_000,
   })
 
-  const { data: mrr, isLoading: loadingMrr } = useQuery<MrrSnapshot>({
+  const { data: mrr, isLoading: loadingMrr, error: mrrError } = useQuery<MrrSnapshot>({
     queryKey: ['admin-mrr'],
     queryFn: fetchMrr,
     staleTime: 60_000,
@@ -95,8 +95,14 @@ export default function AdminDashboard() {
             <CircleNotch size={20} className="animate-spin text-muted-foreground/50" />
           </div>
         ) : !mrr ? (
-          <div className="py-10 text-center text-sm text-muted-foreground">
-            Não foi possível carregar MRR do Stripe.
+          <div className="py-8 px-6 text-sm">
+            <p className="text-red-500 font-semibold mb-1">Erro ao carregar MRR do Stripe</p>
+            <p className="text-muted-foreground font-mono text-xs break-words">
+              {mrrError instanceof Error ? mrrError.message : 'Sem detalhes do erro'}
+            </p>
+            <p className="text-[11px] text-muted-foreground/60 mt-2">
+              Verifique: STRIPE_SECRET_KEY nas secrets da Edge Function + se há subscriptions ativas no modo configurado (test/live).
+            </p>
           </div>
         ) : (
           <div className="divide-y">

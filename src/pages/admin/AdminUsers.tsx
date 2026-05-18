@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   UsersThree, Plus, Shield, ShieldCheck, CircleNotch, MagnifyingGlass, X, Check,
-  PencilSimple, Key, Trash, Warning,
+  PencilSimple, Key, Trash, Warning, Eye, EyeSlash,
 } from '@phosphor-icons/react'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
@@ -73,6 +73,9 @@ export default function AdminUsers() {
   function invalidateAll() {
     qc.invalidateQueries({ queryKey: ['admin-profiles'] })
     qc.invalidateQueries({ queryKey: ['platform-admins-list'] })
+    qc.invalidateQueries({ queryKey: ['all-platform-admin-profiles'] })
+    qc.invalidateQueries({ queryKey: ['admin-audit'] })
+    qc.invalidateQueries({ queryKey: ['admin-stats'] })
   }
 
   const grantMutation = useMutation({
@@ -191,6 +194,7 @@ export default function AdminUsers() {
         user={editingUser}
         orgName={editingUser ? orgById.get(editingUser.org_id) ?? '' : ''}
         currentUserId={currentUser?.id ?? null}
+        isTargetPlatformAdmin={editingUser ? adminSet.has(editingUser.id) : false}
         onClose={() => setEditingUser(null)}
         onDone={invalidateAll}
       />
@@ -200,6 +204,9 @@ export default function AdminUsers() {
   )
 }
 
+// Email regex coerente com o validador da Edge Function (admin-auth.ts isValidEmail)
+const EMAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/
+
 function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -207,26 +214,50 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
   const [orgName, setOrgName] = useState('')
   const [plan, setPlan] = useState<Plan>('inicial')
   const [leadsLimit, setLeadsLimit] = useState('')
+  const [showPwd, setShowPwd] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   function reset() {
     setEmail(''); setPassword(''); setUserName(''); setOrgName('')
-    setPlan('inicial'); setLeadsLimit('')
+    setPlan('inicial'); setLeadsLimit(''); setShowPwd(false)
+  }
+
+  function genStrongPassword() {
+    // 16 chars: alfanumérico + símbolos seguros. Usa crypto pra entropia real.
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*'
+    const arr = new Uint32Array(16)
+    crypto.getRandomValues(arr)
+    let out = ''
+    for (let i = 0; i < arr.length; i++) out += alphabet[arr[i] % alphabet.length]
+    setPassword(out)
+    setShowPwd(true)
   }
 
   async function submit() {
-    if (!email.trim() || !password.trim()) {
-      toast.error('Email e senha obrigatórios')
+    const emailTrim = email.trim().toLowerCase()
+    if (!EMAIL_RE.test(emailTrim)) {
+      toast.error('Email inválido')
       return
     }
-    if (password.length < 8) {
-      toast.error('Senha precisa ter ao menos 8 caracteres')
+    if (password.length < 8 || password.length > 128) {
+      toast.error('Senha deve ter entre 8 e 128 caracteres')
       return
+    }
+    if (userName.trim().length > 80 || orgName.trim().length > 80) {
+      toast.error('Nome muito longo (máx 80 chars)')
+      return
+    }
+    if (leadsLimit.trim()) {
+      const n = Number(leadsLimit)
+      if (!Number.isFinite(n) || n < 0 || n > 10_000_000) {
+        toast.error('Leads limit inválido (0 a 10.000.000)')
+        return
+      }
     }
     setSubmitting(true)
     try {
       const payload: Record<string, unknown> = {
-        email: email.trim(),
+        email: emailTrim,
         password,
         user_name: userName.trim() || undefined,
         org_name: orgName.trim() || undefined,
@@ -234,7 +265,7 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
       }
       if (leadsLimit.trim()) payload.leads_limit = Number(leadsLimit)
       await adminCall('create_user_org', payload)
-      toast.success('Usuário e organização criados')
+      toast.success(`Usuário criado: ${emailTrim}`)
       reset()
       onCreated()
       onClose()
@@ -254,11 +285,33 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
         <div className="space-y-3">
           <div className="space-y-1">
             <label className="text-xs font-semibold">Email do usuário</label>
-            <Input value={email} onChange={e => setEmail(e.target.value)} placeholder="usuario@exemplo.com" type="email" />
+            <Input
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              placeholder="usuario@exemplo.com"
+              type="email"
+              autoComplete="off"
+              spellCheck={false}
+            />
           </div>
           <div className="space-y-1">
             <label className="text-xs font-semibold">Senha inicial (mín. 8)</label>
-            <Input value={password} onChange={e => setPassword(e.target.value)} type="password" />
+            <div className="flex gap-1">
+              <Input
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                type={showPwd ? 'text' : 'password'}
+                autoComplete="new-password"
+                spellCheck={false}
+                className="flex-1 font-mono"
+              />
+              <Button type="button" size="sm" variant="ghost" onClick={() => setShowPwd(v => !v)} title={showPwd ? 'Ocultar' : 'Mostrar'}>
+                {showPwd ? <EyeSlash size={12} /> : <Eye size={12} />}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={genStrongPassword} title="Gerar senha forte">
+                <Key size={12} />
+              </Button>
+            </div>
           </div>
           <div className="space-y-1">
             <label className="text-xs font-semibold">Nome do usuário (opcional)</label>
@@ -298,11 +351,12 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
 }
 
 function UserEditModal({
-  user, orgName, currentUserId, onClose, onDone,
+  user, orgName, currentUserId, isTargetPlatformAdmin, onClose, onDone,
 }: {
   user: ProfileRow | null
   orgName: string
   currentUserId: string | null
+  isTargetPlatformAdmin: boolean
   onClose: () => void
   onDone: () => void
 }) {
@@ -313,6 +367,7 @@ function UserEditModal({
   const [showPasswordSection, setShowPasswordSection] = useState(false)
   const [showDeleteSection, setShowDeleteSection] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [showPasswordPreview, setShowPasswordPreview] = useState(false)
 
   // Sincroniza form quando um usuário diferente é aberto
   useEffect(() => {
@@ -323,14 +378,19 @@ function UserEditModal({
       setShowPasswordSection(false)
       setShowDeleteSection(false)
       setDeleteConfirmText('')
+      setShowPasswordPreview(false)
     }
   }, [user?.id])
+
+  function invalidateAudit() {
+    qc.invalidateQueries({ queryKey: ['admin-audit'] })
+  }
 
   const profileMutation = useMutation({
     mutationFn: () => adminCall('update_user_profile', {
       user_id: user!.id, name: name.trim(), role,
     }),
-    onSuccess: () => { toast.success('Perfil atualizado'); onDone(); onClose() },
+    onSuccess: () => { toast.success('Perfil atualizado'); invalidateAudit(); onDone(); onClose() },
     onError: (e: Error) => toast.error(e.message),
   })
 
@@ -342,20 +402,23 @@ function UserEditModal({
       toast.success('Senha redefinida — comunique ao usuário')
       setNewPassword('')
       setShowPasswordSection(false)
-      qc.invalidateQueries({ queryKey: ['admin-audit'] })
+      invalidateAudit()
     },
     onError: (e: Error) => toast.error(e.message),
   })
 
   const deleteMutation = useMutation({
     mutationFn: () => adminCall('delete_user', { user_id: user!.id }),
-    onSuccess: () => { toast.success('Usuário excluído'); onDone(); onClose() },
+    onSuccess: () => { toast.success('Usuário excluído'); invalidateAudit(); onDone(); onClose() },
     onError: (e: Error) => toast.error(e.message),
   })
 
   if (!user) return null
   const isSelf = currentUserId === user.id
-  const canDelete = !isSelf
+  // Bloqueio cross-admin (alinhado com a Edge Function): edit/password/delete
+  // só liberados se target NÃO é platform admin OU é o próprio usuário logado.
+  const isLocked = isTargetPlatformAdmin && !isSelf
+  const canDelete = !isSelf && !isLocked
 
   return (
     <Dialog open={!!user} onOpenChange={(v) => !v && onClose()}>
@@ -374,16 +437,32 @@ function UserEditModal({
             )}
           </div>
 
+          {isLocked && (
+            <div className="bg-purple-500/5 border border-purple-500/30 rounded-lg p-3 text-xs space-y-1">
+              <p className="font-semibold text-purple-500 flex items-center gap-1">
+                <ShieldCheck size={11} weight="fill" /> Platform admin
+              </p>
+              <p className="text-muted-foreground">
+                Edição/senha/exclusão bloqueadas. Revogue o acesso admin primeiro pra mexer no perfil.
+              </p>
+            </div>
+          )}
+
           {/* Perfil */}
           <div className="space-y-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Perfil</p>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Nome</label>
-              <Input value={name} onChange={e => setName(e.target.value)} />
+              <Input value={name} onChange={e => setName(e.target.value)} disabled={isLocked} />
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Role na org</label>
-              <select value={role} onChange={e => setRole(e.target.value)} className="w-full h-9 px-3 rounded-md border bg-background text-sm">
+              <select
+                value={role}
+                onChange={e => setRole(e.target.value)}
+                disabled={isLocked}
+                className="w-full h-9 px-3 rounded-md border bg-background text-sm disabled:opacity-50"
+              >
                 <option value="owner">owner</option>
                 <option value="admin">admin</option>
                 <option value="member">member</option>
@@ -392,7 +471,7 @@ function UserEditModal({
             <Button
               size="sm"
               onClick={() => profileMutation.mutate()}
-              disabled={profileMutation.isPending || (!name.trim() || (name.trim() === user.name && role === user.role))}
+              disabled={isLocked || profileMutation.isPending || (!name.trim() || (name.trim() === user.name && role === user.role))}
             >
               {profileMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <Check size={12} />}
               Salvar perfil
@@ -402,7 +481,7 @@ function UserEditModal({
           {/* Senha */}
           <div className="space-y-2 pt-3 border-t">
             {!showPasswordSection ? (
-              <Button size="sm" variant="outline" onClick={() => setShowPasswordSection(true)}>
+              <Button size="sm" variant="outline" onClick={() => setShowPasswordSection(true)} disabled={isLocked}>
                 <Key size={12} /> Redefinir senha
               </Button>
             ) : (
@@ -410,13 +489,27 @@ function UserEditModal({
                 <label className="text-xs font-semibold flex items-center gap-1">
                   <Key size={11} /> Nova senha (mín. 8 chars)
                 </label>
-                <Input
-                  type="text"
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                  placeholder="Comunique ao usuário depois — não fica salva"
-                  autoFocus
-                />
+                <div className="flex gap-1">
+                  <Input
+                    type={showPasswordPreview ? 'text' : 'password'}
+                    value={newPassword}
+                    onChange={e => setNewPassword(e.target.value)}
+                    placeholder="Comunique ao usuário depois — não fica salva"
+                    autoFocus
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setShowPasswordPreview(v => !v)}
+                    title={showPasswordPreview ? 'Ocultar' : 'Mostrar'}
+                  >
+                    {showPasswordPreview ? <EyeSlash size={12} /> : <Eye size={12} />}
+                  </Button>
+                </div>
                 <div className="flex gap-2">
                   <Button size="sm" onClick={() => passwordMutation.mutate()} disabled={passwordMutation.isPending || newPassword.length < 8}>
                     {passwordMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <Check size={12} />} Aplicar
