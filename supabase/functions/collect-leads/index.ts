@@ -22,6 +22,13 @@ interface PlaceFull extends PlaceBasic {
   international_phone_number?: string
   website?: string
   photo_url?: string | null
+  city?: string | null
+  state?: string | null
+}
+interface AddressComponent {
+  long_name: string
+  short_name: string
+  types: string[]
 }
 interface CollectRequest {
   query: string
@@ -56,6 +63,39 @@ async function resolvePhotoUrl(photoRef: string, mapsKey: string): Promise<strin
   }
 }
 
+// Extrai cidade/estado dos address_components do Place Details.
+// Fallback: faz parse do formatted_address (ex: "...Recife - PE, 52050-500, Brasil").
+function extractCityState(
+  components: AddressComponent[] | undefined,
+  formattedAddress: string | undefined,
+): { city: string | null; state: string | null } {
+  let city: string | null = null
+  let state: string | null = null
+
+  if (components?.length) {
+    const stateComp = components.find(c => c.types.includes('administrative_area_level_1'))
+    const cityComp = components.find(c => c.types.includes('administrative_area_level_2'))
+      ?? components.find(c => c.types.includes('locality'))
+    state = stateComp?.short_name ?? null
+    city = cityComp?.long_name ?? null
+  }
+
+  // Fallback por regex no endereço formatado — UF é 2 letras maiúsculas antes do CEP
+  if ((!state || !city) && formattedAddress) {
+    const ufMatch = formattedAddress.match(/[\s,-]([A-Z]{2})[\s,]+\d{5}-?\d{3}/)
+    if (ufMatch) {
+      if (!state) state = ufMatch[1]
+      if (!city) {
+        const beforeUf = formattedAddress.slice(0, ufMatch.index)
+        const parts = beforeUf.split(/\s*[,-]\s*/).map(s => s.trim()).filter(Boolean)
+        city = parts[parts.length - 1] ?? null
+      }
+    }
+  }
+
+  return { city, state }
+}
+
 // ── Google Maps API helpers ───────────────────────────────────────────────────
 
 async function textSearch(searchQuery: string, mapsKey: string): Promise<PlaceBasic[]> {
@@ -88,7 +128,7 @@ async function fetchDetails(places: PlaceBasic[], mapsKey: string): Promise<Plac
     places.map(async (p) => {
       const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
       url.searchParams.set('place_id', p.place_id)
-      url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos')
+      url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos,address_component')
       url.searchParams.set('key', mapsKey)
       url.searchParams.set('language', 'pt-BR')
 
@@ -102,7 +142,9 @@ async function fetchDetails(places: PlaceBasic[], mapsKey: string): Promise<Plac
       const fallbackRef = detail.photos?.[0]?.photo_reference
       const resolvedPhoto = photoUrl ?? (fallbackRef ? await resolvePhotoUrl(fallbackRef, mapsKey) : null)
 
-      return { ...p, ...detail, photo_url: resolvedPhoto } as PlaceFull
+      const { city, state } = extractCityState(detail.address_components, p.formatted_address)
+
+      return { ...p, ...detail, photo_url: resolvedPhoto, city, state } as PlaceFull
     }),
   )
   return results
@@ -442,6 +484,8 @@ Deno.serve(async (req) => {
       source_id: p.place_id,
       status: 'novo' as const,
       photo_url: p.photo_url ?? null,
+      city: p.city ?? null,
+      state: p.state ?? null,
     }))
 
     let insertedCount = 0

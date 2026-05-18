@@ -291,7 +291,7 @@ export default function CampaignDetailPage() {
               disabled={retryFailedMutation.isPending}
             >
               <ArrowClockwise size={14} className={retryFailedMutation.isPending ? 'animate-spin' : ''} />
-              Retry falhas ({failedCount})
+              Reenviar falhas ({failedCount})
             </Button>
           )}
           {(campaign.status === 'rascunho' || campaign.status === 'pausada') && (
@@ -405,7 +405,7 @@ export default function CampaignDetailPage() {
               {failedCount} envio{failedCount !== 1 ? 's' : ''} falharam
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Veja o erro de cada destinatário abaixo. Corrija as configurações SMTP e use "Retry falhas".
+              Veja o erro de cada destinatário abaixo. Corrija as configurações SMTP e use "Reenviar falhas".
             </p>
           </div>
         </div>

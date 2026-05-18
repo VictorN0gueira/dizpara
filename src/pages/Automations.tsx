@@ -19,6 +19,7 @@ import {
   CircleNotch,
   Info,
   ChatCircle,
+  PencilSimple,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -106,15 +107,24 @@ function VarChips({ vars, onInsert }: { vars: string[]; onInsert: (v: string) =>
   )
 }
 
-// ── Formulário de criação ─────────────────────────────────────────────────────
-function TriggerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+// ── Formulário de criação / edição ────────────────────────────────────────────
+function TriggerModal({ initial, onClose, onSuccess }: {
+  initial?: DbTrigger
+  onClose: () => void
+  onSuccess: () => void
+}) {
   const { org } = useOrg()
+  const isEdit = !!initial
   const [step, setStep] = useState(0)
-  const [name, setName] = useState('')
-  const [eventType, setEventType] = useState<TriggerEventType>('lead_created')
-  const [actionType, setActionType] = useState<TriggerActionType>('add_tag')
-  const [actionPayload, setActionPayload] = useState<Record<string, string>>({})
-  const [conditions, setConditions] = useState<Record<string, string>>({})
+  const [name, setName] = useState(initial?.name ?? '')
+  const [eventType, setEventType] = useState<TriggerEventType>(initial?.event_type ?? 'lead_created')
+  const [actionType, setActionType] = useState<TriggerActionType>(initial?.action_type ?? 'add_tag')
+  const [actionPayload, setActionPayload] = useState<Record<string, string>>(
+    (initial?.action_payload as Record<string, string>) ?? {},
+  )
+  const [conditions, setConditions] = useState<Record<string, string>>(
+    (initial?.conditions as Record<string, string>) ?? {},
+  )
   const [loading, setLoading] = useState(false)
   const [waInstances, setWaInstances] = useState<DbWhatsAppInstance[]>([])
   const [emailConfigs, setEmailConfigs] = useState<DbEmailConfig[]>([])
@@ -168,17 +178,29 @@ function TriggerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: 
     }
     setLoading(true)
     try {
-      const { error } = await db.from('triggers').insert({
-        org_id: org!.id,
-        name: name.trim(),
-        event_type: eventType,
-        action_type: actionType,
-        action_payload: actionPayload,
-        conditions,
-        enabled: true,
-      })
-      if (error) throw error
-      toast.success('Gatilho criado!')
+      if (isEdit) {
+        const { error } = await db.from('triggers').update({
+          name: name.trim(),
+          event_type: eventType,
+          action_type: actionType,
+          action_payload: actionPayload,
+          conditions,
+        }).eq('id', initial!.id)
+        if (error) throw error
+        toast.success('Gatilho atualizado!')
+      } else {
+        const { error } = await db.from('triggers').insert({
+          org_id: org!.id,
+          name: name.trim(),
+          event_type: eventType,
+          action_type: actionType,
+          action_payload: actionPayload,
+          conditions,
+          enabled: true,
+        })
+        if (error) throw error
+        toast.success('Gatilho criado!')
+      }
       onSuccess()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao salvar')
@@ -194,7 +216,7 @@ function TriggerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: 
         {/* Header */}
         <div className="flex-shrink-0 flex items-center justify-between px-6 pt-5 pb-4 border-b">
           <div>
-            <h3 className="font-bold">Novo gatilho</h3>
+            <h3 className="font-bold">{isEdit ? 'Editar gatilho' : 'Novo gatilho'}</h3>
             <p className="text-xs text-muted-foreground mt-0.5">Etapa {step + 1} de {steps.length}</p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground transition-colors"><X size={16} /></button>
@@ -288,7 +310,7 @@ function TriggerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: 
                   const Icon = cfg.icon
                   const selected = actionType === key
                   return (
-                    <button key={key} type="button" onClick={() => { setActionType(key); setActionPayload({}) }}
+                    <button key={key} type="button" onClick={() => { if (key !== actionType) { setActionType(key); setActionPayload({}) } }}
                       className={`w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-all ${selected ? 'border-brand-blue bg-brand-blue/5' : 'border-border hover:border-muted-foreground/30'}`}
                     >
                       <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${selected ? 'bg-brand-blue' : 'bg-muted'}`}>
@@ -451,7 +473,7 @@ function TriggerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: 
                 }} className="btn-shimmer">Próximo →</Button>
               : <Button onClick={handleSave} disabled={loading} className="btn-shimmer">
                   {loading ? <CircleNotch size={14} className="animate-spin mr-1" /> : null}
-                  Salvar gatilho
+                  {isEdit ? 'Salvar alterações' : 'Salvar gatilho'}
                 </Button>
             }
           </div>
@@ -465,7 +487,8 @@ function TriggerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: 
 export default function AutomationsPage() {
   const { org } = useOrg()
   const qc = useQueryClient()
-  const [showModal, setShowModal] = useState(false)
+  // null = fechado · 'new' = criar · DbTrigger = editar
+  const [modal, setModal] = useState<DbTrigger | 'new' | null>(null)
 
   const { data: triggers, isLoading } = useQuery<DbTrigger[]>({
     queryKey: ['triggers', org?.id],
@@ -500,10 +523,11 @@ export default function AutomationsPage() {
 
   return (
     <div className="space-y-6">
-      {showModal && (
+      {modal && (
         <TriggerModal
-          onClose={() => setShowModal(false)}
-          onSuccess={() => { qc.invalidateQueries({ queryKey: ['triggers'] }); setShowModal(false) }}
+          initial={modal === 'new' ? undefined : modal}
+          onClose={() => setModal(null)}
+          onSuccess={() => { qc.invalidateQueries({ queryKey: ['triggers'] }); setModal(null) }}
         />
       )}
 
@@ -515,7 +539,7 @@ export default function AutomationsPage() {
             {triggers?.length ?? 0} gatilho{(triggers?.length ?? 0) !== 1 ? 's' : ''} configurado{(triggers?.length ?? 0) !== 1 ? 's' : ''}
           </p>
         </div>
-        <Button onClick={() => setShowModal(true)} className="btn-shimmer">
+        <Button onClick={() => setModal('new')} className="btn-shimmer">
           <Plus size={16} /> Novo gatilho
         </Button>
       </div>
@@ -547,7 +571,7 @@ export default function AutomationsPage() {
           <Robot size={40} className="mx-auto mb-3 text-muted-foreground/30" weight="duotone" />
           <p className="font-semibold text-muted-foreground">Nenhum gatilho criado</p>
           <p className="text-sm text-muted-foreground/60 mt-1">Crie seu primeiro gatilho para automatizar ações com leads.</p>
-          <Button onClick={() => setShowModal(true)} className="mt-4 btn-shimmer"><Plus size={14} /> Criar primeiro gatilho</Button>
+          <Button onClick={() => setModal('new')} className="mt-4 btn-shimmer"><Plus size={14} /> Criar primeiro gatilho</Button>
         </div>
       ) : (
         <div className="space-y-3">
@@ -589,6 +613,13 @@ export default function AutomationsPage() {
                     title={trigger.enabled ? 'Pausar' : 'Ativar'}
                   >
                     {trigger.enabled ? <Pause size={15} weight="fill" /> : <Play size={15} weight="fill" />}
+                  </button>
+                  <button
+                    onClick={() => setModal(trigger)}
+                    className="p-2 rounded-xl text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/10 transition-colors"
+                    title="Editar"
+                  >
+                    <PencilSimple size={15} />
                   </button>
                   <button
                     onClick={() => deleteMutation.mutate(trigger.id)}

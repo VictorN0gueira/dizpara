@@ -27,7 +27,7 @@ import { Label } from '@/components/ui/label'
 
 const schema = z.object({
   query: z.string().min(2, 'Mínimo 2 caracteres'),
-  location: z.string().optional(),
+  location: z.string().trim().min(2, 'Informe a cidade ou região para buscar'),
   maxResults: z.coerce.number().int().min(1).max(100),
 })
 
@@ -162,7 +162,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
         },
         body: JSON.stringify({
           query: data.query,
-          location: data.location || undefined,
+          location: data.location,
           maxResults: data.maxResults,
         }),
       })
@@ -178,7 +178,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
       stopProgressAnimation()
       setProgress(100)
       setResult(json as unknown as Result)
-      setLastSearch({ query: data.query, location: data.location || undefined })
+      setLastSearch({ query: data.query, location: data.location })
       onSuccess()
     } catch (err: unknown) {
       stopProgressAnimation()
@@ -593,7 +593,9 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="location">Cidade / região</Label>
+                    <Label htmlFor="location">
+                      Cidade / região <span className="text-destructive">*</span>
+                    </Label>
                     <div className="relative">
                       <MapPin size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                       <Input
@@ -604,6 +606,11 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                         disabled={remaining <= 0}
                       />
                     </div>
+                    {errors.location && (
+                      <p className="text-xs text-destructive flex items-center gap-1">
+                        <Warning size={12} /> {errors.location.message}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-3">

@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
+import { AvatarCropModal } from '@/components/features/settings/AvatarCropModal'
 import { getInitials } from '@/lib/utils'
 import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/types/database'
 
@@ -300,13 +301,16 @@ export default function SettingsPage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(
     (user?.user_metadata?.avatar_url as string | undefined) ?? null
   )
+  const [cropSrc, setCropSrc] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const name = (user?.user_metadata?.name as string | undefined) ?? user?.email ?? ''
   const initials = getInitials(name || 'U')
 
-  async function uploadAvatar(e: React.ChangeEvent<HTMLInputElement>) {
+  // 1. Usuário escolhe arquivo → valida e abre o editor de recorte
+  function onAvatarFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    if (fileInputRef.current) fileInputRef.current.value = ''
     if (!file) return
 
     if (file.size > 10 * 1024 * 1024) {
@@ -318,12 +322,21 @@ export default function SettingsPage() {
       return
     }
 
+    const reader = new FileReader()
+    reader.onload = () => setCropSrc(reader.result as string)
+    reader.onerror = () => toast.error('Erro ao ler a imagem.')
+    reader.readAsDataURL(file)
+  }
+
+  // 2. Editor confirma o recorte → faz upload do JPEG quadrado gerado
+  async function uploadCroppedAvatar(blob: Blob) {
+    setCropSrc(null)
     setAvatarUploading(true)
     try {
       const path = `${user!.id}/avatar`
       const { error: uploadError } = await supabase.storage
         .from('avatars')
-        .upload(path, file, { upsert: true, contentType: file.type })
+        .upload(path, blob, { upsert: true, contentType: 'image/jpeg' })
 
       if (uploadError) throw uploadError
 
@@ -339,7 +352,6 @@ export default function SettingsPage() {
       toast.error('Erro ao enviar foto: ' + (err instanceof Error ? err.message : String(err)))
     } finally {
       setAvatarUploading(false)
-      if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
 
@@ -383,6 +395,14 @@ export default function SettingsPage() {
 
   return (
     <div className="max-w-4xl space-y-8">
+      {cropSrc && (
+        <AvatarCropModal
+          imageSrc={cropSrc}
+          onCancel={() => setCropSrc(null)}
+          onConfirm={uploadCroppedAvatar}
+        />
+      )}
+
       {/* Header */}
       <div>
         <h2 className="text-2xl font-bold">Configurações</h2>
@@ -395,7 +415,7 @@ export default function SettingsPage() {
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Perfil</p>
         </div>
         <div className="px-6">
-          <SettingRow label="Foto de perfil" description="Clique na foto para alterar. Formatos aceitos: JPG, PNG, GIF, WebP. Máximo 10MB.">
+          <SettingRow label="Foto de perfil" description="Escolha uma imagem e ajuste o enquadramento com zoom e recorte. Formatos: JPG, PNG, GIF, WebP. Máximo 10MB.">
             <div className="flex items-center gap-4">
               <div className="relative group">
                 <Avatar
@@ -423,7 +443,7 @@ export default function SettingsPage() {
                   type="file"
                   accept="image/jpeg,image/jpg,image/png,image/gif,image/webp"
                   className="hidden"
-                  onChange={uploadAvatar}
+                  onChange={onAvatarFileSelected}
                 />
               </div>
               <div>
