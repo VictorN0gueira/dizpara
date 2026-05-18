@@ -56,13 +56,15 @@ function AddLeadsDialog({
   const [search, setSearch]           = useState('')
   const [selected, setSelected]       = useState<Set<string>>(new Set())
   const [filterStatus, setFilterStatus] = useState('todos')
+  const [filterRegion, setFilterRegion] = useState('todos')
+  const [imgFailedIds, setImgFailedIds] = useState<Set<string>>(new Set())
 
   const { data: availableLeads = [], isLoading } = useQuery<DbLead[]>({
     queryKey: ['available-leads', group.id, existingLeadIds.join(',')],
     queryFn: async () => {
       let query = supabase
         .from('leads')
-        .select('id, name, email, phone, city, category, status, created_at')
+        .select('id, name, email, phone, city, state, category, status, photo_url, created_at')
         .order('name')
         .limit(500)
       if (existingLeadIds.length > 0) {
@@ -73,6 +75,12 @@ function AddLeadsDialog({
     },
     enabled: open,
   })
+
+  const uniqueStates = useMemo(() => {
+    const set = new Set<string>()
+    availableLeads.forEach(l => l.state && set.add(l.state))
+    return Array.from(set).sort()
+  }, [availableLeads])
 
   const filtered = useMemo(() => {
     let list = availableLeads
@@ -86,8 +94,9 @@ function AddLeadsDialog({
       )
     }
     if (filterStatus !== 'todos') list = list.filter(l => l.status === filterStatus)
+    if (filterRegion !== 'todos') list = list.filter(l => l.state === filterRegion)
     return list
-  }, [availableLeads, search, filterStatus])
+  }, [availableLeads, search, filterStatus, filterRegion])
 
   const toggleAll = useCallback(() => {
     setSelected(prev =>
@@ -119,30 +128,42 @@ function AddLeadsDialog({
     onError: (e: Error) => toast.error(e.message),
   })
 
-  function handleClose() { setSelected(new Set()); setSearch(''); setFilterStatus('todos'); onClose() }
+  function handleClose() {
+    setSelected(new Set()); setSearch(''); setFilterStatus('todos'); setFilterRegion('todos')
+    onClose()
+  }
 
   const allSelected  = filtered.length > 0 && selected.size === filtered.length
   const someSelected = selected.size > 0 && selected.size < filtered.length
 
   return (
     <Dialog open={open} onOpenChange={v => !v && handleClose()}>
-      <DialogContent className="max-w-2xl flex flex-col" style={{ maxHeight: '85vh' }}>
+      <DialogContent className="max-w-3xl flex flex-col gap-4" style={{ maxHeight: '88vh' }}>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: group.color }}>
-              <GroupIcon name={group.icon} size={14} className="text-white" />
+          <DialogTitle className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: group.color }}>
+              <GroupIcon name={group.icon} size={15} className="text-white" />
             </div>
-            Adicionar leads — &ldquo;{group.name}&rdquo;
+            <span className="truncate">Adicionar leads — &ldquo;{group.name}&rdquo;</span>
           </DialogTitle>
         </DialogHeader>
 
-        {/* Toolbar */}
-        <div className="flex items-center gap-2">
+        {/* Toolbar — busca + 2 filtros */}
+        <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            <Input placeholder="Buscar por nome, email, telefone, cidade..." value={search} onChange={e => setSearch(e.target.value)} className="pl-8 text-sm" />
+            <Input
+              placeholder="Buscar por nome, email, telefone, cidade..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="pl-9 h-10 text-sm"
+            />
             {search && (
-              <button className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setSearch('')}>
+              <button
+                type="button"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                onClick={() => setSearch('')}
+              >
                 <X size={13} />
               </button>
             )}
@@ -151,7 +172,7 @@ function AddLeadsDialog({
             <select
               value={filterStatus}
               onChange={e => setFilterStatus(e.target.value)}
-              className="h-9 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
+              className="h-10 w-full sm:w-44 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
             >
               <option value="todos">Todos os status</option>
               <option value="novo">Novo</option>
@@ -161,64 +182,108 @@ function AddLeadsDialog({
             </select>
             <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           </div>
+          {uniqueStates.length > 0 && (
+            <div className="relative">
+              <select
+                value={filterRegion}
+                onChange={e => setFilterRegion(e.target.value)}
+                className="h-10 w-full sm:w-40 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
+              >
+                <option value="todos">Todas as regiões</option>
+                {uniqueStates.map(uf => <option key={uf} value={uf}>{uf}</option>)}
+              </select>
+              <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            </div>
+          )}
         </div>
 
-        {/* Selecionar todos */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-          <button className="flex items-center gap-1.5 hover:text-foreground transition-colors" onClick={toggleAll}>
+        {/* Selecionar todos + contador */}
+        <div className="flex items-center justify-between text-xs px-1">
+          <button
+            type="button"
+            className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors font-medium"
+            onClick={toggleAll}
+          >
             {allSelected
-              ? <CheckSquare size={14} style={{ color: group.color }} />
-              : someSelected ? <CheckSquare size={14} /> : <Square size={14} />
+              ? <CheckSquare size={15} style={{ color: group.color }} weight="fill" />
+              : someSelected ? <CheckSquare size={15} /> : <Square size={15} />
             }
             {allSelected ? 'Desmarcar todos' : 'Selecionar todos'}
           </button>
-          <span>{filtered.length} lead{filtered.length !== 1 ? 's' : ''} disponíveis</span>
+          <span className="text-muted-foreground">
+            <span className="font-semibold text-foreground">{filtered.length}</span> lead{filtered.length !== 1 ? 's' : ''} dispon{filtered.length !== 1 ? 'íveis' : 'ível'}
+          </span>
         </div>
 
-        {/* Lista */}
-        <div className="flex-1 overflow-y-auto rounded-xl border divide-y" style={{ minHeight: 0, maxHeight: '45vh' }}>
+        {/* Lista — rows com mais espaço */}
+        <div className="flex-1 overflow-y-auto rounded-xl border divide-y" style={{ minHeight: 0, maxHeight: '52vh' }}>
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-muted-foreground">Carregando leads...</div>
+            <div className="p-10 text-center text-sm text-muted-foreground">Carregando leads...</div>
           ) : filtered.length === 0 ? (
-            <div className="p-10 text-center">
-              <UsersThree size={32} className="text-muted-foreground/30 mx-auto mb-2" />
+            <div className="p-12 text-center">
+              <UsersThree size={36} className="text-muted-foreground/30 mx-auto mb-2" />
               <p className="text-sm text-muted-foreground">
-                {availableLeads.length === 0 ? 'Todos os leads já estão neste grupo' : 'Nenhum resultado para essa busca'}
+                {availableLeads.length === 0 ? 'Todos os leads já estão neste grupo' : 'Nenhum resultado para os filtros aplicados'}
               </p>
             </div>
           ) : (
             filtered.map(lead => {
               const isSel = selected.has(lead.id)
+              const hasPhoto = lead.photo_url && !imgFailedIds.has(lead.id)
               return (
                 <button
-                  key={lead.id} onClick={() => toggle(lead.id)}
-                  className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-muted/50 transition-colors"
-                  style={isSel ? { background: `${group.color}0d` } : {}}
+                  key={lead.id} type="button" onClick={() => toggle(lead.id)}
+                  className="w-full text-left px-4 py-3.5 flex items-center gap-3.5 hover:bg-muted/40 transition-colors"
+                  style={isSel ? { background: `${group.color}0f` } : {}}
                 >
+                  {/* Checkbox */}
                   <div
                     className="w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-all"
                     style={isSel ? { background: group.color, borderColor: group.color } : { borderColor: '#d1d5db' }}
                   >
                     {isSel && <Check size={11} className="text-white" weight="bold" />}
                   </div>
-                  <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0" style={{ background: isSel ? group.color : '#94a3b8' }}>
-                    {lead.name.slice(0, 1).toUpperCase()}
+                  {/* Avatar — foto se houver, senão letra */}
+                  <div className="w-10 h-10 rounded-xl overflow-hidden flex-shrink-0 ring-1 ring-border/50 bg-muted">
+                    {hasPhoto ? (
+                      <img
+                        src={lead.photo_url!}
+                        alt={lead.name}
+                        className="w-full h-full object-cover"
+                        onError={() => setImgFailedIds(prev => new Set(prev).add(lead.id))}
+                      />
+                    ) : (
+                      <div
+                        className="w-full h-full flex items-center justify-center text-sm font-bold text-white"
+                        style={{ background: isSel ? group.color : '#94a3b8' }}
+                      >
+                        {lead.name.slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
                   </div>
+                  {/* Info */}
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">{lead.name}</p>
-                    <div className="flex items-center gap-3 mt-0.5">
+                    <p className="text-sm font-semibold text-foreground truncate">{lead.name}</p>
+                    <div className="flex items-center gap-x-3 gap-y-0.5 mt-0.5 flex-wrap">
                       {lead.email && (
-                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground truncate max-w-[160px]">
-                          <EnvelopeSimple size={10} />{lead.email}
+                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground truncate max-w-[180px]">
+                          <EnvelopeSimple size={10} className="flex-shrink-0" />{lead.email}
                         </span>
                       )}
-                      {lead.city && (
+                      {lead.phone && (
                         <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                          <MapPin size={10} />{lead.city}
+                          <Phone size={10} className="flex-shrink-0" />{lead.phone}
+                        </span>
+                      )}
+                      {(lead.city || lead.state) && (
+                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <MapPin size={10} className="flex-shrink-0" />
+                          {[lead.city, lead.state].filter(Boolean).join(' · ')}
                         </span>
                       )}
                     </div>
                   </div>
+                  {/* Status badge */}
                   <Badge variant={STATUS_VARIANT[lead.status] ?? 'secondary'} className="text-[10px] flex-shrink-0">
                     {STATUS_LABEL[lead.status] ?? lead.status}
                   </Badge>
