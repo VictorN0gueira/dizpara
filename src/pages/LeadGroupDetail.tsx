@@ -57,6 +57,7 @@ function AddLeadsDialog({
   const [selected, setSelected]       = useState<Set<string>>(new Set())
   const [filterStatus, setFilterStatus] = useState('todos')
   const [filterRegion, setFilterRegion] = useState('todos')
+  const [filterTag, setFilterTag] = useState('todos')
   const [imgFailedIds, setImgFailedIds] = useState<Set<string>>(new Set())
 
   const { data: availableLeads = [], isLoading } = useQuery<DbLead[]>({
@@ -64,7 +65,7 @@ function AddLeadsDialog({
     queryFn: async () => {
       let query = supabase
         .from('leads')
-        .select('id, name, email, phone, city, state, category, status, photo_url, created_at')
+        .select('id, name, email, phone, city, state, category, status, photo_url, tags, created_at')
         .order('name')
         .limit(500)
       if (existingLeadIds.length > 0) {
@@ -82,6 +83,12 @@ function AddLeadsDialog({
     return Array.from(set).sort()
   }, [availableLeads])
 
+  const uniqueTags = useMemo(() => {
+    const set = new Set<string>()
+    availableLeads.forEach(l => l.tags?.forEach(t => t && set.add(t)))
+    return Array.from(set).sort()
+  }, [availableLeads])
+
   const filtered = useMemo(() => {
     let list = availableLeads
     if (search) {
@@ -95,8 +102,9 @@ function AddLeadsDialog({
     }
     if (filterStatus !== 'todos') list = list.filter(l => l.status === filterStatus)
     if (filterRegion !== 'todos') list = list.filter(l => l.state === filterRegion)
+    if (filterTag !== 'todos') list = list.filter(l => l.tags?.includes(filterTag))
     return list
-  }, [availableLeads, search, filterStatus, filterRegion])
+  }, [availableLeads, search, filterStatus, filterRegion, filterTag])
 
   const toggleAll = useCallback(() => {
     setSelected(prev =>
@@ -129,7 +137,8 @@ function AddLeadsDialog({
   })
 
   function handleClose() {
-    setSelected(new Set()); setSearch(''); setFilterStatus('todos'); setFilterRegion('todos')
+    setSelected(new Set()); setSearch('')
+    setFilterStatus('todos'); setFilterRegion('todos'); setFilterTag('todos')
     onClose()
   }
 
@@ -191,6 +200,19 @@ function AddLeadsDialog({
               >
                 <option value="todos">Todas as regiões</option>
                 {uniqueStates.map(uf => <option key={uf} value={uf}>{uf}</option>)}
+              </select>
+              <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            </div>
+          )}
+          {uniqueTags.length > 0 && (
+            <div className="relative">
+              <select
+                value={filterTag}
+                onChange={e => setFilterTag(e.target.value)}
+                className="h-10 w-full sm:w-40 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
+              >
+                <option value="todos">Todas as tags</option>
+                {uniqueTags.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
               <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             </div>
