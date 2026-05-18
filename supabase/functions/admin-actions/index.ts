@@ -3,7 +3,8 @@
 // Nenhuma outra função admin deve aceitar mutações — toda escrita passa por aqui.
 
 import {
-  requireAdmin, auditLog, jsonResponse, corsHeaders, AdminAuthError, isTargetPlatformAdmin,
+  requireAdmin, auditLog, jsonResponse, corsHeaders, AdminAuthError,
+  isTargetPlatformAdmin, isValidUuid, isValidEmail,
 } from '../_shared/admin-auth.ts'
 
 const PLAN_DEFAULT_LIMITS: Record<string, number> = {
@@ -19,10 +20,10 @@ interface Payload {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders() })
+    return new Response('ok', { headers: corsHeaders(req) })
   }
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Método não permitido' }, 405)
+    return jsonResponse({ error: 'Método não permitido' }, 405, req)
   }
 
   let ctx
@@ -74,9 +75,9 @@ Deno.serve(async (req) => {
 // ─── Handlers ────────────────────────────────────────────────────────────────
 
 async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const orgId   = String(p.org_id ?? '')
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId   = p.org_id
   const newPlan = String(p.plan ?? '')
-  if (!orgId) return jsonResponse({ error: 'org_id obrigatório' }, 400)
   if (!['inicial', 'pro', 'business'].includes(newPlan)) {
     return jsonResponse({ error: 'plan inválido' }, 400)
   }
@@ -99,7 +100,8 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
   if (uErr) throw uErr
 
   // Também atualiza a subscription pra refletir o plano (sem mexer em Stripe — ação admin)
-  await ctx.adminClient
+  // Falha aqui não é fatal (org já tem plan novo), mas registramos no metadata.
+  const { error: subErr } = await ctx.adminClient
     .from('subscriptions')
     .update({ plan: newPlan, status: 'active' })
     .eq('org_id', orgId)
@@ -109,16 +111,17 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     target_org_id: orgId,
     before,
     after,
+    metadata: subErr ? { subscription_update_error: subErr.message } : undefined,
   })
-  return jsonResponse({ ok: true, audit_id: auditId, after })
+  return jsonResponse({ ok: true, audit_id: auditId, after, subscription_warning: subErr?.message ?? null })
 }
 
 async function updateOrgLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const orgId = String(p.org_id ?? '')
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
   const newLimit = Number(p.leads_limit)
-  if (!orgId) return jsonResponse({ error: 'org_id obrigatório' }, 400)
-  if (!Number.isFinite(newLimit) || newLimit < 0) {
-    return jsonResponse({ error: 'leads_limit inválido' }, 400)
+  if (!Number.isFinite(newLimit) || newLimit < 0 || newLimit > 10_000_000) {
+    return jsonResponse({ error: 'leads_limit inválido (0 a 10.000.000)' }, 400)
   }
 
   const { data: before, error: bErr } = await ctx.adminClient
@@ -143,18 +146,24 @@ async function updateOrgLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
 }
 
 async function createUserOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const email     = String(p.email ?? '').trim().toLowerCase()
+  const emailRaw  = String(p.email ?? '').trim().toLowerCase()
   const password  = String(p.password ?? '')
-  const userName  = String(p.user_name ?? '').trim() || email.split('@')[0]
+  const userName  = String(p.user_name ?? '').trim() || emailRaw.split('@')[0]
   const orgName   = String(p.org_name ?? '').trim() || `${userName}'s Org`
   const plan      = String(p.plan ?? 'inicial')
   const leadsLimit = typeof p.leads_limit === 'number' && p.leads_limit > 0
     ? Math.floor(p.leads_limit)
     : PLAN_DEFAULT_LIMITS[plan] ?? 2500
 
-  if (!email || !email.includes('@')) return jsonResponse({ error: 'Email inválido' }, 400)
-  if (password.length < 8) return jsonResponse({ error: 'Senha precisa ter ao menos 8 caracteres' }, 400)
+  if (!isValidEmail(emailRaw)) return jsonResponse({ error: 'Email inválido' }, 400)
+  if (password.length < 8 || password.length > 128) {
+    return jsonResponse({ error: 'Senha deve ter entre 8 e 128 caracteres' }, 400)
+  }
+  if (userName.length > 80) return jsonResponse({ error: 'Nome muito longo (máx 80)' }, 400)
+  if (orgName.length > 80) return jsonResponse({ error: 'Nome da org muito longo (máx 80)' }, 400)
   if (!['inicial', 'pro', 'business'].includes(plan)) return jsonResponse({ error: 'plan inválido' }, 400)
+  if (leadsLimit > 10_000_000) return jsonResponse({ error: 'leads_limit excessivo' }, 400)
+  const email = emailRaw
 
   // 1) Cria user em auth (já confirmado, sem precisar de email check)
   const { data: created, error: createErr } = await ctx.adminClient.auth.admin.createUser({
@@ -217,9 +226,9 @@ async function createUserOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
 }
 
 async function suspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const orgId  = String(p.org_id ?? '')
-  const reason = String(p.reason ?? '').trim() || 'Suspensa por administrador'
-  if (!orgId) return jsonResponse({ error: 'org_id obrigatório' }, 400)
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId  = p.org_id
+  const reason = (String(p.reason ?? '').trim() || 'Suspensa por administrador').slice(0, 500)
 
   const { data: before } = await ctx.adminClient
     .from('organizations').select('id, name, suspended_at, suspended_reason').eq('id', orgId).maybeSingle()
@@ -262,8 +271,8 @@ async function suspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
 }
 
 async function unsuspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const orgId = String(p.org_id ?? '')
-  if (!orgId) return jsonResponse({ error: 'org_id obrigatório' }, 400)
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
 
   const { data: before } = await ctx.adminClient
     .from('organizations').select('id, name, suspended_at, suspended_reason').eq('id', orgId).maybeSingle()
@@ -286,9 +295,9 @@ async function unsuspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Re
 }
 
 async function grantAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const userId = String(p.user_id ?? '')
-  const notes  = typeof p.notes === 'string' ? p.notes : null
-  if (!userId) return jsonResponse({ error: 'user_id obrigatório' }, 400)
+  if (!isValidUuid(p.user_id)) return jsonResponse({ error: 'user_id inválido (esperado UUID)' }, 400)
+  const userId = p.user_id
+  const notes  = typeof p.notes === 'string' ? p.notes.slice(0, 500) : null
 
   // Confirma que o user existe
   const { data: { user }, error: uErr } = await ctx.adminClient.auth.admin.getUserById(userId)
@@ -311,25 +320,21 @@ async function grantAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
 }
 
 async function revokeAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const userId = String(p.user_id ?? '')
-  if (!userId) return jsonResponse({ error: 'user_id obrigatório' }, 400)
-
-  // Proteção: não pode revogar a si mesmo se for o último admin
-  const { count, error: cErr } = await ctx.adminClient
-    .from('platform_admins')
-    .select('*', { count: 'exact', head: true })
-  if (cErr) throw cErr
-  if ((count ?? 0) <= 1 && userId === ctx.adminId) {
-    return jsonResponse({ error: 'Não pode revogar o último platform admin' }, 400)
-  }
+  if (!isValidUuid(p.user_id)) return jsonResponse({ error: 'user_id inválido (esperado UUID)' }, 400)
+  const userId = p.user_id
 
   const { data: { user } } = await ctx.adminClient.auth.admin.getUserById(userId)
 
-  const { error: delErr } = await ctx.adminClient
-    .from('platform_admins')
-    .delete()
-    .eq('user_id', userId)
-  if (delErr) throw delErr
+  // RPC atômica: usa advisory_xact_lock pra serializar checks de "último admin",
+  // evitando race condition se 2 admins clicam revoke simultaneamente.
+  const { data, error } = await ctx.adminClient.rpc('revoke_platform_admin', { p_user_id: userId })
+  if (error) {
+    // O raise exception da função vem como erro normal com check_violation
+    return jsonResponse({ error: error.message }, 400)
+  }
+  if (data !== true) {
+    return jsonResponse({ error: 'Usuário não era platform admin' }, 404)
+  }
 
   const auditId = await auditLog(ctx, {
     action: 'revoke_admin',
@@ -340,9 +345,9 @@ async function revokeAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Rec
 }
 
 async function renameOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const orgId   = String(p.org_id ?? '')
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId   = p.org_id
   const newName = String(p.name ?? '').trim()
-  if (!orgId)   return jsonResponse({ error: 'org_id obrigatório' }, 400)
   if (newName.length < 2 || newName.length > 80) {
     return jsonResponse({ error: 'Nome deve ter entre 2 e 80 caracteres' }, 400)
   }
@@ -364,8 +369,8 @@ async function renameOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
 }
 
 async function resetOrgLeadsCycle(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const orgId = String(p.org_id ?? '')
-  if (!orgId) return jsonResponse({ error: 'org_id obrigatório' }, 400)
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
 
   const { data: before } = await ctx.adminClient
     .from('organizations').select('id, name, leads_used, leads_cycle_start').eq('id', orgId).maybeSingle()
@@ -384,9 +389,9 @@ async function resetOrgLeadsCycle(ctx: Awaited<ReturnType<typeof requireAdmin>>,
 }
 
 async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const orgId = String(p.org_id ?? '')
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
   const confirmName = String(p.confirm_name ?? '').trim()
-  if (!orgId) return jsonResponse({ error: 'org_id obrigatório' }, 400)
 
   const { data: before } = await ctx.adminClient
     .from('organizations').select('id, name, slug, plan, leads_used').eq('id', orgId).maybeSingle()
@@ -414,16 +419,33 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
     }
   }
 
-  // CASCADE deleta profiles, subscriptions, leads, campaigns, etc. (FKs com ON DELETE CASCADE)
+  // 1) Deletar auth.users PRIMEIRO — cascade limpa profile (profiles.id FK ON DELETE CASCADE).
+  //    Paralelizado pra evitar timeout em orgs com muitos usuários.
+  const deleteResults = await Promise.allSettled(
+    userIds.map(uid => ctx.adminClient.auth.admin.deleteUser(uid))
+  )
+  const failedDeletes = deleteResults
+    .map((r, i) => r.status === 'rejected' || (r.status === 'fulfilled' && r.value.error)
+      ? userIds[i] : null)
+    .filter((x): x is string => x !== null)
+
+  // 2) Deletar org explicitamente (cascade pra subscriptions, leads, campaigns, etc.)
+  //    Se tudo correu bem no passo 1, profiles já estão deletados; cascade é idempotente.
   const { error: delErr } = await ctx.adminClient
     .from('organizations').delete().eq('id', orgId)
-  if (delErr) throw delErr
-
-  // Deleta os auth.users que pertenciam à org (não há cascade no auth.users)
-  const failedDeletes: string[] = []
-  for (const uid of userIds) {
-    const { error } = await ctx.adminClient.auth.admin.deleteUser(uid)
-    if (error) failedDeletes.push(uid)
+  if (delErr) {
+    // Org não foi deletada — registra erro mas mantém auth.users que foram deletados
+    const auditId = await auditLog(ctx, {
+      action: 'delete_org',
+      target_org_id: orgId,
+      before,
+      metadata: { partial: true, deleted_users: userIds.length - failedDeletes.length, failed_user_deletes: failedDeletes, org_delete_error: delErr.message },
+    })
+    return jsonResponse({
+      ok: false,
+      error: `Org não pôde ser deletada (alguns usuários já foram): ${delErr.message}`,
+      audit_id: auditId,
+    }, 500)
   }
 
   const auditId = await auditLog(ctx, {
@@ -441,8 +463,8 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
 }
 
 async function updateUserProfile(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const userId = String(p.user_id ?? '')
-  if (!userId) return jsonResponse({ error: 'user_id obrigatório' }, 400)
+  if (!isValidUuid(p.user_id)) return jsonResponse({ error: 'user_id inválido (esperado UUID)' }, 400)
+  const userId = p.user_id
 
   // Anti-lateral-movement: não permite editar perfil de outro platform admin
   // (revogar acesso admin antes, depois editar).
@@ -484,10 +506,12 @@ async function updateUserProfile(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
 }
 
 async function resetUserPassword(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const userId = String(p.user_id ?? '')
+  if (!isValidUuid(p.user_id)) return jsonResponse({ error: 'user_id inválido (esperado UUID)' }, 400)
+  const userId = p.user_id
   const newPassword = String(p.new_password ?? '')
-  if (!userId) return jsonResponse({ error: 'user_id obrigatório' }, 400)
-  if (newPassword.length < 8) return jsonResponse({ error: 'Senha precisa ter ao menos 8 caracteres' }, 400)
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return jsonResponse({ error: 'Senha deve ter entre 8 e 128 caracteres' }, 400)
+  }
 
   // Anti-lateral-movement: não permite mexer em outro platform admin.
   // Pra resetar senha de outro admin, revogue o admin dele primeiro.
@@ -513,8 +537,8 @@ async function resetUserPassword(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
 }
 
 async function deleteUser(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
-  const userId = String(p.user_id ?? '')
-  if (!userId) return jsonResponse({ error: 'user_id obrigatório' }, 400)
+  if (!isValidUuid(p.user_id)) return jsonResponse({ error: 'user_id inválido (esperado UUID)' }, 400)
+  const userId = p.user_id
   if (userId === ctx.adminId) return jsonResponse({ error: 'Não pode deletar a si mesmo' }, 400)
 
   // Anti-lateral-movement: bloqueia deletar outro platform admin.

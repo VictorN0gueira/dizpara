@@ -57,7 +57,9 @@ export async function requireAdmin(req: Request): Promise<AdminContext> {
   }
 }
 
-// Helper pra registrar audit log de forma consistente
+// Helper pra registrar audit log de forma consistente.
+// IMPORTANTE: dá throw em falha — não fazemos mutação silenciosa sem trilha.
+// Se audit falhar, a ação já rolou no banco e o admin recebe 500 (deve verificar manualmente).
 export async function auditLog(
   ctx: AdminContext,
   entry: {
@@ -68,7 +70,7 @@ export async function auditLog(
     after?: unknown
     metadata?: unknown
   },
-): Promise<string | null> {
+): Promise<string> {
   const { data, error } = await ctx.adminClient
     .from('admin_audit_log')
     .insert({
@@ -83,11 +85,25 @@ export async function auditLog(
     })
     .select('id')
     .single()
-  if (error) {
-    console.error('[admin-audit] falha ao gravar audit:', error)
-    return null
+  if (error || !data) {
+    console.error('[admin-audit] FALHA CRÍTICA ao gravar audit:', error)
+    throw new Error('Falha ao gravar audit log — verifique manualmente se a ação foi aplicada')
   }
   return data.id
+}
+
+// Validador de UUID v4 — bloqueia payloads malformados antes de chegar no Postgres
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export function isValidUuid(v: unknown): v is string {
+  return typeof v === 'string' && UUID_RE.test(v)
+}
+
+// Validador de email — RFC simplificado mas rigoroso o suficiente pra bloquear lixo
+// (`@`, `foo@`, `@bar`, etc.) que passariam num `.includes('@')`.
+// Deixa o Supabase Auth fazer a validação final.
+const EMAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/
+export function isValidEmail(v: unknown): v is string {
+  return typeof v === 'string' && v.length <= 254 && EMAIL_RE.test(v)
 }
 
 export function jsonResponse(body: unknown, status = 200, req?: Request) {
