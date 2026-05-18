@@ -24,8 +24,40 @@ export interface DbOrganization {
   leads_used: number
   leads_limit: number
   leads_cycle_start: string | null
+  suspended_at: string | null
+  suspended_reason: string | null
+  suspended_by: string | null
   created_at: string
   updated_at: string
+}
+
+export interface DbPlatformAdmin {
+  user_id: string
+  granted_by: string | null
+  granted_at: string
+  notes: string | null
+}
+
+export type AdminAction =
+  | 'update_org_plan'
+  | 'update_org_leads'
+  | 'create_user_org'
+  | 'suspend_org'
+  | 'unsuspend_org'
+  | 'grant_admin'
+  | 'revoke_admin'
+
+export interface DbAdminAuditLog {
+  id: string
+  admin_id: string
+  action: AdminAction
+  target_org_id: string | null
+  target_user_id: string | null
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  metadata: Record<string, unknown> | null
+  ip_address: string | null
+  created_at: string
 }
 
 export interface DbProfile {

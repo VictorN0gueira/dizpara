@@ -14,9 +14,14 @@ import {
   CaretRight,
   Lightning,
   Robot,
+  Crown,
+  Buildings,
+  ListChecks,
+  Shield,
 } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { useOrg } from '@/contexts/OrgContext'
+import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
 
 interface NavItem {
   label: string
@@ -27,6 +32,7 @@ interface NavItem {
 interface NavGroup {
   label: string
   items: NavItem[]
+  accent?: 'purple'
 }
 
 const navGroups: NavGroup[] = [
@@ -67,9 +73,21 @@ const planLabels: Record<string, string> = {
   business: 'Business',
 }
 
+const adminGroup: NavGroup = {
+  label: 'Admin',
+  accent: 'purple',
+  items: [
+    { label: 'Visão Geral', href: '/admin/dashboard', icon: Crown },
+    { label: 'Organizações', href: '/admin/orgs', icon: Buildings },
+    { label: 'Usuários', href: '/admin/users', icon: UsersThree },
+    { label: 'Auditoria', href: '/admin/audit', icon: ListChecks },
+  ],
+}
+
 function isItemActive(href: string, pathname: string) {
   if (href === '/campaigns') return pathname === '/campaigns' || pathname.startsWith('/campaigns/')
   if (href === '/groups')    return pathname === '/groups'    || pathname.startsWith('/groups/')
+  if (href === '/admin/orgs') return pathname === '/admin/orgs' || pathname.startsWith('/admin/orgs/')
   return pathname === href
 }
 
@@ -77,6 +95,8 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false)
   const location = useLocation()
   const { org, leadsUsed, leadsLimit, leadsPercent, plan } = useOrg()
+  const { data: isPlatformAdmin } = usePlatformAdmin()
+  const groups = isPlatformAdmin ? [...navGroups, adminGroup] : navGroups
 
   return (
     <aside
@@ -104,10 +124,16 @@ export default function Sidebar() {
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-4 space-y-5 px-3">
-        {navGroups.map((group) => (
-          <div key={group.label}>
+        {groups.map((group) => {
+          const isAdminGrp = group.accent === 'purple'
+          return (
+          <div key={group.label} className={isAdminGrp ? 'pt-3 mt-3 border-t border-purple-500/20' : ''}>
             {!collapsed && (
-              <p className="text-[10px] font-black uppercase tracking-[0.13em] text-zinc-400 dark:text-zinc-600 px-2 mb-1.5">
+              <p className={cn(
+                'text-[10px] font-black uppercase tracking-[0.13em] px-2 mb-1.5 flex items-center gap-1',
+                isAdminGrp ? 'text-purple-500 dark:text-purple-400' : 'text-zinc-400 dark:text-zinc-600',
+              )}>
+                {isAdminGrp && <Shield size={10} weight="fill" />}
                 {group.label}
               </p>
             )}
@@ -122,8 +148,12 @@ export default function Sidebar() {
                     className={cn(
                       'flex items-center rounded-xl px-2.5 py-2 text-sm font-semibold transition-all duration-150 group',
                       active
-                        ? 'bg-brand-navy text-white shadow-sm'
-                        : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100',
+                        ? isAdminGrp
+                          ? 'bg-purple-600 text-white shadow-sm'
+                          : 'bg-brand-navy text-white shadow-sm'
+                        : isAdminGrp
+                          ? 'text-purple-600/80 dark:text-purple-400/80 hover:bg-purple-500/10 hover:text-purple-600 dark:hover:text-purple-300'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100',
                       collapsed && 'justify-center px-0 w-10 h-10 mx-auto',
                     )}
                   >
@@ -133,7 +163,11 @@ export default function Sidebar() {
                       className={cn(
                         'flex-shrink-0 transition-colors',
                         !collapsed && 'mr-2.5',
-                        active ? 'text-white' : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
+                        active
+                          ? 'text-white'
+                          : isAdminGrp
+                            ? 'text-purple-500/70 dark:text-purple-400/70 group-hover:text-purple-600 dark:group-hover:text-purple-300'
+                            : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
                       )}
                     />
                     {!collapsed && (
@@ -144,7 +178,8 @@ export default function Sidebar() {
               })}
             </div>
           </div>
-        ))}
+          )
+        })}
       </nav>
 
       {/* Usage + Plan */}

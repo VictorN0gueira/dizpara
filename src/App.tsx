@@ -30,6 +30,18 @@ const LeadGroupsPage = lazy(() => import('@/pages/LeadGroups'))
 const LeadGroupDetailPage = lazy(() => import('@/pages/LeadGroupDetail'))
 const AutomationsPage = lazy(() => import('@/pages/Automations'))
 
+// Lazy — admin pages
+const AdminDashboardPage = lazy(() => import('@/pages/admin/AdminDashboard'))
+const AdminOrgsPage      = lazy(() => import('@/pages/admin/AdminOrgs'))
+const AdminOrgDetailPage = lazy(() => import('@/pages/admin/AdminOrgDetail'))
+const AdminUsersPage     = lazy(() => import('@/pages/admin/AdminUsers'))
+const AdminAuditPage     = lazy(() => import('@/pages/admin/AdminAudit'))
+
+// Admin guard
+const RequireAdmin = lazy(() =>
+  import('@/components/admin/RequireAdmin').then(m => ({ default: m.RequireAdmin })),
+)
+
 // Tela de carregamento centralizada — substitui todos os "return null"
 function AppLoadingScreen() {
   return (
@@ -126,6 +138,14 @@ export default function App() {
           <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><BillingPage /></Suspense>} />
           <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />
           <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><AutomationsPage /></Suspense>} />
+
+          {/* Admin (platform admins only — guard via RequireAdmin redireciona pra /dashboard) */}
+          <Route path="/admin/dashboard" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminDashboardPage /></RequireAdmin></Suspense>} />
+          <Route path="/admin/orgs" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminOrgsPage /></RequireAdmin></Suspense>} />
+          <Route path="/admin/orgs/:id" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminOrgDetailPage /></RequireAdmin></Suspense>} />
+          <Route path="/admin/users" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminUsersPage /></RequireAdmin></Suspense>} />
+          <Route path="/admin/audit" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminAuditPage /></RequireAdmin></Suspense>} />
+
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
       </Routes>

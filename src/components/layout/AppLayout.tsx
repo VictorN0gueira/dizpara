@@ -1,12 +1,14 @@
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom'
-import { WarningCircle } from '@phosphor-icons/react'
+import { WarningCircle, Shield } from '@phosphor-icons/react'
 import Sidebar from './Sidebar'
 import Header from './Header'
+import { SuspendedScreen } from './SuspendedScreen'
 import { useOrg } from '@/contexts/OrgContext'
 
 export default function AppLayout() {
-  const { needsPlan, isInGrace, isOverdue, graceDaysLeft, loading } = useOrg()
+  const { org, needsPlan, isInGrace, isOverdue, graceDaysLeft, loading } = useOrg()
   const location = useLocation()
+  const isAdminRoute = location.pathname.startsWith('/admin')
 
   // Durante carregamento inicial da org, mantém o shell visível com spinner no conteúdo
   // para evitar tela branca. NÃO retorna null.
@@ -24,6 +26,11 @@ export default function AppLayout() {
     )
   }
 
+  // Org suspensa — bloqueia tudo antes do gate de billing
+  if (org?.suspended_at) {
+    return <SuspendedScreen reason={org.suspended_reason} />
+  }
+
   // Sem plano pago — onboarding gate
   if (needsPlan && location.pathname !== '/billing') {
     return <Navigate to="/billing?welcome=true" replace />
@@ -39,6 +46,16 @@ export default function AppLayout() {
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
+
+        {/* Banner de Modo Admin — sempre visivel em /admin/* */}
+        {isAdminRoute && (
+          <div className="flex items-center gap-2 px-5 py-2 bg-purple-500/10 dark:bg-purple-500/15 border-b border-purple-500/30 flex-shrink-0">
+            <Shield size={14} weight="fill" className="text-purple-500 dark:text-purple-400 flex-shrink-0" />
+            <p className="text-xs text-purple-700 dark:text-purple-300 font-medium">
+              Modo Admin — você está visualizando e editando dados de TODA a plataforma. Aja com cuidado.
+            </p>
+          </div>
+        )}
 
         {/* Banner de aviso durante o grace period */}
         {isInGrace && (
