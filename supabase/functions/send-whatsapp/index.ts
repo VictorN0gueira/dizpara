@@ -155,6 +155,20 @@ Deno.serve(async (req) => {
   const workEnd: string | null = campaign.work_hours_end ?? null
   const endAt: string | null = campaign.end_at ?? null
 
+  // Pausa cooperativa: se o admin pausou a campanha, interrompemos sem
+  // mexer em status. As próximas re-invocações (manual ou self-recurse)
+  // ficam bloqueadas até alguém retomar via UI/RPC.
+  if (campaign.status === 'pausada') {
+    return new Response(JSON.stringify({ sent: 0, paused: true, message: 'Campanha pausada' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  if (campaign.status === 'concluida' || campaign.status === 'erro') {
+    return new Response(JSON.stringify({ sent: 0, message: `Campanha ${campaign.status}` }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
   // Verificar encerramento automático por data/hora
   if (endAt && new Date() > new Date(endAt)) {
     const { data: finalCampaign } = await supabase

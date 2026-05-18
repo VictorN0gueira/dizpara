@@ -123,10 +123,29 @@ Deno.serve(async (req) => {
     }
   }
 
-  await supabase.from('campaigns').update({
-    status: 'enviando',
-    started_at: new Date().toISOString(),
-  }).eq('id', campaign_id)
+  // Pausa cooperativa: se o status atual da campanha for 'pausada', interrompe
+  // imediatamente sem mexer em status (admin pausou). started_at já foi setado
+  // na primeira chamada — mantemos.
+  const currentStatus = campaign.status as string
+  if (currentStatus === 'pausada') {
+    return new Response(JSON.stringify({ sent: 0, paused: true, message: 'Campanha pausada' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  if (currentStatus === 'concluida' || currentStatus === 'erro') {
+    return new Response(JSON.stringify({ sent: 0, message: `Campanha ${currentStatus}` }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Marca como 'enviando' apenas se ainda não estava (preserva started_at original
+  // pra que retomadas não sobrescrevam o início real da campanha).
+  if (currentStatus !== 'enviando') {
+    await supabase.from('campaigns').update({
+      status: 'enviando',
+      started_at: campaign.started_at ?? new Date().toISOString(),
+    }).eq('id', campaign_id)
+  }
 
   const { data: recipients } = await supabase
     .from('campaign_recipients')

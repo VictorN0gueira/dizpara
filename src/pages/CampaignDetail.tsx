@@ -17,6 +17,9 @@ import {
   DownloadSimple,
   ShieldCheck,
   Hourglass,
+  Pause,
+  Play,
+  ArrowCounterClockwise,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -24,6 +27,7 @@ import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import type { DbCampaign, DbCampaignRecipient, RecipientStatus } from '@/types/database'
 
@@ -164,6 +168,75 @@ export default function CampaignDetailPage() {
     onError: (err: Error) => toast.error(err.message),
   })
 
+  const { confirm, dialog: confirmDialog } = useAlertDialog()
+
+  // ─── Pausar ────────────────────────────────────────────────────────────
+  // RPC pause_campaign valida org_id via my_org_id() e só aceita 'enviando'/'agendada'.
+  // A Edge Function send-* respeita 'pausada' cooperativamente — batches em
+  // andamento podem terminar mas a próxima recursão é bloqueada.
+  const pauseMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await db.rpc('pause_campaign', { p_id: id! })
+      if (error) throw new Error(error.message)
+      return data as string
+    },
+    onSuccess: () => {
+      toast.success('Campanha pausada — os envios em andamento terminam, novos lotes ficam parados')
+      invalidateCampaigns(qc)
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // ─── Retomar ───────────────────────────────────────────────────────────
+  // Muda status pra 'enviando' (RPC) e RE-DISPARA a Edge Function pra
+  // processar os recipients que ainda estão 'pendente'.
+  const resumeMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await db.rpc('resume_campaign', { p_id: id! })
+      if (error) throw new Error(error.message)
+
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Não autenticado')
+      const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+      const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ campaign_id: id }),
+      })
+      if (!res.ok) {
+        const err = await res.json()
+        throw new Error(err.error ?? 'Erro ao retomar')
+      }
+      return res.json()
+    },
+    onSuccess: () => {
+      toast.success('Campanha retomada — continuando de onde parou')
+      invalidateCampaigns(qc)
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // ─── Reiniciar ─────────────────────────────────────────────────────────
+  // RPC restart_campaign reseta TODOS os recipients pra 'pendente', zera
+  // contadores e timestamps. Status volta pra 'rascunho' — usuário aperta
+  // "Disparar" depois pra iniciar de novo.
+  const restartMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await db.rpc('restart_campaign', { p_id: id! })
+      if (error) throw new Error(error.message)
+      return data as number
+    },
+    onSuccess: (resetCount) => {
+      toast.success(`Campanha reiniciada — ${resetCount} destinatário${resetCount !== 1 ? 's' : ''} resetado${resetCount !== 1 ? 's' : ''}. Aperte "Disparar" pra começar.`)
+      invalidateCampaigns(qc)
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
   const retryFailedMutation = useMutation({
     mutationFn: async () => {
       const failed = recipients?.filter(r => r.status === 'falhou') ?? []
@@ -282,7 +355,7 @@ export default function CampaignDetailPage() {
           )}
         </div>
 
-        <div className="flex gap-2 flex-shrink-0">
+        <div className="flex gap-2 flex-shrink-0 flex-wrap">
           {failedCount > 0 && (
             <Button
               variant="outline"
@@ -294,7 +367,55 @@ export default function CampaignDetailPage() {
               Reenviar falhas ({failedCount})
             </Button>
           )}
-          {(campaign.status === 'rascunho' || campaign.status === 'pausada') && (
+
+          {/* Pausar: visível enquanto envia */}
+          {campaign.status === 'enviando' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => pauseMutation.mutate()}
+              disabled={pauseMutation.isPending}
+            >
+              <Pause size={14} weight="fill" />
+              Pausar
+            </Button>
+          )}
+
+          {/* Retomar: visível quando pausada */}
+          {campaign.status === 'pausada' && (
+            <Button
+              size="sm"
+              onClick={() => resumeMutation.mutate()}
+              disabled={resumeMutation.isPending}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <Play size={14} weight="fill" />
+              Retomar
+            </Button>
+          )}
+
+          {/* Reiniciar: visível em estados não-rodando, com confirmação */}
+          {['concluida', 'pausada', 'erro'].includes(campaign.status) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => confirm({
+                title: `Reiniciar campanha "${campaign.name}"?`,
+                description: `Todos os ${campaign.total_recipients} destinatário${campaign.total_recipients !== 1 ? 's' : ''} voltam para "pendente" (incluindo os que já receberam). Contadores zerados, histórico de envios perdido. A campanha vira "rascunho" — aperte "Disparar" depois pra iniciar do zero. Esta ação é irreversível.`,
+                confirmLabel: 'Reiniciar do zero',
+                variant: 'destructive',
+                onConfirm: () => restartMutation.mutate(),
+              })}
+              disabled={restartMutation.isPending}
+              className="text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+            >
+              <ArrowCounterClockwise size={14} className={restartMutation.isPending ? 'animate-spin' : ''} />
+              Reiniciar
+            </Button>
+          )}
+
+          {/* Disparar: só pra status iniciais (rascunho/pausada já foi tratado acima como Retomar) */}
+          {campaign.status === 'rascunho' && (
             <Button
               size="sm"
               onClick={() => dispatchMutation.mutate()}
@@ -306,6 +427,7 @@ export default function CampaignDetailPage() {
           )}
         </div>
       </div>
+      {confirmDialog}
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
