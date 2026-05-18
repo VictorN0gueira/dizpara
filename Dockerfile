@@ -1,5 +1,5 @@
 # ---- Build stage ----
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 
 RUN corepack enable && corepack prepare pnpm@latest --activate
@@ -9,9 +9,16 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-# As variáveis VITE_* precisam estar disponíveis no build (Vite injeta no bundle).
-# EasyPanel cria o arquivo .env no root antes deste passo quando o toggle
-# "Criar arquivo .env" está ligado.
+# As variáveis VITE_* precisam estar disponíveis no momento do build (Vite faz inline
+# no bundle). EasyPanel pode entregá-las de duas formas: criando .env no root quando
+# o toggle "Criar arquivo .env" está ligado, OU via --build-arg. Aceitamos ambas:
+ARG VITE_SUPABASE_URL
+ARG VITE_SUPABASE_ANON_KEY
+ARG VITE_STRIPE_PUBLISHABLE_KEY
+ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
+    VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY \
+    VITE_STRIPE_PUBLISHABLE_KEY=$VITE_STRIPE_PUBLISHABLE_KEY
+
 RUN pnpm build
 
 # ---- Serve stage ----
