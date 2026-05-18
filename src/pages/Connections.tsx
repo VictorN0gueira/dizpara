@@ -163,6 +163,24 @@ function EmailSection() {
       </div>
 
       <div className="p-5 space-y-4">
+        {/* Aviso 1 — limite de envio do provedor */}
+        <div className="flex items-start gap-3 p-3.5 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-xl">
+          <Warning size={16} weight="fill" className="text-amber-600 flex-shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-800 dark:text-amber-400 space-y-0.5">
+            <p className="font-bold">Limite de envios do provedor</p>
+            <p>Provedores de e-mail (Gmail, Outlook, Hostinger, etc.) limitam quantos e-mails você pode enviar por dia, semana ou mês. Ao atingir esse limite, o provedor recusa novos envios e a campanha é pausada automaticamente — basta aguardar a renovação do limite ou conectar outra conta de e-mail.</p>
+          </div>
+        </div>
+
+        {/* Aviso 2 — entrega / spam */}
+        <div className="flex items-start gap-3 p-3.5 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-xl">
+          <ShieldCheck size={16} weight="fill" className="text-brand-blue flex-shrink-0 mt-0.5" />
+          <div className="text-xs text-blue-800 dark:text-blue-300 space-y-0.5">
+            <p className="font-bold">Entrega na caixa de entrada</p>
+            <p>Se um e-mail cair na pasta de spam, isso depende da reputação do seu domínio e do seu servidor SMTP — não da DizPara. Para melhorar a entrega, configure a autenticação do seu domínio (SPF, DKIM e DMARC) no seu provedor e evite termos comumente sinalizados como spam no conteúdo.</p>
+          </div>
+        </div>
+
         {atLimit && !showForm && (
           <div className="flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-xs text-amber-700 dark:text-amber-400">
             <Warning size={14} weight="fill" />

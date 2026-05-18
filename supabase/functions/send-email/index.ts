@@ -12,6 +12,12 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
+// Detecta erros de limite de envio do provedor SMTP (diário/semanal/mensal).
+// Cobre respostas comuns de Gmail, Outlook, Hostinger, etc.
+function isRateLimitError(msg: string): boolean {
+  return /limit|limite|quota|exceed|too many|throttl|5\.4\.5|4\.2\.2/i.test(msg)
+}
+
 function scheduleNextBatch(campaign_id: string) {
   fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
     method: 'POST',
@@ -138,6 +144,7 @@ Deno.serve(async (req) => {
 
   let sent = 0
   let failed = 0
+  let rateLimited = false
 
   for (const recipient of recipients) {
     const lead = recipient.leads as {
@@ -187,6 +194,16 @@ Deno.serve(async (req) => {
       sent++
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err)
+      if (isRateLimitError(errMsg)) {
+        // Limite de envio do provedor atingido — os próximos também falhariam
+        rateLimited = true
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: 'Limite de envios da conta de e-mail atingido — o provedor SMTP recusou o envio.',
+        }).eq('id', recipient.id)
+        failed++
+        break
+      }
       await supabase.from('campaign_recipients').update({
         status: 'falhou',
         error_msg: errMsg,
@@ -195,6 +212,21 @@ Deno.serve(async (req) => {
     }
 
     await new Promise(r => setTimeout(r, 200))
+  }
+
+  // Limite de envio atingido → pausa a campanha e avisa o usuário
+  if (rateLimited) {
+    await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaign_id)
+    await supabase.from('notifications').insert({
+      org_id: campaign.org_id,
+      title: `Campanha "${campaign.name}" pausada — limite de e-mail atingido`,
+      body: 'O provedor de e-mail recusou novos envios: o limite de envios da sua conta SMTP foi atingido (diário, semanal ou mensal). A campanha foi pausada automaticamente. Aguarde a renovação do limite pelo provedor ou conecte outra conta de e-mail em Conexões.',
+      type: 'warning',
+      link: `/campaigns/${campaign_id}`,
+    })
+    return new Response(JSON.stringify({ sent, failed, rateLimited: true }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
   }
 
   const { count } = await supabase
