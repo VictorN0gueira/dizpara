@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  DizPara — Logo Horizontal (Mark + Wordmark)
+  Versão: 1.0 · 2026-05-18
+  Uso: sidebar, header, e-mails, papelaria.
+  Espaço seguro: altura do "D" ao redor.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 80" fill="none" role="img" aria-label="DizPara">
+  <defs>
+    <linearGradient id="dz-wave-h" x1="20" y1="20" x2="68" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%"   stop-color="#0A0A93"/>
+      <stop offset="55%"  stop-color="#008BFE"/>
+      <stop offset="100%" stop-color="#09C0E0"/>
+    </linearGradient>
+    <linearGradient id="dz-shell-h" x1="10" y1="10" x2="56" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0%"   stop-color="#0A0A93"/>
+      <stop offset="100%" stop-color="#1818BD"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ============ Logo Mark (lado esquerdo) ============ -->
+  <g transform="translate(8, 8)">
+    <!-- D externo -->
+    <path
+      fill="url(#dz-shell-h)"
+      fill-rule="evenodd"
+      d="M 10 6
+         L 32 6
+         C 47.464 6 60 17.864 60 32
+         C 60 46.136 47.464 58 32 58
+         L 10 58
+         Z
+         M 18 14
+         L 18 50
+         L 32 50
+         C 42.493 50 51 41.941 51 32
+         C 51 22.059 42.493 14 32 14
+         Z"
+    />
+    <!-- Onda interna -->
+    <g stroke="url(#dz-wave-h)" stroke-linecap="round" fill="none">
+      <path d="M 24 38 A 8 8 0 0 1 32 30" stroke-width="3.5"/>
+      <path d="M 24 38 A 14 14 0 0 1 38 24" stroke-width="3"/>
+      <path d="M 24 38 A 20 20 0 0 1 44 18" stroke-width="2.5" stroke-opacity="0.7"/>
+    </g>
+    <circle cx="24" cy="38" r="2.5" fill="#0A0A93"/>
+  </g>
+
+  <!-- ============ Wordmark "DizPara" ============ -->
+  <!-- Posicionamento: à direita do mark, baseline alinhada.
+       Fonte: Montserrat ExtraBold 800. Letter-spacing apertado pra modernidade.
+       Cor: brand-navy sólido pra contraste em fundo claro. -->
+  <text
+    x="92"
+    y="54"
+    font-family="Montserrat, system-ui, -apple-system, sans-serif"
+    font-weight="800"
+    font-size="38"
+    letter-spacing="-1.2"
+    fill="#0A0A93"
+  >Diz<tspan fill="url(#dz-wave-h)">Para</tspan></text>
+</svg>

@@ -1,30 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="180" height="48" viewBox="0 0 180 48" fill="none" role="img" aria-label="DizPara">
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  DizPara — Logo Horizontal (público, usado por OG cards e links de retorno)
+  Versão: 2.0 · 2026-05-18 · Nova marca: D com onda de propagação
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="48" viewBox="0 0 200 48" fill="none" role="img" aria-label="DizPara">
   <title>DizPara</title>
   <defs>
-    <linearGradient id="badgeGrad" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="badgeGrad" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#0A0A93"/>
-      <stop offset="100%" stop-color="#09C0E0"/>
+      <stop offset="100%" stop-color="#1818BD"/>
+    </linearGradient>
+    <linearGradient id="waveGrad" x1="14" y1="36" x2="36" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#09C0E0"/>
+      <stop offset="100%" stop-color="#008BFE"/>
     </linearGradient>
   </defs>
 
-  <!-- Badge 48×48 -->
+  <!-- Badge 48×48 com D + onda em branco -->
   <rect width="48" height="48" rx="11" fill="url(#badgeGrad)"/>
-  <!-- Upper wing -->
-  <path d="M44 24L6 10L20 24Z" fill="white"/>
-  <!-- Lower wing -->
-  <path d="M44 24L20 24L6 38Z" fill="white" fill-opacity="0.5"/>
-  <!-- Spine crease -->
-  <line x1="44" y1="24" x2="20" y2="24" stroke="white" stroke-width="0.6" stroke-opacity="0.35"/>
+  <path
+    fill="#FFFFFF"
+    fill-rule="evenodd"
+    d="M 12 10 L 24 10 C 32.7 10 39.75 16.04 39.75 23.5 C 39.75 30.96 32.7 37 24 37 L 12 37 Z
+       M 17.25 15.7 L 17.25 31.3 L 24 31.3 C 30.16 31.3 35 28 35 23.5 C 35 19 30.16 15.7 24 15.7 Z"
+  />
+  <path
+    d="M 20.25 29 A 8 8 0 0 1 28.5 21"
+    stroke="url(#waveGrad)"
+    stroke-width="3.4"
+    stroke-linecap="round"
+    fill="none"
+  />
 
-  <!-- Wordmark: "Diz" light + "Para" black -->
+  <!-- Wordmark "DizPara" -->
   <text
-    x="62"
+    x="60"
     y="33"
     font-family="Montserrat, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
     font-size="26"
-    letter-spacing="-0.4"
+    letter-spacing="-0.6"
+    font-weight="800"
     fill="#0A0A93"
-  >
-    <tspan font-weight="300">Diz</tspan><tspan font-weight="800">Para</tspan>
-  </text>
+  >Diz<tspan fill="url(#waveGrad)">Para</tspan></text>
 </svg>

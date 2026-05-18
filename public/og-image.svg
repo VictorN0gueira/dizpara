@@ -48,16 +48,23 @@
   <circle cx="1120" cy="550" r="150" fill="rgba(10,10,147,0.15)"/>
   <circle cx="1100" cy="80" r="80" fill="rgba(188,227,79,0.04)"/>
 
-  <!-- Logo badge 100×100 centered (x=550, y=145) -->
+  <!-- Logo badge 100×100 centered (x=550, y=145) — nova marca: D + onda -->
   <g transform="translate(550, 145)">
     <rect width="100" height="100" rx="22" fill="url(#badge)"/>
-    <!-- Paper plane scaled ×(100/48 = 2.083): M91.7 50 L12.5 20.8 L41.7 50 L12.5 79.2 Z -->
-    <!-- Upper wing -->
-    <path d="M91 50L12 21L41 50Z" fill="white"/>
-    <!-- Lower wing -->
-    <path d="M91 50L41 50L12 79Z" fill="white" fill-opacity="0.5"/>
-    <!-- Spine crease -->
-    <line x1="91" y1="50" x2="41" y2="50" stroke="white" stroke-width="1.2" stroke-opacity="0.35"/>
+    <!-- D externo em branco (escalado 100/64 ≈ 1.5625 — viewBox base do mark) -->
+    <g transform="scale(1.5625)">
+      <path
+        fill="#FFFFFF"
+        fill-rule="evenodd"
+        d="M 10 6 L 32 6 C 47.464 6 60 17.864 60 32 C 60 46.136 47.464 58 32 58 L 10 58 Z M 18 14 L 18 50 L 32 50 C 42.493 50 51 41.941 51 32 C 51 22.059 42.493 14 32 14 Z"
+      />
+      <g stroke="#FFFFFF" stroke-linecap="round" fill="none">
+        <path d="M 24 38 A 8 8 0 0 1 32 30" stroke-width="3.5"/>
+        <path d="M 24 38 A 14 14 0 0 1 38 24" stroke-width="3"/>
+        <path d="M 24 38 A 20 20 0 0 1 44 18" stroke-width="2.5" stroke-opacity="0.65"/>
+      </g>
+      <circle cx="24" cy="38" r="2.5" fill="#FFFFFF"/>
+    </g>
   </g>
 
   <!-- Brand name "DizPara" -->

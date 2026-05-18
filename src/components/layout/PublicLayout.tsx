@@ -1,23 +1,20 @@
 import { Link } from 'react-router-dom'
 import {
-  PaperPlaneTilt,
   EnvelopeSimple,
   Phone,
   InstagramLogo,
   LinkedinLogo,
   TwitterLogo,
 } from '@phosphor-icons/react'
+import { Logo } from '@/components/ui/Logo'
 
 function PublicNav() {
   return (
     <header className="sticky top-0 z-50 border-b border-border/60 bg-white/80 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         <Link to="/" className="flex items-center gap-2">
-          <div
-            className="w-8 h-8 rounded-xl flex items-center justify-center"
-            style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)', boxShadow: '0 0 12px rgba(9,192,224,0.25)' }}
-          >
-            <PaperPlaneTilt size={15} weight="fill" className="text-white" />
+          <div style={{ boxShadow: '0 0 12px rgba(9,192,224,0.25)' }} className="rounded-xl">
+            <Logo variant="badge" size={32} />
           </div>
           <span className="font-extrabold text-lg" style={{ color: '#0A0A93' }}>DizPara</span>
         </Link>
@@ -69,11 +66,8 @@ function PublicFooter() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
           <div className="md:col-span-1">
             <Link to="/" className="flex items-center gap-2 mb-4">
-              <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center"
-                style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)', boxShadow: '0 0 14px rgba(9,192,224,0.3)' }}
-              >
-                <PaperPlaneTilt size={17} weight="fill" className="text-white" />
+              <div style={{ boxShadow: '0 0 14px rgba(9,192,224,0.3)' }} className="rounded-xl">
+                <Logo variant="badge" size={36} />
               </div>
               <span className="font-extrabold text-xl" style={{ color: '#0A0A93' }}>DizPara</span>
             </Link>

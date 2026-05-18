@@ -9,9 +9,10 @@ import {
   PlugsConnected,
   CreditCard,
   Gear,
-  PaperPlaneTilt,
   CaretLeft,
   CaretRight,
+  // PaperPlaneTilt removido — substituído pelo <Logo /> com a marca nova
+
   Lightning,
   Robot,
   Crown,
@@ -22,6 +23,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useOrg } from '@/contexts/OrgContext'
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
+import { Logo } from '@/components/ui/Logo'
 
 interface NavItem {
   label: string
@@ -110,11 +112,7 @@ export default function Sidebar() {
         'flex items-center h-[60px] border-b border-zinc-100 dark:border-zinc-800/80 flex-shrink-0',
         collapsed ? 'justify-center px-0' : 'px-5 gap-2.5',
       )}>
-        <div className="flex-shrink-0 w-8 h-8 rounded-xl flex items-center justify-center shadow-sm"
-          style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
-        >
-          <PaperPlaneTilt size={15} weight="fill" className="text-white" />
-        </div>
+        <Logo variant="badge" size={32} className="shadow-sm" />
         {!collapsed && (
           <span className="font-extrabold text-base text-zinc-900 dark:text-white tracking-tight">
             DizPara

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
+import { Logo } from '@/components/ui/Logo'
 
 // Eager — public pages
 import LandingPage from '@/pages/Landing'
@@ -47,13 +48,8 @@ function AppLoadingScreen() {
   return (
     <div className="fixed inset-0 flex items-center justify-center bg-background z-50">
       <div className="flex flex-col items-center gap-4">
-        <div
-          className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-lg"
-          style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
+        <div className="shadow-lg rounded-2xl animate-pulse">
+          <Logo variant="badge" size={40} />
         </div>
         <div className="w-6 h-6 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
       </div>

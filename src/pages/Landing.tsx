@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom'
 import { useEffect, useState, useRef } from 'react'
 import { Player } from '@lottiefiles/react-lottie-player'
 import {
-  PaperPlaneTilt,
   EnvelopeSimple,
   WhatsappLogo,
   MapPin,
@@ -25,6 +24,7 @@ import {
   Export,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
+import { Logo } from '@/components/ui/Logo'
 
 // ─── Lottie animation URLs (verified via LottieFiles CDN) ─────────────────────
 const LOTTIE_ROCKET = 'https://assets1.lottiefiles.com/packages/lf20_myejiggj.json'
@@ -420,11 +420,8 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           {/* Logo */}
           <div className="flex items-center gap-2">
-            <div
-              className="w-8 h-8 rounded-lg flex items-center justify-center"
-              style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)', boxShadow: '0 0 14px rgba(9,192,224,0.4)' }}
-            >
-              <PaperPlaneTilt size={16} weight="fill" className="text-white" />
+            <div style={{ boxShadow: '0 0 14px rgba(9,192,224,0.4)' }} className="rounded-lg">
+              <Logo variant="badge" size={32} />
             </div>
             <span className="font-extrabold text-lg" style={{ color: '#0A0A93' }}>DizPara</span>
           </div>
@@ -953,11 +950,8 @@ export default function LandingPage() {
             {/* Brand column */}
             <div className="md:col-span-1">
               <div className="flex items-center gap-2 mb-4">
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center"
-                  style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)', boxShadow: '0 0 14px rgba(9,192,224,0.3)' }}
-                >
-                  <PaperPlaneTilt size={17} weight="fill" className="text-white" />
+                <div style={{ boxShadow: '0 0 14px rgba(9,192,224,0.3)' }} className="rounded-xl">
+                  <Logo variant="badge" size={36} />
                 </div>
                 <span className="font-extrabold text-xl" style={{ color: '#0A0A93' }}>DizPara</span>
               </div>

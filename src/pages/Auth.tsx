@@ -6,7 +6,6 @@ import { z } from 'zod'
 import { toast } from 'sonner'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  PaperPlaneTilt,
   EnvelopeSimple,
   Lock,
   User,
@@ -18,6 +17,7 @@ import {
   CheckCircle,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
+import { Logo } from '@/components/ui/Logo'
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
 const loginSchema = z.object({
@@ -301,12 +301,8 @@ export default function AuthPage() {
               transition={{ delay: 0.5, duration: 0.5 }}
               className="flex flex-col items-center gap-3"
             >
-              <div className="w-16 h-16 rounded-2xl flex items-center justify-center shadow-lg"
-                style={{
-                  background: 'linear-gradient(135deg, #008BFE, #09C0E0)',
-                  boxShadow: '0 0 32px rgba(9,192,224,0.4)',
-                }}>
-                <PaperPlaneTilt size={28} weight="fill" className="text-white" />
+              <div style={{ boxShadow: '0 0 32px rgba(9,192,224,0.4)' }} className="rounded-2xl shadow-lg">
+                <Logo variant="badge" size={64} />
               </div>
               <h2 className="text-3xl font-extrabold"
                 style={{
@@ -363,10 +359,7 @@ export default function AuthPage() {
 
             {/* Mobile logo */}
             <div className="flex items-center gap-2 mb-6 md:hidden">
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center"
-                style={{ background: 'linear-gradient(135deg, #008BFE, #09C0E0)' }}>
-                <PaperPlaneTilt size={16} weight="fill" className="text-white" />
-              </div>
+              <Logo variant="badge" size={32} />
               <span className="font-extrabold text-lg text-white">DizPara</span>
             </div>
 
