@@ -7,6 +7,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
+import { invalidateLeads } from '@/lib/invalidate'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { ScheduledSearchReportModal } from './ScheduledSearchReportModal'
 import type { DbScheduledSearch } from '@/types/database'
@@ -60,7 +61,15 @@ export function ScheduledSearchesSection() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'scheduled_searches', filter: `org_id=eq.${org.id}` },
-        () => qc.invalidateQueries({ queryKey: ['scheduled-searches', org.id] }),
+        (payload) => {
+          qc.invalidateQueries({ queryKey: ['scheduled-searches', org.id] })
+          // Ao concluir uma busca agendada, novos leads foram inseridos no banco
+          // pelo runner → invalida queries de leads para a UI refletir sem refresh
+          const newRow = payload.new as Partial<DbScheduledSearch> | null
+          if (payload.eventType === 'UPDATE' && newRow?.status === 'completed') {
+            invalidateLeads(qc)
+          }
+        },
       )
       .subscribe()
     return () => { supabase.removeChannel(channel) }
