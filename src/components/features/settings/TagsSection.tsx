@@ -1,0 +1,166 @@
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import {
+  Tag as TagIcon, PencilSimple, Trash, Check, X, CircleNotch,
+} from '@phosphor-icons/react'
+import { supabase, db } from '@/lib/supabase'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
+
+interface TagStat { tag: string; count: number }
+
+export function TagsSection() {
+  const { org } = useOrg()
+  const qc = useQueryClient()
+  const [editing, setEditing] = useState<{ old: string; new: string } | null>(null)
+  const { confirm, dialog } = useAlertDialog()
+
+  const { data: tags = [], isLoading } = useQuery<TagStat[]>({
+    queryKey: ['leads-tags-detailed', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from('leads').select('tags').not('tags', 'eq', '{}')
+      const map: Record<string, number> = {}
+      for (const row of (data ?? []) as { tags: string[] }[]) {
+        for (const t of row.tags ?? []) map[t] = (map[t] ?? 0) + 1
+      }
+      return Object.entries(map)
+        .map(([tag, count]) => ({ tag, count }))
+        .sort((a, b) => b.count - a.count)
+    },
+    enabled: !!org?.id,
+  })
+
+  function invalidateAll() {
+    qc.invalidateQueries({ queryKey: ['leads-tags-detailed'] })
+    qc.invalidateQueries({ queryKey: ['leads-tags'] })
+    qc.invalidateQueries({ queryKey: ['leads'] })
+  }
+
+  const renameMutation = useMutation({
+    mutationFn: async ({ oldName, newName }: { oldName: string; newName: string }) => {
+      // RPC custom não está no Database generic — usa db (any) pra contornar o tipo
+      const { data, error } = await db.rpc('rename_tag', { p_old: oldName, p_new: newName })
+      if (error) throw error
+      return (data ?? 0) as number
+    },
+    onSuccess: (count) => {
+      toast.success(`Tag renomeada em ${count} lead${count !== 1 ? 's' : ''}`)
+      invalidateAll()
+      setEditing(null)
+    },
+    onError: (e: Error) => toast.error(e.message || 'Erro ao renomear'),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: async (tag: string) => {
+      const { data, error } = await db.rpc('delete_tag', { p_tag: tag })
+      if (error) throw error
+      return { count: (data ?? 0) as number, tag }
+    },
+    onSuccess: ({ count, tag }) => {
+      toast.success(`Tag "${tag}" removida de ${count} lead${count !== 1 ? 's' : ''}`)
+      invalidateAll()
+    },
+    onError: (e: Error) => toast.error(e.message || 'Erro ao excluir'),
+  })
+
+  return (
+    <div className="bg-card border rounded-2xl overflow-hidden">
+      {dialog}
+      <div className="px-6 py-4 border-b flex items-center justify-between">
+        <div>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Tags</p>
+          <p className="text-[11px] text-muted-foreground/70 mt-0.5">
+            Renomear ou excluir aqui afeta todos os leads da org que usam a tag.
+          </p>
+        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {tags.length} tag{tags.length !== 1 ? 's' : ''}
+        </span>
+      </div>
+
+      {isLoading ? (
+        <div className="py-10 flex justify-center">
+          <CircleNotch size={20} className="animate-spin text-muted-foreground/50" />
+        </div>
+      ) : tags.length === 0 ? (
+        <div className="py-10 text-center text-sm text-muted-foreground">
+          <TagIcon size={28} className="mx-auto text-muted-foreground/30 mb-2" />
+          Nenhuma tag criada ainda.
+          <p className="text-xs text-muted-foreground/60 mt-1">
+            Tags aparecem aqui assim que forem adicionadas a um lead.
+          </p>
+        </div>
+      ) : (
+        <div className="divide-y">
+          {tags.map(({ tag, count }) => {
+            const isEditing = editing?.old === tag
+            return (
+              <div key={tag} className="px-6 py-3 flex items-center gap-3">
+                {isEditing ? (
+                  <>
+                    <Input
+                      autoFocus
+                      value={editing.new}
+                      onChange={e => setEditing({ ...editing, new: e.target.value })}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && editing.new.trim() && editing.new.trim() !== editing.old) {
+                          renameMutation.mutate({ oldName: editing.old, newName: editing.new.trim() })
+                        } else if (e.key === 'Escape') {
+                          setEditing(null)
+                        }
+                      }}
+                      className="flex-1 h-9 text-sm"
+                    />
+                    <Button
+                      size="sm"
+                      onClick={() => renameMutation.mutate({ oldName: editing.old, newName: editing.new.trim() })}
+                      disabled={!editing.new.trim() || editing.new.trim() === editing.old || renameMutation.isPending}
+                    >
+                      <Check size={13} /> Salvar
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                      <X size={13} />
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-brand-cyan/10 text-brand-cyan text-xs font-medium border border-brand-cyan/20">
+                      <TagIcon size={9} weight="fill" /> {tag}
+                    </span>
+                    <span className="text-xs text-muted-foreground flex-1">
+                      em <span className="font-semibold text-foreground">{count}</span> lead{count !== 1 ? 's' : ''}
+                    </span>
+                    <button
+                      onClick={() => setEditing({ old: tag, new: tag })}
+                      className="p-1.5 rounded-lg text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/10 transition-colors"
+                      title="Renomear"
+                    >
+                      <PencilSimple size={13} />
+                    </button>
+                    <button
+                      onClick={() => confirm({
+                        title: `Remover a tag "${tag}"?`,
+                        description: `A tag será removida de todos os ${count} lead${count !== 1 ? 's' : ''} que a contêm. Os leads em si NÃO serão excluídos.`,
+                        confirmLabel: 'Remover tag',
+                        variant: 'destructive',
+                        onConfirm: () => deleteMutation.mutate(tag),
+                      })}
+                      className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      title="Excluir"
+                    >
+                      <Trash size={13} />
+                    </button>
+                  </>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

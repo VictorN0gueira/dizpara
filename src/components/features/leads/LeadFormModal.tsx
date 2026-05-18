@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -11,7 +12,6 @@ import {
   Phone,
   MapPin,
   Globe,
-  Tag,
   Star,
   Buildings,
   CircleNotch,
@@ -25,6 +25,7 @@ import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { TagPicker } from '@/components/ui/tag-picker'
 import type { DbLead, DbLeadCustomFieldDefinition, LeadStatus } from '@/types/database'
 
 const schema = z.object({
@@ -89,6 +90,7 @@ export function LeadFormModal({ lead, onClose, onSuccess }: Props) {
     handleSubmit,
     reset,
     watch,
+    setValue,
     trigger,
     formState: { errors, isSubmitting },
   } = useForm<FormData>({
@@ -120,7 +122,23 @@ export function LeadFormModal({ lead, onClose, onSuccess }: Props) {
 
   const nameValue = watch('name')
   const emailValue = watch('email')
+  const tagsValue = watch('tags') ?? ''
+  const tagsArray = tagsValue ? tagsValue.split(',').map(t => t.trim()).filter(Boolean) : []
   const StepIcon = STEPS[step].icon
+
+  // Sugestões = todas as tags já usadas pela org (autocomplete no TagPicker)
+  const { data: tagSuggestions = [] } = useQuery<string[]>({
+    queryKey: ['leads-tags', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from('leads').select('tags').not('tags', 'eq', '{}')
+      const set = new Set<string>()
+      for (const row of (data ?? []) as { tags: string[] }[]) {
+        for (const t of row.tags ?? []) set.add(t)
+      }
+      return Array.from(set).sort()
+    },
+    enabled: !!org?.id,
+  })
 
   function getInitials(name: string) {
     return name.trim().split(/\s+/).slice(0, 2).map(w => w[0].toUpperCase()).join('')
@@ -387,11 +405,15 @@ export function LeadFormModal({ lead, onClose, onSuccess }: Props) {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="tags">Tags</Label>
-                  <div className="relative">
-                    <Tag size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                    <Input id="tags" {...register('tags')} placeholder="vip, cliente, parceiro (separadas por vírgula)" className="pl-9" />
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Separe as tags por vírgula</p>
+                  <TagPicker
+                    value={tagsArray}
+                    onChange={(tags) => setValue('tags', tags.join(', '), { shouldDirty: true })}
+                    suggestions={tagSuggestions}
+                    placeholder="Digite ou selecione tags..."
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Comece a digitar para ver tags já criadas. Enter ou vírgula cria uma nova.
+                  </p>
                 </div>
               </>
             )}

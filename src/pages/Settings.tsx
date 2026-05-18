@@ -29,6 +29,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { AvatarCropModal } from '@/components/features/settings/AvatarCropModal'
+import { TagsSection } from '@/components/features/settings/TagsSection'
 import { getInitials } from '@/lib/utils'
 import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/types/database'
 
@@ -519,6 +520,9 @@ export default function SettingsPage() {
 
       {/* Campos Personalizados */}
       <CustomFieldsSection />
+
+      {/* Tags */}
+      <TagsSection />
 
       {/* Segurança */}
       <div className="bg-card border rounded-2xl overflow-hidden">
