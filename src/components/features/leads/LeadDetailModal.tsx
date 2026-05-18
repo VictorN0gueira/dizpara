@@ -205,14 +205,14 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-semibold text-brand-blue">Buscar email do domínio</p>
-                  <p className="text-[10px] text-muted-foreground">Consulta pública do Registro.br</p>
+                  <p className="text-[10px] text-muted-foreground">Consulta pelo registro público do site</p>
                 </div>
                 <CaretRight size={12} className="text-brand-blue/60 group-hover:text-brand-blue flex-shrink-0" />
               </button>
             )}
             {lead.email && lead.email_source === 'rdap' && (
               <p className="text-[10px] text-muted-foreground/70 italic flex items-center gap-1 mt-1">
-                <Globe size={9} /> Email importado do Registro.br
+                <Globe size={9} /> Email obtido do domínio
               </p>
             )}
           </Section>

@@ -1,38 +1,18 @@
-// Enriquece um lead com email obtido via RDAP do Registro.br.
-// Suporta APENAS domínios .br (registro.br não tem dados de .com, .io, etc).
+// Enriquecimento de email via RDAP do Registro.br.
 //
-// Fluxo:
-//  1. Valida JWT do usuário e busca o profile/org_id (RLS protege o resto)
-//  2. Aceita { lead_id } OU { domain } no payload
-//  3. Se lead_id: busca o lead, extrai domínio do website
-//  4. Se domain: usa direto (modo "preview")
-//  5. Valida TLD .br
-//  6. Chama RDAP, parseia vcardArray buscando emails
-//  7. Classifica cada email: dono | técnico/hospedagem | registrante
-//  8. NÃO grava no banco — devolve a lista pro frontend escolher
+// Dois modos:
+//  1. MANUAL (JWT user): body { lead_id | domain } → retorna lista de emails
+//     pro frontend escolher. NÃO aplica no banco.
+//  2. BATCH AUTO (service_role): body { lead_ids: [...] } → processa em
+//     paralelo, aplica auto quando o candidato é unambiguous (rank <= 2,
+//     único). Pulado se ambíguo. Chamado pelo collect-leads em background.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0'
+import { rdapLookup, pickAutoApply } from '../_shared/rdap.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY     = Deno.env.get('SUPABASE_ANON_KEY')!
-
-const RDAP_BASE = 'https://rdap.registro.br/domain/'
-const USER_AGENT = 'DizPara-Leads/1.0 (+contato@dizpara.com)'
-
-// Hostings/registrars conhecidos no Brasil — emails desses domínios NÃO são do dono
-const HOSTING_DOMAINS = new Set([
-  'registro.br', 'nic.br',
-  'hostgator.com.br', 'hostgator.com',
-  'locaweb.com.br', 'locaweb.com',
-  'godaddy.com',
-  'hostnet.com.br',
-  'uolhost.com.br',
-  'kinghost.com.br',
-  'hstdomains.com', 'hstdomains.com.br',
-  'redehost.com.br',
-  'dialhost.com.br',
-  'hostmidia.com.br',
-])
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -47,38 +27,50 @@ function json(body: unknown, status = 200) {
   })
 }
 
-interface FoundEmail {
-  address: string
-  role: 'administrative' | 'technical' | 'registrant' | 'abuse' | 'billing' | 'unknown'
-  kind: 'owner' | 'hosting' | 'unknown'
-  // 1 = mais provável ser do dono, 99 = menos provável
-  rank: number
-}
+// Timeout individual por chamada RDAP no batch
+const PER_LEAD_TIMEOUT_MS = 10_000
+// Paralelismo no batch: 10 simultâneos pra não saturar o registro.br
+const BATCH_CONCURRENCY = 10
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'Método não permitido' }, 405)
 
-  // ─── 1. Auth ─────────────────────────────────────────────────────────────
   const authHeader = req.headers.get('Authorization') ?? ''
-  const jwt = authHeader.replace(/^Bearer\s+/i, '')
-  if (!jwt) return json({ error: 'Não autenticado' }, 401)
+  const token = authHeader.replace(/^Bearer\s+/i, '')
+  if (!token) return json({ error: 'Não autenticado' }, 401)
 
+  let body: { lead_id?: string; domain?: string; lead_ids?: unknown }
+  try { body = await req.json() } catch { return json({ error: 'JSON inválido' }, 400) }
+
+  // ─── Modo BATCH (server-to-server) ────────────────────────────────────────
+  if (Array.isArray(body.lead_ids)) {
+    if (token !== SERVICE_KEY) {
+      return json({ error: 'Batch mode requer service_role' }, 403)
+    }
+    return await handleBatch(body.lead_ids)
+  }
+
+  // ─── Modo MANUAL (JWT user) ───────────────────────────────────────────────
+  return await handleManual(token, body)
+})
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODO MANUAL — retorna lista pro frontend escolher
+// ════════════════════════════════════════════════════════════════════════════
+
+async function handleManual(jwt: string, body: { lead_id?: string; domain?: string }) {
   const userClient = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: `Bearer ${jwt}` } },
   })
   const { data: { user }, error: uErr } = await userClient.auth.getUser()
   if (uErr || !user) return json({ error: 'Sessão inválida' }, 401)
 
-  // ─── 2. Parse payload ────────────────────────────────────────────────────
-  let body: { lead_id?: string; domain?: string }
-  try { body = await req.json() } catch { return json({ error: 'JSON inválido' }, 400) }
-
   let domain = ''
   let leadId: string | null = null
 
   if (body.domain) {
-    domain = extractDomain(String(body.domain))
+    domain = String(body.domain)
   } else if (body.lead_id) {
     leadId = String(body.lead_id)
     // RLS garante que o usuário só lê leads da própria org
@@ -86,166 +78,98 @@ Deno.serve(async (req) => {
       .from('leads').select('id, website').eq('id', leadId).maybeSingle()
     if (lErr || !lead) return json({ error: 'Lead não encontrado ou sem acesso' }, 404)
     if (!lead.website) return json({ error: 'Lead não tem website cadastrado' }, 400)
-    domain = extractDomain(lead.website)
+    domain = lead.website
   } else {
     return json({ error: 'Informe lead_id ou domain' }, 400)
   }
 
-  if (!domain) return json({ error: 'Não foi possível extrair domínio do website' }, 400)
-
-  // ─── 3. Validação .br ────────────────────────────────────────────────────
-  if (!domain.endsWith('.br')) {
-    return json({
-      supported: false,
-      domain,
-      reason: 'Apenas domínios .br são suportados (Registro.br).',
-    })
-  }
-
-  // ─── 4. Chama RDAP ───────────────────────────────────────────────────────
-  let rdap: unknown
-  try {
-    const resp = await fetch(`${RDAP_BASE}${encodeURIComponent(domain)}`, {
-      headers: {
-        'User-Agent': USER_AGENT,
-        'Accept': 'application/rdap+json',
-      },
-    })
-    if (resp.status === 404) {
-      return json({ supported: true, domain, emails: [], reason: 'Domínio não encontrado no Registro.br' })
-    }
-    if (resp.status === 429) {
-      return json({ error: 'Limite do Registro.br atingido — tente em alguns segundos' }, 429)
-    }
-    if (!resp.ok) {
-      return json({ error: `RDAP retornou ${resp.status}` }, 502)
-    }
-    rdap = await resp.json()
-  } catch (e) {
-    console.error('[enrich-lead-email] erro chamando RDAP:', e)
-    return json({ error: 'Falha ao consultar Registro.br' }, 502)
-  }
-
-  // ─── 5. Extrai emails da estrutura vcard ─────────────────────────────────
-  const emails = extractEmails(rdap)
-
+  const result = await rdapLookup(domain)
   return json({
-    supported: true,
-    domain,
+    supported: result.supported,
+    domain: result.domain,
     lead_id: leadId,
-    emails,
+    emails: result.emails,
+    reason: result.reason,
     notice: 'Dados públicos do Registro.br. Uso comercial sujeito aos termos do NIC.br.',
   })
-})
-
-// ─── Helpers ───────────────────────────────────────────────────────────────
-
-function extractDomain(input: string): string {
-  if (!input) return ''
-  let s = input.trim().toLowerCase()
-  s = s.replace(/^https?:\/\//, '')
-  s = s.replace(/^www\./, '')
-  s = s.split('/')[0]
-  s = s.split('?')[0]
-  s = s.split('#')[0]
-  s = s.split(':')[0]   // remove porta
-  // Algumas validações sanitárias
-  if (!/^[a-z0-9.\-]+\.[a-z]{2,}/.test(s)) return ''
-  return s
 }
 
-// Hosting check baseado no domínio do email
-function classifyEmailKind(emailAddr: string): 'owner' | 'hosting' | 'unknown' {
-  const at = emailAddr.lastIndexOf('@')
-  if (at < 0) return 'unknown'
-  const emailDomain = emailAddr.slice(at + 1).toLowerCase()
-  if (HOSTING_DOMAINS.has(emailDomain)) return 'hosting'
-  return 'owner'
-}
+// ════════════════════════════════════════════════════════════════════════════
+// MODO BATCH — processa N leads, aplica auto quando unambiguous
+// ════════════════════════════════════════════════════════════════════════════
 
-// Mapeia role do RDAP pra rank de "provavelmente é o dono"
-function roleRank(role: string): number {
-  const r = role.toLowerCase()
-  if (r.includes('registrant'))     return 1   // o registrante = dono mais provável
-  if (r.includes('administrative')) return 2   // administrativo = também muito provável
-  if (r.includes('billing'))        return 3
-  if (r.includes('abuse'))          return 50
-  if (r.includes('technical'))      return 90  // técnico = quase sempre o hosting
-  if (r.includes('registrar'))      return 99
-  return 50
-}
+async function handleBatch(rawIds: unknown[]) {
+  const ids = rawIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
+  if (ids.length === 0) return json({ ok: true, processed: 0, applied: 0, skipped: 0 })
+  if (ids.length > 200) return json({ error: 'Máximo 200 leads por batch' }, 400)
 
-function normalizeRole(role: string): FoundEmail['role'] {
-  const r = role.toLowerCase()
-  if (r.includes('registrant'))     return 'registrant'
-  if (r.includes('administrative')) return 'administrative'
-  if (r.includes('billing'))        return 'billing'
-  if (r.includes('abuse'))          return 'abuse'
-  if (r.includes('technical'))      return 'technical'
-  return 'unknown'
-}
+  const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
 
-const EMAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/
+  // Pega leads candidatos (sem email + com website)
+  const { data: leads, error: lErr } = await admin
+    .from('leads')
+    .select('id, website, email')
+    .in('id', ids)
+  if (lErr) return json({ error: lErr.message }, 500)
 
-// Percorre o vcardArray procurando ["email", {}, "text", "addr@..."]
-function emailsFromVcard(vcard: unknown): string[] {
-  if (!Array.isArray(vcard)) return []
-  const [, fields] = vcard as [unknown, unknown]
-  if (!Array.isArray(fields)) return []
-  const out: string[] = []
-  for (const field of fields) {
-    if (!Array.isArray(field)) continue
-    const [name, , , value] = field as [string, unknown, unknown, unknown]
-    if (name === 'email' && typeof value === 'string' && EMAIL_RE.test(value)) {
-      out.push(value.toLowerCase())
-    }
-  }
-  return out
-}
+  const candidates = (leads ?? []).filter((l: { email: string | null; website: string | null }) =>
+    !l.email && !!l.website,
+  ) as { id: string; website: string }[]
 
-// Percorre entities recursivamente. Cada entity tem `roles` e (opcional) `vcardArray`
-// + `entities` filhos. O JSON do registro.br tem ate 2 niveis de aninhamento.
-function walkEntities(
-  entities: unknown,
-  parentRole: string | null,
-  acc: FoundEmail[],
-  seen: Set<string>,
-): void {
-  if (!Array.isArray(entities)) return
-  for (const ent of entities) {
-    if (!ent || typeof ent !== 'object') continue
-    const e = ent as { roles?: string[]; vcardArray?: unknown; entities?: unknown }
-    const roles = Array.isArray(e.roles) && e.roles.length > 0 ? e.roles : (parentRole ? [parentRole] : ['unknown'])
+  let applied = 0
+  let skippedAmbiguous = 0
+  let skippedNotBr = 0
+  let skippedNoOwner = 0
+  let errors = 0
 
-    for (const role of roles) {
-      const emails = emailsFromVcard(e.vcardArray)
-      for (const addr of emails) {
-        const key = `${addr}::${role}`
-        if (seen.has(key)) continue
-        seen.add(key)
-        acc.push({
-          address: addr,
-          role: normalizeRole(role),
-          kind: classifyEmailKind(addr),
-          rank: roleRank(role),
-        })
+  // Processa em lotes paralelos (pool de BATCH_CONCURRENCY)
+  for (let i = 0; i < candidates.length; i += BATCH_CONCURRENCY) {
+    const slice = candidates.slice(i, i + BATCH_CONCURRENCY)
+    const results = await Promise.allSettled(slice.map(async (lead) => {
+      const ctrl = new AbortController()
+      const tid = setTimeout(() => ctrl.abort(), PER_LEAD_TIMEOUT_MS)
+      try {
+        const r = await rdapLookup(lead.website, ctrl.signal)
+        if (!r.supported) return { lead, kind: 'not_br' as const }
+        const pick = pickAutoApply(r.emails)
+        if (!pick) {
+          if (r.emails.length === 0) return { lead, kind: 'no_owner' as const }
+          return { lead, kind: 'ambiguous' as const }
+        }
+        // Aplica — só se ainda estiver sem email (alguém pode ter editado entre o select e agora)
+        const { error: upErr } = await admin
+          .from('leads')
+          .update({ email: pick.address, email_source: 'rdap' })
+          .eq('id', lead.id)
+          .is('email', null)
+        if (upErr) return { lead, kind: 'error' as const, err: upErr.message }
+        return { lead, kind: 'applied' as const, email: pick.address }
+      } finally {
+        clearTimeout(tid)
+      }
+    }))
+
+    for (const r of results) {
+      if (r.status === 'rejected') { errors++; continue }
+      const v = r.value
+      switch (v.kind) {
+        case 'applied':   applied++; break
+        case 'ambiguous': skippedAmbiguous++; break
+        case 'not_br':    skippedNotBr++; break
+        case 'no_owner':  skippedNoOwner++; break
+        case 'error':     errors++; break
       }
     }
-    // Recursa nas entities filhas, herdando o role do pai como fallback
-    walkEntities(e.entities, roles[0] ?? null, acc, seen)
   }
-}
 
-function extractEmails(rdap: unknown): FoundEmail[] {
-  if (!rdap || typeof rdap !== 'object') return []
-  const root = rdap as { entities?: unknown }
-  const acc: FoundEmail[] = []
-  const seen = new Set<string>()
-  walkEntities(root.entities, null, acc, seen)
-  // Ordena: dono primeiro, hosting por último
-  return acc.sort((a, b) => {
-    if (a.kind === 'owner' && b.kind !== 'owner') return -1
-    if (a.kind !== 'owner' && b.kind === 'owner') return 1
-    return a.rank - b.rank
+  console.log('[enrich-batch]', { total: candidates.length, applied, skippedAmbiguous, skippedNotBr, skippedNoOwner, errors })
+  return json({
+    ok: true,
+    processed: candidates.length,
+    applied,
+    skipped: skippedAmbiguous + skippedNotBr + skippedNoOwner,
+    detail: { skipped_ambiguous: skippedAmbiguous, skipped_not_br: skippedNotBr, skipped_no_owner: skippedNoOwner, errors },
   })
 }

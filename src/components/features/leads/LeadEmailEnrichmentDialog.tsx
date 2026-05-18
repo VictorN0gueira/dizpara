@@ -124,12 +124,12 @@ export function LeadEmailEnrichmentDialog({
           {!result && !lookupMutation.isPending && !error && (
             <>
               <p className="text-sm text-muted-foreground">
-                Consulta o <strong>RDAP do Registro.br</strong> pra encontrar o email
-                do dono do domínio. Funciona apenas pra <strong>.br</strong>.
+                Consulta pública pelo domínio do site pra encontrar o email do dono.
+                Funciona apenas pra <strong>.br</strong>.
               </p>
               <Button onClick={() => lookupMutation.mutate()} className="w-full">
                 <EnvelopeSimple size={14} className="mr-1" />
-                Buscar email no Registro.br
+                Buscar email
               </Button>
             </>
           )}
@@ -137,7 +137,7 @@ export function LeadEmailEnrichmentDialog({
           {lookupMutation.isPending && (
             <div className="py-8 flex flex-col items-center gap-3">
               <CircleNotch size={28} className="animate-spin text-brand-blue" />
-              <p className="text-sm text-muted-foreground">Consultando Registro.br...</p>
+              <p className="text-sm text-muted-foreground">Consultando dados do domínio...</p>
             </div>
           )}
 
@@ -168,7 +168,7 @@ export function LeadEmailEnrichmentDialog({
             <div className="bg-muted/40 rounded-lg p-4 text-center">
               <p className="text-sm font-semibold mb-1">Nenhum email encontrado</p>
               <p className="text-xs text-muted-foreground">
-                {result.reason ?? 'O domínio existe mas não tem emails públicos.'}
+                {result.reason ?? 'O domínio existe mas não tem emails públicos disponíveis.'}
               </p>
             </div>
           )}
