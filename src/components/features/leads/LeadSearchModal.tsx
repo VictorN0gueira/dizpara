@@ -143,6 +143,14 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   })
 
   const maxResults = watch('maxResults')
+  const queryValue = watch('query') ?? ''
+  const selectedNiches = queryValue.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+
+  function addNiche(niche: string) {
+    if (selectedNiches.includes(niche.toLowerCase())) return
+    const current = queryValue.trim().replace(/,\s*$/, '')
+    setValue('query', current ? `${current}, ${niche}` : niche, { shouldValidate: true })
+  }
 
   useEffect(() => {
     return () => { if (stageTimerRef.current) clearInterval(stageTimerRef.current) }
@@ -672,23 +680,29 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                         disabled={remaining <= 0}
                       />
                     </div>
-                    {errors.query && (
+                    {errors.query ? (
                       <p className="text-xs text-destructive flex items-center gap-1">
                         <Warning size={12} /> {errors.query.message}
                       </p>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        Separe por vírgula para buscar em vários nichos (até 10).
+                      </p>
                     )}
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {suggestions.map(s => (
-                        <button
-                          key={s}
-                          type="button"
-                          disabled={remaining <= 0}
-                          onClick={() => setValue('query', s)}
-                          className="text-[11px] px-2.5 py-1 rounded-full bg-muted hover:bg-brand-cyan/10 hover:text-brand-cyan hover:border-brand-cyan/30 border border-transparent text-muted-foreground transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          {s}
-                        </button>
-                      ))}
+                      {suggestions
+                        .filter(s => !selectedNiches.includes(s.toLowerCase()))
+                        .map(s => (
+                          <button
+                            key={s}
+                            type="button"
+                            disabled={remaining <= 0}
+                            onClick={() => addNiche(s)}
+                            className="text-[11px] px-2.5 py-1 rounded-full bg-muted hover:bg-brand-cyan/10 hover:text-brand-cyan hover:border-brand-cyan/30 border border-transparent text-muted-foreground transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            + {s}
+                          </button>
+                        ))}
                     </div>
                   </div>
 

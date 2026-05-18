@@ -404,34 +404,43 @@ Deno.serve(async (req) => {
     cycleUpdate = {}
     const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')!
 
-    // ── Cidades ─────────────────────────────────────────────────────────────────
-    // O campo location pode trazer várias cidades separadas por vírgula.
-    // Cada cidade vira uma busca separada (o Google Maps não entende uma query
-    // com várias cidades juntas — retornaria 0 ou só de uma delas). Cap em 10.
+    // ── Nichos e Cidades ────────────────────────────────────────────────────────
+    // Tanto query (nichos) quanto location (cidades) podem trazer vários valores
+    // separados por vírgula. Cada combinação nicho × cidade vira uma busca
+    // separada (o Google Maps não entende uma query com vários nichos/cidades
+    // juntos numa só consulta). Cap em 10 cada lado para evitar explosão.
+    const niches = (body.query ?? '')
+      .split(',')
+      .map(n => n.trim())
+      .filter(Boolean)
+      .slice(0, 10)
     const cities = (body.location ?? '')
       .split(',')
       .map(c => c.trim())
       .filter(Boolean)
       .slice(0, 10)
+    const multiNiche = niches.length > 1
     const multiCity = cities.length > 1
+    const isMulti = multiNiche || multiCity
 
-    // Geocode só vale para busca de cidade única (alimenta a expansão por zona)
-    const geoPromise = (!multiCity && body.location)
+    // Geocode só vale para busca single (alimenta a expansão por zona)
+    const geoPromise = (!isMulti && body.location)
       ? geocodeLocation(body.location, mapsKey)
       : Promise.resolve(null)
 
-    // Entradas iniciais — uma por cidade, ou a query única
-    const initialEntries: QueryEntry[] = multiCity
-      ? cities.map(city => ({
-          searchQ: `${body.query} em ${city}`,
-          queryText: body.query,
-          locText: city,
-        }))
-      : [{
-          searchQ: body.location ? `${body.query} em ${body.location}` : body.query,
-          queryText: body.query,
-          locText: body.location,
-        }]
+    // Entradas iniciais — produto cartesiano nichos × cidades
+    const nicheList = niches.length > 0 ? niches : [body.query!]
+    const cityList = cities.length > 0 ? cities : [body.location]
+    const initialEntries: QueryEntry[] = []
+    for (const niche of nicheList) {
+      for (const city of cityList) {
+        initialEntries.push({
+          searchQ: city ? `${niche} em ${city}` : niche,
+          queryText: niche,
+          locText: city ?? undefined,
+        })
+      }
+    }
 
     // ── Collect loop ───────────────────────────────────────────────────────────
     const seenPlaceIds = new Set<string>()
@@ -442,10 +451,10 @@ Deno.serve(async (req) => {
     let expansionPool: QueryEntry[] = []
     let poolBuilt = false
 
-    const allEntries: QueryEntry[] = [...initialEntries] // estendido com expansão (single-city)
-    // Cap de chamadas: respeita single/multi-city e também cresce com maxResults
+    const allEntries: QueryEntry[] = [...initialEntries] // estendido com expansão em modo single
+    // Cap de chamadas: respeita single/multi e também cresce com maxResults
     // (cada chamada retorna ~60 lugares; pedindo 500 leads precisamos de mais entradas)
-    const apiCap = Math.max(multiCity ? cities.length + 2 : 4, Math.ceil(maxResults / 25))
+    const apiCap = Math.max(isMulti ? initialEntries.length + 2 : 4, Math.ceil(maxResults / 25))
 
     for (let i = 0; i < allEntries.length; i++) {
       if (newPlacesToInsert.length >= maxResults) break
@@ -463,8 +472,8 @@ Deno.serve(async (req) => {
       const unseen = lookup.places.filter(p => !seenPlaceIds.has(p.place_id))
       unseen.forEach(p => seenPlaceIds.add(p.place_id))
       if (unseen.length === 0) {
-        // Zona/cidade totalmente vista — em single-city, tenta expansão
-        if (!multiCity && !poolBuilt && body.location) {
+        // Entrada totalmente vista — em modo single, tenta expansão por zona
+        if (!isMulti && !poolBuilt && body.location) {
           const geo = await geoPromise
           expansionPool = buildExpansionPool(body.query, body.location, geo)
           allEntries.push(...expansionPool)
@@ -487,10 +496,10 @@ Deno.serve(async (req) => {
 
       newPlacesToInsert.push(...trueNew.slice(0, maxResults - newPlacesToInsert.length))
 
-      // Multi-city: segue para a próxima cidade — sem expansão, sem break antecipado
-      if (multiCity) continue
+      // Modo multi (nicho ou cidade): segue para a próxima entrada — sem expansão, sem break
+      if (isMulti) continue
 
-      // Single-city: decide se expande para zonas/região
+      // Modo single: decide se expande para zonas/região
       const dupRate = unseen.length > 0 ? (unseen.length - trueNew.length) / unseen.length : 0
       const shouldExpand = dupRate >= 0.7 || (trueNew.length === 0)
 
