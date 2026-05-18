@@ -3,7 +3,7 @@ import { useLocation, Link, useNavigate } from 'react-router-dom'
 import {
   Bell, SignOut, CaretRight, Gear,
   CheckCircle, WarningCircle, XCircle, Info,
-  Check,
+  Check, Trash,
 } from '@phosphor-icons/react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
@@ -251,10 +251,24 @@ function NotificationBell() {
         </div>
 
         {notifications.length > 0 && (
-          <div className="px-4 py-2 border-t border-border/60 text-center">
+          <div className="px-4 py-2 border-t border-border/60 flex items-center justify-between gap-2">
             <p className="text-[10px] text-muted-foreground">
-              Mostrando as {Math.min(notifications.length, 20)} mais recentes
+              {notifications.length} {notifications.length === 1 ? 'notificação' : 'notificações'}
             </p>
+            <button
+              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-destructive transition-colors"
+              onClick={async () => {
+                if (!org?.id) return
+                const { error } = await db.from('notifications').delete().eq('org_id', org.id)
+                if (error) { toast.error('Erro ao limpar notificações'); return }
+                qc.setQueryData(['notifications', org.id], [])
+                toast.success('Notificações limpas')
+                setOpen(false)
+              }}
+            >
+              <Trash size={11} />
+              Limpar todas
+            </button>
           </div>
         )}
       </DropdownMenuContent>
