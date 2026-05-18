@@ -2,7 +2,9 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# pnpm v9: compatível com Node 22 e sem a política agressiva de bloquear build
+# scripts de deps nativas (esbuild, @swc/core) que o pnpm v11 introduziu.
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
