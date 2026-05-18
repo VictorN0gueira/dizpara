@@ -5,31 +5,12 @@ import { supabase } from '@/lib/supabase'
 
 type Channel = 'whatsapp' | 'email'
 type Tone = 'informal' | 'formal' | 'urgente' | 'amigavel'
-type AIModel = 'claude' | 'openai'
 
 const TONE_OPTIONS: { key: Tone; label: string; desc: string }[] = [
   { key: 'informal',  label: 'Casual',    desc: 'Descontraído e amigável' },
   { key: 'formal',    label: 'Formal',    desc: 'Profissional e respeitoso' },
   { key: 'urgente',   label: 'Urgente',   desc: 'Gera ação imediata' },
   { key: 'amigavel',  label: 'Empático',  desc: 'Caloroso e próximo' },
-]
-
-const MODEL_OPTIONS: { key: AIModel; label: string; badge: string; color: string; bg: string; disabled?: boolean }[] = [
-  {
-    key: 'claude',
-    label: 'Claude Haiku',
-    badge: 'Anthropic',
-    color: 'text-[#D97706]',
-    bg: 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800',
-    disabled: true,
-  },
-  {
-    key: 'openai',
-    label: 'GPT-4.1 mini',
-    badge: 'OpenAI',
-    color: 'text-[#10A37F]',
-    bg: 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800',
-  },
 ]
 
 interface AiMessageGeneratorProps {
@@ -41,7 +22,6 @@ interface AiMessageGeneratorProps {
 export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGeneratorProps) {
   const [prompt, setPrompt] = useState('')
   const [tone, setTone] = useState<Tone>('informal')
-  const [aiModel, setAiModel] = useState<AIModel>('openai')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -66,7 +46,7 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`,
           },
-          body: JSON.stringify({ prompt, channel, tone, model: aiModel }),
+          body: JSON.stringify({ prompt, channel, tone, model: 'openai' }),
           signal: controller.signal,
         }
       )
@@ -84,8 +64,6 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
       setLoading(false)
     }
   }
-
-  const selectedModel = MODEL_OPTIONS.find(m => m.key === aiModel)!
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
@@ -116,39 +94,6 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
 
         {/* Form */}
         <div className="px-6 py-5 space-y-4 overflow-y-auto flex-1 scrollbar-thin">
-
-          {/* Seletor de modelo */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Modelo de IA</label>
-            <div className="grid grid-cols-2 gap-2">
-              {MODEL_OPTIONS.map(m => (
-                <button
-                  key={m.key}
-                  type="button"
-                  onClick={() => !m.disabled && setAiModel(m.key)}
-                  disabled={m.disabled}
-                  title={m.disabled ? 'Em breve' : undefined}
-                  className={`relative flex items-center gap-2.5 p-3 rounded-xl border-2 text-left transition-all ${
-                    m.disabled
-                      ? 'opacity-40 cursor-not-allowed border-border'
-                      : aiModel === m.key
-                        ? m.bg
-                        : 'border-border hover:border-muted-foreground/30'
-                  }`}
-                >
-                  <div className="flex-1 min-w-0">
-                    <p className={`text-xs font-bold ${!m.disabled && aiModel === m.key ? m.color : ''}`}>{m.label}</p>
-                    <p className="text-[10px] text-muted-foreground">{m.disabled ? 'Em breve' : m.badge}</p>
-                  </div>
-                  {!m.disabled && aiModel === m.key && (
-                    <div className="w-4 h-4 rounded-full bg-foreground flex items-center justify-center flex-shrink-0">
-                      <Check size={9} className="text-background" weight="bold" />
-                    </div>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
 
           {/* Prompt */}
           <div className="space-y-1.5">
@@ -197,16 +142,14 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
             style={{
               background: loading || !prompt.trim()
                 ? 'hsl(var(--muted))'
-                : aiModel === 'openai'
-                  ? 'linear-gradient(135deg, #10A37F, #1a7a5e)'
-                  : 'linear-gradient(135deg, #0A0A93, #008BFE)',
+                : 'linear-gradient(135deg, #0A0A93, #008BFE)',
               color: loading || !prompt.trim() ? 'hsl(var(--muted-foreground))' : '#ffffff',
             }}
           >
             {loading ? (
-              <><CircleNotch size={15} className="animate-spin" /> Gerando com {selectedModel.label}...</>
+              <><CircleNotch size={15} className="animate-spin" /> Gerando mensagem...</>
             ) : (
-              <><Sparkle size={15} weight="fill" /> Gerar com {selectedModel.label}</>
+              <><Sparkle size={15} weight="fill" /> Gerar com IA</>
             )}
           </button>
 
@@ -222,8 +165,8 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
           {result && (
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 mb-1">
-                <div className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${selectedModel.color} ${selectedModel.bg} border`}>
-                  {selectedModel.label}
+                <div className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full text-brand-blue bg-brand-blue/10 border border-brand-blue/20">
+                  <Sparkle size={9} weight="fill" /> IA
                 </div>
                 <span className="text-[10px] text-muted-foreground">gerou:</span>
               </div>
