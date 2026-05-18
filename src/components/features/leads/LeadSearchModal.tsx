@@ -623,9 +623,13 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                         disabled={remaining <= 0}
                       />
                     </div>
-                    {errors.location && (
+                    {errors.location ? (
                       <p className="text-xs text-destructive flex items-center gap-1">
                         <Warning size={12} /> {errors.location.message}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        Separe por vírgula para buscar em várias cidades (até 10).
                       </p>
                     )}
                   </div>

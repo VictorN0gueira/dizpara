@@ -382,22 +382,34 @@ Deno.serve(async (req) => {
     cycleUpdate = {}
     const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')!
 
-    // ── Geocode location (only when provided, helps build smart expansion) ─────
-    // We do this in parallel with the main search to avoid adding latency
-    const geoPromise = body.location
+    // ── Cidades ─────────────────────────────────────────────────────────────────
+    // O campo location pode trazer várias cidades separadas por vírgula.
+    // Cada cidade vira uma busca separada (o Google Maps não entende uma query
+    // com várias cidades juntas — retornaria 0 ou só de uma delas). Cap em 10.
+    const cities = (body.location ?? '')
+      .split(',')
+      .map(c => c.trim())
+      .filter(Boolean)
+      .slice(0, 10)
+    const multiCity = cities.length > 1
+
+    // Geocode só vale para busca de cidade única (alimenta a expansão por zona)
+    const geoPromise = (!multiCity && body.location)
       ? geocodeLocation(body.location, mapsKey)
       : Promise.resolve(null)
 
-    // ── Main query ─────────────────────────────────────────────────────────────
-    const mainSearchQ = body.location
-      ? `${body.query} em ${body.location}`
-      : body.query
-
-    const mainEntry: QueryEntry = {
-      searchQ: mainSearchQ,
-      queryText: body.query,
-      locText: body.location,
-    }
+    // Entradas iniciais — uma por cidade, ou a query única
+    const initialEntries: QueryEntry[] = multiCity
+      ? cities.map(city => ({
+          searchQ: `${body.query} em ${city}`,
+          queryText: body.query,
+          locText: city,
+        }))
+      : [{
+          searchQ: body.location ? `${body.query} em ${body.location}` : body.query,
+          queryText: body.query,
+          locText: body.location,
+        }]
 
     // ── Collect loop ───────────────────────────────────────────────────────────
     const seenPlaceIds = new Set<string>()
@@ -408,12 +420,13 @@ Deno.serve(async (req) => {
     let expansionPool: QueryEntry[] = []
     let poolBuilt = false
 
-    // Process main query first, build expansion pool after we know the geo + result count
-    const allEntries: QueryEntry[] = [mainEntry] // will be extended lazily
+    const allEntries: QueryEntry[] = [...initialEntries] // estendido com expansão (single-city)
+    // Cap de chamadas: single-city = 4; multi-city = nº de cidades + folga
+    const apiCap = multiCity ? cities.length + 2 : 4
 
     for (let i = 0; i < allEntries.length; i++) {
       if (newPlacesToInsert.length >= maxResults) break
-      if (apiCallsUsed >= 4) break
+      if (apiCallsUsed >= apiCap) break
 
       const entry = allEntries[i]
       const lookup = await getPlacesWithCache(
@@ -427,8 +440,8 @@ Deno.serve(async (req) => {
       const unseen = lookup.places.filter(p => !seenPlaceIds.has(p.place_id))
       unseen.forEach(p => seenPlaceIds.add(p.place_id))
       if (unseen.length === 0) {
-        // This zone is fully seen — keep going if expansion pool has more
-        if (!poolBuilt && body.location) {
+        // Zona/cidade totalmente vista — em single-city, tenta expansão
+        if (!multiCity && !poolBuilt && body.location) {
           const geo = await geoPromise
           expansionPool = buildExpansionPool(body.query, body.location, geo)
           allEntries.push(...expansionPool)
@@ -451,7 +464,10 @@ Deno.serve(async (req) => {
 
       newPlacesToInsert.push(...trueNew.slice(0, maxResults - newPlacesToInsert.length))
 
-      // Decide whether to expand to next zone/region
+      // Multi-city: segue para a próxima cidade — sem expansão, sem break antecipado
+      if (multiCity) continue
+
+      // Single-city: decide se expande para zonas/região
       const dupRate = unseen.length > 0 ? (unseen.length - trueNew.length) / unseen.length : 0
       const shouldExpand = dupRate >= 0.7 || (trueNew.length === 0)
 
