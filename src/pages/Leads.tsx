@@ -25,6 +25,7 @@ import {
   CheckCircle,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
+import { fetchAllOrgTags } from '@/lib/tags'
 import { invalidateLeads } from '@/lib/invalidate'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
@@ -295,15 +296,7 @@ export default function LeadsPage() {
 
   const { data: allTagsData } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('leads').select('tags').not('tags', 'eq', '{}')
-      if (error) throw error
-      const tagSet = new Set<string>()
-      for (const row of (data ?? []) as { tags: string[] }[]) {
-        for (const t of row.tags ?? []) tagSet.add(t)
-      }
-      return Array.from(tagSet).sort()
-    },
+    queryFn: fetchAllOrgTags,
     enabled: !!org?.id,
   })
 

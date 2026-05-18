@@ -387,6 +387,7 @@ As migrações estão em `supabase/migrations/` e devem ser aplicadas **em ordem
 | `021_scheduled_searches.sql` | Tabela `scheduled_searches` + RLS + Realtime para a feature de buscas agendadas (requer `pg_cron` habilitado + cron job apontando para `run-scheduled-searches`) |
 | `022_tag_crud_rpcs.sql` | RPCs `rename_tag` e `delete_tag` — propagam em `leads.tags` e em `triggers` (action_payload e conditions) |
 | `023_bulk_tag_rpcs.sql` | RPCs `bulk_add_tags(uuid[], text[])` e `bulk_remove_tags(uuid[], text[])` — operações em massa para a bulk-actions bar da página de Leads |
+| `024_tags_registry.sql` | Tabela `public.tags` (registry) — permite criar tags standalone em Settings sem precisar aplicar a um lead; RPCs `rename_tag`/`delete_tag` propagam no registry também |
 
 > **Importante:** A migration `001_initial.sql` inclui o trigger `handle_new_user` que cria automaticamente `organizations` e `profiles` quando um usuário se cadastra via Supabase Auth.
 

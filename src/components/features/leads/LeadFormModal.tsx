@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TagPicker } from '@/components/ui/tag-picker'
+import { fetchAllOrgTags } from '@/lib/tags'
 import type { DbLead, DbLeadCustomFieldDefinition, LeadStatus } from '@/types/database'
 
 const schema = z.object({
@@ -126,17 +127,10 @@ export function LeadFormModal({ lead, onClose, onSuccess }: Props) {
   const tagsArray = tagsValue ? tagsValue.split(',').map(t => t.trim()).filter(Boolean) : []
   const StepIcon = STEPS[step].icon
 
-  // Sugestões = todas as tags já usadas pela org (autocomplete no TagPicker)
+  // Sugestões = união de tags em leads + registry (Settings > Tags)
   const { data: tagSuggestions = [] } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
-    queryFn: async () => {
-      const { data } = await supabase.from('leads').select('tags').not('tags', 'eq', '{}')
-      const set = new Set<string>()
-      for (const row of (data ?? []) as { tags: string[] }[]) {
-        for (const t of row.tags ?? []) set.add(t)
-      }
-      return Array.from(set).sort()
-    },
+    queryFn: fetchAllOrgTags,
     enabled: !!org?.id,
   })
 

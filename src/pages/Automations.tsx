@@ -22,6 +22,7 @@ import {
   PencilSimple,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
+import { fetchAllOrgTags } from '@/lib/tags'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -139,14 +140,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   // Tags da org — alimenta o filtro "tag_contains" das condições
   const { data: allOrgTags = [] } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
-    queryFn: async () => {
-      const { data } = await supabase.from('leads').select('tags').not('tags', 'eq', '{}')
-      const set = new Set<string>()
-      for (const row of (data ?? []) as { tags: string[] }[]) {
-        for (const t of row.tags ?? []) set.add(t)
-      }
-      return Array.from(set).sort()
-    },
+    queryFn: fetchAllOrgTags,
     enabled: !!org?.id,
   })
 
