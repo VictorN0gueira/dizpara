@@ -20,6 +20,7 @@ import {
   Copy,
   ArrowRight,
   ClockCounterClockwise,
+  Info,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -665,6 +666,14 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
               {/* ── Form ── */}
               {!loading && !result && (
                 <div className="space-y-5">
+                  {/* Aviso de limites */}
+                  <div className="flex items-start gap-2 p-2.5 rounded-xl bg-brand-blue/5 border border-brand-blue/15">
+                    <Info size={13} className="text-brand-blue flex-shrink-0 mt-0.5" weight="fill" />
+                    <p className="text-[11px] text-foreground/80 leading-snug">
+                      <strong>Limite por busca:</strong> até <strong>10 nichos × 10 cidades</strong> e máximo de 30 consultas no Google Maps. Cada combinação vira uma busca separada — mais variações = mais tempo até concluir.
+                    </p>
+                  </div>
+
                   <div className="space-y-2">
                     <Label htmlFor="query">
                       O que buscar <span className="text-destructive">*</span>
