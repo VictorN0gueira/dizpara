@@ -31,7 +31,7 @@ import { CustomCalendar } from '@/components/ui/custom-calendar'
 const schema = z.object({
   query: z.string().trim().min(2, 'Mínimo 2 caracteres'),
   location: z.string().trim().min(2, 'Informe a cidade ou região para buscar'),
-  maxResults: z.coerce.number().int().min(1).max(100),
+  maxResults: z.coerce.number().int().min(1).max(500),
 })
 
 type FormData = z.infer<typeof schema>
