@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError } from '../_shared/send-errors.ts'
+import { getWarmupState, clampSpeed } from '../_shared/warmup.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -147,14 +148,30 @@ Deno.serve(async (req) => {
   }
 
   // ─── Ler configurações anti-ban da campanha ───────────────────────────────
-  const sendSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
-  const speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
+  const requestedSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
   const randomInterval: boolean = campaign.random_interval ?? false
-  const dailyLimit: number | null = campaign.daily_limit ?? null
+  const campaignDailyLimit: number | null = campaign.daily_limit ?? null
   const sentToday: number = campaign.sent_today ?? 0
   const workStart: string | null = campaign.work_hours_start ?? null
   const workEnd: string | null = campaign.work_hours_end ?? null
   const endAt: string | null = campaign.end_at ?? null
+
+  // ─── Aquecimento (warm-up) — proteção anti-ban pra número novo ─────────────
+  // Número recém-conectado tem teto de mensagens/dia e velocidade limitada.
+  // O cronograma sobe ao longo de ~2 semanas (ver _shared/warmup.ts).
+  const warmup = getWarmupState(instance.connected_at)
+  // Velocidade efetiva: nunca mais rápida que o teto do warm-up.
+  const sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
+  const speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
+  // Limite diário efetivo: o MENOR entre o da campanha e o do warm-up.
+  const dailyLimit: number | null = (() => {
+    const campLimit = campaignDailyLimit ?? Infinity
+    const eff = Math.min(campLimit, warmup.maxPerDay)
+    return Number.isFinite(eff) ? eff : null
+  })()
+  // Distingue: o limite que vai bater é o do warm-up? (pra notificação certa)
+  const limitIsWarmup = warmup.isWarmup &&
+    warmup.maxPerDay <= (campaignDailyLimit ?? Infinity)
 
   // Pausa cooperativa: se o admin pausou a campanha, interrompemos sem
   // mexer em status. As próximas re-invocações (manual ou self-recurse)
@@ -195,11 +212,24 @@ Deno.serve(async (req) => {
     })
   }
 
-  // Verificar limite diário
+  // Verificar limite diário (campanha OU warm-up — o que for menor)
   if (dailyLimit !== null && sentToday >= dailyLimit) {
-    // Pausar até que o scheduler resete sent_today amanhã
+    // Pausar até o reset diário de sent_today
     await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaign_id)
-    return new Response(JSON.stringify({ sent: 0, message: 'Daily send limit reached' }), {
+    await supabase.from('notifications').insert({
+      org_id: campaign.org_id,
+      title: limitIsWarmup
+        ? `Campanha "${campaign.name}" pausada — limite de aquecimento atingido`
+        : `Campanha "${campaign.name}" pausada — limite diário atingido`,
+      body: limitIsWarmup
+        ? `O número "${instanceName}" está em aquecimento (dia ${warmup.dayNumber}). Pra proteger contra banimento, o envio é limitado a ${warmup.maxPerDay} mensagens/dia nesta fase. A campanha continua amanhã automaticamente — ou use "Retomar". O limite sobe conforme o número amadurece (~2 semanas).`
+        : `O limite diário de ${dailyLimit} mensagens foi atingido. A campanha será retomada amanhã ou quando você usar "Retomar".`,
+      type: 'info',
+      link: `/campaigns/${campaign_id}`,
+    })
+    return new Response(JSON.stringify({
+      sent: 0, message: 'Daily send limit reached', warmup: limitIsWarmup,
+    }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
@@ -488,8 +518,19 @@ Deno.serve(async (req) => {
 
   if (remaining && remaining > 0) {
     if (hitDailyLimit) {
-      // Pausar até que o scheduler resete sent_today no dia seguinte
+      // Pausar até o reset diário de sent_today
       await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaign_id)
+      await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: limitIsWarmup
+          ? `Campanha "${campaign.name}" pausada — limite de aquecimento do dia`
+          : `Campanha "${campaign.name}" pausada — limite diário do dia`,
+        body: limitIsWarmup
+          ? `O número "${instanceName}" enviou ${sentToday + sent} mensagens hoje — o teto de aquecimento (dia ${warmup.dayNumber}) é ${warmup.maxPerDay}/dia pra proteger contra banimento. Continua amanhã ou use "Retomar". O limite sobe conforme o número amadurece.`
+          : `Limite diário de ${dailyLimit} mensagens atingido. ${remaining} destinatário(s) ficam pra amanhã — ou use "Retomar".`,
+        type: 'info',
+        link: `/campaigns/${campaign_id}`,
+      })
     } else {
       // Mais mensagens para enviar → encadear próxima invocação
       scheduleNextBatch(campaign_id)

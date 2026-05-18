@@ -29,6 +29,7 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
+import { getWarmupState } from '@/lib/warmup'
 import { toast } from 'sonner'
 import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind } from '@/types/database'
 
@@ -74,6 +75,21 @@ export default function CampaignDetailPage() {
       return data as DbCampaign
     },
     enabled: !!id && !!org?.id,
+  })
+
+  // Instância de WhatsApp da campanha — pra exibir aviso de aquecimento (warm-up)
+  const { data: waInstance } = useQuery<{ connected_at: string | null } | null>({
+    queryKey: ['campaign-wa-instance', id],
+    queryFn: async () => {
+      if (!campaign?.whatsapp_instance_id) return null
+      const { data } = await supabase
+        .from('whatsapp_instances')
+        .select('connected_at')
+        .eq('id', campaign.whatsapp_instance_id)
+        .maybeSingle()
+      return data as { connected_at: string | null } | null
+    },
+    enabled: !!campaign?.whatsapp_instance_id && campaign?.channel === 'whatsapp',
   })
 
   const { data: recipients, isLoading: loadingRecipients } = useQuery<RecipientWithLead[]>({
@@ -528,6 +544,29 @@ export default function CampaignDetailPage() {
           </div>
         </div>
       )}
+
+      {/* Aviso de aquecimento — número de WhatsApp novo */}
+      {!isEmail && waInstance && (() => {
+        const w = getWarmupState(waInstance.connected_at)
+        if (!w.isWarmup) return null
+        return (
+          <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-4 flex items-start gap-3">
+            <Hourglass size={20} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" weight="fill" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+                Número em aquecimento — dia {w.dayNumber} de 14
+              </p>
+              <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1 leading-relaxed">
+                Este WhatsApp foi conectado há pouco tempo. Pra reduzir o risco de banimento da Meta,
+                o envio é limitado a <strong>{w.maxPerDay} mensagens/dia</strong> e a velocidade fica
+                no máximo <strong>{w.maxSpeed}</strong> nesta fase. O limite sobe automaticamente
+                conforme o número amadurece (~2 semanas). Se a campanha tiver mais destinatários que
+                o limite do dia, ela pausa e continua no dia seguinte.
+              </p>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Alerta crítico: instância de WhatsApp caiu durante o envio */}
       {(failedByKind['instance_disconnected'] || failedByKind['instance_unauthorized']) && (
