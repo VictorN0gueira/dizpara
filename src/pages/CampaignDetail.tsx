@@ -529,6 +529,28 @@ export default function CampaignDetailPage() {
         </div>
       )}
 
+      {/* Alerta crítico: instância de WhatsApp caiu durante o envio */}
+      {(failedByKind['instance_disconnected'] || failedByKind['instance_unauthorized']) && (
+        <div className="rounded-xl border-2 border-red-400 dark:border-red-700 bg-red-50 dark:bg-red-950/40 p-4 flex items-start gap-3">
+          <WarningCircle size={22} className="text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-red-700 dark:text-red-300">
+              WhatsApp desconectado — a campanha foi pausada automaticamente
+            </p>
+            <p className="text-xs text-red-700/80 dark:text-red-300/80 mt-1 leading-relaxed">
+              O número parou de responder no meio do envio. As causas mais comuns:
+            </p>
+            <ul className="text-xs text-red-700/80 dark:text-red-300/80 mt-1.5 space-y-1 list-disc list-inside">
+              <li><strong>Restrição de 24h da Meta</strong> — abra o WhatsApp no celular. Se aparecer "Sua conta está restringida no momento", aguarde o tempo da restrição.</li>
+              <li><strong>Sessão caiu</strong> — reconecte o número em <Link to="/connections" className="underline font-semibold">Conexões</Link>.</li>
+            </ul>
+            <p className="text-xs text-red-700/80 dark:text-red-300/80 mt-2">
+              Depois de resolver, use <strong>"Retomar"</strong> — a campanha continua de onde parou.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Failed errors callout — agrupado por motivo */}
       {failedCount > 0 && (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 overflow-hidden">

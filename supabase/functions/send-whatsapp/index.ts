@@ -276,6 +276,46 @@ Deno.serve(async (req) => {
     mp4: 'video/mp4', mov: 'video/quicktime',
   }
 
+  // ─── Pré-check ativo: confirma com a Evolution API se a instância está
+  // realmente conectada ANTES de queimar o primeiro envio. O banco pode
+  // dizer 'connected' mas o número ter caído (ban da Meta). Best-effort:
+  // se a consulta falhar (timeout), seguimos — o catch do envio pega depois.
+  try {
+    const ctrl = new AbortController()
+    const tid = setTimeout(() => ctrl.abort(), 8000)
+    const stateRes = await fetch(`${EVO_URL}/instance/connectionState/${instanceName}`, {
+      headers: { 'apikey': EVO_KEY },
+      signal: ctrl.signal,
+    })
+    clearTimeout(tid)
+    if (stateRes.ok) {
+      const stateJson = await stateRes.json().catch(() => null)
+      // Evolution retorna { instance: { state: 'open' | 'close' | 'connecting' } }
+      const state = stateJson?.instance?.state ?? stateJson?.state ?? null
+      if (state && state !== 'open') {
+        await supabase.from('whatsapp_instances')
+          .update({ status: 'disconnected' })
+          .eq('id', instance.id)
+        await supabase.from('campaigns')
+          .update({ status: 'pausada' })
+          .eq('id', campaign_id)
+        await supabase.from('notifications').insert({
+          org_id: campaign.org_id,
+          title: `WhatsApp "${instanceName}" não está conectado — campanha não iniciada`,
+          body: `A campanha "${campaign.name}" foi pausada antes de enviar porque o WhatsApp "${instanceName}" está com a sessão "${state}" (não conectada). Verifique o app do WhatsApp no celular: se aparecer "Sua conta está restringida", aguarde as 24h. Senão, reconecte em "Conexões" e use "Retomar".`,
+          type: 'error',
+          link: `/campaigns/${campaign_id}`,
+        })
+        return new Response(JSON.stringify({
+          sent: 0, aborted: true, reason: 'instance_not_open', state,
+        }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+    }
+  } catch {
+    // Pré-check falhou (timeout/rede) — não bloqueia. O envio real vai
+    // detectar e abortar via catch se a instância estiver mesmo caída.
+  }
+
   let sent = 0
   let failed = 0
 
@@ -372,6 +412,57 @@ Deno.serve(async (req) => {
         error_kind: classified.kind,
       }).eq('id', recipient.id)
       failed++
+
+      // ── ABORT em erros críticos da instância ──────────────────────────
+      // Se o número foi banido (Connection Closed = restrição 24h) ou
+      // perdeu a sessão, NÃO adianta continuar — todas as próximas vão
+      // falhar igual. Pausa a campanha + marca instância como desconectada
+      // + notifica o usuário. Sai do loop sem auto-recurse.
+      if (classified.kind === 'instance_disconnected' || classified.kind === 'instance_unauthorized') {
+        await supabase.from('whatsapp_instances')
+          .update({ status: 'disconnected' })
+          .eq('id', instance.id)
+        await supabase.from('campaigns')
+          .update({ status: 'pausada' })
+          .eq('id', campaign_id)
+
+        const banSuspect = classified.kind === 'instance_disconnected' && /connection closed/i.test(rawMsg)
+        await supabase.from('notifications').insert({
+          org_id: campaign.org_id,
+          title: banSuspect
+            ? `WhatsApp "${instance.instance_name}" pode ter sido restringido pela Meta`
+            : `WhatsApp "${instance.instance_name}" desconectado — campanha pausada`,
+          body: banSuspect
+            ? `A campanha "${campaign.name}" foi pausada após ${failed} falha${failed !== 1 ? 's' : ''} consecutiva${failed !== 1 ? 's' : ''} por "Connection Closed". Isso pode significar:\n\n1) Restrição de 24h da Meta por suspeita de spam — verifique o app do WhatsApp no celular ("Sua conta está restringida no momento"). Nesse caso, aguarde o tempo da restrição passar.\n\n2) Desconexão temporária da sessão — reconecte em "Conexões" e use "Retomar".\n\nPróximas campanhas: use velocidade lenta + delay aleatório + limite diário menor pra reduzir risco.`
+            : `A campanha "${campaign.name}" foi pausada após detectar que a instância não está respondendo. Reconecte em "Conexões" e use "Retomar" pra continuar de onde parou.`,
+          type: 'error',
+          link: `/campaigns/${campaign_id}`,
+        })
+
+        return new Response(JSON.stringify({
+          sent, failed,
+          aborted: true,
+          reason: classified.kind,
+          message: classified.message,
+        }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+
+      // ── Rate limit também aborta o batch (próximas falhariam também) ──
+      if (classified.kind === 'rate_limited') {
+        await supabase.from('campaigns')
+          .update({ status: 'pausada' })
+          .eq('id', campaign_id)
+        await supabase.from('notifications').insert({
+          org_id: campaign.org_id,
+          title: `Campanha "${campaign.name}" pausada — limite do WhatsApp atingido`,
+          body: 'O WhatsApp está limitando o ritmo de envio. A campanha foi pausada pra evitar piorar a situação. Aguarde 10-30 minutos e use "Retomar". Considere usar velocidade lenta nas próximas campanhas.',
+          type: 'warning',
+          link: `/campaigns/${campaign_id}`,
+        })
+        return new Response(JSON.stringify({
+          sent, failed, aborted: true, reason: 'rate_limited',
+        }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
     }
 
     // ── Delay anti-ban entre mensagens (não aplica após a última do lote) ──

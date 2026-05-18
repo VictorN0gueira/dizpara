@@ -56,10 +56,22 @@ export function classifyWhatsAppError(rawError: string): ClassifiedError {
     }
   }
 
-  // Instancia caiu — geralmente 401 ou mensagem clara
-  if (e.includes('connection closed') || e.includes('not logged') || e.includes('instance not found') ||
+  // "Connection Closed" — Evolution retorna ISSO quando a instancia caiu OU
+  // quando o WhatsApp baniu o numero por 24h (anti-spam da Meta). Atencao:
+  // o status HTTP pode vir como 500 com message='Connection Closed', mas a
+  // categoria correta eh instance_disconnected (NAO server_error generico) —
+  // continuar disparando vai gerar mais 91 erros iguais.
+  if (e.includes('connection closed')) {
+    return {
+      kind: 'instance_disconnected',
+      message: 'Conexão com o WhatsApp foi encerrada. Isso pode ser desconexão temporária OU banimento de 24h por anti-spam da Meta. Verifique o WhatsApp no celular do número — se aparecer "Sua conta está restringida no momento", aguarde as 24h.',
+    }
+  }
+
+  // Outras formas de instancia caida
+  if (e.includes('not logged') || e.includes('instance not found') ||
       e.includes('disconnect') || e.includes('not connected') || e.startsWith('401') ||
-      e.includes('unauthorized') && e.includes('instance')) {
+      (e.includes('unauthorized') && e.includes('instance'))) {
     return {
       kind: 'instance_disconnected',
       message: 'Instância do WhatsApp desconectada. Reconecte em "Conexões" e tente novamente.',
@@ -82,7 +94,7 @@ export function classifyWhatsAppError(rawError: string): ClassifiedError {
     }
   }
 
-  // 5xx do servidor
+  // 5xx do servidor (sem "connection closed" — já tratado acima)
   if (e.startsWith('500') || e.startsWith('502') || e.startsWith('503') || e.startsWith('504') ||
       e.includes('internal server error') || e.includes('bad gateway') || e.includes('gateway timeout')) {
     return {

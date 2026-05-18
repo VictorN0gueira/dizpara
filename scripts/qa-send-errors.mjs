@@ -12,7 +12,11 @@ function classifyWhatsAppError(rawError) {
   if (e.includes('invalid number') || e.includes('invalid phone') || e.includes('number format') || e.includes('jid invalid')) {
     return { kind: 'invalid_format', message: 'Formato de telefone inválido.' }
   }
-  if (e.includes('connection closed') || e.includes('not logged') || e.includes('instance not found') ||
+  // Connection Closed = instancia caiu / possivel ban Meta 24h
+  if (e.includes('connection closed')) {
+    return { kind: 'instance_disconnected', message: 'Conexão encerrada — possível ban 24h.' }
+  }
+  if (e.includes('not logged') || e.includes('instance not found') ||
       e.includes('disconnect') || e.includes('not connected') || e.startsWith('401') ||
       (e.includes('unauthorized') && e.includes('instance'))) {
     return { kind: 'instance_disconnected', message: 'Instância do WhatsApp desconectada.' }
@@ -125,8 +129,13 @@ test('429 too many', 'rate_limited',
 test('rate limit', 'rate_limited',
   classifyWhatsAppError('Rate limit exceeded').kind)
 
-test('500 internal', 'server_error',
+test('500 internal (genuino, sem connection closed)', 'server_error',
   classifyWhatsAppError('500 Internal Server Error').kind)
+
+// CASO REAL DO USER: Evolution retorna 500 mas a message é "Connection Closed"
+// — DEVE ser instance_disconnected, NAO server_error (senao continua disparando)
+test('500 + Connection Closed (caso real do screenshot)', 'instance_disconnected',
+  classifyWhatsAppError('{"status":500,"error":"Internal Server Error","response":{"message":"Connection Closed"}}').kind)
 
 test('502 bad gateway', 'server_error',
   classifyWhatsAppError('502 Bad Gateway').kind)
