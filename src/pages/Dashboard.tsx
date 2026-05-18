@@ -88,7 +88,7 @@ export default function DashboardPage() {
         .from('campaigns')
         .select('status, sent_count, failed_count')
       if (error) throw error
-      const rows = data ?? []
+      const rows = (data ?? []) as { status: string; sent_count: number | null; failed_count: number | null }[]
       const sentTotal = rows.reduce((a, c) => a + (c.sent_count ?? 0), 0)
       const failedTotal = rows.reduce((a, c) => a + (c.failed_count ?? 0), 0)
       const concluded = rows.filter(c => c.status === 'concluida').length

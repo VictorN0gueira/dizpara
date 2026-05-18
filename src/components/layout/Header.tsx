@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import {
-  Bell, SignOut, User, CaretRight, Gear,
+  Bell, SignOut, CaretRight, Gear,
   CheckCircle, WarningCircle, XCircle, Info,
   Check,
 } from '@phosphor-icons/react'

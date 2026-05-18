@@ -202,7 +202,7 @@ function TriggerModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: 
 
         {/* Steps indicator */}
         <div className="flex-shrink-0 flex px-6 pt-4 gap-2">
-          {steps.map((s, i) => (
+          {steps.map((_, i) => (
             <div key={i} className={`flex-1 h-1 rounded-full transition-all ${i <= step ? 'bg-brand-blue' : 'bg-muted'}`} />
           ))}
         </div>
