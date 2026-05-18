@@ -390,6 +390,7 @@ As migrações estão em `supabase/migrations/` e devem ser aplicadas **em ordem
 | `024_tags_registry.sql` | Tabela `public.tags` (registry) — permite criar tags standalone em Settings sem precisar aplicar a um lead; RPCs `rename_tag`/`delete_tag` propagam no registry também |
 | `025_superadmin.sql` | Painel SuperAdmin — tabela `platform_admins`, função `is_platform_admin()` SECURITY DEFINER, `admin_audit_log` imutável, colunas `suspended_*` em organizations, policies cross-org de SELECT pra platform admins |
 | `026_superadmin_hardening.sql` | Hardening: FKs `admin_audit_log.admin_id` e `platform_admins.granted_by` viram `ON DELETE SET NULL` (não bloqueia delete de user com histórico); RPC `revoke_platform_admin(uuid)` atômica com advisory lock (evita race do "último admin") |
+| `027_lead_email_source.sql` | Coluna `email_source` em leads (`google_maps` \| `manual` \| `csv` \| `rdap`) — rastreia a origem do email pra auditoria e UX |
 
 > **Importante:** A migration `001_initial.sql` inclui o trigger `handle_new_user` que cria automaticamente `organizations` e `profiles` quando um usuário se cadastra via Supabase Auth.
 

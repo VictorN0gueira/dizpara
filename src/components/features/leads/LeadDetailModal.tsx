@@ -5,12 +5,21 @@ import { useQuery } from '@tanstack/react-query'
 import {
   X, Phone, EnvelopeSimple, Globe, MapPin, Star, Tag,
   WhatsappLogo, PencilSimple, CircleNotch,
-  CaretRight, MegaphoneSimple,
+  CaretRight, MegaphoneSimple, MagnifyingGlass,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
+import { LeadEmailEnrichmentDialog } from './LeadEmailEnrichmentDialog'
 import type { DbLead, LeadStatus } from '@/types/database'
+
+// Domínios .br = Registro.br responde ao RDAP. Outros TLDs ficamos sem essa fonte.
+function isDotBrDomain(website: string | null): boolean {
+  if (!website) return false
+  const s = website.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '')
+  const host = s.split('/')[0]
+  return host.endsWith('.br')
+}
 
 const STATUS: Record<LeadStatus, { label: string; dot: string; bg: string; text: string }> = {
   novo:       { label: 'Novo',       dot: 'bg-brand-cyan', bg: 'bg-brand-cyan/15', text: 'text-brand-cyan' },
@@ -54,8 +63,11 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 }) {
   const navigate = useNavigate()
   const [imgFailed, setImgFailed] = useState(false)
+  const [showEnrich, setShowEnrich] = useState(false)
   const initial = lead.name.trim().charAt(0).toUpperCase()
   const st = STATUS[lead.status]
+  // Botão "buscar email" só aparece se: email vazio + tem website + é .br
+  const canEnrichEmail = !lead.email && isDotBrDomain(lead.website)
 
   const { data: campaigns = [], isLoading: loadingCampaigns } = useQuery<CampaignRow[]>({
     queryKey: ['lead-campaigns', lead.id],
@@ -91,6 +103,11 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <LeadEmailEnrichmentDialog
+        lead={lead}
+        open={showEnrich}
+        onClose={() => setShowEnrich(false)}
+      />
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-lg max-h-[90vh] bg-card rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
 
@@ -177,6 +194,26 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                   </div>
                 )}
               </div>
+            )}
+            {canEnrichEmail && (
+              <button
+                onClick={() => setShowEnrich(true)}
+                className="mt-2 w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-brand-blue/40 bg-brand-blue/5 hover:bg-brand-blue/10 hover:border-brand-blue/60 transition-colors text-left group"
+              >
+                <div className="w-7 h-7 rounded-lg bg-brand-blue/10 text-brand-blue flex items-center justify-center flex-shrink-0">
+                  <MagnifyingGlass size={13} weight="bold" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-brand-blue">Buscar email do domínio</p>
+                  <p className="text-[10px] text-muted-foreground">Consulta pública do Registro.br</p>
+                </div>
+                <CaretRight size={12} className="text-brand-blue/60 group-hover:text-brand-blue flex-shrink-0" />
+              </button>
+            )}
+            {lead.email && lead.email_source === 'rdap' && (
+              <p className="text-[10px] text-muted-foreground/70 italic flex items-center gap-1 mt-1">
+                <Globe size={9} /> Email importado do Registro.br
+              </p>
             )}
           </Section>
 

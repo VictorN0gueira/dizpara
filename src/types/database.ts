@@ -120,11 +120,14 @@ export interface DbWhatsAppInstance {
   created_at: string
 }
 
+export type LeadEmailSource = 'google_maps' | 'manual' | 'csv' | 'rdap' | null
+
 export interface DbLead {
   id: string
   org_id: string
   name: string
   email: string | null
+  email_source: LeadEmailSource
   phone: string | null
   category: string | null
   address: string | null
