@@ -550,8 +550,12 @@ Deno.serve(async (req) => {
       insertedIds = (inserted ?? []).map((r: { id: string }) => r.id)
     }
 
-    // Liberar slots reservados mas não utilizados (dedup ou resultados insuficientes do Maps)
-    const unusedSlots = maxResults - insertedCount
+    // Cota é consumida por insertedCount + totalSkipped — duplicatas também contam
+    // porque a chamada ao Google Maps já foi feita (custo). Só libera slot quando o
+    // Google retornou MENOS lugares do que o pedido (ex: cidade pequena com poucos
+    // resultados). Cap em maxResults para não consumir mais do que foi reservado.
+    const consumedSlots = Math.min(insertedCount + totalSkipped, maxResults)
+    const unusedSlots = maxResults - consumedSlots
     if (unusedSlots > 0) {
       await serviceClient
         .from('organizations')
@@ -578,14 +582,17 @@ Deno.serve(async (req) => {
     // Notificação de conclusão — Header (via Realtime) avisa o usuário mesmo que ele
     // tenha fechado o modal de busca e esteja em outra tela ("segundo plano")
     const locLabel = body.location ? ` em ${body.location}` : ''
+    const skippedSuffix = totalSkipped > 0
+      ? ` ${totalSkipped} duplicado${totalSkipped > 1 ? 's' : ''} também consumi${totalSkipped > 1 ? 'ram' : 'u'} cota (a consulta foi feita).`
+      : ''
     await supabase.from('notifications').insert({
       org_id: profile.org_id,
       title: insertedCount > 0
         ? `${insertedCount} lead${insertedCount > 1 ? 's' : ''} capturado${insertedCount > 1 ? 's' : ''}`
         : 'Busca finalizada — nenhum lead novo',
       body: insertedCount > 0
-        ? `Captura de "${body.query}"${locLabel} concluída.${totalSkipped > 0 ? ` ${totalSkipped} duplicado${totalSkipped > 1 ? 's' : ''} ignorado${totalSkipped > 1 ? 's' : ''}.` : ''}`
-        : `Nenhum lead novo encontrado para "${body.query}"${locLabel}.${totalSkipped > 0 ? ` ${totalSkipped} já existia${totalSkipped > 1 ? 'm' : ''} na sua base.` : ''}`,
+        ? `Captura de "${body.query}"${locLabel} concluída.${skippedSuffix}`
+        : `Nenhum lead novo encontrado para "${body.query}"${locLabel}.${skippedSuffix}`,
       type: insertedCount > 0 ? 'success' : 'info',
       link: '/leads',
     })
@@ -593,7 +600,8 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({
       inserted: insertedCount,
       skipped: totalSkipped,
-      quota_remaining: remaining - insertedCount,
+      consumed_slots: consumedSlots,
+      quota_remaining: remaining - consumedSlots,
       api_calls_used: apiCallsUsed,
       cache_hits: cacheHitsUsed,
       auto_expanded: apiCallsUsed + cacheHitsUsed > 1,

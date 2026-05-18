@@ -557,7 +557,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                           <p className="text-base font-semibold text-muted-foreground">leads adicionados</p>
                           {result.skipped > 0 && (
                             <p className="text-xs text-muted-foreground mt-1">
-                              + {result.skipped} já existiam e foram ignorados
+                              + {result.skipped} já existiam (também contam na cota)
                             </p>
                           )}
                         </div>
@@ -592,7 +592,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                           {result.skipped > 0 && (
                             <span className="flex items-center gap-1.5">
                               <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
-                              {result.skipped} duplicados ignorados
+                              {result.skipped} duplicados (contam na cota)
                             </span>
                           )}
                         </div>
