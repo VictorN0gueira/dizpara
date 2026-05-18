@@ -577,18 +577,10 @@ Deno.serve(async (req) => {
           })
         )
       ).catch(e => console.error('trigger-processor lead_created batch failed:', e))
-
-      // Enrichment de email via RDAP — fire-and-forget. A função filtra
-      // internamente quem tem website .br + sem email, processa em paralelo,
-      // e aplica auto onde o candidato é unambiguous. UI vê via React Query.
-      fetch(`${SUPABASE_URL_ENV}/functions/v1/enrich-lead-email`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-        },
-        body: JSON.stringify({ lead_ids: insertedIds }),
-      }).catch(e => console.error('enrich-lead-email batch failed:', e))
+      // Nota: enrichment de email via RDAP NÃO é feito aqui porque o IP
+      // compartilhado das Edge Functions é bloqueado pelo registro.br (403).
+      // O frontend (useAutoEnrichLeadEmails) faz do navegador do admin
+      // usando o IP residencial dele, que passa.
     }
 
     // Notificação de conclusão — Header (via Realtime) avisa o usuário mesmo que ele

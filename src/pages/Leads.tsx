@@ -27,6 +27,7 @@ import {
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
 import { invalidateLeads } from '@/lib/invalidate'
+import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -324,6 +325,11 @@ export default function LeadsPage() {
   const leads = data?.leads ?? []
   const total = data?.total ?? 0
   const totalPages = Math.ceil(total / PAGE_SIZE)
+
+  // Auto-enriquece emails de leads .br sem email em background (silent).
+  // Roda do navegador do usuário (rdap.registro.br tem CORS aberto) — cada IP
+  // residencial fica abaixo do rate limit que bloqueia chamadas do servidor.
+  useAutoEnrichLeadEmails(leads)
 
   const deleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
