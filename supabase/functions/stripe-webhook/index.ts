@@ -25,6 +25,35 @@ function gracePeriodEnd(): string {
   return d.toISOString()
 }
 
+// Dispara email transacional. Roda em background — webhook responde
+// 200 pro Stripe mesmo se o email falhar (Stripe nao deve retry por
+// falha de email).
+async function sendTransactionalEmail(
+  type: 'purchase' | 'renewal' | 'cancellation',
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const url = Deno.env.get('SUPABASE_URL')!
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const internalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+  try {
+    const res = await fetch(`${url}/functions/v1/send-transactional-email`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${serviceKey}`,
+        'X-Internal-Token': internalToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ type, ...payload }),
+    })
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '')
+      console.error(`[stripe-webhook] email ${type} falhou: HTTP ${res.status} ${txt}`)
+    }
+  } catch (e) {
+    console.error(`[stripe-webhook] email ${type} erro:`, e)
+  }
+}
+
 Deno.serve(async (req) => {
   const signature = req.headers.get('stripe-signature')
   if (!signature) {
@@ -81,6 +110,13 @@ Deno.serve(async (req) => {
         leads_limit: PLAN_LIMITS[plan],
       }).eq('id', orgId)
 
+      // Email de boas-vindas / compra confirmada
+      await sendTransactionalEmail('purchase', {
+        org_id: orgId,
+        plan,
+        current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+      })
+
       break
     }
 
@@ -118,6 +154,17 @@ Deno.serve(async (req) => {
         plan,
         leads_limit: PLAN_LIMITS[plan],
       }).eq('id', existing.org_id)
+
+      // Email de renovacao confirmada
+      const amountPaidBrl = invoice.amount_paid
+        ? `R$ ${(invoice.amount_paid / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+        : undefined
+      await sendTransactionalEmail('renewal', {
+        org_id: existing.org_id,
+        plan,
+        current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+        amount_paid_brl: amountPaidBrl,
+      })
 
       break
     }
@@ -194,10 +241,13 @@ Deno.serve(async (req) => {
 
       const { data: existing } = await supabase
         .from('subscriptions')
-        .select('org_id')
+        .select('org_id, plan')
         .eq('stripe_subscription_id', sub.id)
         .single()
       if (!existing) break
+
+      // Captura o plano ANTES de mudar pra inicial — email precisa do nome real
+      const canceledPlan = existing.plan ?? 'pro'
 
       await supabase.from('subscriptions').update({
         status: 'canceled',
@@ -210,6 +260,12 @@ Deno.serve(async (req) => {
         plan: 'inicial',
         leads_limit: PLAN_LIMITS['inicial'],
       }).eq('id', existing.org_id)
+
+      // Email de cancelamento confirmado
+      await sendTransactionalEmail('cancellation', {
+        org_id: existing.org_id,
+        plan: canceledPlan,
+      })
 
       break
     }

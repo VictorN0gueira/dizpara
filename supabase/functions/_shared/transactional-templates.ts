@@ -1,0 +1,268 @@
+// Templates HTML pra emails transacionais (compra, renovacao, cancelamento,
+// alerta de inadimplencia). Mantem o mesmo visual dos emails de Auth do
+// Supabase pra coerencia da marca DizPara.
+//
+// Paleta:
+//   Navy   #0A0A93
+//   Blue   #008BFE
+//   Cyan   #09C0E0
+//   Lime   #BCE34F
+//
+// Compatibilidade de email: estilos inline, tabelas pra layout, sem CSS
+// avancado (Outlook + Gmail clipam media queries e classes).
+
+const APP_URL = 'https://diz-para.vnone.com.br'
+
+const PLAN_LABELS: Record<string, string> = {
+  inicial: 'Inicial',
+  pro: 'Pro',
+  business: 'Business',
+}
+
+const PLAN_PRICES: Record<string, string> = {
+  inicial: 'R$ 75,00',
+  pro: 'R$ 237,00',
+  business: 'R$ 447,00',
+}
+
+const PLAN_LEADS: Record<string, string> = {
+  inicial: '2.500',
+  pro: '6.000',
+  business: '15.000',
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]!))
+}
+
+function formatBrazilianDate(iso: string): string {
+  try {
+    const d = new Date(iso)
+    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })
+  } catch { return iso }
+}
+
+// Shell HTML compartilhado — header gradient, card branco, footer.
+function wrap(opts: {
+  preheader: string
+  heading: string
+  bodyHtml: string
+  ctaLabel?: string
+  ctaUrl?: string
+  accent?: 'blue' | 'amber' | 'red' | 'lime'
+}): string {
+  const accents: Record<string, { color: string; bg: string }> = {
+    blue:  { color: '#008BFE', bg: 'linear-gradient(135deg,#0A0A93,#008BFE)' },
+    amber: { color: '#f59e0b', bg: 'linear-gradient(135deg,#b45309,#f59e0b)' },
+    red:   { color: '#ef4444', bg: 'linear-gradient(135deg,#991b1b,#ef4444)' },
+    lime:  { color: '#65a30d', bg: 'linear-gradient(135deg,#0A0A93,#BCE34F)' },
+  }
+  const accent = accents[opts.accent ?? 'blue']
+  const cta = opts.ctaLabel && opts.ctaUrl ? `
+    <p style="text-align:center;margin:0 0 24px">
+      <a href="${opts.ctaUrl}" style="display:inline-block;background:${accent.color};color:#fff;text-decoration:none;padding:14px 28px;border-radius:10px;font-weight:700;font-size:14px">${escapeHtml(opts.ctaLabel)}</a>
+    </p>` : ''
+
+  return `<!DOCTYPE html><html lang="pt-BR"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(opts.heading)}</title>
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f4f4f5;margin:0;padding:24px">
+<div style="display:none;font-size:1px;color:#f4f4f5;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden">${escapeHtml(opts.preheader)}</div>
+<table cellpadding="0" cellspacing="0" border="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.05)">
+  <tr><td style="background:${accent.bg};padding:28px;text-align:center">
+    <div style="font-size:24px;font-weight:800;color:#ffffff;letter-spacing:-0.5px">DizPara</div>
+  </td></tr>
+  <tr><td style="padding:36px 32px 24px">
+    <h1 style="color:#0A0A93;margin:0 0 16px;font-size:22px;font-weight:800;line-height:1.3">${escapeHtml(opts.heading)}</h1>
+    ${opts.bodyHtml}
+    ${cta}
+  </td></tr>
+  <tr><td style="padding:18px 32px;background:#fafafa;color:#a1a1aa;font-size:12px;text-align:center;border-top:1px solid #f4f4f5">
+    DizPara · plataforma de captura e disparo de leads B2B<br>
+    <span style="color:#d4d4d8">Voce esta recebendo este e-mail por ter uma conta em <a href="${APP_URL}" style="color:#008BFE;text-decoration:none">diz-para.vnone.com.br</a></span>
+  </td></tr>
+</table>
+</body></html>`
+}
+
+// ─── 1. COMPRA BEM-SUCEDIDA ───────────────────────────────────────
+export function purchaseTemplate(opts: {
+  userName: string
+  plan: string
+  currentPeriodEnd: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const planPrice = PLAN_PRICES[opts.plan] ?? '—'
+  const planLeads = PLAN_LEADS[opts.plan] ?? '—'
+  const nextBilling = formatBrazilianDate(opts.currentPeriodEnd)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Sua assinatura DizPara foi confirmada com sucesso. Bem-vindo à plataforma — sua conta esta ativa e pronta pra capturar leads.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f4f4f5;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Plano contratado</p>
+        <p style="margin:0;color:#0A0A93;font-size:20px;font-weight:800">${planLabel}</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planPrice}/mês · ${planLeads} leads/mês</p>
+        <p style="margin:6px 0 0;color:#71717a;font-size:12px">Próxima cobrança: ${nextBilling}</p>
+      </td></tr>
+    </table>
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 8px;font-size:14px">
+      <strong>Primeiros passos:</strong>
+    </p>
+    <ul style="color:#52525b;line-height:1.7;margin:0 0 20px;padding-left:20px;font-size:14px">
+      <li>Configure uma conta de email SMTP (ou conecte seu Gmail)</li>
+      <li>Conecte uma instância WhatsApp pra disparos automatizados</li>
+      <li>Capture seus primeiros leads pelo Google Maps</li>
+    </ul>
+  `
+
+  return {
+    subject: `Bem-vindo ao DizPara — plano ${planLabel} ativado`,
+    html: wrap({
+      preheader: `Sua assinatura ${planLabel} foi ativada. Comece a capturar leads agora.`,
+      heading: `Assinatura ativada com sucesso 🎉`,
+      bodyHtml: body,
+      ctaLabel: 'Acessar a plataforma',
+      ctaUrl: `${APP_URL}/dashboard`,
+      accent: 'blue',
+    }),
+  }
+}
+
+// ─── 2. RENOVAÇÃO BEM-SUCEDIDA ─────────────────────────────────────
+export function renewalTemplate(opts: {
+  userName: string
+  plan: string
+  currentPeriodEnd: string
+  amountPaidBrl?: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const planPrice = opts.amountPaidBrl ?? PLAN_PRICES[opts.plan] ?? '—'
+  const nextBilling = formatBrazilianDate(opts.currentPeriodEnd)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Recebemos o pagamento da renovação da sua assinatura DizPara. Tudo continua funcionando normalmente.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f4f4f5;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Renovação confirmada</p>
+        <p style="margin:0;color:#0A0A93;font-size:18px;font-weight:800">Plano ${planLabel} · ${planPrice}</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">Próxima cobrança em <strong>${nextBilling}</strong></p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
+      Seu ciclo de leads também foi renovado. Para gerenciar sua assinatura, atualizar o cartão ou trocar de plano, acesse <a href="${APP_URL}/billing" style="color:#008BFE">Planos & Faturamento</a>.
+    </p>
+  `
+
+  return {
+    subject: `Renovação confirmada — DizPara ${planLabel}`,
+    html: wrap({
+      preheader: `Recebemos seu pagamento. Próxima cobrança em ${nextBilling}.`,
+      heading: `Renovação processada com sucesso`,
+      bodyHtml: body,
+      ctaLabel: 'Ver minha assinatura',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: 'blue',
+    }),
+  }
+}
+
+// ─── 3. CANCELAMENTO ────────────────────────────────────────────────
+export function cancellationTemplate(opts: {
+  userName: string
+  plan: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Confirmamos o cancelamento da sua assinatura do plano <strong>${planLabel}</strong>. Seu acesso aos recursos pagos foi encerrado.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3f2;border:1px solid #fecdca;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0;color:#b42318;font-size:14px;font-weight:700">O que acontece agora</p>
+        <ul style="color:#7f1d1d;line-height:1.7;margin:8px 0 0;padding-left:20px;font-size:13px">
+          <li>Sua conta continua existindo — leads capturados ficam preservados</li>
+          <li>Campanhas em andamento foram pausadas automaticamente</li>
+          <li>Você pode reativar a qualquer momento sem perder seus dados</li>
+        </ul>
+      </td></tr>
+    </table>
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 8px;font-size:14px">
+      Cancelou sem querer? Ou quer voltar com outro plano? É só assinar novamente — tudo retorna como estava.
+    </p>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Sentiremos sua falta. Se quiser nos contar o que poderia melhorar, responda este e-mail — leio cada resposta.
+    </p>
+  `
+
+  return {
+    subject: `Assinatura cancelada — DizPara`,
+    html: wrap({
+      preheader: `Confirmamos o cancelamento do seu plano ${planLabel}. Você pode reativar quando quiser.`,
+      heading: `Assinatura cancelada`,
+      bodyHtml: body,
+      ctaLabel: 'Reativar minha conta',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: 'red',
+    }),
+  }
+}
+
+// ─── 4. ALERTA DE INADIMPLÊNCIA (1 dia pra suspensão) ──────────────
+export function gracePeriodWarningTemplate(opts: {
+  userName: string
+  plan: string
+  graceEndDate: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const endDate = formatBrazilianDate(opts.graceEndDate)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Tentamos cobrar sua assinatura DizPara mas o pagamento não foi aprovado pelo banco. Seu acesso vai ser <strong style="color:#b45309">suspenso amanhã (${endDate})</strong> se não regularizarmos.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#92400e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">⚠ Acao urgente</p>
+        <p style="margin:0;color:#78350f;font-size:15px;font-weight:700;line-height:1.4">
+          Atualize seu cartão pra manter o plano ${planLabel} ativo
+        </p>
+        <p style="margin:8px 0 0;color:#92400e;font-size:13px;line-height:1.5">
+          Se a cobrança não for aprovada em <strong>24 horas</strong>, sua conta será suspensa automaticamente. Campanhas em execução serão pausadas e ninguém da sua equipe conseguirá entrar.
+        </p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0 0 8px;font-size:14px">
+      <strong>Possíveis motivos da recusa:</strong>
+    </p>
+    <ul style="color:#52525b;line-height:1.7;margin:0 0 20px;padding-left:20px;font-size:14px">
+      <li>Cartão vencido ou com limite indisponível</li>
+      <li>Banco bloqueou a cobrança recorrente</li>
+      <li>Endereço de cobrança desatualizado</li>
+    </ul>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Clique no botão pra atualizar o método de pagamento no portal seguro do Stripe. Leva menos de 1 minuto.
+    </p>
+  `
+
+  return {
+    subject: `⚠ Sua conta DizPara será suspensa amanhã — atualize o pagamento`,
+    html: wrap({
+      preheader: `Pagamento recusado. Você tem 24h pra atualizar o cartão antes da suspensão.`,
+      heading: `Pagamento pendente — ação necessária`,
+      bodyHtml: body,
+      ctaLabel: 'Atualizar pagamento agora',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: 'amber',
+    }),
+  }
+}

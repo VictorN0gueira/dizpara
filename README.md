@@ -395,8 +395,25 @@ As migrações estão em `supabase/migrations/` e devem ser aplicadas **em ordem
 | `029_recipient_error_kind.sql` | Coluna `error_kind` em campaign_recipients — categoriza erros de envio (WhatsApp/SMTP) pra UI mostrar com ícone + dica de ação |
 | `030_lead_scoring.sql` | Lead Scoring — colunas `lead_score`/`score_factors` em leads, tabela `lead_scoring_config` (keywords + sensibilidade por org), RPCs `calculate_lead_score` e `recalculate_all_lead_scores`, trigger que recalcula automaticamente quando dados do lead mudam |
 | `031_resource_limits.sql` | Enforcement server-side dos limites por plano — função `plan_resource_limit(plan, resource)` + triggers `BEFORE INSERT` em `email_configs` e `whatsapp_instances`. Fecha bypass via DevTools/curl: antes o limite era checado só no front (`disabled={atLimit}`). Limites mantidos em sync com `src/contexts/OrgContext.tsx` |
+| `032_grace_warning_cron.sql` | Email transacional de aviso 24h antes de suspensão por inadimplência — coluna `grace_warning_sent_at` em subscriptions + função `trigger_grace_warnings()` + pg_cron horário. Lê secrets do Vault (`transactional_url`, `internal_function_token`). Idempotente (trigger reseta flag quando `grace_period_end` muda) |
 
 > **Importante:** A migration `001_initial.sql` inclui o trigger `handle_new_user` que cria automaticamente `organizations` e `profiles` quando um usuário se cadastra via Supabase Auth.
+
+### Edge Function `send-transactional-email`
+
+Envia os 4 emails transacionais (compra, renovação, cancelamento, aviso de 24h pré-suspensão) via SMTP Hostinger. Autenticação **server-to-server only** via header `X-Internal-Token` (token custom guardado em vault + Edge Function secret `INTERNAL_FUNCTION_TOKEN`).
+
+**Disparadores:**
+- `stripe-webhook` chama em `checkout.session.completed` (purchase), `invoice.payment_succeeded` (renewal), `customer.subscription.deleted` (cancellation)
+- `pg_cron` chama via `trigger_grace_warnings()` 1x/hora (grace_warning quando `grace_period_end` ≤ 24h)
+
+**Secrets necessários (Edge Function):**
+- `TRANSACTIONAL_SMTP_HOST`, `TRANSACTIONAL_SMTP_PORT`, `TRANSACTIONAL_SMTP_USER`, `TRANSACTIONAL_SMTP_PASSWORD`, `TRANSACTIONAL_SMTP_FROM_NAME`, `TRANSACTIONAL_SMTP_FROM_EMAIL`
+- `INTERNAL_FUNCTION_TOKEN` (token custom; também guardado no Vault como `internal_function_token` pro cron acessar)
+
+**Vault secrets necessários:**
+- `transactional_url` — URL completa da Edge Function
+- `internal_function_token` — mesmo token do Edge Function secret
 
 ---
 
