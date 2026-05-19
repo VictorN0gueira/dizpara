@@ -33,7 +33,7 @@ export default function AdminUsers() {
   const [showCreate, setShowCreate] = useState(false)
   const [editingUser, setEditingUser] = useState<ProfileRow | null>(null)
 
-  const { data: profiles = [], isLoading } = useQuery<ProfileRow[]>({
+  const { data: profiles = [], isLoading: loadingProfiles } = useQuery<ProfileRow[]>({
     queryKey: ['admin-profiles'],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -53,7 +53,7 @@ export default function AdminUsers() {
     },
   })
 
-  const { data: platformAdmins = [] } = useQuery<AdminRow[]>({
+  const { data: platformAdmins = [], isLoading: loadingAdmins } = useQuery<AdminRow[]>({
     queryKey: ['platform-admins-list'],
     queryFn: async () => {
       const { data } = await supabase.from('platform_admins').select('user_id, notes, granted_at')
@@ -61,8 +61,15 @@ export default function AdminUsers() {
     },
   })
 
+  // Bug fix: bloqueia render da lista até platform_admins terminar de carregar.
+  // Antes, profiles carregava primeiro e adminSet ficava vazio → mostrava
+  // "Tornar admin" pra todos, inclusive quem JÁ era admin. Clicar disparava
+  // 409 "Usuário já é platform admin" do backend.
+  const isLoading = loadingProfiles || loadingAdmins
+
   const orgById = new Map(orgs.map(o => [o.id, o.name]))
   const adminSet = new Set(platformAdmins.map(a => a.user_id))
+  const adminMeta = new Map(platformAdmins.map(a => [a.user_id, a]))
 
   const filtered = profiles.filter(p => {
     if (!search.trim()) return true
@@ -74,6 +81,8 @@ export default function AdminUsers() {
     qc.invalidateQueries({ queryKey: ['admin-profiles'] })
     qc.invalidateQueries({ queryKey: ['platform-admins-list'] })
     qc.invalidateQueries({ queryKey: ['all-platform-admin-profiles'] })
+    qc.invalidateQueries({ queryKey: ['admin-dashboard-platform-admins'] })
+    qc.invalidateQueries({ queryKey: ['admin-dashboard-recent-audit'] })
     qc.invalidateQueries({ queryKey: ['admin-audit'] })
     qc.invalidateQueries({ queryKey: ['admin-stats'] })
   }
@@ -132,13 +141,23 @@ export default function AdminUsers() {
           <div className="divide-y">
             {filtered.map(p => {
               const isAdmin = adminSet.has(p.id)
+              const isSelf = currentUser?.id === p.id
+              const adminInfo = adminMeta.get(p.id)
               return (
                 <div key={p.id} className="px-5 py-3 flex items-center gap-3 text-sm">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="font-semibold truncate">{p.name}</p>
+                      {isSelf && (
+                        <span className="inline-flex items-center gap-1 text-brand-blue text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-brand-blue/10 border border-brand-blue/30">
+                          Você
+                        </span>
+                      )}
                       {isAdmin && (
-                        <span className="inline-flex items-center gap-1 text-purple-500 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/30">
+                        <span
+                          className="inline-flex items-center gap-1 text-purple-500 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/30"
+                          title={adminInfo?.granted_at ? `Admin desde ${new Date(adminInfo.granted_at).toLocaleDateString('pt-BR')}${adminInfo.notes ? ` · ${adminInfo.notes}` : ''}` : 'Platform admin'}
+                        >
                           <ShieldCheck size={9} weight="fill" /> Platform Admin
                         </span>
                       )}
@@ -146,6 +165,9 @@ export default function AdminUsers() {
                     </div>
                     <p className="text-[11px] text-muted-foreground truncate">
                       {orgById.get(p.org_id) ?? p.org_id} · desde {new Date(p.created_at).toLocaleDateString('pt-BR')}
+                      {isAdmin && adminInfo?.granted_at && (
+                        <span className="text-purple-500/80"> · admin desde {new Date(adminInfo.granted_at).toLocaleDateString('pt-BR')}</span>
+                      )}
                     </p>
                   </div>
                   <div className="flex items-center gap-1">
@@ -195,8 +217,13 @@ export default function AdminUsers() {
         orgName={editingUser ? orgById.get(editingUser.org_id) ?? '' : ''}
         currentUserId={currentUser?.id ?? null}
         isTargetPlatformAdmin={editingUser ? adminSet.has(editingUser.id) : false}
+        adminInfo={editingUser ? adminMeta.get(editingUser.id) ?? null : null}
         onClose={() => setEditingUser(null)}
         onDone={invalidateAll}
+        onGrantAdmin={(id) => grantMutation.mutate(id)}
+        onRevokeAdmin={(id) => revokeMutation.mutate(id)}
+        grantPending={grantMutation.isPending}
+        revokePending={revokeMutation.isPending}
       />
 
       <CreateUserModal open={showCreate} onClose={() => setShowCreate(false)} onCreated={invalidateAll} />
@@ -351,16 +378,23 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
 }
 
 function UserEditModal({
-  user, orgName, currentUserId, isTargetPlatformAdmin, onClose, onDone,
+  user, orgName, currentUserId, isTargetPlatformAdmin, adminInfo, onClose, onDone,
+  onGrantAdmin, onRevokeAdmin, grantPending, revokePending,
 }: {
   user: ProfileRow | null
   orgName: string
   currentUserId: string | null
   isTargetPlatformAdmin: boolean
+  adminInfo: AdminRow | null
   onClose: () => void
   onDone: () => void
+  onGrantAdmin: (id: string) => void
+  onRevokeAdmin: (id: string) => void
+  grantPending: boolean
+  revokePending: boolean
 }) {
   const qc = useQueryClient()
+  const { confirm, dialog: adminDialog } = useAlertDialog()
   const [name, setName] = useState('')
   const [role, setRole] = useState('member')
   const [newPassword, setNewPassword] = useState('')
@@ -423,12 +457,20 @@ function UserEditModal({
   return (
     <Dialog open={!!user} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-md">
+        {adminDialog}
         <DialogHeader>
           <DialogTitle>Editar usuário</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="bg-muted/40 rounded-lg p-3 text-xs">
-            <p className="font-semibold">{user.name}</p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className="font-semibold">{user.name}</p>
+              {isTargetPlatformAdmin && (
+                <span className="inline-flex items-center gap-1 text-purple-500 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/30">
+                  <ShieldCheck size={9} weight="fill" /> Platform Admin
+                </span>
+              )}
+            </div>
             <p className="text-muted-foreground">{orgName || 'org desconhecida'}</p>
             {isSelf && (
               <p className="mt-1 text-amber-600 font-medium flex items-center gap-1">
@@ -437,13 +479,67 @@ function UserEditModal({
             )}
           </div>
 
+          {/* Platform admin controls (acesso à plataforma DizPara, não a role na org) */}
+          <div className="space-y-2 pt-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Acesso ao painel admin
+            </p>
+            {isTargetPlatformAdmin ? (
+              <div className="bg-purple-500/5 border border-purple-500/30 rounded-lg p-3 space-y-2">
+                <div className="flex items-start gap-2">
+                  <ShieldCheck size={14} weight="fill" className="text-purple-500 flex-shrink-0 mt-0.5" />
+                  <div className="flex-1 text-xs">
+                    <p className="font-semibold text-purple-500">Já é platform admin</p>
+                    <p className="text-muted-foreground">
+                      Pode criar usuários, mudar planos, suspender orgs.
+                      {adminInfo?.granted_at && ` Desde ${new Date(adminInfo.granted_at).toLocaleDateString('pt-BR')}.`}
+                      {adminInfo?.notes && ` Nota: ${adminInfo.notes}`}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => confirm({
+                    title: 'Revogar acesso de platform admin?',
+                    description: `${user.name} perderá acesso ao painel admin. ${isSelf ? 'ATENÇÃO: você está revogando seu próprio acesso.' : 'Reversível, mas registrado na auditoria.'}`,
+                    confirmLabel: 'Revogar',
+                    variant: 'destructive',
+                    onConfirm: () => onRevokeAdmin(user.id),
+                  })}
+                  disabled={revokePending}
+                  className="w-full"
+                >
+                  {revokePending ? <CircleNotch size={12} className="animate-spin" /> : <X size={12} />}
+                  Revogar acesso admin
+                </Button>
+              </div>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => confirm({
+                  title: 'Promover a platform admin?',
+                  description: `${user.name} terá acesso total ao painel admin (criar usuários, mudar planos, suspender orgs). Esta ação é registrada.`,
+                  confirmLabel: 'Promover',
+                  onConfirm: () => onGrantAdmin(user.id),
+                })}
+                disabled={grantPending}
+                className="w-full"
+              >
+                {grantPending ? <CircleNotch size={12} className="animate-spin" /> : <Shield size={12} />}
+                Tornar platform admin
+              </Button>
+            )}
+          </div>
+
           {isLocked && (
-            <div className="bg-purple-500/5 border border-purple-500/30 rounded-lg p-3 text-xs space-y-1">
-              <p className="font-semibold text-purple-500 flex items-center gap-1">
-                <ShieldCheck size={11} weight="fill" /> Platform admin
+            <div className="bg-amber-500/5 border border-amber-500/30 rounded-lg p-3 text-xs space-y-1">
+              <p className="font-semibold text-amber-600 flex items-center gap-1">
+                <Warning size={11} weight="fill" /> Perfil bloqueado
               </p>
               <p className="text-muted-foreground">
-                Edição/senha/exclusão bloqueadas. Revogue o acesso admin primeiro pra mexer no perfil.
+                Edição/senha/exclusão bloqueadas porque este usuário é platform admin. Revogue o acesso admin primeiro pra mexer no perfil dele.
               </p>
             </div>
           )}

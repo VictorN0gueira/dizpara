@@ -2,8 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   Crown, Buildings, CurrencyDollar, Users, TrendUp, ArrowRight, CircleNotch,
+  ShieldCheck, ListChecks,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
 import { fetchMrr, formatBRL, type MrrSnapshot } from '@/lib/admin'
 
 interface OrgStats {
@@ -14,7 +16,23 @@ interface OrgStats {
   total_users: number
 }
 
+interface PlatformAdminInfo {
+  user_id: string
+  granted_at: string
+  notes: string | null
+  name: string | null
+}
+
+interface RecentAuditEntry {
+  id: string
+  action: string
+  created_at: string
+  admin_id: string | null
+  target_org_id: string | null
+}
+
 export default function AdminDashboard() {
+  const { user: currentUser } = useAuth()
   const { data: stats, isLoading: loadingStats } = useQuery<OrgStats>({
     queryKey: ['admin-stats'],
     queryFn: async () => {
@@ -39,6 +57,36 @@ export default function AdminDashboard() {
     queryFn: fetchMrr,
     staleTime: 60_000,
     retry: 1,
+  })
+
+  const { data: platformAdmins = [] } = useQuery<PlatformAdminInfo[]>({
+    queryKey: ['admin-dashboard-platform-admins'],
+    queryFn: async () => {
+      const { data: pa } = await supabase
+        .from('platform_admins')
+        .select('user_id, granted_at, notes')
+        .order('granted_at', { ascending: true })
+      const rows = (pa ?? []) as { user_id: string; granted_at: string; notes: string | null }[]
+      if (rows.length === 0) return []
+      const ids = rows.map(r => r.user_id)
+      const { data: profs } = await supabase.from('profiles').select('id, name').in('id', ids)
+      const nameById = new Map((profs ?? []).map((p: { id: string; name: string }) => [p.id, p.name]))
+      return rows.map(r => ({ ...r, name: nameById.get(r.user_id) ?? null }))
+    },
+    staleTime: 60_000,
+  })
+
+  const { data: recentAudit = [] } = useQuery<RecentAuditEntry[]>({
+    queryKey: ['admin-dashboard-recent-audit'],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('admin_audit_log')
+        .select('id, action, created_at, admin_id, target_org_id')
+        .order('created_at', { ascending: false })
+        .limit(8)
+      return (data ?? []) as RecentAuditEntry[]
+    },
+    staleTime: 30_000,
   })
 
   return (
@@ -127,6 +175,78 @@ export default function AdminDashboard() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Platform admins + recent activity */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="px-6 py-4 border-b flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck size={14} className="text-purple-500" weight="fill" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Platform Admins ({platformAdmins.length})
+              </p>
+            </div>
+            <Link to="/admin/users" className="text-[11px] text-purple-500 hover:underline">Gerenciar →</Link>
+          </div>
+          {platformAdmins.length === 0 ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">Nenhum admin registrado</div>
+          ) : (
+            <div className="divide-y">
+              {platformAdmins.map(a => {
+                const isSelf = currentUser?.id === a.user_id
+                return (
+                  <div key={a.user_id} className="px-6 py-3 flex items-center gap-3 text-sm">
+                    <div className="w-7 h-7 rounded-full bg-purple-500/10 border border-purple-500/30 flex items-center justify-center flex-shrink-0">
+                      <Crown size={11} weight="fill" className="text-purple-500" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-medium truncate">{a.name ?? a.user_id.slice(0, 8)}</p>
+                        {isSelf && (
+                          <span className="inline-flex items-center gap-1 text-brand-blue text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-brand-blue/10 border border-brand-blue/30">
+                            Você
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        desde {new Date(a.granted_at).toLocaleDateString('pt-BR')}
+                        {a.notes && ` · ${a.notes}`}
+                      </p>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="px-6 py-4 border-b flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ListChecks size={14} className="text-muted-foreground" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Últimas ações
+              </p>
+            </div>
+            <Link to="/admin/audit" className="text-[11px] text-purple-500 hover:underline">Ver tudo →</Link>
+          </div>
+          {recentAudit.length === 0 ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">Sem registros ainda</div>
+          ) : (
+            <div className="divide-y">
+              {recentAudit.map(r => (
+                <div key={r.id} className="px-6 py-2.5 flex items-center gap-3 text-xs">
+                  <span className="font-mono text-[10px] text-muted-foreground truncate">{r.action}</span>
+                  <div className="flex-1" />
+                  <span className="text-[10px] text-muted-foreground tabular-nums whitespace-nowrap">
+                    {new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Quick links */}
