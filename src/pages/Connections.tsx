@@ -380,10 +380,15 @@ function GmailWizard({
   const [showPwd, setShowPwd] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  // Bug fix: guarda o id criado pra fazer UPDATE em vez de INSERT
+  // se o usuário corrigir a senha e clicar "Conectar" de novo após falha
+  // no test-smtp. Sem isso, cada retry criava uma conta duplicada.
+  const [createdId, setCreatedId] = useState<string | null>(null)
 
   function reset() {
     setStep(1); setDisplayName(''); setEmail(''); setAppPassword('')
     setShowPwd(false); setSubmitting(false); setSubmitError(null)
+    setCreatedId(null)
   }
 
   function handleClose() {
@@ -391,15 +396,27 @@ function GmailWizard({
     reset(); onClose()
   }
 
+  // Strip CR/LF defensivamente — displayName vira `from_name` que entra em
+  // header SMTP. Nodemailer escapa, mas defesa em profundidade contra
+  // CRLF injection (paste de "Vendas\r\nBcc: x@y" injetaria header extra
+  // em libs vulneráveis).
+  function sanitizeHeader(v: string): string {
+    return v.replace(/[\r\n\t\0]/g, '').trim()
+  }
+
   const emailTrim = email.trim().toLowerCase()
-  const isValidEmail = /^[A-Za-z0-9._%+\-]+@(gmail\.com|googlemail\.com|[A-Za-z0-9.\-]+)$/.test(emailTrim)
+  // Regex mais estrita: exige TLD com pelo menos 2 letras. Aceita gmail.com,
+  // googlemail.com e Workspace custom domains (foo@empresa.com.br) — todos
+  // funcionam via Gmail SMTP com app password.
+  const isValidEmail = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(emailTrim)
   // Senha de app do Google: 16 chars alfanum (Google mostra com espaços a cada 4).
   // Vamos aceitar com ou sem espaços — strip antes de salvar.
   const cleanPwd = appPassword.replace(/\s+/g, '')
-  // Senha de app do Google é 16 chars alfanum. Aceita maiúsculas/números defensivamente
-  // caso o formato mude no futuro — o teste SMTP real é quem decide se vai funcionar.
+  // Aceita maiúsculas/números defensivamente caso o formato mude no futuro —
+  // o teste SMTP real é quem decide se vai funcionar.
   const isValidPwd = cleanPwd.length === 16 && /^[A-Za-z0-9]{16}$/.test(cleanPwd)
-  const isValidName = displayName.trim().length > 0
+  const cleanName = sanitizeHeader(displayName)
+  const isValidName = cleanName.length > 0 && cleanName.length <= 80
 
   async function submit() {
     if (!orgId) { setSubmitError('Organização não carregada'); return }
@@ -410,28 +427,56 @@ function GmailWizard({
     setSubmitError(null)
     setSubmitting(true)
     try {
-      // 1) Cria a conta
-      const { data: inserted, error: insErr } = await db
-        .from('email_configs')
-        .insert({
-          org_id: orgId,
-          name: displayName.trim(),
-          provider: 'gmail',
-          smtp_host: 'smtp.gmail.com',
-          smtp_port: 587,
-          smtp_user: emailTrim,
-          smtp_password: cleanPwd,
-          from_name: displayName.trim(),
-          from_email: emailTrim,
-          is_verified: false,
-        })
-        .select('id')
-        .single()
-      if (insErr || !inserted) {
-        throw new Error(insErr?.message ?? 'Falha ao salvar conta')
+      let configId: string
+
+      if (createdId) {
+        // Retry após falha — UPDATE em vez de criar duplicata
+        const { data: updated, error: updErr } = await db
+          .from('email_configs')
+          .update({
+            name: cleanName,
+            smtp_user: emailTrim,
+            smtp_password: cleanPwd,
+            from_name: cleanName,
+            from_email: emailTrim,
+            is_verified: false,
+          })
+          .eq('id', createdId)
+          .eq('org_id', orgId) // defesa em profundidade: garante escopo da org
+          .select('id')
+          .single()
+        if (updErr || !updated) {
+          // Se UPDATE falhou (RLS, registro deletado por outro tab, etc),
+          // resetamos createdId pra próxima tentativa fazer INSERT
+          setCreatedId(null)
+          throw new Error(updErr?.message ?? 'Falha ao atualizar conta')
+        }
+        configId = updated.id
+      } else {
+        const { data: inserted, error: insErr } = await db
+          .from('email_configs')
+          .insert({
+            org_id: orgId,
+            name: cleanName,
+            provider: 'gmail',
+            smtp_host: 'smtp.gmail.com',
+            smtp_port: 587,
+            smtp_user: emailTrim,
+            smtp_password: cleanPwd,
+            from_name: cleanName,
+            from_email: emailTrim,
+            is_verified: false,
+          })
+          .select('id')
+          .single()
+        if (insErr || !inserted) {
+          throw new Error(insErr?.message ?? 'Falha ao salvar conta')
+        }
+        configId = inserted.id
+        setCreatedId(configId)
       }
 
-      // 2) Testa imediatamente — Gmail rejeita app password errado ou 2FA off
+      // Testa imediatamente — Gmail rejeita app password errado ou 2FA off
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Sessão expirada')
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
@@ -442,19 +487,26 @@ function GmailWizard({
           'Authorization': `Bearer ${session.access_token}`,
           'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
         },
-        body: JSON.stringify({ config_id: inserted.id }),
+        body: JSON.stringify({ config_id: configId }),
       })
-      const json = await res.json()
+
+      // Network/parse safety: se backend devolver HTML/500, res.json() trava.
+      let json: { ok?: boolean; error?: string }
+      try {
+        json = await res.json()
+      } catch {
+        throw new Error(`Backend retornou resposta inválida (HTTP ${res.status}). Tente "Testar" na conta criada pra reverificar.`)
+      }
+
       if (!json.ok) {
-        // Erro mais útil: explica que provavelmente 2FA não está ativo
-        // ou que a senha de app foi digitada errada
         const friendly =
           /credenc|auth|535|invalid login/i.test(json.error ?? '')
             ? 'Gmail rejeitou as credenciais. Confira: (1) 2FA ativado na conta Google, (2) você está usando a senha de app de 16 caracteres (não a senha normal do Gmail).'
             : json.error ?? 'Falha ao testar conexão Gmail'
         setSubmitError(friendly)
-        // Não deletamos a conta — usuário pode editar e tentar novamente
-        // pela tela principal usando o botão "Testar"
+        // Conta fica como is_verified=false. Usuário pode corrigir senha
+        // e clicar "Conectar" de novo — agora vai fazer UPDATE no mesmo
+        // registro (sem duplicar).
         onConnected()
         return
       }
@@ -620,7 +672,7 @@ function GmailWizard({
                   Esperava 16 letras (com ou sem espaços). Você digitou {cleanPwd.length} caractere{cleanPwd.length !== 1 ? 's' : ''}.
                 </p>
               )}
-              <p className="text-[10px] text-muted-foreground">A senha fica criptografada no banco e nunca aparece pra outros usuários.</p>
+              <p className="text-[10px] text-muted-foreground">A senha fica protegida por isolamento de organização (RLS) e nunca aparece pra outros usuários. Você pode revogar a qualquer momento em <span className="font-mono">myaccount.google.com/apppasswords</span>.</p>
             </div>
 
             {submitError && (
