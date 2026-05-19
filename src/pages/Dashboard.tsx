@@ -23,7 +23,7 @@ import {
   Cell,
 } from 'recharts'
 import { format, subDays } from 'date-fns'
-import { supabase } from '@/lib/supabase'
+import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { formatNumber } from '@/lib/utils'
@@ -142,6 +142,24 @@ export default function DashboardPage() {
     enabled: !!org?.id,
   })
 
+  // Distribuição de score da base — via RPC de agregação (não traz todas
+  // as rows; o limite de 1000 do Supabase distorceria orgs grandes).
+  const { data: scoreDistribution } = useQuery({
+    queryKey: ['leads-score-distribution', org?.id],
+    queryFn: async () => {
+      const { data, error } = await db.rpc('lead_score_stats')
+      if (error) throw error
+      return {
+        hot: data?.hot ?? 0,
+        warm: data?.warm ?? 0,
+        cold: data?.cold ?? 0,
+        total: data?.total ?? 0,
+        avg: data?.avg ?? 0,
+      }
+    },
+    enabled: !!org?.id,
+  })
+
   const { data: connectionsCount } = useQuery({
     queryKey: ['connections-count', org?.id],
     queryFn: async () => {
@@ -234,6 +252,55 @@ export default function DashboardPage() {
           iconColor="text-amber-600 dark:text-amber-400"
         />
       </div>
+
+      {/* Widget: qualidade da base (lead scoring) */}
+      {scoreDistribution && scoreDistribution.total > 0 && (
+        <div className="bg-card border rounded-2xl p-5">
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+            <div>
+              <p className="text-sm font-semibold">Qualidade da sua base de leads</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Score médio: <strong className="text-foreground">{scoreDistribution.avg}/100</strong> ·
+                {' '}{scoreDistribution.total.toLocaleString('pt-BR')} leads avaliados
+              </p>
+            </div>
+            <a href="/leads" className="text-xs font-semibold text-brand-blue hover:underline">
+              Ver leads quentes →
+            </a>
+          </div>
+          {/* Barra de distribuição empilhada */}
+          {(() => {
+            const { hot, warm, cold, total } = scoreDistribution
+            const pct = (n: number) => total > 0 ? (n / total) * 100 : 0
+            return (
+              <>
+                <div className="flex h-3 rounded-full overflow-hidden bg-muted">
+                  {hot > 0 && <div className="bg-emerald-500" style={{ width: `${pct(hot)}%` }} />}
+                  {warm > 0 && <div className="bg-amber-500" style={{ width: `${pct(warm)}%` }} />}
+                  {cold > 0 && <div className="bg-sky-500" style={{ width: `${pct(cold)}%` }} />}
+                </div>
+                <div className="flex flex-wrap gap-4 mt-3 text-xs">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    🔥 Quentes: <strong>{hot.toLocaleString('pt-BR')}</strong>
+                    <span className="text-muted-foreground">({Math.round(pct(hot))}%)</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                    ☀️ Mornos: <strong>{warm.toLocaleString('pt-BR')}</strong>
+                    <span className="text-muted-foreground">({Math.round(pct(warm))}%)</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
+                    ❄️ Frios: <strong>{cold.toLocaleString('pt-BR')}</strong>
+                    <span className="text-muted-foreground">({Math.round(pct(cold))}%)</span>
+                  </span>
+                </div>
+              </>
+            )
+          })()}
+        </div>
+      )}
 
       {/* Charts + Recent campaigns */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

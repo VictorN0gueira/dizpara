@@ -40,6 +40,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { CustomSelect } from '@/components/ui/custom-select'
+import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed } from '@/types/database'
 
 const schema = z.object({
@@ -1079,13 +1080,31 @@ export function CampaignCreateModal({
                   {/* ── Aba: Leads individuais ── */}
                   {recipientMode === 'leads' && (
                     <>
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-3 flex-wrap">
                         <p className="text-sm text-muted-foreground">
                           Selecione os leads que receberão esta campanha.
                         </p>
-                        <button type="button" onClick={toggleAll} className="text-xs text-brand-blue hover:underline font-semibold whitespace-nowrap ml-4">
-                          {selectedLeads.size === (leads?.length ?? 0) && leads?.length ? 'Desmarcar todos' : 'Selecionar todos'}
-                        </button>
+                        <div className="flex items-center gap-3">
+                          {displayLeads.some(l => (l.lead_score ?? 0) >= 71) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = new Set(selectedLeads)
+                                displayLeads.forEach(l => {
+                                  if ((l.lead_score ?? 0) >= 71) next.add(l.id)
+                                })
+                                setSelectedLeads(next)
+                              }}
+                              className="text-xs font-semibold whitespace-nowrap px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-300/60 dark:border-emerald-800 hover:bg-emerald-200 dark:hover:bg-emerald-900/50 transition-colors"
+                              title="Selecionar só os leads com score 71+"
+                            >
+                              🔥 Só quentes
+                            </button>
+                          )}
+                          <button type="button" onClick={toggleAll} className="text-xs text-brand-blue hover:underline font-semibold whitespace-nowrap">
+                            {selectedLeads.size === (leads?.length ?? 0) && leads?.length ? 'Desmarcar todos' : 'Selecionar todos'}
+                          </button>
+                        </div>
                       </div>
 
                       <div className="flex flex-col sm:flex-row gap-2">
@@ -1147,7 +1166,10 @@ export function CampaignCreateModal({
                                 {selected && <Check size={10} className="text-white" weight="bold" />}
                               </div>
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium truncate">{lead.name}</p>
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-sm font-medium truncate">{lead.name}</p>
+                                  <LeadScoreBadge score={lead.lead_score} size="sm" />
+                                </div>
                                 <p className={`text-xs truncate ${hasContact ? 'text-muted-foreground' : 'text-muted-foreground/60'}`}>
                                   {contact ?? `sem ${channel === 'email' ? 'email' : 'telefone'}`}
                                 </p>

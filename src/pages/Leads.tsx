@@ -35,6 +35,7 @@ import { Progress } from '@/components/ui/progress'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { LeadSearchModal } from '@/components/features/leads/LeadSearchModal'
 import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
+import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
 import { ScheduledSearchesSection } from '@/components/features/leads/ScheduledSearchesSection'
 import { TagPicker } from '@/components/ui/tag-picker'
@@ -284,6 +285,8 @@ export default function LeadsPage() {
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [showTagDropdown, setShowTagDropdown] = useState(false)
+  const [minScore, setMinScore] = useState(0)               // 0 = sem filtro
+  const [sortBy, setSortBy] = useState<'recent' | 'score'>('recent')
   const [page, setPage] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [showSearch, setShowSearch] = useState(false)
@@ -302,17 +305,25 @@ export default function LeadsPage() {
   })
 
   const { data, isLoading } = useQuery<{ leads: DbLead[]; total: number }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, page],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, minScore, sortBy, page],
     queryFn: async () => {
       let q = supabase
         .from('leads')
         .select('*', { count: 'exact' })
-        .order('created_at', { ascending: false })
-        .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
+
+      // Ordenação: por score (maior primeiro) ou por mais recente
+      if (sortBy === 'score') {
+        q = q.order('lead_score', { ascending: false, nullsFirst: false })
+             .order('created_at', { ascending: false })
+      } else {
+        q = q.order('created_at', { ascending: false })
+      }
+      q = q.range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
 
       if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
       if (statusFilter !== 'all') q = q.eq('status', statusFilter)
       if (tagFilter) q = q.contains('tags', [tagFilter])
+      if (minScore > 0) q = q.gte('lead_score', minScore)
 
       const { data: leads, count, error } = await q
       if (error) throw error
@@ -320,6 +331,18 @@ export default function LeadsPage() {
     },
     enabled: !!org?.id,
     placeholderData: prev => prev,
+  })
+
+  // Score médio da base — via RPC de agregação (não traz todas as rows;
+  // o Supabase corta em 1000 e a média sairia errada em orgs grandes).
+  const { data: scoreStats } = useQuery<{ avg: number; total: number }>({
+    queryKey: ['leads-score-stats', org?.id],
+    queryFn: async () => {
+      const { data, error } = await db.rpc('lead_score_stats')
+      if (error) throw error
+      return { avg: data?.avg ?? 0, total: data?.total ?? 0 }
+    },
+    enabled: !!org?.id,
   })
 
   const leads = data?.leads ?? []
@@ -480,8 +503,17 @@ export default function LeadsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-foreground">Leads</h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            {total.toLocaleString('pt-BR')} leads cadastrados
+          <p className="text-sm text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
+            <span>{total.toLocaleString('pt-BR')} leads cadastrados</span>
+            {scoreStats && scoreStats.total > 0 && (
+              <>
+                <span className="text-muted-foreground/40">·</span>
+                <span className="inline-flex items-center gap-1">
+                  Score médio
+                  <LeadScoreBadge score={scoreStats.avg} size="sm" showLabel />
+                </span>
+              </>
+            )}
           </p>
         </div>
         <div className="flex gap-2">
@@ -563,6 +595,30 @@ export default function LeadsPage() {
                 </button>
               ))}
             </div>
+
+            {/* Score filter */}
+            <select
+              value={minScore}
+              onChange={e => { setMinScore(Number(e.target.value)); setPage(0); setSelected(new Set()) }}
+              className="px-2.5 py-1.5 text-xs rounded-lg border bg-background font-medium text-muted-foreground"
+              title="Filtrar por score mínimo"
+            >
+              <option value={0}>Score: todos</option>
+              <option value={50}>Score ≥ 50</option>
+              <option value={71}>🔥 Só quentes (≥71)</option>
+              <option value={85}>🔥 Score ≥ 85</option>
+            </select>
+
+            {/* Ordenação */}
+            <select
+              value={sortBy}
+              onChange={e => { setSortBy(e.target.value as 'recent' | 'score'); setPage(0) }}
+              className="px-2.5 py-1.5 text-xs rounded-lg border bg-background font-medium text-muted-foreground"
+              title="Ordenar"
+            >
+              <option value="recent">Mais recentes</option>
+              <option value="score">Maior score</option>
+            </select>
 
             {/* Tag filter */}
             {allTagsData && allTagsData.length > 0 && (
@@ -722,7 +778,21 @@ export default function LeadsPage() {
                     : <Square size={15} />
                   }
                 </button>
-                <span className="flex-1">Lead</span>
+                <span className="flex-1 flex items-center gap-2">
+                  Lead
+                  {leads.some(l => (l.lead_score ?? 0) >= 71) && (
+                    <button
+                      onClick={() => {
+                        const hot = leads.filter(l => (l.lead_score ?? 0) >= 71).map(l => l.id)
+                        setSelected(new Set(hot))
+                      }}
+                      className="normal-case tracking-normal text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-300/60 dark:border-emerald-800 font-semibold hover:bg-emerald-200 dark:hover:bg-emerald-900/50 transition-colors"
+                      title="Selecionar todos os leads quentes desta página"
+                    >
+                      🔥 Selecionar quentes
+                    </button>
+                  )}
+                </span>
                 <span className="w-40 hidden sm:block">Contato</span>
                 <span className="w-20 hidden md:block">Avaliação</span>
                 <span className="w-28 text-right hidden lg:block">Status</span>
@@ -938,6 +1008,7 @@ function LeadRow({
           >
             {lead.name}
           </button>
+          <LeadScoreBadge score={lead.lead_score} size="sm" />
           {lead.source === 'manual' && (
             <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground flex-shrink-0 font-medium">manual</span>
           )}

@@ -391,6 +391,9 @@ As migrações estão em `supabase/migrations/` e devem ser aplicadas **em ordem
 | `025_superadmin.sql` | Painel SuperAdmin — tabela `platform_admins`, função `is_platform_admin()` SECURITY DEFINER, `admin_audit_log` imutável, colunas `suspended_*` em organizations, policies cross-org de SELECT pra platform admins |
 | `026_superadmin_hardening.sql` | Hardening: FKs `admin_audit_log.admin_id` e `platform_admins.granted_by` viram `ON DELETE SET NULL` (não bloqueia delete de user com histórico); RPC `revoke_platform_admin(uuid)` atômica com advisory lock (evita race do "último admin") |
 | `027_lead_email_source.sql` | Coluna `email_source` em leads (`google_maps` \| `manual` \| `csv` \| `rdap`) — rastreia a origem do email pra auditoria e UX |
+| `028_campaign_control.sql` | RPCs `pause_campaign`, `resume_campaign`, `restart_campaign` — controle de campanha (pausar/retomar/reiniciar) com validação de transição de status e isolamento por org |
+| `029_recipient_error_kind.sql` | Coluna `error_kind` em campaign_recipients — categoriza erros de envio (WhatsApp/SMTP) pra UI mostrar com ícone + dica de ação |
+| `030_lead_scoring.sql` | Lead Scoring — colunas `lead_score`/`score_factors` em leads, tabela `lead_scoring_config` (keywords + sensibilidade por org), RPCs `calculate_lead_score` e `recalculate_all_lead_scores`, trigger que recalcula automaticamente quando dados do lead mudam |
 
 > **Importante:** A migration `001_initial.sql` inclui o trigger `handle_new_user` que cria automaticamente `organizations` e `profiles` quando um usuário se cadastra via Supabase Auth.
 

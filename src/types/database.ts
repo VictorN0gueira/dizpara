@@ -122,6 +122,22 @@ export interface DbWhatsAppInstance {
 
 export type LeadEmailSource = 'google_maps' | 'manual' | 'csv' | 'rdap' | null
 
+export interface ScoreFactor {
+  factor: string   // ex: 'rating_excellent', 'has_email'
+  delta: number    // contribuição (positiva ou negativa)
+  count?: number   // opcional — usado em 'category_match'
+}
+
+export type ScoringSensitivity = 'conservador' | 'equilibrado' | 'agressivo'
+
+export interface DbLeadScoringConfig {
+  org_id: string
+  category_keywords: string[]
+  priority_tags: string[]
+  sensitivity: ScoringSensitivity
+  updated_at: string
+}
+
 export interface DbLead {
   id: string
   org_id: string
@@ -141,6 +157,9 @@ export interface DbLead {
   status: LeadStatus
   custom_fields: Record<string, unknown>
   photo_url: string | null
+  lead_score: number | null
+  score_factors: ScoreFactor[] | null
+  score_updated_at: string | null
   created_at: string
 }
 

@@ -10,6 +10,8 @@ import {
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
+import { LeadScoreBadge } from './LeadScoreBadge'
+import { scoreTier, TIER_META, factorLabel, factorEmoji } from '@/lib/leadScoring'
 import type { DbLead, LeadStatus } from '@/types/database'
 
 const STATUS: Record<LeadStatus, { label: string; dot: string; bg: string; text: string }> = {
@@ -144,6 +146,61 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 
         {/* Conteúdo */}
         <div className="flex-1 overflow-y-auto px-6 pb-5 space-y-5 scrollbar-thin">
+
+          {/* Score */}
+          <Section title="Score do lead">
+            {(() => {
+              const tier = scoreTier(lead.lead_score)
+              const meta = TIER_META[tier]
+              const score = lead.lead_score
+              const factors = lead.score_factors ?? []
+              return (
+                <div className={`rounded-xl border ${meta.border} ${meta.bg} p-3`}>
+                  <div className="flex items-center gap-3">
+                    <LeadScoreBadge score={score} size="lg" showLabel />
+                    {score != null && (
+                      <div className="flex-1 min-w-0">
+                        <div className="h-2 bg-black/5 dark:bg-white/10 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full ${meta.bar} rounded-full transition-all`}
+                            style={{ width: `${score}%` }}
+                          />
+                        </div>
+                        {lead.score_updated_at && (
+                          <p className="text-[10px] text-muted-foreground/70 mt-1">
+                            Atualizado em {new Date(lead.score_updated_at).toLocaleString('pt-BR')}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {factors.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-black/5 dark:border-white/10 space-y-1">
+                      {factors.map((f, i) => (
+                        <div key={`${f.factor}-${i}`} className="flex items-center gap-2 text-xs">
+                          <span aria-hidden="true">{factorEmoji(f.factor)}</span>
+                          <span className="flex-1 text-foreground/80">
+                            {factorLabel(f.factor)}
+                            {f.count != null && f.count > 1 && (
+                              <span className="text-muted-foreground"> ×{f.count}</span>
+                            )}
+                          </span>
+                          <span className={`font-bold tabular-nums ${f.delta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'}`}>
+                            {f.delta >= 0 ? '+' : ''}{f.delta}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {score == null && (
+                    <p className="text-xs text-muted-foreground mt-2">
+                      Score ainda não calculado. Salve uma edição do lead ou recalcule em Configurações.
+                    </p>
+                  )}
+                </div>
+              )
+            })()}
+          </Section>
 
           {/* Contato */}
           <Section title="Contato">
