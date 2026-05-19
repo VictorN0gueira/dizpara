@@ -113,19 +113,31 @@ export function jsonResponse(body: unknown, status = 200, req?: Request) {
   })
 }
 
-// Whitelist de origens — produção + dev. Origem fora dessa lista volta sem CORS,
-// browser bloqueia. Não é a defesa principal (JWT é) mas é defense-in-depth contra
-// CSRF de outros sites que tenham roubado o JWT.
-const ALLOWED_ORIGINS = new Set([
-  'https://diz-para.vnone.com.br',
-  'http://localhost:5173',
-  'http://localhost:5174',
-  'http://localhost:4173',
-])
+// CORS: a defesa REAL é JWT + is_platform_admin (camadas 1 e 2). Esta camada
+// é defense-in-depth contra CSRF se JWT vazar. Whitelist estrita anterior
+// bloqueava previews/staging/qualquer subdomínio — quebrava "tudo no admin
+// dá Failed to fetch" mesmo quando a função executava OK no backend.
+//
+// Política agora: reflete o origin se for HTTPS de domínio próprio ou
+// localhost (qualquer porta). Senão devolve vazio (browser bloqueia).
+function isAllowedOrigin(origin: string): boolean {
+  if (!origin) return false
+  try {
+    const u = new URL(origin)
+    // Localhost: aceita qualquer porta em http (dev)
+    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true
+    // Domínio próprio (inclui subdomínios — www, app, staging, preview)
+    if (u.protocol === 'https:' && /(^|\.)vnone\.com\.br$/i.test(u.hostname)) return true
+    if (u.protocol === 'https:' && /(^|\.)diz-para\.vnone\.com\.br$/i.test(u.hostname)) return true
+    return false
+  } catch {
+    return false
+  }
+}
 
 export function corsHeaders(req?: Request) {
   const origin = req?.headers.get('origin') ?? ''
-  const allow = ALLOWED_ORIGINS.has(origin) ? origin : ''
+  const allow = isAllowedOrigin(origin) ? origin : ''
   return {
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',

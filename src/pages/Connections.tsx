@@ -339,6 +339,32 @@ function WhatsAppSection() {
     enabled: !!org?.id,
   })
 
+  // Reconciliação automática: ao carregar a página, pra cada instância
+  // marcada como 'connected' ou 'qr_pending' no banco, perguntamos pra
+  // Evolution o estado REAL. Se ela diz que caiu (ou foi excluída lá),
+  // o status no DizPara é atualizado pra 'disconnected'. Roda 1x por
+  // monte do componente; pra refresh manual o usuário tem o botão de cada card.
+  const reconciledRef = useRef(false)
+  useEffect(() => {
+    if (!instances || instances.length === 0 || reconciledRef.current) return
+    reconciledRef.current = true
+    const candidates = instances.filter(i => i.status === 'connected' || i.status === 'qr_pending')
+    if (candidates.length === 0) return
+    ;(async () => {
+      let anyChanged = false
+      for (const inst of candidates) {
+        try {
+          const r = await callEdge('check-whatsapp-status', { instance_id: inst.id })
+          if (r?.status && r.status !== inst.status) anyChanged = true
+        } catch {
+          // Silencioso — não interrompe a UI por erro de reconciliação
+        }
+      }
+      if (anyChanged) refetchInstances()
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [instances?.length])
+
   const { register, handleSubmit, formState: { errors, isSubmitting }, reset } = useForm<WaForm>({
     resolver: zodResolver(waSchema),
   })

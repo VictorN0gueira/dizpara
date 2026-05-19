@@ -94,8 +94,23 @@ Deno.serve(async (req) => {
       headers: { 'apikey': EVO_KEY },
     })
 
+    // Bug fix: se a Evolution responde não-200 (ex: 404 quando a instância foi
+    // EXCLUÍDA no painel da Evolution), o status correto no DizPara é
+    // 'disconnected', NÃO um 500 jogado pro usuário (que deixava o banco com
+    // status='connected' indefinidamente).
     if (!res.ok) {
-      throw new Error(`Evolution API returned ${res.status}`)
+      await supabase.from('whatsapp_instances').update({
+        status: 'disconnected',
+        webhook_registered: false,
+        qr_code: null,
+      }).eq('id', instance_id)
+      return new Response(JSON.stringify({
+        status: 'disconnected',
+        reason: res.status === 404 ? 'instance_not_found' : `evolution_${res.status}`,
+        message: res.status === 404
+          ? 'Instância não existe mais no Evolution (foi excluída lá). Marcamos como desconectada.'
+          : `Evolution respondeu ${res.status} — marcando como desconectada.`,
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
 
     const json = await res.json()
