@@ -119,31 +119,61 @@ Deno.serve(async (req) => {
 
   const instanceName = inst.instance_name
 
-  // Create / recreate instance in Evolution API
+  // Pré-check: a instância já existe no Evolution? (caso de "Reconectar"
+  // após queda de sessão — a instância continua lá, só desconectada).
+  // Evolution retorna 200 com state quando existe, 404 quando não existe.
+  let instanceExists = false
   try {
-    const createRes = await fetch(`${EVO_URL}/instance/create`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
-      body: JSON.stringify({
-        instanceName,
-        qrcode: true,
-        integration: 'WHATSAPP-BAILEYS',
-      }),
-    })
+    const stateRes = await fetch(
+      `${EVO_URL}/instance/connectionState/${encodeURIComponent(instanceName)}`,
+      { headers: { 'apikey': EVO_KEY } },
+    )
+    if (stateRes.ok) instanceExists = true
+    // Outras respostas (404, 5xx) → tratamos como "não existe", tentamos criar
+  } catch {
+    // Falha de rede no pré-check — segue o fluxo de tentar criar
+  }
 
-    // If already exists (409), proceed to connect anyway
-    if (!createRes.ok && createRes.status !== 409) {
-      const errText = await createRes.text()
-      throw new Error(`Evolution API create error: ${errText}`)
-    }
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    // If error is "already exists", continue
-    if (!msg.includes('already exists') && !msg.includes('409')) {
-      await supabase.from('whatsapp_instances').update({ status: 'error' }).eq('id', dbInstanceId!)
-      return new Response(JSON.stringify({ error: msg }), {
-        status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+  // Cria a instância só se ela ainda não existe no Evolution.
+  // Se já existe, pula direto pro /connect pra pegar o QR de novo.
+  if (!instanceExists) {
+    try {
+      const createRes = await fetch(`${EVO_URL}/instance/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+        body: JSON.stringify({
+          instanceName,
+          qrcode: true,
+          integration: 'WHATSAPP-BAILEYS',
+        }),
       })
+
+      if (!createRes.ok) {
+        const errText = await createRes.text()
+        // Tolera: 409 (Conflict) ou 403 com "already in use" / "already exists"
+        // (Evolution mudou o status code entre versões — 403 em versões novas).
+        const alreadyExists =
+          createRes.status === 409 ||
+          /already (exists|in use)/i.test(errText) ||
+          /name .+? is already/i.test(errText)
+        if (!alreadyExists) {
+          throw new Error(`Evolution API create error: ${errText}`)
+        }
+        // Já existia — ok, segue pro connect
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      const alreadyExists =
+        msg.includes('already exists') ||
+        msg.includes('already in use') ||
+        msg.includes('409') ||
+        /name .+? is already/i.test(msg)
+      if (!alreadyExists) {
+        await supabase.from('whatsapp_instances').update({ status: 'error' }).eq('id', dbInstanceId!)
+        return new Response(JSON.stringify({ error: msg }), {
+          status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
     }
   }
 
