@@ -17,6 +17,11 @@ import {
   LinkBreak,
   SignOut,
   ArrowCounterClockwise,
+  ArrowRight,
+  ArrowLeft,
+  CaretRight,
+  Eye,
+  EyeSlash,
 } from '@phosphor-icons/react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -27,8 +32,22 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { DbEmailConfig, DbWhatsAppInstance } from '@/types/database'
+
+// Logo Gmail oficial (G colorido) — SVG inline, sem dependência externa.
+function GmailLogo({ size = 18, className = '' }: { size?: number; className?: string }) {
+  return (
+    <svg viewBox="0 0 256 193" width={size} height={(size * 193) / 256} className={className} aria-label="Gmail" role="img">
+      <path d="M58.18 192.05V93.14L27.13 65.21 0 49.74v125.86c0 9.12 7.39 16.45 16.45 16.45h41.73z" fill="#4285F4"/>
+      <path d="M197.82 192.05h41.73c9.12 0 16.45-7.39 16.45-16.45V49.74l-30.79 17.6-27.39 25.8v98.91z" fill="#34A853"/>
+      <path d="M58.18 93.14L54.01 54.5l4.17-37.04L128 69.81l69.82-52.35 4.67 34.18-4.67 41.5L128 145.5z" fill="#EA4335"/>
+      <path d="M197.82 17.46v75.68L256 49.74V25.6c0-22.4-25.57-35.16-43.45-21.72l-14.73 13.58z" fill="#FBBC04"/>
+      <path d="M0 49.74l26.74 20.07L58.18 93.14V17.46L43.45 3.88C25.54-9.56 0 3.2 0 25.6v24.14z" fill="#C5221F"/>
+    </svg>
+  )
+}
 
 // ─── Email Configs ────────────────────────────────────────────
 
@@ -48,6 +67,7 @@ function EmailSection() {
   const { org, plan, emailLimit } = useOrg()
   const qc = useQueryClient()
   const [showForm, setShowForm] = useState(false)
+  const [showGmailWizard, setShowGmailWizard] = useState(false)
   const [testingId, setTestingId] = useState<string | null>(null)
   const { confirm, dialog } = useAlertDialog()
 
@@ -150,17 +170,38 @@ function EmailSection() {
             </p>
           </div>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setShowForm(v => !v)}
-          disabled={atLimit}
-          title={atLimit ? `Limite de ${emailLimit} conta${emailLimit !== 1 ? 's' : ''} atingido para o plano ${PLAN_LABELS[plan] ?? plan}` : undefined}
-        >
-          <Plus size={14} />
-          Adicionar
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setShowGmailWizard(true)}
+            disabled={atLimit}
+            title={atLimit ? `Limite de ${emailLimit} conta${emailLimit !== 1 ? 's' : ''} atingido` : 'Conectar conta Gmail rapidamente'}
+            className="gap-2"
+          >
+            <GmailLogo size={14} /> Conectar Gmail
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setShowForm(v => !v)}
+            disabled={atLimit}
+            title={atLimit ? `Limite de ${emailLimit} conta${emailLimit !== 1 ? 's' : ''} atingido para o plano ${PLAN_LABELS[plan] ?? plan}` : 'Adicionar conta SMTP manual'}
+          >
+            <Plus size={14} />
+            SMTP manual
+          </Button>
+        </div>
       </div>
+
+      <GmailWizard
+        open={showGmailWizard}
+        onClose={() => setShowGmailWizard(false)}
+        orgId={org?.id ?? null}
+        onConnected={() => {
+          qc.invalidateQueries({ queryKey: ['email-configs'] })
+        }}
+      />
 
       <div className="p-5 space-y-4">
         {/* Aviso 1 — limite de envio do provedor */}
@@ -188,14 +229,26 @@ function EmailSection() {
           </div>
         )}
 
-        {configs?.map(c => (
-          <div key={c.id} className="flex items-center gap-3 p-4 rounded-xl border bg-muted/20 hover:bg-muted/40 transition-colors">
-            <div className="w-8 h-8 rounded-lg bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
-              <EnvelopeSimple size={16} className="text-brand-blue" weight="fill" />
+        {configs?.map(c => {
+          const isGmail = c.provider === 'gmail' || /smtp\.gmail\.com/i.test(c.smtp_host ?? '')
+          return (
+          <div key={c.id} className={`flex items-center gap-3 p-4 rounded-xl border transition-colors ${isGmail ? 'bg-red-50/40 dark:bg-red-950/10 border-red-200/60 dark:border-red-900/30 hover:bg-red-50/70 dark:hover:bg-red-950/20' : 'bg-muted/20 hover:bg-muted/40'}`}>
+            <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${isGmail ? 'bg-white border border-zinc-200 dark:bg-zinc-100' : 'bg-brand-blue/10'}`}>
+              {isGmail
+                ? <GmailLogo size={18} />
+                : <EnvelopeSimple size={16} className="text-brand-blue" weight="fill" />
+              }
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium">{c.name}</p>
-              <p className="text-xs text-muted-foreground">{c.from_email} · {c.smtp_host}:{c.smtp_port}</p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-sm font-medium truncate">{c.name}</p>
+                {isGmail && (
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30">
+                    Gmail
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground truncate">{c.from_email} · {c.smtp_host}:{c.smtp_port}</p>
             </div>
             {c.is_verified
               ? <Badge variant="success" className="text-[10px]"><CheckCircle size={10} /> Verificado</Badge>
@@ -228,7 +281,8 @@ function EmailSection() {
               <Trash size={14} />
             </Button>
           </div>
-        ))}
+          )
+        })}
 
         {configs?.length === 0 && !showForm && (
           <div className="text-center py-6 text-sm text-muted-foreground">
@@ -300,6 +354,300 @@ function EmailSection() {
         )}
       </div>
     </div>
+  )
+}
+
+// ─── Gmail Wizard ─────────────────────────────────────────────
+// Conecta uma conta Gmail via SMTP usando "Senha de app" (app password).
+// Por que não OAuth: o escopo gmail.send é "restricted" no Google — exige
+// verificação CASA Tier 2 (semanas, audit pago). App password roda já hoje
+// pra qualquer conta com 2FA ativo. Limite: ~500 envios/dia (free) ou
+// ~2000/dia (Workspace) — bem menor que provedores SMTP dedicados.
+// O usuário precisa ter 2FA ativo, senão Google não libera senha de app.
+
+function GmailWizard({
+  open, onClose, orgId, onConnected,
+}: {
+  open: boolean
+  onClose: () => void
+  orgId: string | null
+  onConnected: () => void
+}) {
+  const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [displayName, setDisplayName] = useState('')
+  const [email, setEmail] = useState('')
+  const [appPassword, setAppPassword] = useState('')
+  const [showPwd, setShowPwd] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
+  function reset() {
+    setStep(1); setDisplayName(''); setEmail(''); setAppPassword('')
+    setShowPwd(false); setSubmitting(false); setSubmitError(null)
+  }
+
+  function handleClose() {
+    if (submitting) return
+    reset(); onClose()
+  }
+
+  const emailTrim = email.trim().toLowerCase()
+  const isValidEmail = /^[A-Za-z0-9._%+\-]+@(gmail\.com|googlemail\.com|[A-Za-z0-9.\-]+)$/.test(emailTrim)
+  // Senha de app do Google: 16 chars alfanum (Google mostra com espaços a cada 4).
+  // Vamos aceitar com ou sem espaços — strip antes de salvar.
+  const cleanPwd = appPassword.replace(/\s+/g, '')
+  // Senha de app do Google é 16 chars alfanum. Aceita maiúsculas/números defensivamente
+  // caso o formato mude no futuro — o teste SMTP real é quem decide se vai funcionar.
+  const isValidPwd = cleanPwd.length === 16 && /^[A-Za-z0-9]{16}$/.test(cleanPwd)
+  const isValidName = displayName.trim().length > 0
+
+  async function submit() {
+    if (!orgId) { setSubmitError('Organização não carregada'); return }
+    if (!isValidEmail || !isValidPwd || !isValidName) {
+      setSubmitError('Preencha todos os campos corretamente')
+      return
+    }
+    setSubmitError(null)
+    setSubmitting(true)
+    try {
+      // 1) Cria a conta
+      const { data: inserted, error: insErr } = await db
+        .from('email_configs')
+        .insert({
+          org_id: orgId,
+          name: displayName.trim(),
+          provider: 'gmail',
+          smtp_host: 'smtp.gmail.com',
+          smtp_port: 587,
+          smtp_user: emailTrim,
+          smtp_password: cleanPwd,
+          from_name: displayName.trim(),
+          from_email: emailTrim,
+          is_verified: false,
+        })
+        .select('id')
+        .single()
+      if (insErr || !inserted) {
+        throw new Error(insErr?.message ?? 'Falha ao salvar conta')
+      }
+
+      // 2) Testa imediatamente — Gmail rejeita app password errado ou 2FA off
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Sessão expirada')
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+      const res = await fetch(`${supabaseUrl}/functions/v1/test-smtp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+          'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({ config_id: inserted.id }),
+      })
+      const json = await res.json()
+      if (!json.ok) {
+        // Erro mais útil: explica que provavelmente 2FA não está ativo
+        // ou que a senha de app foi digitada errada
+        const friendly =
+          /credenc|auth|535|invalid login/i.test(json.error ?? '')
+            ? 'Gmail rejeitou as credenciais. Confira: (1) 2FA ativado na conta Google, (2) você está usando a senha de app de 16 caracteres (não a senha normal do Gmail).'
+            : json.error ?? 'Falha ao testar conexão Gmail'
+        setSubmitError(friendly)
+        // Não deletamos a conta — usuário pode editar e tentar novamente
+        // pela tela principal usando o botão "Testar"
+        onConnected()
+        return
+      }
+
+      toast.success(`Gmail conectado: ${emailTrim}`)
+      onConnected()
+      handleClose()
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : 'Erro inesperado')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <GmailLogo size={20} /> Conectar Gmail
+          </DialogTitle>
+        </DialogHeader>
+
+        {/* Stepper */}
+        <div className="flex items-center gap-1.5 mb-1">
+          {[1, 2, 3].map(n => (
+            <div
+              key={n}
+              className={`flex-1 h-1 rounded-full transition-colors ${n <= step ? 'bg-brand-blue' : 'bg-muted'}`}
+            />
+          ))}
+        </div>
+        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">
+          Passo {step} de 3
+        </p>
+
+        {step === 1 && (
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold">Por que precisa de "senha de app"?</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              O Google não permite que serviços externos como a DizPara usem sua senha normal do Gmail por motivos de segurança. No lugar disso, você cria uma <strong>senha de app</strong> — uma senha de 16 caracteres exclusiva pra DizPara, que pode ser revogada a qualquer momento sem afetar sua conta.
+            </p>
+            <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 space-y-1.5">
+              <p className="text-xs font-bold text-amber-800 dark:text-amber-400 flex items-center gap-1.5">
+                <Warning size={12} weight="fill" /> Requisito do Google
+              </p>
+              <p className="text-[11px] text-amber-800 dark:text-amber-400 leading-relaxed">
+                Sua conta Google precisa ter a <strong>Verificação em duas etapas (2FA)</strong> ativada — senão o Google não libera criar senha de app. Se ainda não tem, ative em <a href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer" className="text-brand-blue underline">myaccount.google.com/security</a>.
+              </p>
+            </div>
+            <div className="bg-zinc-50 dark:bg-zinc-900/40 border rounded-lg p-3 space-y-1">
+              <p className="text-[11px] font-semibold">Limite de envios</p>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                Gmail gratuito: ~<strong>500 e-mails/dia</strong>. Workspace: ~<strong>2000 e-mails/dia</strong>. Acima disso o Google bloqueia temporariamente — a DizPara pausa a campanha automaticamente.
+              </p>
+            </div>
+            <div className="flex justify-between gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={handleClose}>Cancelar</Button>
+              <Button size="sm" onClick={() => setStep(2)} className="gap-1">
+                Próximo <ArrowRight size={12} />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold">Gere a senha de app no Google</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Abra a página de senhas de app do Google em uma nova aba e copie a senha que aparecer.
+            </p>
+            <a
+              href="https://myaccount.google.com/apppasswords"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block bg-brand-blue/5 border border-brand-blue/30 rounded-lg p-3 hover:bg-brand-blue/10 transition-colors group"
+            >
+              <p className="text-xs font-semibold text-brand-blue flex items-center gap-1.5">
+                Abrir myaccount.google.com/apppasswords
+                <CaretRight size={11} className="group-hover:translate-x-0.5 transition-transform" />
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Faça login com a conta Gmail que você quer conectar.
+              </p>
+            </a>
+            <ol className="text-xs space-y-2 text-zinc-700 dark:text-zinc-300 list-decimal pl-4 leading-relaxed">
+              <li>Em <strong>"Nome do app"</strong>, digite <span className="font-mono bg-muted px-1.5 py-0.5 rounded">DizPara</span> e clique em <strong>Criar</strong>.</li>
+              <li>O Google vai mostrar uma senha de <strong>16 caracteres</strong> com espaços a cada 4 (ex: <span className="font-mono bg-muted px-1.5 py-0.5 rounded">abcd efgh ijkl mnop</span>).</li>
+              <li>Copie essa senha — você vai colar no próximo passo. Não precisa salvar em outro lugar; se perder, gera outra.</li>
+            </ol>
+            <p className="text-[11px] text-muted-foreground italic">
+              Não está vendo a opção de senha de app? Verifique se a Verificação em duas etapas está ativa em <a href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer" className="text-brand-blue underline">myaccount.google.com/security</a>.
+            </p>
+            <div className="flex justify-between gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => setStep(1)} className="gap-1">
+                <ArrowLeft size={12} /> Voltar
+              </Button>
+              <Button size="sm" onClick={() => setStep(3)} className="gap-1">
+                Já copiei a senha <ArrowRight size={12} />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold">Cole as informações</h3>
+            <div className="space-y-1.5">
+              <Label htmlFor="gmail-name">Apelido pra essa conta</Label>
+              <Input
+                id="gmail-name"
+                value={displayName}
+                onChange={e => setDisplayName(e.target.value)}
+                placeholder="Ex: Vendas Pessoal, Marketing Empresa"
+                autoFocus
+                disabled={submitting}
+              />
+              <p className="text-[10px] text-muted-foreground">Vai aparecer como nome do remetente nos e-mails enviados.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gmail-email">E-mail Gmail</Label>
+              <Input
+                id="gmail-email"
+                type="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                placeholder="voce@gmail.com"
+                autoComplete="email"
+                spellCheck={false}
+                disabled={submitting}
+              />
+              {email.trim() && !isValidEmail && (
+                <p className="text-[11px] text-destructive">E-mail inválido</p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gmail-pwd">Senha de app (16 caracteres)</Label>
+              <div className="flex gap-1">
+                <Input
+                  id="gmail-pwd"
+                  type={showPwd ? 'text' : 'password'}
+                  value={appPassword}
+                  onChange={e => setAppPassword(e.target.value)}
+                  placeholder="abcd efgh ijkl mnop"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono flex-1"
+                  disabled={submitting}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setShowPwd(v => !v)}
+                  title={showPwd ? 'Ocultar' : 'Mostrar'}
+                  disabled={submitting}
+                >
+                  {showPwd ? <EyeSlash size={12} /> : <Eye size={12} />}
+                </Button>
+              </div>
+              {appPassword.trim() && !isValidPwd && (
+                <p className="text-[11px] text-destructive">
+                  Esperava 16 letras (com ou sem espaços). Você digitou {cleanPwd.length} caractere{cleanPwd.length !== 1 ? 's' : ''}.
+                </p>
+              )}
+              <p className="text-[10px] text-muted-foreground">A senha fica criptografada no banco e nunca aparece pra outros usuários.</p>
+            </div>
+
+            {submitError && (
+              <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded-lg p-3 text-xs text-red-700 dark:text-red-400">
+                <p className="font-semibold flex items-center gap-1.5"><XCircle size={12} weight="fill" /> Não conectou</p>
+                <p className="mt-1 leading-relaxed">{submitError}</p>
+              </div>
+            )}
+
+            <div className="flex justify-between gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => setStep(2)} disabled={submitting} className="gap-1">
+                <ArrowLeft size={12} /> Voltar
+              </Button>
+              <Button
+                size="sm"
+                onClick={submit}
+                disabled={submitting || !isValidEmail || !isValidPwd || !isValidName}
+                className="gap-1.5"
+              >
+                {submitting ? <CircleNotch size={12} className="animate-spin" /> : <GmailLogo size={12} />}
+                {submitting ? 'Testando…' : 'Conectar'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 
