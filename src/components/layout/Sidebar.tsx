@@ -96,7 +96,7 @@ function isItemActive(href: string, pathname: string) {
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false)
   const location = useLocation()
-  const { org, leadsUsed, leadsLimit, leadsPercent, plan } = useOrg()
+  const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan } = useOrg()
   const { data: isPlatformAdmin } = usePlatformAdmin()
   const groups = isPlatformAdmin ? [...navGroups, adminGroup] : navGroups
 
@@ -206,17 +206,26 @@ export default function Sidebar() {
         </div>
       )}
 
-      {/* Upgrade CTA */}
-      {!collapsed && plan === 'inicial' && (
+      {/* CTA dinamico: "Assinar agora" se user nunca assinou (needsPlan),
+          "Fazer upgrade" se ja esta em plano inicial pago. */}
+      {!collapsed && (needsPlan || plan === 'inicial') && (
         <NavLink
           to="/billing"
           className="mx-3 mb-3 flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors border"
-          style={{ background: 'rgba(10,10,147,0.05)', borderColor: 'rgba(10,10,147,0.12)' }}
+          style={
+            needsPlan
+              ? { background: 'rgba(245,158,11,0.08)', borderColor: 'rgba(245,158,11,0.30)' }
+              : { background: 'rgba(10,10,147,0.05)', borderColor: 'rgba(10,10,147,0.12)' }
+          }
         >
-          <Lightning size={14} weight="fill" className="text-brand-blue flex-shrink-0" />
+          <Lightning size={14} weight="fill" className={needsPlan ? 'text-amber-500 flex-shrink-0' : 'text-brand-blue flex-shrink-0'} />
           <div className="min-w-0">
-            <p className="text-[11px] font-bold text-brand-navy dark:text-brand-blue leading-tight">Fazer upgrade</p>
-            <p className="text-[10px] text-zinc-400 leading-tight">WhatsApp + mais leads</p>
+            <p className={`text-[11px] font-bold leading-tight ${needsPlan ? 'text-amber-700 dark:text-amber-400' : 'text-brand-navy dark:text-brand-blue'}`}>
+              {needsPlan ? 'Assinar agora' : 'Fazer upgrade'}
+            </p>
+            <p className="text-[10px] text-zinc-400 leading-tight">
+              {needsPlan ? 'Ativar sua conta' : 'WhatsApp + mais leads'}
+            </p>
           </div>
         </NavLink>
       )}

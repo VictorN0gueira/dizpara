@@ -307,13 +307,26 @@ export default function BillingPage() {
 
   const subStatusConfig: Record<string, { label: string; dot: string; text: string }> = {
     active: { label: 'Ativo', dot: '#22c55e', text: 'text-green-400' },
+    // "trialing" no banco vem do trigger handle_new_user e do Stripe (se um dia
+    // habilitarmos trial pago). Distinguimos abaixo entre os dois casos.
     trialing: { label: 'Trial gratuito', dot: '#09C0E0', text: 'text-cyan-400' },
     past_due: { label: 'Pagamento pendente', dot: '#f59e0b', text: 'text-amber-400' },
     canceled: { label: 'Cancelado', dot: '#ef4444', text: 'text-red-400' },
     unpaid: { label: 'Inadimplente', dot: '#ef4444', text: 'text-red-400' },
     incomplete: { label: 'Incompleto', dot: '#f59e0b', text: 'text-amber-400' },
   }
-  const currentStatus = subscription?.status ? subStatusConfig[subscription.status] : null
+  // Quando status='trialing' SEM stripe_subscription_id = user nunca assinou,
+  // foi criado pelo trigger e ta bloqueado de usar a plataforma (needsPlan=true).
+  // NAO existe trial gratuito real — eh "aguardando primeira assinatura".
+  // Quando status='trialing' COM stripe_subscription_id = trial Stripe real
+  // (nao implementado hoje, mas preserva semantica caso habilitemos).
+  const isAwaitingFirstSubscription =
+    subscription?.status === 'trialing' && !subscription?.stripe_subscription_id
+  const currentStatus = subscription?.status
+    ? (isAwaitingFirstSubscription
+        ? { label: 'Aguardando assinatura', dot: '#f59e0b', text: 'text-amber-400' }
+        : subStatusConfig[subscription.status])
+    : null
 
   const daysLeft = subscription?.current_period_end
     ? Math.max(
@@ -391,13 +404,21 @@ export default function BillingPage() {
               )}
             </div>
             <p className="text-sm text-muted-foreground mb-5">
-              {planPrices[plan]}/mês
-              {daysLeft !== null && (
-                <> · Renova em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
+              {isAwaitingFirstSubscription ? (
+                <span className="text-amber-600 dark:text-amber-400 font-medium">
+                  Selecione e assine um plano abaixo pra ativar sua conta — nenhum recurso esta disponivel ate la.
+                </span>
+              ) : (
+                <>
+                  {planPrices[plan]}/mês
+                  {daysLeft !== null && (
+                    <> · Renova em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
+                  )}
+                </>
               )}
             </p>
 
-            {plan !== 'business' && (
+            {plan !== 'business' && !isAwaitingFirstSubscription && (
               <button
                 onClick={() => {
                   const next = plans.find(p => p.key !== 'inicial' && p.key !== plan)
