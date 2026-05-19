@@ -137,7 +137,13 @@ function isAllowedOrigin(origin: string): boolean {
 
 export function corsHeaders(req?: Request) {
   const origin = req?.headers.get('origin') ?? ''
-  const allow = isAllowedOrigin(origin) ? origin : ''
+  // Sem origin/req (chamada server-to-server, curl, ou jsonResponse interna
+  // sem repassar req) → '*'. Cloudflare strip headers vazios, e header
+  // ausente causa "Failed to fetch" no browser mesmo em respostas de erro.
+  // A defesa real do endpoint é JWT + is_platform_admin, não CORS.
+  const allow = origin
+    ? (isAllowedOrigin(origin) ? origin : '*')
+    : '*'
   return {
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
