@@ -394,6 +394,7 @@ As migrações estão em `supabase/migrations/` e devem ser aplicadas **em ordem
 | `028_campaign_control.sql` | RPCs `pause_campaign`, `resume_campaign`, `restart_campaign` — controle de campanha (pausar/retomar/reiniciar) com validação de transição de status e isolamento por org |
 | `029_recipient_error_kind.sql` | Coluna `error_kind` em campaign_recipients — categoriza erros de envio (WhatsApp/SMTP) pra UI mostrar com ícone + dica de ação |
 | `030_lead_scoring.sql` | Lead Scoring — colunas `lead_score`/`score_factors` em leads, tabela `lead_scoring_config` (keywords + sensibilidade por org), RPCs `calculate_lead_score` e `recalculate_all_lead_scores`, trigger que recalcula automaticamente quando dados do lead mudam |
+| `031_resource_limits.sql` | Enforcement server-side dos limites por plano — função `plan_resource_limit(plan, resource)` + triggers `BEFORE INSERT` em `email_configs` e `whatsapp_instances`. Fecha bypass via DevTools/curl: antes o limite era checado só no front (`disabled={atLimit}`). Limites mantidos em sync com `src/contexts/OrgContext.tsx` |
 
 > **Importante:** A migration `001_initial.sql` inclui o trigger `handle_new_user` que cria automaticamente `organizations` e `profiles` quando um usuário se cadastra via Supabase Auth.
 

@@ -36,6 +36,18 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { DbEmailConfig, DbWhatsAppInstance } from '@/types/database'
 
+// Traduz erro do trigger SQL de limite (migration 031) em mensagem amigavel.
+// O trigger usa hint='plan_limit_exceeded:<resource>' e mensagem em portugues.
+// Se nao for esse erro, devolve a mensagem original.
+function friendlyLimitError(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error ?? '')
+  if (/plan_limit_exceeded/i.test(msg) || /Limite de \d+ conta/i.test(msg) || /Limite de \d+ inst/i.test(msg)) {
+    // A mensagem do RAISE EXCEPTION ja vem em portugues e clara, deixa passar
+    return msg
+  }
+  return msg || 'Erro desconhecido'
+}
+
 // Logo Gmail oficial (G colorido) — SVG inline, sem dependência externa.
 function GmailLogo({ size = 18, className = '' }: { size?: number; className?: string }) {
   return (
@@ -111,7 +123,13 @@ function EmailSection() {
       from_email: data.from_email,
       is_verified: false,
     })
-    if (error) throw error
+    if (error) {
+      // Pode ser limite do plano (trigger 031) ou qualquer outro erro do DB.
+      // react-hook-form descarta exceptions throwed dentro do handler — entao
+      // mostra toast manualmente em vez de jogar o erro.
+      toast.error(friendlyLimitError(error))
+      return
+    }
     qc.invalidateQueries({ queryKey: ['email-configs'] })
     reset()
     setShowForm(false)
@@ -470,7 +488,8 @@ function GmailWizard({
           .select('id')
           .single()
         if (insErr || !inserted) {
-          throw new Error(insErr?.message ?? 'Falha ao salvar conta')
+          // Pode ser limite do plano (trigger 031). Mensagem ja vem amigavel.
+          throw new Error(friendlyLimitError(insErr) || 'Falha ao salvar conta')
         }
         configId = inserted.id
         setCreatedId(configId)
