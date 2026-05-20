@@ -620,7 +620,7 @@ Deno.serve(async (req) => {
       inserted: insertedCount,
       skipped: totalSkipped,
       consumed_slots: consumedSlots,
-      quota_remaining: remaining - consumedSlots,
+      quota_remaining: totalRemaining - consumedSlots,
       api_calls_used: apiCallsUsed,
       cache_hits: cacheHitsUsed,
       auto_expanded: apiCallsUsed + cacheHitsUsed > 1,
