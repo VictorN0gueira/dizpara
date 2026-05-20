@@ -100,6 +100,9 @@ const plans = [
   {
     name: 'Starter',
     price: 'R$87',
+    monthly: 87,
+    annualMonthly: 65,
+    annualTotal: 780,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     highlight: false,
@@ -122,6 +125,9 @@ const plans = [
   {
     name: 'Pro',
     price: 'R$297',
+    monthly: 297,
+    annualMonthly: 222,
+    annualTotal: 2664,
     period: '/mês',
     description: 'Para quem quer escalar a prospecção',
     highlight: true,
@@ -145,6 +151,9 @@ const plans = [
   {
     name: 'Business',
     price: 'Sob consulta',
+    monthly: 0,
+    annualMonthly: 0,
+    annualTotal: 0,
     period: '',
     description: 'Volume customizado para operações de alta escala',
     highlight: false,
@@ -421,6 +430,8 @@ function Counter({ value }: { value: string }) {
 
 // ─── Main Landing Page ────────────────────────────────────────────────────────
 export default function LandingPage() {
+  const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
+
   return (
     <div className="min-h-screen bg-background overflow-x-hidden relative">
       {/* Mouse-tracking glow global (desliga em mobile + reduced-motion) */}
@@ -750,6 +761,39 @@ export default function LandingPage() {
             <p className="text-muted-foreground max-w-xl mx-auto">
               Escolha o plano certo para o seu momento. Sem taxa de setup, sem surpresas na fatura.
             </p>
+
+            {/* Toggle mensal / anual */}
+            <div className="flex items-center justify-center gap-1 mt-8 p-1 rounded-full bg-muted/60 border border-border/50 w-fit mx-auto">
+              <button
+                onClick={() => setBillingPeriod('monthly')}
+                className={`px-5 py-2 rounded-full text-sm font-semibold transition-all ${
+                  billingPeriod === 'monthly'
+                    ? 'bg-[#0A0A93] text-white shadow-md'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Mensal
+              </button>
+              <button
+                onClick={() => setBillingPeriod('annual')}
+                className={`flex items-center gap-2 px-5 py-2 rounded-full text-sm font-semibold transition-all ${
+                  billingPeriod === 'annual'
+                    ? 'bg-[#0A0A93] text-white shadow-md'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Anual
+                <span
+                  className="text-[10px] font-black px-1.5 py-0.5 rounded-full"
+                  style={{
+                    background: billingPeriod === 'annual' ? '#BCE34F' : 'rgba(188,227,79,0.25)',
+                    color: '#3a5200',
+                  }}
+                >
+                  -25%
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Plan cards */}
@@ -806,12 +850,35 @@ export default function LandingPage() {
                 <div className="mb-8">
                   <h3 className={`text-lg font-bold mb-1 ${plan.highlight ? 'text-white' : 'text-foreground'}`}>{plan.name}</h3>
                   <p className={`text-sm mb-4 ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.description}</p>
-                  <div className="flex items-baseline gap-1">
-                    <span className={`text-4xl font-extrabold ${plan.highlight ? 'text-white' : 'text-foreground'} ${isBusiness ? '!text-2xl' : ''}`}>{plan.price}</span>
-                    {plan.period && (
-                      <span className={`text-sm ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.period}</span>
-                    )}
-                  </div>
+
+                  {billingPeriod === 'annual' && plan.annualMonthly > 0 ? (
+                    <>
+                      <div className="flex items-baseline gap-1 mb-0.5">
+                        <span className={`text-sm line-through ${plan.highlight ? 'text-white/30' : 'text-muted-foreground/50'}`}>
+                          {plan.price}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline gap-1 mb-0.5">
+                        <span className={`text-4xl font-extrabold ${plan.highlight ? 'text-white' : 'text-foreground'}`}>
+                          R${plan.annualMonthly}
+                        </span>
+                        <span className={`text-sm ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>/mês</span>
+                      </div>
+                      <p className={`text-[11px] ${plan.highlight ? 'text-white/40' : 'text-muted-foreground'}`}>
+                        Cobrado R${plan.annualTotal.toLocaleString('pt-BR')}/ano
+                      </p>
+                    </>
+                  ) : (
+                    <div className="flex items-baseline gap-1">
+                      <span className={`text-4xl font-extrabold ${plan.highlight ? 'text-white' : 'text-foreground'} ${isBusiness ? '!text-2xl' : ''}`}>
+                        {plan.price}
+                      </span>
+                      {plan.period && (
+                        <span className={`text-sm ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.period}</span>
+                      )}
+                    </div>
+                  )}
+
                   {isBusiness && (
                     <p className="text-[11px] text-muted-foreground mt-2">Preço calculado conforme volume e necessidades específicas</p>
                   )}
