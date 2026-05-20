@@ -284,27 +284,32 @@ export default function LeadsPage() {
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
 
-  // URL-driven: ?fav=true ativa filtro de favoritos (deep-link do Sidebar)
+  // URL como source of truth pro filtro de favoritos. Sem state local —
+  // assim a navegacao do Sidebar (/leads <-> /leads?fav=true) atualiza
+  // imediatamente sem precisar remontar o componente.
+  //
+  // Bug anterior: useState(initialFavFilter) so leu URL na 1a montagem.
+  // useEffect sincronizando state -> URL acabava APAGANDO o ?fav=true
+  // recem-adicionado pelo Sidebar (porque o state local ainda era false).
   const [urlParams, setUrlParams] = useSearchParams()
-  const initialFavFilter = urlParams.get('fav') === 'true'
+  const favoriteFilter = urlParams.get('fav') === 'true'
+  const setFavoriteFilter = (next: boolean) => {
+    const np = new URLSearchParams(urlParams)
+    if (next) np.set('fav', 'true')
+    else np.delete('fav')
+    setUrlParams(np, { replace: true })
+  }
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
-  const [favoriteFilter, setFavoriteFilter] = useState<boolean>(initialFavFilter)
   const [showTagDropdown, setShowTagDropdown] = useState(false)
   const [minScore, setMinScore] = useState(0)               // 0 = sem filtro
-  const [sortBy, setSortBy] = useState<'recent' | 'score' | 'favorites'>(initialFavFilter ? 'favorites' : 'recent')
+  // sortBy default segue o filtro: vindo de Favoritos -> ordena favoritos primeiro
+  const [sortBy, setSortBy] = useState<'recent' | 'score' | 'favorites'>(
+    favoriteFilter ? 'favorites' : 'recent'
+  )
   const [page, setPage] = useState(0)
-
-  // Sincroniza ?fav=true na URL quando o filtro muda (back-button friendly)
-  useEffect(() => {
-    const next = new URLSearchParams(urlParams)
-    if (favoriteFilter) next.set('fav', 'true')
-    else next.delete('fav')
-    if (next.toString() !== urlParams.toString()) setUrlParams(next, { replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [favoriteFilter])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [showSearch, setShowSearch] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
@@ -314,6 +319,17 @@ export default function LeadsPage() {
   const [bulkTagAction, setBulkTagAction] = useState<'add' | 'remove' | null>(null)
   const [bulkTags, setBulkTags] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
+
+  // Quando o user navega entre /leads e /leads?fav=true (mesma rota — sem
+  // remount), reseta paginacao + selecao pra evitar pagina vazia.
+  const prevFavFilter = useRef(favoriteFilter)
+  useEffect(() => {
+    if (prevFavFilter.current !== favoriteFilter) {
+      setPage(0)
+      setSelected(new Set())
+      prevFavFilter.current = favoriteFilter
+    }
+  }, [favoriteFilter])
 
   const { data: allTagsData } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
@@ -369,7 +385,18 @@ export default function LeadsPage() {
     enabled: !!org?.id,
   })
 
-  // Toggle estrela no card — otimista (atualiza UI antes da resposta)
+  // Toggle estrela no card — otimista (atualiza UI antes da resposta).
+  //
+  // BUG fix: o predicate matcha SO queries com shape { leads, total } (a lista
+  // paginada). O genérico { queryKey: ['leads'] } pegava tambem queries com
+  // shapes diferentes (leads-favorites-count = number, leads-tags = string[]
+  // etc), e o callback do setQueriesData retornava undefined silenciosamente
+  // quando tentava acessar .leads em um number — sem refresh visual ate hard
+  // reload. Agora usamos predicate runtime check + onSettled pra invalidacao
+  // garantida pos-mutation.
+  const isLeadsListQueryKey = (key: readonly unknown[]) =>
+    Array.isArray(key) && key[0] === 'leads' && key.length > 2  // ['leads', orgId, ...]
+
   const toggleFavMutation = useMutation({
     mutationFn: async (leadId: string) => {
       const { data, error } = await db.rpc('toggle_lead_favorite', { p_lead_id: leadId })
@@ -377,16 +404,20 @@ export default function LeadsPage() {
       return data as boolean
     },
     onMutate: async (leadId) => {
-      // Cancela queries in-flight pra evitar overwrite do otimismo
-      await qc.cancelQueries({ queryKey: ['leads'] })
-      const previousData = qc.getQueryData<{ leads: DbLead[]; total: number }>(
-        ['leads', org?.id, search, statusFilter, tagFilter, favoriteFilter, minScore, sortBy, page]
-      )
-      // Otimismo: flip is_favorite no cache
-      qc.setQueriesData<{ leads: DbLead[]; total: number } | undefined>(
-        { queryKey: ['leads'] },
+      await qc.cancelQueries({
+        predicate: q => isLeadsListQueryKey(q.queryKey),
+      })
+
+      // Snapshot pra rollback (uma entrada por query ativa)
+      const snapshot = qc.getQueriesData<{ leads: DbLead[]; total: number }>({
+        predicate: q => isLeadsListQueryKey(q.queryKey),
+      })
+
+      // Otimismo: flip is_favorite no cache, com guarda runtime do shape
+      qc.setQueriesData<{ leads: DbLead[]; total: number }>(
+        { predicate: q => isLeadsListQueryKey(q.queryKey) },
         (old) => {
-          if (!old) return old
+          if (!old || !Array.isArray(old.leads)) return old
           return {
             ...old,
             leads: old.leads.map(l =>
@@ -395,19 +426,33 @@ export default function LeadsPage() {
                 : l
             ),
           }
-        }
+        },
       )
-      return { previousData }
+
+      // Tambem atualiza o contador otimisticamente (sidebar + filtro)
+      qc.setQueryData<number>(['leads-favorites-count', org?.id], (old) => {
+        if (typeof old !== 'number') return old
+        // Le o estado real do lead que estavamos mudando — precisamos saber
+        // se ele JA era favorito antes do toggle pra calcular delta correto.
+        const wasFav = snapshot
+          .flatMap(([, d]) => d?.leads ?? [])
+          .find(l => l.id === leadId)?.is_favorite ?? false
+        return Math.max(0, wasFav ? old - 1 : old + 1)
+      })
+
+      return { snapshot }
     },
     onError: (_err, _leadId, ctx) => {
-      // Rollback
-      if (ctx?.previousData) {
-        qc.setQueryData(['leads', org?.id, search, statusFilter, tagFilter, favoriteFilter, minScore, sortBy, page], ctx.previousData)
+      if (ctx?.snapshot) {
+        ctx.snapshot.forEach(([key, data]) => qc.setQueryData(key, data))
       }
       toast.error('Não foi possível atualizar o favorito')
     },
-    onSuccess: () => {
+    onSettled: () => {
+      // SEMPRE refetch pra reconciliar com o servidor (success ou error)
+      qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
       qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
+      qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
     },
   })
 

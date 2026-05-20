@@ -83,19 +83,52 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     onError: (e: Error) => toast.error(e.message),
   })
 
-  // Toggle favorito direto no modal (mesmo RPC do card)
+  // Toggle favorito direto no modal (mesmo RPC do card).
+  // Otimismo + invalidacao com predicate (mesmo padrao do toggle do card —
+  // evita o bug de queries com shape diferente serem atacadas pelo updater).
+  const isLeadsListQueryKey = (key: readonly unknown[]) =>
+    Array.isArray(key) && key[0] === 'leads' && key.length > 2
+
   const toggleFavMutation = useMutation({
     mutationFn: async () => {
       const { data, error } = await db.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
       if (error) throw error
       return data as boolean
     },
+    onMutate: async () => {
+      await qc.cancelQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
+      const snapshot = qc.getQueriesData<{ leads: DbLead[]; total: number }>({
+        predicate: q => isLeadsListQueryKey(q.queryKey),
+      })
+      qc.setQueriesData<{ leads: DbLead[]; total: number }>(
+        { predicate: q => isLeadsListQueryKey(q.queryKey) },
+        (old) => {
+          if (!old || !Array.isArray(old.leads)) return old
+          return {
+            ...old,
+            leads: old.leads.map(l =>
+              l.id === lead.id
+                ? { ...l, is_favorite: !l.is_favorite, favorited_at: !l.is_favorite ? new Date().toISOString() : null }
+                : l
+            ),
+          }
+        },
+      )
+      return { snapshot }
+    },
     onSuccess: (newState) => {
       toast.success(newState ? 'Adicionado aos favoritos' : 'Removido dos favoritos')
-      qc.invalidateQueries({ queryKey: ['leads'] })
-      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
     },
-    onError: () => toast.error('Erro ao atualizar favorito'),
+    onError: (_e, _v, ctx) => {
+      if (ctx?.snapshot) ctx.snapshot.forEach(([key, data]) => qc.setQueryData(key, data))
+      toast.error('Erro ao atualizar favorito')
+    },
+    onSettled: () => {
+      // Refetch garantido — modal mostra estado novo do lead na proxima abertura
+      qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
+      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
+      qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
+    },
   })
 
   const { data: campaigns = [], isLoading: loadingCampaigns } = useQuery<CampaignRow[]>({
