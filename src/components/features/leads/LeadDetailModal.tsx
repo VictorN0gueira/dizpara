@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import {
   X, Phone, EnvelopeSimple, Globe, MapPin, Star, Tag,
   WhatsappLogo, PencilSimple, CircleNotch,
-  CaretRight, MegaphoneSimple, FloppyDisk, Note, CalendarBlank,
+  CaretRight, MegaphoneSimple, FloppyDisk, CalendarBlank,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'

@@ -122,7 +122,7 @@ function getQueryVariations(query: string): string[] {
 
 export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const {
-    org, leadsLimit, leadsUsed, extraLeads, effectiveLeadsLimit,
+    org, leadsUsed, extraLeads, effectiveLeadsLimit,
     leadsRemaining, isOverLeadsLimit, isNearLeadsLimit,
     daysUntilReset, cycleResetDate,
   } = useOrg()

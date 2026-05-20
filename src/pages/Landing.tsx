@@ -27,7 +27,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
 import { MouseGlow } from '@/components/fx/MouseGlow'
-import { IntegrationHub } from '@/components/fx/IntegrationHub'
+// IntegrationHub eh importado quando incluirmos o hub visual na landing
 
 // Contato comercial pro plano Business — mesma constante usada no app autenticado.
 const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // Victor — comercial DizPara

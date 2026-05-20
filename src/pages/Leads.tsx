@@ -24,8 +24,6 @@ import {
   CircleNotch,
   Warning,
   CheckCircle,
-  Heart,
-  UserPlus,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -721,7 +719,7 @@ export default function LeadsPage() {
 
             {/* Toggle filtro Favoritos */}
             <button
-              onClick={() => { setFavoriteFilter(v => !v); setPage(0); setSelected(new Set()) }}
+              onClick={() => { setFavoriteFilter(!favoriteFilter); setPage(0); setSelected(new Set()) }}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
                 favoriteFilter
                   ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400'
