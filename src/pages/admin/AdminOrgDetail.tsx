@@ -190,6 +190,9 @@ export default function AdminOrgDetail() {
   }
 
   const percent = org.leads_limit > 0 ? Math.min(100, Math.round((org.leads_used / org.leads_limit) * 100)) : 0
+  // Mesmo conceito do isAwaitingFirstSubscription no Billing: subscription
+  // criada pelo trigger handle_new_user mas user ainda nao pagou nada.
+  const isAwaitingFirstSub = sub?.status === 'trialing' && !sub?.stripe_subscription_id
 
   return (
     <div className="max-w-5xl space-y-5">
@@ -235,6 +238,10 @@ export default function AdminOrgDetail() {
                 <span className="inline-flex items-center gap-1 text-red-500 text-xs font-medium px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/30">
                   <Prohibit size={11} weight="fill" /> Suspensa
                 </span>
+              ) : isAwaitingFirstSub ? (
+                <span className="inline-flex items-center gap-1 text-amber-600 text-xs font-medium px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30">
+                  <Warning size={11} weight="fill" /> Aguardando assinatura
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30">
                   <CheckCircle size={11} weight="fill" /> Ativa
@@ -247,6 +254,20 @@ export default function AdminOrgDetail() {
           </p>
         </div>
       </div>
+
+      {/* Banner quando org ainda nao assinou nada (trialing sem stripe) */}
+      {isAwaitingFirstSub && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3">
+          <Warning size={18} weight="fill" className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+          <div className="text-sm">
+            <p className="font-bold text-amber-800 dark:text-amber-400 mb-1">Esta org ainda não tem plano ativo</p>
+            <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+              A subscription foi criada pelo trigger de signup (<code className="font-mono text-[11px] bg-amber-100 dark:bg-amber-900/50 px-1 rounded">status='trialing'</code> sem <code className="font-mono text-[11px] bg-amber-100 dark:bg-amber-900/50 px-1 rounded">stripe_subscription_id</code>).
+              O user vê todas as funcionalidades bloqueadas e é redirecionado pra <code className="font-mono text-[11px] bg-amber-100 dark:bg-amber-900/50 px-1 rounded">/billing</code>. Os números de leads_limit/leads_used abaixo refletem o default do plano <strong>inicial</strong> mas não estão em uso real.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Plano + leads */}
       <div className="bg-card border rounded-2xl overflow-hidden">

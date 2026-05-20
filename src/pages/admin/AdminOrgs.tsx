@@ -135,6 +135,10 @@ export default function AdminOrgs() {
             {filtered.map(o => {
               const sub = subByOrg.get(o.id)
               const percent = o.leads_limit > 0 ? Math.min(100, Math.round((o.leads_used / o.leads_limit) * 100)) : 0
+              // "Aguardando assinatura" = subscription criada pelo trigger handle_new_user
+              // (status='trialing' SEM stripe_subscription_id). Mesmo conceito do
+              // isAwaitingFirstSubscription no Billing — user ainda nao pagou nada.
+              const isAwaitingFirstSub = sub?.status === 'trialing' && !sub?.stripe_subscription_id
               return (
                 <Link
                   key={o.id}
@@ -146,22 +150,36 @@ export default function AdminOrgs() {
                     <p className="text-[11px] text-muted-foreground truncate">{o.slug}</p>
                   </div>
                   <div className="col-span-6 md:col-span-2">
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border capitalize ${planBadgeClasses[o.plan]}`}>
-                      {o.plan}
-                    </span>
+                    {isAwaitingFirstSub ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-amber-500/10 text-amber-600 border-amber-500/30">
+                        Sem plano
+                      </span>
+                    ) : (
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border capitalize ${planBadgeClasses[o.plan]}`}>
+                        {o.plan}
+                      </span>
+                    )}
                   </div>
                   <div className="col-span-6 md:col-span-3">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
-                        <div className={`h-full ${percent > 90 ? 'bg-red-500' : percent > 70 ? 'bg-amber-500' : 'bg-brand-cyan'}`} style={{ width: `${percent}%` }} />
-                      </div>
-                      <span className="text-[11px] tabular-nums text-muted-foreground">
-                        {o.leads_used.toLocaleString('pt-BR')}/{o.leads_limit.toLocaleString('pt-BR')}
+                    {isAwaitingFirstSub ? (
+                      <span className="text-[11px] text-muted-foreground italic">
+                        — sem plano ativo —
                       </span>
-                    </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                          <div className={`h-full ${percent > 90 ? 'bg-red-500' : percent > 70 ? 'bg-amber-500' : 'bg-brand-cyan'}`} style={{ width: `${percent}%` }} />
+                        </div>
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          {o.leads_used.toLocaleString('pt-BR')}/{o.leads_limit.toLocaleString('pt-BR')}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div className="col-span-6 md:col-span-2">
-                    {sub ? (
+                    {isAwaitingFirstSub ? (
+                      <span className="text-[11px] text-amber-600 font-medium">Aguardando assinatura</span>
+                    ) : sub ? (
                       <span className="text-xs">
                         <span className="font-mono">{sub.status}</span>
                         {sub.stripe_subscription_id?.startsWith('admin_') && (
@@ -176,6 +194,10 @@ export default function AdminOrgs() {
                     {o.suspended_at ? (
                       <span title={o.suspended_reason ?? ''} className="inline-flex items-center gap-1 text-red-500 text-xs font-medium">
                         <Prohibit size={12} weight="fill" /> Suspensa
+                      </span>
+                    ) : isAwaitingFirstSub ? (
+                      <span className="inline-flex items-center gap-1 text-amber-600 text-xs font-medium">
+                        <Prohibit size={12} weight="fill" /> Bloqueada
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-emerald-600 text-xs font-medium">
