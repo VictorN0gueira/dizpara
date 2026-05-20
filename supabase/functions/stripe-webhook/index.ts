@@ -15,23 +15,23 @@ const PLAN_LIMITS: Record<string, number> = {
 // Os antigos abaixo ficam neste array enquanto houver assinaturas neles.
 // Os novos vem como TODOs comentados — substituir e fazer redeploy.
 const PRICE_TO_PLAN: Record<string, string> = {
-  // Prices antigos (R$75, R$237, R$447) — manter pra retrocompat
+  // Prices novos 2026 (R$85, R$267) — em uso pra novas assinaturas
+  'price_1TYxlhDEIM6JilOt94SFUW8A': 'inicial',
+  'price_1TYxlhDEIM6JilOt9nVgXq5H': 'pro',
+  // Prices antigos arquivados (R$75, R$237, R$447) — manter mapping pra
+  // retrocompat com assinaturas existentes que ainda apontam pros antigos.
   'price_1TY6WlDEIM6JilOtABykzgoK': 'inicial',
   'price_1TY6XFDEIM6JilOtv1CQgbJy': 'pro',
   'price_1TY6XHDEIM6JilOtpAQy6e0S': 'business',
-  // TODO: adicionar os novos Price IDs criados pelo usuario:
-  // 'price_NOVO_INICIAL_R85':   'inicial',
-  // 'price_NOVO_PRO_R267':      'pro',
 }
 
 // Pacotes extras de leads (one-time payments). Cada Price ID mapeia
 // para a quantidade de leads que o cliente recebe quando o pagamento
 // for confirmado. Valores precisam coincidir com src/pages/Billing.tsx.
 const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
-  // TODO: adicionar os Price IDs criados no Stripe Dashboard:
-  // 'price_TOPUP_1K_REAL':  1000,
-  // 'price_TOPUP_5K_REAL':  5000,
-  // 'price_TOPUP_10K_REAL': 10000,
+  'price_1TYxmBDEIM6JilOtroX2QcM9': 1000,   // R$ 29
+  'price_1TYxmDDEIM6JilOtCX6FIZep': 5000,   // R$ 119
+  'price_1TYxmEDEIM6JilOtnf0rKuyO': 10000,  // R$ 199
 }
 
 const GRACE_PERIOD_DAYS = 3

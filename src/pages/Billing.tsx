@@ -64,9 +64,9 @@ export interface LeadTopup {
 }
 
 export const leadTopups: LeadTopup[] = [
-  { key: 'topup_1k',  amount: 1000,  price: 'R$ 29',  priceCents: 2900,  priceId: 'price_TOPUP_1K_PLACEHOLDER' },
-  { key: 'topup_5k',  amount: 5000,  price: 'R$ 119', priceCents: 11900, priceId: 'price_TOPUP_5K_PLACEHOLDER', highlight: true },
-  { key: 'topup_10k', amount: 10000, price: 'R$ 199', priceCents: 19900, priceId: 'price_TOPUP_10K_PLACEHOLDER' },
+  { key: 'topup_1k',  amount: 1000,  price: 'R$ 29',  priceCents: 2900,  priceId: 'price_1TYxmBDEIM6JilOtroX2QcM9' },
+  { key: 'topup_5k',  amount: 5000,  price: 'R$ 119', priceCents: 11900, priceId: 'price_1TYxmDDEIM6JilOtCX6FIZep', highlight: true },
+  { key: 'topup_10k', amount: 10000, price: 'R$ 199', priceCents: 19900, priceId: 'price_1TYxmEDEIM6JilOtnf0rKuyO' },
 ]
 
 // Contato comercial pra plano Business (sob consulta)
@@ -85,7 +85,7 @@ const plans: Plan[] = [
     icon: Star,
     accentColor: '#008BFE',
     highlight: false,
-    priceId: 'price_1TY6WlDEIM6JilOtABykzgoK',
+    priceId: 'price_1TYxlhDEIM6JilOt94SFUW8A',
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '2.500 leads/mês via Google Maps' },
@@ -109,7 +109,7 @@ const plans: Plan[] = [
     icon: Lightning,
     accentColor: '#09C0E0',
     highlight: true,
-    priceId: 'price_1TY6XFDEIM6JilOtv1CQgbJy',
+    priceId: 'price_1TYxlhDEIM6JilOt9nVgXq5H',
     cta: 'Escolher Pro',
     features: [
       { icon: MapPin, text: '6.000 leads/mês via Google Maps' },
