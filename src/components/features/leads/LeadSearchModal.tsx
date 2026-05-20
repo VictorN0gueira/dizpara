@@ -355,7 +355,14 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
             </div>
             <div className="flex justify-between">
               <span className="text-[10px] text-white/70">{leadsUsed.toLocaleString('pt-BR')} usados</span>
-              <span className="text-[10px] text-white font-semibold">{remaining.toLocaleString('pt-BR')} livres</span>
+              <span className="text-[10px] text-white font-semibold">
+                {remaining.toLocaleString('pt-BR')} livres
+                {extraLeads > 0 && (
+                  <span className="ml-1 text-brand-cyan">
+                    ({extraLeads.toLocaleString('pt-BR')} extras)
+                  </span>
+                )}
+              </span>
             </div>
             {/* Reset info */}
             <div className="mt-2 pt-2 border-t border-white/10">

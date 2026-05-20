@@ -103,6 +103,33 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   )
 
+  // ── Idempotencia: dedup por event.id ─────────────────────────────────────
+  // Stripe pode reentregar o mesmo evento (delivery_attempts > 1) quando nosso
+  // 200 demora ou perde rede. Se ja processamos, retorna 200 sem rodar de novo.
+  // Tabela criada na migration 034.
+  {
+    const eventKey = `event:${event.id}`
+    const { error: dedupErr } = await supabase
+      .from('stripe_processed_events')
+      .insert({
+        event_key: eventKey,
+        metadata: { type: event.type, livemode: event.livemode },
+      })
+    if (dedupErr) {
+      // Unique violation -> ja processou este event antes. Responde 200 pro
+      // Stripe parar de reentregar.
+      if (dedupErr.code === '23505') {
+        console.log(`[stripe-webhook] event ${event.id} ja processado — skip`)
+        return new Response(JSON.stringify({ received: true, duplicate: true }), {
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      // Outro erro de DB — loga mas processa mesmo assim (melhor reentregar
+      // do que ignorar uma compra de verdade)
+      console.error(`[stripe-webhook] dedup insert error nao-unique:`, dedupErr)
+    }
+  }
+
   switch (event.type) {
 
     // ── COMPRA INICIAL ou TOP-UP DE LEADS ───────────────────────────────────────

@@ -92,17 +92,25 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   }, [user, tick])
 
   const plan: Plan = org?.plan ?? 'inicial'
-  const leadsUsed = org?.leads_used ?? 0
+  const leadsUsed = org?.leads_used ?? 0           // consumidos do PLANO (reseta no ciclo)
   const leadsLimit = org?.leads_limit ?? PLAN_LIMITS[plan]
-  // Pacotes extras comprados — campo extra_leads (migration 033). Resetam no fim do ciclo.
+  // Extras: saldo persistente (migration 034 — nao reseta no ciclo).
+  // Consumo so toca aqui depois que o plano esgotou (leads_used == leads_limit).
   const extraLeads = (org as DbOrganization & { extra_leads?: number })?.extra_leads ?? 0
+  const planRemaining = Math.max(0, leadsLimit - leadsUsed)
   const effectiveLeadsLimit = leadsLimit + extraLeads
+  const leadsRemaining = planRemaining + extraLeads
+  // % sobre o total que o user tem direito (plano + extras)
   const leadsPercent = effectiveLeadsLimit > 0
     ? Math.min(100, Math.round((leadsUsed / effectiveLeadsLimit) * 100))
     : 0
-  const leadsRemaining = Math.max(0, effectiveLeadsLimit - leadsUsed)
-  const isOverLeadsLimit = leadsUsed >= effectiveLeadsLimit && effectiveLeadsLimit > 0
-  const isNearLeadsLimit = !isOverLeadsLimit && leadsPercent >= 80
+  const isOverLeadsLimit = leadsRemaining <= 0 && effectiveLeadsLimit > 0
+  // Aviso amigavel quando o plano esta no limite E nao tem extras
+  // OU quando o user esta a < 100 leads totais de estourar tudo
+  const isNearLeadsLimit = !isOverLeadsLimit && (
+    (extraLeads === 0 && leadsUsed >= leadsLimit * 0.8) ||
+    leadsRemaining < 100
+  )
   const canUseWhatsApp = plan === 'pro' || plan === 'business'
   const whatsappLimit = WHATSAPP_LIMITS[plan]
   const emailLimit = EMAIL_LIMITS[plan]

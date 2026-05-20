@@ -347,61 +347,67 @@ Deno.serve(async (req) => {
 
     const { data: org } = await supabase
       .from('organizations')
-      .select('leads_used, leads_limit, plan, leads_cycle_start')
+      .select('leads_used, leads_limit, plan, leads_cycle_start, extra_leads')
       .eq('id', orgId).single()
     if (!org) throw new Error('Org not found')
 
     // ── Quota / cycle ──────────────────────────────────────────────────────────
+    // Modelo (migration 034):
+    // - leads_used (do plano) reseta no fim do ciclo
+    // - extra_leads NAO reseta (acumula entre ciclos)
+    // - Consumo: plano primeiro, extras depois
     const now = new Date()
-    let currentLeadsUsed = org.leads_used
-    let cycleUpdate: Record<string, unknown> = {}
+    const planRemaining = Math.max(0, org.leads_limit - org.leads_used)
+    const extraRemaining = org.extra_leads ?? 0
+    const totalRemaining = planRemaining + extraRemaining
 
-    if (!org.leads_cycle_start) {
-      cycleUpdate.leads_cycle_start = now.toISOString()
-    } else {
-      const daysSince = (now.getTime() - new Date(org.leads_cycle_start).getTime()) / 86_400_000
-      if (daysSince >= 30) {
-        currentLeadsUsed = 0
-        cycleUpdate = { leads_used: 0, leads_cycle_start: now.toISOString() }
-        await supabase.from('organizations').update(cycleUpdate).eq('id', profile.org_id)
-        cycleUpdate = {}
-      }
-    }
-
-    const remaining = org.leads_limit - currentLeadsUsed
-    if (remaining <= 0) {
+    if (totalRemaining <= 0) {
       const resetDate = new Date(new Date(org.leads_cycle_start ?? now).getTime() + 30 * 86_400_000)
       const daysLeft = Math.max(0, Math.ceil((resetDate.getTime() - now.getTime()) / 86_400_000))
       return new Response(JSON.stringify({
-        error: `Cota de ${org.leads_limit} leads esgotada. Renova em ${daysLeft} dia${daysLeft !== 1 ? 's' : ''} (${resetDate.toLocaleDateString('pt-BR')}).`,
+        error: `Cota esgotada. Compre um pacote extra ou aguarde a renovacao em ${daysLeft} dia${daysLeft !== 1 ? 's' : ''} (${resetDate.toLocaleDateString('pt-BR')}).`,
         quota_remaining: 0, reset_in_days: daysLeft,
       }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
 
-    const maxResults = Math.min(body.maxResults ?? 20, remaining, 500)
+    // Cap em 500 (limite do RPC reserve_leads — defesa contra abuso)
+    const maxResults = Math.min(body.maxResults ?? 20, totalRemaining, 500)
 
-    // ── Reserva atômica de slots de quota ─────────────────────────────────────
-    // UPDATE só executa se leads_used + maxResults <= leads_limit (prevenção de race condition)
+    // ── Reserva atomica via RPC (plano primeiro, extras depois) ───────────────
+    // A RPC reserve_leads usa FOR UPDATE + reseta ciclo se >= 30d.
+    // Substitui o antigo UPDATE manual com .lte race-check.
     const serviceClient = createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
-    const { data: reserved, error: reserveErr } = await serviceClient
-      .from('organizations')
-      .update({ leads_used: currentLeadsUsed + maxResults, ...cycleUpdate })
-      .eq('id', profile.org_id)
-      .lte('leads_used', org.leads_limit - maxResults)
-      .select('leads_used')
-      .maybeSingle()
+    const { data: reserveResult, error: reserveErr } = await serviceClient
+      .rpc('reserve_leads', { p_org_id: profile.org_id, p_amount: maxResults })
 
-    if (reserveErr || !reserved) {
-      // Outra requisição concorrente consumiu a cota — retorna erro de quota
+    type ReserveResult = {
+      ok: boolean
+      error?: string
+      from_plan?: number
+      from_extras?: number
+      leads_used?: number
+      extra_leads?: number
+      available?: number
+      plan_remaining?: number
+      extras_remaining?: number
+    }
+    const reserved = reserveResult as ReserveResult | null
+
+    if (reserveErr || !reserved?.ok) {
       const resetDate = new Date(new Date(org.leads_cycle_start ?? now).getTime() + 30 * 86_400_000)
       const daysLeft = Math.max(0, Math.ceil((resetDate.getTime() - now.getTime()) / 86_400_000))
       return new Response(JSON.stringify({
-        error: `Cota insuficiente para reservar ${maxResults} leads. Tente com um número menor ou aguarde a renovação em ${daysLeft} dia${daysLeft !== 1 ? 's' : ''}.`,
-        quota_remaining: remaining, reset_in_days: daysLeft,
+        error: reserved?.error ?? `Cota insuficiente. Aguarde a renovacao em ${daysLeft} dia${daysLeft !== 1 ? 's' : ''}.`,
+        quota_remaining: reserved?.available ?? totalRemaining,
+        plan_remaining: reserved?.plan_remaining ?? planRemaining,
+        extras_remaining: reserved?.extras_remaining ?? extraRemaining,
+        reset_in_days: daysLeft,
       }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
-    // cycleUpdate já foi aplicado na reserva acima — zerar para não reaplicar depois
-    cycleUpdate = {}
+
+    // Guarda quanto reservamos de cada bucket pra release simetrico depois
+    const reservedFromPlan = reserved.from_plan ?? 0
+    const reservedFromExtras = reserved.from_extras ?? 0
     const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')!
 
     // ── Nichos e Cidades ────────────────────────────────────────────────────────
@@ -557,10 +563,19 @@ Deno.serve(async (req) => {
     const consumedSlots = Math.min(insertedCount + totalSkipped, maxResults)
     const unusedSlots = maxResults - consumedSlots
     if (unusedSlots > 0) {
-      await serviceClient
-        .from('organizations')
-        .update({ leads_used: reserved.leads_used - unusedSlots })
-        .eq('id', profile.org_id)
+      // Devolve em ORDEM INVERSA: primeiro extras (foram consumidos por ultimo),
+      // depois plano. Mantem invariante: total devolvido = unusedSlots.
+      let releaseFromExtras = Math.min(unusedSlots, reservedFromExtras)
+      let releaseFromPlan = unusedSlots - releaseFromExtras
+      // Sanity: nunca devolver mais do que reservamos do plano
+      releaseFromPlan = Math.min(releaseFromPlan, reservedFromPlan)
+      if (releaseFromExtras > 0 || releaseFromPlan > 0) {
+        await serviceClient.rpc('release_leads', {
+          p_org_id: profile.org_id,
+          p_from_plan: releaseFromPlan,
+          p_from_extras: releaseFromExtras,
+        })
+      }
     }
 
     // Dispara lead_created para cada lead novo (fire-and-forget garantido com allSettled)

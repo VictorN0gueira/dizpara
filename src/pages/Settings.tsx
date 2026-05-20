@@ -384,7 +384,10 @@ export default function SettingsPage() {
   async function saveOrg(data: { name: string }) {
     setOrgSaving(true)
     try {
-      const { error } = await db.from('organizations').update({ name: data.name }).eq('id', org!.id)
+      // RPC ao inves de UPDATE direto — migration 035 fechou UPDATE direto
+      // em organizations pra prevenir bypass de plano/limites via DevTools.
+      // Apenas owner/admin da org consegue renomear, validacao server-side.
+      const { error } = await db.rpc('update_org_name', { p_new_name: data.name })
       if (error) throw error
       refetch()
       toast.success('Empresa atualizada!')

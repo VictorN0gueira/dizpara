@@ -1,6 +1,24 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
+// ALLOWLIST de Price IDs aceitos pela funcao. Defesa em profundidade contra:
+// - User mandando price arbitrario via DevTools (ex: price R$0.01 de outro produto Stripe)
+// - User trocando mode/price em combinacoes invalidas (price recurring com mode=payment)
+// - User cobrando topup de price diferente do que escolheu na UI
+//
+// Mantido em sync com src/pages/Billing.tsx (plans + leadTopups)
+const SUBSCRIPTION_PRICES = new Set<string>([
+  // Prices 2026 (R$85 Inicial, R$267 Pro) — ativos pra checkout novo
+  'price_1TYxlhDEIM6JilOt94SFUW8A', // Inicial R$85/mes
+  'price_1TYxlhDEIM6JilOt9nVgXq5H', // Pro R$267/mes
+])
+
+const TOPUP_PRICES = new Set<string>([
+  'price_1TYxmBDEIM6JilOtroX2QcM9', // 1k leads R$29
+  'price_1TYxmDDEIM6JilOtCX6FIZep', // 5k leads R$119
+  'price_1TYxmEDEIM6JilOtnf0rKuyO', // 10k leads R$199
+])
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, {
@@ -17,13 +35,32 @@ Deno.serve(async (req) => {
   }
 
   const { priceId, mode: requestedMode } = await req.json()
-  if (!priceId) {
+  if (!priceId || typeof priceId !== 'string') {
     return new Response(JSON.stringify({ error: 'priceId obrigatório' }), { status: 400 })
   }
+
   // mode: 'subscription' (default) ou 'payment' (one-time topup).
-  // Valida estritamente pra evitar valores arbitrários do cliente.
   const mode: 'subscription' | 'payment' =
     requestedMode === 'payment' ? 'payment' : 'subscription'
+
+  // ── Validacao server-side estrita ────────────────────────────────────────────
+  // 1) priceId DEVE estar no allowlist correto pro mode escolhido
+  // 2) Nao aceitamos subscription price em mode=payment nem vice-versa
+  // Sem essa checagem, atacante poderia comprar topup pelo preco de assinatura
+  // (R$85 vira "1k leads extras") ou vice-versa. Stripe API ate aceita
+  // mas nosso webhook nao saberia processar — leak silencioso.
+  if (mode === 'subscription' && !SUBSCRIPTION_PRICES.has(priceId)) {
+    return new Response(JSON.stringify({ error: 'priceId inválido para assinatura' }), {
+      status: 400,
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+    })
+  }
+  if (mode === 'payment' && !TOPUP_PRICES.has(priceId)) {
+    return new Response(JSON.stringify({ error: 'priceId inválido para pacote extra' }), {
+      status: 400,
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+    })
+  }
 
   // successUrl e cancelUrl NÃO são aceitos do cliente — URLs de retorno são definidas pelo servidor
   // para prevenir Open Redirect via parâmetros controlados pelo atacante
