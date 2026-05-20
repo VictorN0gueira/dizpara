@@ -71,7 +71,7 @@ export const leadTopups: LeadTopup[] = [
 ]
 
 // Contato comercial pra plano Business (sob consulta)
-const BUSINESS_CONTACT_WHATSAPP = '5511999999999' // TODO: trocar pelo numero real
+const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // Victor — comercial DizPara
 const BUSINESS_CONTACT_EMAIL = 'contato@vnone.com.br'
 
 // ─── Dados dos planos ─────────────────────────────────────────────────────────

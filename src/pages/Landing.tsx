@@ -22,9 +22,15 @@ import {
   Phone,
   Database,
   Export,
+  Crown,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
+import { MouseGlow } from '@/components/fx/MouseGlow'
+import { IntegrationHub } from '@/components/fx/IntegrationHub'
+
+// Contato comercial pro plano Business — mesma constante usada no app autenticado.
+const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // Victor — comercial DizPara
 
 // ─── Lottie animation URLs (verified via LottieFiles CDN) ─────────────────────
 const LOTTIE_ROCKET = 'https://assets1.lottiefiles.com/packages/lf20_myejiggj.json'
@@ -93,7 +99,7 @@ const features = [
 const plans = [
   {
     name: 'Inicial',
-    price: 'R$75',
+    price: 'R$85',
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     highlight: false,
@@ -105,6 +111,7 @@ const plans = [
       { text: 'Export CSV de leads', included: true },
       { text: 'Dashboard e analytics', included: true },
       { text: 'Dedup automático por Google Maps ID', included: true },
+      { text: 'Pacotes extras de leads sob demanda', included: true },
       { text: 'Gerador de mensagens com IA', included: false },
       { text: 'Conexão WhatsApp', included: false },
       { text: 'Suporte prioritário', included: false },
@@ -114,7 +121,7 @@ const plans = [
   },
   {
     name: 'Pro',
-    price: 'R$237',
+    price: 'R$267',
     period: '/mês',
     description: 'Para quem quer escalar a prospecção',
     highlight: true,
@@ -129,6 +136,7 @@ const plans = [
       { text: '1 conexão WhatsApp', included: true },
       { text: 'Agendamento de campanhas', included: true },
       { text: 'Gerador de mensagens com IA', included: true },
+      { text: 'Pacotes extras de leads sob demanda', included: true },
       { text: 'Suporte prioritário', included: true },
     ],
     cta: 'Escolher Pro',
@@ -136,33 +144,34 @@ const plans = [
   },
   {
     name: 'Business',
-    price: 'R$447',
-    period: '/mês',
-    description: 'Para operações de alto volume',
+    price: 'Sob consulta',
+    period: '',
+    description: 'Volume customizado para operações de alta escala',
     highlight: false,
-    badge: null,
+    badge: 'Personalizado',
     features: [
-      { text: '15.000 leads capturados/mês', included: true },
-      { text: '5 contas de e-mail SMTP', included: true },
+      { text: 'Volume de leads customizado', included: true },
+      { text: 'Contas de e-mail conforme demanda', included: true },
+      { text: 'Múltiplas conexões WhatsApp', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
-      { text: 'Export CSV de leads', included: true },
       { text: 'Dashboard e analytics exclusivos', included: true },
-      { text: 'Dedup automático por Google Maps ID', included: true },
-      { text: '3 conexões WhatsApp', included: true },
       { text: 'Gerador de mensagens com IA', included: true },
-      { text: 'Onboarding + suporte dedicado', included: true },
+      { text: 'Agendamento de campanhas', included: true },
+      { text: 'Onboarding dedicado', included: true },
+      { text: 'Suporte 24/7 dedicado', included: true },
+      { text: 'SLA e contrato comercial', included: true },
     ],
-    cta: 'Ir para Business',
+    cta: 'Falar com vendas',
     ctaVariant: 'outline' as const,
   },
 ]
 
 const tableFeatures = [
-  { label: 'Leads capturados/mês', inicial: '2.500', pro: '6.000', business: '15.000' },
+  { label: 'Leads capturados/mês', inicial: '2.500', pro: '6.000', business: 'Customizado' },
   { label: 'Campanhas de e-mail', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
-  { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: '5' },
+  { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: 'Sob demanda' },
   { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
-  { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: '3' },
+  { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: 'Múltiplas' },
   { label: 'Gerador de mensagens com IA', inicial: false, pro: true, business: true },
   { label: 'Agendamento de campanhas', inicial: false, pro: true, business: true },
   { label: 'Dedup inteligente', inicial: true, pro: true, business: true },
@@ -413,7 +422,9 @@ function Counter({ value }: { value: string }) {
 // ─── Main Landing Page ────────────────────────────────────────────────────────
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-background overflow-x-hidden">
+    <div className="min-h-screen bg-background overflow-x-hidden relative">
+      {/* Mouse-tracking glow global (desliga em mobile + reduced-motion) */}
+      <MouseGlow color="rgba(0, 139, 254, 0.08)" size={720} intensity={1} />
 
       {/* ─── NAVBAR ─── */}
       <header className="sticky top-0 z-50 border-b border-border/40 bg-white/90 backdrop-blur-md">
@@ -742,29 +753,51 @@ export default function LandingPage() {
           </div>
 
           {/* Plan cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch mb-16">
-            {plans.map((plan) => (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch mb-10">
+            {plans.map((plan) => {
+              const isBusiness = plan.name === 'Business'
+              const ctaHref = isBusiness
+                ? `https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Tenho interesse no plano Business do DizPara e gostaria de discutir volume e preços customizados.')}`
+                : '/auth?tab=signup'
+              return (
+              <div key={plan.name} className="relative">
+                {/* Halo pulsante atras do Pro (Mais popular) */}
+                {plan.highlight && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute -inset-1 rounded-[28px] opacity-60 blur-xl -z-10 animate-pulse"
+                    style={{
+                      background: 'linear-gradient(135deg, #008BFE 0%, #09C0E0 50%, #BCE34F 100%)',
+                      animationDuration: '3s',
+                    }}
+                  />
+                )}
               <div
-                key={plan.name}
-                className={`relative flex flex-col rounded-3xl border p-8 transition-all duration-300 ${
+                className={`relative flex flex-col rounded-3xl border p-8 transition-all duration-300 h-full ${
                   plan.highlight
                     ? 'shadow-2xl scale-105'
-                    : 'border-border/60 bg-white hover:shadow-lg'
+                    : 'border-border/60 bg-white hover:shadow-lg hover:scale-[1.01]'
                 }`}
                 style={plan.highlight ? {
                   background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
                   border: 'none',
-                  boxShadow: '0 25px 60px rgba(10,10,147,0.35)',
+                  boxShadow: '0 25px 60px rgba(10,10,147,0.5), 0 0 0 1px rgba(9,192,224,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
                 } : undefined}
               >
                 {/* Popular badge */}
                 {plan.badge && (
                   <div className="absolute -top-4 left-1/2 -translate-x-1/2">
                     <span
-                      className="text-[10px] font-black uppercase tracking-widest px-4 py-1.5 rounded-full text-[#0A0A93] shadow-lg flex items-center gap-1"
-                      style={{ background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', boxShadow: '0 4px 14px rgba(188,227,79,0.4)' }}
+                      className={`text-[10px] font-black uppercase tracking-widest px-4 py-1.5 rounded-full shadow-lg flex items-center gap-1 ${
+                        isBusiness ? 'text-white' : 'text-[#0A0A93]'
+                      }`}
+                      style={
+                        isBusiness
+                          ? { background: 'linear-gradient(135deg, #635BFF, #4F46E5)', boxShadow: '0 4px 14px rgba(99,91,255,0.4)' }
+                          : { background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', boxShadow: '0 4px 14px rgba(188,227,79,0.4)' }
+                      }
                     >
-                      <Star size={10} weight="fill" />
+                      {isBusiness ? <Crown size={10} weight="fill" /> : <Star size={10} weight="fill" />}
                       {plan.badge}
                     </span>
                   </div>
@@ -774,9 +807,14 @@ export default function LandingPage() {
                   <h3 className={`text-lg font-bold mb-1 ${plan.highlight ? 'text-white' : 'text-foreground'}`}>{plan.name}</h3>
                   <p className={`text-sm mb-4 ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.description}</p>
                   <div className="flex items-baseline gap-1">
-                    <span className={`text-4xl font-extrabold ${plan.highlight ? 'text-white' : 'text-foreground'}`}>{plan.price}</span>
-                    <span className={`text-sm ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.period}</span>
+                    <span className={`text-4xl font-extrabold ${plan.highlight ? 'text-white' : 'text-foreground'} ${isBusiness ? '!text-2xl' : ''}`}>{plan.price}</span>
+                    {plan.period && (
+                      <span className={`text-sm ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.period}</span>
+                    )}
                   </div>
+                  {isBusiness && (
+                    <p className="text-[11px] text-muted-foreground mt-2">Preço calculado conforme volume e necessidades específicas</p>
+                  )}
                 </div>
 
                 <ul className="space-y-3 flex-1 mb-8">
@@ -794,21 +832,51 @@ export default function LandingPage() {
                   ))}
                 </ul>
 
-                <Link to="/auth?tab=signup" className="block">
+                <a
+                  href={ctaHref}
+                  target={isBusiness ? '_blank' : undefined}
+                  rel={isBusiness ? 'noopener noreferrer' : undefined}
+                  className="block"
+                >
                   <button
-                    className="w-full py-3 px-6 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2"
+                    className="w-full py-3 px-6 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98]"
                     style={
                       plan.highlight
                         ? { background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', color: '#0A0A93', boxShadow: '0 4px 20px rgba(188,227,79,0.4)' }
-                        : { background: '#0A0A93', color: 'white' }
+                        : isBusiness
+                          ? { background: 'linear-gradient(135deg, #635BFF, #4F46E5)', color: 'white', boxShadow: '0 4px 20px rgba(99,91,255,0.3)' }
+                          : { background: '#0A0A93', color: 'white' }
                     }
                   >
+                    {isBusiness && <WhatsappLogo size={14} weight="fill" />}
                     {plan.cta}
-                    <ArrowRight size={14} weight="bold" />
+                    {!isBusiness && <ArrowRight size={14} weight="bold" />}
                   </button>
-                </Link>
+                </a>
               </div>
-            ))}
+              </div>
+              )
+            })}
+          </div>
+
+          {/* Pacotes extras de leads — destaque sutil */}
+          <div className="max-w-5xl mx-auto mb-16 p-6 rounded-2xl border border-brand-blue/20 bg-gradient-to-br from-brand-blue/5 to-brand-cyan/5">
+            <div className="flex flex-col sm:flex-row items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
+                <Lightning size={22} weight="fill" className="text-brand-blue" />
+              </div>
+              <div className="flex-1 text-center sm:text-left">
+                <p className="text-sm font-bold text-foreground mb-0.5">Acabou seus leads no meio do mês?</p>
+                <p className="text-xs text-muted-foreground">
+                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 29 por 1.000 leads</strong>. Disponível em todos os planos.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 justify-center">
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">1k · R$ 29</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-brand-cyan/40">5k · R$ 119</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">10k · R$ 199</span>
+              </div>
+            </div>
           </div>
 
           {/* Comparison table (Trocô-style) */}
