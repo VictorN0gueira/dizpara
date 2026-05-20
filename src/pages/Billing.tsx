@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
+import { IntegrationHub } from '@/components/fx/IntegrationHub'
 import {
   Check,
   Crown,
@@ -649,6 +650,43 @@ export default function BillingPage() {
         </div>
       </div>
 
+      {/* ── Hub visual de integracoes (so mostra pra users que ainda nao assinaram —
+          serve de explicacao do produto antes da decisao de compra) ── */}
+      {isAwaitingFirstSubscription && (
+        <div
+          className="relative rounded-3xl overflow-hidden p-8 sm:p-12"
+          style={{
+            background: 'radial-gradient(ellipse at top, rgba(10,10,147,0.95) 0%, rgba(5,5,80,1) 60%, #02022d 100%)',
+          }}
+        >
+          {/* Padrao de pontos sutil no fundo */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 opacity-30"
+            style={{
+              backgroundImage: 'radial-gradient(rgba(255,255,255,0.15) 1px, transparent 1px)',
+              backgroundSize: '24px 24px',
+            }}
+          />
+          <div className="relative z-10 flex flex-col lg:flex-row items-center gap-8">
+            <div className="flex-1 text-white max-w-lg">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-4" style={{ background: 'rgba(188,227,79,0.2)', color: '#BCE34F', border: '1px solid rgba(188,227,79,0.4)' }}>
+                <Sparkle size={10} weight="fill" /> Tudo conectado
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-extrabold leading-tight mb-3">
+                Capture, qualifique e dispare — <span style={{ color: '#09C0E0' }}>tudo em um só lugar</span>
+              </h2>
+              <p className="text-base text-white/70 leading-relaxed">
+                DizPara conecta Google Maps, WhatsApp, Gmail, SMTP e Stripe automaticamente. Você só escolhe o plano e começa a prospectar.
+              </p>
+            </div>
+            <div className="flex-shrink-0">
+              <IntegrationHub size={420} autoplayMs={2000} />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Cards de planos ── */}
       <div>
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2 mb-6">
@@ -668,14 +706,25 @@ export default function BillingPage() {
             const isDark = p.highlight
 
             return (
+              <div key={p.key} className="relative">
+                {/* Halo pulsante no card destaque (Pro) — efeito breathe */}
+                {isDark && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute -inset-1 rounded-[28px] opacity-60 blur-xl -z-10 animate-pulse"
+                    style={{
+                      background: 'linear-gradient(135deg, #008BFE 0%, #09C0E0 50%, #BCE34F 100%)',
+                      animationDuration: '3s',
+                    }}
+                  />
+                )}
               <div
-                key={p.key}
-                className="relative flex flex-col rounded-3xl overflow-hidden transition-all duration-300"
+                className="relative flex flex-col rounded-3xl overflow-hidden transition-all duration-300 hover:scale-[1.01] h-full"
                 style={
                   isDark
                     ? {
                         background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
-                        boxShadow: '0 20px 60px rgba(10,10,147,0.4)',
+                        boxShadow: '0 20px 60px rgba(10,10,147,0.5), 0 0 0 1px rgba(9,192,224,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
                         transform: 'scale(1.02)',
                       }
                     : {
@@ -807,6 +856,7 @@ export default function BillingPage() {
                     </button>
                   )}
                 </div>
+              </div>
               </div>
             )
           })}

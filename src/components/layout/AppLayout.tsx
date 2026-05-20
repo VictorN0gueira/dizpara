@@ -3,6 +3,7 @@ import { WarningCircle, Shield } from '@phosphor-icons/react'
 import Sidebar from './Sidebar'
 import Header from './Header'
 import { SuspendedScreen } from './SuspendedScreen'
+import { MouseGlow } from '@/components/fx/MouseGlow'
 import { useOrg } from '@/contexts/OrgContext'
 
 export default function AppLayout() {
@@ -43,6 +44,10 @@ export default function AppLayout() {
 
   return (
     <div className="flex h-screen bg-white dark:bg-zinc-950 overflow-hidden">
+      {/* Mouse-tracking glow (inspirado em fluxconversa.com.br) — desliga
+          em mobile + prefers-reduced-motion. mix-blend-mode garante que
+          fica bonito tanto em fundo claro quanto escuro. */}
+      <MouseGlow color="rgba(0, 139, 254, 0.07)" size={720} intensity={1} />
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
