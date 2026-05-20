@@ -16,6 +16,7 @@ import {
   renewalTemplate,
   cancellationTemplate,
   gracePeriodWarningTemplate,
+  topupPurchaseTemplate,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -36,7 +37,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@vnone.com.br'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase'
 
 interface Payload {
   type: EmailType
@@ -46,6 +47,9 @@ interface Payload {
   current_period_end?: string
   grace_end_date?: string
   amount_paid_brl?: string
+  // Top-up specific
+  leads_added?: number
+  cycle_end_date?: string
 }
 
 Deno.serve(async (req) => {
@@ -73,7 +77,7 @@ Deno.serve(async (req) => {
   if (!type || !org_id) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
@@ -135,6 +139,17 @@ Deno.serve(async (req) => {
       rendered = gracePeriodWarningTemplate({
         userName, plan,
         graceEndDate: body.grace_end_date ?? currentPeriodEnd,
+      })
+      break
+    case 'topup_purchase':
+      if (!body.leads_added || !body.amount_paid_brl) {
+        return jsonResponse({ error: 'topup_purchase requer leads_added e amount_paid_brl' }, 400)
+      }
+      rendered = topupPurchaseTemplate({
+        userName,
+        leadsAdded: body.leads_added,
+        amountPaidBrl: body.amount_paid_brl,
+        cycleEndDate: body.cycle_end_date ?? currentPeriodEnd,
       })
       break
   }

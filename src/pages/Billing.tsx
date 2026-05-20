@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useOrg } from '@/contexts/OrgContext'
@@ -51,13 +51,35 @@ interface Plan {
   cta: string
 }
 
+// Pacotes extras de leads (one-time). Validos apenas no ciclo atual —
+// resetam junto com leads_used (ver migration 033). Stripe Price IDs sao
+// preenchidos depois que o user cria os produtos no dashboard.
+export interface LeadTopup {
+  key: string
+  amount: number      // quantidade de leads
+  price: string
+  priceCents: number
+  priceId: string     // Stripe Price ID (one-time payment, mode='payment')
+  highlight?: boolean
+}
+
+export const leadTopups: LeadTopup[] = [
+  { key: 'topup_1k',  amount: 1000,  price: 'R$ 29',  priceCents: 2900,  priceId: 'price_TOPUP_1K_PLACEHOLDER' },
+  { key: 'topup_5k',  amount: 5000,  price: 'R$ 119', priceCents: 11900, priceId: 'price_TOPUP_5K_PLACEHOLDER', highlight: true },
+  { key: 'topup_10k', amount: 10000, price: 'R$ 199', priceCents: 19900, priceId: 'price_TOPUP_10K_PLACEHOLDER' },
+]
+
+// Contato comercial pra plano Business (sob consulta)
+const BUSINESS_CONTACT_WHATSAPP = '5511999999999' // TODO: trocar pelo numero real
+const BUSINESS_CONTACT_EMAIL = 'contato@vnone.com.br'
+
 // ─── Dados dos planos ─────────────────────────────────────────────────────────
 const plans: Plan[] = [
   {
     key: 'inicial',
     name: 'Inicial',
-    price: 'R$75',
-    monthly: 75,
+    price: 'R$85',
+    monthly: 85,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     icon: Star,
@@ -80,8 +102,8 @@ const plans: Plan[] = [
   {
     key: 'pro',
     name: 'Pro',
-    price: 'R$237',
-    monthly: 237,
+    price: 'R$267',
+    monthly: 267,
     period: '/mês',
     description: 'Para quem quer escalar a prospecção',
     icon: Lightning,
@@ -104,37 +126,36 @@ const plans: Plan[] = [
   {
     key: 'business',
     name: 'Business',
-    price: 'R$447',
-    monthly: 447,
-    period: '/mês',
-    description: 'Para operações de alto volume e resultado',
+    price: 'Sob consulta',
+    monthly: 0, // preco real definido na negociacao
+    period: '',
+    description: 'Volume customizado para operações de alta escala',
     icon: Crown,
     accentColor: '#BCE34F',
     highlight: false,
-    priceId: 'price_1TY6XHDEIM6JilOtpAQy6e0S',
-    cta: 'Ir para Business',
+    priceId: '', // sem priceId publico — admin atribui manualmente apos contato
+    cta: 'Falar com vendas',
     features: [
-      { icon: MapPin, text: '15.000 leads/mês via Google Maps' },
-      { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
+      { icon: MapPin, text: 'Volume customizado de leads' },
+      { icon: EnvelopeSimple, text: 'Contas de e-mail conforme demanda' },
+      { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
-      { icon: WhatsappLogo, text: '3 instâncias WhatsApp simultâneas' },
       { icon: CalendarBlank, text: 'Agendamento de campanhas' },
       { icon: Sparkle, text: 'Gerar mensagens com IA' },
-      { icon: DownloadSimple, text: 'Export CSV de leads' },
       { icon: ChartBar, text: 'Analytics exclusivos' },
       { icon: UsersThree, text: 'Onboarding dedicado' },
       { icon: Headset, text: 'Suporte 24/7 dedicado' },
-      { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
+      { icon: ShieldCheck, text: 'SLA e contrato comercial' },
     ],
   },
 ]
 
 const tableRows = [
-  { label: 'Leads/mês via Google Maps', inicial: '2.500', pro: '6.000', business: '15.000' },
-  { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: '5' },
+  { label: 'Leads/mês via Google Maps', inicial: '2.500', pro: '6.000', business: 'Customizado' },
+  { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: 'Sob demanda' },
   { label: 'Campanhas de e-mail', inicial: true, pro: true, business: true },
   { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
-  { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: '3' },
+  { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: 'Múltiplas' },
   { label: 'Agendamento de campanhas', inicial: false, pro: true, business: true },
   { label: 'Gerar mensagens com IA', inicial: false, pro: true, business: true },
   { label: 'Analytics avançados', inicial: false, pro: true, business: true },
@@ -144,9 +165,16 @@ const tableRows = [
 ]
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-async function redirectToCheckout(priceId: string) {
-  if (!priceId) {
-    toast.warning('Checkout não configurado')
+// Checkout suporta dois modes:
+// - 'subscription' (default): plano recorrente Inicial/Pro
+// - 'payment'    : pacote one-time de leads (topup_1k, topup_5k, topup_10k)
+// O backend (create-checkout-session) usa o mode pra configurar o Stripe corretamente.
+async function redirectToCheckout(
+  priceId: string,
+  mode: 'subscription' | 'payment' = 'subscription',
+) {
+  if (!priceId || priceId.includes('PLACEHOLDER')) {
+    toast.warning('Checkout ainda não configurado — preço Stripe pendente.')
     return
   }
 
@@ -167,7 +195,7 @@ async function redirectToCheckout(priceId: string) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ priceId }),
+        body: JSON.stringify({ priceId, mode }),
       },
     )
     const json = await res.json()
@@ -180,6 +208,15 @@ async function redirectToCheckout(priceId: string) {
       description: err instanceof Error ? err.message : 'Tente novamente.',
     })
   }
+}
+
+// Abre canal de contato pra plano Business (sob consulta). Prioriza WhatsApp
+// (atendimento mais rapido), fallback pra email se o user nao tiver WhatsApp.
+function openSalesContact() {
+  const message = encodeURIComponent(
+    'Olá! Tenho interesse no plano Business do DizPara e gostaria de discutir volume e preços customizados.'
+  )
+  window.open(`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${message}`, '_blank', 'noopener,noreferrer')
 }
 
 // ─── Componentes internos ─────────────────────────────────────────────────────
@@ -230,9 +267,110 @@ function TableCell({ value }: { value: boolean | string }) {
   return <span className="text-sm font-medium text-foreground">{value as string}</span>
 }
 
+// ─── Seção de pacotes extras de leads ─────────────────────────────────────────
+function TopUpSection({
+  leadsUsed, effectiveLimit, plan, isAwaitingFirstSubscription,
+}: {
+  leadsUsed: number
+  effectiveLimit: number
+  plan: string
+  isAwaitingFirstSubscription: boolean
+}) {
+  const percent = effectiveLimit > 0 ? (leadsUsed / effectiveLimit) * 100 : 0
+  const isNear = percent >= 80 && percent < 100
+  const isOver = percent >= 100 && effectiveLimit > 0
+
+  // Top-ups so fazem sentido pra usuarios com assinatura ativa. Se ainda nao
+  // assinou nada, nao mostra a secao (priorizar a venda do plano).
+  if (isAwaitingFirstSubscription) return null
+
+  // Plano Business e customizado — top-ups nao se aplicam (ele tem acordo a parte).
+  // Mostra apenas pra Inicial e Pro.
+  if (plan === 'business') return null
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-end justify-between flex-wrap gap-2">
+        <div>
+          <h3 className="text-lg font-bold text-foreground">Pacotes extras de leads</h3>
+          <p className="text-sm text-muted-foreground">
+            Acabou os leads do mês? Compre um pacote avulso — válido até o fim do seu ciclo atual.
+          </p>
+        </div>
+        {(isNear || isOver) && (
+          <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+            isOver
+              ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
+              : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400'
+          }`}>
+            <Warning size={12} weight="fill" />
+            {isOver
+              ? `Limite atingido — capture mais comprando um pacote`
+              : `Você está em ${Math.round(percent)}% do seu limite`}
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {leadTopups.map(tp => (
+          <div
+            key={tp.key}
+            className={`relative bg-card border rounded-2xl p-5 transition-all hover:shadow-md ${
+              tp.highlight ? 'border-brand-cyan/40 ring-1 ring-brand-cyan/20' : ''
+            }`}
+          >
+            {tp.highlight && (
+              <div className="absolute -top-2.5 right-4">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full" style={{ background: '#BCE34F', color: '#0A0A93' }}>
+                  Melhor custo
+                </span>
+              </div>
+            )}
+            <div className="flex items-center gap-2 mb-3">
+              <MapPin size={16} weight="fill" className="text-brand-blue" />
+              <p className="text-sm font-bold text-foreground">
+                {tp.amount.toLocaleString('pt-BR')} leads extras
+              </p>
+            </div>
+            <div className="flex items-baseline gap-1 mb-1">
+              <span className="text-3xl font-extrabold text-foreground tracking-tight">{tp.price}</span>
+              <span className="text-xs text-muted-foreground">à vista</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground mb-4">
+              R$ {(tp.priceCents / 100 / tp.amount).toFixed(3).replace('.', ',')} por lead
+            </p>
+            <button
+              onClick={() => redirectToCheckout(tp.priceId, 'payment')}
+              disabled={tp.priceId.includes('PLACEHOLDER')}
+              className="w-full h-10 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{
+                background: tp.priceId.includes('PLACEHOLDER') ? '#e5e7eb' : 'linear-gradient(135deg, #0A0A93, #008BFE)',
+                color: tp.priceId.includes('PLACEHOLDER') ? '#9ca3af' : 'white',
+              }}
+            >
+              {tp.priceId.includes('PLACEHOLDER') ? 'Em breve' : (
+                <>
+                  Comprar agora <ArrowRight size={14} weight="bold" />
+                </>
+              )}
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[11px] text-muted-foreground text-center">
+        Pacotes extras são cobrados uma única vez e ficam válidos até o reset do seu ciclo mensal.
+      </p>
+    </div>
+  )
+}
+
 // ─── Página principal ─────────────────────────────────────────────────────────
 export default function BillingPage() {
-  const { subscription, leadsUsed, leadsLimit, leadsPercent, plan, graceDaysLeft, refetch } = useOrg()
+  const {
+    subscription, leadsUsed, leadsLimit, extraLeads, effectiveLeadsLimit,
+    leadsPercent, plan, graceDaysLeft, refetch,
+  } = useOrg()
   const [showTable, setShowTable] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [canceling, setCanceling] = useState(false)
@@ -240,9 +378,24 @@ export default function BillingPage() {
   const navigate = useNavigate()
   const isWelcome = searchParams.get('welcome') === 'true'
   const isOverdue = searchParams.get('overdue') === 'true'
+  const isTopupSuccess = searchParams.get('topup_success') === 'true'
+
+  // Quando retorna de um topup bem-sucedido, refetch da org pra puxar
+  // o novo extra_leads ja creditado pelo stripe-webhook. Mostra toast
+  // e tira o param da URL pra nao re-disparar em refresh.
+  useEffect(() => {
+    if (!isTopupSuccess) return
+    toast.success('Pacote extra ativado! Os leads ja estao disponiveis na sua conta.')
+    // Da uma pausa pro webhook processar antes de refetchar
+    const t = setTimeout(() => refetch(), 1500)
+    // Limpa o param da URL (replace pra nao add no history)
+    navigate('/billing', { replace: true })
+    return () => clearTimeout(t)
+  }, [isTopupSuccess])
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
-  const planPriceMap: Record<string, number> = { inicial: 75, pro: 237, business: 447 }
+  // Precos atualizados em 2026 (planos 2026)
+  const planPriceMap: Record<string, number> = { inicial: 85, pro: 267, business: 0 /* sob consulta — sem refund estimado */ }
   const estimatedRefund = (() => {
     if (!subscription?.current_period_end) return 0
     const periodEnd = new Date(subscription.current_period_end).getTime()
@@ -300,9 +453,9 @@ export default function BillingPage() {
     business: 'Business',
   }
   const planPrices: Record<string, string> = {
-    inicial: 'R$75',
-    pro: 'R$237',
-    business: 'R$447',
+    inicial: 'R$85',
+    pro: 'R$267',
+    business: 'Sob consulta',
   }
 
   const subStatusConfig: Record<string, { label: string; dot: string; text: string }> = {
@@ -408,9 +561,19 @@ export default function BillingPage() {
                 <span className="text-amber-600 dark:text-amber-400 font-medium">
                   Selecione e assine um plano abaixo pra ativar sua conta — nenhum recurso esta disponivel ate la.
                 </span>
+              ) : plan === 'business' ? (
+                <>
+                  Plano <strong className="text-foreground font-semibold">Business</strong> — condições customizadas
+                  {daysLeft !== null && (
+                    <> · Renova em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
+                  )}
+                </>
               ) : (
                 <>
                   {planPrices[plan]}/mês
+                  {extraLeads > 0 && (
+                    <> · <strong className="text-brand-blue font-semibold">+{extraLeads.toLocaleString('pt-BR')} leads extras</strong> neste ciclo</>
+                  )}
                   {daysLeft !== null && (
                     <> · Renova em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
                   )}
@@ -604,6 +767,18 @@ export default function BillingPage() {
                       <Check size={14} weight="bold" />
                       Plano atual
                     </div>
+                  ) : p.key === 'business' ? (
+                    <button
+                      onClick={openSalesContact}
+                      className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all group hover:opacity-90 active:scale-[0.98]"
+                      style={{
+                        background: isDark ? '#BCE34F' : '#0A0A93',
+                        color: isDark ? '#0A0A93' : '#ffffff',
+                      }}
+                    >
+                      <WhatsappLogo size={14} weight="fill" />
+                      {p.cta}
+                    </button>
                   ) : (
                     <button
                       onClick={() => redirectToCheckout(p.priceId)}
@@ -637,6 +812,14 @@ export default function BillingPage() {
           })}
         </div>
       </div>
+
+      {/* ── Pacotes extras de leads (top-up) ── */}
+      <TopUpSection
+        leadsUsed={leadsUsed}
+        effectiveLimit={effectiveLeadsLimit}
+        plan={plan}
+        isAwaitingFirstSubscription={isAwaitingFirstSubscription}
+      />
 
       {/* ── Tabela comparativa (expansível) ── */}
       <div>
@@ -687,7 +870,7 @@ export default function BillingPage() {
               <tfoot>
                 <tr className="border-t border-border bg-muted/30">
                   <td className="px-5 py-4 text-sm font-bold text-foreground">Preço mensal</td>
-                  {['R$75', 'R$237', 'R$447'].map(price => (
+                  {['R$85', 'R$267', 'Sob consulta'].map(price => (
                     <td key={price} className="px-4 py-4 text-center text-sm font-extrabold" style={{ color: '#0A0A93' }}>
                       {price}
                     </td>

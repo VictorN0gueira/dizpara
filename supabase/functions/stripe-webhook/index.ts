@@ -7,16 +7,41 @@ const PLAN_LIMITS: Record<string, number> = {
   business: 15000,
 }
 
+// PRICE IDs antigos (ja em uso). Quando o usuario criar os novos prices
+// com os valores 2026 (R$85 e R$267), adicionar os IDs novos aqui — o
+// mapping continua valido pros antigos pra nao quebrar assinaturas
+// existentes que ainda apontam pros prices antigos.
+//
+// Os antigos abaixo ficam neste array enquanto houver assinaturas neles.
+// Os novos vem como TODOs comentados — substituir e fazer redeploy.
 const PRICE_TO_PLAN: Record<string, string> = {
+  // Prices antigos (R$75, R$237, R$447) — manter pra retrocompat
   'price_1TY6WlDEIM6JilOtABykzgoK': 'inicial',
   'price_1TY6XFDEIM6JilOtv1CQgbJy': 'pro',
   'price_1TY6XHDEIM6JilOtpAQy6e0S': 'business',
+  // TODO: adicionar os novos Price IDs criados pelo usuario:
+  // 'price_NOVO_INICIAL_R85':   'inicial',
+  // 'price_NOVO_PRO_R267':      'pro',
+}
+
+// Pacotes extras de leads (one-time payments). Cada Price ID mapeia
+// para a quantidade de leads que o cliente recebe quando o pagamento
+// for confirmado. Valores precisam coincidir com src/pages/Billing.tsx.
+const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
+  // TODO: adicionar os Price IDs criados no Stripe Dashboard:
+  // 'price_TOPUP_1K_REAL':  1000,
+  // 'price_TOPUP_5K_REAL':  5000,
+  // 'price_TOPUP_10K_REAL': 10000,
 }
 
 const GRACE_PERIOD_DAYS = 3
 
 function planFromPriceId(priceId: string): string {
   return PRICE_TO_PLAN[priceId] ?? 'inicial'
+}
+
+function leadsFromTopupPriceId(priceId: string): number | null {
+  return TOPUP_PRICE_TO_LEADS[priceId] ?? null
 }
 
 function gracePeriodEnd(): string {
@@ -29,7 +54,7 @@ function gracePeriodEnd(): string {
 // 200 pro Stripe mesmo se o email falhar (Stripe nao deve retry por
 // falha de email).
 async function sendTransactionalEmail(
-  type: 'purchase' | 'renewal' | 'cancellation',
+  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase',
   payload: Record<string, unknown>,
 ): Promise<void> {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -80,15 +105,67 @@ Deno.serve(async (req) => {
 
   switch (event.type) {
 
-    // ── COMPRA INICIAL ──────────────────────────────────────────────────────────
+    // ── COMPRA INICIAL ou TOP-UP DE LEADS ───────────────────────────────────────
     case 'checkout.session.completed': {
       const session = event.data.object as Stripe.Checkout.Session
+      const orgId = session.metadata?.org_id
+      if (!orgId) break
+
+      // Bifurcacao: mode='payment' = topup avulso de leads (one-time),
+      // mode='subscription' = primeira compra/upgrade de plano recorrente.
+      if (session.mode === 'payment') {
+        // TOP-UP DE LEADS — credita extra_leads na organizacao
+        if (session.metadata?.purpose !== 'lead_topup') break
+
+        // Recupera priceId do line_item (vem nos metadados que setamos no create-checkout)
+        const priceId = session.metadata?.price_id ?? ''
+        const leadsToAdd = leadsFromTopupPriceId(priceId)
+        if (!leadsToAdd) {
+          console.error(`[stripe-webhook] topup priceId desconhecido: ${priceId}`)
+          break
+        }
+
+        // Audit trail incluso na RPC
+        const { data: newTotal, error: rpcErr } = await supabase.rpc('add_extra_leads', {
+          p_org_id: orgId,
+          p_amount: leadsToAdd,
+          p_stripe_session_id: session.id,
+        })
+        if (rpcErr) {
+          console.error('[stripe-webhook] add_extra_leads falhou:', rpcErr)
+          break
+        }
+        console.log(`[stripe-webhook] topup ${leadsToAdd} leads creditados em ${orgId} (total extra: ${newTotal})`)
+
+        // Email de confirmacao
+        const amountTotal = (session.amount_total ?? 0) / 100
+        const amountPaidBrl = `R$ ${amountTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+
+        // Pega o fim do ciclo atual da org pra incluir no email
+        const { data: org } = await supabase
+          .from('organizations')
+          .select('leads_cycle_start')
+          .eq('id', orgId)
+          .single()
+        const cycleEnd = org?.leads_cycle_start
+          ? new Date(new Date(org.leads_cycle_start).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+          : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+
+        await sendTransactionalEmail('topup_purchase', {
+          org_id: orgId,
+          leads_added: leadsToAdd,
+          amount_paid_brl: amountPaidBrl,
+          cycle_end_date: cycleEnd,
+        })
+
+        break
+      }
+
+      // CASO PADRAO: assinatura recorrente
       if (session.mode !== 'subscription') break
 
       const customerId = session.customer as string
       const subscriptionId = session.subscription as string
-      const orgId = session.metadata?.org_id
-      if (!orgId) break
 
       const sub = await stripe.subscriptions.retrieve(subscriptionId)
       const priceId = sub.items.data[0]?.price.id

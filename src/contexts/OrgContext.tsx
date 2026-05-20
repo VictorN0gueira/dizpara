@@ -19,8 +19,13 @@ interface OrgContextValue {
   subscription: DbSubscription | null
   loading: boolean
   leadsUsed: number
-  leadsLimit: number
-  leadsPercent: number
+  leadsLimit: number          // limite base do plano (sem extras)
+  extraLeads: number          // pacotes extras comprados, validos no ciclo atual
+  effectiveLeadsLimit: number // leadsLimit + extraLeads (real disponivel)
+  leadsPercent: number        // % sobre effectiveLeadsLimit
+  leadsRemaining: number      // effectiveLeadsLimit - leadsUsed (>= 0)
+  isOverLeadsLimit: boolean   // leadsUsed >= effectiveLeadsLimit — bloqueia captura
+  isNearLeadsLimit: boolean   // leadsUsed >= 80% — mostra sugestao de top-up
   plan: Plan
   canUseWhatsApp: boolean
   whatsappLimit: number
@@ -89,7 +94,15 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const plan: Plan = org?.plan ?? 'inicial'
   const leadsUsed = org?.leads_used ?? 0
   const leadsLimit = org?.leads_limit ?? PLAN_LIMITS[plan]
-  const leadsPercent = leadsLimit > 0 ? Math.min(100, Math.round((leadsUsed / leadsLimit) * 100)) : 0
+  // Pacotes extras comprados — campo extra_leads (migration 033). Resetam no fim do ciclo.
+  const extraLeads = (org as DbOrganization & { extra_leads?: number })?.extra_leads ?? 0
+  const effectiveLeadsLimit = leadsLimit + extraLeads
+  const leadsPercent = effectiveLeadsLimit > 0
+    ? Math.min(100, Math.round((leadsUsed / effectiveLeadsLimit) * 100))
+    : 0
+  const leadsRemaining = Math.max(0, effectiveLeadsLimit - leadsUsed)
+  const isOverLeadsLimit = leadsUsed >= effectiveLeadsLimit && effectiveLeadsLimit > 0
+  const isNearLeadsLimit = !isOverLeadsLimit && leadsPercent >= 80
   const canUseWhatsApp = plan === 'pro' || plan === 'business'
   const whatsappLimit = WHATSAPP_LIMITS[plan]
   const emailLimit = EMAIL_LIMITS[plan]
@@ -139,7 +152,12 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       loading,
       leadsUsed,
       leadsLimit,
+      extraLeads,
+      effectiveLeadsLimit,
       leadsPercent,
+      leadsRemaining,
+      isOverLeadsLimit,
+      isNearLeadsLimit,
       plan,
       canUseWhatsApp,
       whatsappLimit,

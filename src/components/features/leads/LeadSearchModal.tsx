@@ -121,9 +121,13 @@ function getQueryVariations(query: string): string[] {
 }
 
 export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const { org, leadsLimit, leadsUsed, daysUntilReset, cycleResetDate } = useOrg()
-  const remaining = leadsLimit - leadsUsed
-  const usedPercent = leadsLimit > 0 ? Math.min(100, Math.round((leadsUsed / leadsLimit) * 100)) : 0
+  const {
+    org, leadsLimit, leadsUsed, extraLeads, effectiveLeadsLimit,
+    leadsRemaining, isOverLeadsLimit, isNearLeadsLimit,
+    daysUntilReset, cycleResetDate,
+  } = useOrg()
+  const remaining = leadsRemaining
+  const usedPercent = effectiveLeadsLimit > 0 ? Math.min(100, Math.round((leadsUsed / effectiveLeadsLimit) * 100)) : 0
 
   const [loading, setLoading] = useState(false)
   const [stage, setStage] = useState(0)
@@ -415,13 +419,59 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
           <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin">
             <form id="lead-search-form" onSubmit={handleSubmit(onFormSubmit)}>
 
-              {/* ── Quota exceeded ── */}
-              {remaining <= 0 && !loading && !result && (
-                <div className="flex items-center gap-3 p-4 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-sm mb-4">
-                  <Warning size={20} weight="fill" className="flex-shrink-0" />
-                  <div>
-                    <p className="font-semibold">Cota esgotada</p>
-                    <p className="text-xs mt-0.5 opacity-80">Faça upgrade do plano para capturar mais leads.</p>
+              {/* ── Quota exceeded (bloqueia captura) ── */}
+              {isOverLeadsLimit && !loading && !result && (
+                <div className="p-5 bg-destructive/5 border-2 border-destructive/40 rounded-xl mb-4">
+                  <div className="flex items-start gap-3 mb-3">
+                    <div className="w-10 h-10 rounded-xl bg-destructive/10 flex items-center justify-center flex-shrink-0">
+                      <Warning size={20} weight="fill" className="text-destructive" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-destructive text-sm">Limite de leads atingido</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Voce usou {leadsUsed.toLocaleString('pt-BR')} de {effectiveLeadsLimit.toLocaleString('pt-BR')} leads neste ciclo
+                        {extraLeads > 0 && ` (incluindo ${extraLeads.toLocaleString('pt-BR')} extras)`}.
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-foreground mb-3">
+                    Pra continuar capturando agora, voce pode <strong>comprar um pacote extra</strong> (resposta imediata) ou{' '}
+                    {daysUntilReset !== null && daysUntilReset > 0
+                      ? <>aguardar o reset do ciclo em <strong>{daysUntilReset} {daysUntilReset === 1 ? 'dia' : 'dias'}</strong>.</>
+                      : <>aguardar a renovacao do seu ciclo.</>
+                    }
+                  </p>
+                  <div className="flex gap-2 flex-wrap">
+                    <a
+                      href="/billing#topup"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
+                      style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                    >
+                      Comprar pacote extra →
+                    </a>
+                    <a
+                      href="/billing"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-border bg-card hover:bg-muted/40 transition-colors"
+                    >
+                      Ver planos
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {/* ── Quota near (>=80% usado, mas ainda ha leads) ── */}
+              {isNearLeadsLimit && !loading && !result && (
+                <div className="flex items-center gap-3 p-3.5 bg-amber-500/8 border border-amber-500/30 rounded-xl text-sm mb-4">
+                  <Warning size={16} weight="fill" className="text-amber-600 dark:text-amber-400 flex-shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-amber-700 dark:text-amber-400">
+                      Você está em {usedPercent}% dos leads do ciclo
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Restam <strong>{remaining.toLocaleString('pt-BR')}</strong> leads.
+                      {' '}
+                      <a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a> antes de estourar.
+                    </p>
                   </div>
                 </div>
               )}

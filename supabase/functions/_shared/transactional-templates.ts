@@ -19,16 +19,17 @@ const PLAN_LABELS: Record<string, string> = {
   business: 'Business',
 }
 
+// Precos sincronizados com src/pages/Billing.tsx (planos atuais 2026)
 const PLAN_PRICES: Record<string, string> = {
-  inicial: 'R$ 75,00',
-  pro: 'R$ 237,00',
-  business: 'R$ 447,00',
+  inicial: 'R$ 85,00',
+  pro: 'R$ 267,00',
+  business: 'sob consulta',
 }
 
 const PLAN_LEADS: Record<string, string> = {
   inicial: '2.500',
   pro: '6.000',
-  business: '15.000',
+  business: 'customizado',
 }
 
 function escapeHtml(s: string): string {
@@ -217,7 +218,47 @@ export function cancellationTemplate(opts: {
   }
 }
 
-// ─── 4. ALERTA DE INADIMPLÊNCIA (1 dia pra suspensão) ──────────────
+// ─── 4. COMPRA DE PACOTE EXTRA DE LEADS ────────────────────────────
+export function topupPurchaseTemplate(opts: {
+  userName: string
+  leadsAdded: number
+  amountPaidBrl: string
+  cycleEndDate: string
+}): { subject: string; html: string } {
+  const leadsLabel = opts.leadsAdded.toLocaleString('pt-BR')
+  const cycleEnd = formatBrazilianDate(opts.cycleEndDate)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Seu pacote extra de leads foi adicionado à sua conta. Já pode capturar agora.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#0369a1;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Pacote adicionado</p>
+        <p style="margin:0;color:#0A0A93;font-size:22px;font-weight:800">+ ${leadsLabel} leads extras</p>
+        <p style="margin:8px 0 0;color:#075985;font-size:13px">Pago: ${escapeHtml(opts.amountPaidBrl)} (cobrança única)</p>
+        <p style="margin:6px 0 0;color:#0369a1;font-size:12px">Válidos até <strong>${cycleEnd}</strong> (fim do seu ciclo atual)</p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
+      Os leads extras ficam somados ao seu limite do plano. No próximo ciclo eles resetam — se precisar de mais, compre um novo pacote a qualquer momento em <a href="${APP_URL}/billing" style="color:#008BFE">Planos & Faturamento</a>.
+    </p>
+  `
+
+  return {
+    subject: `+ ${leadsLabel} leads adicionados à sua conta DizPara`,
+    html: wrap({
+      preheader: `Pacote de ${leadsLabel} leads ativado. Válido até ${cycleEnd}.`,
+      heading: `Pacote extra ativado ⚡`,
+      bodyHtml: body,
+      ctaLabel: 'Capturar leads agora',
+      ctaUrl: `${APP_URL}/leads`,
+      accent: 'lime',
+    }),
+  }
+}
+
+// ─── 5. ALERTA DE INADIMPLÊNCIA (1 dia pra suspensão) ──────────────
 export function gracePeriodWarningTemplate(opts: {
   userName: string
   plan: string
