@@ -19,7 +19,10 @@ import {
   Buildings,
   ListChecks,
   Shield,
+  Star,
 } from '@phosphor-icons/react'
+import { useQuery } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import { useOrg } from '@/contexts/OrgContext'
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
@@ -48,6 +51,7 @@ const navGroups: NavGroup[] = [
     label: 'Prospecção',
     items: [
       { label: 'Leads', href: '/leads', icon: Users },
+      { label: 'Favoritos', href: '/leads?fav=true', icon: Star },
       { label: 'Grupos', href: '/groups', icon: UsersThree },
     ],
   },
@@ -86,7 +90,10 @@ const adminGroup: NavGroup = {
   ],
 }
 
-function isItemActive(href: string, pathname: string) {
+function isItemActive(href: string, pathname: string, search: string) {
+  // /leads?fav=true e /leads sem query sao DUAS entradas distintas no menu
+  if (href === '/leads?fav=true') return pathname === '/leads' && search.includes('fav=true')
+  if (href === '/leads')          return pathname === '/leads' && !search.includes('fav=true')
   if (href === '/campaigns') return pathname === '/campaigns' || pathname.startsWith('/campaigns/')
   if (href === '/groups')    return pathname === '/groups'    || pathname.startsWith('/groups/')
   if (href === '/admin/orgs') return pathname === '/admin/orgs' || pathname.startsWith('/admin/orgs/')
@@ -98,6 +105,20 @@ export default function Sidebar() {
   const location = useLocation()
   const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan } = useOrg()
   const { data: isPlatformAdmin } = usePlatformAdmin()
+
+  // Contador de favoritos pra mostrar badge ao lado do item 'Favoritos'
+  const { data: favoriteCount = 0 } = useQuery<number>({
+    queryKey: ['leads-favorites-count', org?.id],
+    queryFn: async () => {
+      const { count } = await supabase
+        .from('leads')
+        .select('*', { count: 'exact', head: true })
+        .eq('is_favorite', true)
+      return count ?? 0
+    },
+    enabled: !!org?.id,
+    staleTime: 30_000,
+  })
   const groups = isPlatformAdmin ? [...navGroups, adminGroup] : navGroups
 
   return (
@@ -137,7 +158,9 @@ export default function Sidebar() {
             )}
             <div className="space-y-0.5">
               {group.items.map((item) => {
-                const active = isItemActive(item.href, location.pathname)
+                const active = isItemActive(item.href, location.pathname, location.search)
+                const isFavoritos = item.href === '/leads?fav=true'
+                const showBadge = isFavoritos && favoriteCount > 0 && !collapsed
                 return (
                   <NavLink
                     key={item.href}
@@ -157,19 +180,29 @@ export default function Sidebar() {
                   >
                     <item.icon
                       size={18}
-                      weight={active ? 'fill' : 'regular'}
+                      weight={active || (isFavoritos && favoriteCount > 0) ? 'fill' : 'regular'}
                       className={cn(
                         'flex-shrink-0 transition-colors',
                         !collapsed && 'mr-2.5',
                         active
                           ? 'text-white'
-                          : isAdminGrp
-                            ? 'text-purple-500/70 dark:text-purple-400/70 group-hover:text-purple-600 dark:group-hover:text-purple-300'
-                            : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
+                          : isFavoritos && favoriteCount > 0
+                            ? 'text-amber-400'
+                            : isAdminGrp
+                              ? 'text-purple-500/70 dark:text-purple-400/70 group-hover:text-purple-600 dark:group-hover:text-purple-300'
+                              : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
                       )}
                     />
                     {!collapsed && (
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate flex-1">{item.label}</span>
+                    )}
+                    {showBadge && (
+                      <span className={cn(
+                        'ml-1 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full',
+                        active ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+                      )}>
+                        {favoriteCount}
+                      </span>
                     )}
                   </NavLink>
                 )

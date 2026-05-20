@@ -1,4 +1,5 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -23,6 +24,8 @@ import {
   CircleNotch,
   Warning,
   CheckCircle,
+  Heart,
+  UserPlus,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -281,13 +284,27 @@ export default function LeadsPage() {
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
 
+  // URL-driven: ?fav=true ativa filtro de favoritos (deep-link do Sidebar)
+  const [urlParams, setUrlParams] = useSearchParams()
+  const initialFavFilter = urlParams.get('fav') === 'true'
+
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
+  const [favoriteFilter, setFavoriteFilter] = useState<boolean>(initialFavFilter)
   const [showTagDropdown, setShowTagDropdown] = useState(false)
   const [minScore, setMinScore] = useState(0)               // 0 = sem filtro
-  const [sortBy, setSortBy] = useState<'recent' | 'score'>('recent')
+  const [sortBy, setSortBy] = useState<'recent' | 'score' | 'favorites'>(initialFavFilter ? 'favorites' : 'recent')
   const [page, setPage] = useState(0)
+
+  // Sincroniza ?fav=true na URL quando o filtro muda (back-button friendly)
+  useEffect(() => {
+    const next = new URLSearchParams(urlParams)
+    if (favoriteFilter) next.set('fav', 'true')
+    else next.delete('fav')
+    if (next.toString() !== urlParams.toString()) setUrlParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [favoriteFilter])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [showSearch, setShowSearch] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
@@ -305,14 +322,19 @@ export default function LeadsPage() {
   })
 
   const { data, isLoading } = useQuery<{ leads: DbLead[]; total: number }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, minScore, sortBy, page],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, favoriteFilter, minScore, sortBy, page],
     queryFn: async () => {
       let q = supabase
         .from('leads')
         .select('*', { count: 'exact' })
 
-      // Ordenação: por score (maior primeiro) ou por mais recente
-      if (sortBy === 'score') {
+      // Ordenação: 'favorites' (favoritos primeiro, depois mais recentes),
+      // 'score' (maior primeiro) ou 'recent' (default)
+      if (sortBy === 'favorites') {
+        q = q.order('is_favorite', { ascending: false })
+             .order('favorited_at', { ascending: false, nullsFirst: false })
+             .order('created_at', { ascending: false })
+      } else if (sortBy === 'score') {
         q = q.order('lead_score', { ascending: false, nullsFirst: false })
              .order('created_at', { ascending: false })
       } else {
@@ -323,6 +345,7 @@ export default function LeadsPage() {
       if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
       if (statusFilter !== 'all') q = q.eq('status', statusFilter)
       if (tagFilter) q = q.contains('tags', [tagFilter])
+      if (favoriteFilter) q = q.eq('is_favorite', true)
       if (minScore > 0) q = q.gte('lead_score', minScore)
 
       const { data: leads, count, error } = await q
@@ -331,6 +354,61 @@ export default function LeadsPage() {
     },
     enabled: !!org?.id,
     placeholderData: prev => prev,
+  })
+
+  // Contador de favoritos pra mostrar no badge do botao + sidebar
+  const { data: favoriteCount = 0 } = useQuery<number>({
+    queryKey: ['leads-favorites-count', org?.id],
+    queryFn: async () => {
+      const { count } = await supabase
+        .from('leads')
+        .select('*', { count: 'exact', head: true })
+        .eq('is_favorite', true)
+      return count ?? 0
+    },
+    enabled: !!org?.id,
+  })
+
+  // Toggle estrela no card — otimista (atualiza UI antes da resposta)
+  const toggleFavMutation = useMutation({
+    mutationFn: async (leadId: string) => {
+      const { data, error } = await db.rpc('toggle_lead_favorite', { p_lead_id: leadId })
+      if (error) throw error
+      return data as boolean
+    },
+    onMutate: async (leadId) => {
+      // Cancela queries in-flight pra evitar overwrite do otimismo
+      await qc.cancelQueries({ queryKey: ['leads'] })
+      const previousData = qc.getQueryData<{ leads: DbLead[]; total: number }>(
+        ['leads', org?.id, search, statusFilter, tagFilter, favoriteFilter, minScore, sortBy, page]
+      )
+      // Otimismo: flip is_favorite no cache
+      qc.setQueriesData<{ leads: DbLead[]; total: number } | undefined>(
+        { queryKey: ['leads'] },
+        (old) => {
+          if (!old) return old
+          return {
+            ...old,
+            leads: old.leads.map(l =>
+              l.id === leadId
+                ? { ...l, is_favorite: !l.is_favorite, favorited_at: !l.is_favorite ? new Date().toISOString() : null }
+                : l
+            ),
+          }
+        }
+      )
+      return { previousData }
+    },
+    onError: (_err, _leadId, ctx) => {
+      // Rollback
+      if (ctx?.previousData) {
+        qc.setQueryData(['leads', org?.id, search, statusFilter, tagFilter, favoriteFilter, minScore, sortBy, page], ctx.previousData)
+      }
+      toast.error('Não foi possível atualizar o favorito')
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
+    },
   })
 
   // Score médio da base — via RPC de agregação (não traz todas as rows;
@@ -596,6 +674,25 @@ export default function LeadsPage() {
               ))}
             </div>
 
+            {/* Toggle filtro Favoritos */}
+            <button
+              onClick={() => { setFavoriteFilter(v => !v); setPage(0); setSelected(new Set()) }}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                favoriteFilter
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+              }`}
+              title={favoriteFilter ? 'Mostrar todos os leads' : 'Mostrar apenas favoritos'}
+            >
+              <Star size={13} weight={favoriteFilter ? 'fill' : 'regular'} />
+              Favoritos
+              {favoriteCount > 0 && (
+                <span className={`tabular-nums ${favoriteFilter ? '' : 'text-muted-foreground/70'}`}>
+                  {favoriteCount}
+                </span>
+              )}
+            </button>
+
             {/* Score filter */}
             <select
               value={minScore}
@@ -618,6 +715,7 @@ export default function LeadsPage() {
             >
               <option value="recent">Mais recentes</option>
               <option value="score">Maior score</option>
+              <option value="favorites">Favoritos primeiro</option>
             </select>
 
             {/* Tag filter */}
@@ -808,6 +906,7 @@ export default function LeadsPage() {
                     onToggle={() => toggleSelect(lead.id)}
                     onView={() => setViewingLead(lead)}
                     onEdit={() => setEditingLead(lead)}
+                    onToggleFavorite={() => toggleFavMutation.mutate(lead.id)}
                     onDelete={() => confirm({
                       title: `Excluir "${lead.name}"?`,
                       description: 'Esta ação não pode ser desfeita.',
@@ -976,6 +1075,7 @@ function LeadRow({
   onView,
   onEdit,
   onDelete,
+  onToggleFavorite,
 }: {
   lead: DbLead
   selected: boolean
@@ -983,6 +1083,7 @@ function LeadRow({
   onView: () => void
   onEdit: () => void
   onDelete: () => void
+  onToggleFavorite: () => void
 }) {
   const s = statusConfig[lead.status]
   const initial = lead.name.trim().charAt(0).toUpperCase()
@@ -1001,6 +1102,19 @@ function LeadRow({
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
+          {/* Estrela favoritar — sempre visivel, click stop propagation pra nao abrir o lead */}
+          <button
+            onClick={(e) => { e.stopPropagation(); onToggleFavorite() }}
+            className={`flex-shrink-0 p-0.5 rounded transition-all hover:scale-110 ${
+              lead.is_favorite
+                ? 'text-amber-400 drop-shadow-[0_0_4px_rgba(251,191,36,0.5)]'
+                : 'text-muted-foreground/30 hover:text-amber-400'
+            }`}
+            title={lead.is_favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+            aria-label={lead.is_favorite ? 'Remover favorito' : 'Marcar favorito'}
+          >
+            <Star size={15} weight={lead.is_favorite ? 'fill' : 'regular'} />
+          </button>
           <button
             onClick={onView}
             className="font-semibold text-sm truncate hover:text-brand-blue hover:underline underline-offset-2 transition-colors text-left"
@@ -1010,7 +1124,9 @@ function LeadRow({
           </button>
           <LeadScoreBadge score={lead.lead_score} size="sm" />
           {lead.source === 'manual' && (
-            <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground flex-shrink-0 font-medium">manual</span>
+            <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 flex-shrink-0 font-medium" title="Contato manual — não consumiu cota">
+              contato
+            </span>
           )}
         </div>
         <div className="flex items-center gap-2 mt-0.5 flex-wrap">

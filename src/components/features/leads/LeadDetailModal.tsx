@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import {
   X, Phone, EnvelopeSimple, Globe, MapPin, Star, Tag,
   WhatsappLogo, PencilSimple, CircleNotch,
-  CaretRight, MegaphoneSimple,
+  CaretRight, MegaphoneSimple, FloppyDisk, Note, CalendarBlank,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
+import { supabase, db } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
 import { LeadScoreBadge } from './LeadScoreBadge'
@@ -55,9 +56,47 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   onEdit: () => void
 }) {
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const [imgFailed, setImgFailed] = useState(false)
   const initial = lead.name.trim().charAt(0).toUpperCase()
   const st = STATUS[lead.status]
+
+  // Notas (bonus migration 039): editavel inline, salva no blur ou via botao.
+  const [notes, setNotes] = useState(lead.notes ?? '')
+  const [notesDirty, setNotesDirty] = useState(false)
+  useEffect(() => { setNotes(lead.notes ?? ''); setNotesDirty(false) }, [lead.id, lead.notes])
+
+  const saveNotesMutation = useMutation({
+    mutationFn: async () => {
+      const trimmed = notes.trim()
+      const { error } = await db
+        .from('leads')
+        .update({ notes: trimmed || null })
+        .eq('id', lead.id)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      setNotesDirty(false)
+      toast.success('Nota salva')
+      qc.invalidateQueries({ queryKey: ['leads'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  // Toggle favorito direto no modal (mesmo RPC do card)
+  const toggleFavMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await db.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
+      if (error) throw error
+      return data as boolean
+    },
+    onSuccess: (newState) => {
+      toast.success(newState ? 'Adicionado aos favoritos' : 'Removido dos favoritos')
+      qc.invalidateQueries({ queryKey: ['leads'] })
+      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
+    },
+    onError: () => toast.error('Erro ao atualizar favorito'),
+  })
 
   const { data: campaigns = [], isLoading: loadingCampaigns } = useQuery<CampaignRow[]>({
     queryKey: ['lead-campaigns', lead.id],
@@ -253,6 +292,73 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                 ))}
               </div>
             </Section>
+          )}
+
+          {/* Favorito + Notas pessoais (migration 039) */}
+          <Section title="Notas pessoais">
+            <div className="space-y-2">
+              <textarea
+                value={notes}
+                onChange={(e) => { setNotes(e.target.value); setNotesDirty(true) }}
+                onBlur={() => { if (notesDirty) saveNotesMutation.mutate() }}
+                placeholder="Anote o que for relevante sobre este lead (ex: reunião 15/05, gostou da proposta, prefere ligar de tarde…)"
+                rows={3}
+                maxLength={2000}
+                className="w-full text-sm px-3 py-2 rounded-lg border bg-background resize-none focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:border-brand-blue/40 transition-all"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  onClick={() => toggleFavMutation.mutate()}
+                  disabled={toggleFavMutation.isPending}
+                  className={`text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    lead.is_favorite
+                      ? 'text-amber-500 hover:text-amber-600'
+                      : 'text-muted-foreground hover:text-amber-500'
+                  }`}
+                >
+                  <Star size={13} weight={lead.is_favorite ? 'fill' : 'regular'} />
+                  {lead.is_favorite ? 'Favorito' : 'Marcar como favorito'}
+                </button>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-muted-foreground/60">
+                    {notes.length}/2000
+                  </span>
+                  {notesDirty && (
+                    <Button
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => saveNotesMutation.mutate()}
+                      disabled={saveNotesMutation.isPending}
+                    >
+                      {saveNotesMutation.isPending
+                        ? <CircleNotch size={12} className="animate-spin" />
+                        : <FloppyDisk size={12} />}
+                      Salvar
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </Section>
+
+          {/* Botao agendar mensagem individual — atalho pra criar campanha de 1 destinatario */}
+          {(lead.email || lead.phone) && (
+            <button
+              onClick={() => {
+                onClose()
+                navigate(`/campaigns?prefill_lead=${lead.id}`)
+              }}
+              className="w-full flex items-center gap-3 p-3 rounded-xl border-2 border-dashed border-brand-blue/30 bg-brand-blue/5 hover:bg-brand-blue/10 hover:border-brand-blue/50 transition-all group text-left"
+            >
+              <div className="w-9 h-9 rounded-lg bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
+                <CalendarBlank size={16} weight="fill" className="text-brand-blue" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold text-foreground">Agendar mensagem individual</p>
+                <p className="text-[11px] text-muted-foreground">Promoção, follow-up ou mensagem especial só pra este contato</p>
+              </div>
+              <CaretRight size={14} className="text-brand-blue group-hover:translate-x-0.5 transition-transform" />
+            </button>
           )}
 
           {/* Campanhas */}

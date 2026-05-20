@@ -9,6 +9,9 @@ import {
   TrendUp,
   Lightning,
   MapPin,
+  Star,
+  Phone,
+  EnvelopeSimple,
 } from '@phosphor-icons/react'
 import {
   AreaChart,
@@ -172,6 +175,29 @@ export default function DashboardPage() {
     enabled: !!org?.id,
   })
 
+  // Top 5 favoritos por score (migration 039)
+  const { data: topFavorites = [] } = useQuery<Array<{
+    id: string; name: string; email: string | null; phone: string | null;
+    lead_score: number | null; category: string | null
+  }>>({
+    queryKey: ['dashboard-top-favorites', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('leads')
+        .select('id, name, email, phone, lead_score, category')
+        .eq('is_favorite', true)
+        .order('lead_score', { ascending: false, nullsFirst: false })
+        .order('favorited_at', { ascending: false, nullsFirst: false })
+        .limit(5)
+      return (data ?? []) as Array<{
+        id: string; name: string; email: string | null; phone: string | null;
+        lead_score: number | null; category: string | null
+      }>
+    },
+    enabled: !!org?.id,
+    staleTime: 30_000,
+  })
+
   const sentCampaigns = campaignStats?.concluded ?? 0
   const totalSent = campaignStats?.sentTotal ?? 0
   const totalFailed = campaignStats?.failedTotal ?? 0
@@ -299,6 +325,56 @@ export default function DashboardPage() {
               </>
             )
           })()}
+        </div>
+      )}
+
+      {/* Widget Top 5 Favoritos (migration 039) — so renderiza se tem favoritos */}
+      {topFavorites.length > 0 && (
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="flex items-center justify-between px-5 py-4 border-b">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/30 flex items-center justify-center">
+                <Star size={18} weight="fill" className="text-amber-500" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-sm">Seus favoritos mais quentes</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">Top 5 por score · ideal pra promoções e follow-ups</p>
+              </div>
+            </div>
+            <Link to="/leads?fav=true" className="text-xs text-brand-blue hover:underline font-semibold flex items-center gap-1">
+              Ver todos <ArrowRight size={11} />
+            </Link>
+          </div>
+          <div className="divide-y">
+            {topFavorites.map(f => (
+              <Link
+                key={f.id}
+                to={`/leads?fav=true`}
+                className="flex items-center gap-3 px-5 py-3 hover:bg-muted/30 transition-colors group"
+              >
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-400 to-amber-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0 shadow-sm">
+                  {f.name.trim().charAt(0).toUpperCase()}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-semibold truncate">{f.name}</p>
+                    <Star size={11} weight="fill" className="text-amber-400 flex-shrink-0" />
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
+                    {f.category && <span className="truncate">{f.category}</span>}
+                    {f.phone && <span className="flex items-center gap-0.5"><Phone size={9} /> {f.phone}</span>}
+                    {f.email && <span className="flex items-center gap-0.5 truncate"><EnvelopeSimple size={9} /> {f.email}</span>}
+                  </div>
+                </div>
+                {f.lead_score !== null && (
+                  <div className="flex-shrink-0 text-xs font-bold tabular-nums px-2.5 py-1 rounded-lg bg-brand-cyan/10 text-brand-cyan">
+                    {f.lead_score}
+                  </div>
+                )}
+                <ArrowRight size={13} className="text-muted-foreground/40 group-hover:text-brand-blue group-hover:translate-x-0.5 transition-all flex-shrink-0" />
+              </Link>
+            ))}
+          </div>
         </div>
       )}
 

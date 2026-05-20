@@ -160,6 +160,10 @@ export interface DbLead {
   lead_score: number | null
   score_factors: ScoreFactor[] | null
   score_updated_at: string | null
+  // Favoritos + contato manual + notas (migration 039)
+  is_favorite: boolean
+  favorited_at: string | null
+  notes: string | null
   created_at: string
 }
 
