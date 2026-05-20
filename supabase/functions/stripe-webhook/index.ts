@@ -2,24 +2,21 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const PLAN_LIMITS: Record<string, number> = {
-  inicial: 2500,
-  pro: 6000,
+  inicial: 1500,
+  pro: 5000,
   business: 15000,
 }
 
-// PRICE IDs antigos (ja em uso). Quando o usuario criar os novos prices
-// com os valores 2026 (R$85 e R$267), adicionar os IDs novos aqui — o
-// mapping continua valido pros antigos pra nao quebrar assinaturas
-// existentes que ainda apontam pros prices antigos.
-//
-// Os antigos abaixo ficam neste array enquanto houver assinaturas neles.
-// Os novos vem como TODOs comentados — substituir e fazer redeploy.
 const PRICE_TO_PLAN: Record<string, string> = {
-  // Prices novos 2026 (R$85, R$267) — em uso pra novas assinaturas
+  // Prices 2026 v2 (R$87 mensal / R$780 anual — Starter; R$297 mensal / R$2664 anual — Pro)
+  'price_1TZDtsDEIM6JilOt59WiBkxB': 'inicial', // Starter mensal R$87
+  'price_1TZDuODEIM6JilOtpGL4MZcE': 'inicial', // Starter anual R$780
+  'price_1TZDuEDEIM6JilOtpOyxhWPC': 'pro',     // Pro mensal R$297
+  'price_1TZDudDEIM6JilOt5yz2WmZ4': 'pro',     // Pro anual R$2664
+  // Prices 2026 v1 (R$85, R$267) — manter para retrocompat com assinaturas existentes
   'price_1TYxlhDEIM6JilOt94SFUW8A': 'inicial',
   'price_1TYxlhDEIM6JilOt9nVgXq5H': 'pro',
-  // Prices antigos arquivados (R$75, R$237, R$447) — manter mapping pra
-  // retrocompat com assinaturas existentes que ainda apontam pros antigos.
+  // Prices antigos arquivados (R$75, R$237, R$447) — retrocompat
   'price_1TY6WlDEIM6JilOtABykzgoK': 'inicial',
   'price_1TY6XFDEIM6JilOtv1CQgbJy': 'pro',
   'price_1TY6XHDEIM6JilOtpAQy6e0S': 'business',
@@ -29,6 +26,11 @@ const PRICE_TO_PLAN: Record<string, string> = {
 // para a quantidade de leads que o cliente recebe quando o pagamento
 // for confirmado. Valores precisam coincidir com src/pages/Billing.tsx.
 const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
+  // Top-ups v2 (R$69 / R$249 / R$429)
+  'price_1TZDunDEIM6JilOtTDPzB72O': 1000,   // R$ 69
+  'price_1TZDusDEIM6JilOtGe3duk9K': 5000,   // R$ 249
+  'price_1TZDuuDEIM6JilOtOkcUWUL0': 10000,  // R$ 429
+  // Top-ups v1 — retrocompat com compras em andamento
   'price_1TYxmBDEIM6JilOtroX2QcM9': 1000,   // R$ 29
   'price_1TYxmDDEIM6JilOtCX6FIZep': 5000,   // R$ 119
   'price_1TYxmEDEIM6JilOtnf0rKuyO': 10000,  // R$ 199

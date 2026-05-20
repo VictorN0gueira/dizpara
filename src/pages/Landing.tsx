@@ -98,14 +98,14 @@ const features = [
 
 const plans = [
   {
-    name: 'Inicial',
-    price: 'R$85',
+    name: 'Starter',
+    price: 'R$87',
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     highlight: false,
     badge: null,
     features: [
-      { text: '2.500 leads capturados/mês', included: true },
+      { text: '1.500 leads capturados/mês', included: true },
       { text: '1 conta de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
       { text: 'Export CSV de leads', included: true },
@@ -121,13 +121,13 @@ const plans = [
   },
   {
     name: 'Pro',
-    price: 'R$267',
+    price: 'R$297',
     period: '/mês',
     description: 'Para quem quer escalar a prospecção',
     highlight: true,
     badge: 'Mais popular',
     features: [
-      { text: '6.000 leads capturados/mês', included: true },
+      { text: '5.000 leads capturados/mês', included: true },
       { text: '3 contas de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
       { text: 'Export CSV de leads', included: true },
@@ -167,7 +167,7 @@ const plans = [
 ]
 
 const tableFeatures = [
-  { label: 'Leads capturados/mês', inicial: '2.500', pro: '6.000', business: 'Customizado' },
+  { label: 'Leads capturados/mês', inicial: '1.500', pro: '5.000', business: 'Customizado' },
   { label: 'Campanhas de e-mail', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
   { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: 'Sob demanda' },
   { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
@@ -868,13 +868,13 @@ export default function LandingPage() {
               <div className="flex-1 text-center sm:text-left">
                 <p className="text-sm font-bold text-foreground mb-0.5">Acabou seus leads no meio do mês?</p>
                 <p className="text-xs text-muted-foreground">
-                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 29 por 1.000 leads</strong>. Disponível em todos os planos.
+                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 69 por 1.000 leads</strong>. Disponível em todos os planos.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 justify-center">
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">1k · R$ 29</span>
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-brand-cyan/40">5k · R$ 119</span>
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">10k · R$ 199</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">1k · R$ 69</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-brand-cyan/40">5k · R$ 249</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">10k · R$ 429</span>
               </div>
             </div>
           </div>

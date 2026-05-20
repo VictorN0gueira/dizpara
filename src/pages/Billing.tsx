@@ -42,19 +42,21 @@ interface Plan {
   name: string
   price: string
   monthly: number
+  annualMonthly?: number  // preço mensal equivalente no plano anual
+  annualTotal?: number    // total cobrado no plano anual
   period: string
   description: string
   icon: React.ElementType
   accentColor: string
   highlight: boolean
   priceId: string
+  annualPriceId?: string  // Price ID Stripe para cobrança anual
   features: Feature[]
   cta: string
 }
 
-// Pacotes extras de leads (one-time). Validos apenas no ciclo atual —
-// resetam junto com leads_used (ver migration 033). Stripe Price IDs sao
-// preenchidos depois que o user cria os produtos no dashboard.
+// Pacotes extras de leads (one-time). O saldo nao expira — acumula entre
+// ciclos ate ser consumido (ver migration 034). Stripe Price IDs v2 2026.
 export interface LeadTopup {
   key: string
   amount: number      // quantidade de leads
@@ -65,9 +67,9 @@ export interface LeadTopup {
 }
 
 export const leadTopups: LeadTopup[] = [
-  { key: 'topup_1k',  amount: 1000,  price: 'R$ 29',  priceCents: 2900,  priceId: 'price_1TYxmBDEIM6JilOtroX2QcM9' },
-  { key: 'topup_5k',  amount: 5000,  price: 'R$ 119', priceCents: 11900, priceId: 'price_1TYxmDDEIM6JilOtCX6FIZep', highlight: true },
-  { key: 'topup_10k', amount: 10000, price: 'R$ 199', priceCents: 19900, priceId: 'price_1TYxmEDEIM6JilOtnf0rKuyO' },
+  { key: 'topup_1k',  amount: 1000,  price: 'R$ 69',  priceCents: 6900,  priceId: 'price_1TZDunDEIM6JilOtTDPzB72O' },
+  { key: 'topup_5k',  amount: 5000,  price: 'R$ 249', priceCents: 24900, priceId: 'price_1TZDusDEIM6JilOtGe3duk9K', highlight: true },
+  { key: 'topup_10k', amount: 10000, price: 'R$ 429', priceCents: 42900, priceId: 'price_1TZDuuDEIM6JilOtOkcUWUL0' },
 ]
 
 // Contato comercial pra plano Business (sob consulta)
@@ -77,18 +79,21 @@ const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // Victor — comercial DizPar
 const plans: Plan[] = [
   {
     key: 'inicial',
-    name: 'Inicial',
-    price: 'R$85',
-    monthly: 85,
+    name: 'Starter',
+    price: 'R$87',
+    monthly: 87,
+    annualMonthly: 65,
+    annualTotal: 780,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     icon: Star,
     accentColor: '#008BFE',
     highlight: false,
-    priceId: 'price_1TYxlhDEIM6JilOt94SFUW8A',
+    priceId: 'price_1TZDtsDEIM6JilOt59WiBkxB',
+    annualPriceId: 'price_1TZDuODEIM6JilOtpGL4MZcE',
     cta: 'Começar agora',
     features: [
-      { icon: MapPin, text: '2.500 leads/mês via Google Maps' },
+      { icon: MapPin, text: '1.500 leads/mês via Google Maps' },
       { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: DownloadSimple, text: 'Export CSV de leads' },
@@ -102,17 +107,20 @@ const plans: Plan[] = [
   {
     key: 'pro',
     name: 'Pro',
-    price: 'R$267',
-    monthly: 267,
+    price: 'R$297',
+    monthly: 297,
+    annualMonthly: 222,
+    annualTotal: 2664,
     period: '/mês',
     description: 'Para quem quer escalar a prospecção',
     icon: Lightning,
     accentColor: '#09C0E0',
     highlight: true,
-    priceId: 'price_1TYxlhDEIM6JilOt9nVgXq5H',
+    priceId: 'price_1TZDuEDEIM6JilOtpOyxhWPC',
+    annualPriceId: 'price_1TZDudDEIM6JilOt5yz2WmZ4',
     cta: 'Escolher Pro',
     features: [
-      { icon: MapPin, text: '6.000 leads/mês via Google Maps' },
+      { icon: MapPin, text: '5.000 leads/mês via Google Maps' },
       { icon: EnvelopeSimple, text: '3 contas de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: WhatsappLogo, text: '1 instância WhatsApp conectada' },
@@ -151,7 +159,7 @@ const plans: Plan[] = [
 ]
 
 const tableRows = [
-  { label: 'Leads/mês via Google Maps', inicial: '2.500', pro: '6.000', business: 'Customizado' },
+  { label: 'Leads/mês via Google Maps', inicial: '1.500', pro: '5.000', business: 'Customizado' },
   { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: 'Sob demanda' },
   { label: 'Campanhas de e-mail', inicial: true, pro: true, business: true },
   { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
@@ -294,7 +302,7 @@ function TopUpSection({
         <div>
           <h3 className="text-lg font-bold text-foreground">Pacotes extras de leads</h3>
           <p className="text-sm text-muted-foreground">
-            Acabou os leads do mês? Compre um pacote avulso — válido até o fim do seu ciclo atual.
+            Acabou os leads do mês? Compre um pacote avulso — o saldo extra não expira e acumula entre ciclos.
           </p>
         </div>
         {(isNear || isOver) && (
@@ -359,7 +367,7 @@ function TopUpSection({
       </div>
 
       <p className="text-[11px] text-muted-foreground text-center">
-        Pacotes extras são cobrados uma única vez e ficam válidos até o reset do seu ciclo mensal.
+        Pacotes extras são cobrados uma única vez. O saldo não expira — acumula entre ciclos até você usar.
       </p>
     </div>
   )
@@ -374,6 +382,7 @@ export default function BillingPage() {
   const [showTable, setShowTable] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [canceling, setCanceling] = useState(false)
+  const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const isWelcome = searchParams.get('welcome') === 'true'
@@ -395,7 +404,7 @@ export default function BillingPage() {
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
   // Precos atualizados em 2026 (planos 2026)
-  const planPriceMap: Record<string, number> = { inicial: 85, pro: 267, business: 0 /* sob consulta — sem refund estimado */ }
+  const planPriceMap: Record<string, number> = { inicial: 87, pro: 297, business: 0 /* sob consulta — sem refund estimado */ }
   const estimatedRefund = (() => {
     if (!subscription?.current_period_end) return 0
     const periodEnd = new Date(subscription.current_period_end).getTime()
@@ -448,13 +457,13 @@ export default function BillingPage() {
   }
 
   const planLabels: Record<string, string> = {
-    inicial: 'Inicial',
+    inicial: 'Starter',
     pro: 'Pro',
     business: 'Business',
   }
   const planPrices: Record<string, string> = {
-    inicial: 'R$85',
-    pro: 'R$267',
+    inicial: 'R$87',
+    pro: 'R$297',
     business: 'Sob consulta',
   }
 
@@ -572,7 +581,7 @@ export default function BillingPage() {
                 <>
                   {planPrices[plan]}/mês
                   {extraLeads > 0 && (
-                    <> · <strong className="text-brand-blue font-semibold">+{extraLeads.toLocaleString('pt-BR')} leads extras</strong> neste ciclo</>
+                    <> · <strong className="text-brand-blue font-semibold">+{extraLeads.toLocaleString('pt-BR')} leads extras</strong> acumulados</>
                   )}
                   {daysLeft !== null && (
                     <> · Renova em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
@@ -585,7 +594,10 @@ export default function BillingPage() {
               <button
                 onClick={() => {
                   const next = plans.find(p => p.key !== 'inicial' && p.key !== plan)
-                  if (next) redirectToCheckout(next.priceId)
+                  if (next) {
+                    const pid = billingPeriod === 'annual' && next.annualPriceId ? next.annualPriceId : next.priceId
+                    redirectToCheckout(pid)
+                  }
                 }}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90 active:scale-95"
                 style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)', color: 'white' }}
@@ -695,7 +707,31 @@ export default function BillingPage() {
               Mude de plano a qualquer momento. Upgrade é imediato, downgrade no próximo ciclo.
             </p>
           </div>
-          <p className="text-xs text-muted-foreground">Todos os preços em BRL · Cobrado mensalmente</p>
+          {/* Toggle mensal / anual */}
+          <div className="flex items-center gap-1 self-start sm:self-auto p-1 rounded-xl bg-muted border border-border">
+            <button
+              onClick={() => setBillingPeriod('monthly')}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
+              style={billingPeriod === 'monthly'
+                ? { background: 'white', color: '#0A0A93', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }
+                : { color: '#6b7280' }}
+            >
+              Mensal
+            </button>
+            <button
+              onClick={() => setBillingPeriod('annual')}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5"
+              style={billingPeriod === 'annual'
+                ? { background: 'white', color: '#0A0A93', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }
+                : { color: '#6b7280' }}
+            >
+              Anual
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black"
+                style={{ background: 'rgba(188,227,79,0.2)', color: '#5a7a00' }}>
+                -25%
+              </span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
@@ -775,14 +811,33 @@ export default function BillingPage() {
                   <h4 className={`text-lg font-bold mb-1 ${isDark ? 'text-white' : 'text-foreground'}`}>
                     {p.name}
                   </h4>
-                  <div className="flex items-baseline gap-1 mb-1">
-                    <span className={`text-4xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-foreground'}`}>
-                      {p.price}
-                    </span>
-                    <span className={`text-sm ${isDark ? 'text-white/50' : 'text-muted-foreground'}`}>
-                      {p.period}
-                    </span>
-                  </div>
+                  {billingPeriod === 'annual' && p.annualMonthly ? (
+                    <>
+                      <div className="flex items-baseline gap-1 mb-0.5">
+                        <span className={`text-sm line-through ${isDark ? 'text-white/30' : 'text-muted-foreground/50'}`}>
+                          {p.price}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline gap-1 mb-0.5">
+                        <span className={`text-4xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-foreground'}`}>
+                          R${p.annualMonthly}
+                        </span>
+                        <span className={`text-sm ${isDark ? 'text-white/50' : 'text-muted-foreground'}`}>/mês</span>
+                      </div>
+                      <p className={`text-[11px] mb-1 ${isDark ? 'text-white/40' : 'text-muted-foreground'}`}>
+                        Cobrado R${p.annualTotal?.toLocaleString('pt-BR')}/ano
+                      </p>
+                    </>
+                  ) : (
+                    <div className="flex items-baseline gap-1 mb-1">
+                      <span className={`text-4xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-foreground'}`}>
+                        {p.price}
+                      </span>
+                      <span className={`text-sm ${isDark ? 'text-white/50' : 'text-muted-foreground'}`}>
+                        {p.period}
+                      </span>
+                    </div>
+                  )}
                   <p className={`text-xs mb-6 ${isDark ? 'text-white/50' : 'text-muted-foreground'}`}>
                     {p.description}
                   </p>
@@ -829,7 +884,9 @@ export default function BillingPage() {
                     </button>
                   ) : (
                     <button
-                      onClick={() => redirectToCheckout(p.priceId)}
+                      onClick={() => redirectToCheckout(
+                        billingPeriod === 'annual' && p.annualPriceId ? p.annualPriceId : p.priceId
+                      )}
                       className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all group"
                       style={
                         isDark

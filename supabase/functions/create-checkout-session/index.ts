@@ -8,12 +8,22 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 //
 // Mantido em sync com src/pages/Billing.tsx (plans + leadTopups)
 const SUBSCRIPTION_PRICES = new Set<string>([
-  // Prices 2026 (R$85 Inicial, R$267 Pro) — ativos pra checkout novo
+  // Prices 2026 v2 (R$87 Starter / R$780 anual; R$297 Pro / R$2664 anual)
+  'price_1TZDtsDEIM6JilOt59WiBkxB', // Starter mensal R$87
+  'price_1TZDuODEIM6JilOtpGL4MZcE', // Starter anual R$780
+  'price_1TZDuEDEIM6JilOtpOyxhWPC', // Pro mensal R$297
+  'price_1TZDudDEIM6JilOt5yz2WmZ4', // Pro anual R$2664
+  // Prices 2026 v1 — retrocompat com clientes existentes que tentam reativar
   'price_1TYxlhDEIM6JilOt94SFUW8A', // Inicial R$85/mes
   'price_1TYxlhDEIM6JilOt9nVgXq5H', // Pro R$267/mes
 ])
 
 const TOPUP_PRICES = new Set<string>([
+  // Top-ups v2 (R$69 / R$249 / R$429)
+  'price_1TZDunDEIM6JilOtTDPzB72O', // 1k leads R$69
+  'price_1TZDusDEIM6JilOtGe3duk9K', // 5k leads R$249
+  'price_1TZDuuDEIM6JilOtOkcUWUL0', // 10k leads R$429
+  // Top-ups v1 — retrocompat
   'price_1TYxmBDEIM6JilOtroX2QcM9', // 1k leads R$29
   'price_1TYxmDDEIM6JilOtCX6FIZep', // 5k leads R$119
   'price_1TYxmEDEIM6JilOtnf0rKuyO', // 10k leads R$199
@@ -112,6 +122,25 @@ Deno.serve(async (req) => {
       org_id: profile.org_id,
       stripe_customer_id: customerId,
     }, { onConflict: 'org_id' })
+  }
+
+  // Bloqueia topup para orgs sem assinatura ativa ou em trial.
+  // Extra leads só fazem sentido com plano pago — evita estocar créditos
+  // em trial e depois usá-los sem nunca assinar.
+  if (mode === 'payment') {
+    const { data: sub } = await supabase
+      .from('subscriptions')
+      .select('status')
+      .eq('org_id', profile.org_id)
+      .single()
+
+    const allowedStatuses = ['active', 'past_due']
+    if (!sub || !allowedStatuses.includes(sub.status ?? '')) {
+      return new Response(
+        JSON.stringify({ error: 'Pacotes extras requerem uma assinatura ativa. Assine um plano primeiro.' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } },
+      )
+    }
   }
 
   const appUrl = Deno.env.get('APP_URL') ?? 'http://localhost:5175'

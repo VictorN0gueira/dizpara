@@ -512,14 +512,16 @@ Deno.serve(async (req) => {
       // Modo single: decide se expande para zonas/região
       const dupRate = unseen.length > 0 ? (unseen.length - trueNew.length) / unseen.length : 0
       const shouldExpand = dupRate >= 0.7 || (trueNew.length === 0)
+      const needsMore = newPlacesToInsert.length < maxResults
 
-      if (shouldExpand && !poolBuilt && body.location) {
+      if ((shouldExpand || needsMore) && !poolBuilt && body.location) {
+        // Expande quando: alta taxa de dup OU ainda precisa de mais resultados
         const geo = await geoPromise
         expansionPool = buildExpansionPool(body.query, body.location, geo)
         allEntries.push(...expansionPool)
         poolBuilt = true
-      } else if (!shouldExpand) {
-        // Good yield from this query — don't waste API on expansion
+      } else if (!shouldExpand && !needsMore) {
+        // Bom rendimento E já coletou o suficiente — economiza chamadas à API
         break
       }
     }

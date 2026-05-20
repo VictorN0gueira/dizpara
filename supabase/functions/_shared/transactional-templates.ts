@@ -14,21 +14,21 @@
 const APP_URL = 'https://diz-para.vnone.com.br'
 
 const PLAN_LABELS: Record<string, string> = {
-  inicial: 'Inicial',
+  inicial: 'Starter',
   pro: 'Pro',
   business: 'Business',
 }
 
-// Precos sincronizados com src/pages/Billing.tsx (planos atuais 2026)
+// Precos sincronizados com src/pages/Billing.tsx (planos 2026 v2)
 const PLAN_PRICES: Record<string, string> = {
-  inicial: 'R$ 85,00',
-  pro: 'R$ 267,00',
+  inicial: 'R$ 87,00',
+  pro: 'R$ 297,00',
   business: 'sob consulta',
 }
 
 const PLAN_LEADS: Record<string, string> = {
-  inicial: '2.500',
-  pro: '6.000',
+  inicial: '1.500',
+  pro: '5.000',
   business: 'customizado',
 }
 
@@ -237,11 +237,11 @@ export function topupPurchaseTemplate(opts: {
         <p style="margin:0 0 4px;color:#0369a1;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Pacote adicionado</p>
         <p style="margin:0;color:#0A0A93;font-size:22px;font-weight:800">+ ${leadsLabel} leads extras</p>
         <p style="margin:8px 0 0;color:#075985;font-size:13px">Pago: ${escapeHtml(opts.amountPaidBrl)} (cobrança única)</p>
-        <p style="margin:6px 0 0;color:#0369a1;font-size:12px">Válidos até <strong>${cycleEnd}</strong> (fim do seu ciclo atual)</p>
+        <p style="margin:6px 0 0;color:#0369a1;font-size:12px">Saldo acumula entre ciclos · não expiram</p>
       </td></tr>
     </table>
     <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
-      Os leads extras ficam somados ao seu limite do plano. No próximo ciclo eles resetam — se precisar de mais, compre um novo pacote a qualquer momento em <a href="${APP_URL}/billing" style="color:#008BFE">Planos & Faturamento</a>.
+      Os leads extras ficam somados ao seu limite do plano e <strong>não expiram</strong> — o saldo acumula entre ciclos até você usar. Se precisar de mais, compre um novo pacote a qualquer momento em <a href="${APP_URL}/billing" style="color:#008BFE">Planos & Faturamento</a>.
     </p>
   `
 
