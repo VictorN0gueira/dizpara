@@ -976,9 +976,9 @@ export default function BillingPage() {
               <tfoot>
                 <tr className="border-t border-border bg-muted/30">
                   <td className="px-5 py-4 text-sm font-bold text-foreground">Preço mensal</td>
-                  {['R$85', 'R$267', 'Sob consulta'].map(price => (
-                    <td key={price} className="px-4 py-4 text-center text-sm font-extrabold" style={{ color: '#0A0A93' }}>
-                      {price}
+                  {plans.map(p => (
+                    <td key={p.key} className="px-4 py-4 text-center text-sm font-extrabold" style={{ color: '#0A0A93' }}>
+                      {p.key === 'business' ? 'Sob consulta' : p.price}
                     </td>
                   ))}
                 </tr>

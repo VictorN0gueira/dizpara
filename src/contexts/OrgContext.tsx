@@ -4,8 +4,8 @@ import { useAuth } from './AuthContext'
 import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
-  inicial: 2500,
-  pro: 6000,
+  inicial: 1500,
+  pro: 5000,
   business: 15000,
 }
 

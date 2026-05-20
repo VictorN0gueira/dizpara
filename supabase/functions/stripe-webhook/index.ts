@@ -38,8 +38,8 @@ const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
 
 const GRACE_PERIOD_DAYS = 3
 
-function planFromPriceId(priceId: string): string {
-  return PRICE_TO_PLAN[priceId] ?? 'inicial'
+function planFromPriceId(priceId: string): string | null {
+  return PRICE_TO_PLAN[priceId] ?? null
 }
 
 function leadsFromTopupPriceId(priceId: string): number | null {
@@ -146,6 +146,20 @@ Deno.serve(async (req) => {
         // TOP-UP DE LEADS — credita extra_leads na organizacao
         if (session.metadata?.purpose !== 'lead_topup') break
 
+        // Re-valida status da assinatura no momento do webhook.
+        // O status pode ter mudado entre o create-checkout-session (onde o check
+        // foi feito) e agora (o usuario pode ter cancelado no intervalo).
+        const { data: subAtWebhook } = await supabase
+          .from('subscriptions')
+          .select('status')
+          .eq('org_id', orgId)
+          .single()
+        const statusAtWebhook = subAtWebhook?.status ?? ''
+        if (!statusAtWebhook || !['active', 'past_due'].includes(statusAtWebhook)) {
+          console.warn(`[stripe-webhook] topup rejeitado: status da org ${orgId} = '${statusAtWebhook}' no momento do webhook`)
+          break
+        }
+
         // Recupera priceId do line_item (vem nos metadados que setamos no create-checkout)
         const priceId = session.metadata?.price_id ?? ''
         const leadsToAdd = leadsFromTopupPriceId(priceId)
@@ -199,6 +213,10 @@ Deno.serve(async (req) => {
       const sub = await stripe.subscriptions.retrieve(subscriptionId)
       const priceId = sub.items.data[0]?.price.id
       const plan = planFromPriceId(priceId)
+      if (!plan) {
+        console.error(`[stripe-webhook] checkout.session.completed: priceId desconhecido '${priceId}' — subscription nao ativada`)
+        break
+      }
 
       await supabase.from('subscriptions').upsert({
         org_id: orgId,
@@ -239,6 +257,10 @@ Deno.serve(async (req) => {
       const sub = await stripe.subscriptions.retrieve(subscriptionId)
       const priceId = sub.items.data[0]?.price.id
       const plan = planFromPriceId(priceId)
+      if (!plan) {
+        console.error(`[stripe-webhook] invoice.payment_succeeded: priceId desconhecido '${priceId}' — renovacao ignorada`)
+        break
+      }
 
       const { data: existing } = await supabase
         .from('subscriptions')
@@ -308,6 +330,10 @@ Deno.serve(async (req) => {
 
       const priceId = sub.items.data[0]?.price.id
       const plan = planFromPriceId(priceId)
+      if (!plan) {
+        console.error(`[stripe-webhook] customer.subscription.updated: priceId desconhecido '${priceId}' — update ignorado`)
+        break
+      }
 
       const { data: existing } = await supabase
         .from('subscriptions')
