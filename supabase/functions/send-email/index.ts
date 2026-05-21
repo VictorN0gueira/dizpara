@@ -13,6 +13,36 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
+interface TrackingLink { id: string; original: string }
+
+// Injeta pixel 1×1 e reescreve links HTTP(S) para rastreamento de cliques.
+// Retorna o HTML modificado e a lista de links a serem persistidos.
+function buildTrackedHtml(
+  html: string,
+  recipientId: string,
+  baseUrl: string,
+): { html: string; links: TrackingLink[] } {
+  const links: TrackingLink[] = []
+  const trackBase = `${baseUrl}/functions/v1/track`
+
+  // Reescreve href="https://..." e href='https://...'
+  let result = html.replace(/href=(["'])(https?:\/\/[^"'>\s]+)\1/gi, (_match, q, url) => {
+    const id = crypto.randomUUID()
+    links.push({ id, original: url })
+    return `href=${q}${trackBase}/c/${id}${q}`
+  })
+
+  // Pixel invisível antes de </body> ou no final
+  const pixel = `<img src="${trackBase}/p/${recipientId}" width="1" height="1" border="0" alt="" style="display:none;mso-hide:all">`
+  if (/<\/body>/i.test(result)) {
+    result = result.replace(/<\/body>/i, `${pixel}</body>`)
+  } else {
+    result += pixel
+  }
+
+  return { html: result, links }
+}
+
 function isRateLimitError(msg: string): boolean {
   return /limit|limite|quota|exceed|too many|throttl|5\.4\.5|4\.2\.2/i.test(msg)
 }
@@ -256,7 +286,8 @@ Deno.serve(async (req) => {
     try {
       const now = new Date()
       const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
-      const body = (campaign.body_text ?? '')
+
+      const applyVars = (s: string) => s
         .replace(/\{nome\}/g, esc(lead.name))
         .replace(/\{email\}/g, esc(lead.email))
         .replace(/\{telefone\}/g, esc(lead.phone))
@@ -264,6 +295,40 @@ Deno.serve(async (req) => {
         .replace(/\{empresa\}/g, esc(lead.category))
         .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
         .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+
+      const body = applyVars(campaign.body_text ?? '')
+
+      // ── Corpo HTML + tracking ──────────────────────────────────────────────
+      const rawHtml = (campaign as Record<string, unknown>).body_html as string | null ?? null
+      let htmlBody: string | null = null
+
+      if (rawHtml) {
+        htmlBody = applyVars(rawHtml)
+      } else if (body) {
+        // Envolve texto em HTML mínimo para permitir pixel de rastreamento
+        const safe = body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        htmlBody = `<!DOCTYPE html><html><body><pre style="font-family:sans-serif;white-space:pre-wrap;font-size:14px">${safe}</pre></body></html>`
+      }
+
+      let trackingLinks: TrackingLink[] = []
+      if (htmlBody) {
+        const { html: tracked, links } = buildTrackedHtml(htmlBody, recipient.id, SUPABASE_URL)
+        htmlBody = tracked
+        trackingLinks = links
+      }
+
+      // Persiste links de tracking (não-bloqueante — falha é não-crítica)
+      if (trackingLinks.length > 0) {
+        supabase.from('email_tracking_links').insert(
+          trackingLinks.map(l => ({
+            id: l.id,
+            recipient_id: recipient.id,
+            campaign_id: campaign_id,
+            org_id: campaign.org_id,
+            original_url: l.original,
+          }))
+        ).then().catch(() => {})
+      }
 
       await sendSmtp({
         host: config.smtp_host,
@@ -274,6 +339,7 @@ Deno.serve(async (req) => {
         to: lead.email,
         subject: campaign.subject ?? '(sem assunto)',
         text: body,
+        html: htmlBody ?? undefined,
         attachment: attachmentBuffer
           ? { buffer: attachmentBuffer, filename: attachmentFilename, contentType: attachmentMime }
           : null,
@@ -383,6 +449,7 @@ async function sendSmtp(opts: {
   to: string
   subject: string
   text: string
+  html?: string
   attachment: { buffer: Uint8Array; filename: string; contentType: string } | null
 }) {
   const transporter = nodemailer.createTransport({
@@ -400,6 +467,7 @@ async function sendSmtp(opts: {
     to: opts.to,
     subject: opts.subject,
     text: opts.text,
+    ...(opts.html ? { html: opts.html } : {}),
   }
 
   if (opts.attachment) {

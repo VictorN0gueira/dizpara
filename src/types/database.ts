@@ -340,6 +340,16 @@ export interface DbCampaignLog {
   created_at: string
 }
 
+export interface DbEmailTrackingLink {
+  id: string
+  recipient_id: string
+  campaign_id: string
+  org_id: string
+  original_url: string
+  clicked_at: string | null
+  created_at: string
+}
+
 type TableDef<R, I, U> = {
   Row: R
   Insert: I
@@ -409,6 +419,11 @@ export interface Database {
         DbNotification,
         Omit<DbNotification, 'id' | 'created_at' | 'read'>,
         Partial<Omit<DbNotification, 'id' | 'created_at'>>
+      >
+      email_tracking_links: TableDef<
+        DbEmailTrackingLink,
+        Omit<DbEmailTrackingLink, 'id' | 'created_at'>,
+        Partial<Omit<DbEmailTrackingLink, 'id' | 'created_at'>>
       >
     }
     Views: Record<string, never>

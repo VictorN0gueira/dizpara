@@ -22,6 +22,8 @@ import {
   ArrowCounterClockwise,
   Moon,
   Prohibit,
+  Eye,
+  CursorClick,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -305,6 +307,12 @@ export default function CampaignDetailPage() {
     ? Math.round((campaign.sent_count / (campaign.sent_count + campaign.failed_count)) * 100)
     : null
 
+  // Métricas de engajamento (apenas email — requer tracking pixel ativo)
+  const openedCount  = isEmail ? (recipients?.filter(r => r.status === 'abriu' || r.status === 'clicou').length ?? 0) : 0
+  const clickedCount = isEmail ? (recipients?.filter(r => r.status === 'clicou').length ?? 0) : 0
+  const openRate  = isEmail && campaign.sent_count > 0 ? Math.round((openedCount  / campaign.sent_count) * 100) : null
+  const clickRate = isEmail && campaign.sent_count > 0 ? Math.round((clickedCount / campaign.sent_count) * 100) : null
+
   // ── Progresso e ETA ───────────────────────────────────────────────────────
   const processed = (campaign?.sent_count ?? 0) + (campaign?.failed_count ?? 0)
   const total = campaign?.total_recipients ?? 0
@@ -489,12 +497,16 @@ export default function CampaignDetailPage() {
       )}
 
       {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className={`grid gap-4 ${isEmail ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' : 'grid-cols-2 sm:grid-cols-4'}`}>
         {[
           { label: 'Destinatários', value: campaign.total_recipients, icon: Users, color: 'text-brand-blue', bg: 'bg-brand-blue/10' },
           { label: 'Enviados', value: campaign.sent_count, icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-100 dark:bg-green-950/40' },
           { label: 'Falhas', value: campaign.failed_count, icon: XCircle, color: 'text-destructive', bg: 'bg-destructive/10' },
           { label: 'Taxa de entrega', value: deliveryRate !== null ? `${deliveryRate}%` : '—', icon: Clock, color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-950/40' },
+          ...(isEmail ? [
+            { label: 'Aberturas', value: openRate !== null ? `${openRate}%` : '—', icon: Eye, color: 'text-brand-cyan', bg: 'bg-cyan-100 dark:bg-cyan-950/40', sub: `${openedCount} leads` },
+            { label: 'Cliques', value: clickRate !== null ? `${clickRate}%` : '—', icon: CursorClick, color: 'text-purple-500', bg: 'bg-purple-100 dark:bg-purple-950/40', sub: `${clickedCount} leads` },
+          ] : []),
         ].map(s => (
           <div key={s.label} className="bg-card border rounded-xl p-4 flex items-center gap-3">
             <div className={`w-9 h-9 rounded-lg ${s.bg} flex items-center justify-center flex-shrink-0`}>
@@ -503,6 +515,7 @@ export default function CampaignDetailPage() {
             <div>
               <p className="text-lg font-bold leading-tight">{s.value}</p>
               <p className="text-[11px] text-muted-foreground">{s.label}</p>
+              {'sub' in s && s.sub && <p className="text-[10px] text-muted-foreground/60">{s.sub}</p>}
             </div>
           </div>
         ))}
