@@ -1,0 +1,113 @@
+// Edge Function: auto-resume-campaigns
+//
+// Chamada pelo pg_cron às 00:05 BRT (03:05 UTC) via net.http_post.
+// Encontra campanhas pausadas por limite diário, reseta os contadores
+// e despacha send-email / send-whatsapp para cada uma.
+//
+// Auth: X-Internal-Token header (mesmo token da migration 032).
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const INTERNAL_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+
+// Retorna a data atual no fuso BRT (UTC-3) como string 'YYYY-MM-DD'
+function todayBRT(): string {
+  const brt = new Date(Date.now() - 3 * 60 * 60 * 1000)
+  return brt.toISOString().slice(0, 10)
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', {
+      headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-internal-token' },
+    })
+  }
+
+  // Verificar token interno (chamada vinda do pg_cron/PostgreSQL)
+  const internalToken = req.headers.get('X-Internal-Token') ?? ''
+  if (!INTERNAL_TOKEN || internalToken !== INTERNAL_TOKEN) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+  const today = todayBRT()
+
+  // Buscar todas as campanhas pausadas por limite diário
+  const { data: campaigns, error } = await supabase
+    .from('campaigns')
+    .select('id, channel, name, org_id')
+    .eq('status', 'pausada')
+    .eq('pause_reason', 'daily_limit')
+
+  if (error) {
+    console.error('[auto-resume] Erro ao buscar campanhas:', error.message)
+    return new Response(JSON.stringify({ error: error.message }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  if (!campaigns || campaigns.length === 0) {
+    return new Response(JSON.stringify({ resumed: 0 }), {
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  const results: { id: string; channel: string; dispatched: boolean; error?: string }[] = []
+
+  for (const campaign of campaigns) {
+    try {
+      // Resetar contadores e retomar
+      const { error: updateError } = await supabase
+        .from('campaigns')
+        .update({
+          status: 'enviando',
+          pause_reason: null,
+          sent_today: 0,
+          sent_today_date: today,
+        })
+        .eq('id', campaign.id)
+
+      if (updateError) {
+        results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: updateError.message })
+        continue
+      }
+
+      // Despachar a edge function de envio correta
+      const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${SERVICE_KEY}`,
+        },
+        body: JSON.stringify({ campaign_id: campaign.id }),
+      })
+
+      if (!res.ok) {
+        const body = await res.text().catch(() => '(no body)')
+        console.warn(`[auto-resume] Dispatch falhou para ${campaign.id}: ${res.status} ${body}`)
+        results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: `HTTP ${res.status}` })
+      } else {
+        results.push({ id: campaign.id, channel: campaign.channel, dispatched: true })
+        console.log(`[auto-resume] Campanha ${campaign.id} (${campaign.channel}) retomada.`)
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error(`[auto-resume] Erro ao processar campanha ${campaign.id}:`, msg)
+      results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: msg })
+    }
+  }
+
+  const resumedCount = results.filter(r => r.dispatched).length
+  console.log(`[auto-resume] Total: ${campaigns.length} candidatas, ${resumedCount} retomadas.`)
+
+  return new Response(JSON.stringify({ resumed: resumedCount, results }), {
+    headers: { 'Content-Type': 'application/json' },
+  })
+})

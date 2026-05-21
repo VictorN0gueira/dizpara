@@ -194,6 +194,8 @@ export interface DbCampaign {
   work_hours_end: string | null
   end_at: string | null
   sent_today: number
+  sent_today_date: string | null
+  pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | null
   body_variants: { body: string }[] | null
   created_at: string
   updated_at: string

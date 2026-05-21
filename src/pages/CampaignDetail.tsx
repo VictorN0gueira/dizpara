@@ -20,6 +20,8 @@ import {
   Pause,
   Play,
   ArrowCounterClockwise,
+  Moon,
+  Prohibit,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -455,6 +457,36 @@ export default function CampaignDetailPage() {
         </div>
       </div>
       {confirmDialog}
+
+      {/* Banner: motivo da pausa */}
+      {campaign.status === 'pausada' && campaign.pause_reason === 'daily_limit' && (
+        <div className="rounded-xl border border-blue-200 dark:border-blue-800/50 bg-blue-50 dark:bg-blue-950/30 p-4 flex items-start gap-3">
+          <Moon size={20} className="text-blue-500 dark:text-blue-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">
+              Limite diário atingido — retoma automaticamente à meia-noite
+            </p>
+            <p className="text-xs text-blue-700/80 dark:text-blue-400/80 mt-1 leading-relaxed">
+              O limite de envios diários configurado foi atingido. A campanha retoma automaticamente às 00:05 BRT do próximo dia.
+              Para continuar agora, use <strong>"Retomar"</strong> — o envio continua de onde parou, sem reiniciar do início.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {campaign.status === 'pausada' && campaign.pause_reason === 'rate_limit' && (
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 p-4 flex items-start gap-3">
+          <Prohibit size={20} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+              Limite do provedor atingido
+            </p>
+            <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1 leading-relaxed">
+              O provedor de {isEmail ? 'e-mail (SMTP)' : 'WhatsApp'} recusou novos envios. Aguarde a renovação do limite do provedor e use <strong>"Retomar"</strong>. A campanha continua de onde parou.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

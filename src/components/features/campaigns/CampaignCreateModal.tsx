@@ -1341,6 +1341,119 @@ export function CampaignCreateModal({
                     </div>
                   )}
 
+                  {/* ── Configurações de envio (Email) ── */}
+                  {channel === 'email' && (
+                    <div className="mt-2 rounded-2xl border overflow-hidden">
+                      <div className="flex items-center gap-2 px-4 py-3 bg-blue-50 dark:bg-blue-950/20 border-b border-blue-100 dark:border-blue-900/30">
+                        <Prohibit size={14} className="text-brand-blue" weight="fill" />
+                        <p className="text-xs font-bold text-brand-blue dark:text-blue-400">Configurações de envio</p>
+                        <span className="ml-auto text-[10px] text-brand-blue/70 font-medium">Controle de ritmo</span>
+                      </div>
+                      <div className="p-4 space-y-4">
+
+                        {/* Limite diário */}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <Prohibit size={13} className="text-brand-cyan" />
+                            <div>
+                              <p className="text-xs font-semibold">Limite diário</p>
+                              <p className="text-[10px] text-muted-foreground">Máx. de e-mails por dia — retoma automaticamente no dia seguinte</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {dailyLimitEnabled && (
+                              <input
+                                type="number"
+                                min={1}
+                                max={9999}
+                                value={dailyLimit}
+                                onChange={e => setDailyLimit(Math.max(1, Number(e.target.value)))}
+                                className="w-20 text-right border border-input rounded-lg px-2 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDailyLimitEnabled(v => !v)}
+                              className={`w-10 rounded-full transition-all flex items-center px-0.5 ${dailyLimitEnabled ? 'bg-brand-cyan' : 'bg-muted-foreground/20'}`}
+                              style={{ height: 22 }}
+                            >
+                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${dailyLimitEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Horário de funcionamento */}
+                        <div className="flex items-start justify-between py-2 border-t gap-3">
+                          <div className="flex items-center gap-2">
+                            <SunHorizon size={13} className="text-amber-500" />
+                            <div>
+                              <p className="text-xs font-semibold">Horário de funcionamento</p>
+                              <p className="text-[10px] text-muted-foreground">Enviar apenas no intervalo definido</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {workHoursEnabled && (
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="time"
+                                  value={workHoursStart}
+                                  onChange={e => setWorkHoursStart(e.target.value)}
+                                  className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30 w-20"
+                                />
+                                <span className="text-[10px] text-muted-foreground">às</span>
+                                <input
+                                  type="time"
+                                  value={workHoursEnd}
+                                  onChange={e => setWorkHoursEnd(e.target.value)}
+                                  className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30 w-20"
+                                />
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setWorkHoursEnabled(v => !v)}
+                              className={`w-10 rounded-full transition-all flex items-center px-0.5 ${workHoursEnabled ? 'bg-amber-500' : 'bg-muted-foreground/20'}`}
+                              style={{ height: 22 }}
+                            >
+                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${workHoursEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Encerramento automático */}
+                        <div className="flex items-start justify-between py-2 border-t gap-3">
+                          <div className="flex items-center gap-2">
+                            <Clock size={13} className="text-muted-foreground" />
+                            <div>
+                              <p className="text-xs font-semibold">Encerramento automático</p>
+                              <p className="text-[10px] text-muted-foreground">Parar campanha numa data/hora</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {endAtEnabled && (
+                              <input
+                                type="datetime-local"
+                                value={endAt}
+                                min={new Date().toISOString().slice(0, 16)}
+                                onChange={e => setEndAt(e.target.value)}
+                                className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEndAtEnabled(v => !v)}
+                              className={`w-10 rounded-full transition-all flex items-center px-0.5 ${endAtEnabled ? 'bg-foreground' : 'bg-muted-foreground/20'}`}
+                              style={{ height: 22 }}
+                            >
+                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${endAtEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                      </div>
+                    </div>
+                  )}
+
                   {/* ── Configurações anti-ban (WhatsApp only) ── */}
                   {channel === 'whatsapp' && (
                     <div className="mt-2 rounded-2xl border overflow-hidden">

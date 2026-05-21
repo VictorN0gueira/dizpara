@@ -43,6 +43,12 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
+// Retorna a data atual no fuso BRT (UTC-3) como string 'YYYY-MM-DD'
+function todayBRT(): string {
+  const brt = new Date(Date.now() - 3 * 60 * 60 * 1000)
+  return brt.toISOString().slice(0, 10)
+}
+
 // ─── Notificação de conclusão ─────────────────────────────────────────────────
 async function insertCompletionNotification(
   // deno-lint-ignore no-explicit-any
@@ -151,10 +157,22 @@ Deno.serve(async (req) => {
   const requestedSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
   const randomInterval: boolean = campaign.random_interval ?? false
   const campaignDailyLimit: number | null = campaign.daily_limit ?? null
-  const sentToday: number = campaign.sent_today ?? 0
   const workStart: string | null = campaign.work_hours_start ?? null
   const workEnd: string | null = campaign.work_hours_end ?? null
   const endAt: string | null = campaign.end_at ?? null
+
+  // ─── Day-reset: zera sent_today automaticamente quando o dia vira ─────────
+  const rawSentToday: number = campaign.sent_today ?? 0
+  const rawSentTodayDate: string | null = (campaign as Record<string, unknown>).sent_today_date as string | null ?? null
+  const today = todayBRT()
+  let sentToday = rawSentToday
+  if (rawSentTodayDate !== today) {
+    sentToday = 0
+    await supabase.from('campaigns').update({
+      sent_today: 0,
+      sent_today_date: today,
+    }).eq('id', campaign_id)
+  }
 
   // ─── Aquecimento (warm-up) — proteção anti-ban pra número novo ─────────────
   // Número recém-conectado tem teto de mensagens/dia e velocidade limitada.
@@ -215,7 +233,7 @@ Deno.serve(async (req) => {
   // Verificar limite diário (campanha OU warm-up — o que for menor)
   if (dailyLimit !== null && sentToday >= dailyLimit) {
     // Pausar até o reset diário de sent_today
-    await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaign_id)
+    await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
       title: limitIsWarmup
@@ -327,7 +345,7 @@ Deno.serve(async (req) => {
           .update({ status: 'disconnected' })
           .eq('id', instance.id)
         await supabase.from('campaigns')
-          .update({ status: 'pausada' })
+          .update({ status: 'pausada', pause_reason: 'error' })
           .eq('id', campaign_id)
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
@@ -453,7 +471,7 @@ Deno.serve(async (req) => {
           .update({ status: 'disconnected' })
           .eq('id', instance.id)
         await supabase.from('campaigns')
-          .update({ status: 'pausada' })
+          .update({ status: 'pausada', pause_reason: 'error' })
           .eq('id', campaign_id)
 
         const banSuspect = classified.kind === 'instance_disconnected' && /connection closed/i.test(rawMsg)
@@ -480,7 +498,7 @@ Deno.serve(async (req) => {
       // ── Rate limit também aborta o batch (próximas falhariam também) ──
       if (classified.kind === 'rate_limited') {
         await supabase.from('campaigns')
-          .update({ status: 'pausada' })
+          .update({ status: 'pausada', pause_reason: 'rate_limit' })
           .eq('id', campaign_id)
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
@@ -501,9 +519,12 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Atualizar contador diário
+  // Atualizar contador diário (inclui data para detecção de day-reset)
   if (sent > 0) {
-    await supabase.from('campaigns').update({ sent_today: sentToday + sent }).eq('id', campaign_id)
+    await supabase.from('campaigns').update({
+      sent_today: sentToday + sent,
+      sent_today_date: today,
+    }).eq('id', campaign_id)
   }
 
   // Verificar se há mais pendentes
@@ -518,8 +539,8 @@ Deno.serve(async (req) => {
 
   if (remaining && remaining > 0) {
     if (hitDailyLimit) {
-      // Pausar até o reset diário de sent_today
-      await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaign_id)
+      // Pausar por limite diário — retoma automaticamente à meia-noite
+      await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
       await supabase.from('notifications').insert({
         org_id: campaign.org_id,
         title: limitIsWarmup

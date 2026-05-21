@@ -13,10 +13,25 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
-// Detecta erros de limite de envio do provedor SMTP (diário/semanal/mensal).
-// Cobre respostas comuns de Gmail, Outlook, Hostinger, etc.
 function isRateLimitError(msg: string): boolean {
   return /limit|limite|quota|exceed|too many|throttl|5\.4\.5|4\.2\.2/i.test(msg)
+}
+
+// Verifica horário de funcionamento (UTC-3, Brasília)
+function isWithinWorkHours(start: string | null, end: string | null): boolean {
+  if (!start || !end) return true
+  const brtMs = Date.now() - 3 * 60 * 60 * 1000
+  const brt = new Date(brtMs)
+  const currentMinutes = brt.getUTCHours() * 60 + brt.getUTCMinutes()
+  const [sh, sm] = start.split(':').map(Number)
+  const [eh, em] = end.split(':').map(Number)
+  return currentMinutes >= sh * 60 + (sm || 0) && currentMinutes < eh * 60 + (em || 0)
+}
+
+// Retorna a data atual no fuso BRT (UTC-3) como string 'YYYY-MM-DD'
+function todayBRT(): string {
+  const brt = new Date(Date.now() - 3 * 60 * 60 * 1000)
+  return brt.toISOString().slice(0, 10)
 }
 
 function scheduleNextBatch(campaign_id: string) {
@@ -85,7 +100,6 @@ Deno.serve(async (req) => {
     })
   }
 
-  // Verificar que a campanha pertence ao org do chamador (para chamadas via JWT de usuário)
   if (callerOrgId !== null && campaign.org_id !== callerOrgId) {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -98,6 +112,81 @@ Deno.serve(async (req) => {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+
+  // ─── Pausa cooperativa ────────────────────────────────────────────────────
+  const currentStatus = campaign.status as string
+  if (currentStatus === 'pausada') {
+    return new Response(JSON.stringify({ sent: 0, paused: true, message: 'Campanha pausada' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  if (currentStatus === 'concluida' || currentStatus === 'erro') {
+    return new Response(JSON.stringify({ sent: 0, message: `Campanha ${currentStatus}` }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // ─── Encerramento automático por data/hora ─────────────────────────────────
+  const endAt: string | null = (campaign as Record<string, unknown>).end_at as string | null ?? null
+  if (endAt && new Date() > new Date(endAt)) {
+    await supabase.from('campaigns').update({
+      status: 'concluida',
+      completed_at: new Date().toISOString(),
+    }).eq('id', campaign_id)
+    return new Response(JSON.stringify({ sent: 0, message: 'Campaign expired (end_at reached)' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // ─── Horário de funcionamento ──────────────────────────────────────────────
+  const workStart: string | null = (campaign as Record<string, unknown>).work_hours_start as string | null ?? null
+  const workEnd: string | null = (campaign as Record<string, unknown>).work_hours_end as string | null ?? null
+  if (!isWithinWorkHours(workStart, workEnd)) {
+    return new Response(JSON.stringify({ sent: 0, message: 'Outside working hours' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // ─── Limite diário: detecta nova data e reseta contador automaticamente ───
+  const dailyLimit: number | null = (campaign as Record<string, unknown>).daily_limit as number | null ?? null
+  const rawSentToday: number = (campaign as Record<string, unknown>).sent_today as number ?? 0
+  const rawSentTodayDate: string | null = (campaign as Record<string, unknown>).sent_today_date as string | null ?? null
+  const today = todayBRT()
+
+  let sentToday = rawSentToday
+  // Se a data do contador é anterior a hoje, é um novo dia → zera o contador
+  if (rawSentTodayDate !== today) {
+    sentToday = 0
+    await supabase.from('campaigns').update({
+      sent_today: 0,
+      sent_today_date: today,
+    }).eq('id', campaign_id)
+  }
+
+  // Verificar limite diário ANTES de processar (já esgotou hoje?)
+  if (dailyLimit !== null && sentToday >= dailyLimit) {
+    await supabase.from('campaigns').update({
+      status: 'pausada',
+      pause_reason: 'daily_limit',
+    }).eq('id', campaign_id)
+    await supabase.from('notifications').insert({
+      org_id: campaign.org_id,
+      title: `Campanha "${campaign.name}" pausada — limite diário atingido`,
+      body: `O limite diário de ${dailyLimit} e-mails foi atingido. A campanha retoma automaticamente à meia-noite ou use "Retomar" manualmente.`,
+      type: 'info',
+      link: `/campaigns/${campaign_id}`,
+    })
+    return new Response(JSON.stringify({ sent: 0, message: 'Daily send limit reached' }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Tamanho do lote: respeita saldo diário restante
+  const remainingToday = dailyLimit !== null ? dailyLimit - sentToday : Infinity
+  const batchSize = Math.min(
+    BATCH_SIZE,
+    remainingToday === Infinity ? BATCH_SIZE : remainingToday,
+  )
 
   // Media fields
   const mediaUrl = (campaign as Record<string, unknown>).media_url as string | null ?? null
@@ -115,7 +204,6 @@ Deno.serve(async (req) => {
         const arr = await res.arrayBuffer()
         attachmentBuffer = new Uint8Array(arr)
         attachmentMime = res.headers.get('content-type') ?? 'application/octet-stream'
-        // Derive filename from URL
         const urlParts = mediaUrl.split('/')
         attachmentFilename = urlParts[urlParts.length - 1].split('?')[0] || 'anexo'
       }
@@ -124,23 +212,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Pausa cooperativa: se o status atual da campanha for 'pausada', interrompe
-  // imediatamente sem mexer em status (admin pausou). started_at já foi setado
-  // na primeira chamada — mantemos.
-  const currentStatus = campaign.status as string
-  if (currentStatus === 'pausada') {
-    return new Response(JSON.stringify({ sent: 0, paused: true, message: 'Campanha pausada' }), {
-      headers: { ...CORS, 'Content-Type': 'application/json' },
-    })
-  }
-  if (currentStatus === 'concluida' || currentStatus === 'erro') {
-    return new Response(JSON.stringify({ sent: 0, message: `Campanha ${currentStatus}` }), {
-      headers: { ...CORS, 'Content-Type': 'application/json' },
-    })
-  }
-
-  // Marca como 'enviando' apenas se ainda não estava (preserva started_at original
-  // pra que retomadas não sobrescrevam o início real da campanha).
+  // Marca como 'enviando' apenas se ainda não estava
   if (currentStatus !== 'enviando') {
     await supabase.from('campaigns').update({
       status: 'enviando',
@@ -153,7 +225,7 @@ Deno.serve(async (req) => {
     .select('id, lead_id, leads(name, email, phone, city, category)')
     .eq('campaign_id', campaign_id)
     .eq('status', 'pendente')
-    .limit(BATCH_SIZE)
+    .limit(batchSize)
 
   if (!recipients || recipients.length === 0) {
     await supabase.from('campaigns').update({ status: 'concluida', completed_at: new Date().toISOString() }).eq('id', campaign_id)
@@ -183,7 +255,6 @@ Deno.serve(async (req) => {
 
     try {
       const now = new Date()
-      // Escapa $ porque .replace() trata $$, $&, $1 etc. como padrões especiais no replacement
       const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
       const body = (campaign.body_text ?? '')
         .replace(/\{nome\}/g, esc(lead.name))
@@ -216,7 +287,6 @@ Deno.serve(async (req) => {
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)
       if (isRateLimitError(rawMsg)) {
-        // Limite de envio do provedor atingido — os próximos também falhariam
         rateLimited = true
         await supabase.from('campaign_recipients').update({
           status: 'falhou',
@@ -238,9 +308,21 @@ Deno.serve(async (req) => {
     await new Promise(r => setTimeout(r, 200))
   }
 
-  // Limite de envio atingido → pausa a campanha e avisa o usuário
+  // Atualizar contador diário
+  const newSentToday = sentToday + sent
+  if (sent > 0) {
+    await supabase.from('campaigns').update({
+      sent_today: newSentToday,
+      sent_today_date: today,
+    }).eq('id', campaign_id)
+  }
+
+  // Limite de envio do provedor atingido → pausa com reason
   if (rateLimited) {
-    await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaign_id)
+    await supabase.from('campaigns').update({
+      status: 'pausada',
+      pause_reason: 'rate_limit',
+    }).eq('id', campaign_id)
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
       title: `Campanha "${campaign.name}" pausada — limite de e-mail atingido`,
@@ -253,20 +335,38 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Verificar se atingiu limite diário neste lote
+  const hitDailyLimit = dailyLimit !== null && newSentToday >= dailyLimit
+
   const { count } = await supabase
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', campaign_id)
     .eq('status', 'pendente')
 
-  if (!count || count === 0) {
+  if (count && count > 0) {
+    if (hitDailyLimit) {
+      // Pausa por limite diário — retoma automaticamente à meia-noite
+      await supabase.from('campaigns').update({
+        status: 'pausada',
+        pause_reason: 'daily_limit',
+      }).eq('id', campaign_id)
+      await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: `Campanha "${campaign.name}" pausada — limite diário do dia`,
+        body: `Limite diário de ${dailyLimit} e-mails atingido. ${count} destinatário(s) ficam para amanhã — a campanha retoma automaticamente à meia-noite, ou use "Retomar".`,
+        type: 'info',
+        link: `/campaigns/${campaign_id}`,
+      })
+    } else {
+      // Mais destinatários pendentes → encadear próxima invocação
+      scheduleNextBatch(campaign_id)
+    }
+  } else {
     await supabase.from('campaigns').update({
       status: 'concluida',
       completed_at: new Date().toISOString(),
     }).eq('id', campaign_id)
-  } else {
-    // More recipients pending — chain next batch invocation
-    scheduleNextBatch(campaign_id)
   }
 
   return new Response(JSON.stringify({ sent, failed, remaining: count ?? 0 }), {
