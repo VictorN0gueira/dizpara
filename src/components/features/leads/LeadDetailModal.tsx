@@ -179,8 +179,15 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     setCnpjError(null)
     setCnpjEnriching(true)
     try {
-      const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${digits}`)
-      if (!res.ok) { setCnpjError(res.status === 404 ? 'CNPJ não encontrado' : 'Erro ao consultar BrasilAPI'); return }
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 8000)
+      const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${digits}`, { signal: controller.signal })
+      clearTimeout(timeout)
+
+      if (res.status === 404) { setCnpjError('CNPJ não encontrado na base da Receita Federal'); return }
+      if (res.status === 429) { setCnpjError('Muitas consultas. Aguarde alguns segundos e tente novamente.'); return }
+      if (!res.ok) { setCnpjError(`Serviço indisponível (${res.status}). Tente novamente em instantes.`); return }
+
       const data = await res.json()
       const fields = {
         cnpj: digits,
@@ -192,8 +199,12 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       }
       saveCnpjMutation.mutate(fields)
       setCnpjInput(formatCnpj(digits))
-    } catch {
-      setCnpjError('Erro de rede ao consultar CNPJ')
+    } catch (e: unknown) {
+      if (e instanceof Error && e.name === 'AbortError') {
+        setCnpjError('Tempo limite excedido. O serviço pode estar lento — tente novamente.')
+      } else {
+        setCnpjError('Erro de rede. Verifique sua conexão e tente novamente.')
+      }
     } finally {
       setCnpjEnriching(false)
     }
@@ -601,8 +612,18 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
           )}
 
           {/* Dados Empresariais (CNPJ) */}
-          <Section title="Dados Empresariais">
+          <Section title="Dados Empresariais (B2B)">
             <div className="space-y-3">
+              {/* Dica contextual */}
+              {!lead.company_name && (
+                <div className="flex gap-2 p-2.5 rounded-lg bg-brand-blue/5 border border-brand-blue/15 text-[11px] text-muted-foreground">
+                  <Buildings size={13} className="text-brand-blue flex-shrink-0 mt-0.5" />
+                  <span>
+                    Se este é um lead B2B, cole o CNPJ da empresa para preencher automaticamente razão social, porte, CNAE e situação cadastral via Receita Federal. Útil para leads importados de ERP, planilha ou LinkedIn.
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
                   <Buildings size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
@@ -610,7 +631,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     value={cnpjInput}
                     onChange={e => { setCnpjInput(formatCnpj(e.target.value)); setCnpjError(null) }}
                     onKeyDown={e => { if (e.key === 'Enter') enrichCnpj() }}
-                    placeholder="00.000.000/0000-00"
+                    placeholder="00.000.000/0001-00"
                     maxLength={18}
                     className="w-full text-sm pl-9 pr-3 py-2 rounded-lg border bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:border-brand-blue/40 transition-all font-mono"
                   />
@@ -621,14 +642,14 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                   className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-brand-blue/10 text-brand-blue hover:bg-brand-blue/20 transition-colors disabled:opacity-50 flex-shrink-0"
                 >
                   {cnpjEnriching ? <CircleNotch size={13} className="animate-spin" /> : <MagnifyingGlass size={13} />}
-                  Consultar
+                  {cnpjEnriching ? 'Consultando…' : 'Consultar'}
                 </button>
               </div>
 
               {cnpjError && (
-                <p className="flex items-center gap-1.5 text-[11px] text-destructive">
-                  <Warning size={11} /> {cnpjError}
-                </p>
+                <div className="flex items-center gap-1.5 p-2 rounded-lg bg-destructive/8 text-[11px] text-destructive">
+                  <Warning size={11} className="flex-shrink-0" /> {cnpjError}
+                </div>
               )}
 
               {lead.company_name && (
@@ -646,6 +667,9 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                    {lead.cnpj && (
+                      <span className="font-mono text-[10px]">{lead.cnpj}</span>
+                    )}
                     {lead.company_size && (
                       <span><span className="font-medium text-foreground/70">Porte:</span> {lead.company_size}</span>
                     )}
@@ -657,12 +681,6 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     )}
                   </div>
                 </div>
-              )}
-
-              {!lead.company_name && !cnpjError && (
-                <p className="text-[11px] text-muted-foreground/60">
-                  Digite o CNPJ e clique em Consultar para enriquecer com dados da Receita Federal
-                </p>
               )}
             </div>
           </Section>

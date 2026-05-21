@@ -383,8 +383,10 @@ export interface DbSmartList {
 export interface CaptureFormField {
   key: string
   label: string
-  type: 'text' | 'email' | 'phone' | 'textarea'
+  type: 'text' | 'email' | 'phone' | 'textarea' | 'select' | 'number'
   required: boolean
+  options?: string[]  // para tipo 'select'
+  placeholder?: string
 }
 
 export interface DbCaptureForm {
@@ -392,9 +394,12 @@ export interface DbCaptureForm {
   org_id: string
   slug: string
   title: string
+  subtitle: string | null
   description: string | null
   fields: CaptureFormField[]
   theme_color: string
+  background_color: string
+  button_text: string
   active: boolean
   confirmation_message: string
   redirect_url: string | null

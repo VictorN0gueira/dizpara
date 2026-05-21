@@ -3,7 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Link, Plus, Trash, PencilSimple, Copy, QrCode,
   CircleNotch, X, FloppyDisk, ToggleLeft, ToggleRight,
-  ArrowSquareOut, Warning, Check,
+  ArrowSquareOut, Warning, Check, Eye, ArrowUp, ArrowDown,
+  Desktop,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -16,6 +17,18 @@ const DEFAULT_FIELDS: CaptureFormField[] = [
   { key: 'name',  label: 'Nome',      type: 'text',  required: true  },
   { key: 'email', label: 'E-mail',    type: 'email', required: false },
   { key: 'phone', label: 'Telefone',  type: 'phone', required: false },
+]
+
+const THEME_COLORS = [
+  '#0A0A93', '#2563EB', '#0EA5E9', '#06B6D4',
+  '#10B981', '#16A34A', '#F59E0B', '#EA580C',
+  '#EF4444', '#DC2626', '#8B5CF6', '#7C3AED',
+  '#EC4899', '#DB2777', '#64748B', '#18181B',
+]
+
+const BG_COLORS = [
+  '#F8F9FA', '#FFFFFF', '#F0F4FF', '#F0FDF4',
+  '#FFF7ED', '#FDF4FF', '#0A0A93', '#18181B',
 ]
 
 function publicUrl(slug: string) {
@@ -154,7 +167,10 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
 
   return (
     <div className="bg-card border rounded-2xl p-4 flex flex-col gap-3 hover:shadow-sm transition-shadow">
-      {/* Header */}
+      {/* Header strip with theme color */}
+      <div className="h-1.5 rounded-full w-full" style={{ background: form.theme_color }} />
+
+      {/* Title + controls */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg flex-shrink-0 flex items-center justify-center" style={{ background: `${form.theme_color}22` }}>
@@ -162,7 +178,8 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
           </div>
           <div className="min-w-0">
             <p className="font-semibold text-sm leading-tight truncate">{form.title}</p>
-            <p className="text-[11px] text-muted-foreground font-mono">/f/{form.slug}</p>
+            {form.subtitle && <p className="text-[11px] text-muted-foreground truncate">{form.subtitle}</p>}
+            <p className="text-[10px] text-muted-foreground font-mono">/f/{form.slug}</p>
           </div>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
@@ -186,6 +203,9 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
           <p className="text-lg font-bold leading-none">{form.submit_count.toLocaleString('pt-BR')}</p>
           <p className="text-[10px] text-muted-foreground mt-0.5">envios</p>
         </div>
+        <div className="text-right">
+          <p className="text-xs font-medium text-muted-foreground">{form.fields.length} campo{form.fields.length !== 1 ? 's' : ''}</p>
+        </div>
         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${form.active ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400' : 'bg-muted text-muted-foreground'}`}>
           {form.active ? 'Ativo' : 'Inativo'}
         </span>
@@ -200,20 +220,10 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
           {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
           {copied ? 'Copiado!' : 'Copiar link'}
         </button>
-        <button
-          onClick={onQr}
-          title="Ver QR Code"
-          className="p-1.5 rounded-lg border hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
-        >
+        <button onClick={onQr} title="Ver QR Code" className="p-1.5 rounded-lg border hover:bg-muted transition-colors text-muted-foreground hover:text-foreground">
           <QrCode size={14} />
         </button>
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Abrir formulário"
-          className="p-1.5 rounded-lg border hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
-        >
+        <a href={url} target="_blank" rel="noopener noreferrer" title="Abrir formulário" className="p-1.5 rounded-lg border hover:bg-muted transition-colors text-muted-foreground hover:text-foreground">
           <ArrowSquareOut size={14} />
         </a>
       </div>
@@ -238,28 +248,15 @@ function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative bg-card rounded-3xl shadow-2xl p-6 w-full max-w-sm text-center space-y-4">
-        <button onClick={onClose} className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted transition-colors">
-          <X size={16} />
-        </button>
+        <button onClick={onClose} className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted transition-colors"><X size={16} /></button>
         <p className="font-bold text-base">QR Code do formulário</p>
-        <img
-          src={qrSrc}
-          alt="QR Code"
-          className="w-48 h-48 mx-auto rounded-xl border"
-        />
+        <img src={qrSrc} alt="QR Code" className="w-48 h-48 mx-auto rounded-xl border" />
         <p className="text-xs text-muted-foreground break-all font-mono">{url}</p>
         <div className="flex gap-2">
-          <a
-            href={qrSrc}
-            download="qrcode-formulario.png"
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors"
-          >
+          <a href={qrSrc} download="qrcode-formulario.png" className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors">
             Baixar QR Code
           </a>
-          <button
-            onClick={copyEmbed}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors"
-          >
+          <button onClick={copyEmbed} className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors">
             {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
             {copied ? 'Copiado!' : 'Código embed'}
           </button>
@@ -269,13 +266,56 @@ function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
   )
 }
 
+// ── FormPreview ───────────────────────────────────────────────────────────────
+
+function FormPreview({ title, subtitle, description, fields, themeColor, bgColor, buttonText }: {
+  title: string
+  subtitle: string
+  description: string
+  fields: CaptureFormField[]
+  themeColor: string
+  bgColor: string
+  buttonText: string
+}) {
+  const isDark = ['#0A0A93', '#18181B', '#7C3AED', '#DB2777'].includes(bgColor)
+
+  return (
+    <div className="rounded-2xl overflow-hidden shadow-lg border" style={{ background: bgColor }}>
+      <div className="h-1.5 w-full" style={{ background: themeColor }} />
+      <div className="px-6 py-5 space-y-4">
+        <div>
+          <h2 className={`text-lg font-bold leading-tight ${isDark ? 'text-white' : 'text-zinc-800'}`}>{title || 'Título do formulário'}</h2>
+          {subtitle && <p className={`text-xs font-semibold mt-0.5 ${isDark ? 'text-white/70' : ''}`} style={{ color: isDark ? undefined : themeColor }}>{subtitle}</p>}
+          {description && <p className={`text-sm mt-1 ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>{description}</p>}
+        </div>
+        <div className="space-y-3">
+          {fields.map(f => (
+            <div key={f.key} className="space-y-1">
+              <label className={`text-xs font-medium ${isDark ? 'text-white/80' : 'text-zinc-600'}`}>
+                {f.label}{f.required && <span className="text-red-400 ml-0.5">*</span>}
+              </label>
+              <div className={`w-full h-8 rounded-lg border ${isDark ? 'border-white/20 bg-white/10' : 'border-zinc-200 bg-white'}`} />
+            </div>
+          ))}
+        </div>
+        <div className="w-full py-2.5 rounded-xl text-center text-sm font-semibold text-white" style={{ background: themeColor }}>
+          {buttonText || 'Enviar'}
+        </div>
+        <p className={`text-center text-[10px] ${isDark ? 'text-white/30' : 'text-zinc-300'}`}>Powered by DizPara</p>
+      </div>
+    </div>
+  )
+}
+
 // ── FormEditor ────────────────────────────────────────────────────────────────
 
 const FIELD_TYPES: { value: CaptureFormField['type']; label: string }[] = [
-  { value: 'text', label: 'Texto' },
-  { value: 'email', label: 'E-mail' },
-  { value: 'phone', label: 'Telefone' },
-  { value: 'textarea', label: 'Mensagem longa' },
+  { value: 'text',     label: 'Texto curto' },
+  { value: 'email',    label: 'E-mail' },
+  { value: 'phone',    label: 'Telefone' },
+  { value: 'number',   label: 'Número' },
+  { value: 'textarea', label: 'Texto longo' },
+  { value: 'select',   label: 'Lista (select)' },
 ]
 
 function FormEditor({ initial, orgSlug, onClose, onSaved }: {
@@ -285,10 +325,14 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
   onSaved: () => void
 }) {
   const { org } = useOrg()
+  const [tab, setTab] = useState<'config' | 'campos' | 'preview'>('config')
   const [title, setTitle] = useState(initial?.title ?? '')
+  const [subtitle, setSubtitle] = useState(initial?.subtitle ?? '')
   const [slug, setSlug] = useState(initial?.slug ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [themeColor, setThemeColor] = useState(initial?.theme_color ?? '#0A0A93')
+  const [bgColor, setBgColor] = useState(initial?.background_color ?? '#F8F9FA')
+  const [buttonText, setButtonText] = useState(initial?.button_text ?? 'Enviar')
   const [confirmMsg, setConfirmMsg] = useState(initial?.confirmation_message ?? 'Obrigado! Entraremos em contato em breve.')
   const [redirectUrl, setRedirectUrl] = useState(initial?.redirect_url ?? '')
   const [fields, setFields] = useState<CaptureFormField[]>(initial?.fields ?? DEFAULT_FIELDS)
@@ -312,6 +356,16 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
     setFields(f => f.map((field, idx) => idx === i ? { ...field, ...patch } : field))
   }
 
+  function moveField(i: number, dir: -1 | 1) {
+    setFields(prev => {
+      const next = [...prev]
+      const j = i + dir
+      if (j < 0 || j >= next.length) return prev
+      ;[next[i], next[j]] = [next[j], next[i]]
+      return next
+    })
+  }
+
   async function save() {
     if (!title.trim()) { toast.error('Título obrigatório'); return }
     const cleanSlug = slug.trim().replace(/[^a-z0-9-]/g, '').toLowerCase()
@@ -323,9 +377,12 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
       const payload = {
         org_id: org.id,
         title: title.trim(),
+        subtitle: subtitle.trim() || null,
         slug: cleanSlug,
         description: description.trim() || null,
         theme_color: themeColor,
+        background_color: bgColor,
+        button_text: buttonText.trim() || 'Enviar',
         confirmation_message: confirmMsg.trim() || 'Obrigado!',
         redirect_url: redirectUrl.trim() || null,
         fields,
@@ -349,144 +406,220 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
     }
   }
 
-  const THEME_COLORS = ['#0A0A93', '#008BFE', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899']
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-lg bg-card rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+      <div className="relative w-full max-w-2xl bg-card rounded-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+
+        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
           <h3 className="font-bold text-base">{initial ? 'Editar formulário' : 'Novo formulário'}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors"><X size={16} /></button>
+          <div className="flex items-center gap-2">
+            {/* Tabs */}
+            {(['config', 'campos', 'preview'] as const).map(t => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all capitalize ${tab === t ? 'bg-brand-navy text-white' : 'text-muted-foreground hover:bg-muted'}`}
+              >
+                {t === 'config' ? 'Geral' : t === 'campos' ? 'Campos' : <span className="flex items-center gap-1"><Eye size={11} /> Preview</span>}
+              </button>
+            ))}
+            <button onClick={onClose} className="ml-2 p-1.5 rounded-lg hover:bg-muted transition-colors"><X size={16} /></button>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 scrollbar-thin">
+        <div className="flex-1 overflow-y-auto scrollbar-thin">
 
-          {/* Título */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Título</label>
-            <input
-              value={title}
-              onChange={e => handleTitleChange(e.target.value)}
-              placeholder="Ex: Receba nossa proposta"
-              className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
-            />
-          </div>
+          {/* ── TAB: Geral ── */}
+          {tab === 'config' && (
+            <div className="px-6 py-5 space-y-5">
 
-          {/* Slug */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Slug (URL)</label>
-            <div className="flex items-center gap-0 border border-input rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-brand-blue/30 bg-background">
-              <span className="pl-3 text-xs text-muted-foreground whitespace-nowrap select-none">
-                {window.location.origin}/f/
-              </span>
-              <input
-                value={slug}
-                onChange={e => { setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); setSlugErr(null) }}
-                className="flex-1 px-1 py-2 text-sm bg-transparent focus:outline-none font-mono"
-              />
-            </div>
-            {slugErr && <p className="text-xs text-destructive flex items-center gap-1"><Warning size={10} /> {slugErr}</p>}
-          </div>
+              <div className="grid grid-cols-2 gap-4">
+                {/* Título */}
+                <div className="col-span-2 space-y-1.5">
+                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Título *</label>
+                  <input value={title} onChange={e => handleTitleChange(e.target.value)} placeholder="Ex: Receba nossa proposta" className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30" />
+                </div>
 
-          {/* Descrição */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Descrição (opcional)</label>
-            <input
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              placeholder="Breve subtítulo do formulário"
-              className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
-            />
-          </div>
+                {/* Subtítulo */}
+                <div className="col-span-2 space-y-1.5">
+                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Subtítulo <span className="text-muted-foreground/60 normal-case font-normal">(opcional)</span></label>
+                  <input value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex: Resposta em até 24 horas" className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30" />
+                </div>
 
-          {/* Cor do tema */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Cor do tema</label>
-            <div className="flex gap-2 items-center">
-              {THEME_COLORS.map(c => (
-                <button key={c} type="button" onClick={() => setThemeColor(c)}
-                  className={`w-7 h-7 rounded-lg border-2 transition-all ${themeColor === c ? 'border-foreground scale-110' : 'border-transparent'}`}
-                  style={{ background: c }}
-                />
-              ))}
-            </div>
-          </div>
+                {/* Descrição */}
+                <div className="col-span-2 space-y-1.5">
+                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Descrição <span className="text-muted-foreground/60 normal-case font-normal">(opcional)</span></label>
+                  <textarea value={description} onChange={e => setDescription(e.target.value)} rows={2} placeholder="Breve explicação do formulário" className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none" />
+                </div>
 
-          {/* Campos */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Campos do formulário</label>
-              <button type="button" onClick={addField} className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:text-brand-blue/80">
-                <Plus size={10} /> Adicionar campo
-              </button>
-            </div>
-            <div className="space-y-2">
-              {fields.map((f, i) => (
-                <div key={i} className="flex items-center gap-2 p-2 bg-muted/40 rounded-xl border">
-                  <input
-                    value={f.label}
-                    onChange={e => updateField(i, { label: e.target.value })}
-                    placeholder="Rótulo"
-                    className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none"
-                  />
-                  <select
-                    value={f.type}
-                    onChange={e => updateField(i, { type: e.target.value as CaptureFormField['type'] })}
-                    className="text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none"
-                  >
-                    {FIELD_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
-                  <label className="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={f.required}
-                      onChange={e => updateField(i, { required: e.target.checked })}
-                      className="rounded"
+                {/* Slug */}
+                <div className="col-span-2 space-y-1.5">
+                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">URL pública *</label>
+                  <div className="flex items-center gap-0 border border-input rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-brand-blue/30 bg-background">
+                    <span className="pl-3 text-xs text-muted-foreground whitespace-nowrap select-none">{window.location.origin}/f/</span>
+                    <input value={slug} onChange={e => { setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); setSlugErr(null) }} className="flex-1 px-1 py-2 text-sm bg-transparent focus:outline-none font-mono" />
+                  </div>
+                  {slugErr && <p className="text-xs text-destructive flex items-center gap-1"><Warning size={10} /> {slugErr}</p>}
+                </div>
+              </div>
+
+              {/* Cor do botão */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Cor principal (botão e barra)</label>
+                <div className="flex flex-wrap gap-2 items-center">
+                  {THEME_COLORS.map(c => (
+                    <button key={c} type="button" onClick={() => setThemeColor(c)}
+                      className={`w-7 h-7 rounded-lg border-2 transition-all flex-shrink-0 ${themeColor === c ? 'border-foreground scale-110 shadow-md' : 'border-transparent hover:scale-105'}`}
+                      style={{ background: c }}
                     />
-                    Req.
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => removeField(i)}
-                    disabled={fields.length <= 1}
-                    className="text-muted-foreground hover:text-destructive transition-colors flex-shrink-0 disabled:opacity-30"
-                  >
-                    <X size={13} />
-                  </button>
+                  ))}
+                  <div className="relative flex-shrink-0">
+                    <div className="w-7 h-7 rounded-lg border-2 border-dashed border-muted-foreground/40 flex items-center justify-center cursor-pointer hover:border-foreground transition-colors" style={{ background: THEME_COLORS.includes(themeColor) ? 'transparent' : themeColor }}>
+                      <span className="text-[9px] text-muted-foreground font-bold select-none">+</span>
+                    </div>
+                    <input type="color" value={themeColor} onChange={e => setThemeColor(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" title="Cor personalizada" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Cor de fundo */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Cor de fundo do cartão</label>
+                <div className="flex flex-wrap gap-2 items-center">
+                  {BG_COLORS.map(c => (
+                    <button key={c} type="button" onClick={() => setBgColor(c)}
+                      className={`w-7 h-7 rounded-lg border-2 transition-all flex-shrink-0 ${bgColor === c ? 'border-foreground scale-110 shadow-md' : 'border-zinc-200 dark:border-zinc-700 hover:scale-105'}`}
+                      style={{ background: c }}
+                    />
+                  ))}
+                  <div className="relative flex-shrink-0">
+                    <div className="w-7 h-7 rounded-lg border-2 border-dashed border-muted-foreground/40 flex items-center justify-center cursor-pointer hover:border-foreground transition-colors" style={{ background: BG_COLORS.includes(bgColor) ? 'transparent' : bgColor }}>
+                      <span className="text-[9px] text-muted-foreground font-bold select-none">+</span>
+                    </div>
+                    <input type="color" value={bgColor} onChange={e => setBgColor(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" title="Cor personalizada de fundo" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Texto do botão */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Texto do botão</label>
+                <input value={buttonText} onChange={e => setButtonText(e.target.value)} placeholder="Enviar" className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30" />
+              </div>
+
+              {/* Mensagem de confirmação */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Mensagem após envio</label>
+                <input value={confirmMsg} onChange={e => setConfirmMsg(e.target.value)} className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30" />
+              </div>
+
+              {/* Redirect URL */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Redirecionar após envio <span className="text-muted-foreground/60 normal-case font-normal">(opcional)</span></label>
+                <input value={redirectUrl} onChange={e => setRedirectUrl(e.target.value)} placeholder="https://seusite.com/obrigado" className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30" />
+              </div>
+            </div>
+          )}
+
+          {/* ── TAB: Campos ── */}
+          {tab === 'campos' && (
+            <div className="px-6 py-5 space-y-3">
+              <div className="flex items-center justify-between mb-1">
+                <p className="text-xs text-muted-foreground">Arranje os campos arrastando ou usando as setas. O campo <strong>Nome</strong> é mapeado automaticamente para o lead.</p>
+                <button type="button" onClick={addField} className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:text-brand-blue/80 whitespace-nowrap">
+                  <Plus size={10} /> Adicionar campo
+                </button>
+              </div>
+
+              {fields.map((f, i) => (
+                <div key={f.key} className="p-3 bg-muted/40 rounded-xl border space-y-2">
+                  <div className="flex items-center gap-2">
+                    {/* Ordenação */}
+                    <div className="flex flex-col gap-0.5 flex-shrink-0">
+                      <button type="button" onClick={() => moveField(i, -1)} disabled={i === 0} className="text-muted-foreground hover:text-foreground disabled:opacity-20 transition-colors"><ArrowUp size={10} /></button>
+                      <button type="button" onClick={() => moveField(i, 1)} disabled={i === fields.length - 1} className="text-muted-foreground hover:text-foreground disabled:opacity-20 transition-colors"><ArrowDown size={10} /></button>
+                    </div>
+
+                    {/* Rótulo */}
+                    <input value={f.label} onChange={e => updateField(i, { label: e.target.value })} placeholder="Rótulo do campo" className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none" />
+
+                    {/* Tipo */}
+                    <select value={f.type} onChange={e => updateField(i, { type: e.target.value as CaptureFormField['type'] })} className="text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none">
+                      {FIELD_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+
+                    {/* Obrigatório */}
+                    <label className="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer whitespace-nowrap">
+                      <input type="checkbox" checked={f.required} onChange={e => updateField(i, { required: e.target.checked })} className="rounded" />
+                      Req.
+                    </label>
+
+                    <button type="button" onClick={() => removeField(i)} disabled={fields.length <= 1} className="text-muted-foreground hover:text-destructive transition-colors flex-shrink-0 disabled:opacity-30">
+                      <X size={13} />
+                    </button>
+                  </div>
+
+                  {/* Placeholder */}
+                  <input
+                    value={f.placeholder ?? ''}
+                    onChange={e => updateField(i, { placeholder: e.target.value })}
+                    placeholder="Placeholder (opcional)"
+                    className="w-full text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none text-muted-foreground"
+                  />
+
+                  {/* Opções para select */}
+                  {f.type === 'select' && (
+                    <div className="space-y-1">
+                      <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Opções (uma por linha)</p>
+                      <textarea
+                        rows={3}
+                        value={(f.options ?? []).join('\n')}
+                        onChange={e => updateField(i, { options: e.target.value.split('\n').filter(Boolean) })}
+                        placeholder="Opção 1&#10;Opção 2&#10;Opção 3"
+                        className="w-full text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none resize-none"
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
-          </div>
+          )}
 
-          {/* Mensagem de confirmação */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Mensagem após envio</label>
-            <input
-              value={confirmMsg}
-              onChange={e => setConfirmMsg(e.target.value)}
-              className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
-            />
-          </div>
-
-          {/* Redirect URL */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Redirecionar após envio (opcional)</label>
-            <input
-              value={redirectUrl}
-              onChange={e => setRedirectUrl(e.target.value)}
-              placeholder="https://seusite.com/obrigado"
-              className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
-            />
-          </div>
+          {/* ── TAB: Preview ── */}
+          {tab === 'preview' && (
+            <div className="px-6 py-5">
+              <div className="flex items-center gap-2 mb-4 text-xs text-muted-foreground">
+                <Desktop size={13} />
+                <span>Visualização de como o formulário aparecerá para o visitante</span>
+              </div>
+              <FormPreview
+                title={title}
+                subtitle={subtitle}
+                description={description}
+                fields={fields}
+                themeColor={themeColor}
+                bgColor={bgColor}
+                buttonText={buttonText}
+              />
+            </div>
+          )}
         </div>
 
-        <div className="px-6 py-4 border-t flex-shrink-0 flex items-center justify-end gap-3">
-          <Button variant="outline" onClick={onClose} disabled={loading}>Cancelar</Button>
-          <Button onClick={save} disabled={loading}>
-            {loading ? <CircleNotch size={14} className="animate-spin" /> : <FloppyDisk size={14} />}
-            {initial ? 'Salvar alterações' : 'Criar formulário'}
-          </Button>
+        {/* Footer */}
+        <div className="px-6 py-4 border-t flex-shrink-0 flex items-center justify-between gap-3">
+          <button type="button" onClick={() => setTab('preview')} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
+            <Eye size={13} /> Ver preview
+          </button>
+          <div className="flex items-center gap-3">
+            <Button variant="outline" onClick={onClose} disabled={loading}>Cancelar</Button>
+            <Button onClick={save} disabled={loading}>
+              {loading ? <CircleNotch size={14} className="animate-spin" /> : <FloppyDisk size={14} />}
+              {initial ? 'Salvar alterações' : 'Criar formulário'}
+            </Button>
+          </div>
         </div>
       </div>
     </div>
