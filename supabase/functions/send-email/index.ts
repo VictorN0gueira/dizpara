@@ -252,7 +252,7 @@ Deno.serve(async (req) => {
 
   const { data: recipients } = await supabase
     .from('campaign_recipients')
-    .select('id, lead_id, leads(name, email, phone, city, category)')
+    .select('id, lead_id, leads(name, email, phone, city, category, unsubscribed_email)')
     .eq('campaign_id', campaign_id)
     .eq('status', 'pendente')
     .limit(batchSize)
@@ -264,6 +264,12 @@ Deno.serve(async (req) => {
     })
   }
 
+  // ── A/B variants setup ────────────────────────────────────────────────────
+  const bodyVariants = (campaign as Record<string, unknown>).body_variants as { body: string }[] | null
+  const winnerVariantIdx = (campaign as Record<string, unknown>).ab_winner_variant as number | null
+  const variantCount = bodyVariants && bodyVariants.length > 1 ? bodyVariants.length : 1
+  const baseSentCount = (campaign.sent_count as number) ?? 0
+
   let sent = 0
   let failed = 0
   let rateLimited = false
@@ -271,7 +277,19 @@ Deno.serve(async (req) => {
   for (const recipient of recipients) {
     const lead = recipient.leads as {
       name: string; email: string | null; phone?: string; city?: string; category?: string
+      unsubscribed_email?: boolean
     } | null
+
+    // Skip leads that opted out or hard-bounced (LGPD compliance)
+    if (lead?.unsubscribed_email) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: 'Lead descadastrado — não receberá mais e-mails desta organização.',
+        error_kind: 'recipient_blocked',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
 
     if (!lead?.email) {
       await supabase.from('campaign_recipients').update({
@@ -296,7 +314,16 @@ Deno.serve(async (req) => {
         .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
         .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
 
-      const body = applyVars(campaign.body_text ?? '')
+      // ── Select variant: winner if elected, else round-robin ───────────────
+      let variantIdx: number | null = null
+      let rawBodyText = campaign.body_text ?? ''
+      if (bodyVariants && bodyVariants.length > 1) {
+        variantIdx = winnerVariantIdx !== null
+          ? winnerVariantIdx
+          : (baseSentCount + sent + failed) % variantCount
+        rawBodyText = bodyVariants[variantIdx].body
+      }
+      const body = applyVars(rawBodyText)
 
       // ── Corpo HTML + tracking ──────────────────────────────────────────────
       const rawHtml = (campaign as Record<string, unknown>).body_html as string | null ?? null
@@ -304,10 +331,10 @@ Deno.serve(async (req) => {
 
       if (rawHtml) {
         htmlBody = applyVars(rawHtml)
-      } else if (body) {
+      } else if (rawBodyText) {
         // Envolve texto em HTML mínimo para permitir pixel de rastreamento
-        const safe = body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        htmlBody = `<!DOCTYPE html><html><body><pre style="font-family:sans-serif;white-space:pre-wrap;font-size:14px">${safe}</pre></body></html>`
+        const safe = rawBodyText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        htmlBody = `<!DOCTYPE html><html><body><pre style="font-family:sans-serif;white-space:pre-wrap;font-size:14px">${applyVars(safe)}</pre></body></html>`
       }
 
       let trackingLinks: TrackingLink[] = []
@@ -348,6 +375,7 @@ Deno.serve(async (req) => {
       await supabase.from('campaign_recipients').update({
         status: 'enviado',
         sent_at: new Date().toISOString(),
+        variant_index: variantIdx,
       }).eq('id', recipient.id)
       sent++
     } catch (err) {
@@ -369,9 +397,63 @@ Deno.serve(async (req) => {
         error_kind: classified.kind,
       }).eq('id', recipient.id)
       failed++
+
+      // Hard bounce → auto-blacklist so future campaigns skip this lead
+      if (classified.kind === 'recipient_inexistent' || classified.kind === 'recipient_blocked') {
+        supabase.from('leads').update({
+          unsubscribed_email: true,
+          unsubscribed_at: new Date().toISOString(),
+          unsubscribed_reason: 'hard_bounce',
+        }).eq('id', recipient.lead_id).then().catch(() => {})
+      }
     }
 
     await new Promise(r => setTimeout(r, 200))
+  }
+
+  // ── Auto-winner: elect variant after 30% of recipients sent ──────────────
+  if (bodyVariants && bodyVariants.length > 1 && winnerVariantIdx === null && sent > 0) {
+    const totalRecipients = (campaign.total_recipients as number) ?? 0
+    const threshold = Math.ceil(totalRecipients * 0.30)
+    if (baseSentCount + sent >= threshold) {
+      const { data: variantStats } = await supabase
+        .from('campaign_recipients')
+        .select('variant_index, status')
+        .eq('campaign_id', campaign_id)
+        .not('variant_index', 'is', null)
+        .in('status', ['enviado', 'abriu', 'clicou'])
+
+      if (variantStats && variantStats.length > 0) {
+        const stats: Record<number, { sent: number; opened: number }> = {}
+        for (const r of variantStats) {
+          const vi = r.variant_index as number
+          if (stats[vi] === undefined) stats[vi] = { sent: 0, opened: 0 }
+          stats[vi].sent++
+          if (r.status === 'abriu' || r.status === 'clicou') stats[vi].opened++
+        }
+        // Only elect if every variant has ≥5 recipients (avoids premature selection)
+        const allTested = Object.keys(stats).length >= variantCount
+          && Object.values(stats).every(s => s.sent >= 5)
+        if (allTested) {
+          let bestVariant = 0
+          let bestRate = -1
+          for (const [vi, s] of Object.entries(stats)) {
+            const rate = s.opened / s.sent
+            if (rate > bestRate) { bestRate = rate; bestVariant = parseInt(vi) }
+          }
+          await supabase.from('campaigns')
+            .update({ ab_winner_variant: bestVariant })
+            .eq('id', campaign_id)
+          supabase.from('notifications').insert({
+            org_id: campaign.org_id,
+            title: `Variante ${String.fromCharCode(65 + bestVariant)} vence o A/B test`,
+            body: `Na campanha "${campaign.name}", a variante ${String.fromCharCode(65 + bestVariant)} teve ${Math.round(bestRate * 100)}% de abertura. O restante dos envios usará esta variante automaticamente.`,
+            type: 'success',
+            link: `/campaigns/${campaign_id}`,
+          }).then().catch(() => {})
+        }
+      }
+    }
   }
 
   // Atualizar contador diário

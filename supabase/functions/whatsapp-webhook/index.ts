@@ -114,6 +114,28 @@ async function handleMessages(
 
     const body = extractBody(msg)
 
+    // ── Opt-out detection (LGPD) ────────────────────────────────────────────
+    const OPT_OUT = /^\s*(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero|0)\s*$/i
+    if (OPT_OUT.test(body)) {
+      await supabase.from('leads').update({
+        unsubscribed_whatsapp: true,
+        unsubscribed_at: new Date().toISOString(),
+        unsubscribed_reason: 'opt_out',
+      }).eq('id', leadId)
+      // Save opt-out message to history
+      supabase.from('whatsapp_messages').insert({
+        org_id,
+        instance_id: instanceId,
+        lead_id: leadId,
+        phone,
+        direction: 'inbound',
+        body,
+        status: 'delivered',
+        sent_at: new Date().toISOString(),
+      }).then().catch(() => {})
+      continue // Do NOT trigger automations for opt-out
+    }
+
     // Dispara trigger-processor para o evento "message_received"
     fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
       method: 'POST',

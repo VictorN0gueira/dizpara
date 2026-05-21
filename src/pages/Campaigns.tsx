@@ -18,6 +18,10 @@ import {
   CaretLeft,
   CaretRight,
   PencilSimple,
+  ChartBar,
+  Eye,
+  CursorClick,
+  List,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -49,6 +53,8 @@ export default function CampaignsPage() {
   const [page, setPage] = useState(0)
   const [sendingCampaignId, setSendingCampaignId] = useState<string | null>(null)
   const { confirm, dialog } = useAlertDialog()
+
+  const [viewMode, setViewMode] = useState<'lista' | 'comparativo'>('lista')
 
   const { data, isLoading } = useQuery<{ campaigns: DbCampaign[]; count: number }>({
     queryKey: ['campaigns', org?.id, page],
@@ -82,6 +88,21 @@ export default function CampaignsPage() {
       }
     },
     enabled: !!org?.id,
+  })
+
+  const { data: analyticsData } = useQuery<DbCampaign[]>({
+    queryKey: ['campaigns-analytics', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('campaigns')
+        .select('id, name, channel, status, total_recipients, sent_count, failed_count, open_count, click_count, completed_at')
+        .not('status', 'eq', 'rascunho')
+        .gt('sent_count', 0)
+        .order('sent_count', { ascending: false })
+        .limit(30)
+      return (data ?? []) as DbCampaign[]
+    },
+    enabled: !!org?.id && viewMode === 'comparativo',
   })
 
   const campaigns = data?.campaigns ?? []
@@ -223,7 +244,122 @@ export default function CampaignsPage() {
         ))}
       </div>
 
+      {/* View toggle */}
+      <div className="flex gap-1 p-1 bg-muted/50 rounded-xl border border-border/50 w-fit">
+        <button
+          type="button"
+          onClick={() => setViewMode('lista')}
+          className={[
+            'flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
+            viewMode === 'lista' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
+          ].join(' ')}
+        >
+          <List size={13} /> Lista
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('comparativo')}
+          className={[
+            'flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
+            viewMode === 'comparativo' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
+          ].join(' ')}
+        >
+          <ChartBar size={13} /> Comparativo
+        </button>
+      </div>
+
+      {/* ── Analytics view ── */}
+      {viewMode === 'comparativo' && (
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b flex items-center gap-2">
+            <ChartBar size={15} className="text-brand-blue" />
+            <h3 className="font-semibold text-sm">Ranking de campanhas</h3>
+            <span className="text-[11px] text-muted-foreground ml-auto">por volume de envio</span>
+          </div>
+          {!analyticsData || analyticsData.length === 0 ? (
+            <div className="p-10 text-center text-muted-foreground text-sm">
+              Nenhuma campanha com envios ainda.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-muted/30">
+                    <th className="text-left px-5 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-8">#</th>
+                    <th className="text-left px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Campanha</th>
+                    <th className="text-right px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Enviados</th>
+                    <th className="text-right px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Entrega</th>
+                    <th className="text-right px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                      <span className="flex items-center justify-end gap-1"><Eye size={10} /> Abertura</span>
+                    </th>
+                    <th className="text-right px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                      <span className="flex items-center justify-end gap-1"><CursorClick size={10} /> Cliques</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {analyticsData.map((c, idx) => {
+                    const total = c.total_recipients || 1
+                    const sent = c.sent_count || 0
+                    const delivery = sent + c.failed_count > 0 ? Math.round((sent / (sent + c.failed_count)) * 100) : 0
+                    const openRate = c.channel === 'email' && sent > 0 ? Math.round(((c.open_count || 0) / sent) * 100) : null
+                    const clickRate = c.channel === 'email' && sent > 0 ? Math.round(((c.click_count || 0) / sent) * 100) : null
+                    const maxSent = analyticsData[0]?.sent_count || 1
+                    return (
+                      <tr key={c.id} className="hover:bg-muted/30 transition-colors">
+                        <td className="px-5 py-3 text-xs font-bold text-muted-foreground">{idx + 1}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {c.channel === 'email'
+                              ? <EnvelopeSimple size={13} className="text-brand-blue flex-shrink-0" />
+                              : <WhatsappLogo size={13} className="text-green-500 flex-shrink-0" />}
+                            <Link to={`/campaigns/${c.id}`} className="font-medium truncate hover:text-brand-blue transition-colors max-w-[180px]">
+                              {c.name}
+                            </Link>
+                          </div>
+                          <div className="mt-1.5 relative h-1.5 bg-muted rounded-full overflow-hidden w-full max-w-[180px]" style={{ marginLeft: 21 }}>
+                            <div
+                              className="absolute inset-y-0 left-0 bg-brand-blue/40 rounded-full"
+                              style={{ width: `${Math.round((sent / maxSent) * 100)}%` }}
+                            />
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums font-semibold text-sm">{formatNumber(sent)}</td>
+                        <td className="px-4 py-3 text-right">
+                          <span className={`text-sm font-bold tabular-nums ${delivery >= 90 ? 'text-green-600' : delivery >= 70 ? 'text-amber-500' : 'text-destructive'}`}>
+                            {delivery}%
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {openRate !== null ? (
+                            <span className={`text-sm font-bold tabular-nums ${openRate >= 20 ? 'text-brand-cyan' : 'text-muted-foreground'}`}>
+                              {openRate}%
+                            </span>
+                          ) : (
+                            <span className="text-xs text-muted-foreground/40">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {clickRate !== null ? (
+                            <span className={`text-sm font-bold tabular-nums ${clickRate >= 5 ? 'text-purple-500' : 'text-muted-foreground'}`}>
+                              {clickRate}%
+                            </span>
+                          ) : (
+                            <span className="text-xs text-muted-foreground/40">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Campaigns list */}
+      {viewMode === 'lista' && (
       <div className="bg-card border rounded-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b">
           <h3 className="font-semibold text-sm">Todas as campanhas</h3>
@@ -317,6 +453,7 @@ export default function CampaignsPage() {
           </>
         )}
       </div>
+      )}
 
       {showCreate && (
         <CampaignCreateModal

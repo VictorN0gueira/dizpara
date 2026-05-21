@@ -164,6 +164,18 @@ export interface DbLead {
   is_favorite: boolean
   favorited_at: string | null
   notes: string | null
+  // Opt-out / blacklist (migration 044)
+  unsubscribed_email: boolean
+  unsubscribed_whatsapp: boolean
+  unsubscribed_at: string | null
+  unsubscribed_reason: 'opt_out' | 'hard_bounce' | 'spam_report' | 'manual' | null
+  // CNPJ enrichment (migration 047)
+  cnpj: string | null
+  company_name: string | null
+  company_size: string | null
+  company_cnae: string | null
+  company_state: string | null
+  company_status: string | null
   created_at: string
 }
 
@@ -197,6 +209,9 @@ export interface DbCampaign {
   sent_today_date: string | null
   pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | null
   body_variants: { body: string }[] | null
+  ab_winner_variant: number | null
+  open_count: number
+  click_count: number
   created_at: string
   updated_at: string
 }
@@ -232,6 +247,7 @@ export interface DbCampaignRecipient {
   sent_at: string | null
   error_msg: string | null
   error_kind: RecipientErrorKind | null
+  variant_index: number | null
   created_at: string
 }
 
@@ -340,6 +356,53 @@ export interface DbCampaignLog {
   created_at: string
 }
 
+export interface SmartListRule {
+  field: 'status' | 'lead_score' | 'tags' | 'city' | 'state' | 'source' |
+         'has_email' | 'has_phone' | 'is_favorite' |
+         'unsubscribed_email' | 'unsubscribed_whatsapp' |
+         'company_size' | 'company_status'
+  op: 'eq' | 'neq' | 'gte' | 'lte' | 'contains' | 'not_contains'
+  value: string
+}
+
+export interface SmartListDefinition {
+  operator: 'AND'
+  rules: SmartListRule[]
+}
+
+export interface DbSmartList {
+  id: string
+  org_id: string
+  name: string
+  color: string
+  filters: SmartListDefinition
+  created_at: string
+  updated_at: string
+}
+
+export interface CaptureFormField {
+  key: string
+  label: string
+  type: 'text' | 'email' | 'phone' | 'textarea'
+  required: boolean
+}
+
+export interface DbCaptureForm {
+  id: string
+  org_id: string
+  slug: string
+  title: string
+  description: string | null
+  fields: CaptureFormField[]
+  theme_color: string
+  active: boolean
+  confirmation_message: string
+  redirect_url: string | null
+  submit_count: number
+  created_at: string
+  updated_at: string
+}
+
 export interface DbEmailTrackingLink {
   id: string
   recipient_id: string
@@ -424,6 +487,16 @@ export interface Database {
         DbEmailTrackingLink,
         Omit<DbEmailTrackingLink, 'id' | 'created_at'>,
         Partial<Omit<DbEmailTrackingLink, 'id' | 'created_at'>>
+      >
+      smart_lists: TableDef<
+        DbSmartList,
+        Omit<DbSmartList, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbSmartList, 'id' | 'created_at'>>
+      >
+      capture_forms: TableDef<
+        DbCaptureForm,
+        Omit<DbCaptureForm, 'id' | 'created_at' | 'updated_at' | 'submit_count'>,
+        Partial<Omit<DbCaptureForm, 'id' | 'created_at'>>
       >
     }
     Views: Record<string, never>

@@ -20,6 +20,8 @@ import {
   ListChecks,
   Shield,
   Star,
+  FunnelSimple,
+  LinkSimple,
 } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
@@ -53,6 +55,8 @@ const navGroups: NavGroup[] = [
       { label: 'Leads', href: '/leads', icon: Users },
       { label: 'Favoritos', href: '/leads?fav=true', icon: Star },
       { label: 'Grupos', href: '/groups', icon: UsersThree },
+      { label: 'Smart Lists', href: '/smart-lists', icon: FunnelSimple },
+      { label: 'Formulários', href: '/forms', icon: LinkSimple },
     ],
   },
   {

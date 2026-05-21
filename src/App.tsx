@@ -6,6 +6,7 @@ import { Logo } from '@/components/ui/Logo'
 // Eager — public pages
 import LandingPage from '@/pages/Landing'
 import AuthPage from '@/pages/Auth'
+import CaptureFormPublicPage from '@/pages/CaptureFormPublic'
 import AjudaPage from '@/pages/legal/Ajuda'
 import TermosPage from '@/pages/legal/Termos'
 import PrivacidadePage from '@/pages/legal/Privacidade'
@@ -30,6 +31,8 @@ const CalendarPage = lazy(() => import('@/pages/CalendarPage'))
 const LeadGroupsPage = lazy(() => import('@/pages/LeadGroups'))
 const LeadGroupDetailPage = lazy(() => import('@/pages/LeadGroupDetail'))
 const AutomationsPage = lazy(() => import('@/pages/Automations'))
+const SmartListsPage  = lazy(() => import('@/pages/SmartLists'))
+const FormsPage       = lazy(() => import('@/pages/Forms'))
 
 // Lazy — admin pages
 const AdminDashboardPage = lazy(() => import('@/pages/admin/AdminDashboard'))
@@ -93,6 +96,9 @@ export default function App() {
           }
         />
 
+        {/* Formulário público de captura — sem auth */}
+        <Route path="/f/:slug" element={<CaptureFormPublicPage />} />
+
         {/* Public legal/info pages */}
         <Route path="/ajuda" element={<AjudaPage />} />
         <Route path="/termos" element={<TermosPage />} />
@@ -127,6 +133,7 @@ export default function App() {
           <Route path="/leads" element={<Suspense fallback={<PageLoadingFallback />}><LeadsPage /></Suspense>} />
           <Route path="/groups" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupsPage /></Suspense>} />
           <Route path="/groups/:id" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupDetailPage /></Suspense>} />
+          <Route path="/smart-lists" element={<Suspense fallback={<PageLoadingFallback />}><SmartListsPage /></Suspense>} />
           <Route path="/campaigns" element={<Suspense fallback={<PageLoadingFallback />}><CampaignsPage /></Suspense>} />
           <Route path="/campaigns/:id" element={<Suspense fallback={<PageLoadingFallback />}><CampaignDetailPage /></Suspense>} />
           <Route path="/calendar" element={<Suspense fallback={<PageLoadingFallback />}><CalendarPage /></Suspense>} />
@@ -134,6 +141,7 @@ export default function App() {
           <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><BillingPage /></Suspense>} />
           <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />
           <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><AutomationsPage /></Suspense>} />
+          <Route path="/forms" element={<Suspense fallback={<PageLoadingFallback />}><FormsPage /></Suspense>} />
 
           {/* Admin (platform admins only — guard via RequireAdmin redireciona pra /dashboard) */}
           <Route path="/admin/dashboard" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminDashboardPage /></RequireAdmin></Suspense>} />

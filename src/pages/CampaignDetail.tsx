@@ -24,6 +24,8 @@ import {
   Prohibit,
   Eye,
   CursorClick,
+  Shuffle,
+  Trophy,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -313,6 +315,22 @@ export default function CampaignDetailPage() {
   const openRate  = isEmail && campaign.sent_count > 0 ? Math.round((openedCount  / campaign.sent_count) * 100) : null
   const clickRate = isEmail && campaign.sent_count > 0 ? Math.round((clickedCount / campaign.sent_count) * 100) : null
 
+  // ── A/B variant stats ─────────────────────────────────────────────────────
+  const hasVariants = (campaign.body_variants?.length ?? 0) > 1
+  const abWinner = campaign.ab_winner_variant as number | null | undefined
+  const variantStats = hasVariants ? (() => {
+    const stats: Record<number, { sent: number; opened: number; clicked: number }> = {}
+    for (const r of recipients ?? []) {
+      if (r.variant_index == null) continue
+      const vi = r.variant_index
+      if (!stats[vi]) stats[vi] = { sent: 0, opened: 0, clicked: 0 }
+      if (r.status !== 'pendente' && r.status !== 'falhou') stats[vi].sent++
+      if (r.status === 'abriu' || r.status === 'clicou') stats[vi].opened++
+      if (r.status === 'clicou') stats[vi].clicked++
+    }
+    return stats
+  })() : null
+
   // ── Progresso e ETA ───────────────────────────────────────────────────────
   const processed = (campaign?.sent_count ?? 0) + (campaign?.failed_count ?? 0)
   const total = campaign?.total_recipients ?? 0
@@ -520,6 +538,70 @@ export default function CampaignDetailPage() {
           </div>
         ))}
       </div>
+
+      {/* ── A/B Test variant breakdown ── */}
+      {hasVariants && variantStats && Object.keys(variantStats).length > 0 && (
+        <div className="bg-card border rounded-xl p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Shuffle size={14} className="text-brand-blue" />
+            <h3 className="text-sm font-semibold">Resultado do Teste A/B</h3>
+            {abWinner != null && (
+              <span className="flex items-center gap-1 text-[11px] font-bold text-amber-600 bg-amber-100 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
+                <Trophy size={10} weight="fill" /> Vencedor: {String.fromCharCode(65 + abWinner)}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {(campaign.body_variants ?? []).map((v, vi) => {
+              const s = variantStats[vi] ?? { sent: 0, opened: 0, clicked: 0 }
+              const openPct = s.sent > 0 ? Math.round((s.opened / s.sent) * 100) : 0
+              const isWinner = abWinner === vi
+              return (
+                <div
+                  key={vi}
+                  className={`rounded-xl p-3.5 border transition-all ${
+                    isWinner
+                      ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/20'
+                      : 'border-border bg-muted/30'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span className={`text-xs font-bold px-2 py-0.5 rounded-lg ${
+                      isWinner ? 'bg-amber-500 text-white' : 'bg-muted text-muted-foreground'
+                    }`}>
+                      Variante {String.fromCharCode(65 + vi)}
+                    </span>
+                    {isWinner && <Trophy size={13} className="text-amber-500" weight="fill" />}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground line-clamp-2 mb-2 font-mono">
+                    {v.body.slice(0, 60)}{v.body.length > 60 ? '…' : ''}
+                  </p>
+                  <div className="grid grid-cols-3 gap-1 text-center">
+                    <div>
+                      <p className="text-sm font-bold">{s.sent}</p>
+                      <p className="text-[10px] text-muted-foreground">Enviados</p>
+                    </div>
+                    <div>
+                      <p className={`text-sm font-bold ${isWinner ? 'text-amber-600' : ''}`}>{openPct}%</p>
+                      <p className="text-[10px] text-muted-foreground">Abertura</p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold">{s.clicked}</p>
+                      <p className="text-[10px] text-muted-foreground">Cliques</p>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          {abWinner == null && (
+            <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+              <Shuffle size={10} />
+              Envio distribuído entre as variantes. O vencedor é eleito automaticamente ao atingir 30% dos envios.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* ── Banner de progresso em tempo real (somente WhatsApp em andamento) ── */}
       {campaign.status === 'enviando' && !isEmail && (

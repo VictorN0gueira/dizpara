@@ -24,6 +24,7 @@ import {
   CircleNotch,
   Warning,
   CheckCircle,
+  GoogleLogo,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -268,6 +269,176 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
   )
 }
 
+// ── Google Sheets Import Modal ────────────────────────────────────────────────
+function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const { org } = useOrg()
+  const [url, setUrl] = useState('')
+  const [rows, setRows] = useState<CsvRow[]>([])
+  const [fetching, setFetching] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [done, setDone] = useState<{ inserted: number; skipped: number } | null>(null)
+  const [fetchErr, setFetchErr] = useState<string | null>(null)
+
+  async function fetchSheet() {
+    if (!url.trim()) return
+    if (!url.includes('docs.google.com/spreadsheets')) {
+      setFetchErr('Cole um link do Google Sheets (docs.google.com/spreadsheets/…)')
+      return
+    }
+    setFetching(true)
+    setFetchErr(null)
+    setRows([])
+    try {
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/fetch-sheet`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
+        body: JSON.stringify({ url: url.trim() }),
+      })
+      const data = await res.json()
+      if (!res.ok) { setFetchErr(data.error ?? 'Erro ao buscar planilha'); return }
+      const parsed = parseCSV(data.csv as string)
+      if (parsed.length === 0) { setFetchErr('Nenhum lead encontrado. A planilha precisa ter uma coluna "nome" ou "name".'); return }
+      setRows(parsed)
+    } catch {
+      setFetchErr('Erro de rede ao buscar planilha.')
+    } finally {
+      setFetching(false)
+    }
+  }
+
+  async function doImport() {
+    if (!org || rows.length === 0) return
+    setImporting(true)
+    let inserted = 0; let skipped = 0
+    const BATCH = 50
+    for (let i = 0; i < rows.length; i += BATCH) {
+      const batch = rows.slice(i, i + BATCH).map(r => ({
+        org_id: org.id,
+        name: r.name.trim(),
+        email: r.email.trim() || null,
+        phone: r.phone.trim() || null,
+        category: r.category.trim() || null,
+        address: r.address.trim() || null,
+        city: r.city.trim() || null,
+        state: r.state.trim().toUpperCase().slice(0, 2) || null,
+        website: r.website.trim() || null,
+        rating: r.rating ? Number(r.rating) : null,
+        status: (['novo', 'em_contato', 'convertido', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
+        tags: r.tags ? r.tags.split(';').map(t => t.trim()).filter(Boolean) : [],
+        source: 'csv' as const,
+        source_id: null,
+        custom_fields: {},
+      }))
+      const { data, error } = await (db as any).from('leads').upsert(batch, { onConflict: 'org_id,source,source_id', ignoreDuplicates: true }).select('id')
+      if (error) {
+        for (const row of batch) {
+          const { error: e2 } = await (db as any).from('leads').insert(row)
+          if (e2) skipped++; else inserted++
+        }
+      } else {
+        inserted += (data?.length ?? batch.length)
+        skipped += batch.length - (data?.length ?? batch.length)
+      }
+    }
+    setImporting(false)
+    setDone({ inserted, skipped })
+    onSuccess()
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-lg bg-card rounded-2xl shadow-2xl overflow-hidden animate-scale-in">
+        <div className="flex items-center justify-between px-6 py-4 border-b">
+          <div>
+            <h3 className="font-bold text-base flex items-center gap-2">
+              <GoogleLogo size={16} weight="fill" className="text-[#EA4335]" /> Importar do Google Sheets
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">A planilha deve estar compartilhada publicamente ("Qualquer pessoa com o link")</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors"><X size={16} /></button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {done ? (
+            <div className="text-center py-6 space-y-3">
+              <CheckCircle size={40} weight="fill" className="mx-auto text-green-500" />
+              <div>
+                <p className="font-bold text-lg">{done.inserted} leads importados</p>
+                {done.skipped > 0 && <p className="text-sm text-muted-foreground">{done.skipped} ignorados (erro ou duplicata)</p>}
+              </div>
+              <Button onClick={onClose}>Fechar</Button>
+            </div>
+          ) : (
+            <>
+              <div className="flex gap-2">
+                <input
+                  value={url}
+                  onChange={e => { setUrl(e.target.value); setFetchErr(null) }}
+                  onKeyDown={e => { if (e.key === 'Enter') fetchSheet() }}
+                  placeholder="https://docs.google.com/spreadsheets/d/..."
+                  className="flex-1 border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 font-mono text-xs"
+                />
+                <Button onClick={fetchSheet} disabled={fetching || !url.trim()} variant="outline">
+                  {fetching ? <CircleNotch size={14} className="animate-spin" /> : 'Buscar'}
+                </Button>
+              </div>
+
+              {fetchErr && (
+                <div className="flex items-center gap-2 text-sm text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
+                  <Warning size={14} weight="fill" /> {fetchErr}
+                </div>
+              )}
+
+              <div className="bg-muted/50 rounded-xl p-3 text-xs text-muted-foreground">
+                <p className="font-semibold text-foreground mb-1">Como compartilhar a planilha:</p>
+                <p>No Google Sheets: <strong>Arquivo → Compartilhar → Qualquer pessoa com o link → Leitor</strong></p>
+              </div>
+
+              {rows.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle size={14} className="text-green-500 flex-shrink-0" />
+                    <span><strong>{rows.length}</strong> leads encontrados</span>
+                  </div>
+                  <div className="max-h-36 overflow-y-auto rounded-xl border text-xs">
+                    <table className="w-full">
+                      <thead className="sticky top-0 bg-muted/80">
+                        <tr>{['Nome', 'Email', 'Telefone', 'Cidade'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {rows.slice(0, 10).map((r, i) => (
+                          <tr key={i} className="border-t">
+                            <td className="px-3 py-1.5 truncate max-w-[100px]">{r.name}</td>
+                            <td className="px-3 py-1.5 truncate max-w-[120px] text-muted-foreground">{r.email || '—'}</td>
+                            <td className="px-3 py-1.5 text-muted-foreground">{r.phone || '—'}</td>
+                            <td className="px-3 py-1.5 text-muted-foreground">{r.city || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {rows.length > 10 && <p className="text-center py-2 text-muted-foreground">+ {rows.length - 10} mais...</p>}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {!done && rows.length > 0 && (
+          <div className="px-6 pb-5 flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+            <Button onClick={doImport} disabled={importing}>
+              {importing ? <><CircleNotch size={14} className="animate-spin" /> Importando...</> : <>Importar {rows.length} leads</>}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 const PAGE_SIZE = 20
 
 const statusConfig: Record<LeadStatus, { label: string; variant: 'default' | 'cyan' | 'success' | 'destructive' | 'secondary'; dot: string; bg: string; text: string }> = {
@@ -312,6 +483,7 @@ export default function LeadsPage() {
   const [showSearch, setShowSearch] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const [showGSheetsImport, setShowGSheetsImport] = useState(false)
   const [editingLead, setEditingLead] = useState<DbLead | null>(null)
   const [viewingLead, setViewingLead] = useState<DbLead | null>(null)
   const [bulkTagAction, setBulkTagAction] = useState<'add' | 'remove' | null>(null)
@@ -641,6 +813,10 @@ export default function LeadsPage() {
           <Button variant="outline" onClick={() => setShowImport(true)}>
             <UploadSimple size={16} weight="bold" />
             Importar CSV
+          </Button>
+          <Button variant="outline" onClick={() => setShowGSheetsImport(true)} title="Importar do Google Sheets">
+            <GoogleLogo size={16} weight="fill" className="text-[#EA4335]" />
+            Google Sheets
           </Button>
           <Button variant="outline" onClick={() => setShowCreate(true)}>
             <Plus size={16} weight="bold" />
@@ -1004,6 +1180,12 @@ export default function LeadsPage() {
           onSuccess={handleSuccess}
         />
       )}
+      {showGSheetsImport && (
+        <GoogleSheetsImportModal
+          onClose={() => setShowGSheetsImport(false)}
+          onSuccess={handleSuccess}
+        />
+      )}
       {showSearch && (
         <LeadSearchModal
           onClose={() => setShowSearch(false)}
@@ -1166,6 +1348,11 @@ function LeadRow({
             {lead.name}
           </button>
           <LeadScoreBadge score={lead.lead_score} size="sm" />
+          {lead.cnpj && (
+            <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 flex-shrink-0 font-medium" title={`CNPJ: ${lead.cnpj}`}>
+              CNPJ ✓
+            </span>
+          )}
           {lead.source === 'manual' && (
             <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 flex-shrink-0 font-medium" title="Contato manual — não consumiu cota">
               contato

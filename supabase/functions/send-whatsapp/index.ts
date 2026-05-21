@@ -267,7 +267,7 @@ Deno.serve(async (req) => {
   // Buscar próximo lote de destinatários pendentes
   const { data: recipients } = await supabase
     .from('campaign_recipients')
-    .select('id, lead_id, leads(name, phone, email, city, category)')
+    .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp)')
     .eq('campaign_id', campaign_id)
     .eq('status', 'pendente')
     .limit(batchSize)
@@ -372,7 +372,19 @@ Deno.serve(async (req) => {
     const lead = recipient.leads as {
       name: string; phone: string | null; email?: string | null
       city?: string | null; category?: string | null
+      unsubscribed_whatsapp?: boolean
     } | null
+
+    // Skip leads that opted out via WhatsApp STOP message
+    if (lead?.unsubscribed_whatsapp) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
+        error_kind: 'recipient_blocked',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
 
     if (!lead?.phone) {
       await supabase.from('campaign_recipients').update({
@@ -390,10 +402,16 @@ Deno.serve(async (req) => {
 
     try {
       const now = new Date()
-      // Sortear variante de mensagem aleatoriamente por destinatário (anti-ban A/B/C)
-      const rawBody = bodyVariants && bodyVariants.length > 0
-        ? bodyVariants[Math.floor(Math.random() * bodyVariants.length)].body
-        : (campaign.body_text ?? '')
+      // Select variant: use winner if elected, else random (anti-ban A/B/C)
+      const winnerVariantIdx = (campaign as Record<string, unknown>).ab_winner_variant as number | null
+      let variantIdx: number | null = null
+      let rawBody = campaign.body_text ?? ''
+      if (bodyVariants && bodyVariants.length > 0) {
+        variantIdx = winnerVariantIdx !== null
+          ? winnerVariantIdx
+          : Math.floor(Math.random() * bodyVariants.length)
+        rawBody = bodyVariants[variantIdx].body
+      }
       // Escapa $ porque .replace() trata $$, $&, $1 etc. como padrões especiais no replacement
       const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
       const body = rawBody
@@ -449,6 +467,7 @@ Deno.serve(async (req) => {
       await supabase.from('campaign_recipients').update({
         status: 'enviado',
         sent_at: new Date().toISOString(),
+        variant_index: variantIdx,
       }).eq('id', recipient.id)
       sent++
     } catch (err) {

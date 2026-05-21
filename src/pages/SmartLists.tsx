@@ -1,0 +1,477 @@
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  FunnelSimple, Plus, Trash, PencilSimple, Users,
+  CircleNotch, X, FloppyDisk, Lightning,
+} from '@phosphor-icons/react'
+import { supabase, db } from '@/lib/supabase'
+import { useOrg } from '@/contexts/OrgContext'
+import { Button } from '@/components/ui/button'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { toast } from 'sonner'
+import type { DbSmartList, SmartListRule, SmartListDefinition, DbLead } from '@/types/database'
+
+// ── Filter helpers ────────────────────────────────────────────────────────────
+
+const FIELD_OPTIONS: { value: SmartListRule['field']; label: string; type: 'enum' | 'number' | 'text' | 'bool' | 'tag' }[] = [
+  { value: 'status',                label: 'Status do lead',       type: 'enum' },
+  { value: 'lead_score',            label: 'Score',                type: 'number' },
+  { value: 'tags',                  label: 'Tag',                  type: 'tag' },
+  { value: 'city',                  label: 'Cidade',               type: 'text' },
+  { value: 'state',                 label: 'Estado (UF)',          type: 'text' },
+  { value: 'source',                label: 'Origem',               type: 'enum' },
+  { value: 'has_email',             label: 'Tem e-mail',           type: 'bool' },
+  { value: 'has_phone',             label: 'Tem telefone',         type: 'bool' },
+  { value: 'is_favorite',           label: 'Favorito',             type: 'bool' },
+  { value: 'unsubscribed_email',    label: 'Descadastrado email',  type: 'bool' },
+  { value: 'unsubscribed_whatsapp', label: 'Descadastrado WA',     type: 'bool' },
+  { value: 'company_size',          label: 'Porte da empresa',     type: 'text' },
+  { value: 'company_status',        label: 'Situação CNPJ',        type: 'text' },
+]
+
+const OP_BY_TYPE: Record<string, { value: SmartListRule['op']; label: string }[]> = {
+  enum:   [{ value: 'eq', label: 'é igual a' }, { value: 'neq', label: 'não é' }],
+  number: [{ value: 'gte', label: '≥' }, { value: 'lte', label: '≤' }],
+  text:   [{ value: 'contains', label: 'contém' }, { value: 'eq', label: 'é exatamente' }],
+  tag:    [{ value: 'contains', label: 'tem a tag' }, { value: 'not_contains', label: 'não tem a tag' }],
+  bool:   [{ value: 'eq', label: '' }],
+}
+
+const ENUM_VALUES: Partial<Record<SmartListRule['field'], { value: string; label: string }[]>> = {
+  status: [
+    { value: 'novo', label: 'Novo' },
+    { value: 'em_contato', label: 'Em contato' },
+    { value: 'convertido', label: 'Convertido' },
+    { value: 'descartado', label: 'Descartado' },
+  ],
+  source: [
+    { value: 'google_maps', label: 'Google Maps' },
+    { value: 'manual', label: 'Manual' },
+    { value: 'csv', label: 'CSV' },
+  ],
+}
+
+const BOOL_VALUES = [{ value: 'true', label: 'Sim' }, { value: 'false', label: 'Não' }]
+
+function applyFilters(
+  query: ReturnType<typeof supabase['from']>,
+  rules: SmartListRule[],
+): ReturnType<typeof supabase['from']> {
+  // deno-lint-ignore no-explicit-any
+  let q = query as any
+  for (const rule of rules) {
+    const { field, op, value } = rule
+    switch (field) {
+      case 'lead_score':
+        if (op === 'gte') q = q.gte('lead_score', Number(value))
+        else if (op === 'lte') q = q.lte('lead_score', Number(value))
+        break
+      case 'status':
+      case 'source':
+        if (op === 'eq') q = q.eq(field, value)
+        else if (op === 'neq') q = q.neq(field, value)
+        break
+      case 'tags':
+        if (op === 'contains') q = q.contains('tags', [value])
+        else if (op === 'not_contains') q = q.not('tags', 'cs', `{${value}}`)
+        break
+      case 'city':
+      case 'state':
+        if (op === 'contains') q = q.ilike(field, `%${value}%`)
+        else if (op === 'eq') q = q.ilike(field, value)
+        break
+      case 'has_email':
+        if (value === 'true') q = q.not('email', 'is', null)
+        else q = q.is('email', null)
+        break
+      case 'has_phone':
+        if (value === 'true') q = q.not('phone', 'is', null)
+        else q = q.is('phone', null)
+        break
+      case 'is_favorite':
+        q = q.eq('is_favorite', value === 'true')
+        break
+      case 'unsubscribed_email':
+        q = q.eq('unsubscribed_email', value === 'true')
+        break
+      case 'unsubscribed_whatsapp':
+        q = q.eq('unsubscribed_whatsapp', value === 'true')
+        break
+      case 'company_size':
+      case 'company_status':
+        if (op === 'contains') q = q.ilike(field, `%${value}%`)
+        else if (op === 'eq') q = q.ilike(field, value)
+        break
+    }
+  }
+  return q
+}
+
+export async function resolveSmartList(orgId: string, filters: SmartListDefinition): Promise<string[]> {
+  let q = supabase.from('leads').select('id').eq('org_id', orgId)
+  q = applyFilters(q, filters.rules)
+  const { data } = await q
+  return (data ?? []).map((r: { id: string }) => r.id)
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
+const COLORS = ['#3B82F6', '#06B6D4', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#F97316']
+
+export default function SmartListsPage() {
+  const { org } = useOrg()
+  const qc = useQueryClient()
+  const { confirm, dialog } = useAlertDialog()
+  const [showEditor, setShowEditor] = useState(false)
+  const [editing, setEditing] = useState<DbSmartList | null>(null)
+
+  const { data: lists = [], isLoading } = useQuery<DbSmartList[]>({
+    queryKey: ['smart-lists', org?.id],
+    queryFn: async () => {
+      const { data } = await db.from('smart_lists').select('*').order('created_at', { ascending: false })
+      return (data ?? []) as DbSmartList[]
+    },
+    enabled: !!org?.id,
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await db.from('smart_lists').delete().eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['smart-lists'] }); toast.success('Lista excluída') },
+    onError: () => toast.error('Erro ao excluir'),
+  })
+
+  function openNew() { setEditing(null); setShowEditor(true) }
+  function openEdit(list: DbSmartList) { setEditing(list); setShowEditor(true) }
+
+  return (
+    <div className="space-y-6">
+      {dialog}
+
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold">Smart Lists</h2>
+          <p className="text-sm text-muted-foreground mt-1">Segmentos dinâmicos que se atualizam automaticamente</p>
+        </div>
+        <Button onClick={openNew}><Plus size={16} weight="bold" /> Nova smart list</Button>
+      </div>
+
+      {isLoading ? (
+        <div className="flex justify-center py-12"><CircleNotch size={24} className="animate-spin text-muted-foreground/40" /></div>
+      ) : lists.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-16 text-center space-y-3 bg-card rounded-2xl border">
+          <div className="w-14 h-14 rounded-2xl bg-brand-blue/10 flex items-center justify-center">
+            <FunnelSimple size={26} className="text-brand-blue" />
+          </div>
+          <p className="text-lg font-semibold">Nenhuma smart list ainda</p>
+          <p className="text-sm text-muted-foreground max-w-xs">
+            Crie segmentos de leads com filtros dinâmicos para usar em campanhas sem precisar selecionar manualmente.
+          </p>
+          <Button onClick={openNew} className="mt-2"><Plus size={15} weight="bold" /> Criar primeira smart list</Button>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {lists.map(list => (
+            <SmartListCard
+              key={list.id}
+              list={list}
+              orgId={org!.id}
+              onEdit={() => openEdit(list)}
+              onDelete={() => confirm({
+                title: `Excluir "${list.name}"?`,
+                description: 'A lista será excluída permanentemente. Campanhas que usaram esta lista não são afetadas.',
+                onConfirm: () => deleteMutation.mutate(list.id),
+              })}
+            />
+          ))}
+        </div>
+      )}
+
+      {showEditor && (
+        <SmartListEditor
+          initial={editing}
+          onClose={() => setShowEditor(false)}
+          onSaved={() => { qc.invalidateQueries({ queryKey: ['smart-lists'] }); setShowEditor(false) }}
+        />
+      )}
+    </div>
+  )
+}
+
+// ── SmartListCard ─────────────────────────────────────────────────────────────
+
+function SmartListCard({ list, orgId, onEdit, onDelete }: {
+  list: DbSmartList
+  orgId: string
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const { data: count, isLoading } = useQuery<number>({
+    queryKey: ['smart-list-count', list.id, list.filters],
+    queryFn: async () => {
+      let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', orgId)
+      q = applyFilters(q, list.filters.rules)
+      const { count: c } = await q
+      return c ?? 0
+    },
+    staleTime: 60_000,
+  })
+
+  const ruleCount = list.filters.rules.length
+
+  return (
+    <div className="bg-card border rounded-2xl p-4 flex flex-col gap-3 hover:shadow-sm transition-shadow">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg flex-shrink-0 flex items-center justify-center" style={{ background: `${list.color}22` }}>
+            <FunnelSimple size={15} style={{ color: list.color }} weight="fill" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-semibold text-sm leading-tight truncate">{list.name}</p>
+            <p className="text-[11px] text-muted-foreground">{ruleCount} filtro{ruleCount !== 1 ? 's' : ''}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1 flex-shrink-0">
+          <button onClick={onEdit} className="p-1.5 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground">
+            <PencilSimple size={13} />
+          </button>
+          <button onClick={onDelete} className="p-1.5 rounded-lg hover:bg-destructive/10 transition-colors text-muted-foreground hover:text-destructive">
+            <Trash size={13} />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-muted/50 border">
+        <Users size={14} className="text-brand-blue flex-shrink-0" />
+        {isLoading ? (
+          <CircleNotch size={13} className="animate-spin text-muted-foreground/40" />
+        ) : (
+          <span className="text-sm font-bold">{count?.toLocaleString('pt-BR') ?? 0} lead{count !== 1 ? 's' : ''}</span>
+        )}
+        <span className="text-[11px] text-muted-foreground ml-auto">agora</span>
+      </div>
+
+      <div className="space-y-1">
+        {list.filters.rules.slice(0, 3).map((r, i) => (
+          <p key={i} className="text-[11px] text-muted-foreground truncate">
+            <span className="font-medium text-foreground/70">{FIELD_OPTIONS.find(f => f.value === r.field)?.label ?? r.field}</span>
+            {' '}{OP_BY_TYPE[FIELD_OPTIONS.find(f => f.value === r.field)?.type ?? 'text']?.find(o => o.value === r.op)?.label ?? r.op}{' '}
+            <span className="font-medium text-foreground/70">{r.value}</span>
+          </p>
+        ))}
+        {list.filters.rules.length > 3 && (
+          <p className="text-[10px] text-muted-foreground/60">+{list.filters.rules.length - 3} filtro{list.filters.rules.length - 3 !== 1 ? 's' : ''}</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ── SmartListEditor ───────────────────────────────────────────────────────────
+
+function SmartListEditor({ initial, onClose, onSaved }: {
+  initial: DbSmartList | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const { org } = useOrg()
+  const [name, setName] = useState(initial?.name ?? '')
+  const [color, setColor] = useState(initial?.color ?? COLORS[0])
+  const [rules, setRules] = useState<SmartListRule[]>(initial?.filters.rules ?? [])
+  const [loading, setLoading] = useState(false)
+  const [previewCount, setPreviewCount] = useState<number | null>(null)
+  const [previewing, setPreviewing] = useState(false)
+
+  function addRule() {
+    setRules(prev => [...prev, { field: 'status', op: 'eq', value: 'novo' }])
+  }
+
+  function removeRule(i: number) {
+    setRules(prev => prev.filter((_, idx) => idx !== i))
+  }
+
+  function updateRule(i: number, partial: Partial<SmartListRule>) {
+    setRules(prev => prev.map((r, idx) => idx === i ? { ...r, ...partial } : r))
+  }
+
+  async function preview() {
+    if (!org) return
+    setPreviewing(true)
+    try {
+      let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', org.id)
+      q = applyFilters(q, rules)
+      const { count } = await q
+      setPreviewCount(count ?? 0)
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  async function save() {
+    if (!name.trim()) { toast.error('Nome obrigatório'); return }
+    if (!org) return
+    setLoading(true)
+    try {
+      const payload = { name: name.trim(), color, filters: { operator: 'AND' as const, rules }, org_id: org.id, updated_at: new Date().toISOString() }
+      if (initial) {
+        const { error } = await db.from('smart_lists').update(payload).eq('id', initial.id)
+        if (error) throw error
+      } else {
+        const { error } = await db.from('smart_lists').insert(payload)
+        if (error) throw error
+      }
+      toast.success(initial ? 'Lista atualizada' : 'Smart list criada')
+      onSaved()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao salvar')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-lg bg-card rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
+          <h3 className="font-bold text-base">{initial ? 'Editar smart list' : 'Nova smart list'}</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors"><X size={16} /></button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {/* Name + color */}
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Nome</label>
+              <input
+                value={name}
+                onChange={e => setName(e.target.value)}
+                placeholder="Ex: Leads quentes de SP"
+                className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Cor</label>
+              <div className="flex gap-2">
+                {COLORS.map(c => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setColor(c)}
+                    className={`w-7 h-7 rounded-lg border-2 transition-all ${color === c ? 'border-foreground scale-110' : 'border-transparent'}`}
+                    style={{ background: c }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Filter rules */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Filtros (AND)</label>
+              <button
+                type="button"
+                onClick={addRule}
+                className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:text-brand-blue/80"
+              >
+                <Plus size={10} /> Adicionar filtro
+              </button>
+            </div>
+
+            {rules.length === 0 ? (
+              <div className="py-4 text-center text-sm text-muted-foreground border-2 border-dashed rounded-xl">
+                Sem filtros = todos os leads da organização
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {rules.map((rule, i) => {
+                  const fieldMeta = FIELD_OPTIONS.find(f => f.value === rule.field)
+                  const ops = OP_BY_TYPE[fieldMeta?.type ?? 'text']
+                  const isEnum = fieldMeta?.type === 'enum'
+                  const isBool = fieldMeta?.type === 'bool'
+                  const enumOpts = ENUM_VALUES[rule.field] ?? BOOL_VALUES
+                  return (
+                    <div key={i} className="flex items-center gap-2 p-2.5 bg-muted/40 rounded-xl border">
+                      {/* Field */}
+                      <select
+                        value={rule.field}
+                        onChange={e => updateRule(i, { field: e.target.value as SmartListRule['field'], op: OP_BY_TYPE[FIELD_OPTIONS.find(f => f.value === e.target.value)?.type ?? 'text'][0].value, value: '' })}
+                        className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                      >
+                        {FIELD_OPTIONS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+                      </select>
+                      {/* Operator */}
+                      {!isBool && (
+                        <select
+                          value={rule.op}
+                          onChange={e => updateRule(i, { op: e.target.value as SmartListRule['op'] })}
+                          className="text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                        >
+                          {ops.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                      )}
+                      {/* Value */}
+                      {(isEnum || isBool) ? (
+                        <select
+                          value={rule.value}
+                          onChange={e => updateRule(i, { value: e.target.value })}
+                          className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                        >
+                          {(isBool ? BOOL_VALUES : enumOpts).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                      ) : (
+                        <input
+                          value={rule.value}
+                          onChange={e => updateRule(i, { value: e.target.value })}
+                          placeholder={fieldMeta?.type === 'number' ? '0' : 'valor…'}
+                          type={fieldMeta?.type === 'number' ? 'number' : 'text'}
+                          className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeRule(i)}
+                        className="text-muted-foreground hover:text-destructive transition-colors flex-shrink-0"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Preview */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={preview}
+              disabled={previewing}
+              className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue hover:text-brand-blue/80 transition-colors"
+            >
+              {previewing ? <CircleNotch size={12} className="animate-spin" /> : <Lightning size={12} weight="fill" />}
+              Pré-visualizar resultado
+            </button>
+            {previewCount !== null && !previewing && (
+              <span className="text-xs font-bold text-foreground bg-brand-blue/10 px-2 py-0.5 rounded-full">
+                {previewCount.toLocaleString('pt-BR')} lead{previewCount !== 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="px-6 py-4 border-t flex-shrink-0 flex items-center justify-end gap-3">
+          <Button variant="outline" onClick={onClose} disabled={loading}>Cancelar</Button>
+          <Button onClick={save} disabled={loading}>
+            {loading ? <CircleNotch size={14} className="animate-spin" /> : <FloppyDisk size={14} />}
+            {initial ? 'Salvar alterações' : 'Criar smart list'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

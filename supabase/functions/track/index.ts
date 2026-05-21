@@ -52,6 +52,7 @@ Deno.serve(async (req) => {
       await Promise.all([
         sb.from('campaign_recipients').update({ status: 'abriu' }).eq('id', recipientId),
         sb.rpc('increment_lead_score', { p_lead_id: recipient.lead_id, p_delta: 15, p_factor: 'email_opened' }),
+        sb.rpc('increment_campaign_open', { p_campaign_id: recipient.campaign_id }),
       ])
 
       // Notificação assíncrona — não bloqueia resposta
@@ -91,6 +92,7 @@ Deno.serve(async (req) => {
           // 'clicou' sempre sobrescreve 'abriu' (hierarquia de engajamento)
           sb.from('campaign_recipients').update({ status: 'clicou' }).eq('id', link.recipient_id),
           sb.rpc('increment_lead_score', { p_lead_id: recipient.lead_id, p_delta: 25, p_factor: 'email_clicked' }),
+          sb.rpc('increment_campaign_click', { p_campaign_id: recipient.campaign_id }),
         ])
 
         notifyOperator(sb, recipient.lead_id, recipient.campaign_id, 'click').catch(() => {})

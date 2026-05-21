@@ -9,6 +9,8 @@ import {
   CaretRight, MegaphoneSimple, FloppyDisk, CalendarBlank,
   UserPlus, UsersThree, CheckCircle,
   Eye, CursorClick, GoogleLogo, FileCsv,
+  ProhibitInset, ArrowCounterClockwise,
+  Buildings, MagnifyingGlass, Warning,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
@@ -142,6 +144,74 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
       qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
     },
+  })
+
+  // ── CNPJ enrichment ──────────────────────────────────────────────────────────
+  const [cnpjInput, setCnpjInput] = useState(lead.cnpj ?? '')
+  const [cnpjEnriching, setCnpjEnriching] = useState(false)
+  const [cnpjError, setCnpjError] = useState<string | null>(null)
+  useEffect(() => { setCnpjInput(lead.cnpj ?? ''); setCnpjError(null) }, [lead.id, lead.cnpj])
+
+  const saveCnpjMutation = useMutation({
+    mutationFn: async (fields: Partial<DbLead>) => {
+      const { error } = await db.from('leads').update(fields).eq('id', lead.id)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      toast.success('Dados empresariais salvos')
+      qc.invalidateQueries({ predicate: q => Array.isArray(q.queryKey) && q.queryKey[0] === 'leads' })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  function formatCnpj(raw: string): string {
+    const d = raw.replace(/\D/g, '').slice(0, 14)
+    if (d.length <= 2) return d
+    if (d.length <= 5) return `${d.slice(0, 2)}.${d.slice(2)}`
+    if (d.length <= 8) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5)}`
+    if (d.length <= 12) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8)}`
+    return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`
+  }
+
+  async function enrichCnpj() {
+    const digits = cnpjInput.replace(/\D/g, '')
+    if (digits.length !== 14) { setCnpjError('CNPJ deve ter 14 dígitos'); return }
+    setCnpjError(null)
+    setCnpjEnriching(true)
+    try {
+      const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${digits}`)
+      if (!res.ok) { setCnpjError(res.status === 404 ? 'CNPJ não encontrado' : 'Erro ao consultar BrasilAPI'); return }
+      const data = await res.json()
+      const fields = {
+        cnpj: digits,
+        company_name: (data.razao_social ?? data.nome_fantasia ?? null) as string | null,
+        company_size: (data.porte ?? null) as string | null,
+        company_cnae: (data.cnae_fiscal_descricao ?? null) as string | null,
+        company_state: (data.uf ?? null) as string | null,
+        company_status: (data.descricao_situacao_cadastral ?? null) as string | null,
+      }
+      saveCnpjMutation.mutate(fields)
+      setCnpjInput(formatCnpj(digits))
+    } catch {
+      setCnpjError('Erro de rede ao consultar CNPJ')
+    } finally {
+      setCnpjEnriching(false)
+    }
+  }
+
+  const resubscribeMutation = useMutation({
+    mutationFn: async (channel: 'email' | 'whatsapp') => {
+      const update = channel === 'email'
+        ? { unsubscribed_email: false, unsubscribed_at: null, unsubscribed_reason: null }
+        : { unsubscribed_whatsapp: false, unsubscribed_at: null, unsubscribed_reason: null }
+      const { error } = await db.from('leads').update(update).eq('id', lead.id)
+      if (error) throw error
+    },
+    onSuccess: (_d, channel) => {
+      toast.success(`Lead reativado para ${channel === 'email' ? 'e-mail' : 'WhatsApp'}`)
+      qc.invalidateQueries({ predicate: q => Array.isArray(q.queryKey) && q.queryKey[0] === 'leads' })
+    },
+    onError: (e: Error) => toast.error(e.message),
   })
 
   const { data: campaigns = [], isLoading: loadingCampaigns } = useQuery<CampaignRow[]>({
@@ -477,6 +547,123 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                   )}
                 </div>
               </div>
+            </div>
+          </Section>
+
+          {/* Opt-out / Blacklist (LGPD) */}
+          {(lead.unsubscribed_email || lead.unsubscribed_whatsapp) && (
+            <Section title="Opt-out / LGPD">
+              <div className="space-y-2">
+                {lead.unsubscribed_email && (
+                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-destructive/8 border border-destructive/20">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ProhibitInset size={14} className="text-destructive flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-destructive">E-mail bloqueado</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {lead.unsubscribed_reason === 'hard_bounce' ? 'Bounce permanente' : lead.unsubscribed_reason === 'opt_out' ? 'Opt-out manual' : lead.unsubscribed_reason ?? 'Descadastrado'}
+                          {lead.unsubscribed_at && ` · ${new Date(lead.unsubscribed_at).toLocaleDateString('pt-BR')}`}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => resubscribeMutation.mutate('email')}
+                      disabled={resubscribeMutation.isPending}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:underline flex-shrink-0"
+                    >
+                      <ArrowCounterClockwise size={10} /> Reativar
+                    </button>
+                  </div>
+                )}
+                {lead.unsubscribed_whatsapp && (
+                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-destructive/8 border border-destructive/20">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ProhibitInset size={14} className="text-destructive flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-destructive">WhatsApp bloqueado</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {lead.unsubscribed_reason === 'opt_out' ? 'Enviou mensagem de STOP' : lead.unsubscribed_reason ?? 'Descadastrado'}
+                          {lead.unsubscribed_at && ` · ${new Date(lead.unsubscribed_at).toLocaleDateString('pt-BR')}`}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => resubscribeMutation.mutate('whatsapp')}
+                      disabled={resubscribeMutation.isPending}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:underline flex-shrink-0"
+                    >
+                      <ArrowCounterClockwise size={10} /> Reativar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Section>
+          )}
+
+          {/* Dados Empresariais (CNPJ) */}
+          <Section title="Dados Empresariais">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Buildings size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                  <input
+                    value={cnpjInput}
+                    onChange={e => { setCnpjInput(formatCnpj(e.target.value)); setCnpjError(null) }}
+                    onKeyDown={e => { if (e.key === 'Enter') enrichCnpj() }}
+                    placeholder="00.000.000/0000-00"
+                    maxLength={18}
+                    className="w-full text-sm pl-9 pr-3 py-2 rounded-lg border bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:border-brand-blue/40 transition-all font-mono"
+                  />
+                </div>
+                <button
+                  onClick={enrichCnpj}
+                  disabled={cnpjEnriching || saveCnpjMutation.isPending}
+                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-brand-blue/10 text-brand-blue hover:bg-brand-blue/20 transition-colors disabled:opacity-50 flex-shrink-0"
+                >
+                  {cnpjEnriching ? <CircleNotch size={13} className="animate-spin" /> : <MagnifyingGlass size={13} />}
+                  Consultar
+                </button>
+              </div>
+
+              {cnpjError && (
+                <p className="flex items-center gap-1.5 text-[11px] text-destructive">
+                  <Warning size={11} /> {cnpjError}
+                </p>
+              )}
+
+              {lead.company_name && (
+                <div className="p-3 rounded-xl bg-muted/50 border space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold truncate">{lead.company_name}</span>
+                    {lead.company_status && (
+                      <span className={`flex-shrink-0 px-2 py-0.5 rounded-full font-semibold text-[10px] ${
+                        (lead.company_status ?? '').toUpperCase().includes('ATIVA')
+                          ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400'
+                          : 'bg-red-100 text-destructive dark:bg-red-950/40'
+                      }`}>
+                        {lead.company_status}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                    {lead.company_size && (
+                      <span><span className="font-medium text-foreground/70">Porte:</span> {lead.company_size}</span>
+                    )}
+                    {lead.company_state && (
+                      <span><span className="font-medium text-foreground/70">UF:</span> {lead.company_state}</span>
+                    )}
+                    {lead.company_cnae && (
+                      <span className="w-full truncate"><span className="font-medium text-foreground/70">CNAE:</span> {lead.company_cnae}</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {!lead.company_name && !cnpjError && (
+                <p className="text-[11px] text-muted-foreground/60">
+                  Digite o CNPJ e clique em Consultar para enriquecer com dados da Receita Federal
+                </p>
+              )}
             </div>
           </Section>
 

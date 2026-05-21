@@ -30,10 +30,13 @@ import {
   SunHorizon,
   Plus,
   Shuffle,
+  FunnelSimple,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
 import { AiMessageGenerator } from './AiMessageGenerator'
+import { CAMPAIGN_TEMPLATES, TEMPLATE_CATEGORIES } from '@/data/campaignTemplates'
+import type { CampaignTemplate } from '@/data/campaignTemplates'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -310,6 +313,95 @@ function MediaUploadSection({
   )
 }
 
+// ── Modal de templates por setor ─────────────────────────────────────────────
+function SectorTemplatesModal({
+  channel,
+  onSelect,
+  onClose,
+}: {
+  channel: CampaignChannel
+  onSelect: (tpl: CampaignTemplate) => void
+  onClose: () => void
+}) {
+  const [activeCategory, setActiveCategory] = useState<string>('Todos')
+  const filtered = CAMPAIGN_TEMPLATES.filter(
+    t => t.channel === channel && (activeCategory === 'Todos' || t.category === activeCategory),
+  )
+  const categories = ['Todos', ...TEMPLATE_CATEGORIES]
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-[680px] max-h-[80vh] rounded-2xl bg-background shadow-2xl flex flex-col overflow-hidden animate-scale-in">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b flex-shrink-0">
+          <div>
+            <p className="font-bold text-sm">Templates por Setor</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {channel === 'email' ? 'Email' : 'WhatsApp'} · clique para usar
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Category tabs */}
+        <div className="flex gap-1.5 px-5 py-3 border-b flex-shrink-0 overflow-x-auto scrollbar-thin">
+          {categories.map(cat => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setActiveCategory(cat)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                activeCategory === cat
+                  ? 'bg-brand-navy text-white shadow-sm'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        {/* Template list */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-3">
+          {filtered.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-8">
+              Nenhum template disponível para {channel === 'email' ? 'email' : 'WhatsApp'} nesta categoria.
+            </p>
+          ) : (
+            filtered.map(tpl => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => onSelect(tpl)}
+                className="w-full text-left p-4 rounded-xl border bg-muted/20 hover:bg-muted/40 hover:border-brand-blue/40 transition-all group"
+              >
+                <div className="flex items-start justify-between gap-3 mb-2">
+                  <div>
+                    <p className="text-sm font-semibold group-hover:text-brand-blue transition-colors">{tpl.name}</p>
+                    <p className="text-[11px] text-muted-foreground">{tpl.category}</p>
+                  </div>
+                  {tpl.subject && (
+                    <p className="text-[11px] text-muted-foreground italic truncate max-w-[200px] flex-shrink-0">
+                      {tpl.subject}
+                    </p>
+                  )}
+                </div>
+                <p className="text-[11px] text-muted-foreground line-clamp-2 whitespace-pre-line">
+                  {tpl.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
+                </p>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 // ── Tipo auxiliar para grupos com membros ─────────────────────────────────────
 interface GroupWithMemberIds {
   id: string
@@ -335,7 +427,9 @@ export function CampaignCreateModal({
   const [channel, setChannel] = useState<CampaignChannel>(prefill?.channel ?? 'email')
   const [selectedLeads, setSelectedLeads] = useState<Set<string>>(new Set())
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
-  const [recipientMode, setRecipientMode] = useState<'leads' | 'groups'>('leads')
+  const [recipientMode, setRecipientMode] = useState<'leads' | 'groups' | 'smart_list'>('leads')
+  const [smartListId, setSmartListId] = useState<string>('')
+  const [smartListLoading, setSmartListLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [leadSearch, setLeadSearch] = useState('')
@@ -358,6 +452,7 @@ export function CampaignCreateModal({
 
   const [showTemplates, setShowTemplates] = useState(false)
   const [showAiGenerator, setShowAiGenerator] = useState(false)
+  const [showSectorTemplates, setShowSectorTemplates] = useState(false)
 
   const isEditing = !!prefill?.id
 
@@ -425,6 +520,15 @@ export function CampaignCreateModal({
       const { data, error } = await q
       if (error) throw error
       return (data ?? []) as DbLead[]
+    },
+    enabled: step === 2 && !!org?.id,
+  })
+
+  const { data: smartLists } = useQuery<{ id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]>({
+    queryKey: ['smart-lists-modal', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from('smart_lists').select('id, name, color, filters').order('name')
+      return (data ?? []) as { id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]
     },
     enabled: step === 2 && !!org?.id,
   })
@@ -701,6 +805,17 @@ export function CampaignCreateModal({
         onClose={() => setShowAiGenerator(false)}
       />
     )}
+    {showSectorTemplates && (
+      <SectorTemplatesModal
+        channel={channel}
+        onSelect={(tpl) => {
+          updateVariant(activeVariant, tpl.body)
+          if (tpl.subject && channel === 'email') setValue('subject', tpl.subject)
+          setShowSectorTemplates(false)
+        }}
+        onClose={() => setShowSectorTemplates(false)}
+      />
+    )}
     {createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
@@ -926,6 +1041,13 @@ export function CampaignCreateModal({
                         >
                           <Lightning size={11} weight="fill" /> Templates
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowSectorTemplates(true)}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"
+                        >
+                          <FunnelSimple size={11} weight="fill" /> Setor
+                        </button>
                         {/* Gerar com IA — exclusivo dos planos Pro e Business */}
                         {plan !== 'inicial' && (
                           <button
@@ -940,8 +1062,8 @@ export function CampaignCreateModal({
                       </div>
                     </div>
 
-                    {/* ── Tabs de variantes (WhatsApp only) ── */}
-                    {channel === 'whatsapp' && (
+                    {/* ── Tabs de variantes (email + WhatsApp) ── */}
+                    {(channel === 'whatsapp' || channel === 'email') && (
                       <div className="flex items-center gap-1.5">
                         <Shuffle size={11} className="text-muted-foreground flex-shrink-0" />
                         {variantBodies.map((_, i) => (
@@ -1017,7 +1139,9 @@ export function CampaignCreateModal({
                     {variantBodies.length > 1 && (
                       <p className="text-[10px] text-muted-foreground flex items-center gap-1">
                         <Shuffle size={9} />
-                        {variantBodies.length} variantes — o sistema sorteia uma por destinatário automaticamente
+                        {channel === 'email'
+                          ? `${variantBodies.length} variantes — distribuição round-robin. Após 30% dos envios, a variante com maior abertura é eleita vencedora automaticamente.`
+                          : `${variantBodies.length} variantes — o sistema sorteia uma por destinatário automaticamente`}
                       </p>
                     )}
                   </div>
@@ -1062,6 +1186,18 @@ export function CampaignCreateModal({
                       ].join(' ')}
                     >
                       <UsersThree size={13} /> Por grupo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecipientMode('smart_list')}
+                      className={[
+                        'flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
+                        recipientMode === 'smart_list'
+                          ? 'bg-card shadow-sm text-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      ].join(' ')}
+                    >
+                      <FunnelSimple size={13} /> Smart list
                     </button>
                   </div>
 
@@ -1191,6 +1327,64 @@ export function CampaignCreateModal({
                   )}
 
                   {/* ── Aba: Por grupo ── */}
+                  {/* ── Aba: Smart List ── */}
+                  {recipientMode === 'smart_list' && (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        Selecione uma smart list. Os leads que correspondem aos filtros agora serão adicionados como destinatários.
+                      </p>
+
+                      {!smartLists && (
+                        <div className="text-center py-8"><CircleNotch size={22} className="mx-auto animate-spin text-muted-foreground/40" /></div>
+                      )}
+                      {smartLists?.length === 0 && (
+                        <div className="text-center py-8 text-sm text-muted-foreground">
+                          <FunnelSimple size={28} className="mx-auto mb-2 opacity-25" />
+                          <p>Nenhuma smart list criada ainda.</p>
+                          <p className="text-xs mt-1">Crie em <span className="font-semibold">Smart Lists</span> no menu lateral.</p>
+                        </div>
+                      )}
+                      <div className="space-y-2">
+                        {smartLists?.map(sl => (
+                          <button
+                            key={sl.id}
+                            type="button"
+                            onClick={async () => {
+                              setSmartListId(sl.id)
+                              setSmartListLoading(true)
+                              try {
+                                const { resolveSmartList } = await import('@/pages/SmartLists')
+                                const ids = await resolveSmartList(org!.id, sl.filters)
+                                setSelectedLeads(new Set(ids))
+                              } catch {
+                                // ignore
+                              } finally {
+                                setSmartListLoading(false)
+                              }
+                            }}
+                            className={[
+                              'w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all',
+                              smartListId === sl.id
+                                ? 'border-brand-blue bg-brand-blue/5 shadow-sm'
+                                : 'border-border hover:border-brand-blue/30 hover:bg-muted/30',
+                            ].join(' ')}
+                          >
+                            <div className="w-2.5 h-2.5 rounded-full flex-shrink-0 mt-0.5" style={{ background: sl.color }} />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-semibold">{sl.name}</p>
+                              {smartListId === sl.id && (
+                                <p className="text-xs text-brand-blue font-medium">
+                                  {smartListLoading ? 'Carregando…' : `${selectedLeads.size} lead${selectedLeads.size !== 1 ? 's' : ''} selecionado${selectedLeads.size !== 1 ? 's' : ''}`}
+                                </p>
+                              )}
+                            </div>
+                            <FunnelSimple size={14} className="text-muted-foreground flex-shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
                   {recipientMode === 'groups' && (
                     <>
                       <p className="text-sm text-muted-foreground">
