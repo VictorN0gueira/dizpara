@@ -215,7 +215,7 @@ export function GroupFormDialog({
 
               <div className="space-y-2">
                 <Label>Cor do grupo</Label>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 items-center">
                   {GROUP_COLORS.map(c => (
                     <button
                       key={c} type="button" onClick={() => setValue('color', c)}
@@ -225,6 +225,25 @@ export function GroupFormDialog({
                       {color === c && <Check size={13} className="text-white" weight="bold" />}
                     </button>
                   ))}
+                  {/* Cor personalizada */}
+                  <div className="relative flex-shrink-0">
+                    <div
+                      className="w-7 h-7 rounded-lg border-2 border-dashed border-muted-foreground/40 flex items-center justify-center cursor-pointer hover:border-foreground transition-colors"
+                      style={{ background: GROUP_COLORS.includes(color) ? 'transparent' : color }}
+                    >
+                      {!GROUP_COLORS.includes(color)
+                        ? <Check size={13} className="text-white" weight="bold" />
+                        : <span className="text-[9px] text-muted-foreground font-bold select-none">+</span>
+                      }
+                    </div>
+                    <input
+                      type="color"
+                      value={color}
+                      onChange={e => setValue('color', e.target.value)}
+                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                      title="Cor personalizada"
+                    />
+                  </div>
                 </div>
               </div>
 

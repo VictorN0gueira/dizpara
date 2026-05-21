@@ -95,6 +95,11 @@
     @apply border-border;
   }
 
+  /* Evita que SVGs inline herdem backgrounds indesejados de elementos pai */
+  svg {
+    background: transparent;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }

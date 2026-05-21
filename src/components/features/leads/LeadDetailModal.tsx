@@ -10,7 +10,6 @@ import {
   UserPlus, UsersThree, CheckCircle,
   Eye, CursorClick, GoogleLogo, FileCsv,
   ProhibitInset, ArrowCounterClockwise,
-  Buildings, MagnifyingGlass, Warning,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
@@ -145,70 +144,6 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
     },
   })
-
-  // ── CNPJ enrichment ──────────────────────────────────────────────────────────
-  const [cnpjInput, setCnpjInput] = useState(lead.cnpj ?? '')
-  const [cnpjEnriching, setCnpjEnriching] = useState(false)
-  const [cnpjError, setCnpjError] = useState<string | null>(null)
-  useEffect(() => { setCnpjInput(lead.cnpj ?? ''); setCnpjError(null) }, [lead.id, lead.cnpj])
-
-  const saveCnpjMutation = useMutation({
-    mutationFn: async (fields: Partial<DbLead>) => {
-      const { error } = await db.from('leads').update(fields).eq('id', lead.id)
-      if (error) throw error
-    },
-    onSuccess: () => {
-      toast.success('Dados empresariais salvos')
-      qc.invalidateQueries({ predicate: q => Array.isArray(q.queryKey) && q.queryKey[0] === 'leads' })
-    },
-    onError: (e: Error) => toast.error(e.message),
-  })
-
-  function formatCnpj(raw: string): string {
-    const d = raw.replace(/\D/g, '').slice(0, 14)
-    if (d.length <= 2) return d
-    if (d.length <= 5) return `${d.slice(0, 2)}.${d.slice(2)}`
-    if (d.length <= 8) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5)}`
-    if (d.length <= 12) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8)}`
-    return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`
-  }
-
-  async function enrichCnpj() {
-    const digits = cnpjInput.replace(/\D/g, '')
-    if (digits.length !== 14) { setCnpjError('CNPJ deve ter 14 dígitos'); return }
-    setCnpjError(null)
-    setCnpjEnriching(true)
-    try {
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 8000)
-      const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${digits}`, { signal: controller.signal })
-      clearTimeout(timeout)
-
-      if (res.status === 404) { setCnpjError('CNPJ não encontrado na base da Receita Federal'); return }
-      if (res.status === 429) { setCnpjError('Muitas consultas. Aguarde alguns segundos e tente novamente.'); return }
-      if (!res.ok) { setCnpjError(`Serviço indisponível (${res.status}). Tente novamente em instantes.`); return }
-
-      const data = await res.json()
-      const fields = {
-        cnpj: digits,
-        company_name: (data.razao_social ?? data.nome_fantasia ?? null) as string | null,
-        company_size: (data.porte ?? null) as string | null,
-        company_cnae: (data.cnae_fiscal_descricao ?? null) as string | null,
-        company_state: (data.uf ?? null) as string | null,
-        company_status: (data.descricao_situacao_cadastral ?? null) as string | null,
-      }
-      saveCnpjMutation.mutate(fields)
-      setCnpjInput(formatCnpj(digits))
-    } catch (e: unknown) {
-      if (e instanceof Error && e.name === 'AbortError') {
-        setCnpjError('Tempo limite excedido. O serviço pode estar lento — tente novamente.')
-      } else {
-        setCnpjError('Erro de rede. Verifique sua conexão e tente novamente.')
-      }
-    } finally {
-      setCnpjEnriching(false)
-    }
-  }
 
   const resubscribeMutation = useMutation({
     mutationFn: async (channel: 'email' | 'whatsapp') => {
@@ -610,80 +545,6 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
               </div>
             </Section>
           )}
-
-          {/* Dados Empresariais (CNPJ) */}
-          <Section title="Dados Empresariais (B2B)">
-            <div className="space-y-3">
-              {/* Dica contextual */}
-              {!lead.company_name && (
-                <div className="flex gap-2 p-2.5 rounded-lg bg-brand-blue/5 border border-brand-blue/15 text-[11px] text-muted-foreground">
-                  <Buildings size={13} className="text-brand-blue flex-shrink-0 mt-0.5" />
-                  <span>
-                    Se este é um lead B2B, cole o CNPJ da empresa para preencher automaticamente razão social, porte, CNAE e situação cadastral via Receita Federal. Útil para leads importados de ERP, planilha ou LinkedIn.
-                  </span>
-                </div>
-              )}
-
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Buildings size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                  <input
-                    value={cnpjInput}
-                    onChange={e => { setCnpjInput(formatCnpj(e.target.value)); setCnpjError(null) }}
-                    onKeyDown={e => { if (e.key === 'Enter') enrichCnpj() }}
-                    placeholder="00.000.000/0001-00"
-                    maxLength={18}
-                    className="w-full text-sm pl-9 pr-3 py-2 rounded-lg border bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:border-brand-blue/40 transition-all font-mono"
-                  />
-                </div>
-                <button
-                  onClick={enrichCnpj}
-                  disabled={cnpjEnriching || saveCnpjMutation.isPending}
-                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-brand-blue/10 text-brand-blue hover:bg-brand-blue/20 transition-colors disabled:opacity-50 flex-shrink-0"
-                >
-                  {cnpjEnriching ? <CircleNotch size={13} className="animate-spin" /> : <MagnifyingGlass size={13} />}
-                  {cnpjEnriching ? 'Consultando…' : 'Consultar'}
-                </button>
-              </div>
-
-              {cnpjError && (
-                <div className="flex items-center gap-1.5 p-2 rounded-lg bg-destructive/8 text-[11px] text-destructive">
-                  <Warning size={11} className="flex-shrink-0" /> {cnpjError}
-                </div>
-              )}
-
-              {lead.company_name && (
-                <div className="p-3 rounded-xl bg-muted/50 border space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold truncate">{lead.company_name}</span>
-                    {lead.company_status && (
-                      <span className={`flex-shrink-0 px-2 py-0.5 rounded-full font-semibold text-[10px] ${
-                        (lead.company_status ?? '').toUpperCase().includes('ATIVA')
-                          ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400'
-                          : 'bg-red-100 text-destructive dark:bg-red-950/40'
-                      }`}>
-                        {lead.company_status}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-                    {lead.cnpj && (
-                      <span className="font-mono text-[10px]">{lead.cnpj}</span>
-                    )}
-                    {lead.company_size && (
-                      <span><span className="font-medium text-foreground/70">Porte:</span> {lead.company_size}</span>
-                    )}
-                    {lead.company_state && (
-                      <span><span className="font-medium text-foreground/70">UF:</span> {lead.company_state}</span>
-                    )}
-                    {lead.company_cnae && (
-                      <span className="w-full truncate"><span className="font-medium text-foreground/70">CNAE:</span> {lead.company_cnae}</span>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </Section>
 
           {/* Botao agendar mensagem individual — atalho pra criar campanha de 1 destinatario */}
           {(lead.email || lead.phone) && (

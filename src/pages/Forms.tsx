@@ -4,7 +4,8 @@ import {
   Link, Plus, Trash, PencilSimple, Copy, QrCode,
   CircleNotch, X, FloppyDisk, ToggleLeft, ToggleRight,
   ArrowSquareOut, Warning, Check, Eye, ArrowUp, ArrowDown,
-  Desktop,
+  Desktop, Users, MagnifyingGlass, CaretLeft, CaretRight,
+  EnvelopeSimple, Phone, CalendarBlank,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -31,6 +32,8 @@ const BG_COLORS = [
   '#FFF7ED', '#FDF4FF', '#0A0A93', '#18181B',
 ]
 
+const FORMS_PER_PAGE = 9
+
 function publicUrl(slug: string) {
   return `${window.location.origin}/f/${slug}`
 }
@@ -54,6 +57,9 @@ export default function FormsPage() {
   const [showEditor, setShowEditor] = useState(false)
   const [editing, setEditing] = useState<DbCaptureForm | null>(null)
   const [qrTarget, setQrTarget] = useState<string | null>(null)
+  const [responsesTarget, setResponsesTarget] = useState<DbCaptureForm | null>(null)
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
 
   const { data: forms = [], isLoading } = useQuery<DbCaptureForm[]>({
     queryKey: ['capture-forms', org?.id],
@@ -85,12 +91,26 @@ export default function FormsPage() {
   function openNew() { setEditing(null); setShowEditor(true) }
   function openEdit(f: DbCaptureForm) { setEditing(f); setShowEditor(true) }
 
+  const filtered = forms.filter(f =>
+    f.title.toLowerCase().includes(search.toLowerCase()) ||
+    f.slug.toLowerCase().includes(search.toLowerCase())
+  )
+  const totalPages = Math.max(1, Math.ceil(filtered.length / FORMS_PER_PAGE))
+  const currentPage = Math.min(page, totalPages)
+  const paginated = filtered.slice((currentPage - 1) * FORMS_PER_PAGE, currentPage * FORMS_PER_PAGE)
+
+  function handleSearch(v: string) { setSearch(v); setPage(1) }
+
   return (
     <div className="space-y-6">
       {dialog}
 
       {qrTarget && (
         <QrModal url={qrTarget} onClose={() => setQrTarget(null)} />
+      )}
+
+      {responsesTarget && (
+        <FormResponsesModal form={responsesTarget} onClose={() => setResponsesTarget(null)} />
       )}
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -100,6 +120,24 @@ export default function FormsPage() {
         </div>
         <Button onClick={openNew}><Plus size={16} weight="bold" /> Novo formulário</Button>
       </div>
+
+      {/* Busca */}
+      {forms.length > 0 && (
+        <div className="relative max-w-sm">
+          <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <input
+            value={search}
+            onChange={e => handleSearch(e.target.value)}
+            placeholder="Buscar formulário..."
+            className="w-full pl-9 pr-3 py-2 text-sm border border-input rounded-xl bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
+          />
+          {search && (
+            <button onClick={() => handleSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex justify-center py-12">
@@ -116,23 +154,69 @@ export default function FormsPage() {
           </p>
           <Button onClick={openNew} className="mt-2"><Plus size={15} weight="bold" /> Criar primeiro formulário</Button>
         </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {forms.map(f => (
-            <FormCard
-              key={f.id}
-              form={f}
-              onEdit={() => openEdit(f)}
-              onDelete={() => confirm({
-                title: `Excluir "${f.title}"?`,
-                description: 'O formulário e seu link serão desativados permanentemente.',
-                onConfirm: () => deleteMutation.mutate(f.id),
-              })}
-              onToggle={() => toggleMutation.mutate({ id: f.id, active: !f.active })}
-              onQr={() => setQrTarget(publicUrl(f.slug))}
-            />
-          ))}
+      ) : filtered.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-12 text-center space-y-2 bg-card rounded-2xl border">
+          <MagnifyingGlass size={28} className="text-muted-foreground/40" />
+          <p className="text-sm font-semibold text-muted-foreground">Nenhum formulário encontrado para "{search}"</p>
         </div>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {paginated.map(f => (
+              <FormCard
+                key={f.id}
+                form={f}
+                onEdit={() => openEdit(f)}
+                onDelete={() => confirm({
+                  title: `Excluir "${f.title}"?`,
+                  description: 'O formulário e seu link serão desativados permanentemente.',
+                  onConfirm: () => deleteMutation.mutate(f.id),
+                })}
+                onToggle={() => toggleMutation.mutate({ id: f.id, active: !f.active })}
+                onQr={() => setQrTarget(publicUrl(f.slug))}
+                onResponses={() => setResponsesTarget(f)}
+              />
+            ))}
+          </div>
+
+          {/* Paginação */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2">
+              <p className="text-xs text-muted-foreground">
+                {filtered.length} formulário{filtered.length !== 1 ? 's' : ''} · Página {currentPage} de {totalPages}
+              </p>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setPage(p => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  className="p-1.5 rounded-lg border hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <CaretLeft size={13} />
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
+                  <button
+                    key={p}
+                    onClick={() => setPage(p)}
+                    className={`w-7 h-7 rounded-lg text-xs font-semibold transition-colors ${
+                      p === currentPage
+                        ? 'bg-brand-navy text-white'
+                        : 'border hover:bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+                <button
+                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  className="p-1.5 rounded-lg border hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <CaretRight size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {showEditor && (
@@ -149,12 +233,13 @@ export default function FormsPage() {
 
 // ── FormCard ─────────────────────────────────────────────────────────────────
 
-function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
+function FormCard({ form, onEdit, onDelete, onToggle, onQr, onResponses }: {
   form: DbCaptureForm
   onEdit: () => void
   onDelete: () => void
   onToggle: () => void
   onQr: () => void
+  onResponses: () => void
 }) {
   const [copied, setCopied] = useState(false)
   const url = publicUrl(form.slug)
@@ -174,7 +259,7 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg flex-shrink-0 flex items-center justify-center" style={{ background: `${form.theme_color}22` }}>
-            <Link size={15} style={{ color: form.theme_color }} weight="fill" />
+            <Link size={15} style={{ color: form.theme_color }} />
           </div>
           <div className="min-w-0">
             <p className="font-semibold text-sm leading-tight truncate">{form.title}</p>
@@ -198,7 +283,10 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
       </div>
 
       {/* Stats */}
-      <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-muted/50 border">
+      <button
+        onClick={onResponses}
+        className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-muted/50 border hover:bg-muted/80 transition-colors text-left w-full group"
+      >
         <div className="flex-1">
           <p className="text-lg font-bold leading-none">{form.submit_count.toLocaleString('pt-BR')}</p>
           <p className="text-[10px] text-muted-foreground mt-0.5">envios</p>
@@ -209,7 +297,8 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${form.active ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400' : 'bg-muted text-muted-foreground'}`}>
           {form.active ? 'Ativo' : 'Inativo'}
         </span>
-      </div>
+        <Users size={13} className="text-muted-foreground/40 group-hover:text-brand-blue transition-colors" />
+      </button>
 
       {/* Actions */}
       <div className="flex items-center gap-2">
@@ -226,6 +315,137 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr }: {
         <a href={url} target="_blank" rel="noopener noreferrer" title="Abrir formulário" className="p-1.5 rounded-lg border hover:bg-muted transition-colors text-muted-foreground hover:text-foreground">
           <ArrowSquareOut size={14} />
         </a>
+      </div>
+    </div>
+  )
+}
+
+// ── FormResponsesModal ────────────────────────────────────────────────────────
+
+interface LeadRow {
+  id: string
+  name: string
+  email: string | null
+  phone: string | null
+  created_at: string
+}
+
+function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: () => void }) {
+  const [search, setSearch] = useState('')
+
+  const { data: leads = [], isLoading } = useQuery<LeadRow[]>({
+    queryKey: ['form-responses', form.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('leads')
+        .select('id, name, email, phone, created_at')
+        .eq('source', 'form')
+        .like('source_id', `form_${form.id}_%`)
+        .order('created_at', { ascending: false })
+      return (data ?? []) as LeadRow[]
+    },
+  })
+
+  const filtered = leads.filter(l =>
+    l.name.toLowerCase().includes(search.toLowerCase()) ||
+    (l.email ?? '').toLowerCase().includes(search.toLowerCase()) ||
+    (l.phone ?? '').includes(search)
+  )
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative bg-card rounded-3xl shadow-2xl w-full max-w-xl max-h-[80vh] flex flex-col overflow-hidden">
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: `${form.theme_color}22` }}>
+              <Users size={15} style={{ color: form.theme_color }} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-bold text-sm leading-tight truncate">Respostas — {form.title}</h3>
+              <p className="text-[11px] text-muted-foreground">
+                {isLoading ? '...' : `${leads.length} lead${leads.length !== 1 ? 's' : ''} capturado${leads.length !== 1 ? 's' : ''}`}
+              </p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors flex-shrink-0"><X size={16} /></button>
+        </div>
+
+        {/* Search */}
+        {leads.length > 5 && (
+          <div className="px-6 pt-4 flex-shrink-0">
+            <div className="relative">
+              <MagnifyingGlass size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Buscar por nome, e-mail ou telefone..."
+                className="w-full pl-8 pr-3 py-2 text-sm border border-input rounded-xl bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
+          {isLoading ? (
+            <div className="flex justify-center py-8">
+              <CircleNotch size={22} className="animate-spin text-muted-foreground/40" />
+            </div>
+          ) : leads.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-center space-y-2">
+              <Users size={32} className="text-muted-foreground/30" />
+              <p className="text-sm font-semibold text-muted-foreground">Nenhuma resposta ainda</p>
+              <p className="text-xs text-muted-foreground/60">Os leads que preencherem este formulário aparecerão aqui</p>
+            </div>
+          ) : filtered.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-6">Nenhum resultado para "{search}"</p>
+          ) : (
+            filtered.map(lead => (
+              <div key={lead.id} className="flex items-center gap-3 p-3 rounded-xl border bg-muted/20 hover:bg-muted/40 transition-colors">
+                <div
+                  className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 text-sm font-bold text-white"
+                  style={{ background: form.theme_color }}
+                >
+                  {lead.name.trim().charAt(0).toUpperCase()}
+                </div>
+                <div className="flex-1 min-w-0 space-y-0.5">
+                  <p className="text-sm font-semibold leading-tight truncate">{lead.name}</p>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {lead.email && (
+                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <EnvelopeSimple size={10} /> {lead.email}
+                      </span>
+                    )}
+                    {lead.phone && (
+                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <Phone size={10} /> {lead.phone}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-[10px] text-muted-foreground flex-shrink-0 whitespace-nowrap">
+                  <CalendarBlank size={10} />
+                  {new Date(lead.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Footer */}
+        {leads.length > 0 && (
+          <div className="px-6 py-3 border-t flex-shrink-0 flex items-center justify-between">
+            <p className="text-xs text-muted-foreground">
+              {filtered.length !== leads.length ? `${filtered.length} de ${leads.length}` : leads.length} lead{leads.length !== 1 ? 's' : ''}
+            </p>
+            <p className="text-[11px] text-muted-foreground/60">
+              Estes leads estão disponíveis na página de Leads
+            </p>
+          </div>
+        )}
       </div>
     </div>
   )
