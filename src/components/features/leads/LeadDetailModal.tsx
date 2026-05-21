@@ -10,6 +10,7 @@ import {
   UserPlus, UsersThree, CheckCircle,
   Eye, CursorClick, GoogleLogo, FileCsv,
   ProhibitInset, ArrowCounterClockwise,
+  FileText,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
@@ -145,6 +146,25 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     },
   })
 
+  // Se o lead veio de um formulário, buscar o nome do formulário para exibir
+  const formId = lead.source === 'form' && lead.source_id
+    ? (lead.source_id.match(/^form_([0-9a-f-]{36})_/) ?? [])[1] ?? null
+    : null
+
+  const { data: captureFormTitle } = useQuery<string | null>({
+    queryKey: ['capture-form-title', formId],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('capture_forms')
+        .select('title')
+        .eq('id', formId!)
+        .maybeSingle()
+      return data?.title ?? null
+    },
+    enabled: !!formId,
+    staleTime: 60_000,
+  })
+
   const resubscribeMutation = useMutation({
     mutationFn: async (channel: 'email' | 'whatsapp') => {
       const update = channel === 'email'
@@ -193,9 +213,14 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       ? <GoogleLogo size={10} weight="fill" />
       : lead.source === 'csv'
         ? <FileCsv size={10} weight="fill" />
-        : <UserPlus size={10} weight="fill" />
+        : lead.source === 'form'
+          ? <FileText size={10} weight="fill" />
+          : <UserPlus size={10} weight="fill" />
     const sourceLabel = lead.source === 'google_maps' ? 'Via Google Maps'
-      : lead.source === 'csv' ? 'Importado via CSV' : 'Cadastrado manualmente'
+      : lead.source === 'csv' ? 'Importado via CSV'
+      : lead.source === 'form'
+        ? captureFormTitle ? `Via formulário: ${captureFormTitle}` : 'Via formulário de captura'
+        : 'Cadastrado manualmente'
     events.push({
       id: 'created',
       date: new Date(lead.created_at),
@@ -436,6 +461,21 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
             )}
           </Section>
 
+          {/* Origem: formulário de captura */}
+          {lead.source === 'form' && (
+            <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-brand-blue/5 border border-brand-blue/15">
+              <div className="w-7 h-7 rounded-lg bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
+                <FileText size={14} className="text-brand-blue" weight="fill" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] font-semibold text-brand-blue leading-tight">Lead capturado via formulário</p>
+                <p className="text-[11px] text-muted-foreground truncate">
+                  {captureFormTitle ?? (formId ? 'Carregando…' : 'Formulário de captura')}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Tags */}
           {lead.tags && lead.tags.length > 0 && (
             <Section title="Tags">
@@ -663,8 +703,18 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         {/* Footer */}
         <div className="flex-shrink-0 border-t px-6 py-4 flex justify-between items-center">
           <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-            <MegaphoneSimple size={11} />
-            {lead.source === 'google_maps' ? 'Capturado via Google Maps' : lead.source === 'csv' ? 'Importado via CSV' : 'Cadastrado manualmente'}
+            {lead.source === 'form'
+              ? <FileText size={11} />
+              : lead.source === 'google_maps'
+                ? <GoogleLogo size={11} />
+                : lead.source === 'csv'
+                  ? <FileCsv size={11} />
+                  : <MegaphoneSimple size={11} />}
+            {lead.source === 'google_maps' ? 'Capturado via Google Maps'
+              : lead.source === 'csv' ? 'Importado via CSV'
+              : lead.source === 'form'
+                ? (captureFormTitle ? `Formulário: ${captureFormTitle}` : 'Formulário de captura')
+                : 'Cadastrado manualmente'}
           </p>
           <div className="flex gap-2">
             <Button variant="outline" onClick={onClose}>Fechar</Button>

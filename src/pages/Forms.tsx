@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Link, Plus, Trash, PencilSimple, Copy, QrCode,
   CircleNotch, X, FloppyDisk, ToggleLeft, ToggleRight,
   ArrowSquareOut, Warning, Check, Eye, ArrowUp, ArrowDown,
   Desktop, Users, MagnifyingGlass, CaretLeft, CaretRight,
-  EnvelopeSimple, Phone, CalendarBlank,
+  EnvelopeSimple, Phone, CalendarBlank, DownloadSimple, ArrowRight,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -330,20 +331,44 @@ interface LeadRow {
   created_at: string
 }
 
+function exportCsv(leads: LeadRow[], formTitle: string) {
+  const headers = ['Nome', 'Email', 'Telefone', 'Data de envio']
+  const rows = leads.map(l => [
+    l.name,
+    l.email ?? '',
+    l.phone ?? '',
+    new Date(l.created_at).toLocaleString('pt-BR'),
+  ])
+  const csv = [headers, ...rows]
+    .map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))
+    .join('\r\n')
+  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `respostas-${formTitle.toLowerCase().replace(/\s+/g, '-')}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: () => void }) {
+  const { org } = useOrg()
+  const navigate = useNavigate()
   const [search, setSearch] = useState('')
 
   const { data: leads = [], isLoading } = useQuery<LeadRow[]>({
-    queryKey: ['form-responses', form.id],
+    queryKey: ['form-responses', form.id, org?.id],
     queryFn: async () => {
       const { data } = await supabase
         .from('leads')
         .select('id, name, email, phone, created_at')
+        .eq('org_id', org!.id)          // scoped por org — nunca vaza dados entre contas
         .eq('source', 'form')
         .like('source_id', `form_${form.id}_%`)
         .order('created_at', { ascending: false })
       return (data ?? []) as LeadRow[]
     },
+    enabled: !!org?.id,
   })
 
   const filtered = leads.filter(l =>
@@ -352,26 +377,64 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
     (l.phone ?? '').includes(search)
   )
 
+  function goToLeads() {
+    onClose()
+    navigate('/leads')
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-card rounded-3xl shadow-2xl w-full max-w-xl max-h-[80vh] flex flex-col overflow-hidden">
+      <div className="relative bg-card rounded-3xl shadow-2xl w-full max-w-xl max-h-[82vh] flex flex-col overflow-hidden">
 
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: `${form.theme_color}22` }}>
-              <Users size={15} style={{ color: form.theme_color }} />
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: `${form.theme_color}22` }}>
+              <Users size={16} style={{ color: form.theme_color }} weight="fill" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-bold text-sm leading-tight truncate">Respostas — {form.title}</h3>
+              <h3 className="font-bold text-sm leading-tight truncate">{form.title}</h3>
               <p className="text-[11px] text-muted-foreground">
-                {isLoading ? '...' : `${leads.length} lead${leads.length !== 1 ? 's' : ''} capturado${leads.length !== 1 ? 's' : ''}`}
+                {isLoading ? 'Carregando…' : leads.length === 0 ? 'Nenhuma resposta ainda' : `${leads.length} lead${leads.length !== 1 ? 's' : ''} capturado${leads.length !== 1 ? 's' : ''}`}
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors flex-shrink-0"><X size={16} /></button>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {leads.length > 0 && (
+              <button
+                onClick={() => exportCsv(leads, form.title)}
+                title="Exportar CSV"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                <DownloadSimple size={13} /> CSV
+              </button>
+            )}
+            <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors"><X size={16} /></button>
+          </div>
         </div>
+
+        {/* Stats bar */}
+        {!isLoading && leads.length > 0 && (
+          <div className="flex items-center gap-4 px-6 py-3 bg-muted/30 border-b flex-shrink-0 text-xs">
+            <div>
+              <span className="font-bold text-base leading-none" style={{ color: form.theme_color }}>{leads.length}</span>
+              <span className="text-muted-foreground ml-1">envios totais</span>
+            </div>
+            <div className="w-px h-4 bg-border" />
+            <div className="text-muted-foreground">
+              Último: {new Date(leads[0].created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
+            </div>
+            {leads.length > 1 && (
+              <>
+                <div className="w-px h-4 bg-border" />
+                <div className="text-muted-foreground">
+                  Primeiro: {new Date(leads[leads.length - 1].created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Search */}
         {leads.length > 5 && (
@@ -381,54 +444,82 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
               <input
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                placeholder="Buscar por nome, e-mail ou telefone..."
+                placeholder="Buscar por nome, e-mail ou telefone…"
                 className="w-full pl-8 pr-3 py-2 text-sm border border-input rounded-xl bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
+              {search && (
+                <button onClick={() => setSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                  <X size={12} />
+                </button>
+              )}
             </div>
           </div>
         )}
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2 scrollbar-thin">
           {isLoading ? (
-            <div className="flex justify-center py-8">
+            <div className="flex justify-center py-10">
               <CircleNotch size={22} className="animate-spin text-muted-foreground/40" />
             </div>
           ) : leads.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-center space-y-2">
-              <Users size={32} className="text-muted-foreground/30" />
+            <div className="flex flex-col items-center justify-center py-12 text-center space-y-2">
+              <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ background: `${form.theme_color}15` }}>
+                <Users size={26} style={{ color: form.theme_color }} />
+              </div>
               <p className="text-sm font-semibold text-muted-foreground">Nenhuma resposta ainda</p>
-              <p className="text-xs text-muted-foreground/60">Os leads que preencherem este formulário aparecerão aqui</p>
+              <p className="text-xs text-muted-foreground/60 max-w-[240px]">
+                Compartilhe o link público <strong>/f/{form.slug}</strong> para começar a receber leads
+              </p>
             </div>
           ) : filtered.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-6">Nenhum resultado para "{search}"</p>
           ) : (
-            filtered.map(lead => (
-              <div key={lead.id} className="flex items-center gap-3 p-3 rounded-xl border bg-muted/20 hover:bg-muted/40 transition-colors">
+            filtered.map((lead, i) => (
+              <div
+                key={lead.id}
+                className="flex items-center gap-3 p-3 rounded-xl border bg-muted/20 hover:bg-muted/50 transition-colors group cursor-default"
+              >
+                {/* Posição */}
+                <span className="text-[10px] font-mono text-muted-foreground/50 w-5 text-right flex-shrink-0 select-none">{i + 1}</span>
+
+                {/* Avatar */}
                 <div
                   className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 text-sm font-bold text-white"
                   style={{ background: form.theme_color }}
                 >
                   {lead.name.trim().charAt(0).toUpperCase()}
                 </div>
+
+                {/* Info */}
                 <div className="flex-1 min-w-0 space-y-0.5">
                   <p className="text-sm font-semibold leading-tight truncate">{lead.name}</p>
                   <div className="flex items-center gap-3 flex-wrap">
                     {lead.email && (
-                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <a
+                        href={`mailto:${lead.email}`}
+                        className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-brand-blue transition-colors"
+                        onClick={e => e.stopPropagation()}
+                      >
                         <EnvelopeSimple size={10} /> {lead.email}
-                      </span>
+                      </a>
                     )}
                     {lead.phone && (
-                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <a
+                        href={`tel:${lead.phone}`}
+                        className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-brand-blue transition-colors"
+                        onClick={e => e.stopPropagation()}
+                      >
                         <Phone size={10} /> {lead.phone}
-                      </span>
+                      </a>
                     )}
                   </div>
                 </div>
+
+                {/* Data */}
                 <div className="flex items-center gap-1 text-[10px] text-muted-foreground flex-shrink-0 whitespace-nowrap">
                   <CalendarBlank size={10} />
-                  {new Date(lead.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}
+                  {new Date(lead.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: '2-digit' })}
                 </div>
               </div>
             ))
@@ -437,13 +528,16 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
 
         {/* Footer */}
         {leads.length > 0 && (
-          <div className="px-6 py-3 border-t flex-shrink-0 flex items-center justify-between">
+          <div className="px-6 py-3 border-t flex-shrink-0 flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              {filtered.length !== leads.length ? `${filtered.length} de ${leads.length}` : leads.length} lead{leads.length !== 1 ? 's' : ''}
+              {search && filtered.length !== leads.length ? `${filtered.length} de ${leads.length}` : leads.length} lead{leads.length !== 1 ? 's' : ''}
             </p>
-            <p className="text-[11px] text-muted-foreground/60">
-              Estes leads estão disponíveis na página de Leads
-            </p>
+            <button
+              onClick={goToLeads}
+              className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue hover:text-brand-blue/80 transition-colors"
+            >
+              Ver todos na página de Leads <ArrowRight size={12} />
+            </button>
           </div>
         )}
       </div>
