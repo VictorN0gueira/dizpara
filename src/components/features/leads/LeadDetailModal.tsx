@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -7,6 +7,8 @@ import {
   X, Phone, EnvelopeSimple, Globe, MapPin, Star, Tag,
   WhatsappLogo, PencilSimple, CircleNotch,
   CaretRight, MegaphoneSimple, FloppyDisk, CalendarBlank,
+  UserPlus, UsersThree, CheckCircle,
+  Eye, CursorClick, GoogleLogo, FileCsv,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
@@ -33,10 +35,21 @@ const RECIPIENT_STATUS: Record<string, { label: string; cls: string }> = {
 interface CampaignRow {
   status: string
   created_at: string
+  sent_at: string | null
   campaigns: { id: string; name: string; channel: string } | null
 }
 interface GroupRow {
+  added_at: string
   lead_groups: { id: string; name: string; color: string; icon: string } | null
+}
+
+interface TimelineEvent {
+  id: string
+  date: Date
+  iconEl: React.ReactNode
+  iconBg: string
+  title: string
+  subtitle?: string
 }
 
 function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
@@ -136,7 +149,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     queryFn: async () => {
       const { data } = await supabase
         .from('campaign_recipients')
-        .select('status, created_at, campaigns(id, name, channel)')
+        .select('status, created_at, sent_at, campaigns(id, name, channel)')
         .eq('lead_id', lead.id)
         .order('created_at', { ascending: false })
       return (data ?? []) as unknown as CampaignRow[]
@@ -148,12 +161,105 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     queryFn: async () => {
       const { data } = await supabase
         .from('lead_group_members')
-        .select('lead_groups(id, name, color, icon)')
+        .select('added_at, lead_groups(id, name, color, icon)')
         .eq('lead_id', lead.id)
         .order('added_at', { ascending: false })
       return (data ?? []) as unknown as GroupRow[]
     },
   })
+
+  // ── Linha do Tempo: todos os eventos com timestamp real ──────────────────
+  const timeline = useMemo<TimelineEvent[]>(() => {
+    const events: TimelineEvent[] = []
+
+    // Criação do lead
+    const sourceIcon = lead.source === 'google_maps'
+      ? <GoogleLogo size={10} weight="fill" />
+      : lead.source === 'csv'
+        ? <FileCsv size={10} weight="fill" />
+        : <UserPlus size={10} weight="fill" />
+    const sourceLabel = lead.source === 'google_maps' ? 'Via Google Maps'
+      : lead.source === 'csv' ? 'Importado via CSV' : 'Cadastrado manualmente'
+    events.push({
+      id: 'created',
+      date: new Date(lead.created_at),
+      iconEl: sourceIcon,
+      iconBg: 'bg-brand-blue/15 text-brand-blue',
+      title: 'Lead criado',
+      subtitle: sourceLabel,
+    })
+
+    // Favorito
+    if (lead.favorited_at) {
+      events.push({
+        id: 'fav',
+        date: new Date(lead.favorited_at),
+        iconEl: <Star size={10} weight="fill" />,
+        iconBg: 'bg-amber-100 text-amber-500 dark:bg-amber-950/40',
+        title: 'Marcado como favorito',
+      })
+    }
+
+    // Campanhas: adição + envio
+    for (const c of campaigns) {
+      if (!c.campaigns) continue
+      const isEmail = c.campaigns.channel === 'email'
+      const campIcon = isEmail
+        ? <EnvelopeSimple size={10} weight="fill" />
+        : <WhatsappLogo size={10} weight="fill" />
+      const campBg = isEmail
+        ? 'bg-brand-blue/15 text-brand-blue'
+        : 'bg-green-100 text-green-600 dark:bg-green-950/40'
+
+      events.push({
+        id: `c-add-${c.campaigns.id}`,
+        date: new Date(c.created_at),
+        iconEl: campIcon,
+        iconBg: campBg,
+        title: `Adicionado à campanha`,
+        subtitle: c.campaigns.name,
+      })
+
+      if (c.sent_at) {
+        const statusLabel = c.status === 'abriu' ? 'Abriu o e-mail'
+          : c.status === 'clicou' ? 'Clicou no link'
+          : 'Mensagem enviada'
+        const statusIcon = c.status === 'abriu'
+          ? <Eye size={10} weight="fill" />
+          : c.status === 'clicou'
+            ? <CursorClick size={10} weight="fill" />
+            : <CheckCircle size={10} weight="fill" />
+        const statusBg = c.status === 'abriu'
+          ? 'bg-cyan-100 text-brand-cyan dark:bg-cyan-950/40'
+          : c.status === 'clicou'
+            ? 'bg-purple-100 text-purple-600 dark:bg-purple-950/40'
+            : 'bg-green-100 text-green-600 dark:bg-green-950/40'
+        events.push({
+          id: `c-sent-${c.campaigns.id}`,
+          date: new Date(c.sent_at),
+          iconEl: statusIcon,
+          iconBg: statusBg,
+          title: statusLabel,
+          subtitle: c.campaigns.name,
+        })
+      }
+    }
+
+    // Grupos
+    for (const g of groups) {
+      if (!g.lead_groups || !g.added_at) continue
+      events.push({
+        id: `g-${g.lead_groups.id}`,
+        date: new Date(g.added_at),
+        iconEl: <UsersThree size={10} weight="fill" />,
+        iconBg: 'bg-muted text-muted-foreground',
+        title: 'Adicionado ao grupo',
+        subtitle: g.lead_groups.name,
+      })
+    }
+
+    return events.sort((a, b) => b.date.getTime() - a.date.getTime())
+  }, [lead, campaigns, groups])
 
   function go(path: string) { onClose(); navigate(path) }
 
@@ -425,6 +531,37 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     </button>
                   )
                 })}
+              </div>
+            )}
+          </Section>
+
+          {/* Linha do Tempo */}
+          <Section title="Histórico de atividade" count={timeline.length}>
+            {timeline.length === 0 ? (
+              <p className="text-xs text-muted-foreground/60 italic">Nenhuma atividade registrada</p>
+            ) : (
+              <div className="relative pl-5">
+                {/* Linha vertical */}
+                <div className="absolute left-[7px] top-2 bottom-2 w-px bg-border/60" />
+                <div className="space-y-3">
+                  {timeline.map((ev, idx) => (
+                    <div key={ev.id} className={`relative flex items-start gap-2.5 ${idx === 0 ? '' : ''}`}>
+                      {/* Dot no eixo */}
+                      <div className={`absolute -left-5 w-[15px] h-[15px] rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${ev.iconBg}`}>
+                        {ev.iconEl}
+                      </div>
+                      <div className="flex-1 min-w-0 pb-1">
+                        <p className="text-[12px] font-medium leading-tight">{ev.title}</p>
+                        {ev.subtitle && (
+                          <p className="text-[11px] text-muted-foreground truncate">{ev.subtitle}</p>
+                        )}
+                        <p className="text-[10px] text-muted-foreground/60 mt-0.5">
+                          {ev.date.toLocaleString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </Section>
