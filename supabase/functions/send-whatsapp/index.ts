@@ -276,8 +276,8 @@ Deno.serve(async (req) => {
         ? `Campanha "${campaign.name}" pausada — limite de aquecimento atingido`
         : `Campanha "${campaign.name}" pausada — limite diário atingido`,
       body: limitIsWarmup
-        ? `O número "${instanceName}" está em aquecimento (dia ${warmup.dayNumber}/14). Limite hoje: ${warmup.maxPerDay} msgs/dia. O cronograma sobe gradualmente: 15→25→50→80→150→250/dia ao longo de 2 semanas para proteger contra banimento. A campanha continua amanhã automaticamente — ou use "Retomar".`
-        : `O limite diário de ${dailyLimit} mensagens foi atingido. A campanha será retomada amanhã ou quando você usar "Retomar".`,
+        ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/14, limite de ${warmup.maxPerDay} msgs/dia atingido. Retoma amanhã automaticamente ou use "Retomar".`
+        : `Limite de ${dailyLimit} msgs/dia atingido. Retoma amanhã ou use "Retomar".`,
       type: 'info',
       link: `/campaigns/${campaign_id}`,
     })
@@ -623,8 +623,8 @@ Deno.serve(async (req) => {
           ? `Campanha "${campaign.name}" pausada — limite de aquecimento do dia`
           : `Campanha "${campaign.name}" pausada — limite diário do dia`,
         body: limitIsWarmup
-          ? `O número "${instanceName}" enviou ${sentToday + sent} mensagens hoje — limite do dia ${warmup.dayNumber}/14 é ${warmup.maxPerDay}/dia. Cronograma: 15→25→50→80→150→250/dia ao longo de 2 semanas. Continua amanhã ou use "Retomar".`
-          : `Limite diário de ${dailyLimit} mensagens atingido. ${remaining} destinatário(s) ficam pra amanhã — ou use "Retomar".`,
+          ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/14, ${sentToday + sent}/${warmup.maxPerDay} msgs hoje. Retoma amanhã ou use "Retomar".`
+          : `Limite de ${dailyLimit} msgs/dia atingido. ${remaining} destinatário(s) ficam pra amanhã — ou use "Retomar".`,
         type: 'info',
         link: `/campaigns/${campaign_id}`,
       })

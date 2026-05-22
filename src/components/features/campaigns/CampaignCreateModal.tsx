@@ -479,29 +479,6 @@ export function CampaignCreateModal({
     }
   }, [mediaPreviewUrl])
 
-  // Auto-clamp speed to warmup ceiling when selected instance changes
-  const _selectedInstanceId = watch('whatsapp_instance_id') ?? ''
-  const selectedInstance = whatsappInstances?.find(i => i.id === _selectedInstanceId) ?? null
-  const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null)
-    ? getWarmupState(selectedInstance.connected_at)
-    : null
-  const warmupEndDateLabel = (warmup?.isWarmup && selectedInstance?.connected_at)
-    ? (() => {
-        const d = new Date(selectedInstance.connected_at)
-        d.setDate(d.getDate() + 21)
-        return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' })
-      })()
-    : null
-
-  useEffect(() => {
-    if (!warmup?.isWarmup) return
-    const order: SendSpeed[] = ['lento', 'medio', 'rapido']
-    if (order.indexOf(sendSpeed) > order.indexOf(warmup.maxSpeed)) {
-      setSendSpeed(warmup.maxSpeed)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warmup?.maxSpeed, warmup?.isWarmup])
-
   const isDuplicate = !!prefill?.name && !isEditing
 
   const { register, handleSubmit, formState: { errors }, watch, setValue, trigger } = useForm<FormData>({
@@ -535,6 +512,29 @@ export function CampaignCreateModal({
     },
     enabled: !!org?.id && canUseWhatsApp,
   })
+
+  // Warmup state — derivado após watch e whatsappInstances estarem disponíveis
+  const _selectedInstanceId = watch('whatsapp_instance_id') ?? ''
+  const selectedInstance = whatsappInstances?.find(i => i.id === _selectedInstanceId) ?? null
+  const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null)
+    ? getWarmupState(selectedInstance.connected_at)
+    : null
+  const warmupEndDateLabel = (warmup?.isWarmup && selectedInstance?.connected_at)
+    ? (() => {
+        const d = new Date(selectedInstance.connected_at)
+        d.setDate(d.getDate() + 21)
+        return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' })
+      })()
+    : null
+
+  // Auto-clamp: usa functional update pra ler sendSpeed atual sem closure stale (BUG-02)
+  useEffect(() => {
+    if (!warmup?.isWarmup) return
+    const order: SendSpeed[] = ['lento', 'medio', 'rapido']
+    setSendSpeed(prev =>
+      order.indexOf(prev) > order.indexOf(warmup.maxSpeed) ? warmup.maxSpeed : prev
+    )
+  }, [warmup?.maxSpeed, warmup?.isWarmup])
 
   const { data: leads } = useQuery<DbLead[]>({
     queryKey: ['leads-all', org?.id, leadSearch],
@@ -1837,7 +1837,11 @@ export function CampaignCreateModal({
                                 min={1}
                                 max={warmup?.isWarmup ? warmup.maxPerDay : 9999}
                                 value={dailyLimit}
-                                onChange={e => setDailyLimit(Math.max(1, Number(e.target.value)))}
+                                onChange={e => {
+                                  const v = Number(e.target.value)
+                                  const maxAllowed = warmup?.isWarmup ? warmup.maxPerDay : 9999
+                                  setDailyLimit(Math.min(maxAllowed, Math.max(1, v)))
+                                }}
                                 className="w-20 text-right border border-input rounded-lg px-2 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
                               />
                             )}

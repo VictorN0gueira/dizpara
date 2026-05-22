@@ -152,7 +152,7 @@ function NotificationBell() {
             : notif.type === 'error' ? toast.error
             : toast.info
           toastFn(notif.title, {
-            description: notif.body,
+            description: notif.body ? notif.body.slice(0, 120) + (notif.body.length > 120 ? '…' : '') : undefined,
             action: notif.link
               ? { label: 'Ver', onClick: () => navigate(notif.link!) }
               : undefined,
