@@ -43,7 +43,6 @@ const EVENT_CONFIG: Record<TriggerEventType, { label: string; desc: string; icon
   lead_created:        { label: 'Novo lead',              desc: 'Quando um lead é capturado',                       icon: UserCirclePlus, color: 'text-brand-blue' },
   lead_status_changed: { label: 'Status mudou',           desc: 'Quando o status de um lead muda',                  icon: ArrowsClockwise, color: 'text-amber-500' },
   scheduled:           { label: 'Agendado',               desc: 'Em um horário fixo (requer cron)',                 icon: Clock, color: 'text-purple-500' },
-  message_received:    { label: 'Mensagem recebida',      desc: 'Quando um lead envia mensagem WhatsApp',           icon: ChatCircle, color: 'text-green-500' },
   form_submitted:      { label: 'Formulário enviado',     desc: 'Quando alguém preenche um formulário de captura',  icon: ClipboardText, color: 'text-teal-500' },
   tag_added:           { label: 'Tag adicionada',         desc: 'Quando uma tag específica é adicionada ao lead',   icon: TagChevron, color: 'text-cyan-500' },
 }
@@ -181,7 +180,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   const emailMessageRef = useRef<HTMLTextAreaElement>(null)
   const noteRef = useRef<HTMLTextAreaElement>(null)
 
-  const waVars = ['{nome}', '{email}', '{telefone}', '{status}', '{score}', '{tags}', ...(eventType === 'message_received' ? ['{mensagem}'] : [])]
+  const waVars = ['{nome}', '{email}', '{telefone}', '{status}', '{score}', '{tags}']
   const emailVars = ['{nome}', '{email}', '{status}', '{score}']
   const noteVars = ['{nome}', '{email}', '{status}', '{score}', '{tags}']
 
@@ -546,7 +545,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                                 rows={4}
                                 value={p.message ?? ''}
                                 onChange={e => setPayload(at, prev => ({ ...prev, message: e.target.value }))}
-                                placeholder={eventType === 'message_received' ? `Olá {nome}, recebi sua mensagem!` : `Olá {nome}, tudo bem?`}
+                                placeholder="Olá {nome}, tudo bem?"
                                 className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none"
                               />
                               <VarChips vars={waVars} onInsert={v => setPayload(at, prev => ({ ...prev, message: (prev.message ?? '') + v }))} />
