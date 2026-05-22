@@ -113,7 +113,6 @@ export default function AdminOrgDetail() {
     queryFn: () => adminRead<OrgCountStats>('get_org_stats', { org_id: orgId }),
     enabled: !!orgId,
     staleTime: 30_000,
-    retry: false,
   })
 
   const { data: usersWithEmail = [] } = useQuery<UserRow[]>({
@@ -124,7 +123,6 @@ export default function AdminOrgDetail() {
     },
     enabled: !!orgId,
     staleTime: 60_000,
-    retry: false,
   })
 
   const emailByUserId = new Map(usersWithEmail.map(u => [u.id, u.email]))

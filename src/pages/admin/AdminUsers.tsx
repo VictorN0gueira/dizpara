@@ -76,7 +76,6 @@ export default function AdminUsers() {
       return result.data ?? []
     },
     staleTime: 120_000,
-    retry: false,
   })
   const emailById = new Map(allUsersWithEmail.map(u => [u.id, u.email]))
 
