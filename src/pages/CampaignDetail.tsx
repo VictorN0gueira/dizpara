@@ -703,11 +703,21 @@ export default function CampaignDetailPage() {
                 Número em aquecimento — dia {w.dayNumber} de 14
               </p>
               <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1 leading-relaxed">
-                Este WhatsApp foi conectado há pouco tempo. Pra reduzir o risco de banimento da Meta,
-                o envio é limitado a <strong>{w.maxPerDay} mensagens/dia</strong> e a velocidade fica
-                no máximo <strong>{w.maxSpeed}</strong> nesta fase. O limite sobe automaticamente
-                conforme o número amadurece (~2 semanas). Se a campanha tiver mais destinatários que
-                o limite do dia, ela pausa e continua no dia seguinte.
+                Este WhatsApp foi conectado há pouco tempo. Para reduzir o risco de banimento pela Meta,
+                o sistema aplica limites progressivos de aquecimento:
+              </p>
+              <ul className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1.5 space-y-0.5 list-disc list-inside">
+                <li>Dia 1: 15 msgs/dia · apenas lento</li>
+                <li>Dia 2: 25 msgs/dia · apenas lento</li>
+                <li>Dias 3–4: 50 msgs/dia · apenas lento</li>
+                <li>Dias 5–6: 80 msgs/dia · apenas lento</li>
+                <li>Dias 7–10: 150 msgs/dia · até médio</li>
+                <li>Dias 11–14: 250 msgs/dia · até médio</li>
+                <li>Dia 15+: sem limite de aquecimento ✓</li>
+              </ul>
+              <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1.5 leading-relaxed">
+                Hoje: <strong>{w.maxPerDay} mensagens/dia</strong>, velocidade máxima <strong>{w.maxSpeed}</strong>.
+                Quando o limite do dia é atingido, a campanha pausa e continua automaticamente amanhã.
               </p>
             </div>
           </div>

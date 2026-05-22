@@ -11,6 +11,7 @@ const CORS = {
 // lento  (~2min/msg): batchSize=1, base 110s (efetivo: cap 85s pela restrição da Supabase)
 // medio  (~30s/msg):  batchSize=4, base 25s
 // rapido (~10s/msg):  batchSize=10, base 8s
+// Warmup: dia1=15,dia2=25,dia3-4=50,dia5-6=80,dia7-10=150,dia11-14=250,dia15+=livre
 const SPEED_CONFIG = {
   lento:  { baseMs: 110_000, batchSize: 1  },
   medio:  { baseMs: 25_000,  batchSize: 4  },
@@ -275,7 +276,7 @@ Deno.serve(async (req) => {
         ? `Campanha "${campaign.name}" pausada — limite de aquecimento atingido`
         : `Campanha "${campaign.name}" pausada — limite diário atingido`,
       body: limitIsWarmup
-        ? `O número "${instanceName}" está em aquecimento (dia ${warmup.dayNumber}). Pra proteger contra banimento, o envio é limitado a ${warmup.maxPerDay} mensagens/dia nesta fase. A campanha continua amanhã automaticamente — ou use "Retomar". O limite sobe conforme o número amadurece (~2 semanas).`
+        ? `O número "${instanceName}" está em aquecimento (dia ${warmup.dayNumber}/14). Limite hoje: ${warmup.maxPerDay} msgs/dia. O cronograma sobe gradualmente: 15→25→50→80→150→250/dia ao longo de 2 semanas para proteger contra banimento. A campanha continua amanhã automaticamente — ou use "Retomar".`
         : `O limite diário de ${dailyLimit} mensagens foi atingido. A campanha será retomada amanhã ou quando você usar "Retomar".`,
       type: 'info',
       link: `/campaigns/${campaign_id}`,
@@ -622,7 +623,7 @@ Deno.serve(async (req) => {
           ? `Campanha "${campaign.name}" pausada — limite de aquecimento do dia`
           : `Campanha "${campaign.name}" pausada — limite diário do dia`,
         body: limitIsWarmup
-          ? `O número "${instanceName}" enviou ${sentToday + sent} mensagens hoje — o teto de aquecimento (dia ${warmup.dayNumber}) é ${warmup.maxPerDay}/dia pra proteger contra banimento. Continua amanhã ou use "Retomar". O limite sobe conforme o número amadurece.`
+          ? `O número "${instanceName}" enviou ${sentToday + sent} mensagens hoje — limite do dia ${warmup.dayNumber}/14 é ${warmup.maxPerDay}/dia. Cronograma: 15→25→50→80→150→250/dia ao longo de 2 semanas. Continua amanhã ou use "Retomar".`
           : `Limite diário de ${dailyLimit} mensagens atingido. ${remaining} destinatário(s) ficam pra amanhã — ou use "Retomar".`,
         type: 'info',
         link: `/campaigns/${campaign_id}`,
