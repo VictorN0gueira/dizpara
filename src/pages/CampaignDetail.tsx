@@ -117,7 +117,7 @@ export default function CampaignDetailPage() {
 
   // ── Realtime: atualiza destinatários e contadores em tempo real ───────────
   useEffect(() => {
-    if (!id || campaign?.status !== 'enviando') return
+    if (!id || !campaign) return
 
     const channel = supabase
       .channel(`campaign-detail-${id}`)
@@ -130,6 +130,9 @@ export default function CampaignDetailPage() {
           filter: `campaign_id=eq.${id}`,
         },
         (payload) => {
+          // Atualiza destinatário em tempo real — incluindo falhas que chegam
+          // durante transição enviando→pausada (o canal não pode ser destruído
+          // antes de registrar esses updates)
           qc.setQueryData<RecipientWithLead[]>(['campaign-recipients', id], (old) => {
             if (!old) return old
             return old.map(r =>
@@ -151,9 +154,6 @@ export default function CampaignDetailPage() {
             if (!old) return old
             return { ...old, ...(payload.new as DbCampaign) }
           })
-          // Durante 'enviando', setQueryData é suficiente para atualizações em tempo real.
-          // Invalidar apenas em estados terminais/pausados para evitar refetch excessivo
-          // que causa flicker. Durante envio ativo, setQueryData já mantém a UI sincronizada.
           const newStatus = payload.new.status as string
           if (['concluida', 'pausada', 'erro'].includes(newStatus)) {
             qc.invalidateQueries({ queryKey: ['campaign', id] })
@@ -164,7 +164,7 @@ export default function CampaignDetailPage() {
       .subscribe()
 
     return () => { supabase.removeChannel(channel) }
-  }, [id, campaign?.status, qc])
+  }, [id, qc])  // sem campaign?.status — o canal fica ativo enquanto a página estiver aberta
 
   const dispatchMutation = useMutation({
     mutationFn: async () => {
