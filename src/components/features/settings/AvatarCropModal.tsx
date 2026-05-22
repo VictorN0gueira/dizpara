@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import Cropper from 'react-easy-crop'
 import type { Area } from 'react-easy-crop'
 import { X, MagnifyingGlassMinus, MagnifyingGlassPlus, Check, CircleNotch } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 
 const OUTPUT_SIZE = 400
@@ -55,7 +56,8 @@ export function AvatarCropModal({ imageSrc, onCancel, onConfirm }: {
     try {
       const blob = await getCroppedBlob(imageSrc, areaPixels)
       onConfirm(blob)
-    } catch {
+    } catch (err) {
+      toast.error('Erro ao processar imagem: ' + (err instanceof Error ? err.message : 'Tente novamente.'))
       setProcessing(false)
     }
   }

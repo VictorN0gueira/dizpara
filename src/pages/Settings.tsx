@@ -32,6 +32,7 @@ import { AvatarCropModal } from '@/components/features/settings/AvatarCropModal'
 import { TagsSection } from '@/components/features/settings/TagsSection'
 import { LeadScoringSection } from '@/components/features/settings/LeadScoringSection'
 import { getInitials } from '@/lib/utils'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/types/database'
 
 const profileSchema = z.object({
@@ -47,6 +48,14 @@ const fieldSchema = z.object({
   key: z.string().min(1, 'Obrigatório').regex(/^[a-z_][a-z0-9_]*$/, 'Use letras minúsculas, números e _'),
   field_type: z.enum(['text', 'number', 'date', 'boolean', 'select']),
   options: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (data.field_type === 'select' && !data.options?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Informe ao menos uma opção para o campo de seleção',
+      path: ['options'],
+    })
+  }
 })
 
 type FieldForm = z.infer<typeof fieldSchema>
@@ -91,6 +100,7 @@ function SettingRow({
 
 function CustomFieldsSection() {
   const { org } = useOrg()
+  const { confirm, dialog } = useAlertDialog()
   const [fields, setFields] = useState<DbLeadCustomFieldDefinition[]>([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -155,18 +165,27 @@ function CustomFieldsSection() {
     }
   }
 
-  async function deleteField(id: string) {
-    const { error } = await (db as any).from('lead_custom_field_definitions').delete().eq('id', id)
-    if (error) {
-      toast.error('Erro ao excluir campo')
-    } else {
-      toast.success('Campo removido')
-      fetchFields()
-    }
+  async function deleteField(id: string, name: string) {
+    confirm({
+      title: `Excluir o campo "${name}"?`,
+      description: 'O campo será removido permanentemente. Dados já salvos nos leads ficam no histórico mas não poderão mais ser editados por este campo.',
+      confirmLabel: 'Excluir campo',
+      variant: 'destructive',
+      onConfirm: async () => {
+        const { error } = await (db as any).from('lead_custom_field_definitions').delete().eq('id', id)
+        if (error) {
+          toast.error('Erro ao excluir campo')
+        } else {
+          toast.success('Campo removido')
+          fetchFields()
+        }
+      },
+    })
   }
 
   return (
     <div className="bg-card border rounded-2xl overflow-hidden">
+      {dialog}
       <div className="px-6 py-4 border-b flex items-center justify-between">
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Campos Personalizados</p>
         <Button size="sm" variant="outline" onClick={() => { setShowForm(v => !v); if (showForm) { reset(); keyTouched.current = false } }}>
@@ -275,7 +294,7 @@ function CustomFieldsSection() {
                         )}
                       </div>
                       <button
-                        onClick={() => deleteField(field.id)}
+                        onClick={() => deleteField(field.id, field.name)}
                         className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
                         title="Excluir campo"
                       >
@@ -362,10 +381,15 @@ export default function SettingsPage() {
     defaultValues: { name: (user?.user_metadata?.name as string | undefined) ?? '' },
   })
 
-  const { register: regOrg, handleSubmit: submitOrg, formState: { errors: errOrg } } = useForm({
+  const { register: regOrg, handleSubmit: submitOrg, reset: resetOrg, formState: { errors: errOrg } } = useForm({
     resolver: zodResolver(orgSchema),
     defaultValues: { name: org?.name ?? '' },
   })
+
+  // org carrega async — sincroniza o campo quando os dados chegam
+  useEffect(() => {
+    if (org?.name) resetOrg({ name: org.name })
+  }, [org?.name, resetOrg])
 
   async function saveProfile(data: { name: string }) {
     setProfileSaving(true)

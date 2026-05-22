@@ -152,31 +152,44 @@ export function TagsSection() {
             return (
               <div key={tag} className="px-6 py-3 flex items-center gap-3">
                 {isEditing ? (
-                  <>
-                    <Input
-                      autoFocus
-                      value={editing.new}
-                      onChange={e => setEditing({ ...editing, new: e.target.value })}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' && editing.new.trim() && editing.new.trim() !== editing.old) {
-                          renameMutation.mutate({ oldName: editing.old, newName: editing.new.trim() })
-                        } else if (e.key === 'Escape') {
-                          setEditing(null)
-                        }
-                      }}
-                      className="flex-1 h-9 text-sm"
-                    />
-                    <Button
-                      size="sm"
-                      onClick={() => renameMutation.mutate({ oldName: editing.old, newName: editing.new.trim() })}
-                      disabled={!editing.new.trim() || editing.new.trim() === editing.old || renameMutation.isPending}
-                    >
-                      <Check size={13} /> Salvar
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-                      <X size={13} />
-                    </Button>
-                  </>
+                  (() => {
+                    const newTrimmed = editing.new.trim()
+                    const conflictsWithExisting = tags.some(
+                      t => t.tag.toLowerCase() === newTrimmed.toLowerCase() && t.tag !== editing.old
+                    )
+                    return (
+                      <>
+                        <div className="flex-1 space-y-1">
+                          <Input
+                            autoFocus
+                            value={editing.new}
+                            onChange={e => setEditing({ ...editing, new: e.target.value })}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter' && newTrimmed && newTrimmed !== editing.old && !conflictsWithExisting) {
+                                renameMutation.mutate({ oldName: editing.old, newName: newTrimmed })
+                              } else if (e.key === 'Escape') {
+                                setEditing(null)
+                              }
+                            }}
+                            className={`h-9 text-sm ${conflictsWithExisting ? 'border-destructive focus-visible:ring-destructive' : ''}`}
+                          />
+                          {conflictsWithExisting && (
+                            <p className="text-xs text-destructive">Já existe uma tag com esse nome</p>
+                          )}
+                        </div>
+                        <Button
+                          size="sm"
+                          onClick={() => renameMutation.mutate({ oldName: editing.old, newName: newTrimmed })}
+                          disabled={!newTrimmed || newTrimmed === editing.old || conflictsWithExisting || renameMutation.isPending}
+                        >
+                          <Check size={13} /> Salvar
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                          <X size={13} />
+                        </Button>
+                      </>
+                    )
+                  })()
                 ) : (
                   <>
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-brand-cyan/10 text-brand-cyan text-xs font-medium border border-brand-cyan/20">

@@ -102,7 +102,7 @@ export function LeadScoringSection() {
         priorityTags: config.priority_tags ?? ['vip'],
         sensitivity: config.sensitivity ?? 'equilibrado',
       })
-    : keywords.length > 0 || priorityTags.length !== 1 || sensitivity !== 'equilibrado'
+    : keywords.length > 0 || priorityTags.length > 0 || sensitivity !== 'equilibrado'
 
   return (
     <div className="bg-card border rounded-2xl overflow-hidden">
@@ -220,7 +220,9 @@ export function LeadScoringSection() {
               size="sm"
               onClick={() => confirm({
                 title: 'Recalcular o score de todos os leads?',
-                description: 'Aplica a configuração atual a toda a base. Pode levar alguns segundos se você tiver muitos leads.',
+                description: dirty
+                  ? 'Atenção: você tem alterações não salvas. O recálculo usará a configuração salva anteriormente, não as mudanças atuais. Salve primeiro se quiser aplicar as novas configurações.'
+                  : 'Aplica a configuração atual a toda a base. Pode levar alguns segundos se você tiver muitos leads.',
                 confirmLabel: 'Recalcular agora',
                 onConfirm: () => recalcMutation.mutate(),
               })}
