@@ -38,6 +38,7 @@ import { AiMessageGenerator } from './AiMessageGenerator'
 import { CAMPAIGN_TEMPLATES, TEMPLATE_CATEGORIES } from '@/data/campaignTemplates'
 import type { CampaignTemplate } from '@/data/campaignTemplates'
 import { useOrg } from '@/contexts/OrgContext'
+import { getWarmupState } from '@/lib/warmup'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -477,6 +478,29 @@ export function CampaignCreateModal({
       if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl)
     }
   }, [mediaPreviewUrl])
+
+  // Auto-clamp speed to warmup ceiling when selected instance changes
+  const _selectedInstanceId = watch('whatsapp_instance_id') ?? ''
+  const selectedInstance = whatsappInstances?.find(i => i.id === _selectedInstanceId) ?? null
+  const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null)
+    ? getWarmupState(selectedInstance.connected_at)
+    : null
+  const warmupEndDateLabel = (warmup?.isWarmup && selectedInstance?.connected_at)
+    ? (() => {
+        const d = new Date(selectedInstance.connected_at)
+        d.setDate(d.getDate() + 21)
+        return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' })
+      })()
+    : null
+
+  useEffect(() => {
+    if (!warmup?.isWarmup) return
+    const order: SendSpeed[] = ['lento', 'medio', 'rapido']
+    if (order.indexOf(sendSpeed) > order.indexOf(warmup.maxSpeed)) {
+      setSendSpeed(warmup.maxSpeed)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmup?.maxSpeed, warmup?.isWarmup])
 
   const isDuplicate = !!prefill?.name && !isEditing
 
@@ -1659,39 +1683,115 @@ export function CampaignCreateModal({
                       </div>
                       <div className="p-4 space-y-4">
 
+                        {/* Warmup banner — exibido quando a instância está em aquecimento */}
+                        {warmup?.isWarmup && (
+                          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 overflow-hidden">
+                            <div className="flex items-center gap-2 px-3 py-2 bg-amber-100 dark:bg-amber-900/40 border-b border-amber-200 dark:border-amber-800">
+                              <Clock size={12} className="text-amber-600 flex-shrink-0" />
+                              <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                                Número em aquecimento — Dia {warmup.dayNumber} de 14
+                              </p>
+                              <span className="ml-auto text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                                Máx. {warmup.maxPerDay} msgs/dia
+                              </span>
+                            </div>
+                            <div className="p-3 space-y-2">
+                              <p className="text-[10px] text-amber-700 dark:text-amber-400 leading-relaxed">
+                                Velocidade e limite diário aumentam gradualmente para proteger o número do banimento.
+                              </p>
+                              <div className="space-y-0.5">
+                                {([
+                                  { label: 'Dia 1',      limit: 15,  speed: 'lento', range: [1, 1]   },
+                                  { label: 'Dia 2',      limit: 25,  speed: 'lento', range: [2, 2]   },
+                                  { label: 'Dias 3–4',   limit: 50,  speed: 'lento', range: [3, 4]   },
+                                  { label: 'Dias 5–6',   limit: 80,  speed: 'lento', range: [5, 6]   },
+                                  { label: 'Dias 7–10',  limit: 150, speed: 'médio', range: [7, 10]  },
+                                  { label: 'Dias 11–14', limit: 250, speed: 'médio', range: [11, 14] },
+                                ] as const).map(row => {
+                                  const isActive = warmup.dayNumber >= row.range[0] && warmup.dayNumber <= row.range[1]
+                                  return (
+                                    <div
+                                      key={row.label}
+                                      className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[10px] ${
+                                        isActive
+                                          ? 'bg-amber-200 dark:bg-amber-700/60 font-semibold'
+                                          : 'bg-amber-100/50 dark:bg-amber-900/20'
+                                      }`}
+                                    >
+                                      <span className={isActive ? 'text-amber-900 dark:text-amber-100' : 'text-amber-600/60 dark:text-amber-500/50'}>
+                                        {row.label}
+                                      </span>
+                                      <div className="flex items-center gap-2">
+                                        <span className={`font-mono ${isActive ? 'text-amber-900 dark:text-amber-100' : 'text-amber-600/60 dark:text-amber-500/50'}`}>
+                                          {row.limit}/dia
+                                        </span>
+                                        <span className={`px-1.5 py-0.5 rounded-md ${
+                                          isActive
+                                            ? 'bg-amber-300 dark:bg-amber-600 text-amber-900 dark:text-white'
+                                            : 'bg-amber-100 dark:bg-amber-900/30 text-amber-500/60 dark:text-amber-600/40'
+                                        }`}>
+                                          {row.speed}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                              <p className="text-[10px] text-amber-600/70 dark:text-amber-500/60">
+                                Dia 15+: sem limite · qualquer velocidade
+                              </p>
+                            </div>
+                          </div>
+                        )}
+
                         {/* Velocidade de envio */}
                         <div>
                           <p className="text-xs font-semibold mb-2 flex items-center gap-1.5">
                             <Lightning size={12} className="text-amber-500" />
                             Velocidade de envio
+                            {warmup?.isWarmup && (
+                              <span className="ml-1 text-[10px] text-amber-600 dark:text-amber-400 font-normal">(limitado pelo aquecimento)</span>
+                            )}
                           </p>
                           <div className="grid grid-cols-3 gap-2">
                             {([
                               { key: 'lento' as SendSpeed, label: 'Lento', desc: '~2 min/msg', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-950/30', border: 'border-green-300 dark:border-green-800' },
                               { key: 'medio' as SendSpeed, label: 'Médio', desc: '~30s/msg', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800' },
                               { key: 'rapido' as SendSpeed, label: 'Rápido', desc: '~10s/msg', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-300 dark:border-red-800' },
-                            ] as const).map(({ key, label, desc, color, bg, border }) => (
-                              <button
-                                key={key}
-                                type="button"
-                                onClick={() => setSendSpeed(key)}
-                                className={`relative flex flex-col items-center gap-1 p-3 rounded-xl border-2 text-center transition-all ${
-                                  sendSpeed === key
-                                    ? `${border} ${bg} shadow-sm`
-                                    : 'border-border hover:border-muted-foreground/30'
-                                }`}
-                              >
-                                {sendSpeed === key && (
-                                  <div className="absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-foreground flex items-center justify-center">
-                                    <Check size={8} className="text-background" weight="bold" />
-                                  </div>
-                                )}
-                                <p className={`text-xs font-bold ${sendSpeed === key ? color : 'text-foreground'}`}>{label}</p>
-                                <p className="text-[10px] text-muted-foreground">{desc}</p>
-                              </button>
-                            ))}
+                            ] as const).map(({ key, label, desc, color, bg, border }) => {
+                              const speedOrder: SendSpeed[] = ['lento', 'medio', 'rapido']
+                              const blocked = !!(warmup?.isWarmup && speedOrder.indexOf(key) > speedOrder.indexOf(warmup.maxSpeed))
+                              return (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  disabled={blocked}
+                                  onClick={() => setSendSpeed(key)}
+                                  className={`relative flex flex-col items-center gap-1 p-3 rounded-xl border-2 text-center transition-all ${
+                                    blocked
+                                      ? 'border-border opacity-30 cursor-not-allowed'
+                                      : sendSpeed === key
+                                        ? `${border} ${bg} shadow-sm`
+                                        : 'border-border hover:border-muted-foreground/30'
+                                  }`}
+                                >
+                                  {sendSpeed === key && !blocked && (
+                                    <div className="absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-foreground flex items-center justify-center">
+                                      <Check size={8} className="text-background" weight="bold" />
+                                    </div>
+                                  )}
+                                  {blocked && (
+                                    <div className="absolute top-1.5 right-1.5">
+                                      <Prohibit size={11} className="text-muted-foreground/40" />
+                                    </div>
+                                  )}
+                                  <p className={`text-xs font-bold ${!blocked && sendSpeed === key ? color : 'text-foreground'}`}>{label}</p>
+                                  <p className="text-[10px] text-muted-foreground">{desc}</p>
+                                </button>
+                              )
+                            })}
                           </div>
-                          {sendSpeed === 'rapido' && (
+                          {sendSpeed === 'rapido' && !warmup?.isWarmup && (
                             <p className="text-[10px] text-amber-600 mt-1.5 flex items-center gap-1">
                               ⚠️ Velocidade alta aumenta o risco de banimento do número
                             </p>
@@ -1723,7 +1823,11 @@ export function CampaignCreateModal({
                             <Prohibit size={13} className="text-brand-cyan" />
                             <div>
                               <p className="text-xs font-semibold">Limite diário</p>
-                              <p className="text-[10px] text-muted-foreground">Máx. de mensagens por dia</p>
+                              <p className="text-[10px] text-muted-foreground">
+                                {warmup?.isWarmup
+                                  ? `Aquecimento impõe máx. ${warmup.maxPerDay}/dia`
+                                  : 'Máx. de mensagens por dia'}
+                              </p>
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
@@ -1731,7 +1835,7 @@ export function CampaignCreateModal({
                               <input
                                 type="number"
                                 min={1}
-                                max={9999}
+                                max={warmup?.isWarmup ? warmup.maxPerDay : 9999}
                                 value={dailyLimit}
                                 onChange={e => setDailyLimit(Math.max(1, Number(e.target.value)))}
                                 className="w-20 text-right border border-input rounded-lg px-2 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
@@ -1792,7 +1896,11 @@ export function CampaignCreateModal({
                             <Clock size={13} className="text-muted-foreground" />
                             <div>
                               <p className="text-xs font-semibold">Encerramento automático</p>
-                              <p className="text-[10px] text-muted-foreground">Parar campanha numa data/hora</p>
+                              <p className="text-[10px] text-muted-foreground">
+                                {warmupEndDateLabel
+                                  ? `Recomendado: até ${warmupEndDateLabel} (+21 dias da conexão)`
+                                  : 'Parar campanha numa data/hora'}
+                              </p>
                             </div>
                           </div>
                           <div className="flex items-center gap-2">

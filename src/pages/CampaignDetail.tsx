@@ -37,6 +37,12 @@ import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { getWarmupState } from '@/lib/warmup'
 import { toast } from 'sonner'
+
+// Erros permanentes — não adianta reenviar (número/email não vai aceitar)
+const PERMANENT_ERRORS = new Set([
+  'invalid_number', 'invalid_format', 'missing_phone',
+  'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
+])
 import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
@@ -117,7 +123,7 @@ export default function CampaignDetailPage() {
 
   // ── Realtime: atualiza destinatários e contadores em tempo real ───────────
   useEffect(() => {
-    if (!id || !campaign) return
+    if (!id) return
 
     const channel = supabase
       .channel(`campaign-detail-${id}`)
@@ -261,16 +267,10 @@ export default function CampaignDetailPage() {
     onError: (err: Error) => toast.error(err.message),
   })
 
-  // Erros permanentes: não adianta reenviar — o número/email não vai aceitar de jeito nenhum
-  const PERMANENT_ERRORS: string[] = [
-    'invalid_number', 'invalid_format', 'missing_phone',
-    'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
-  ]
-
   const retryFailedMutation = useMutation({
     mutationFn: async () => {
       const failed = recipients?.filter(
-        r => r.status === 'falhou' && !PERMANENT_ERRORS.includes(r.error_kind ?? '')
+        r => r.status === 'falhou' && !PERMANENT_ERRORS.has(r.error_kind ?? '')
       ) ?? []
       if (failed.length === 0) throw new Error('Nenhum destinatário com falha retentável')
 
@@ -364,14 +364,9 @@ export default function CampaignDetailPage() {
     return true
   })
 
-  const PERMANENT_ERRORS_SET = new Set([
-    'invalid_number', 'invalid_format', 'missing_phone',
-    'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
-  ])
-
   const failedRecipients = recipients?.filter(r => r.status === 'falhou') ?? []
   const failedCount = failedRecipients.length
-  const retryableFailedCount = failedRecipients.filter(r => !PERMANENT_ERRORS_SET.has(r.error_kind ?? '')).length
+  const retryableFailedCount = failedRecipients.filter(r => !PERMANENT_ERRORS.has(r.error_kind ?? '')).length
   const permanentFailedCount = failedCount - retryableFailedCount
 
   // Agrupa falhas por error_kind pra o banner mostrar contagens claras

@@ -45,7 +45,7 @@ export function getWarmupState(connectedAt: string | null | undefined): WarmupSt
   }
 
   // dia 1 = primeiras 24h
-  const dayNumber = Math.floor((Date.now() - connectedMs) / 86_400_000) + 1
+  const dayNumber = Math.max(1, Math.floor((Date.now() - connectedMs) / 86_400_000) + 1)
 
   if (dayNumber === 1)  return { dayNumber, isWarmup: true,  maxPerDay: 15,       maxSpeed: 'lento' }
   if (dayNumber === 2)  return { dayNumber, isWarmup: true,  maxPerDay: 25,       maxSpeed: 'lento' }
