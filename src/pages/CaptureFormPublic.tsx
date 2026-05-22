@@ -11,6 +11,35 @@ function getEdgeFnUrl() {
   return `${SUPABASE_URL}/functions/v1/submit-capture-form`
 }
 
+function formatPhone(raw: string): string {
+  // Since our formatted value always starts with "+55 (", extract local digits by
+  // stripping the +55 prefix first to avoid treating the country code as part of the DDD.
+  let d: string
+  if (raw.startsWith('+55')) {
+    // Extract digits that come AFTER the +55 country code prefix
+    d = raw.slice(3).replace(/\D/g, '')
+  } else {
+    d = raw.replace(/\D/g, '')
+    // Handle paste with explicit country code (e.g. "5511999998888" = 13 digits)
+    if (d.startsWith('55') && d.length >= 12) d = d.slice(2)
+  }
+  if (d.length === 0) return ''
+  if (d.length <= 2) return `+55 (${d}`
+  if (d.length <= 6) return `+55 (${d.slice(0, 2)}) ${d.slice(2)}`
+  // 9-digit number (mobile): 5+4 split; 8-digit (landline): 4+4 split
+  const split = d.length >= 9 ? 5 : 4
+  const ddd = d.slice(0, 2)
+  const body = d.slice(2, 2 + split + 4) // cap at split + 4 tail digits
+  const trunk = body.slice(0, split)
+  const tail = body.slice(split)
+  if (!tail) return `+55 (${ddd}) ${trunk}`
+  return `+55 (${ddd}) ${trunk}-${tail}`
+}
+
+function phoneDigits(formatted: string): string {
+  return formatted.replace(/\D/g, '')
+}
+
 export default function CaptureFormPublic() {
   const { slug } = useParams<{ slug: string }>()
   const [form, setForm] = useState<DbCaptureForm | null>(null)
@@ -26,11 +55,12 @@ export default function CaptureFormPublic() {
 
   useEffect(() => {
     if (!slug) { setNotFound(true); setLoading(false); return }
+    // capture_forms_public é uma view que expõe apenas campos seguros (sem org_id,
+    // submit_count etc) e já filtra active=TRUE — acessível pelo anon key sem RLS
     supabase
-      .from('capture_forms')
+      .from('capture_forms_public' as 'capture_forms')
       .select('*')
       .eq('slug', slug)
-      .eq('active', true)
       .single()
       .then(({ data, error }) => {
         if (error || !data) { setNotFound(true) } else { setForm(data as DbCaptureForm) }
@@ -42,15 +72,68 @@ export default function CaptureFormPublic() {
     if (!form) return false
     const errs: Record<string, string> = {}
     for (const f of form.fields) {
-      if (f.required && !values[f.key]?.trim()) {
+      const val = values[f.key] ?? ''
+      const trimmed = val.trim()
+
+      if (f.required && !trimmed) {
         errs[f.key] = `${f.label} é obrigatório`
+        continue
       }
-      if (f.type === 'email' && values[f.key] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values[f.key])) {
-        errs[f.key] = 'E-mail inválido'
+
+      if (!trimmed) continue // optional + empty = valid
+
+      switch (f.type) {
+        case 'email':
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed))
+            errs[f.key] = 'E-mail inválido'
+          break
+        case 'phone': {
+          const digits = phoneDigits(val)
+          // Needs country (55) + DDD (2) + number (8 or 9) = 12 or 13
+          const local = digits.startsWith('55') ? digits.slice(2) : digits
+          if (local.length < 10)
+            errs[f.key] = 'Telefone inválido — informe DDD + número'
+          break
+        }
+        case 'number':
+          if (isNaN(Number(trimmed)))
+            errs[f.key] = 'Deve ser um número válido'
+          break
+        case 'text':
+          if (trimmed.length > 255)
+            errs[f.key] = 'Máximo de 255 caracteres'
+          break
+        case 'textarea':
+          if (trimmed.length > 2000)
+            errs[f.key] = 'Máximo de 2000 caracteres'
+          break
       }
     }
     setErrors(errs)
     return Object.keys(errs).length === 0
+  }
+
+  function handleFieldChange(field: CaptureFormField, raw: string) {
+    let value = raw
+    switch (field.type) {
+      case 'phone':
+        value = formatPhone(raw)
+        break
+      case 'number':
+        // Allow only digits, one minus sign at start, and one decimal point
+        value = raw.replace(/[^0-9.,\-]/g, '')
+        break
+      case 'text':
+        // Enforce single-line (no newlines)
+        value = raw.replace(/[\r\n]/g, '')
+        break
+      case 'email':
+        value = raw.toLowerCase()
+        break
+    }
+    setValues(v => ({ ...v, [field.key]: value }))
+    // Clear error on change
+    if (errors[field.key]) setErrors(e => ({ ...e, [field.key]: '' }))
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -140,13 +223,21 @@ export default function CaptureFormPublic() {
                     </label>
 
                     {field.type === 'textarea' ? (
-                      <textarea
-                        rows={3}
-                        value={values[field.key] ?? ''}
-                        placeholder={field.placeholder}
-                        onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
-                        className={`w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 resize-none ${isDark ? 'bg-white/10 border-white/20 text-white placeholder:text-white/30' : 'bg-white border-zinc-200 text-zinc-800'} ${errors[field.key] ? 'border-red-400' : ''}`}
-                      />
+                      <>
+                        <textarea
+                          rows={4}
+                          value={values[field.key] ?? ''}
+                          placeholder={field.placeholder}
+                          maxLength={2000}
+                          onChange={e => handleFieldChange(field, e.target.value)}
+                          className={`w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 resize-none ${isDark ? 'bg-white/10 border-white/20 text-white placeholder:text-white/30' : 'bg-white border-zinc-200 text-zinc-800'} ${errors[field.key] ? 'border-red-400' : ''}`}
+                        />
+                        {(values[field.key]?.length ?? 0) > 1800 && (
+                          <p className={`text-[10px] text-right ${isDark ? 'text-white/40' : 'text-zinc-400'}`}>
+                            {values[field.key]?.length ?? 0}/2000
+                          </p>
+                        )}
+                      </>
                     ) : field.type === 'select' ? (
                       <select
                         value={values[field.key] ?? ''}
@@ -158,12 +249,32 @@ export default function CaptureFormPublic() {
                           <option key={opt} value={opt}>{opt}</option>
                         ))}
                       </select>
-                    ) : (
+                    ) : field.type === 'phone' ? (
                       <input
-                        type={field.type === 'email' ? 'email' : field.type === 'phone' ? 'tel' : field.type === 'number' ? 'number' : 'text'}
+                        type="tel"
+                        inputMode="numeric"
+                        value={values[field.key] ?? ''}
+                        placeholder={field.placeholder ?? '+55 (11) 99999-9999'}
+                        onChange={e => handleFieldChange(field, e.target.value)}
+                        className={`w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 ${isDark ? 'bg-white/10 border-white/20 text-white placeholder:text-white/30' : 'bg-white border-zinc-200 text-zinc-800'} ${errors[field.key] ? 'border-red-400' : ''}`}
+                      />
+                    ) : field.type === 'number' ? (
+                      <input
+                        type="text"
+                        inputMode="decimal"
                         value={values[field.key] ?? ''}
                         placeholder={field.placeholder}
-                        onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
+                        onChange={e => handleFieldChange(field, e.target.value)}
+                        className={`w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 ${isDark ? 'bg-white/10 border-white/20 text-white placeholder:text-white/30' : 'bg-white border-zinc-200 text-zinc-800'} ${errors[field.key] ? 'border-red-400' : ''}`}
+                      />
+                    ) : (
+                      <input
+                        type={field.type === 'email' ? 'email' : 'text'}
+                        value={values[field.key] ?? ''}
+                        placeholder={field.placeholder}
+                        maxLength={field.type === 'text' ? 255 : undefined}
+                        autoComplete={field.type === 'email' ? 'email' : undefined}
+                        onChange={e => handleFieldChange(field, e.target.value)}
                         className={`w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 ${isDark ? 'bg-white/10 border-white/20 text-white placeholder:text-white/30' : 'bg-white border-zinc-200 text-zinc-800'} ${errors[field.key] ? 'border-red-400' : ''}`}
                       />
                     )}

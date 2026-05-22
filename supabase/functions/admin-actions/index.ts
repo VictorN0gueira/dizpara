@@ -419,6 +419,15 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
     }
   }
 
+  // Grava audit log ANTES da deleção — FK de target_org_id ainda existe.
+  // Se gravado depois, a FK referencia um registro deletado → violação de FK → erro.
+  const auditId = await auditLog(ctx, {
+    action: 'delete_org',
+    target_org_id: orgId,
+    before,
+    metadata: { planned_user_deletes: userIds.length },
+  })
+
   // 1) Deletar auth.users PRIMEIRO — cascade limpa profile (profiles.id FK ON DELETE CASCADE).
   //    Paralelizado pra evitar timeout em orgs com muitos usuários.
   const deleteResults = await Promise.allSettled(
@@ -434,26 +443,13 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
   const { error: delErr } = await ctx.adminClient
     .from('organizations').delete().eq('id', orgId)
   if (delErr) {
-    // Org não foi deletada — registra erro mas mantém auth.users que foram deletados
-    const auditId = await auditLog(ctx, {
-      action: 'delete_org',
-      target_org_id: orgId,
-      before,
-      metadata: { partial: true, deleted_users: userIds.length - failedDeletes.length, failed_user_deletes: failedDeletes, org_delete_error: delErr.message },
-    })
     return jsonResponse({
       ok: false,
-      error: `Org não pôde ser deletada (alguns usuários já foram): ${delErr.message}`,
       audit_id: auditId,
+      error: `Org não pôde ser deletada (alguns usuários já foram removidos): ${delErr.message}`,
     }, 500)
   }
 
-  const auditId = await auditLog(ctx, {
-    action: 'delete_org',
-    target_org_id: orgId,
-    before,
-    metadata: { deleted_user_count: userIds.length - failedDeletes.length, failed_user_deletes: failedDeletes },
-  })
   return jsonResponse({
     ok: true,
     audit_id: auditId,
@@ -567,14 +563,16 @@ async function deleteUser(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
     }
   }
 
-  const { error } = await ctx.adminClient.auth.admin.deleteUser(userId)
-  if (error) throw error
-
+  // Grava audit log ANTES da deleção — FK de target_user_id ainda existe.
   const auditId = await auditLog(ctx, {
     action: 'delete_user',
     target_user_id: userId,
     target_org_id: profile?.org_id ?? null,
     before: { email: user.email, name: profile?.name, role: profile?.role },
   })
+
+  const { error } = await ctx.adminClient.auth.admin.deleteUser(userId)
+  if (error) throw error
+
   return jsonResponse({ ok: true, audit_id: auditId })
 }

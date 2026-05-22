@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { adminCall } from '@/lib/admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { Plan } from '@/types/database'
 
@@ -288,9 +289,12 @@ export default function AdminOrgDetail() {
             </div>
             {editPlan ? (
               <div className="flex items-center gap-2">
-                <select value={newPlan} onChange={e => setNewPlan(e.target.value as Plan)} className="h-9 px-3 rounded-md border bg-background text-sm">
-                  {PLAN_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
-                </select>
+                <CustomSelect
+                  value={newPlan}
+                  onValueChange={v => setNewPlan(v as Plan)}
+                  options={PLAN_OPTIONS.map(p => ({ value: p, label: p }))}
+                  className="h-9 w-32"
+                />
                 <Input
                   type="number"
                   min={0}
@@ -307,6 +311,7 @@ export default function AdminOrgDetail() {
                     onConfirm: () => planMutation.mutate(),
                   })
                 }} disabled={planMutation.isPending}>
+                  {planMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
                   Salvar
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setEditPlan(false)}>Cancelar</Button>
@@ -343,6 +348,7 @@ export default function AdminOrgDetail() {
                   className="h-9 w-32"
                 />
                 <Button size="sm" onClick={() => leadsMutation.mutate()} disabled={leadsMutation.isPending || !leadsLimitInput.trim()}>
+                  {leadsMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
                   Salvar
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setEditLeads(false)}>Cancelar</Button>
@@ -416,19 +422,26 @@ export default function AdminOrgDetail() {
                   </p>
                 </div>
                 <Button onClick={() => unsuspendMutation.mutate()} disabled={unsuspendMutation.isPending}>
-                  <CheckCircle size={14} /> Reativar
+                  {unsuspendMutation.isPending
+                    ? <CircleNotch size={14} className="animate-spin" />
+                    : <CheckCircle size={14} />
+                  }
+                  Reativar
                 </Button>
               </div>
             ) : (
-              <SuspendForm onSuspend={(reason) => {
-                confirm({
-                  title: `Suspender ${org.name}?`,
-                  description: 'Os usuários da org perderão acesso até reativação. Esta ação é reversível e registrada na auditoria.',
-                  confirmLabel: 'Suspender',
-                  variant: 'destructive',
-                  onConfirm: () => suspendMutation.mutate(reason),
-                })
-              }} />
+              <SuspendForm
+                isPending={suspendMutation.isPending}
+                onSuspend={(reason) => {
+                  confirm({
+                    title: `Suspender ${org.name}?`,
+                    description: 'Os usuários da org perderão acesso até reativação. Esta ação é reversível e registrada na auditoria.',
+                    confirmLabel: 'Suspender',
+                    variant: 'destructive',
+                    onConfirm: () => suspendMutation.mutate(reason),
+                  })
+                }}
+              />
             )}
           </div>
 
@@ -450,7 +463,11 @@ export default function AdminOrgDetail() {
               })}
               disabled={resetCycleMutation.isPending}
             >
-              <ArrowsClockwise size={14} /> Resetar ciclo
+              {resetCycleMutation.isPending
+                ? <CircleNotch size={14} className="animate-spin" />
+                : <ArrowsClockwise size={14} />
+              }
+              Resetar ciclo
             </Button>
           </div>
 
@@ -526,7 +543,7 @@ function Field({ label, value, mono, small }: { label: string; value: string; mo
   )
 }
 
-function SuspendForm({ onSuspend }: { onSuspend: (reason: string) => void }) {
+function SuspendForm({ onSuspend, isPending }: { onSuspend: (reason: string) => void; isPending: boolean }) {
   const [reason, setReason] = useState('')
   return (
     <div className="flex items-end gap-3">
@@ -540,10 +557,12 @@ function SuspendForm({ onSuspend }: { onSuspend: (reason: string) => void }) {
           onChange={e => setReason(e.target.value)}
           placeholder="Motivo (ex: inadimplência, abuso, solicitação do cliente...)"
           className="h-9"
+          disabled={isPending}
         />
       </div>
-      <Button variant="destructive" onClick={() => onSuspend(reason.trim() || 'Suspensa por administrador')}>
-        <Prohibit size={14} /> Suspender
+      <Button variant="destructive" onClick={() => onSuspend(reason.trim() || 'Suspensa por administrador')} disabled={isPending}>
+        {isPending ? <CircleNotch size={14} className="animate-spin" /> : <Prohibit size={14} />}
+        Suspender
       </Button>
     </div>
   )

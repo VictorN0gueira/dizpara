@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ListChecks, CircleNotch, CaretRight, CaretDown, DownloadSimple } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
+import { CustomSelect } from '@/components/ui/custom-select'
 import type { DbAdminAuditLog, AdminAction } from '@/types/database'
 
 interface AuditRow extends DbAdminAuditLog {
@@ -132,26 +133,24 @@ export default function AdminAudit() {
       </div>
 
       <div className="bg-card border rounded-2xl p-3 flex flex-wrap items-center gap-2">
-        <select
+        <CustomSelect
           value={actionFilter}
-          onChange={e => setActionFilter(e.target.value as 'all' | AdminAction)}
-          className="h-9 px-3 rounded-md border bg-background text-sm"
-        >
-          <option value="all">Todas as ações</option>
-          {(Object.keys(ACTION_LABELS) as AdminAction[]).map(k => (
-            <option key={k} value={k}>{ACTION_LABELS[k].label}</option>
-          ))}
-        </select>
-        <select
+          onValueChange={v => setActionFilter(v as 'all' | AdminAction)}
+          options={[
+            { value: 'all', label: 'Todas as ações' },
+            ...(Object.keys(ACTION_LABELS) as AdminAction[]).map(k => ({ value: k, label: ACTION_LABELS[k].label })),
+          ]}
+          className="h-9 w-48"
+        />
+        <CustomSelect
           value={adminFilter}
-          onChange={e => setAdminFilter(e.target.value)}
-          className="h-9 px-3 rounded-md border bg-background text-sm"
-        >
-          <option value="all">Todos os admins</option>
-          {allAdminProfiles.map(p => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
+          onValueChange={setAdminFilter}
+          options={[
+            { value: 'all', label: 'Todos os admins' },
+            ...allAdminProfiles.map(p => ({ value: p.id, label: p.name ?? p.id })),
+          ]}
+          className="h-9 w-44"
+        />
         <div className="flex-1" />
         <Button size="sm" variant="outline" onClick={exportCsv} disabled={logs.length === 0}>
           <DownloadSimple size={13} /> Exportar CSV

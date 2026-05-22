@@ -13,6 +13,7 @@ import {
   FileText,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
+import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
 import { LeadScoreBadge } from './LeadScoreBadge'
@@ -93,7 +94,8 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     onSuccess: () => {
       setNotesDirty(false)
       toast.success('Nota salva')
-      qc.invalidateQueries({ queryKey: ['leads'] })
+      invalidateLeads(qc)
+      invalidateSmartLists(qc)
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -159,10 +161,9 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         .select('title')
         .eq('id', formId!)
         .maybeSingle()
-      return data?.title ?? null
+      return (data as { title: string } | null)?.title ?? null
     },
     enabled: !!formId,
-    staleTime: 60_000,
   })
 
   const resubscribeMutation = useMutation({
@@ -175,7 +176,8 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     },
     onSuccess: (_d, channel) => {
       toast.success(`Lead reativado para ${channel === 'email' ? 'e-mail' : 'WhatsApp'}`)
-      qc.invalidateQueries({ predicate: q => Array.isArray(q.queryKey) && q.queryKey[0] === 'leads' })
+      invalidateLeads(qc)
+      invalidateSmartLists(qc)
     },
     onError: (e: Error) => toast.error(e.message),
   })

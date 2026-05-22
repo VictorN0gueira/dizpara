@@ -49,7 +49,7 @@ export default function AdminDashboard() {
         total_users: profsRes.count ?? 0,
       }
     },
-    staleTime: 60_000,
+    staleTime: 30_000,
   })
 
   const { data: mrr, isLoading: loadingMrr, error: mrrError } = useQuery<MrrSnapshot>({
@@ -73,7 +73,7 @@ export default function AdminDashboard() {
       const nameById = new Map((profs ?? []).map((p: { id: string; name: string }) => [p.id, p.name]))
       return rows.map(r => ({ ...r, name: nameById.get(r.user_id) ?? null }))
     },
-    staleTime: 60_000,
+    staleTime: 30_000,
   })
 
   const { data: recentAudit = [] } = useQuery<RecentAuditEntry[]>({
@@ -253,7 +253,7 @@ export default function AdminDashboard() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <QuickLink to="/admin/orgs"  icon={Buildings}  label="Organizações"  desc="Listar, editar plano e suspender" />
         <QuickLink to="/admin/users" icon={Users}      label="Usuários"      desc="Criar conta + promover admin" />
-        <QuickLink to="/admin/audit" icon={Crown}      label="Auditoria"     desc="Histórico de ações" />
+        <QuickLink to="/admin/audit" icon={ListChecks} label="Auditoria"     desc="Histórico de ações" />
       </div>
     </div>
   )

@@ -1254,14 +1254,15 @@ export function CampaignCreateModal({
                           <Users size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                         </div>
                         {availableLeadTags.length > 0 && (
-                          <select
+                          <CustomSelect
                             value={leadTagFilter}
-                            onChange={e => setLeadTagFilter(e.target.value)}
-                            className="h-10 w-full sm:w-44 rounded-xl border border-input bg-background text-sm px-3 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 cursor-pointer"
-                          >
-                            <option value="todos">Todas as tags</option>
-                            {availableLeadTags.map(t => <option key={t} value={t}>{t}</option>)}
-                          </select>
+                            onValueChange={setLeadTagFilter}
+                            options={[
+                              { value: 'todos', label: 'Todas as tags' },
+                              ...availableLeadTags.map(t => ({ value: t, label: t })),
+                            ]}
+                            className="h-10 w-full sm:w-44"
+                          />
                         )}
                       </div>
 

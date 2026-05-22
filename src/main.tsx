@@ -10,8 +10,9 @@ import './index.css'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 5, // 5 min
+      staleTime: 30_000,          // 30 s — dados ficam frescos o suficiente sem re-fetch excessivo
       retry: 1,
+      refetchOnWindowFocus: true, // re-fetch automático ao voltar para a aba
     },
   },
 })

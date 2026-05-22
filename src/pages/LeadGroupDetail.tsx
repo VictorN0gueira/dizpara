@@ -5,13 +5,14 @@ import {
   ArrowLeft, MagnifyingGlass, Plus, X, Check,
   EnvelopeSimple, Phone, MapPin, Tag, UserMinus,
   CheckSquare, Square, UsersThree, PencilSimple,
-  WarningCircle, CaretDown, CaretLeft, CaretRight,
+  WarningCircle, CaretLeft, CaretRight,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateGroups } from '@/lib/invalidate'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { Badge } from '@/components/ui/badge'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -177,45 +178,39 @@ function AddLeadsDialog({
               </button>
             )}
           </div>
-          <div className="relative">
-            <select
-              value={filterStatus}
-              onChange={e => setFilterStatus(e.target.value)}
-              className="h-10 w-full sm:w-44 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
-            >
-              <option value="todos">Todos os status</option>
-              <option value="novo">Novo</option>
-              <option value="em_contato">Em contato</option>
-              <option value="convertido">Convertido</option>
-              <option value="descartado">Descartado</option>
-            </select>
-            <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={filterStatus}
+            onValueChange={setFilterStatus}
+            options={[
+              { value: 'todos', label: 'Todos os status' },
+              { value: 'novo', label: 'Novo' },
+              { value: 'em_contato', label: 'Em contato' },
+              { value: 'convertido', label: 'Convertido' },
+              { value: 'descartado', label: 'Descartado' },
+            ]}
+            className="h-10 w-full sm:w-44"
+          />
           {uniqueStates.length > 0 && (
-            <div className="relative">
-              <select
-                value={filterRegion}
-                onChange={e => setFilterRegion(e.target.value)}
-                className="h-10 w-full sm:w-40 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
-              >
-                <option value="todos">Todas as regiões</option>
-                {uniqueStates.map(uf => <option key={uf} value={uf}>{uf}</option>)}
-              </select>
-              <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            </div>
+            <CustomSelect
+              value={filterRegion}
+              onValueChange={setFilterRegion}
+              options={[
+                { value: 'todos', label: 'Todas as regiões' },
+                ...uniqueStates.map(uf => ({ value: uf, label: uf })),
+              ]}
+              className="h-10 w-full sm:w-40"
+            />
           )}
           {uniqueTags.length > 0 && (
-            <div className="relative">
-              <select
-                value={filterTag}
-                onChange={e => setFilterTag(e.target.value)}
-                className="h-10 w-full sm:w-40 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
-              >
-                <option value="todos">Todas as tags</option>
-                {uniqueTags.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-              <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            </div>
+            <CustomSelect
+              value={filterTag}
+              onValueChange={setFilterTag}
+              options={[
+                { value: 'todos', label: 'Todas as tags' },
+                ...uniqueTags.map(t => ({ value: t, label: t })),
+              ]}
+              className="h-10 w-full sm:w-40"
+            />
           )}
         </div>
 
@@ -534,19 +529,18 @@ export default function LeadGroupDetailPage() {
           )}
         </div>
 
-        <div className="relative">
-          <select
-            value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
-            className="h-9 rounded-xl border border-input bg-background text-sm pl-3 pr-8 text-foreground focus:outline-none focus:ring-2 focus:ring-brand-blue/30 appearance-none cursor-pointer"
-          >
-            <option value="todos">Todos os status</option>
-            <option value="novo">Novo</option>
-            <option value="em_contato">Em contato</option>
-            <option value="convertido">Convertido</option>
-            <option value="descartado">Descartado</option>
-          </select>
-          <CaretDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-        </div>
+        <CustomSelect
+          value={filterStatus}
+          onValueChange={setFilterStatus}
+          options={[
+            { value: 'todos', label: 'Todos os status' },
+            { value: 'novo', label: 'Novo' },
+            { value: 'em_contato', label: 'Em contato' },
+            { value: 'convertido', label: 'Convertido' },
+            { value: 'descartado', label: 'Descartado' },
+          ]}
+          className="h-9 w-44"
+        />
 
         {bulkSelected.size > 0 && (
           <Button variant="destructive" size="sm" onClick={() => setBulkDeleteOpen(true)} className="gap-1.5">

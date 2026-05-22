@@ -299,7 +299,6 @@ export default function CampaignsPage() {
                 </thead>
                 <tbody className="divide-y divide-border/50">
                   {analyticsData.map((c, idx) => {
-                    const total = c.total_recipients || 1
                     const sent = c.sent_count || 0
                     const delivery = sent + c.failed_count > 0 ? Math.round((sent / (sent + c.failed_count)) * 100) : 0
                     const openRate = c.channel === 'email' && sent > 0 ? Math.round(((c.open_count || 0) / sent) * 100) : null

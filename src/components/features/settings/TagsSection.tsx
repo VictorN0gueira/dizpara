@@ -6,6 +6,7 @@ import {
 } from '@phosphor-icons/react'
 import { db } from '@/lib/supabase'
 import { fetchOrgTagsWithCounts } from '@/lib/tags'
+import { invalidateSmartLists } from '@/lib/invalidate'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -31,6 +32,7 @@ export function TagsSection() {
     qc.invalidateQueries({ queryKey: ['leads-tags-detailed'] })
     qc.invalidateQueries({ queryKey: ['leads-tags'] })
     qc.invalidateQueries({ queryKey: ['leads'] })
+    invalidateSmartLists(qc)
   }
 
   const createMutation = useMutation({

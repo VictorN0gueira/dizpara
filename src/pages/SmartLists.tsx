@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
-import type { DbSmartList, SmartListRule, SmartListDefinition, DbLead } from '@/types/database'
+import type { DbSmartList, SmartListRule, SmartListDefinition } from '@/types/database'
 
 // ── Filter helpers ────────────────────────────────────────────────────────────
 

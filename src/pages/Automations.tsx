@@ -90,29 +90,6 @@ const SCORE_OPS = [
 function toSel(v: string | undefined, sentinel = 'any') { return v || sentinel }
 function fromSel(v: string, sentinel = 'any') { return v === sentinel ? '' : v }
 
-function insertVar(
-  ref: React.RefObject<HTMLTextAreaElement | HTMLInputElement>,
-  currentValue: string,
-  variable: string,
-  setValue: (v: string) => void,
-) {
-  const el = ref.current
-  if (!el) { setValue(currentValue + variable); return }
-  const start = el.selectionStart ?? currentValue.length
-  const end = el.selectionEnd ?? currentValue.length
-  const newValue = currentValue.slice(0, start) + variable + currentValue.slice(end)
-  setValue(newValue)
-  requestAnimationFrame(() => {
-    el.focus()
-    el.setSelectionRange(start + variable.length, start + variable.length)
-  })
-}
-
-function normalizePayload(p: Record<string, unknown>): string {
-  return JSON.stringify(
-    Object.keys(p).sort().reduce((acc, k) => { acc[k] = p[k]; return acc }, {} as Record<string, unknown>),
-  )
-}
 
 function VarChips({ vars, onInsert }: { vars: string[]; onInsert: (v: string) => void }) {
   return (
@@ -148,8 +125,8 @@ function TriggerModal({ initial, onClose, onSuccess }: {
 
   // Multi-action: lista ordenada de tipos de ação selecionados
   const [selectedActions, setSelectedActions] = useState<TriggerActionType[]>(() => {
-    if (initial?.actions?.length > 0) {
-      return (initial.actions as TriggerAction[]).map(a => a.action_type)
+    if ((initial?.actions?.length ?? 0) > 0) {
+      return (initial!.actions as TriggerAction[]).map(a => a.action_type)
     }
     return initial?.action_type ? [initial.action_type] : ['add_tag']
   })
@@ -157,8 +134,8 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   // Payload por tipo de ação
   const [actionPayloads, setActionPayloads] = useState<Partial<Record<TriggerActionType, Record<string, string>>>>(() => {
     const map: Partial<Record<TriggerActionType, Record<string, string>>> = {}
-    if (initial?.actions?.length > 0) {
-      for (const a of (initial.actions as TriggerAction[])) {
+    if ((initial?.actions?.length ?? 0) > 0) {
+      for (const a of (initial!.actions as TriggerAction[])) {
         map[a.action_type] = a.action_payload as Record<string, string>
       }
     } else if (initial?.action_type) {

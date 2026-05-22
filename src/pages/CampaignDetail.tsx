@@ -316,8 +316,8 @@ export default function CampaignDetailPage() {
   const clickRate = isEmail && campaign.sent_count > 0 ? Math.round((clickedCount / campaign.sent_count) * 100) : null
 
   // ── A/B variant stats ─────────────────────────────────────────────────────
-  const hasVariants = (campaign.body_variants?.length ?? 0) > 1
-  const abWinner = campaign.ab_winner_variant as number | null | undefined
+  const hasVariants = (campaign?.body_variants?.length ?? 0) > 1
+  const abWinner = campaign?.ab_winner_variant as number | null | undefined
   const variantStats = hasVariants ? (() => {
     const stats: Record<number, { sent: number; opened: number; clicked: number }> = {}
     for (const r of recipients ?? []) {

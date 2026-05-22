@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { adminCall } from '@/lib/admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { Plan } from '@/types/database'
@@ -89,13 +90,28 @@ export default function AdminUsers() {
 
   const grantMutation = useMutation({
     mutationFn: (userId: string) => adminCall('grant_admin', { user_id: userId }),
-    onSuccess: () => { toast.success('Usuário promovido a platform admin'); invalidateAll() },
+    onSuccess: (_data, userId) => {
+      toast.success('Usuário promovido a platform admin')
+      // Atualiza cache imediatamente — evita UI ficar stale esperando refetch
+      qc.setQueryData<AdminRow[]>(['platform-admins-list'], (old = []) => {
+        if (old.some(a => a.user_id === userId)) return old
+        return [...old, { user_id: userId, notes: null, granted_at: new Date().toISOString() }]
+      })
+      invalidateAll()
+    },
     onError: (e: Error) => toast.error(e.message),
   })
 
   const revokeMutation = useMutation({
     mutationFn: (userId: string) => adminCall('revoke_admin', { user_id: userId }),
-    onSuccess: () => { toast.success('Permissão revogada'); invalidateAll() },
+    onSuccess: (_data, userId) => {
+      toast.success('Permissão revogada')
+      // Atualiza cache imediatamente — evita UI ficar stale esperando refetch
+      qc.setQueryData<AdminRow[]>(['platform-admins-list'], (old = []) =>
+        (old ?? []).filter(a => a.user_id !== userId)
+      )
+      invalidateAll()
+    },
     onError: (e: Error) => toast.error(e.message),
   })
 
@@ -185,7 +201,8 @@ export default function AdminUsers() {
                           variant: 'destructive',
                           onConfirm: () => revokeMutation.mutate(p.id),
                         })}
-                        disabled={revokeMutation.isPending}
+                        disabled={revokeMutation.isPending || isSelf}
+                        title={isSelf ? 'Você não pode revogar seu próprio acesso admin' : 'Revogar acesso admin'}
                       >
                         <X size={12} /> Revogar admin
                       </Button>
@@ -351,11 +368,16 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-xs font-semibold">Plano</label>
-              <select value={plan} onChange={e => setPlan(e.target.value as Plan)} className="w-full h-9 px-3 rounded-md border bg-background text-sm">
-                <option value="inicial">Inicial</option>
-                <option value="pro">Pro</option>
-                <option value="business">Business</option>
-              </select>
+              <CustomSelect
+                value={plan}
+                onValueChange={v => setPlan(v as Plan)}
+                options={[
+                  { value: 'inicial', label: 'Inicial' },
+                  { value: 'pro', label: 'Pro' },
+                  { value: 'business', label: 'Business' },
+                ]}
+                className="h-9"
+              />
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Leads limit (opcional)</label>
@@ -502,17 +524,23 @@ function UserEditModal({
                   variant="outline"
                   onClick={() => confirm({
                     title: 'Revogar acesso de platform admin?',
-                    description: `${user.name} perderá acesso ao painel admin. ${isSelf ? 'ATENÇÃO: você está revogando seu próprio acesso.' : 'Reversível, mas registrado na auditoria.'}`,
+                    description: `${user.name} perderá acesso ao painel admin. Reversível, mas registrado na auditoria.`,
                     confirmLabel: 'Revogar',
                     variant: 'destructive',
                     onConfirm: () => onRevokeAdmin(user.id),
                   })}
-                  disabled={revokePending}
+                  disabled={revokePending || isSelf}
+                  title={isSelf ? 'Você não pode revogar seu próprio acesso admin. Peça a outro admin.' : undefined}
                   className="w-full"
                 >
                   {revokePending ? <CircleNotch size={12} className="animate-spin" /> : <X size={12} />}
                   Revogar acesso admin
                 </Button>
+                {isSelf && (
+                  <p className="text-[11px] text-amber-600 flex items-center gap-1">
+                    <Warning size={10} weight="fill" /> Você não pode revogar seu próprio acesso. Peça a outro admin.
+                  </p>
+                )}
               </div>
             ) : (
               <Button
@@ -553,16 +581,17 @@ function UserEditModal({
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Role na org</label>
-              <select
+              <CustomSelect
                 value={role}
-                onChange={e => setRole(e.target.value)}
+                onValueChange={setRole}
                 disabled={isLocked}
-                className="w-full h-9 px-3 rounded-md border bg-background text-sm disabled:opacity-50"
-              >
-                <option value="owner">owner</option>
-                <option value="admin">admin</option>
-                <option value="member">member</option>
-              </select>
+                options={[
+                  { value: 'owner', label: 'owner' },
+                  { value: 'admin', label: 'admin' },
+                  { value: 'member', label: 'member' },
+                ]}
+                className="h-9"
+              />
             </div>
             <Button
               size="sm"

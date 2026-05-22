@@ -6,6 +6,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { Input } from '@/components/ui/input'
+import { CustomSelect } from '@/components/ui/custom-select'
 import type { Plan } from '@/types/database'
 
 interface AdminOrgRow {
@@ -91,25 +92,27 @@ export default function AdminOrgs() {
             className="pl-9 h-9"
           />
         </div>
-        <select
+        <CustomSelect
           value={planFilter}
-          onChange={e => setPlanFilter(e.target.value as 'all' | Plan)}
-          className="h-9 px-3 rounded-md border bg-background text-sm"
-        >
-          <option value="all">Todos os planos</option>
-          <option value="inicial">Inicial</option>
-          <option value="pro">Pro</option>
-          <option value="business">Business</option>
-        </select>
-        <select
+          onValueChange={v => setPlanFilter(v as 'all' | Plan)}
+          options={[
+            { value: 'all', label: 'Todos os planos' },
+            { value: 'inicial', label: 'Inicial' },
+            { value: 'pro', label: 'Pro' },
+            { value: 'business', label: 'Business' },
+          ]}
+          className="h-9 w-44"
+        />
+        <CustomSelect
           value={statusFilter}
-          onChange={e => setStatusFilter(e.target.value as 'all' | 'active' | 'suspended')}
-          className="h-9 px-3 rounded-md border bg-background text-sm"
-        >
-          <option value="all">Todos os status</option>
-          <option value="active">Ativas</option>
-          <option value="suspended">Suspensas</option>
-        </select>
+          onValueChange={v => setStatusFilter(v as 'all' | 'active' | 'suspended')}
+          options={[
+            { value: 'all', label: 'Todos os status' },
+            { value: 'active', label: 'Ativas' },
+            { value: 'suspended', label: 'Suspensas' },
+          ]}
+          className="h-9 w-40"
+        />
       </div>
 
       {/* Tabela */}

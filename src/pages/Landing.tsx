@@ -23,6 +23,8 @@ import {
   Database,
   Export,
   Crown,
+  FileText,
+  Funnel,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
@@ -94,6 +96,20 @@ const features = [
     color: 'text-rose-500',
     bg: 'bg-rose-500/10',
   },
+  {
+    icon: FileText,
+    title: 'Formulários de Captura',
+    description: 'Crie formulários públicos com link e QR Code. Capture leads inbound do seu site, Instagram ou WhatsApp Bio.',
+    color: 'text-brand-blue',
+    bg: 'bg-brand-blue/10',
+  },
+  {
+    icon: Funnel,
+    title: 'Smart Lists',
+    description: 'Crie segmentos dinâmicos com regras: leads quentes, sem contato há 30 dias, por cidade e muito mais.',
+    color: 'text-teal-500',
+    bg: 'bg-teal-500/10',
+  },
 ]
 
 const plans = [
@@ -114,6 +130,7 @@ const plans = [
       { text: 'Export CSV de leads', included: true },
       { text: 'Dashboard e analytics', included: true },
       { text: 'Dedup automático por Google Maps ID', included: true },
+      { text: '5 formulários de captura', included: true },
       { text: 'Pacotes extras de leads sob demanda', included: true },
       { text: 'Gerador de mensagens com IA', included: false },
       { text: 'Conexão WhatsApp', included: false },
@@ -139,6 +156,7 @@ const plans = [
       { text: 'Export CSV de leads', included: true },
       { text: 'Dashboard e analytics avançados', included: true },
       { text: 'Dedup automático por Google Maps ID', included: true },
+      { text: '25 formulários de captura', included: true },
       { text: '1 conexão WhatsApp', included: true },
       { text: 'Agendamento de campanhas', included: true },
       { text: 'Gerador de mensagens com IA', included: true },
@@ -163,6 +181,7 @@ const plans = [
       { text: 'Contas de e-mail conforme demanda', included: true },
       { text: 'Múltiplas conexões WhatsApp', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
+      { text: 'Formulários de captura ilimitados', included: true },
       { text: 'Dashboard e analytics exclusivos', included: true },
       { text: 'Gerador de mensagens com IA', included: true },
       { text: 'Agendamento de campanhas', included: true },
@@ -179,6 +198,8 @@ const tableFeatures = [
   { label: 'Leads capturados/mês', inicial: '1.500', pro: '5.000', business: 'Customizado' },
   { label: 'Campanhas de e-mail', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
   { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: 'Sob demanda' },
+  { label: 'Formulários de captura', inicial: '5', pro: '25', business: 'Ilimitados' },
+  { label: 'Smart Lists (segmentos)', inicial: true, pro: true, business: true },
   { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
   { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: 'Múltiplas' },
   { label: 'Gerador de mensagens com IA', inicial: false, pro: true, business: true },

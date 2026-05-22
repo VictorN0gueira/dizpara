@@ -18,7 +18,6 @@ import {
   Check,
   Gear,
   Sliders,
-  CaretDown,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -26,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TagPicker } from '@/components/ui/tag-picker'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { fetchAllOrgTags } from '@/lib/tags'
 import type { DbLead, DbLeadCustomFieldDefinition, LeadStatus } from '@/types/database'
 
@@ -374,18 +374,11 @@ export function LeadFormModal({ lead, onClose, onSuccess }: Props) {
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="status">Status</Label>
-                    <div className="relative">
-                      <select
-                        id="status"
-                        {...register('status')}
-                        className="w-full appearance-none border border-input rounded-xl px-4 py-3 pr-9 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue font-medium transition-colors cursor-pointer"
-                      >
-                        {statusOptions.map(opt => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
-                        ))}
-                      </select>
-                      <CaretDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                    </div>
+                    <CustomSelect
+                      value={watch('status') ?? 'novo'}
+                      onValueChange={v => setValue('status', v as LeadStatus, { shouldDirty: true })}
+                      options={statusOptions}
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="rating">Avaliação (0–5)</Label>
@@ -437,18 +430,14 @@ export function LeadFormModal({ lead, onClose, onSuccess }: Props) {
                         ))}
                       </div>
                     ) : def.field_type === 'select' && def.options ? (
-                      <div className="relative">
-                        <select
-                          id={`cf-${def.key}`}
-                          value={customValues[def.key] ?? ''}
-                          onChange={e => setCustomValues(prev => ({ ...prev, [def.key]: e.target.value }))}
-                          className="w-full appearance-none border border-input rounded-xl px-4 py-3 pr-9 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 cursor-pointer"
-                        >
-                          <option value="">Selecione...</option>
-                          {def.options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                        </select>
-                        <CaretDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                      </div>
+                      <CustomSelect
+                        value={customValues[def.key] ?? ''}
+                        onValueChange={v => setCustomValues(prev => ({ ...prev, [def.key]: v }))}
+                        options={[
+                          { value: '', label: 'Selecione...' },
+                          ...def.options.map(opt => ({ value: opt, label: opt })),
+                        ]}
+                      />
                     ) : (
                       <Input
                         id={`cf-${def.key}`}
