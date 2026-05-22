@@ -306,8 +306,30 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 
   function go(path: string) { onClose(); navigate(path) }
 
-  const contactRows: { icon: React.ReactNode; value: string; href?: string }[] = []
-  if (lead.phone) contactRows.push({ icon: <Phone size={14} />, value: lead.phone, href: `tel:${lead.phone}` })
+  // Remove country code and non-digits, then check: 11 local digits = mobile (DDD + 9XXXXXXXX), 10 = landline
+  function normalizeDigits(phone: string): string {
+    const d = phone.replace(/\D/g, '')
+    if (d.startsWith('0055') && d.length >= 14) return d.slice(4)
+    if (d.startsWith('55') && d.length >= 12) return d.slice(2)
+    return d
+  }
+  function isBrazilianMobile(phone: string): boolean {
+    return normalizeDigits(phone).length === 11
+  }
+  function toWaNumber(phone: string): string {
+    const d = phone.replace(/\D/g, '')
+    if (d.startsWith('55') && d.length >= 12) return d
+    if (d.startsWith('0055') && d.length >= 14) return d.slice(2)
+    return '55' + d
+  }
+
+  const contactRows: { icon: React.ReactNode; value: string; href?: string; waHref?: string }[] = []
+  if (lead.phone) contactRows.push({
+    icon: <Phone size={14} />,
+    value: lead.phone,
+    href: `tel:${lead.phone}`,
+    waHref: isBrazilianMobile(lead.phone) ? `https://wa.me/${toWaNumber(lead.phone)}` : undefined,
+  })
   if (lead.email) contactRows.push({ icon: <EnvelopeSimple size={14} />, value: lead.email, href: `mailto:${lead.email}` })
   if (lead.website) contactRows.push({ icon: <Globe size={14} />, value: lead.website.replace(/^https?:\/\//, ''), href: lead.website })
   if (lead.address) contactRows.push({ icon: <MapPin size={14} />, value: lead.address })
@@ -443,6 +465,18 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                       </a>
                     ) : (
                       <span className="text-foreground truncate">{r.value}</span>
+                    )}
+                    {r.waHref && (
+                      <a
+                        href={r.waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ml-auto flex-shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#25D366]/10 hover:bg-[#25D366]/20 border border-[#25D366]/30 text-[#25D366] text-[11px] font-semibold transition-colors"
+                        title="Abrir no WhatsApp"
+                      >
+                        <WhatsappLogo size={13} weight="fill" />
+                        Chamar
+                      </a>
                     )}
                   </div>
                 ))}
