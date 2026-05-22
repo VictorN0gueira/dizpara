@@ -336,8 +336,10 @@ export default function CampaignDetailPage() {
   const total = campaign?.total_recipients ?? 0
   const pending = Math.max(0, total - processed)
   const progressPct = total > 0 ? Math.round((processed / total) * 100) : 0
-  // Média de 9,5s por mensagem (entre 6s e 13s do delay anti-ban)
-  const etaSeconds = Math.round(pending * 9.5)
+  // Seconds per message based on actual send speed config
+  const ETA_PER_MSG: Record<string, number> = { lento: 110, medio: 25, rapido: 8 }
+  const etaSecondsPerMsg = campaign?.channel === 'email' ? 0.2 : (ETA_PER_MSG[campaign?.send_speed ?? 'medio'] ?? 25)
+  const etaSeconds = Math.round(pending * etaSecondsPerMsg)
   const etaMin = Math.floor(etaSeconds / 60)
   const etaSec = etaSeconds % 60
   const etaText = etaMin > 0
@@ -667,7 +669,7 @@ export default function CampaignDetailPage() {
           {/* Rodapé informativo */}
           <div className="mt-3 pt-3 border-t border-green-200/60 dark:border-green-800/30 flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ShieldCheck size={11} className="text-green-600 flex-shrink-0" />
-            Delay anti-ban ativo (6–13s entre mensagens) · O envio continua mesmo que você navegue para outra página
+            Delay anti-ban ativo ({campaign?.send_speed === 'lento' ? '~2min' : campaign?.send_speed === 'rapido' ? '~8s' : '~25s'} entre mensagens) · O envio continua mesmo que você navegue para outra página
           </div>
         </div>
       )}

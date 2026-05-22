@@ -71,15 +71,23 @@ async function insertCompletionNotification(
 }
 
 // ─── Self-invocation para próximo lote ────────────────────────────────────────
-function scheduleNextBatch(campaign_id: string) {
-  fetch(`${SUPABASE_URL}/functions/v1/send-whatsapp`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${SERVICE_KEY}`,
-    },
-    body: JSON.stringify({ campaign_id }),
-  }).catch(() => {})
+// MUST be awaited before returning the HTTP response — Supabase tears down the
+// isolate immediately after the response is sent, so fire-and-forget fetch()
+// calls are never guaranteed to complete.
+async function scheduleNextBatch(campaign_id: string): Promise<void> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-whatsapp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${SERVICE_KEY}`,
+      },
+      body: JSON.stringify({ campaign_id }),
+    })
+    // Cancel body to avoid holding the connection open — we only need the
+    // response headers to confirm the next invocation was accepted.
+    res.body?.cancel().catch(() => {})
+  } catch { /* Non-fatal: pg_cron / auto-resume will retry */ }
 }
 
 // ─── Handler principal ────────────────────────────────────────────────────────
@@ -152,6 +160,9 @@ Deno.serve(async (req) => {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+
+  // Declared here so it's available throughout the handler (including daily-limit notification)
+  const instanceName = instance.instance_name
 
   // ─── Ler configurações anti-ban da campanha ───────────────────────────────
   const requestedSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
@@ -307,7 +318,6 @@ Deno.serve(async (req) => {
     })
   }
 
-  const instanceName = instance.instance_name
   // deno-lint-ignore no-explicit-any
   const mediaUrl = (campaign as any).media_url as string | null ?? null
   // deno-lint-ignore no-explicit-any
@@ -572,8 +582,12 @@ Deno.serve(async (req) => {
         link: `/campaigns/${campaign_id}`,
       })
     } else {
-      // Mais mensagens para enviar → encadear próxima invocação
-      scheduleNextBatch(campaign_id)
+      // Mais mensagens para enviar → encadear próxima invocação.
+      // Cap at 95 s to stay within Supabase's 150 s timeout budget.
+      // For batchSize=1 (lento) the in-loop delay never fires (i < 0 is false),
+      // so this is the ONLY anti-ban gap between consecutive messages.
+      await antibanDelay(Math.min(speedCfg.baseMs, 95_000), randomInterval)
+      await scheduleNextBatch(campaign_id)
     }
   } else {
     // Tudo enviado → finalizar campanha

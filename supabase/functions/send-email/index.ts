@@ -64,15 +64,20 @@ function todayBRT(): string {
   return brt.toISOString().slice(0, 10)
 }
 
-function scheduleNextBatch(campaign_id: string) {
-  fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${SERVICE_KEY}`,
-    },
-    body: JSON.stringify({ campaign_id }),
-  }).catch(() => {})
+// MUST be awaited before returning — Supabase tears down the isolate immediately
+// after the response is sent, so fire-and-forget fetch() calls are not guaranteed.
+async function scheduleNextBatch(campaign_id: string): Promise<void> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${SERVICE_KEY}`,
+      },
+      body: JSON.stringify({ campaign_id }),
+    })
+    res.body?.cancel().catch(() => {})
+  } catch { /* Non-fatal: pg_cron / auto-resume will retry */ }
 }
 
 Deno.serve(async (req) => {
@@ -258,7 +263,40 @@ Deno.serve(async (req) => {
     .limit(batchSize)
 
   if (!recipients || recipients.length === 0) {
-    await supabase.from('campaigns').update({ status: 'concluida', completed_at: new Date().toISOString() }).eq('id', campaign_id)
+    // Double-check with a count query to guard against race conditions
+    const { count: stillPending } = await supabase
+      .from('campaign_recipients')
+      .select('*', { count: 'exact', head: true })
+      .eq('campaign_id', campaign_id)
+      .eq('status', 'pendente')
+
+    if (!stillPending || stillPending === 0) {
+      const { data: finalCampaign } = await supabase
+        .from('campaigns')
+        .select('sent_count, failed_count, total_recipients, status')
+        .eq('id', campaign_id)
+        .single()
+
+      if (finalCampaign?.status !== 'concluida') {
+        await supabase.from('campaigns').update({
+          status: 'concluida',
+          completed_at: new Date().toISOString(),
+        }).eq('id', campaign_id)
+
+        const totalSent = finalCampaign?.sent_count ?? 0
+        const totalFailed = finalCampaign?.failed_count ?? 0
+        const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
+        const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+        await supabase.from('notifications').insert({
+          org_id: campaign.org_id,
+          title: `Campanha "${campaign.name}" finalizada`,
+          body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}.`,
+          type: totalFailed > 0 ? 'warning' : 'success',
+          link: `/campaigns/${campaign.id}`,
+        })
+      }
+    }
+
     return new Response(JSON.stringify({ sent: 0, message: 'No pending recipients' }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -508,13 +546,31 @@ Deno.serve(async (req) => {
       })
     } else {
       // Mais destinatários pendentes → encadear próxima invocação
-      scheduleNextBatch(campaign_id)
+      await scheduleNextBatch(campaign_id)
     }
   } else {
+    const { data: finalCampaign } = await supabase
+      .from('campaigns')
+      .select('sent_count, failed_count, total_recipients')
+      .eq('id', campaign_id)
+      .single()
+
     await supabase.from('campaigns').update({
       status: 'concluida',
       completed_at: new Date().toISOString(),
     }).eq('id', campaign_id)
+
+    const totalSent = finalCampaign?.sent_count ?? sent
+    const totalFailed = finalCampaign?.failed_count ?? failed
+    const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
+    const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+    await supabase.from('notifications').insert({
+      org_id: campaign.org_id,
+      title: `Campanha "${campaign.name}" finalizada`,
+      body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}.`,
+      type: totalFailed > 0 ? 'warning' : 'success',
+      link: `/campaigns/${campaign.id}`,
+    })
   }
 
   return new Response(JSON.stringify({ sent, failed, remaining: count ?? 0 }), {
