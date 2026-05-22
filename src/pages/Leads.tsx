@@ -26,6 +26,7 @@ import {
   CheckCircle,
   GoogleLogo,
   FileText,
+  DownloadSimple,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -95,6 +96,23 @@ function parseCSV(text: string): CsvRow[] {
 }
 
 // ── CSV Import Modal ────────────────────────────────────────────────────────
+const CSV_TEMPLATE_ROWS = [
+  ['nome', 'email', 'telefone', 'categoria', 'endereço', 'cidade', 'estado', 'website', 'avaliação', 'status', 'tags'],
+  ['João Silva', 'joao@email.com', '11999999999', 'Restaurante', 'Rua das Flores 123', 'São Paulo', 'SP', 'www.site.com.br', '4.5', 'novo', 'cliente;vip'],
+  ['Maria Santos', 'maria@email.com', '21988888888', 'Loja', 'Av. Principal 456', 'Rio de Janeiro', 'RJ', '', '5', 'em_contato', ''],
+]
+
+function downloadCsvTemplate() {
+  const csv = '﻿' + CSV_TEMPLATE_ROWS.map(r =>
+    r.map(cell => (cell.includes(',') || cell.includes('"') ? `"${cell.replace(/"/g, '""')}"` : cell)).join(',')
+  ).join('\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
+  a.download = 'modelo-leads-dizpara.csv'
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const { org } = useOrg()
   const [rows, setRows] = useState<CsvRow[]>([])
@@ -210,7 +228,17 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
 
               {/* Column guide */}
               <div className="bg-muted/50 rounded-xl p-3 text-xs text-muted-foreground space-y-1">
-                <p className="font-semibold text-foreground mb-1.5">Colunas aceitas (em qualquer ordem):</p>
+                <div className="flex items-center justify-between mb-1.5">
+                  <p className="font-semibold text-foreground">Colunas aceitas (em qualquer ordem):</p>
+                  <button
+                    type="button"
+                    onClick={downloadCsvTemplate}
+                    className="flex items-center gap-1 text-brand-blue hover:text-brand-navy font-semibold transition-colors shrink-0"
+                  >
+                    <DownloadSimple size={13} weight="bold" />
+                    Baixar modelo
+                  </button>
+                </div>
                 <div className="grid grid-cols-3 gap-1">
                   {['nome / name', 'email', 'telefone / phone', 'categoria', 'endereço', 'cidade', 'estado (SP)', 'website', 'avaliação (0-5)', 'status', 'tags (;)'].map(c => (
                     <span key={c} className="font-mono bg-background rounded px-1.5 py-0.5">{c}</span>

@@ -8,14 +8,17 @@ const CORS = {
 }
 
 // ─── Configuração por velocidade ──────────────────────────────────────────────
-// lento  (~2min/msg): batchSize=1, base 110s (efetivo: cap 85s pela restrição da Supabase)
-// medio  (~30s/msg):  batchSize=4, base 25s
-// rapido (~10s/msg):  batchSize=10, base 8s
+// Nota: a self-chain usa antibanDelay(Math.min(baseMs, 85_000)) para caber no
+// budget da Supabase (~150s wall-clock). Para lento isso significa que o delay
+// efetivo antes do próximo lote é 85s + ~25s de startup ≈ ~2min/msg.
+// lento  (~2min/msg): batchSize=1, base 85s  (cap de Supabase)
+// medio  (~45s/msg):  batchSize=2, base 45s
+// rapido (~30s/msg):  batchSize=3, base 30s
 // Warmup: dia1=15,dia2=25,dia3-4=50,dia5-6=80,dia7-10=150,dia11-14=250,dia15+=livre
 const SPEED_CONFIG = {
-  lento:  { baseMs: 110_000, batchSize: 1  },
-  medio:  { baseMs: 25_000,  batchSize: 4  },
-  rapido: { baseMs: 8_000,   batchSize: 10 },
+  lento:  { baseMs: 85_000,  batchSize: 1 },
+  medio:  { baseMs: 45_000,  batchSize: 2 },
+  rapido: { baseMs: 30_000,  batchSize: 3 },
 } as const
 type SendSpeed = keyof typeof SPEED_CONFIG
 

@@ -527,7 +527,7 @@ export function CampaignCreateModal({
       })()
     : null
 
-  // Auto-clamp: usa functional update pra ler sendSpeed atual sem closure stale (BUG-02)
+  // Auto-clamp de velocidade: functional update evita closure stale
   useEffect(() => {
     if (!warmup?.isWarmup) return
     const order: SendSpeed[] = ['lento', 'medio', 'rapido']
@@ -535,6 +535,12 @@ export function CampaignCreateModal({
       order.indexOf(prev) > order.indexOf(warmup.maxSpeed) ? warmup.maxSpeed : prev
     )
   }, [warmup?.maxSpeed, warmup?.isWarmup])
+
+  // Auto-clamp de limite diário: re-clampa quando a instância muda e o teto de aquecimento baixa
+  useEffect(() => {
+    if (!warmup?.isWarmup || !dailyLimitEnabled) return
+    setDailyLimit(prev => Math.min(prev, warmup.maxPerDay))
+  }, [warmup?.isWarmup, warmup?.maxPerDay, dailyLimitEnabled])
 
   const { data: leads } = useQuery<DbLead[]>({
     queryKey: ['leads-all', org?.id, leadSearch],
@@ -1756,8 +1762,8 @@ export function CampaignCreateModal({
                           <div className="grid grid-cols-3 gap-2">
                             {([
                               { key: 'lento' as SendSpeed, label: 'Lento', desc: '~2 min/msg', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-950/30', border: 'border-green-300 dark:border-green-800' },
-                              { key: 'medio' as SendSpeed, label: 'Médio', desc: '~30s/msg', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800' },
-                              { key: 'rapido' as SendSpeed, label: 'Rápido', desc: '~10s/msg', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-300 dark:border-red-800' },
+                              { key: 'medio' as SendSpeed, label: 'Médio', desc: '~45s/msg', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800' },
+                              { key: 'rapido' as SendSpeed, label: 'Rápido', desc: '~30s/msg', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-300 dark:border-red-800' },
                             ] as const).map(({ key, label, desc, color, bg, border }) => {
                               const speedOrder: SendSpeed[] = ['lento', 'medio', 'rapido']
                               const blocked = !!(warmup?.isWarmup && speedOrder.indexOf(key) > speedOrder.indexOf(warmup.maxSpeed))
@@ -1804,7 +1810,7 @@ export function CampaignCreateModal({
                             <Timer size={13} className="text-brand-blue" />
                             <div>
                               <p className="text-xs font-semibold">Intervalo aleatório</p>
-                              <p className="text-[10px] text-muted-foreground">Adiciona variação de 5–30s entre mensagens</p>
+                              <p className="text-[10px] text-muted-foreground">Adiciona até 20s de variação entre mensagens</p>
                             </div>
                           </div>
                           <button

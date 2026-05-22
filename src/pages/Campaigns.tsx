@@ -583,7 +583,7 @@ function CampaignRow({
   const canEdit = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'agendada'
   const isCompleted = c.status === 'concluida'
   const completionRate = c.total_recipients > 0
-    ? Math.round((c.sent_count / c.total_recipients) * 100)
+    ? Math.round(((c.sent_count + c.failed_count) / c.total_recipients) * 100)
     : null
   const deliveryRate = c.sent_count + c.failed_count > 0
     ? Math.round((c.sent_count / (c.sent_count + c.failed_count)) * 100)
