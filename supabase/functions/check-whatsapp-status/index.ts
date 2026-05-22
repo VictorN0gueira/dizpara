@@ -169,7 +169,10 @@ Deno.serve(async (req) => {
     let webhookRegistered: boolean = inst.webhook_registered ?? false
 
     if (newStatus === 'connected') {
-      updatePayload.connected_at = new Date().toISOString()
+      // Só registra connected_at na primeira conexão — nunca sobrescreve.
+      // Sobrescrever resetaria o relógio de warmup a cada queda de conexão
+      // (celular sem sinal, reinício do app), voltando o número ao Dia 1.
+      if (!inst.connected_at) updatePayload.connected_at = new Date().toISOString()
       updatePayload.qr_code = null
       if (phone_number) updatePayload.phone_number = phone_number
 
