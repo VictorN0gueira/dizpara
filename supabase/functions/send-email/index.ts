@@ -1,6 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
-import { Buffer } from 'node:buffer'
 import { classifyEmailError } from '../_shared/send-errors.ts'
 
 const CORS = {
@@ -75,6 +74,7 @@ async function scheduleNextBatch(campaign_id: string): Promise<void> {
         'Authorization': `Bearer ${SERVICE_KEY}`,
       },
       body: JSON.stringify({ campaign_id }),
+      signal: AbortSignal.timeout(10_000),
     })
     res.body?.cancel().catch(() => {})
   } catch { /* Non-fatal: pg_cron / auto-resume will retry */ }
@@ -116,7 +116,15 @@ Deno.serve(async (req) => {
     callerOrgId = profile.org_id
   }
 
-  const { campaign_id } = await req.json()
+  let campaign_id: string | undefined
+  try {
+    const body = await req.json()
+    campaign_id = body?.campaign_id
+  } catch {
+    return new Response(JSON.stringify({ error: 'JSON inválido' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
   if (!campaign_id) {
     return new Response(JSON.stringify({ error: 'campaign_id required' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -615,7 +623,6 @@ async function sendSmtp(opts: {
     port: opts.port,
     secure: opts.port === 465,
     auth: { user: opts.user, pass: opts.password },
-    tls: { rejectUnauthorized: false },
     connectionTimeout: 15000,
     greetingTimeout: 10000,
   })
@@ -631,7 +638,7 @@ async function sendSmtp(opts: {
   if (opts.attachment) {
     mailOptions.attachments = [{
       filename: opts.attachment.filename,
-      content: Buffer.from(opts.attachment.buffer),
+      content: opts.attachment.buffer,
       contentType: opts.attachment.contentType,
     }]
   }

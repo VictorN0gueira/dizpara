@@ -49,7 +49,11 @@ const STATUS_META: Record<CampaignStatus, { label: string; icon: React.ReactNode
 
 function campaignDate(c: CalendarCampaign): string {
   const d = c.scheduled_at ? new Date(c.scheduled_at) : new Date(c.created_at)
-  return d.toISOString().slice(0, 10) // YYYY-MM-DD
+  // Usar hora local (BRT) — toISOString() retorna UTC e pode colocar a campanha no dia errado
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
 }
 
 function buildGrid(year: number, month: number): (Date | null)[] {

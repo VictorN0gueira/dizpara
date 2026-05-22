@@ -395,7 +395,9 @@ function exportCsv(leads: LeadRow[], formTitle: string) {
   const a = document.createElement('a')
   a.href = url
   a.download = `respostas-${formTitle.toLowerCase().replace(/\s+/g, '-')}.csv`
+  document.body.appendChild(a)
   a.click()
+  document.body.removeChild(a)
   URL.revokeObjectURL(url)
 }
 
@@ -622,9 +624,14 @@ function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
       const a = document.createElement('a')
       a.href = canvas.toDataURL('image/png')
       a.download = 'qrcode-formulario.png'
+      document.body.appendChild(a)
       a.click()
+      document.body.removeChild(a)
     }
-    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgStr)))
+    // Usar TextEncoder para encoding seguro com caracteres especiais e acentos
+    const encoded = new TextEncoder().encode(svgStr)
+    const b64 = btoa(String.fromCharCode(...encoded))
+    img.src = 'data:image/svg+xml;base64,' + b64
   }
 
   return (
@@ -839,6 +846,11 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
     if (!title.trim()) { toast.error('Título obrigatório'); return }
     const cleanSlug = slug.trim().replace(/[^a-z0-9-]/g, '').toLowerCase()
     if (!cleanSlug) { setSlugErr('Slug inválido'); return }
+    const trimmedRedirect = redirectUrl.trim()
+    if (trimmedRedirect && !/^https?:\/\//.test(trimmedRedirect)) {
+      toast.error('URL de redirecionamento deve começar com http:// ou https://')
+      return
+    }
     if (!org) return
     setLoading(true)
     setSlugErr(null)

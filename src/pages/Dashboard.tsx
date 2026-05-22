@@ -109,6 +109,7 @@ export default function DashboardPage() {
         .select('id, created_at')
         .gte('created_at', since)
         .order('created_at')
+        .limit(10000)
       if (error) throw error
 
       const map: Record<string, number> = {}
@@ -132,6 +133,7 @@ export default function DashboardPage() {
         .from('leads')
         .select('state')
         .not('state', 'is', null)
+        .limit(10000)
       if (error) throw error
       const map: Record<string, number> = {}
       for (const row of (data ?? []) as { state: string | null }[]) {

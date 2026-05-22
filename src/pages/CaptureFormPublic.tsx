@@ -440,7 +440,9 @@ export default function CaptureFormPublic() {
       setConfirmation(data.confirmation_message ?? 'Obrigado!')
       setRedirectUrl(data.redirect_url ?? null)
       setSubmitted(true)
-      if (data.redirect_url) setTimeout(() => { window.location.href = data.redirect_url }, 2500)
+      if (data.redirect_url && /^https?:\/\//.test(data.redirect_url)) {
+        setTimeout(() => { window.location.href = data.redirect_url }, 2500)
+      }
     } catch {
       setSubmitError('Erro de rede. Verifique sua conexão e tente novamente.')
     } finally {

@@ -407,7 +407,7 @@ function NewsSection() {
 
               {/* CTA */}
               <a
-                href={article.link}
+                href={/^https?:\/\//.test(article.link) ? article.link : '#'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 mt-5 text-sm font-semibold text-brand-cyan hover:text-brand-blue transition-colors"

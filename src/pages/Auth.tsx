@@ -233,8 +233,12 @@ export default function AuthPage() {
       options: { data: { name: data.name, company: data.company } },
     })
     setLoading(false)
-    if (error) toast.error(error.message)
-    else setEmailSent('signup')
+    if (error) {
+      const msg = /already registered|already exists/i.test(error.message)
+        ? 'Este e-mail já possui uma conta. Faça login ou redefina sua senha.'
+        : error.message
+      toast.error(msg)
+    } else setEmailSent('signup')
   }
 
   async function handleForgot(data: ForgotForm) {

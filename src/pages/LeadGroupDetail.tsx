@@ -67,6 +67,7 @@ function AddLeadsDialog({
       let query = supabase
         .from('leads')
         .select('id, name, email, phone, city, state, category, status, photo_url, tags, created_at')
+        .eq('org_id', group.org_id)
         .order('name')
         .limit(500)
       if (existingLeadIds.length > 0) {

@@ -588,7 +588,7 @@ export function CampaignCreateModal({
   }
 
   function handleRemoveMedia() {
-    if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl)
+    // URL is revoked by the useEffect cleanup when mediaPreviewUrl changes to null
     setMediaFile(null)
     setMediaPreviewUrl(null)
     setMediaType(null)
@@ -619,7 +619,8 @@ export function CampaignCreateModal({
   }, [leads, leadTagFilter])
 
   function toggleAll() {
-    if (selectedLeads.size === displayLeads.length && displayLeads.length > 0) {
+    const allDisplayedSelected = displayLeads.length > 0 && displayLeads.every(l => selectedLeads.has(l.id))
+    if (allDisplayedSelected) {
       // Desmarca apenas os atualmente exibidos
       const next = new Set(selectedLeads)
       displayLeads.forEach(l => next.delete(l.id))
@@ -1268,7 +1269,7 @@ export function CampaignCreateModal({
                             </button>
                           )}
                           <button type="button" onClick={toggleAll} className="text-xs text-brand-blue hover:underline font-semibold whitespace-nowrap">
-                            {selectedLeads.size === (leads?.length ?? 0) && leads?.length ? 'Desmarcar todos' : 'Selecionar todos'}
+                            {displayLeads.length > 0 && displayLeads.every(l => selectedLeads.has(l.id)) ? 'Desmarcar todos' : 'Selecionar todos'}
                           </button>
                         </div>
                       </div>

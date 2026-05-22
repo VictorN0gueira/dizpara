@@ -25,7 +25,8 @@ Deno.serve(async (req) => {
     })
   }
 
-  // Verificar token interno (chamada vinda do pg_cron/PostgreSQL)
+  // Verificar token interno (chamada vinda do pg_cron via trigger_auto_resume_campaigns).
+  // O token é armazenado no Vault do Supabase — não trafega em código-fonte.
   const internalToken = req.headers.get('X-Internal-Token') ?? ''
   if (!INTERNAL_TOKEN || internalToken !== INTERNAL_TOKEN) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {

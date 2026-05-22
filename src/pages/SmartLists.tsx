@@ -303,8 +303,11 @@ function SmartListEditor({ initial, onClose, onSaved }: {
     try {
       let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', org.id)
       q = applyFilters(q, rules)
-      const { count } = await q
+      const { count, error } = await q
+      if (error) throw error
       setPreviewCount(count ?? 0)
+    } catch {
+      toast.error('Erro ao calcular prévia da lista')
     } finally {
       setPreviewing(false)
     }

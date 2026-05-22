@@ -226,19 +226,32 @@ serve(async (req) => {
     }
     const triggerUrl = `${SUPABASE_URL}/functions/v1/trigger-processor`
 
+    const triggerPromises: Promise<Response>[] = []
+
     if (!existing) {
       // lead_created só dispara em novos leads
-      fetch(triggerUrl, {
-        ...triggerBase,
-        body: JSON.stringify({ event: 'lead_created', lead_id: createdLeadId, org_id: form.org_id }),
-      }).catch(e => console.error('trigger lead_created failed:', e))
+      triggerPromises.push(
+        fetch(triggerUrl, {
+          ...triggerBase,
+          body: JSON.stringify({ event: 'lead_created', lead_id: createdLeadId, org_id: form.org_id }),
+        })
+      )
     }
 
     // form_submitted dispara sempre (novo ou revisita), útil para remarketing
-    fetch(triggerUrl, {
-      ...triggerBase,
-      body: JSON.stringify({ event: 'form_submitted', lead_id: createdLeadId, org_id: form.org_id, form_id: form.id }),
-    }).catch(e => console.error('trigger form_submitted failed:', e))
+    triggerPromises.push(
+      fetch(triggerUrl, {
+        ...triggerBase,
+        body: JSON.stringify({ event: 'form_submitted', lead_id: createdLeadId, org_id: form.org_id, form_id: form.id }),
+      })
+    )
+
+    // Await antes de retornar — edge runtime pode encerrar o isolate imediatamente
+    // após a resposta, descartando fetches não-awaited.
+    const triggerResults = await Promise.allSettled(triggerPromises)
+    triggerResults.forEach((r, i) => {
+      if (r.status === 'rejected') console.error(`trigger[${i}] falhou:`, r.reason)
+    })
   }
 
   // ── Incrementar contador de envios atomicamente ────────────────────────────

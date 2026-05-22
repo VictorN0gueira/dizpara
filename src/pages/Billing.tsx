@@ -405,8 +405,8 @@ export default function BillingPage() {
   useEffect(() => {
     if (!isTopupSuccess) return
     toast.success('Pacote extra ativado! Os leads ja estao disponiveis na sua conta.')
-    // Da uma pausa pro webhook processar antes de refetchar
-    const t = setTimeout(() => refetch(), 1500)
+    // Da uma pausa pro webhook processar antes de refetchar (Stripe webhook tem latência)
+    const t = setTimeout(() => refetch(), 5000)
     // Limpa o param da URL (replace pra nao add no history)
     navigate('/billing', { replace: true })
     return () => clearTimeout(t)
@@ -418,8 +418,10 @@ export default function BillingPage() {
   const estimatedRefund = (() => {
     if (!subscription?.current_period_end) return 0
     const periodEnd = new Date(subscription.current_period_end).getTime()
-    // Estima o period_start como 30 dias antes do period_end
-    const periodStart = periodEnd - 30 * 24 * 60 * 60 * 1000
+    // Usa current_period_start se disponível; senão estima baseado no plano
+    const periodStart = (subscription as { current_period_start?: string }).current_period_start
+      ? new Date((subscription as { current_period_start?: string }).current_period_start!).getTime()
+      : periodEnd - 30 * 24 * 60 * 60 * 1000
     const now = Date.now()
     const totalMs = periodEnd - periodStart
     const remainingMs = Math.max(0, periodEnd - now)

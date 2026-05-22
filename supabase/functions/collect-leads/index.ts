@@ -408,7 +408,12 @@ Deno.serve(async (req) => {
     // Guarda quanto reservamos de cada bucket pra release simetrico depois
     const reservedFromPlan = reserved.from_plan ?? 0
     const reservedFromExtras = reserved.from_extras ?? 0
-    const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')!
+    const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')
+    if (!mapsKey) {
+      return new Response(JSON.stringify({ error: 'GOOGLE_MAPS_API_KEY não configurada' }), {
+        status: 503, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
 
     // ── Nichos e Cidades ────────────────────────────────────────────────────────
     // Tanto query (nichos) quanto location (cidades) podem trazer vários valores

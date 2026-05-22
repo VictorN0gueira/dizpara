@@ -58,6 +58,8 @@ export default function AdminDashboard() {
         supabase.from('organizations').select('id, name, leads_used, leads_limit, suspended_at'),
         supabase.from('profiles').select('id', { count: 'exact', head: true }),
       ])
+      if (orgsRes.error) throw orgsRes.error
+      if (profsRes.error) throw profsRes.error
       const orgs = (orgsRes.data ?? []) as {
         id: string; name: string; leads_used: number; leads_limit: number; suspended_at: string | null
       }[]

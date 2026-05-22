@@ -54,9 +54,10 @@ export default function AdminAudit() {
       if (actionFilter !== 'all') q = q.eq('action', actionFilter)
       if (adminFilter !== 'all') q = q.eq('admin_id', adminFilter)
       if (orgFilter !== 'all') q = q.eq('target_org_id', orgFilter)
-      if (dateFrom) q = q.gte('created_at', new Date(dateFrom).toISOString())
+      // Parsear como hora local (T00:00:00 sem Z) para evitar deslocamento UTC vs BRT
+      if (dateFrom) q = q.gte('created_at', new Date(`${dateFrom}T00:00:00`).toISOString())
       if (dateTo) {
-        const end = new Date(dateTo)
+        const end = new Date(`${dateTo}T00:00:00`)
         end.setDate(end.getDate() + 1)
         q = q.lt('created_at', end.toISOString())
       }

@@ -398,7 +398,7 @@ export default function LeadGroupsPage() {
   const [deleting, setDeleting]         = useState(false)
 
   const { data: groups = [], isLoading } = useQuery<GroupWithMembers[]>({
-    queryKey: ['lead-groups'],
+    queryKey: ['lead-groups', org?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('lead_groups')

@@ -54,7 +54,15 @@ Deno.serve(async (req) => {
   }
 
   const limit = WHATSAPP_LIMITS[org.plan] ?? 0
-  const body = await req.json()
+
+  let body: { instance_name?: string; instance_id?: string }
+  try {
+    body = await req.json()
+  } catch {
+    return new Response(JSON.stringify({ error: 'JSON inválido' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
   const { instance_name, instance_id } = body
 
   let dbInstanceId = instance_id as string | undefined

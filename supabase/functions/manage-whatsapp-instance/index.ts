@@ -43,7 +43,14 @@ Deno.serve(async (req) => {
     })
   }
 
-  const body = await req.json() as { action: Action; instance_id: string }
+  let body: { action: Action; instance_id: string }
+  try {
+    body = await req.json() as { action: Action; instance_id: string }
+  } catch {
+    return new Response(JSON.stringify({ error: 'JSON inválido' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
   const { action, instance_id } = body
 
   if (!action || !instance_id) {

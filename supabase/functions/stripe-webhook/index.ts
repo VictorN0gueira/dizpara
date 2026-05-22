@@ -88,8 +88,13 @@ Deno.serve(async (req) => {
   }
 
   const body = await req.text()
-  const webhookSecret = Deno.env.get('STRIPE_WEBHOOK_SECRET')!
-  const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')!
+  const webhookSecret = Deno.env.get('STRIPE_WEBHOOK_SECRET')
+  const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
+
+  if (!webhookSecret || !stripeKey) {
+    console.error('[stripe-webhook] STRIPE_WEBHOOK_SECRET ou STRIPE_SECRET_KEY não configurados')
+    return new Response('Server misconfiguration', { status: 503 })
+  }
 
   const stripe = new Stripe(stripeKey, { apiVersion: '2024-11-20.acacia' })
 
@@ -97,7 +102,8 @@ Deno.serve(async (req) => {
   try {
     event = await stripe.webhooks.constructEventAsync(body, signature, webhookSecret)
   } catch (err) {
-    return new Response(`Webhook signature error: ${err}`, { status: 400 })
+    console.error('[stripe-webhook] Signature verification failed:', err)
+    return new Response('Webhook signature verification failed', { status: 400 })
   }
 
   const supabase = createClient(

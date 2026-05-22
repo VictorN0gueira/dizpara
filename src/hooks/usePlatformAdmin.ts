@@ -17,6 +17,6 @@ export function usePlatformAdmin() {
       return data === true
     },
     enabled: !!user?.id,
-    staleTime: 5 * 60_000,
+    staleTime: 60_000,
   })
 }

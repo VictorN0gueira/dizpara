@@ -59,9 +59,13 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       return
     }
 
-    // Só mostra spinner se ainda não temos dados (primeira carga).
-    // Em re-fetches (troca de página, refetch manual) mantém dados anteriores visíveis.
-    if (!org) setLoading(true)
+    // Reseta org/subscription imediatamente ao trocar de usuário para evitar
+    // flash de dados do usuário anterior.
+    setOrg(null)
+    setSubscription(null)
+    setLoading(true)
+
+    let ignore = false
 
     async function load() {
       const profileRes = await supabase
@@ -70,6 +74,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
         .eq('id', user!.id)
         .single()
       const profile = profileRes.data as DbProfile | null
+
+      if (ignore) return
 
       if (!profile) {
         setLoading(false)
@@ -80,6 +86,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
         supabase.from('organizations').select('*').eq('id', profile.org_id).single(),
         supabase.from('subscriptions').select('*').eq('org_id', profile.org_id).maybeSingle(),
       ])
+
+      if (ignore) return
+
       const orgData = orgRes.data as DbOrganization | null
       const subData = subRes.data as DbSubscription | null
 
@@ -89,6 +98,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     }
 
     load()
+    return () => { ignore = true }
   }, [user, tick])
 
   const plan: Plan = org?.plan ?? 'inicial'
