@@ -39,6 +39,7 @@ export function TagsSection() {
     mutationFn: async (name: string) => {
       const trimmed = name.trim()
       if (!trimmed) throw new Error('Nome da tag não pode ficar vazio')
+      if (trimmed.length > 50) throw new Error('Nome da tag deve ter no máximo 50 caracteres')
       // Checa duplicata case-insensitive ANTES do insert pra dar mensagem amigável
       const existsLocal = tags.some(t => t.tag.toLowerCase() === trimmed.toLowerCase())
       if (existsLocal) throw new Error('Essa tag já existe')
@@ -165,7 +166,7 @@ export function TagsSection() {
                             value={editing.new}
                             onChange={e => setEditing({ ...editing, new: e.target.value })}
                             onKeyDown={e => {
-                              if (e.key === 'Enter' && newTrimmed && newTrimmed !== editing.old && !conflictsWithExisting) {
+                              if (e.key === 'Enter' && newTrimmed && newTrimmed !== editing.old && !conflictsWithExisting && !renameMutation.isPending) {
                                 renameMutation.mutate({ oldName: editing.old, newName: newTrimmed })
                               } else if (e.key === 'Escape') {
                                 setEditing(null)

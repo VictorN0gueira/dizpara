@@ -127,24 +127,56 @@ function CustomFieldsSection() {
     }
   }, [nameValue, setValue])
 
-  useEffect(() => { fetchFields() }, [])
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      if (!org) return
+      setLoading(true)
+      const { data } = await supabase
+        .from('lead_custom_field_definitions')
+        .select('*')
+        .eq('org_id', org.id)
+        .order('sort_order')
+      if (!cancelled) {
+        setFields((data ?? []) as DbLeadCustomFieldDefinition[])
+        setLoading(false)
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org?.id])
 
   async function fetchFields() {
+    if (!org) return
     setLoading(true)
-    const { data } = await supabase.from('lead_custom_field_definitions').select('*').order('sort_order')
+    const { data } = await supabase
+      .from('lead_custom_field_definitions')
+      .select('*')
+      .eq('org_id', org.id)
+      .order('sort_order')
     setFields((data ?? []) as DbLeadCustomFieldDefinition[])
     setLoading(false)
   }
 
   async function onSubmit(data: FieldForm) {
+    if (!org) { toast.error('Dados da empresa não carregados. Tente novamente.'); return }
     setSaving(true)
     try {
       const options = data.field_type === 'select' && data.options
         ? data.options.split(',').map(o => o.trim()).filter(Boolean)
         : null
 
+      // Valida duplicata de key localmente antes de tentar o insert
+      const keyExists = fields.some(f => f.key === data.key)
+      if (keyExists) {
+        toast.error(`Já existe um campo com a chave "${data.key}". Edite o nome ou a chave manualmente.`)
+        setSaving(false)
+        return
+      }
+
       const { error } = await (db as any).from('lead_custom_field_definitions').insert({
-        org_id: org!.id,
+        org_id: org.id,
         name: data.name,
         key: data.key,
         field_type: data.field_type,
@@ -152,7 +184,16 @@ function CustomFieldsSection() {
         sort_order: fields.length,
       })
 
-      if (error) throw error
+      if (error) {
+        if ((error as any).code === '23505') {
+          toast.error(`Já existe um campo com a chave "${data.key}". Escolha outro nome.`)
+        } else if ((error as any).message?.includes('FIELD_LIMIT_REACHED')) {
+          toast.error('Limite de 50 campos personalizados atingido.')
+        } else {
+          throw error
+        }
+        return
+      }
       toast.success('Campo criado!')
       reset()
       keyTouched.current = false
@@ -325,6 +366,12 @@ export default function SettingsPage() {
   const [cropSrc, setCropSrc] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // Sincroniza avatarUrl quando user metadata muda (ex: refresh de sessão em outra aba)
+  useEffect(() => {
+    const url = (user?.user_metadata?.avatar_url as string | undefined) ?? null
+    setAvatarUrl(url)
+  }, [user?.user_metadata?.avatar_url])
+
   const name = (user?.user_metadata?.name as string | undefined) ?? user?.email ?? ''
   const initials = getInitials(name || 'U')
 
@@ -351,10 +398,11 @@ export default function SettingsPage() {
 
   // 2. Editor confirma o recorte → faz upload do JPEG quadrado gerado
   async function uploadCroppedAvatar(blob: Blob) {
+    if (!user) { toast.error('Sessão expirada. Faça login novamente.'); return }
     setCropSrc(null)
     setAvatarUploading(true)
     try {
-      const path = `${user!.id}/avatar`
+      const path = `${user.id}/avatar`
       const { error: uploadError } = await supabase.storage
         .from('avatars')
         .upload(path, blob, { upsert: true, contentType: 'image/jpeg' })
@@ -365,7 +413,7 @@ export default function SettingsPage() {
       const urlWithBust = `${publicUrl}?t=${Date.now()}`
 
       await supabase.auth.updateUser({ data: { avatar_url: urlWithBust } })
-      await db.from('profiles').update({ avatar_url: urlWithBust }).eq('id', user!.id)
+      await db.from('profiles').update({ avatar_url: urlWithBust }).eq('id', user.id)
 
       setAvatarUrl(urlWithBust)
       toast.success('Foto de perfil atualizada!')

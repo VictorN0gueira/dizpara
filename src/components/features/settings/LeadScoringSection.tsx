@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -28,6 +28,7 @@ export function LeadScoringSection() {
   const [sensitivity, setSensitivity] = useState<ScoringSensitivity>('equilibrado')
   const [kwInput, setKwInput] = useState('')
   const [tagInput, setTagInput] = useState('')
+  const hydratedRef = useRef(false)
 
   // Carrega config existente da org
   const { data: config, isLoading } = useQuery<DbLeadScoringConfig | null>({
@@ -43,12 +44,13 @@ export function LeadScoringSection() {
     enabled: !!org?.id,
   })
 
-  // Hidrata o form quando a config carrega
+  // Hidrata o form apenas na primeira carga — evita sobrescrever edições do usuário em refetches
   useEffect(() => {
-    if (config) {
+    if (config && !hydratedRef.current) {
       setKeywords(config.category_keywords ?? [])
       setPriorityTags(config.priority_tags ?? ['vip'])
       setSensitivity(config.sensitivity ?? 'equilibrado')
+      hydratedRef.current = true
     }
   }, [config])
 
@@ -86,12 +88,18 @@ export function LeadScoringSection() {
 
   function addKeyword() {
     const v = kwInput.trim().toLowerCase()
-    if (v && !keywords.includes(v)) setKeywords([...keywords, v])
+    if (!v) return
+    if (v.length > 50) { toast.error('Máximo 50 caracteres por palavra-chave'); return }
+    if (keywords.length >= 50) { toast.error('Máximo 50 palavras-chave'); return }
+    if (!keywords.includes(v)) setKeywords([...keywords, v])
     setKwInput('')
   }
   function addPriorityTag() {
     const v = tagInput.trim().toLowerCase()
-    if (v && !priorityTags.includes(v)) setPriorityTags([...priorityTags, v])
+    if (!v) return
+    if (v.length > 50) { toast.error('Máximo 50 caracteres por tag de prioridade'); return }
+    if (priorityTags.length >= 20) { toast.error('Máximo 20 tags de prioridade'); return }
+    if (!priorityTags.includes(v)) setPriorityTags([...priorityTags, v])
     setTagInput('')
   }
 

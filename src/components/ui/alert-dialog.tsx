@@ -56,7 +56,7 @@ export function AlertDialog({
           </Button>
           <Button
             variant={variant === 'destructive' ? 'destructive' : 'default'}
-            onClick={() => { onConfirm(); onCancel() }}
+            onClick={() => { try { onConfirm() } finally { onCancel() } }}
           >
             {confirmLabel}
           </Button>
