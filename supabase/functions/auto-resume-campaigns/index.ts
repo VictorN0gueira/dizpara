@@ -62,8 +62,9 @@ Deno.serve(async (req) => {
 
   for (const campaign of campaigns) {
     try {
-      // Resetar contadores e retomar
-      const { error: updateError } = await supabase
+      // UPDATE atômico com condição dupla — previne race condition quando cron dispara em overlap.
+      // Se outra instância já atualizou o status, o RETURNING retornará 0 linhas e pulamos.
+      const { data: updated, error: updateError } = await supabase
         .from('campaigns')
         .update({
           status: 'enviando',
@@ -72,9 +73,19 @@ Deno.serve(async (req) => {
           sent_today_date: today,
         })
         .eq('id', campaign.id)
+        .eq('status', 'pausada')            // só atualiza se ainda estiver pausada
+        .eq('pause_reason', 'daily_limit')  // e com o motivo correto
+        .select('id')
+        .maybeSingle()
 
       if (updateError) {
         results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: updateError.message })
+        continue
+      }
+
+      if (!updated) {
+        // Outra instância já pegou esta campanha — skip sem erro
+        console.log(`[auto-resume] Campanha ${campaign.id} já foi retomada por outra instância — skip.`)
         continue
       }
 

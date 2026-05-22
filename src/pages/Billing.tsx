@@ -435,13 +435,18 @@ export default function BillingPage() {
     setCanceling(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
+      if (!session) {
+        toast.error('Sessão expirada. Faça login novamente.')
+        setCanceling(false)
+        return
+      }
       const res = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/cancel-subscription`,
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${session?.access_token}`,
+            Authorization: `Bearer ${session.access_token}`,
           },
         },
       )
@@ -603,7 +608,13 @@ export default function BillingPage() {
             {plan !== 'business' && !isAwaitingFirstSubscription && (
               <button
                 onClick={() => {
-                  const next = plans.find(p => p.key !== 'inicial' && p.key !== plan)
+                  if (plan === 'pro') {
+                    // Pro → Business: não tem checkout público, abre contato comercial
+                    openSalesContact()
+                    return
+                  }
+                  // Starter → Pro (próximo plano com priceId válido)
+                  const next = plans.find(p => p.key !== plan && p.key !== 'business' && p.priceId)
                   if (next) {
                     const pid = billingPeriod === 'annual' && next.annualPriceId ? next.annualPriceId : next.priceId
                     redirectToCheckout(pid)
@@ -613,7 +624,7 @@ export default function BillingPage() {
                 style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)', color: 'white' }}
               >
                 <Sparkle size={14} weight="fill" />
-                Fazer upgrade
+                {plan === 'pro' ? 'Falar com vendas' : 'Fazer upgrade'}
                 <ArrowRight size={13} weight="bold" />
               </button>
             )}
@@ -1013,7 +1024,21 @@ export default function BillingPage() {
               </p>
             </div>
             <button
-              onClick={() => window.open('https://billing.stripe.com', '_blank')}
+              onClick={async () => {
+                try {
+                  const { data: { session } } = await supabase.auth.getSession()
+                  if (!session) { toast.error('Sessão expirada. Faça login novamente.'); return }
+                  const res = await fetch(
+                    `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-portal-session`,
+                    { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } },
+                  )
+                  const json = await res.json()
+                  if (!res.ok || !json.url) throw new Error(json.error ?? 'Erro ao abrir portal')
+                  window.open(json.url, '_blank', 'noopener,noreferrer')
+                } catch (err) {
+                  toast.error('Erro ao abrir portal', { description: err instanceof Error ? err.message : 'Tente novamente.' })
+                }
+              }}
               className="mt-auto inline-flex items-center gap-2 text-sm font-bold transition-colors"
               style={{ color: '#0A0A93' }}
             >

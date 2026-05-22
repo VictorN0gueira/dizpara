@@ -75,28 +75,49 @@ Deno.serve(async (req) => {
 
     if (!link) return new Response('Not found', { status: 404 })
 
-    // Redireciona imediatamente — sem esperar o processamento
+    // Validar protocolo antes de redirecionar — previne open redirect para javascript:/data:
+    try {
+      const dest = new URL(link.original_url)
+      if (!['http:', 'https:'].includes(dest.protocol)) {
+        return new Response('Invalid redirect target', { status: 400 })
+      }
+    } catch {
+      return new Response('Invalid URL', { status: 400 })
+    }
+
     const redirect = Response.redirect(link.original_url, 302)
 
-    // Processa clique apenas na primeira vez (idempotente)
-    if (!link.clicked_at) {
-      const { data: recipient } = await sb
-        .from('campaign_recipients')
-        .select('lead_id, campaign_id')
-        .eq('id', link.recipient_id)
+    // Atualização atômica: só processa se clicked_at ainda é null (previne race condition e double-counting)
+    try {
+      const { data: updated } = await sb
+        .from('email_tracking_links')
+        .update({ clicked_at: new Date().toISOString() })
+        .eq('id', linkId)
+        .is('clicked_at', null)  // condição atômica — apenas uma requisição concorrente vence
+        .select('recipient_id')
         .maybeSingle()
 
-      if (recipient) {
-        await Promise.all([
-          sb.from('email_tracking_links').update({ clicked_at: new Date().toISOString() }).eq('id', linkId),
-          // 'clicou' sempre sobrescreve 'abriu' (hierarquia de engajamento)
-          sb.from('campaign_recipients').update({ status: 'clicou' }).eq('id', link.recipient_id),
-          sb.rpc('increment_lead_score', { p_lead_id: recipient.lead_id, p_delta: 25, p_factor: 'email_clicked' }),
-          sb.rpc('increment_campaign_click', { p_campaign_id: recipient.campaign_id }),
-        ])
+      if (updated) {
+        const { data: recipient } = await sb
+          .from('campaign_recipients')
+          .select('lead_id, campaign_id')
+          .eq('id', updated.recipient_id)
+          .maybeSingle()
 
-        notifyOperator(sb, recipient.lead_id, recipient.campaign_id, 'click').catch(() => {})
+        if (recipient) {
+          await Promise.all([
+            // 'clicou' sempre sobrescreve 'abriu' (hierarquia de engajamento)
+            sb.from('campaign_recipients').update({ status: 'clicou' }).eq('id', updated.recipient_id),
+            sb.rpc('increment_lead_score', { p_lead_id: recipient.lead_id, p_delta: 25, p_factor: 'email_clicked' }),
+            sb.rpc('increment_campaign_click', { p_campaign_id: recipient.campaign_id }),
+          ])
+
+          notifyOperator(sb, recipient.lead_id, recipient.campaign_id, 'click').catch(() => {})
+        }
       }
+    } catch (err) {
+      // Não bloquear o redirect mesmo se o tracking falhar
+      console.error('[track/click] processing error:', err)
     }
 
     return redirect

@@ -766,6 +766,7 @@ export default function AutomationsPage() {
   const { org } = useOrg()
   const qc = useQueryClient()
   const [modal, setModal] = useState<DbTrigger | 'new' | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
   const { data: triggers, isLoading } = useQuery<DbTrigger[]>({
     queryKey: ['triggers', org?.id],
@@ -806,6 +807,40 @@ export default function AutomationsPage() {
           onClose={() => setModal(null)}
           onSuccess={() => { qc.invalidateQueries({ queryKey: ['triggers'] }); setModal(null) }}
         />
+      )}
+
+      {/* Modal de confirmação de deleção */}
+      {confirmDeleteId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setConfirmDeleteId(null)} />
+          <div className="relative bg-card rounded-2xl shadow-2xl max-w-sm w-full p-6 animate-scale-in">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-red-100 dark:bg-red-900/40">
+                <Trash size={18} weight="fill" className="text-red-500" />
+              </div>
+              <h3 className="font-bold text-foreground">Remover gatilho?</h3>
+            </div>
+            <p className="text-sm text-muted-foreground mb-6">
+              Esta ação é irreversível. O gatilho será excluído permanentemente.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setConfirmDeleteId(null)}
+                className="flex-1 h-10 rounded-xl border border-border text-sm font-bold hover:bg-muted transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={() => { deleteMutation.mutate(confirmDeleteId); setConfirmDeleteId(null) }}
+                disabled={deleteMutation.isPending}
+                className="flex-1 h-10 rounded-xl text-sm font-bold text-white transition-all disabled:opacity-60"
+                style={{ background: 'linear-gradient(135deg, #dc2626, #b91c1c)' }}
+              >
+                {deleteMutation.isPending ? 'Removendo...' : 'Sim, remover'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Header */}
@@ -920,7 +955,7 @@ export default function AutomationsPage() {
                     <PencilSimple size={15} />
                   </button>
                   <button
-                    onClick={() => deleteMutation.mutate(trigger.id)}
+                    onClick={() => setConfirmDeleteId(trigger.id)}
                     className="p-2 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                     title="Remover"
                   >

@@ -122,22 +122,26 @@ async function handleMessages(
         unsubscribed_at: new Date().toISOString(),
         unsubscribed_reason: 'opt_out',
       }).eq('id', leadId)
-      // Save opt-out message to history
-      supabase.from('whatsapp_messages').insert({
-        org_id,
-        instance_id: instanceId,
-        lead_id: leadId,
-        phone,
-        direction: 'inbound',
-        body,
-        status: 'delivered',
-        sent_at: new Date().toISOString(),
-      }).then().catch(() => {})
+      // Save opt-out message to history (awaited — fire-and-forget pode ser encerrado pelo runtime antes de completar)
+      try {
+        await supabase.from('whatsapp_messages').insert({
+          org_id,
+          instance_id: instanceId,
+          lead_id: leadId,
+          phone,
+          direction: 'inbound',
+          body,
+          status: 'delivered',
+          sent_at: new Date().toISOString(),
+        })
+      } catch (e) {
+        console.error('[opt-out] falha ao salvar mensagem de opt-out:', e)
+      }
       continue // Do NOT trigger automations for opt-out
     }
 
-    // Dispara trigger-processor para o evento "message_received"
-    fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
+    // Dispara trigger-processor (awaited — fire-and-forget pode ser encerrado antes de completar)
+    await fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -149,6 +153,7 @@ async function handleMessages(
         org_id,
         message_body: body,
       }),
+      signal: AbortSignal.timeout(30_000),
     }).catch(e => console.error('trigger-processor call failed:', e))
   }
 }

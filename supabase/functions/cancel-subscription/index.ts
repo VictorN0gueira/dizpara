@@ -95,24 +95,36 @@ Deno.serve(async (req) => {
   // Calcula reembolso proporcional (em centavos)
   const refundAmountCents = Math.round(amountPaid * proportion)
 
-  // Cancela a subscription imediatamente no Stripe
-  await stripe.subscriptions.cancel(subscription.stripe_subscription_id)
-
-  // Emite reembolso proporcional se houver valor a restituir
-  // Verifica idempotência: se já existe reembolso para esse payment_intent, não cria outro
   let refundId: string | null = null
-  if (refundAmountCents > 0 && paymentIntentId) {
-    const existingRefunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 1 })
-    if (existingRefunds.data.length > 0) {
-      refundId = existingRefunds.data[0].id
-    } else {
-      const refund = await stripe.refunds.create({
-        payment_intent: paymentIntentId,
-        amount: refundAmountCents,
-        reason: 'requested_by_customer',
-      })
-      refundId = refund.id
+
+  try {
+    // Cancela a subscription imediatamente no Stripe
+    await stripe.subscriptions.cancel(subscription.stripe_subscription_id)
+
+    // Emite reembolso proporcional (idempotente via idempotencyKey)
+    if (refundAmountCents > 0 && paymentIntentId) {
+      const existingRefunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 1 })
+      if (existingRefunds.data.length > 0) {
+        refundId = existingRefunds.data[0].id
+      } else {
+        const refund = await stripe.refunds.create(
+          { payment_intent: paymentIntentId, amount: refundAmountCents, reason: 'requested_by_customer' },
+          { idempotencyKey: `refund-${subscription.stripe_subscription_id}` },
+        )
+        refundId = refund.id
+      }
     }
+  } catch (stripeErr) {
+    // Reverter o lock para não deixar o usuário travado permanentemente
+    await supabase.from('subscriptions')
+      .update({ status: 'active' })
+      .eq('org_id', profile.org_id)
+      .eq('status', 'canceling')
+    console.error('[cancel-subscription] erro no Stripe — lock revertido:', stripeErr)
+    return new Response(JSON.stringify({ error: 'Erro ao processar cancelamento. Tente novamente.' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    })
   }
 
   // O webhook customer.subscription.deleted vai atualizar o banco automaticamente,
@@ -123,9 +135,10 @@ Deno.serve(async (req) => {
     cancel_at_period_end: false,
   }).eq('org_id', profile.org_id)
 
+  // leads_limit: 1500 (plano inicial — igual ao PLAN_LIMITS no stripe-webhook)
   await supabase.from('organizations').update({
     plan: 'inicial',
-    leads_limit: 2500,
+    leads_limit: 1500,
   }).eq('id', profile.org_id)
 
   return new Response(JSON.stringify({

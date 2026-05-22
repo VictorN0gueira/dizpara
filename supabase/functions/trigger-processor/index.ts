@@ -86,14 +86,23 @@ Deno.serve(async (req: Request) => {
       added_tag?: string    // para tag_added
       form_id?: string      // para form_submitted
       source?: string       // 'automation' = previne loops em tag_added → add_tag
+      _depth?: number       // profundidade de recursão — proteção contra loops infinitos
     } = {}
 
     try { body = await req.json() } catch { /* cron call with no body */ }
 
-    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, added_tag, form_id, source } = body
+    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, added_tag, form_id, source, _depth } = body
+
+    // Proteção de loop: abortar se a profundidade de recursão exceder o limite
+    if ((_depth ?? 0) >= 3) {
+      console.warn('[trigger-processor] profundidade máxima de recursão atingida — abortando')
+      return new Response(JSON.stringify({ ok: true, aborted: 'max_depth' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     if (eventType && lead_id && org_id) {
-      await processEventTriggers(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, added_tag, form_id, source })
+      await processEventTriggers(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, added_tag, form_id, source, depth: _depth ?? 0 })
     } else {
       await processScheduledTriggers(supabase)
     }
@@ -122,6 +131,7 @@ async function processEventTriggers(
     added_tag?: string
     form_id?: string
     source?: string
+    depth: number
   },
 ) {
   const { data: triggers } = await supabase
@@ -154,7 +164,7 @@ async function processEventTriggers(
     for (const action of actionsToRun) {
       // Previne loop: tag_added disparado por automação não executa add_tag novamente
       if (ctx.eventType === 'tag_added' && ctx.source === 'automation' && action.action_type === 'add_tag') continue
-      await executeSingleAction(supabase, trigger, action, lead, ctx.message_body)
+      await executeSingleAction(supabase, trigger, action, lead, ctx.message_body, ctx.depth)
       ranAny = true
     }
 
@@ -262,6 +272,7 @@ async function executeSingleAction(
   action: TriggerAction,
   lead: Lead,
   message_body?: string,
+  depth = 0,
 ): Promise<void> {
   // Adapta funções legadas que recebem trigger: injeta action_type/action_payload no objeto
   const triggerWithAction: Trigger = { ...trigger, action_type: action.action_type, action_payload: action.action_payload }
@@ -274,7 +285,7 @@ async function executeSingleAction(
         await actionSendEmail(supabase, triggerWithAction, lead)
         break
       case 'add_tag':
-        await actionAddTag(supabase, triggerWithAction, lead)
+        await actionAddTag(supabase, triggerWithAction, lead, depth)
         break
       case 'change_status':
         await actionChangeStatus(supabase, triggerWithAction, lead)
@@ -341,6 +352,7 @@ async function actionSendWhatsApp(
       apikey: apiKey,
     },
     body: JSON.stringify({ number: phone, textMessage: { text: message } }),
+    signal: AbortSignal.timeout(15_000),
   })
 }
 
@@ -392,6 +404,7 @@ async function actionAddTag(
   supabase: ReturnType<typeof createClient>,
   trigger: Trigger,
   lead: Lead,
+  depth = 0,
 ) {
   const payload = trigger.action_payload as { tag?: string }
   if (!payload.tag) return
@@ -405,14 +418,14 @@ async function actionAddTag(
   const newTags = [...lead.tags, tagToAdd]
   await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
 
-  // Dispara evento tag_added para outros gatilhos encadeados (com proteção de loop)
+  // Dispara evento tag_added para outros gatilhos encadeados (depth propagado para proteção de loop)
   fireEventAsync({
     event: 'tag_added',
     lead_id: lead.id,
     org_id: lead.org_id,
     added_tag: tagToAdd,
     source: 'automation',
-  })
+  }, depth)
 }
 
 const VALID_LEAD_STATUSES = ['novo', 'em_contato', 'convertido', 'descartado'] as const
@@ -582,15 +595,22 @@ async function actionUpdateScore(
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-// Dispara evento no trigger-processor de forma assíncrona (fire-and-forget)
-function fireEventAsync(payload: Record<string, unknown>) {
+// Dispara evento encadeado com proteção de profundidade para evitar loops infinitos.
+// depth começa em 0 e é incrementado a cada chamada recursiva — máximo 3 níveis.
+function fireEventAsync(payload: Record<string, unknown>, depth = 0) {
+  const MAX_DEPTH = 3
+  if (depth >= MAX_DEPTH) {
+    console.warn('[trigger-processor] fireEventAsync: profundidade máxima atingida, loop detectado — abortando')
+    return
+  }
   fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, _depth: depth + 1 }),
+    signal: AbortSignal.timeout(30_000),
   }).catch(e => console.error('fireEventAsync failed:', e))
 }
 

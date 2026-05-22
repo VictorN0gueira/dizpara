@@ -580,9 +580,10 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Dispara lead_created para cada lead novo (fire-and-forget garantido com allSettled)
+    // Dispara lead_created para cada lead novo — await garantido para não perder triggers
+    // quando o isolate Supabase encerrar após a resposta HTTP.
     if (insertedIds.length > 0) {
-      Promise.allSettled(
+      await Promise.allSettled(
         insertedIds.map(leadId =>
           fetch(`${SUPABASE_URL_ENV}/functions/v1/trigger-processor`, {
             method: 'POST',
@@ -591,6 +592,7 @@ Deno.serve(async (req) => {
               Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
             },
             body: JSON.stringify({ event: 'lead_created', lead_id: leadId, org_id: profile.org_id }),
+            signal: AbortSignal.timeout(30_000),
           })
         )
       ).catch(e => console.error('trigger-processor lead_created batch failed:', e))
