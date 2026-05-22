@@ -389,9 +389,14 @@ export interface CaptureFormField {
   key: string
   label: string
   type: 'text' | 'email' | 'phone' | 'textarea' | 'select' | 'number'
+       | 'rating' | 'multiple_choice' | 'yes_no' | 'date'
   required: boolean
-  options?: string[]  // para tipo 'select'
+  options?: string[]       // select e multiple_choice
   placeholder?: string
+  description?: string     // help text abaixo do label
+  scale?: 5 | 10           // rating: 5=estrelas, 10=NPS
+  multi_select?: boolean   // multiple_choice: seleção múltipla
+  max_length?: number      // text, textarea
 }
 
 export interface DbCaptureForm {
@@ -409,6 +414,7 @@ export interface DbCaptureForm {
   confirmation_message: string
   redirect_url: string | null
   submit_count: number
+  layout: 'classic' | 'step'
   created_at: string
   updated_at: string
 }

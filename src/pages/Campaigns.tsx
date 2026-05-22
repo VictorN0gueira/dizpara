@@ -51,7 +51,7 @@ export default function CampaignsPage() {
   const [showCreate, setShowCreate] = useState(false)
   const [prefill, setPrefill] = useState<CampaignPrefill | undefined>()
   const [page, setPage] = useState(0)
-  const [sendingCampaignId, setSendingCampaignId] = useState<string | null>(null)
+  const [sendingIds, setSendingIds] = useState<Set<string>>(new Set())
   const { confirm, dialog } = useAlertDialog()
 
   const [viewMode, setViewMode] = useState<'lista' | 'comparativo'>('lista')
@@ -152,17 +152,17 @@ export default function CampaignsPage() {
       }
     },
     onMutate: (campaign) => {
-      setSendingCampaignId(campaign.id)
+      setSendingIds(prev => new Set([...prev, campaign.id]))
       const toastId = toast.loading(`Disparando "${campaign.name}"...`)
       return { toastId }
     },
-    onSuccess: (_, __, context) => {
-      setSendingCampaignId(null)
+    onSuccess: (_, campaign, context) => {
+      setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
       invalidateCampaigns(qc)
       toast.success('Campanha disparada!', { id: context?.toastId })
     },
-    onError: (err: Error, _, context) => {
-      setSendingCampaignId(null)
+    onError: (err: Error, campaign, context) => {
+      setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
       toast.error(err.message, { id: context?.toastId })
     },
   })
@@ -403,7 +403,7 @@ export default function CampaignsPage() {
                   onSend={() => sendMutation.mutate(c)}
                   onDuplicate={() => handleDuplicate(c)}
                   onEdit={() => handleEdit(c)}
-                  sending={sendingCampaignId === c.id}
+                  sending={sendingIds.has(c.id)}
                 />
               ))}
             </div>

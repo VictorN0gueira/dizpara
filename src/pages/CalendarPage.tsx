@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   CaretLeft,
@@ -17,6 +17,8 @@ import {
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
+import { CampaignCreateModal } from '@/components/features/campaigns/CampaignCreateModal'
+import type { CampaignPrefill } from '@/components/features/campaigns/CampaignCreateModal'
 import type { CampaignChannel, CampaignStatus } from '@/types/database'
 
 interface CalendarCampaign {
@@ -64,10 +66,13 @@ function buildGrid(year: number, month: number): (Date | null)[] {
 
 export default function CalendarPage() {
   const { org } = useOrg()
+  const qc = useQueryClient()
   const today = new Date()
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth())
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [createPrefill, setCreatePrefill] = useState<CampaignPrefill | undefined>()
 
   const { data: campaigns = [], isLoading } = useQuery<CalendarCampaign[]>({
     queryKey: ['campaigns-calendar', org?.id],
@@ -346,15 +351,32 @@ export default function CalendarPage() {
 
             {/* Footer */}
             <div className="p-3 border-t flex-shrink-0">
-              <Link to="/campaigns">
-                <Button size="sm" className="w-full">
-                  <Plus size={14} weight="bold" />
-                  Nova campanha
-                </Button>
-              </Link>
+              <Button
+                size="sm"
+                className="w-full"
+                onClick={() => {
+                  setCreatePrefill(selectedDate ? { scheduled_at: `${selectedDate}T09:00` } : undefined)
+                  setShowCreate(true)
+                }}
+              >
+                <Plus size={14} weight="bold" />
+                Nova campanha
+              </Button>
             </div>
           </div>
         </div>
+      )}
+
+      {showCreate && (
+        <CampaignCreateModal
+          onClose={() => { setShowCreate(false); setCreatePrefill(undefined) }}
+          onSuccess={() => {
+            setShowCreate(false)
+            setCreatePrefill(undefined)
+            qc.invalidateQueries({ queryKey: ['campaigns-calendar'] })
+          }}
+          prefill={createPrefill}
+        />
       )}
     </div>
   )

@@ -1,6 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { crypto } from 'https://deno.land/std@0.168.0/crypto/mod.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -74,10 +73,6 @@ serve(async (req) => {
     sanitizedFields[key] = sanitize(value)
   }
 
-  const name = sanitizedFields.name?.trim()
-  if (!name) return json({ error: 'Nome é obrigatório' }, 400)
-  if (name.length < 2) return json({ error: 'Nome muito curto' }, 400)
-
   // Validação básica de email se fornecido
   const email = sanitizedFields.email?.trim() || null
   if (email && !/^[^\s@]{1,200}@[^\s@]{1,200}\.[^\s@]{1,50}$/.test(email)) {
@@ -100,14 +95,74 @@ serve(async (req) => {
   if (formErr || !form) return json({ error: 'Formulário não encontrado' }, 404)
   if (!form.active) return json({ error: 'Formulário inativo' }, 403)
 
-  // ── Validar campos obrigatórios conforme configuração do formulário ────────
+  // ── Validar campos conforme configuração do formulário ────────────────────
   if (Array.isArray(form.fields)) {
     for (const fieldDef of form.fields) {
-      if (fieldDef.required && !sanitizedFields[fieldDef.key]?.trim()) {
-        return json({ error: `${fieldDef.label ?? fieldDef.key} é obrigatório` }, 400)
+      const label = fieldDef.label ?? fieldDef.key
+      const val = sanitizedFields[fieldDef.key]?.trim() ?? ''
+
+      if (fieldDef.required && !val) {
+        return json({ error: `${label} é obrigatório` }, 400)
+      }
+
+      if (!val) continue // opcional + vazio = válido
+
+      switch (fieldDef.type) {
+        case 'rating': {
+          const n = parseInt(val, 10)
+          const max = fieldDef.scale ?? 5
+          const min = fieldDef.scale === 10 ? 0 : 1
+          if (isNaN(n) || n < min || n > max) {
+            return json({ error: `${label}: avaliação deve ser entre ${min} e ${max}` }, 400)
+          }
+          sanitizedFields[fieldDef.key] = String(n)
+          break
+        }
+        case 'multiple_choice': {
+          const opts: string[] = fieldDef.options ?? []
+          if (opts.length > 0) {
+            const selected = val.split('|').map((s: string) => s.trim()).filter(Boolean)
+            if (selected.length > 20) {
+              return json({ error: `${label}: máximo de 20 opções selecionadas` }, 400)
+            }
+            for (const s of selected) {
+              if (!opts.includes(s)) {
+                return json({ error: `${label}: opção inválida` }, 400)
+              }
+            }
+            sanitizedFields[fieldDef.key] = selected.join('|')
+          }
+          break
+        }
+        case 'yes_no': {
+          const norm = val.toLowerCase()
+          if (!['sim', 'não', 'nao'].includes(norm)) {
+            return json({ error: `${label}: resposta inválida` }, 400)
+          }
+          sanitizedFields[fieldDef.key] = norm === 'nao' ? 'não' : norm
+          break
+        }
+        case 'date': {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+            return json({ error: `${label}: data inválida (use AAAA-MM-DD)` }, 400)
+          }
+          const d = new Date(val)
+          if (isNaN(d.getTime())) {
+            return json({ error: `${label}: data inválida` }, 400)
+          }
+          break
+        }
       }
     }
   }
+
+  // name é obrigatório na tabela leads; validar apenas se o form tem campo name
+  const nameRaw = sanitizedFields.name?.trim()
+  const nameFieldDef = Array.isArray(form.fields) ? form.fields.find((f: { key: string; required?: boolean }) => f.key === 'name') : null
+  if (nameFieldDef?.required && !nameRaw) return json({ error: 'Nome é obrigatório' }, 400)
+  if (nameRaw && nameRaw.length < 2) return json({ error: 'Nome muito curto' }, 400)
+  // Fallback: se não há campo name, usar email ou placeholder
+  const name = nameRaw || email || 'Anônimo'
 
   const phone = sanitizedFields.phone?.trim() || null
   const message = sanitizedFields.message?.trim() || null
@@ -116,7 +171,7 @@ serve(async (req) => {
   // email e phone são identificadores únicos confiáveis.
   // Quando nenhum dos dois está presente, usar um UUID aleatório evita que
   // dois envios com o mesmo nome (ex: "João") colidam e um seja descartado.
-  const dedupKey = email ?? phone ?? crypto.randomUUID()
+  const dedupKey = email ?? phone ?? globalThis.crypto.randomUUID()
   const sourceId = `form_${form.id}_${dedupKey}`
 
   const { data: existing } = await sb

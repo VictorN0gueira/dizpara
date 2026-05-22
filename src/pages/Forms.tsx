@@ -653,7 +653,7 @@ function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
 
 // ── FormPreview ───────────────────────────────────────────────────────────────
 
-function FormPreview({ title, subtitle, description, fields, themeColor, bgColor, buttonText }: {
+function FormPreview({ title, subtitle, description, fields, themeColor, bgColor, buttonText, layout }: {
   title: string
   subtitle: string
   description: string
@@ -661,8 +661,67 @@ function FormPreview({ title, subtitle, description, fields, themeColor, bgColor
   themeColor: string
   bgColor: string
   buttonText: string
+  layout: 'classic' | 'step'
 }) {
-  const isDark = ['#0A0A93', '#18181B', '#7C3AED', '#DB2777'].includes(bgColor)
+  const isDark = ['#0A0A93', '#18181B', '#7C3AED', '#DB2777'].includes(bgColor) ||
+    (bgColor.startsWith('#') && parseInt(bgColor.slice(1), 16) < 0x555555)
+
+  if (layout === 'step') {
+    const firstField = fields[0]
+    return (
+      <div className="rounded-2xl overflow-hidden shadow-lg border" style={{ background: bgColor }}>
+        {/* Progress bar */}
+        {fields.length > 0 && (
+          <div className="flex items-center gap-2 px-5 pt-4 pb-1">
+            <div className="flex-1 h-1 rounded-full overflow-hidden" style={{ background: isDark ? 'rgba(255,255,255,0.15)' : '#E5E7EB' }}>
+              <div className="h-full rounded-full" style={{ background: themeColor, width: `${100 / fields.length}%` }} />
+            </div>
+            <span className={`text-[10px] ${isDark ? 'text-white/40' : 'text-zinc-400'}`}>1 / {fields.length}</span>
+          </div>
+        )}
+        <div className="px-5 py-5 space-y-3">
+          {firstField ? (
+            <>
+              <h2 className={`text-base font-bold ${isDark ? 'text-white' : 'text-zinc-800'}`}>{firstField.label}</h2>
+              {firstField.description && <p className={`text-xs ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>{firstField.description}</p>}
+              {firstField.type === 'yes_no' ? (
+                <div className="flex gap-2">
+                  {['Sim', 'Não'].map(opt => (
+                    <div key={opt} className="flex-1 py-2 rounded-xl border-2 text-xs font-semibold text-center" style={{ borderColor: `${themeColor}50`, color: themeColor }}>{opt}</div>
+                  ))}
+                </div>
+              ) : firstField.type === 'rating' ? (
+                <div className="flex gap-1">
+                  {Array.from({ length: firstField.scale ?? 5 }, (_, i) => (
+                    <span key={i} style={{ color: i < 3 ? '#F59E0B' : (isDark ? 'rgba(255,255,255,0.2)' : '#E5E7EB') }}>★</span>
+                  ))}
+                </div>
+              ) : firstField.type === 'multiple_choice' ? (
+                <div className="space-y-1">
+                  {(firstField.options ?? ['Opção 1', 'Opção 2']).slice(0, 2).map(opt => (
+                    <div key={opt} className={`py-1.5 px-2 rounded-lg border text-[10px] ${isDark ? 'border-white/20 text-white/70' : 'border-zinc-200 text-zinc-600'}`}>{opt}</div>
+                  ))}
+                </div>
+              ) : (
+                <div className={`w-full h-8 rounded-lg border ${isDark ? 'border-white/20 bg-white/10' : 'border-zinc-200 bg-white'}`} />
+              )}
+              <button className="px-4 py-2 rounded-xl text-xs font-semibold text-white" style={{ background: themeColor }}>
+                {fields.length === 1 ? (buttonText || 'Enviar') : 'Próximo →'}
+              </button>
+            </>
+          ) : (
+            <>
+              <h2 className={`text-lg font-bold ${isDark ? 'text-white' : 'text-zinc-800'}`}>{title || 'Título do formulário'}</h2>
+              {subtitle && <p className="text-xs font-semibold" style={{ color: themeColor }}>{subtitle}</p>}
+              {description && <p className={`text-xs ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>{description}</p>}
+              <button className="px-6 py-2.5 rounded-xl text-xs font-bold text-white" style={{ background: themeColor }}>Começar →</button>
+            </>
+          )}
+          <p className={`text-center text-[10px] ${isDark ? 'text-white/30' : 'text-zinc-300'}`}>Powered by DizPara</p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="rounded-2xl overflow-hidden shadow-lg border" style={{ background: bgColor }}>
@@ -679,7 +738,27 @@ function FormPreview({ title, subtitle, description, fields, themeColor, bgColor
               <label className={`text-xs font-medium ${isDark ? 'text-white/80' : 'text-zinc-600'}`}>
                 {f.label}{f.required && <span className="text-red-400 ml-0.5">*</span>}
               </label>
-              <div className={`w-full h-8 rounded-lg border ${isDark ? 'border-white/20 bg-white/10' : 'border-zinc-200 bg-white'}`} />
+              {f.type === 'yes_no' ? (
+                <div className="flex gap-2">
+                  {['Sim', 'Não'].map(opt => (
+                    <div key={opt} className="flex-1 h-7 rounded-lg border-2 flex items-center justify-center text-[10px] font-semibold" style={{ borderColor: `${themeColor}40`, color: themeColor }}>{opt}</div>
+                  ))}
+                </div>
+              ) : f.type === 'rating' ? (
+                <div className="flex gap-0.5 text-lg">
+                  {Array.from({ length: f.scale ?? 5 }, (_, i) => (
+                    <span key={i} style={{ color: i < 3 ? '#F59E0B' : (isDark ? 'rgba(255,255,255,0.2)' : '#E5E7EB') }}>★</span>
+                  ))}
+                </div>
+              ) : f.type === 'multiple_choice' ? (
+                <div className="space-y-1">
+                  {(f.options ?? ['Opção 1', 'Opção 2']).slice(0, 2).map(opt => (
+                    <div key={opt} className={`h-7 rounded-lg border px-2 flex items-center text-[10px] ${isDark ? 'border-white/20 text-white/70' : 'border-zinc-200 text-zinc-600'}`}>{opt}</div>
+                  ))}
+                </div>
+              ) : (
+                <div className={`w-full h-8 rounded-lg border ${isDark ? 'border-white/20 bg-white/10' : 'border-zinc-200 bg-white'}`} />
+              )}
             </div>
           ))}
         </div>
@@ -695,12 +774,16 @@ function FormPreview({ title, subtitle, description, fields, themeColor, bgColor
 // ── FormEditor ────────────────────────────────────────────────────────────────
 
 const FIELD_TYPES: { value: CaptureFormField['type']; label: string }[] = [
-  { value: 'text',     label: 'Texto curto' },
-  { value: 'email',    label: 'E-mail' },
-  { value: 'phone',    label: 'Telefone' },
-  { value: 'number',   label: 'Número' },
-  { value: 'textarea', label: 'Texto longo' },
-  { value: 'select',   label: 'Lista (select)' },
+  { value: 'text',            label: 'Texto curto' },
+  { value: 'email',           label: 'E-mail' },
+  { value: 'phone',           label: 'Telefone' },
+  { value: 'number',          label: 'Número' },
+  { value: 'textarea',        label: 'Texto longo' },
+  { value: 'select',          label: 'Lista suspensa' },
+  { value: 'multiple_choice', label: '☑ Múltipla escolha' },
+  { value: 'rating',          label: '⭐ Avaliação' },
+  { value: 'yes_no',          label: '✅ Sim / Não' },
+  { value: 'date',            label: '📅 Data' },
 ]
 
 function FormEditor({ initial, orgSlug, onClose, onSaved }: {
@@ -720,6 +803,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
   const [buttonText, setButtonText] = useState(initial?.button_text ?? 'Enviar')
   const [confirmMsg, setConfirmMsg] = useState(initial?.confirmation_message ?? 'Obrigado! Entraremos em contato em breve.')
   const [redirectUrl, setRedirectUrl] = useState(initial?.redirect_url ?? '')
+  const [layout, setLayout] = useState<'classic' | 'step'>(initial?.layout ?? 'classic')
   const [fields, setFields] = useState<CaptureFormField[]>(initial?.fields ?? DEFAULT_FIELDS)
   const [loading, setLoading] = useState(false)
   const [slugErr, setSlugErr] = useState<string | null>(null)
@@ -771,6 +855,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
         confirmation_message: confirmMsg.trim() || 'Obrigado!',
         redirect_url: redirectUrl.trim() || null,
         fields,
+        layout,
         updated_at: new Date().toISOString(),
       }
       if (initial) {
@@ -853,6 +938,32 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                     <input value={slug} onChange={e => { setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); setSlugErr(null) }} className="flex-1 px-1 py-2 text-sm bg-transparent focus:outline-none font-mono" />
                   </div>
                   {slugErr && <p className="text-xs text-destructive flex items-center gap-1"><Warning size={10} /> {slugErr}</p>}
+                </div>
+              </div>
+
+              {/* Modo do formulário */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Modo do formulário</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    { v: 'classic', icon: '📋', title: 'Clássico', desc: 'Todos os campos em uma página' },
+                    { v: 'step',    icon: '🪄', title: 'Passo a passo', desc: 'Um campo por tela, estilo Typeform' },
+                  ] as const).map(({ v, icon, title, desc }) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setLayout(v)}
+                      className={`flex flex-col items-start px-3 py-2.5 rounded-xl border-2 text-left transition-all ${
+                        layout === v
+                          ? 'border-brand-blue bg-brand-blue/8 text-foreground'
+                          : 'border-transparent bg-muted/50 text-muted-foreground hover:border-border'
+                      }`}
+                    >
+                      <span className="text-base leading-none mb-1">{icon}</span>
+                      <span className="text-xs font-semibold">{title}</span>
+                      <span className="text-[10px] leading-tight mt-0.5">{desc}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -956,11 +1067,21 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                     </button>
                   </div>
 
-                  {/* Placeholder */}
+                  {/* Placeholder — só para tipos com input de texto */}
+                  {!['yes_no', 'rating', 'multiple_choice', 'date'].includes(f.type) && (
+                    <input
+                      value={f.placeholder ?? ''}
+                      onChange={e => updateField(i, { placeholder: e.target.value })}
+                      placeholder="Placeholder (opcional)"
+                      className="w-full text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none text-muted-foreground"
+                    />
+                  )}
+
+                  {/* Texto de ajuda — todos os tipos */}
                   <input
-                    value={f.placeholder ?? ''}
-                    onChange={e => updateField(i, { placeholder: e.target.value })}
-                    placeholder="Placeholder (opcional)"
+                    value={f.description ?? ''}
+                    onChange={e => updateField(i, { description: e.target.value || undefined })}
+                    placeholder="Texto de ajuda abaixo do campo (opcional)"
                     className="w-full text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none text-muted-foreground"
                   />
 
@@ -975,6 +1096,65 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                         onBlur={e => updateField(i, { options: e.target.value.split('\n').filter(s => s.trim()) })}
                         placeholder="Opção 1&#10;Opção 2&#10;Opção 3"
                         className="w-full text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none resize-none"
+                      />
+                    </div>
+                  )}
+
+                  {/* Opções + multi_select para multiple_choice */}
+                  {f.type === 'multiple_choice' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Opções (uma por linha)</p>
+                        <label className="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={f.multi_select ?? false}
+                            onChange={e => updateField(i, { multi_select: e.target.checked })}
+                            className="rounded"
+                          />
+                          Múltipla seleção
+                        </label>
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={(f.options ?? []).join('\n')}
+                        onChange={e => updateField(i, { options: e.target.value.split('\n') })}
+                        onBlur={e => updateField(i, { options: e.target.value.split('\n').filter(s => s.trim()) })}
+                        placeholder="Opção 1&#10;Opção 2&#10;Opção 3"
+                        className="w-full text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none resize-none"
+                      />
+                    </div>
+                  )}
+
+                  {/* Escala para rating */}
+                  {f.type === 'rating' && (
+                    <div className="flex items-center gap-4">
+                      <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider whitespace-nowrap">Escala:</p>
+                      {([5, 10] as const).map(s => (
+                        <label key={s} className="flex items-center gap-1 text-xs cursor-pointer">
+                          <input
+                            type="radio"
+                            name={`scale-${f.key}`}
+                            checked={(f.scale ?? 5) === s}
+                            onChange={() => updateField(i, { scale: s })}
+                          />
+                          {s === 5 ? '⭐ 5 estrelas' : '0–10 NPS'}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Limite de caracteres para text / textarea */}
+                  {(f.type === 'text' || f.type === 'textarea') && (
+                    <div className="flex items-center gap-2">
+                      <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider whitespace-nowrap">Máx. caracteres:</p>
+                      <input
+                        type="number"
+                        value={f.max_length ?? (f.type === 'text' ? 255 : 2000)}
+                        min={1}
+                        max={f.type === 'text' ? 5000 : 20000}
+                        onChange={e => updateField(i, { max_length: parseInt(e.target.value) || undefined })}
+                        className="w-20 text-xs border border-input rounded-lg px-2 py-1 bg-background focus:outline-none"
                       />
                     </div>
                   )}
@@ -998,6 +1178,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                 themeColor={themeColor}
                 bgColor={bgColor}
                 buttonText={buttonText}
+                layout={layout}
               />
             </div>
           )}
