@@ -18,7 +18,6 @@ import {
   X,
   CircleNotch,
   Info,
-  ChatCircle,
   PencilSimple,
   ClipboardText,
   TagChevron,
