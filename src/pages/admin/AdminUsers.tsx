@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -7,7 +8,7 @@ import {
 } from '@phosphor-icons/react'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
-import { adminCall } from '@/lib/admin'
+import { adminCall, adminRead } from '@/lib/admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CustomSelect } from '@/components/ui/custom-select'
@@ -68,6 +69,17 @@ export default function AdminUsers() {
   // 409 "Usuário já é platform admin" do backend.
   const isLoading = loadingProfiles || loadingAdmins
 
+  const { data: allUsersWithEmail = [] } = useQuery<{ id: string; email: string | null }[]>({
+    queryKey: ['admin-all-users-email'],
+    queryFn: async () => {
+      const result = await adminRead<{ data: { id: string; email: string | null }[] }>('list_all_users_with_email')
+      return result.data ?? []
+    },
+    staleTime: 120_000,
+    retry: false,
+  })
+  const emailById = new Map(allUsersWithEmail.map(u => [u.id, u.email]))
+
   const orgById = new Map(orgs.map(o => [o.id, o.name]))
   const adminSet = new Set(platformAdmins.map(a => a.user_id))
   const adminMeta = new Map(platformAdmins.map(a => [a.user_id, a]))
@@ -75,7 +87,12 @@ export default function AdminUsers() {
   const filtered = profiles.filter(p => {
     if (!search.trim()) return true
     const q = search.toLowerCase()
-    return p.name.toLowerCase().includes(q) || (orgById.get(p.org_id) ?? '').toLowerCase().includes(q)
+    const email = emailById.get(p.id) ?? ''
+    return (
+      p.name.toLowerCase().includes(q) ||
+      (orgById.get(p.org_id) ?? '').toLowerCase().includes(q) ||
+      email.toLowerCase().includes(q)
+    )
   })
 
   function invalidateAll() {
@@ -86,6 +103,7 @@ export default function AdminUsers() {
     qc.invalidateQueries({ queryKey: ['admin-dashboard-recent-audit'] })
     qc.invalidateQueries({ queryKey: ['admin-audit'] })
     qc.invalidateQueries({ queryKey: ['admin-stats'] })
+    qc.invalidateQueries({ queryKey: ['admin-all-users-email'] })
   }
 
   const grantMutation = useMutation({
@@ -140,7 +158,7 @@ export default function AdminUsers() {
           <Input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar por nome ou organização..."
+            placeholder="Buscar por nome, email ou organização..."
             className="pl-9 h-9"
           />
         </div>
@@ -180,7 +198,17 @@ export default function AdminUsers() {
                       <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">{p.role}</span>
                     </div>
                     <p className="text-[11px] text-muted-foreground truncate">
-                      {orgById.get(p.org_id) ?? p.org_id} · desde {new Date(p.created_at).toLocaleDateString('pt-BR')}
+                      <Link
+                        to={`/admin/orgs/${p.org_id}`}
+                        onClick={e => e.stopPropagation()}
+                        className="hover:text-brand-blue hover:underline"
+                      >
+                        {orgById.get(p.org_id) ?? p.org_id.slice(0, 8)}
+                      </Link>
+                      {emailById.get(p.id) && (
+                        <span className="font-mono ml-1 text-[10px]">· {emailById.get(p.id)}</span>
+                      )}
+                      {' · '}desde {new Date(p.created_at).toLocaleDateString('pt-BR')}
                       {isAdmin && adminInfo?.granted_at && (
                         <span className="text-purple-500/80"> · admin desde {new Date(adminInfo.granted_at).toLocaleDateString('pt-BR')}</span>
                       )}

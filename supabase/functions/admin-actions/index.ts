@@ -322,6 +322,9 @@ async function grantAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
 async function revokeAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
   if (!isValidUuid(p.user_id)) return jsonResponse({ error: 'user_id inválido (esperado UUID)' }, 400)
   const userId = p.user_id
+  if (userId === ctx.adminId) {
+    return jsonResponse({ error: 'Não pode revogar seu próprio acesso admin — peça a outro admin' }, 400)
+  }
 
   const { data: { user } } = await ctx.adminClient.auth.admin.getUserById(userId)
 

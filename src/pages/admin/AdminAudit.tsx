@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ListChecks, CircleNotch, CaretRight, CaretDown, DownloadSimple } from '@phosphor-icons/react'
+import { ListChecks, CircleNotch, CaretRight, CaretDown, DownloadSimple, X } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { CustomSelect } from '@/components/ui/custom-select'
 import type { DbAdminAuditLog, AdminAction } from '@/types/database'
 
@@ -27,24 +28,43 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   delete_user:            { label: 'Excluiu usuário',     color: 'bg-red-500/10 text-red-500 border-red-500/30' },
 }
 
+const PAGE_SIZE = 50
+
 export default function AdminAudit() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [actionFilter, setActionFilter] = useState<'all' | AdminAction>('all')
   const [adminFilter, setAdminFilter] = useState<string>('all')
+  const [orgFilter, setOrgFilter] = useState<string>('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [limit, setLimit] = useState(PAGE_SIZE)
 
-  const { data: logs = [], isLoading } = useQuery<AuditRow[]>({
-    queryKey: ['admin-audit', actionFilter, adminFilter],
+  // Reseta paginação quando qualquer filtro muda
+  useEffect(() => { setLimit(PAGE_SIZE) }, [actionFilter, adminFilter, orgFilter, dateFrom, dateTo])
+
+  const hasActiveFilter = actionFilter !== 'all' || adminFilter !== 'all' || orgFilter !== 'all' || !!dateFrom || !!dateTo
+
+  const { data: logs = [], isLoading, isFetching } = useQuery<AuditRow[]>({
+    queryKey: ['admin-audit', actionFilter, adminFilter, orgFilter, dateFrom, dateTo, limit],
     queryFn: async () => {
       let q = supabase.from('admin_audit_log')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(500)
+        .limit(limit)
       if (actionFilter !== 'all') q = q.eq('action', actionFilter)
       if (adminFilter !== 'all') q = q.eq('admin_id', adminFilter)
+      if (orgFilter !== 'all') q = q.eq('target_org_id', orgFilter)
+      if (dateFrom) q = q.gte('created_at', new Date(dateFrom).toISOString())
+      if (dateTo) {
+        const end = new Date(dateTo)
+        end.setDate(end.getDate() + 1)
+        q = q.lt('created_at', end.toISOString())
+      }
       const { data, error } = await q
       if (error) throw error
       return (data ?? []) as AuditRow[]
     },
+    placeholderData: prev => prev,
   })
 
   function exportCsv() {
@@ -65,10 +85,6 @@ export default function AdminAudit() {
     const csv = [headers, ...rows].map(r =>
       r.map(cell => {
         let s = String(cell ?? '')
-        // CSV injection guard: prefixa apóstrofo em células que comecem com
-        // caracteres que o Excel/LibreOffice interpretam como fórmula (=, +, -, @, tab, CR).
-        // Sem isso, um org owner malicioso renomeando a org pra =cmd|..!A1 conseguiria
-        // executar fórmula no Excel do admin quando ele abrisse o CSV exportado.
         if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
         return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
       }).join(',')
@@ -82,10 +98,10 @@ export default function AdminAudit() {
     URL.revokeObjectURL(url)
   }
 
-  // Hydrate admin + org names em paralelo.
-  // admin_id pode ser null (FK ON DELETE SET NULL após migration 026).
+  // Hydrate admin + org names em paralelo
   const adminIds = [...new Set(logs.map(l => l.admin_id).filter((x): x is string => !!x))]
   const orgIds = [...new Set(logs.map(l => l.target_org_id).filter(Boolean))] as string[]
+
   const { data: profiles = [] } = useQuery({
     queryKey: ['audit-profiles', adminIds.join(',')],
     queryFn: async () => {
@@ -96,8 +112,6 @@ export default function AdminAudit() {
     enabled: adminIds.length > 0,
   })
 
-  // Lista de TODOS os platform admins (independente dos filtros aplicados)
-  // pra povoar o dropdown sem sumir admins quando filtro action ativa.
   const { data: allAdminProfiles = [] } = useQuery({
     queryKey: ['all-platform-admin-profiles'],
     queryFn: async () => {
@@ -108,6 +122,7 @@ export default function AdminAudit() {
       return (data ?? []) as { id: string; name: string }[]
     },
   })
+
   const { data: orgs = [] } = useQuery({
     queryKey: ['audit-orgs', orgIds.join(',')],
     queryFn: async () => {
@@ -117,8 +132,21 @@ export default function AdminAudit() {
     },
     enabled: orgIds.length > 0,
   })
+
+  // Lista de TODAS as orgs para o dropdown de filtro
+  const { data: allOrgs = [] } = useQuery({
+    queryKey: ['admin-audit-all-orgs'],
+    queryFn: async () => {
+      const { data } = await supabase.from('organizations').select('id, name').order('name')
+      return (data ?? []) as { id: string; name: string }[]
+    },
+    staleTime: 120_000,
+  })
+
   const adminMap = new Map(profiles.map(p => [p.id, p.name]))
   const orgMap = new Map(orgs.map(o => [o.id, o.name]))
+
+  const isAtLimit = logs.length >= limit
 
   return (
     <div className="max-w-6xl space-y-5">
@@ -128,33 +156,89 @@ export default function AdminAudit() {
         </div>
         <div>
           <h1 className="text-2xl font-bold">Auditoria</h1>
-          <p className="text-sm text-muted-foreground">Histórico das últimas 500 ações administrativas{logs.length === 500 ? ' (truncado)' : ''}</p>
+          <p className="text-sm text-muted-foreground">
+            {logs.length === 0 ? 'Sem registros' : isAtLimit ? `${logs.length}+ ações` : `${logs.length} ação(ões)`}
+            {hasActiveFilter ? ' com filtros aplicados' : ''}
+          </p>
         </div>
       </div>
 
-      <div className="bg-card border rounded-2xl p-3 flex flex-wrap items-center gap-2">
-        <CustomSelect
-          value={actionFilter}
-          onValueChange={v => setActionFilter(v as 'all' | AdminAction)}
-          options={[
-            { value: 'all', label: 'Todas as ações' },
-            ...(Object.keys(ACTION_LABELS) as AdminAction[]).map(k => ({ value: k, label: ACTION_LABELS[k].label })),
-          ]}
-          className="h-9 w-48"
-        />
-        <CustomSelect
-          value={adminFilter}
-          onValueChange={setAdminFilter}
-          options={[
-            { value: 'all', label: 'Todos os admins' },
-            ...allAdminProfiles.map(p => ({ value: p.id, label: p.name ?? p.id })),
-          ]}
-          className="h-9 w-44"
-        />
-        <div className="flex-1" />
-        <Button size="sm" variant="outline" onClick={exportCsv} disabled={logs.length === 0}>
-          <DownloadSimple size={13} /> Exportar CSV
-        </Button>
+      {/* Filtros */}
+      <div className="bg-card border rounded-2xl p-3 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <CustomSelect
+            value={actionFilter}
+            onValueChange={v => setActionFilter(v as 'all' | AdminAction)}
+            options={[
+              { value: 'all', label: 'Todas as ações' },
+              ...(Object.keys(ACTION_LABELS) as AdminAction[]).map(k => ({ value: k, label: ACTION_LABELS[k].label })),
+            ]}
+            className="h-9 w-48"
+          />
+          <CustomSelect
+            value={adminFilter}
+            onValueChange={setAdminFilter}
+            options={[
+              { value: 'all', label: 'Todos os admins' },
+              ...allAdminProfiles.map(p => ({ value: p.id, label: p.name ?? p.id })),
+            ]}
+            className="h-9 w-44"
+          />
+          <CustomSelect
+            value={orgFilter}
+            onValueChange={setOrgFilter}
+            options={[
+              { value: 'all', label: 'Todas as orgs' },
+              ...allOrgs.map(o => ({ value: o.id, label: o.name })),
+            ]}
+            className="h-9 w-48"
+          />
+          <div className="flex-1" />
+          <Button size="sm" variant="outline" onClick={exportCsv} disabled={logs.length === 0}>
+            <DownloadSimple size={13} /> Exportar CSV
+          </Button>
+        </div>
+
+        {/* Filtro de datas */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span>De:</span>
+            <Input
+              type="date"
+              value={dateFrom}
+              onChange={e => setDateFrom(e.target.value)}
+              className="h-8 w-36 text-xs"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span>Até:</span>
+            <Input
+              type="date"
+              value={dateTo}
+              onChange={e => setDateTo(e.target.value)}
+              className="h-8 w-36 text-xs"
+            />
+          </div>
+          {hasActiveFilter && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setActionFilter('all')
+                setAdminFilter('all')
+                setOrgFilter('all')
+                setDateFrom('')
+                setDateTo('')
+              }}
+              className="text-xs h-8 text-muted-foreground hover:text-foreground"
+            >
+              <X size={12} /> Limpar filtros
+            </Button>
+          )}
+          {isFetching && !isLoading && (
+            <CircleNotch size={14} className="animate-spin text-muted-foreground/50" />
+          )}
+        </div>
       </div>
 
       <div className="bg-card border rounded-2xl overflow-hidden">
@@ -164,7 +248,7 @@ export default function AdminAudit() {
           </div>
         ) : logs.length === 0 ? (
           <div className="py-10 text-center text-sm text-muted-foreground">
-            Nenhuma ação registrada ainda.
+            Nenhuma ação registrada{hasActiveFilter ? ' com estes filtros.' : ' ainda.'}
           </div>
         ) : (
           <div className="divide-y">
@@ -215,6 +299,22 @@ export default function AdminAudit() {
                 </div>
               )
             })}
+          </div>
+        )}
+
+        {/* Paginação — carregar mais */}
+        {isAtLimit && (
+          <div className="px-5 py-4 border-t flex items-center justify-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setLimit(l => l + PAGE_SIZE)}
+              disabled={isFetching}
+            >
+              {isFetching ? <CircleNotch size={13} className="animate-spin" /> : null}
+              Carregar {PAGE_SIZE} mais
+            </Button>
+            <span className="text-[11px] text-muted-foreground">{logs.length} exibidos</span>
           </div>
         )}
       </div>

@@ -37,6 +37,7 @@ export default function AdminOrgs() {
   const [search, setSearch] = useState('')
   const [planFilter, setPlanFilter] = useState<'all' | Plan>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
+  const [sortBy, setSortBy] = useState<'created_desc' | 'created_asc' | 'leads_pct' | 'name_asc'>('created_desc')
 
   const { data: orgs = [], isLoading } = useQuery<AdminOrgRow[]>({
     queryKey: ['admin-orgs'],
@@ -69,6 +70,17 @@ export default function AdminOrgs() {
     return true
   })
 
+  const sorted = [...filtered].sort((a, b) => {
+    if (sortBy === 'created_asc') return new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    if (sortBy === 'leads_pct') {
+      const pa = a.leads_limit > 0 ? a.leads_used / a.leads_limit : 0
+      const pb = b.leads_limit > 0 ? b.leads_used / b.leads_limit : 0
+      return pb - pa
+    }
+    if (sortBy === 'name_asc') return a.name.localeCompare(b.name, 'pt-BR')
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  })
+
   return (
     <div className="max-w-7xl space-y-5">
       <div className="flex items-center gap-3">
@@ -77,7 +89,11 @@ export default function AdminOrgs() {
         </div>
         <div>
           <h1 className="text-2xl font-bold">Organizações</h1>
-          <p className="text-sm text-muted-foreground">{orgs.length} {orgs.length === 1 ? 'org cadastrada' : 'orgs cadastradas'}</p>
+          <p className="text-sm text-muted-foreground">
+            {filtered.length !== orgs.length
+              ? `${filtered.length} de ${orgs.length} org${orgs.length !== 1 ? 's' : ''}`
+              : `${orgs.length} org${orgs.length !== 1 ? 's' : ''} cadastrada${orgs.length !== 1 ? 's' : ''}`}
+          </p>
         </div>
       </div>
 
@@ -113,6 +129,17 @@ export default function AdminOrgs() {
           ]}
           className="h-9 w-40"
         />
+        <CustomSelect
+          value={sortBy}
+          onValueChange={v => setSortBy(v as typeof sortBy)}
+          options={[
+            { value: 'created_desc', label: 'Mais recentes' },
+            { value: 'created_asc', label: 'Mais antigas' },
+            { value: 'leads_pct', label: '% Leads ↓' },
+            { value: 'name_asc', label: 'Nome A→Z' },
+          ]}
+          className="h-9 w-40"
+        />
       </div>
 
       {/* Tabela */}
@@ -135,7 +162,7 @@ export default function AdminOrgs() {
               <div className="col-span-1">Status</div>
               <div className="col-span-1 text-right">Ações</div>
             </div>
-            {filtered.map(o => {
+            {sorted.map(o => {
               const sub = subByOrg.get(o.id)
               const percent = o.leads_limit > 0 ? Math.min(100, Math.round((o.leads_used / o.leads_limit) * 100)) : 0
               // "Aguardando assinatura" = subscription criada pelo trigger handle_new_user

@@ -59,6 +59,29 @@ export async function fetchMrr(): Promise<MrrSnapshot> {
   return res.json()
 }
 
+export async function adminRead<T = unknown>(
+  action: string,
+  payload: Record<string, unknown> = {},
+): Promise<T> {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Sessão inválida — faça login novamente')
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-read`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({ action, payload }),
+  })
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error ?? 'Erro na leitura admin')
+  }
+  return res.json() as Promise<T>
+}
+
 export function formatBRL(cents: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100)
 }

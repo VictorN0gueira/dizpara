@@ -8,7 +8,7 @@ import {
 } from '@phosphor-icons/react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { supabase } from '@/lib/supabase'
-import { adminCall } from '@/lib/admin'
+import { adminCall, adminRead } from '@/lib/admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CustomSelect } from '@/components/ui/custom-select'
@@ -42,6 +42,13 @@ interface UserRow {
   name: string
   role: string
   created_at: string
+  email?: string | null
+}
+
+interface OrgCountStats {
+  leads_count: number
+  campaigns_count: number
+  last_activity: string | null
 }
 
 const PLAN_OPTIONS: Plan[] = ['inicial', 'pro', 'business']
@@ -101,6 +108,27 @@ export default function AdminOrgDetail() {
     enabled: !!orgId,
   })
 
+  const { data: orgStats } = useQuery<OrgCountStats>({
+    queryKey: ['admin-org-counts', orgId],
+    queryFn: () => adminRead<OrgCountStats>('get_org_stats', { org_id: orgId }),
+    enabled: !!orgId,
+    staleTime: 30_000,
+    retry: false,
+  })
+
+  const { data: usersWithEmail = [] } = useQuery<UserRow[]>({
+    queryKey: ['admin-org-users-email', orgId],
+    queryFn: async () => {
+      const result = await adminRead<{ data: UserRow[] }>('list_org_users_with_email', { org_id: orgId })
+      return result.data ?? []
+    },
+    enabled: !!orgId,
+    staleTime: 60_000,
+    retry: false,
+  })
+
+  const emailByUserId = new Map(usersWithEmail.map(u => [u.id, u.email]))
+
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['admin-org', orgId] })
     qc.invalidateQueries({ queryKey: ['admin-org-sub', orgId] })
@@ -108,6 +136,7 @@ export default function AdminOrgDetail() {
     qc.invalidateQueries({ queryKey: ['admin-orgs'] })
     qc.invalidateQueries({ queryKey: ['admin-stats'] })
     qc.invalidateQueries({ queryKey: ['admin-audit'] })
+    qc.invalidateQueries({ queryKey: ['admin-dashboard-recent-audit'] })
   }
 
   const planMutation = useMutation({
@@ -174,6 +203,7 @@ export default function AdminOrgDetail() {
       qc.invalidateQueries({ queryKey: ['admin-stats'] })
       qc.invalidateQueries({ queryKey: ['admin-audit'] })
       qc.invalidateQueries({ queryKey: ['admin-profiles'] })
+      qc.invalidateQueries({ queryKey: ['admin-dashboard-recent-audit'] })
       navigate('/admin/orgs')
     },
     onError: (e: Error) => toast.error(e.message),
@@ -377,6 +407,29 @@ export default function AdminOrgDetail() {
         </div>
       )}
 
+      {/* Estatísticas */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Estatísticas</p>
+        </div>
+        <div className="p-6 grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+          <Field
+            label="Leads na base"
+            value={orgStats ? orgStats.leads_count.toLocaleString('pt-BR') : '…'}
+          />
+          <Field
+            label="Campanhas"
+            value={orgStats ? orgStats.campaigns_count.toLocaleString('pt-BR') : '…'}
+          />
+          <Field
+            label="Última atividade"
+            value={orgStats?.last_activity
+              ? new Date(orgStats.last_activity).toLocaleDateString('pt-BR')
+              : orgStats ? '—' : '…'}
+          />
+        </div>
+      </div>
+
       {/* Usuários */}
       <div className="bg-card border rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b flex items-center gap-2">
@@ -389,15 +442,21 @@ export default function AdminOrgDetail() {
           <div className="p-6 text-center text-sm text-muted-foreground">Nenhum usuário</div>
         ) : (
           <div className="divide-y">
-            {users.map(u => (
-              <div key={u.id} className="px-6 py-3 flex items-center justify-between text-sm">
-                <div>
-                  <p className="font-medium">{u.name}</p>
-                  <p className="text-[11px] text-muted-foreground">criado em {new Date(u.created_at).toLocaleDateString('pt-BR')}</p>
+            {users.map(u => {
+              const email = emailByUserId.get(u.id)
+              return (
+                <div key={u.id} className="px-6 py-3 flex items-center justify-between text-sm">
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium">{u.name}</p>
+                    {email && (
+                      <p className="text-[11px] text-muted-foreground font-mono truncate">{email}</p>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">criado em {new Date(u.created_at).toLocaleDateString('pt-BR')}</p>
+                  </div>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize ml-3">{u.role}</span>
                 </div>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">{u.role}</span>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

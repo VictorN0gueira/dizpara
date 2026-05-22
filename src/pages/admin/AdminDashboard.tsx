@@ -2,11 +2,27 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   Crown, Buildings, CurrencyDollar, Users, TrendUp, ArrowRight, CircleNotch,
-  ShieldCheck, ListChecks,
+  ShieldCheck, ListChecks, Warning, Prohibit,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { fetchMrr, formatBRL, type MrrSnapshot } from '@/lib/admin'
+
+const AUDIT_ACTION_SHORT: Record<string, string> = {
+  update_org_plan:       'Mudou plano',
+  update_org_leads:      'Ajustou leads_limit',
+  create_user_org:       'Criou usuário+org',
+  suspend_org:           'Suspendeu org',
+  unsuspend_org:         'Reativou org',
+  grant_admin:           'Promoveu admin',
+  revoke_admin:          'Revogou admin',
+  rename_org:            'Renomeou org',
+  reset_org_leads_cycle: 'Resetou ciclo',
+  delete_org:            'Excluiu org',
+  update_user_profile:   'Editou usuário',
+  reset_user_password:   'Resetou senha',
+  delete_user:           'Excluiu usuário',
+}
 
 interface OrgStats {
   total_orgs: number
@@ -14,6 +30,7 @@ interface OrgStats {
   suspended_orgs: number
   total_leads_used: number
   total_users: number
+  high_usage_orgs: { id: string; name: string; leads_used: number; leads_limit: number }[]
 }
 
 interface PlatformAdminInfo {
@@ -33,20 +50,25 @@ interface RecentAuditEntry {
 
 export default function AdminDashboard() {
   const { user: currentUser } = useAuth()
+
   const { data: stats, isLoading: loadingStats } = useQuery<OrgStats>({
     queryKey: ['admin-stats'],
     queryFn: async () => {
       const [orgsRes, profsRes] = await Promise.all([
-        supabase.from('organizations').select('id, leads_used, suspended_at'),
+        supabase.from('organizations').select('id, name, leads_used, leads_limit, suspended_at'),
         supabase.from('profiles').select('id', { count: 'exact', head: true }),
       ])
-      const orgs = (orgsRes.data ?? []) as { id: string; leads_used: number; suspended_at: string | null }[]
+      const orgs = (orgsRes.data ?? []) as {
+        id: string; name: string; leads_used: number; leads_limit: number; suspended_at: string | null
+      }[]
+      const highUsageOrgs = orgs.filter(o => o.leads_limit > 0 && (o.leads_used / o.leads_limit) >= 0.9)
       return {
         total_orgs: orgs.length,
         suspended_orgs: orgs.filter(o => o.suspended_at).length,
         active_orgs: orgs.filter(o => !o.suspended_at).length,
         total_leads_used: orgs.reduce((s, o) => s + (o.leads_used ?? 0), 0),
         total_users: profsRes.count ?? 0,
+        high_usage_orgs: highUsageOrgs,
       }
     },
     staleTime: 30_000,
@@ -89,6 +111,35 @@ export default function AdminDashboard() {
     staleTime: 30_000,
   })
 
+  // Hidrata nomes de admins + orgs para o painel de "Últimas ações"
+  const auditAdminIds = [...new Set(recentAudit.map(r => r.admin_id).filter((x): x is string => !!x))]
+  const auditOrgIds = [...new Set(recentAudit.map(r => r.target_org_id).filter(Boolean))] as string[]
+
+  const { data: auditAdmins = [] } = useQuery({
+    queryKey: ['admin-dashboard-audit-names', auditAdminIds.join(',')],
+    queryFn: async () => {
+      const { data } = await supabase.from('profiles').select('id, name').in('id', auditAdminIds)
+      return (data ?? []) as { id: string; name: string }[]
+    },
+    enabled: auditAdminIds.length > 0,
+    staleTime: 60_000,
+  })
+
+  const { data: auditOrgs = [] } = useQuery({
+    queryKey: ['admin-dashboard-audit-orgs', auditOrgIds.join(',')],
+    queryFn: async () => {
+      const { data } = await supabase.from('organizations').select('id, name').in('id', auditOrgIds)
+      return (data ?? []) as { id: string; name: string }[]
+    },
+    enabled: auditOrgIds.length > 0,
+    staleTime: 60_000,
+  })
+
+  const auditAdminMap = new Map(auditAdmins.map(p => [p.id, p.name]))
+  const auditOrgMap = new Map(auditOrgs.map(o => [o.id, o.name]))
+
+  const hasAlerts = !!stats && (stats.high_usage_orgs.length > 0 || stats.suspended_orgs > 0)
+
   return (
     <div className="max-w-6xl space-y-6">
       <div className="flex items-center gap-3">
@@ -128,10 +179,71 @@ export default function AdminDashboard() {
           icon={TrendUp}
           label="Leads consumidos"
           value={loadingStats ? '…' : stats?.total_leads_used.toLocaleString('pt-BR')}
-          hint="ciclo atual"
+          hint="ciclo atual (soma)"
           color="purple"
         />
       </div>
+
+      {/* Alertas */}
+      {hasAlerts && (
+        <div className="bg-card border border-amber-500/30 rounded-2xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-amber-500/20 bg-amber-500/5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Warning size={14} weight="fill" className="text-amber-600" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-600">
+                Alertas da plataforma
+              </p>
+            </div>
+            <span className="text-[11px] text-amber-600 font-semibold bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full">
+              {stats!.high_usage_orgs.length + (stats!.suspended_orgs > 0 ? 1 : 0)} alerta(s)
+            </span>
+          </div>
+          <div className="divide-y divide-amber-500/10">
+            {stats!.high_usage_orgs.slice(0, 5).map(o => {
+              const pct = Math.round((o.leads_used / o.leads_limit) * 100)
+              return (
+                <Link
+                  key={o.id}
+                  to={`/admin/orgs/${o.id}`}
+                  className="px-6 py-3 flex items-center justify-between text-sm hover:bg-amber-500/5 transition-colors"
+                >
+                  <div className="flex items-center gap-2">
+                    <TrendUp size={14} className="text-red-500" weight="fill" />
+                    <span className="font-medium">{o.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-xs font-semibold ${pct >= 100 ? 'text-red-500' : 'text-amber-600'}`}>
+                      {pct}% de leads
+                    </span>
+                    <ArrowRight size={12} className="text-muted-foreground" />
+                  </div>
+                </Link>
+              )
+            })}
+            {stats!.high_usage_orgs.length > 5 && (
+              <div className="px-6 py-2 text-[11px] text-muted-foreground">
+                +{stats!.high_usage_orgs.length - 5} org(s) com uso ≥90% —{' '}
+                <Link to="/admin/orgs" className="underline hover:text-foreground">ver todas</Link>
+              </div>
+            )}
+            {stats!.suspended_orgs > 0 && (
+              <Link
+                to="/admin/orgs"
+                className="px-6 py-3 flex items-center justify-between text-sm hover:bg-red-500/5 transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <Prohibit size={14} className="text-red-500" weight="fill" />
+                  <span className="font-medium text-red-500">
+                    {stats!.suspended_orgs} org{stats!.suspended_orgs !== 1 ? 's' : ''}{' '}
+                    suspensa{stats!.suspended_orgs !== 1 ? 's' : ''}
+                  </span>
+                </div>
+                <ArrowRight size={12} className="text-muted-foreground" />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* MRR breakdown */}
       <div className="bg-card border rounded-2xl overflow-hidden">
@@ -154,7 +266,7 @@ export default function AdminDashboard() {
           </div>
         ) : (
           <div className="divide-y">
-            {Object.entries(mrr.by_plan).sort(([a],[b]) => a.localeCompare(b)).map(([plan, info]) => (
+            {Object.entries(mrr.by_plan).sort(([a], [b]) => a.localeCompare(b)).map(([plan, info]) => (
               <div key={plan} className="px-6 py-3 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <span className="capitalize font-semibold">{plan}</span>
@@ -235,15 +347,26 @@ export default function AdminDashboard() {
             <div className="py-8 text-center text-sm text-muted-foreground">Sem registros ainda</div>
           ) : (
             <div className="divide-y">
-              {recentAudit.map(r => (
-                <div key={r.id} className="px-6 py-2.5 flex items-center gap-3 text-xs">
-                  <span className="font-mono text-[10px] text-muted-foreground truncate">{r.action}</span>
-                  <div className="flex-1" />
-                  <span className="text-[10px] text-muted-foreground tabular-nums whitespace-nowrap">
-                    {new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-              ))}
+              {recentAudit.map(r => {
+                const actionLabel = AUDIT_ACTION_SHORT[r.action] ?? r.action
+                const adminName = r.admin_id
+                  ? (auditAdminMap.get(r.admin_id) ?? r.admin_id.slice(0, 8))
+                  : 'sistema'
+                const orgName = r.target_org_id ? auditOrgMap.get(r.target_org_id) : null
+                return (
+                  <div key={r.id} className="px-6 py-2.5 flex items-start gap-2 text-xs">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-[11px] truncate">{actionLabel}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        {adminName}{orgName ? ` · ${orgName}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground tabular-nums whitespace-nowrap flex-shrink-0">
+                      {new Date(r.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>
@@ -269,9 +392,9 @@ function KpiCard({
   color: 'cyan' | 'lime' | 'blue' | 'purple'
 }) {
   const colorMap = {
-    cyan: 'bg-brand-cyan/10 text-brand-cyan border-brand-cyan/30',
-    lime: 'bg-brand-lime/10 text-brand-lime border-brand-lime/40',
-    blue: 'bg-brand-blue/10 text-brand-blue border-brand-blue/30',
+    cyan:   'bg-brand-cyan/10 text-brand-cyan border-brand-cyan/30',
+    lime:   'bg-brand-lime/10 text-brand-lime border-brand-lime/40',
+    blue:   'bg-brand-blue/10 text-brand-blue border-brand-blue/30',
     purple: 'bg-purple-500/10 text-purple-500 border-purple-500/30',
   }
   return (
