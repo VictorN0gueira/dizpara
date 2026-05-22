@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   FunnelSimple, Plus, Trash, PencilSimple, Users,
@@ -6,7 +7,9 @@ import {
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
+import { invalidateSmartLists } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import type { DbSmartList, SmartListRule, SmartListDefinition, DbLead } from '@/types/database'
@@ -25,8 +28,6 @@ const FIELD_OPTIONS: { value: SmartListRule['field']; label: string; type: 'enum
   { value: 'is_favorite',           label: 'Favorito',             type: 'bool' },
   { value: 'unsubscribed_email',    label: 'Descadastrado email',  type: 'bool' },
   { value: 'unsubscribed_whatsapp', label: 'Descadastrado WA',     type: 'bool' },
-  { value: 'company_size',          label: 'Porte da empresa',     type: 'text' },
-  { value: 'company_status',        label: 'Situação CNPJ',        type: 'text' },
 ]
 
 const OP_BY_TYPE: Record<string, { value: SmartListRule['op']; label: string }[]> = {
@@ -53,6 +54,12 @@ const ENUM_VALUES: Partial<Record<SmartListRule['field'], { value: string; label
 
 const BOOL_VALUES = [{ value: 'true', label: 'Sim' }, { value: 'false', label: 'Não' }]
 
+// Escapa caracteres especiais do LIKE/ILIKE para evitar wildcard injection
+// Usuário digitando "%" ou "_" não deve virar coringa na query
+function escapeLike(v: string): string {
+  return v.replace(/[%_\\]/g, c => '\\' + c)
+}
+
 function applyFilters(
   query: ReturnType<typeof supabase['from']>,
   rules: SmartListRule[],
@@ -77,8 +84,8 @@ function applyFilters(
         break
       case 'city':
       case 'state':
-        if (op === 'contains') q = q.ilike(field, `%${value}%`)
-        else if (op === 'eq') q = q.ilike(field, value)
+        if (op === 'contains') q = q.ilike(field, `%${escapeLike(value)}%`)
+        else if (op === 'eq') q = q.ilike(field, escapeLike(value))
         break
       case 'has_email':
         if (value === 'true') q = q.not('email', 'is', null)
@@ -96,11 +103,6 @@ function applyFilters(
         break
       case 'unsubscribed_whatsapp':
         q = q.eq('unsubscribed_whatsapp', value === 'true')
-        break
-      case 'company_size':
-      case 'company_status':
-        if (op === 'contains') q = q.ilike(field, `%${value}%`)
-        else if (op === 'eq') q = q.ilike(field, value)
         break
     }
   }
@@ -139,7 +141,7 @@ export default function SmartListsPage() {
       const { error } = await db.from('smart_lists').delete().eq('id', id)
       if (error) throw error
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['smart-lists'] }); toast.success('Lista excluída') },
+    onSuccess: () => { invalidateSmartLists(qc); toast.success('Lista excluída') },
     onError: () => toast.error('Erro ao excluir'),
   })
 
@@ -193,7 +195,7 @@ export default function SmartListsPage() {
         <SmartListEditor
           initial={editing}
           onClose={() => setShowEditor(false)}
-          onSaved={() => { qc.invalidateQueries({ queryKey: ['smart-lists'] }); setShowEditor(false) }}
+          onSaved={() => { invalidateSmartLists(qc); setShowEditor(false) }}
         />
       )}
     </div>
@@ -216,7 +218,6 @@ function SmartListCard({ list, orgId, onEdit, onDelete }: {
       const { count: c } = await q
       return c ?? 0
     },
-    staleTime: 60_000,
   })
 
   const ruleCount = list.filters.rules.length
@@ -331,7 +332,7 @@ function SmartListEditor({ initial, onClose, onSaved }: {
     }
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-lg bg-card rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
@@ -354,7 +355,7 @@ function SmartListEditor({ initial, onClose, onSaved }: {
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Cor</label>
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap items-center">
                 {COLORS.map(c => (
                   <button
                     key={c}
@@ -364,6 +365,25 @@ function SmartListEditor({ initial, onClose, onSaved }: {
                     style={{ background: c }}
                   />
                 ))}
+                {/* Cor personalizada */}
+                <div className="relative flex-shrink-0">
+                  <div
+                    className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center cursor-pointer transition-all ${!COLORS.includes(color) ? 'border-foreground scale-110' : 'border-dashed border-muted-foreground/40 hover:border-foreground'}`}
+                    style={{ background: !COLORS.includes(color) ? color : 'transparent' }}
+                    title="Cor personalizada"
+                  >
+                    {COLORS.includes(color) && (
+                      <span className="text-[9px] text-muted-foreground font-bold select-none">+</span>
+                    )}
+                  </div>
+                  <input
+                    type="color"
+                    value={color}
+                    onChange={e => setColor(e.target.value)}
+                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                    title="Cor personalizada"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -396,32 +416,32 @@ function SmartListEditor({ initial, onClose, onSaved }: {
                   return (
                     <div key={i} className="flex items-center gap-2 p-2.5 bg-muted/40 rounded-xl border">
                       {/* Field */}
-                      <select
+                      <CustomSelect
+                        size="sm"
                         value={rule.field}
-                        onChange={e => updateRule(i, { field: e.target.value as SmartListRule['field'], op: OP_BY_TYPE[FIELD_OPTIONS.find(f => f.value === e.target.value)?.type ?? 'text'][0].value, value: '' })}
-                        className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
-                      >
-                        {FIELD_OPTIONS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
-                      </select>
+                        onValueChange={v => updateRule(i, { field: v as SmartListRule['field'], op: OP_BY_TYPE[FIELD_OPTIONS.find(f => f.value === v)?.type ?? 'text'][0].value, value: '' })}
+                        options={FIELD_OPTIONS.map(f => ({ value: f.value, label: f.label }))}
+                        className="flex-1 min-w-0"
+                      />
                       {/* Operator */}
                       {!isBool && (
-                        <select
+                        <CustomSelect
+                          size="sm"
                           value={rule.op}
-                          onChange={e => updateRule(i, { op: e.target.value as SmartListRule['op'] })}
-                          className="text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
-                        >
-                          {ops.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                        </select>
+                          onValueChange={v => updateRule(i, { op: v as SmartListRule['op'] })}
+                          options={ops}
+                          className="w-28 flex-shrink-0"
+                        />
                       )}
                       {/* Value */}
                       {(isEnum || isBool) ? (
-                        <select
+                        <CustomSelect
+                          size="sm"
                           value={rule.value}
-                          onChange={e => updateRule(i, { value: e.target.value })}
-                          className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
-                        >
-                          {(isBool ? BOOL_VALUES : enumOpts).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                        </select>
+                          onValueChange={v => updateRule(i, { value: v })}
+                          options={(isBool ? BOOL_VALUES : enumOpts)}
+                          className="flex-1 min-w-0"
+                        />
                       ) : (
                         <input
                           value={rule.value}
@@ -472,6 +492,7 @@ function SmartListEditor({ initial, onClose, onSaved }: {
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -1,6 +1,6 @@
 export type Plan = 'inicial' | 'pro' | 'business'
-export type TriggerEventType = 'lead_created' | 'lead_status_changed' | 'scheduled' | 'message_received'
-export type TriggerActionType = 'send_whatsapp' | 'send_email' | 'add_tag' | 'change_status'
+export type TriggerEventType = 'lead_created' | 'lead_status_changed' | 'scheduled' | 'message_received' | 'form_submitted' | 'tag_added'
+export type TriggerActionType = 'send_whatsapp' | 'send_email' | 'add_tag' | 'change_status' | 'remove_tag' | 'add_note' | 'send_webhook' | 'assign_to_group' | 'update_score'
 export type CustomFieldType = 'text' | 'number' | 'date' | 'boolean' | 'select'
 export type MessageDirection = 'inbound' | 'outbound'
 export type MessageStatus = 'pending' | 'delivered' | 'read' | 'failed'
@@ -282,6 +282,11 @@ export interface DbNotification {
   created_at: string
 }
 
+export interface TriggerAction {
+  action_type: TriggerActionType
+  action_payload: Record<string, unknown>
+}
+
 export interface DbTrigger {
   id: string
   org_id: string
@@ -290,6 +295,7 @@ export interface DbTrigger {
   conditions: Record<string, unknown>
   action_type: TriggerActionType
   action_payload: Record<string, unknown>
+  actions: TriggerAction[]
   enabled: boolean
   last_run_at: string | null
   run_count: number
@@ -359,8 +365,7 @@ export interface DbCampaignLog {
 export interface SmartListRule {
   field: 'status' | 'lead_score' | 'tags' | 'city' | 'state' | 'source' |
          'has_email' | 'has_phone' | 'is_favorite' |
-         'unsubscribed_email' | 'unsubscribed_whatsapp' |
-         'company_size' | 'company_status'
+         'unsubscribed_email' | 'unsubscribed_whatsapp'
   op: 'eq' | 'neq' | 'gte' | 'lte' | 'contains' | 'not_contains'
   value: string
 }

@@ -25,10 +25,11 @@ import {
   Warning,
   CheckCircle,
   GoogleLogo,
+  FileText,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
-import { invalidateLeads } from '@/lib/invalidate'
+import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
 import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
@@ -448,6 +449,95 @@ const statusConfig: Record<LeadStatus, { label: string; variant: 'default' | 'cy
   descartado: { label: 'Descartado', variant: 'destructive', dot: 'bg-red-500', bg: 'bg-red-100 dark:bg-red-950/40', text: 'text-red-700 dark:text-red-400' },
 }
 
+const SCORE_OPTIONS = [
+  { value: 0,  label: 'Score: todos' },
+  { value: 50, label: 'Score ≥ 50' },
+  { value: 71, label: '🔥 Só quentes (≥71)' },
+  { value: 85, label: '🔥 Score ≥ 85' },
+]
+
+const SORT_OPTIONS = [
+  { value: 'recent',    label: 'Mais recentes' },
+  { value: 'score',     label: 'Maior score' },
+  { value: 'favorites', label: 'Favoritos primeiro' },
+]
+
+function ScoreFilterDropdown({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [open, setOpen] = useState(false)
+  const label = SCORE_OPTIONS.find(o => o.value === value)?.label ?? 'Score: todos'
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen(v => !v)}
+        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
+          value > 0
+            ? 'bg-brand-navy/10 text-brand-navy dark:text-white border-brand-navy/30'
+            : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
+        }`}
+      >
+        <span className="truncate max-w-[110px]">{label}</span>
+        <CaretDown size={10} className="flex-shrink-0" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="absolute top-full left-0 mt-1.5 z-20 bg-card border border-border rounded-xl shadow-lg py-1.5 min-w-[160px]">
+            {SCORE_OPTIONS.map(opt => (
+              <button
+                key={opt.value}
+                onClick={() => { onChange(opt.value); setOpen(false) }}
+                className={`w-full text-left px-3 py-2 text-xs transition-colors ${
+                  value === opt.value
+                    ? 'bg-brand-navy text-white font-semibold'
+                    : 'text-foreground hover:bg-muted/60'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function SortDropdown({ value, onChange }: { value: string; onChange: (v: 'recent' | 'score' | 'favorites') => void }) {
+  const [open, setOpen] = useState(false)
+  const label = SORT_OPTIONS.find(o => o.value === value)?.label ?? 'Mais recentes'
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen(v => !v)}
+        className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-border font-medium text-muted-foreground hover:text-foreground hover:border-muted-foreground/40 transition-all"
+      >
+        <span className="truncate max-w-[120px]">{label}</span>
+        <CaretDown size={10} className="flex-shrink-0" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="absolute top-full right-0 mt-1.5 z-20 bg-card border border-border rounded-xl shadow-lg py-1.5 min-w-[170px]">
+            {SORT_OPTIONS.map(opt => (
+              <button
+                key={opt.value}
+                onClick={() => { onChange(opt.value as 'recent' | 'score' | 'favorites'); setOpen(false) }}
+                className={`w-full text-left px-3 py-2 text-xs transition-colors ${
+                  value === opt.value
+                    ? 'bg-brand-navy text-white font-semibold'
+                    : 'text-foreground hover:bg-muted/60'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function LeadsPage() {
   const { org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg } = useOrg()
   const qc = useQueryClient()
@@ -473,6 +563,8 @@ export default function LeadsPage() {
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [showTagDropdown, setShowTagDropdown] = useState(false)
+  const [formFilter, setFormFilter] = useState<string | null>(null)
+  const [showFormDropdown, setShowFormDropdown] = useState(false)
   const [minScore, setMinScore] = useState(0)               // 0 = sem filtro
   // sortBy default segue o filtro: vindo de Favoritos -> ordena favoritos primeiro
   const [sortBy, setSortBy] = useState<'recent' | 'score' | 'favorites'>(
@@ -507,8 +599,20 @@ export default function LeadsPage() {
     enabled: !!org?.id,
   })
 
+  const { data: captureFormsData } = useQuery<{ id: string; title: string }[]>({
+    queryKey: ['capture-forms', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('capture_forms')
+        .select('id, title')
+        .order('title')
+      return (data ?? []) as { id: string; title: string }[]
+    },
+    enabled: !!org?.id,
+  })
+
   const { data, isLoading } = useQuery<{ leads: DbLead[]; total: number }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, favoriteFilter, minScore, sortBy, page],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, page],
     queryFn: async () => {
       let q = supabase
         .from('leads')
@@ -531,6 +635,7 @@ export default function LeadsPage() {
       if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
       if (statusFilter !== 'all') q = q.eq('status', statusFilter)
       if (tagFilter) q = q.contains('tags', [tagFilter])
+      if (formFilter) q = q.eq('source', 'form').like('source_id', `form_${formFilter}_%`)
       if (favoriteFilter) q = q.eq('is_favorite', true)
       if (minScore > 0) q = q.gte('lead_score', minScore)
 
@@ -641,6 +746,26 @@ export default function LeadsPage() {
   const leads = data?.leads ?? []
   const total = data?.total ?? 0
   const totalPages = Math.ceil(total / PAGE_SIZE)
+
+  // Realtime: invalida cache quando automações ou outros processos modificam leads
+  // (tags adicionadas por gatilhos, score atualizado, status mudado, etc.)
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel(`leads-rt-${org.id}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'leads',
+        filter: `org_id=eq.${org.id}`,
+      }, () => {
+        qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
+        qc.invalidateQueries({ queryKey: ['leads-score-stats', org.id] })
+        qc.invalidateQueries({ queryKey: ['leads-favorites-count', org.id] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, qc])
 
   // Auto-enriquece emails de leads .br sem email em background (silent).
   // Roda do navegador do usuário (rdap.registro.br tem CORS aberto) — cada IP
@@ -782,6 +907,7 @@ export default function LeadsPage() {
   function handleSuccess() {
     setPage(0)
     invalidateLeads(qc)
+    invalidateSmartLists(qc)
     refetchOrg()
   }
 
@@ -912,30 +1038,11 @@ export default function LeadsPage() {
               )}
             </button>
 
-            {/* Score filter */}
-            <select
-              value={minScore}
-              onChange={e => { setMinScore(Number(e.target.value)); setPage(0); setSelected(new Set()) }}
-              className="px-2.5 py-1.5 text-xs rounded-lg border bg-background font-medium text-muted-foreground"
-              title="Filtrar por score mínimo"
-            >
-              <option value={0}>Score: todos</option>
-              <option value={50}>Score ≥ 50</option>
-              <option value={71}>🔥 Só quentes (≥71)</option>
-              <option value={85}>🔥 Score ≥ 85</option>
-            </select>
+            {/* Score filter — custom dropdown */}
+            <ScoreFilterDropdown value={minScore} onChange={v => { setMinScore(v); setPage(0); setSelected(new Set()) }} />
 
-            {/* Ordenação */}
-            <select
-              value={sortBy}
-              onChange={e => { setSortBy(e.target.value as 'recent' | 'score'); setPage(0) }}
-              className="px-2.5 py-1.5 text-xs rounded-lg border bg-background font-medium text-muted-foreground"
-              title="Ordenar"
-            >
-              <option value="recent">Mais recentes</option>
-              <option value="score">Maior score</option>
-              <option value="favorites">Favoritos primeiro</option>
-            </select>
+            {/* Ordenação — custom dropdown */}
+            <SortDropdown value={sortBy} onChange={v => { setSortBy(v); setPage(0) }} />
 
             {/* Tag filter */}
             {allTagsData && allTagsData.length > 0 && (
@@ -963,20 +1070,72 @@ export default function LeadsPage() {
                 {showTagDropdown && (
                   <>
                     <div className="fixed inset-0 z-10" onClick={() => setShowTagDropdown(false)} />
-                  <div className="absolute top-full left-0 mt-1 z-20 bg-card border rounded-xl shadow-lg py-1 min-w-32 max-h-48 overflow-y-auto">
-                    {allTagsData.map(tag => (
-                      <button
-                        key={tag}
-                        onClick={() => { setTagFilter(tag); setShowTagDropdown(false); setPage(0); setSelected(new Set()) }}
-                        className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/50 transition-colors flex items-center gap-2 ${
-                          tagFilter === tag ? 'text-brand-cyan font-semibold' : 'text-foreground'
-                        }`}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-brand-cyan flex-shrink-0" />
-                        {tag}
-                      </button>
-                    ))}
-                  </div>
+                    <div className="absolute top-full left-0 mt-1.5 z-20 bg-card border border-border rounded-xl shadow-lg py-1.5 min-w-[140px] max-h-48 overflow-y-auto">
+                      {allTagsData.map(tag => (
+                        <button
+                          key={tag}
+                          onClick={() => { setTagFilter(tag); setShowTagDropdown(false); setPage(0); setSelected(new Set()) }}
+                          className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
+                            tagFilter === tag
+                              ? 'bg-brand-navy text-white font-semibold'
+                              : 'text-foreground hover:bg-muted/60'
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${tagFilter === tag ? 'bg-white/70' : 'bg-brand-cyan'}`} />
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Form filter */}
+            {captureFormsData && captureFormsData.length > 0 && (
+              <div className="relative">
+                <button
+                  onClick={() => setShowFormDropdown(v => !v)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
+                    formFilter
+                      ? 'bg-brand-blue/10 text-brand-blue border-brand-blue/30'
+                      : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
+                  }`}
+                >
+                  <FileText size={12} />
+                  {formFilter
+                    ? (captureFormsData.find(f => f.id === formFilter)?.title ?? 'Formulário')
+                    : 'Formulário'
+                  }
+                  {formFilter && (
+                    <span
+                      className="ml-0.5 hover:text-destructive"
+                      onClick={e => { e.stopPropagation(); setFormFilter(null); setShowFormDropdown(false) }}
+                    >
+                      <X size={11} />
+                    </span>
+                  )}
+                  {!formFilter && <CaretDown size={10} />}
+                </button>
+                {showFormDropdown && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setShowFormDropdown(false)} />
+                    <div className="absolute top-full left-0 mt-1.5 z-20 bg-card border border-border rounded-xl shadow-lg py-1.5 min-w-[180px] max-h-48 overflow-y-auto">
+                      {captureFormsData.map(form => (
+                        <button
+                          key={form.id}
+                          onClick={() => { setFormFilter(form.id); setShowFormDropdown(false); setPage(0); setSelected(new Set()) }}
+                          className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
+                            formFilter === form.id
+                              ? 'bg-brand-navy text-white font-semibold'
+                              : 'text-foreground hover:bg-muted/60'
+                          }`}
+                        >
+                          <FileText size={11} className={formFilter === form.id ? 'text-white/70' : 'text-brand-blue'} />
+                          <span className="truncate">{form.title}</span>
+                        </button>
+                      ))}
+                    </div>
                   </>
                 )}
               </div>
@@ -1356,6 +1515,12 @@ function LeadRow({
           {lead.source === 'manual' && (
             <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 flex-shrink-0 font-medium" title="Contato manual — não consumiu cota">
               contato
+            </span>
+          )}
+          {lead.source === 'form' && (
+            <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-brand-blue/10 text-brand-blue dark:text-blue-400 flex-shrink-0 font-medium flex items-center gap-0.5" title="Lead capturado via formulário">
+              <FileText size={9} weight="fill" />
+              form
             </span>
           )}
         </div>

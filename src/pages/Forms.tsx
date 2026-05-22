@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -8,9 +9,12 @@ import {
   Desktop, Users, MagnifyingGlass, CaretLeft, CaretRight,
   EnvelopeSimple, Phone, CalendarBlank, DownloadSimple, ArrowRight,
 } from '@phosphor-icons/react'
+import { QRCodeSVG } from 'qrcode.react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
+import { invalidateCaptureForms } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import type { DbCaptureForm, CaptureFormField } from '@/types/database'
@@ -51,8 +55,15 @@ function slugify(text: string) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
+// Limites de formulários por plano (espelho do trigger no banco)
+const FORM_LIMITS: Record<string, number> = {
+  inicial:  5,
+  pro:      25,
+  business: -1,   // ilimitado
+}
+
 export default function FormsPage() {
-  const { org } = useOrg()
+  const { org, plan } = useOrg()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
   const [showEditor, setShowEditor] = useState(false)
@@ -76,7 +87,7 @@ export default function FormsPage() {
       const { error } = await db.from('capture_forms').update({ active }).eq('id', id)
       if (error) throw error
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['capture-forms'] }),
+    onSuccess: () => invalidateCaptureForms(qc),
     onError: () => toast.error('Erro ao atualizar formulário'),
   })
 
@@ -85,11 +96,21 @@ export default function FormsPage() {
       const { error } = await db.from('capture_forms').delete().eq('id', id)
       if (error) throw error
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['capture-forms'] }); toast.success('Formulário excluído') },
+    onSuccess: () => { invalidateCaptureForms(qc); toast.success('Formulário excluído') },
     onError: () => toast.error('Erro ao excluir'),
   })
 
-  function openNew() { setEditing(null); setShowEditor(true) }
+  const formLimit = FORM_LIMITS[plan] ?? 5
+  const atLimit = formLimit !== -1 && forms.length >= formLimit
+
+  function openNew() {
+    if (atLimit) {
+      toast.error(`Limite de ${formLimit} formulários atingido. Faça upgrade para criar mais.`)
+      return
+    }
+    setEditing(null)
+    setShowEditor(true)
+  }
   function openEdit(f: DbCaptureForm) { setEditing(f); setShowEditor(true) }
 
   const filtered = forms.filter(f =>
@@ -119,8 +140,35 @@ export default function FormsPage() {
           <h2 className="text-2xl font-bold">Formulários de Captura</h2>
           <p className="text-sm text-muted-foreground mt-1">Links públicos para capturar leads inbound no seu site ou redes sociais</p>
         </div>
-        <Button onClick={openNew}><Plus size={16} weight="bold" /> Novo formulário</Button>
+        <div className="flex items-center gap-3">
+          {formLimit !== -1 && (
+            <div className="flex items-center gap-2">
+              <div className="h-1.5 w-20 bg-muted rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${atLimit ? 'bg-red-400' : forms.length / formLimit > 0.7 ? 'bg-amber-400' : 'bg-brand-cyan'}`}
+                  style={{ width: `${Math.min(100, (forms.length / formLimit) * 100)}%` }}
+                />
+              </div>
+              <span className={`text-xs font-medium ${atLimit ? 'text-red-500' : 'text-muted-foreground'}`}>
+                {forms.length}/{formLimit}
+              </span>
+            </div>
+          )}
+          <Button onClick={openNew} disabled={atLimit} title={atLimit ? `Limite de ${formLimit} formulários atingido. Faça upgrade.` : undefined}>
+            <Plus size={16} weight="bold" /> Novo formulário
+          </Button>
+        </div>
       </div>
+
+      {atLimit && (
+        <div className="flex items-center gap-3 p-3 rounded-xl bg-amber-500/8 border border-amber-500/25">
+          <Warning size={16} className="text-amber-500 flex-shrink-0" />
+          <p className="text-sm text-amber-700 dark:text-amber-400">
+            Você atingiu o limite de <strong>{formLimit} formulários</strong> do plano {plan}.{' '}
+            <a href="/billing" className="underline font-semibold">Faça upgrade</a> para criar mais.
+          </p>
+        </div>
+      )}
 
       {/* Busca */}
       {forms.length > 0 && (
@@ -225,7 +273,7 @@ export default function FormsPage() {
           initial={editing}
           orgSlug={org?.slug ?? 'form'}
           onClose={() => setShowEditor(false)}
-          onSaved={() => { qc.invalidateQueries({ queryKey: ['capture-forms'] }); setShowEditor(false) }}
+          onSaved={() => { invalidateCaptureForms(qc); setShowEditor(false) }}
         />
       )}
     </div>
@@ -548,8 +596,8 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
 // ── QrModal ──────────────────────────────────────────────────────────────────
 
 function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
-  const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}`
   const [copied, setCopied] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
 
   function copyEmbed() {
     const script = `<script src="${window.location.origin}/embed.js" data-form="${url}"><\/script>`
@@ -558,18 +606,41 @@ function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
+  function downloadQr() {
+    const svg = containerRef.current?.querySelector('svg')
+    if (!svg) return
+    const serializer = new XMLSerializer()
+    const svgStr = serializer.serializeToString(svg)
+    const canvas = document.createElement('canvas')
+    canvas.width = 512; canvas.height = 512
+    const ctx = canvas.getContext('2d')!
+    const img = new Image()
+    img.onload = () => {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, 512, 512)
+      ctx.drawImage(img, 0, 0, 512, 512)
+      const a = document.createElement('a')
+      a.href = canvas.toDataURL('image/png')
+      a.download = 'qrcode-formulario.png'
+      a.click()
+    }
+    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgStr)))
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative bg-card rounded-3xl shadow-2xl p-6 w-full max-w-sm text-center space-y-4">
         <button onClick={onClose} className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted transition-colors"><X size={16} /></button>
         <p className="font-bold text-base">QR Code do formulário</p>
-        <img src={qrSrc} alt="QR Code" className="w-48 h-48 mx-auto rounded-xl border" />
+        <div className="flex justify-center" ref={containerRef}>
+          <QRCodeSVG value={url} size={192} includeMargin className="rounded-xl border" />
+        </div>
         <p className="text-xs text-muted-foreground break-all font-mono">{url}</p>
         <div className="flex gap-2">
-          <a href={qrSrc} download="qrcode-formulario.png" className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors">
+          <button onClick={downloadQr} className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors">
             Baixar QR Code
-          </a>
+          </button>
           <button onClick={copyEmbed} className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors">
             {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
             {copied ? 'Copiado!' : 'Código embed'}
@@ -713,14 +784,19 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
       onSaved()
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
-      if (msg.includes('slug')) setSlugErr('Este slug já está em uso. Escolha outro.')
-      else toast.error(msg)
+      if (msg.includes('slug') || msg.includes('duplicate') || msg.includes('unique')) {
+        setSlugErr('Este slug já está em uso. Escolha outro.')
+      } else if (msg.includes('FORM_LIMIT_REACHED')) {
+        toast.error(`Limite de formulários atingido. Faça upgrade do seu plano para criar mais.`)
+      } else {
+        toast.error('Erro ao salvar formulário. Tente novamente.')
+      }
     } finally {
       setLoading(false)
     }
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-2xl bg-card rounded-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
@@ -861,9 +937,13 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                     <input value={f.label} onChange={e => updateField(i, { label: e.target.value })} placeholder="Rótulo do campo" className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none" />
 
                     {/* Tipo */}
-                    <select value={f.type} onChange={e => updateField(i, { type: e.target.value as CaptureFormField['type'] })} className="text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none">
-                      {FIELD_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                    </select>
+                    <CustomSelect
+                      size="sm"
+                      value={f.type}
+                      onValueChange={v => updateField(i, { type: v as CaptureFormField['type'] })}
+                      options={FIELD_TYPES}
+                      className="w-28 flex-shrink-0"
+                    />
 
                     {/* Obrigatório */}
                     <label className="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer whitespace-nowrap">
@@ -891,7 +971,8 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                       <textarea
                         rows={3}
                         value={(f.options ?? []).join('\n')}
-                        onChange={e => updateField(i, { options: e.target.value.split('\n').filter(Boolean) })}
+                        onChange={e => updateField(i, { options: e.target.value.split('\n') })}
+                        onBlur={e => updateField(i, { options: e.target.value.split('\n').filter(s => s.trim()) })}
                         placeholder="Opção 1&#10;Opção 2&#10;Opção 3"
                         className="w-full text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none resize-none"
                       />
@@ -936,6 +1017,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -20,6 +20,13 @@ import {
   Info,
   ChatCircle,
   PencilSimple,
+  ClipboardText,
+  TagChevron,
+  Note,
+  Globe,
+  UsersThree,
+  TrendUp,
+  Minus,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -29,22 +36,29 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
-import type { DbTrigger, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig } from '@/types/database'
+import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig } from '@/types/database'
 
 // ── Configuração de eventos ────────────────────────────────────────────────────
 const EVENT_CONFIG: Record<TriggerEventType, { label: string; desc: string; icon: React.ElementType; color: string }> = {
-  lead_created:        { label: 'Novo lead',           desc: 'Quando um lead é capturado',              icon: UserCirclePlus, color: 'text-brand-blue' },
-  lead_status_changed: { label: 'Status mudou',        desc: 'Quando o status de um lead muda',         icon: ArrowsClockwise, color: 'text-amber-500' },
-  scheduled:           { label: 'Agendado',             desc: 'Em um horário fixo (requer cron)',        icon: Clock, color: 'text-purple-500' },
-  message_received:    { label: 'Mensagem recebida',   desc: 'Quando um lead envia mensagem WhatsApp',  icon: ChatCircle, color: 'text-green-500' },
+  lead_created:        { label: 'Novo lead',              desc: 'Quando um lead é capturado',                       icon: UserCirclePlus, color: 'text-brand-blue' },
+  lead_status_changed: { label: 'Status mudou',           desc: 'Quando o status de um lead muda',                  icon: ArrowsClockwise, color: 'text-amber-500' },
+  scheduled:           { label: 'Agendado',               desc: 'Em um horário fixo (requer cron)',                 icon: Clock, color: 'text-purple-500' },
+  message_received:    { label: 'Mensagem recebida',      desc: 'Quando um lead envia mensagem WhatsApp',           icon: ChatCircle, color: 'text-green-500' },
+  form_submitted:      { label: 'Formulário enviado',     desc: 'Quando alguém preenche um formulário de captura',  icon: ClipboardText, color: 'text-teal-500' },
+  tag_added:           { label: 'Tag adicionada',         desc: 'Quando uma tag específica é adicionada ao lead',   icon: TagChevron, color: 'text-cyan-500' },
 }
 
 // ── Configuração de ações ─────────────────────────────────────────────────────
 const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; icon: React.ElementType; color: string }> = {
-  send_whatsapp: { label: 'Enviar WhatsApp', desc: 'Mensagem pelo WhatsApp',        icon: WhatsappLogo, color: 'text-green-500' },
-  send_email:    { label: 'Enviar Email',    desc: 'Mensagem por email',             icon: EnvelopeSimple, color: 'text-brand-blue' },
-  add_tag:       { label: 'Adicionar tag',   desc: 'Tag no lead automaticamente',    icon: Tag, color: 'text-brand-cyan' },
-  change_status: { label: 'Mudar status',    desc: 'Atualizar status do lead',       icon: ArrowsClockwise, color: 'text-amber-500' },
+  send_whatsapp:   { label: 'Enviar WhatsApp',    desc: 'Mensagem pelo WhatsApp',                       icon: WhatsappLogo,   color: 'text-green-500' },
+  send_email:      { label: 'Enviar Email',       desc: 'Mensagem por email',                           icon: EnvelopeSimple, color: 'text-brand-blue' },
+  add_tag:         { label: 'Adicionar tag',      desc: 'Tag no lead automaticamente',                  icon: Tag,            color: 'text-brand-cyan' },
+  change_status:   { label: 'Mudar status',       desc: 'Atualizar status do lead',                     icon: ArrowsClockwise,color: 'text-amber-500' },
+  remove_tag:      { label: 'Remover tag',        desc: 'Remove uma tag do lead',                       icon: Minus,          color: 'text-red-400' },
+  add_note:        { label: 'Adicionar nota',     desc: 'Registra uma nota automática no lead',         icon: Note,           color: 'text-yellow-500' },
+  send_webhook:    { label: 'Enviar webhook',     desc: 'POST para URL externa (Zapier, n8n, Make…)',   icon: Globe,          color: 'text-violet-500' },
+  assign_to_group: { label: 'Adicionar ao grupo', desc: 'Coloca o lead em um grupo',                   icon: UsersThree,     color: 'text-brand-cyan' },
+  update_score:    { label: 'Atualizar score',    desc: 'Define ou incrementa o score do lead (0–100)', icon: TrendUp,        color: 'text-lime-500' },
 }
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -54,7 +68,6 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: 'descartado', label: 'Descartado' },
 ]
 
-// Radix Select não aceita string vazia como value — usa sentinel 'any'
 const STATUS_ANY = [
   { value: 'any', label: 'Qualquer status' },
   ...STATUS_OPTIONS.map(s => ({ value: s.value, label: s.label })),
@@ -68,11 +81,15 @@ const REPEAT_OPTIONS = [
   { value: 'weekly', label: 'Semanalmente' },
 ]
 
-// Converte string vazia ↔ sentinel para o CustomSelect
+const SCORE_OPS = [
+  { value: 'set',       label: 'Definir como (absoluto)' },
+  { value: 'increment', label: 'Incrementar (+)' },
+  { value: 'decrement', label: 'Decrementar (-)' },
+]
+
 function toSel(v: string | undefined, sentinel = 'any') { return v || sentinel }
 function fromSel(v: string, sentinel = 'any') { return v === sentinel ? '' : v }
 
-// ── Helpers para inserção de variáveis ────────────────────────────────────────
 function insertVar(
   ref: React.RefObject<HTMLTextAreaElement | HTMLInputElement>,
   currentValue: string,
@@ -91,7 +108,6 @@ function insertVar(
   })
 }
 
-// Serializa o payload com chaves ordenadas — para comparar gatilhos ignorando ordem das chaves
 function normalizePayload(p: Record<string, unknown>): string {
   return JSON.stringify(
     Object.keys(p).sort().reduce((acc, k) => { acc[k] = p[k]; return acc }, {} as Record<string, unknown>),
@@ -115,7 +131,7 @@ function VarChips({ vars, onInsert }: { vars: string[]; onInsert: (v: string) =>
   )
 }
 
-// ── Formulário de criação / edição ────────────────────────────────────────────
+// ── Modal de criação / edição ─────────────────────────────────────────────────
 function TriggerModal({ initial, onClose, onSuccess }: {
   initial?: DbTrigger
   onClose: () => void
@@ -126,18 +142,57 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   const [step, setStep] = useState(0)
   const [name, setName] = useState(initial?.name ?? '')
   const [eventType, setEventType] = useState<TriggerEventType>(initial?.event_type ?? 'lead_created')
-  const [actionType, setActionType] = useState<TriggerActionType>(initial?.action_type ?? 'add_tag')
-  const [actionPayload, setActionPayload] = useState<Record<string, string>>(
-    (initial?.action_payload as Record<string, string>) ?? {},
-  )
   const [conditions, setConditions] = useState<Record<string, string>>(
     (initial?.conditions as Record<string, string>) ?? {},
   )
+
+  // Multi-action: lista ordenada de tipos de ação selecionados
+  const [selectedActions, setSelectedActions] = useState<TriggerActionType[]>(() => {
+    if (initial?.actions?.length > 0) {
+      return (initial.actions as TriggerAction[]).map(a => a.action_type)
+    }
+    return initial?.action_type ? [initial.action_type] : ['add_tag']
+  })
+
+  // Payload por tipo de ação
+  const [actionPayloads, setActionPayloads] = useState<Partial<Record<TriggerActionType, Record<string, string>>>>(() => {
+    const map: Partial<Record<TriggerActionType, Record<string, string>>> = {}
+    if (initial?.actions?.length > 0) {
+      for (const a of (initial.actions as TriggerAction[])) {
+        map[a.action_type] = a.action_payload as Record<string, string>
+      }
+    } else if (initial?.action_type) {
+      map[initial.action_type] = (initial.action_payload as Record<string, string>) ?? {}
+    }
+    return map
+  })
+
+  // Ação expandida no step 2 (para configurar uma de cada vez)
+  const [expandedAction, setExpandedAction] = useState<TriggerActionType | null>(null)
+
   const [loading, setLoading] = useState(false)
   const [waInstances, setWaInstances] = useState<DbWhatsAppInstance[]>([])
   const [emailConfigs, setEmailConfigs] = useState<DbEmailConfig[]>([])
+  const [groups, setGroups] = useState<{ id: string; name: string; color: string }[]>([])
+  const [captureForms, setCaptureForms] = useState<{ id: string; title: string }[]>([])
 
-  // Tags da org — alimenta o filtro "tag_contains" das condições
+  function toggleAction(at: TriggerActionType) {
+    setSelectedActions(prev => {
+      if (prev.includes(at)) {
+        return prev.filter(a => a !== at)
+      }
+      return [...prev, at]
+    })
+  }
+
+  function getPayload(at: TriggerActionType) {
+    return actionPayloads[at] ?? {}
+  }
+
+  function setPayload(at: TriggerActionType, updater: (prev: Record<string, string>) => Record<string, string>) {
+    setActionPayloads(prev => ({ ...prev, [at]: updater(prev[at] ?? {}) }))
+  }
+
   const { data: allOrgTags = [] } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
     queryFn: fetchAllOrgTags,
@@ -147,89 +202,119 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   const waMessageRef = useRef<HTMLTextAreaElement>(null)
   const emailSubjectRef = useRef<HTMLInputElement>(null)
   const emailMessageRef = useRef<HTMLTextAreaElement>(null)
+  const noteRef = useRef<HTMLTextAreaElement>(null)
 
-  const waVars = ['{nome}', '{email}', '{telefone}', ...(eventType === 'message_received' ? ['{mensagem}'] : [])]
-  const emailVars = ['{nome}', '{email}']
+  const waVars = ['{nome}', '{email}', '{telefone}', '{status}', '{score}', '{tags}', ...(eventType === 'message_received' ? ['{mensagem}'] : [])]
+  const emailVars = ['{nome}', '{email}', '{status}', '{score}']
+  const noteVars = ['{nome}', '{email}', '{status}', '{score}', '{tags}']
 
-  const steps = ['Evento', 'Ação', 'Configurar']
+  const steps = ['Evento', 'Ações', 'Configurar']
 
   useEffect(() => {
     supabase.from('whatsapp_instances').select('id,instance_name,phone_number,status').eq('status', 'connected')
       .then(({ data }) => setWaInstances((data ?? []) as DbWhatsAppInstance[]))
     supabase.from('email_configs').select('id,name,from_email')
       .then(({ data }) => setEmailConfigs((data ?? []) as DbEmailConfig[]))
+    supabase.from('lead_groups').select('id,name,color').order('name')
+      .then(({ data }) => setGroups((data ?? []) as { id: string; name: string; color: string }[]))
+    supabase.from('capture_forms').select('id,title').eq('active', true).order('title')
+      .then(({ data }) => setCaptureForms((data ?? []) as { id: string; title: string }[]))
   }, [])
 
-  // Garante que change_status sempre tem um valor padrão ao entrar no step 3
+  // Quando avança para step 2, inicializa defaults para ações que precisam
   useEffect(() => {
-    if (step === 2 && actionType === 'change_status' && !actionPayload.status) {
-      setActionPayload(p => ({ ...p, status: 'em_contato' }))
+    if (step !== 2) return
+    for (const at of selectedActions) {
+      if (at === 'change_status' && !getPayload(at).status) {
+        setPayload(at, p => ({ ...p, status: 'em_contato' }))
+      }
+      if (at === 'update_score' && !getPayload(at).operation) {
+        setPayload(at, p => ({ ...p, operation: 'increment', value: '10' }))
+      }
     }
-  }, [step, actionType]) // eslint-disable-line react-hooks/exhaustive-deps
+    // Expande primeira ação por padrão (ou se a que estava expandida foi removida)
+    if ((expandedAction === null || !selectedActions.includes(expandedAction)) && selectedActions.length > 0) {
+      setExpandedAction(selectedActions[0])
+    }
+  }, [step]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleSave() {
     if (!name.trim()) { toast.error('Dê um nome ao gatilho'); return }
-    if (actionType === 'send_whatsapp') {
-      if (!actionPayload.instance_id) {
-        toast.error(waInstances.length === 0
-          ? 'Conecte uma instância WhatsApp em Conexões antes de criar este gatilho'
-          : 'Selecione uma instância WhatsApp')
-        return
+    if (selectedActions.length === 0) { toast.error('Selecione pelo menos uma ação'); return }
+
+    // Validação por ação
+    for (const at of selectedActions) {
+      const p = getPayload(at)
+      if (at === 'send_whatsapp') {
+        if (!p.instance_id) {
+          toast.error(waInstances.length === 0
+            ? 'Conecte uma instância WhatsApp em Conexões antes de criar este gatilho'
+            : 'Selecione uma instância WhatsApp')
+          return
+        }
+        if (!p.message?.trim()) { toast.error('Digite a mensagem do WhatsApp'); return }
       }
-      if (!actionPayload.message?.trim()) { toast.error('Digite a mensagem do WhatsApp'); return }
-    }
-    if (actionType === 'send_email') {
-      if (!actionPayload.email_config_id) {
-        toast.error(emailConfigs.length === 0
-          ? 'Configure uma conta de email em Conexões antes de criar este gatilho'
-          : 'Selecione uma conta de email')
-        return
+      if (at === 'send_email') {
+        if (!p.email_config_id) {
+          toast.error(emailConfigs.length === 0
+            ? 'Configure uma conta de email em Conexões antes de criar este gatilho'
+            : 'Selecione uma conta de email')
+          return
+        }
+        if (!p.subject?.trim()) { toast.error('Digite o assunto do email'); return }
+        if (!p.message?.trim()) { toast.error('Digite o corpo do email'); return }
       }
-      if (!actionPayload.subject?.trim()) { toast.error('Digite o assunto do email'); return }
-      if (!actionPayload.message?.trim()) { toast.error('Digite o corpo do email'); return }
+      if ((at === 'add_tag' || at === 'remove_tag') && !p.tag?.trim()) {
+        toast.error(`Ação "${ACTION_CONFIG[at].label}": informe o nome da tag`); return
+      }
+      if (at === 'add_note' && !p.note?.trim()) {
+        toast.error('Digite o texto da nota'); return
+      }
+      if (at === 'send_webhook') {
+        if (!p.url?.trim()) { toast.error('Digite a URL do webhook'); return }
+        try { new URL(p.url) } catch { toast.error('URL do webhook inválida'); return }
+      }
+      if (at === 'assign_to_group' && !p.group_id) {
+        toast.error('Selecione um grupo'); return
+      }
+      if (at === 'update_score') {
+        if (!p.operation) { toast.error('Selecione a operação de score'); return }
+        const v = parseInt(p.value ?? '', 10)
+        if (isNaN(v) || v < 0 || v > 100) { toast.error('Valor do score deve ser entre 0 e 100'); return }
+      }
     }
-    if (actionType === 'add_tag' && !actionPayload.tag?.trim()) {
-      toast.error('Digite o nome da tag'); return
+
+    if (eventType === 'scheduled' && !conditions.run_at) {
+      toast.error('Selecione uma data e horário para o gatilho agendado'); return
     }
+
+    // Constrói array de ações
+    const actionsArr: TriggerAction[] = selectedActions.map(at => ({
+      action_type: at,
+      action_payload: getPayload(at),
+    }))
+    // Mantém action_type/action_payload com a 1ª ação para retrocompatibilidade
+    const firstAction = actionsArr[0]
+
     setLoading(true)
     try {
-      // Bloqueia gatilho duplicado — mesmo evento + ação + configuração idêntica
-      const { data: existing } = await supabase
-        .from('triggers')
-        .select('id, action_payload')
-        .eq('org_id', org!.id)
-        .eq('event_type', eventType)
-        .eq('action_type', actionType)
-      const existingRows = (existing ?? []) as { id: string; action_payload: Record<string, unknown> | null }[]
-      const normalized = normalizePayload(actionPayload)
-      const dup = existingRows.find(t =>
-        t.id !== initial?.id &&
-        normalizePayload(t.action_payload ?? {}) === normalized,
-      )
-      if (dup) {
-        toast.error('Já existe um gatilho idêntico — mesmo evento, ação e configuração.')
-        setLoading(false)
-        return
+      const payload = {
+        name: name.trim(),
+        event_type: eventType,
+        action_type: firstAction.action_type,
+        action_payload: firstAction.action_payload,
+        actions: actionsArr,
+        conditions,
       }
 
       if (isEdit) {
-        const { error } = await db.from('triggers').update({
-          name: name.trim(),
-          event_type: eventType,
-          action_type: actionType,
-          action_payload: actionPayload,
-          conditions,
-        }).eq('id', initial!.id)
+        const { error } = await db.from('triggers').update(payload).eq('id', initial!.id)
         if (error) throw error
         toast.success('Gatilho atualizado!')
       } else {
         const { error } = await db.from('triggers').insert({
           org_id: org!.id,
-          name: name.trim(),
-          event_type: eventType,
-          action_type: actionType,
-          action_payload: actionPayload,
-          conditions,
+          ...payload,
           enabled: true,
         })
         if (error) throw error
@@ -263,9 +348,9 @@ function TriggerModal({ initial, onClose, onSuccess }: {
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 min-h-[260px]">
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 min-h-[280px]">
 
-          {/* Step 0: Evento */}
+          {/* ── Step 0: Evento ────────────────────────────────────── */}
           {step === 0 && (
             <>
               <p className="text-sm text-muted-foreground">Quando deve o gatilho ser acionado?</p>
@@ -278,7 +363,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                       className={`w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-all ${selected ? 'border-brand-blue bg-brand-blue/5' : 'border-border hover:border-muted-foreground/30'}`}
                     >
                       <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${selected ? 'bg-brand-blue' : 'bg-muted'}`}>
-                        <Icon size={18} className={selected ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                        <Icon size={18} className={selected ? 'text-white' : cfg.color} weight="fill" />
                       </div>
                       <div>
                         <p className="text-sm font-semibold">{cfg.label}</p>
@@ -289,10 +374,12 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                   )
                 })}
               </div>
+
+              {/* Condições específicas por evento */}
               {eventType === 'lead_status_changed' && (
                 <div className="space-y-3">
                   <div className="space-y-1.5">
-                    <Label className="text-xs">Status anterior (opcional — vazio = qualquer)</Label>
+                    <Label className="text-xs">Status anterior (opcional)</Label>
                     <CustomSelect
                       value={toSel(conditions.from_status)}
                       onValueChange={v => setConditions(p => ({ ...p, from_status: fromSel(v) }))}
@@ -300,7 +387,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-xs">Novo status (opcional — vazio = qualquer)</Label>
+                    <Label className="text-xs">Novo status (opcional)</Label>
                     <CustomSelect
                       value={toSel(conditions.to_status)}
                       onValueChange={v => setConditions(p => ({ ...p, to_status: fromSel(v) }))}
@@ -310,17 +397,36 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                 </div>
               )}
 
-              {allOrgTags.length > 0 && (
+              {eventType === 'tag_added' && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Tag específica <span className="text-muted-foreground font-normal">(opcional — vazio = qualquer tag)</span></Label>
+                    <CustomSelect
+                      value={toSel(conditions.tag)}
+                      onValueChange={v => setConditions(p => ({ ...p, tag: fromSel(v) }))}
+                      options={[
+                        { value: 'any', label: 'Qualquer tag adicionada' },
+                        ...allOrgTags.map(t => ({ value: t, label: t })),
+                      ]}
+                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      Este evento dispara quando outro gatilho executa a ação &ldquo;Adicionar tag&rdquo;.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {eventType === 'form_submitted' && captureForms.length > 0 && (
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Filtrar por tag <span className="text-muted-foreground font-normal">(opcional)</span></Label>
+                  <Label className="text-xs">Formulário específico <span className="text-muted-foreground font-normal">(opcional)</span></Label>
                   <CustomSelect
-                    value={toSel(conditions.tag_contains)}
-                    onValueChange={v => setConditions(p => ({ ...p, tag_contains: fromSel(v) }))}
-                    options={[{ value: 'any', label: 'Qualquer tag' }, ...allOrgTags.map(t => ({ value: t, label: t }))]}
+                    value={toSel(conditions.form_id)}
+                    onValueChange={v => setConditions(p => ({ ...p, form_id: fromSel(v) }))}
+                    options={[
+                      { value: 'any', label: 'Qualquer formulário' },
+                      ...captureForms.map(f => ({ value: f.id, label: f.title })),
+                    ]}
                   />
-                  <p className="text-[10px] text-muted-foreground">
-                    O gatilho só dispara se o lead tiver essa tag. Útil para campanhas segmentadas.
-                  </p>
                 </div>
               )}
 
@@ -346,29 +452,54 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                   </div>
                 </div>
               )}
+
+              {/* Filtro global de tag (aplica em todos os eventos) */}
+              {allOrgTags.length > 0 && eventType !== 'tag_added' && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Filtrar por tag do lead <span className="text-muted-foreground font-normal">(opcional)</span></Label>
+                  <CustomSelect
+                    value={toSel(conditions.tag_contains)}
+                    onValueChange={v => setConditions(p => ({ ...p, tag_contains: fromSel(v) }))}
+                    options={[{ value: 'any', label: 'Qualquer tag' }, ...allOrgTags.map(t => ({ value: t, label: t }))]}
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Só dispara se o lead já tiver essa tag. Útil para campanhas segmentadas.
+                  </p>
+                </div>
+              )}
             </>
           )}
 
-          {/* Step 1: Ação */}
+          {/* ── Step 1: Ações (multi-select) ──────────────────────── */}
           {step === 1 && (
             <>
-              <p className="text-sm text-muted-foreground">O que deve acontecer quando o gatilho for acionado?</p>
+              <p className="text-sm text-muted-foreground">Selecione uma ou mais ações que acontecerão quando o gatilho disparar.</p>
+              {selectedActions.length > 0 && (
+                <div className="flex items-center gap-2 px-3 py-2 bg-brand-blue/5 rounded-xl border border-brand-blue/20">
+                  <Lightning size={13} className="text-brand-blue flex-shrink-0" weight="fill" />
+                  <p className="text-xs text-brand-blue font-medium">
+                    {selectedActions.length} ação{selectedActions.length !== 1 ? 'ões' : ''} selecionada{selectedActions.length !== 1 ? 's' : ''}
+                  </p>
+                </div>
+              )}
               <div className="space-y-2">
                 {(Object.entries(ACTION_CONFIG) as [TriggerActionType, typeof ACTION_CONFIG[TriggerActionType]][]).map(([key, cfg]) => {
                   const Icon = cfg.icon
-                  const selected = actionType === key
+                  const isSelected = selectedActions.includes(key)
                   return (
-                    <button key={key} type="button" onClick={() => { if (key !== actionType) { setActionType(key); setActionPayload({}) } }}
-                      className={`w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-all ${selected ? 'border-brand-blue bg-brand-blue/5' : 'border-border hover:border-muted-foreground/30'}`}
+                    <button key={key} type="button" onClick={() => toggleAction(key)}
+                      className={`w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-all ${isSelected ? 'border-brand-blue bg-brand-blue/5' : 'border-border hover:border-muted-foreground/30'}`}
                     >
-                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${selected ? 'bg-brand-blue' : 'bg-muted'}`}>
-                        <Icon size={18} className={selected ? 'text-white' : cfg.color} weight="fill" />
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${isSelected ? 'bg-brand-blue' : 'bg-muted'}`}>
+                        <Icon size={18} className={isSelected ? 'text-white' : cfg.color} weight="fill" />
                       </div>
-                      <div>
+                      <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold">{cfg.label}</p>
                         <p className="text-xs text-muted-foreground">{cfg.desc}</p>
                       </div>
-                      {selected && <CheckCircle size={18} className="ml-auto text-brand-blue" weight="fill" />}
+                      <div className={`w-5 h-5 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-all ${isSelected ? 'bg-brand-blue border-brand-blue' : 'border-muted-foreground/30'}`}>
+                        {isSelected && <CheckCircle size={13} className="text-white" weight="bold" />}
+                      </div>
                     </button>
                   )
                 })}
@@ -376,7 +507,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
             </>
           )}
 
-          {/* Step 2: Configurar + Nome */}
+          {/* ── Step 2: Configurar ações + Nome ───────────────────── */}
           {step === 2 && (
             <>
               <div className="space-y-1.5">
@@ -384,118 +515,239 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                 <Input value={name} onChange={e => setName(e.target.value)} placeholder="Ex: Boas-vindas para novo lead" autoFocus />
               </div>
 
-              {actionType === 'send_whatsapp' && (
-                <>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Instância WhatsApp</Label>
-                    {waInstances.length === 0 ? (
-                      <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
-                        Nenhuma instância conectada. Conecte uma em Conexões primeiro.
-                      </p>
-                    ) : (
-                      <CustomSelect
-                        value={actionPayload.instance_id ?? ''}
-                        onValueChange={v => setActionPayload(p => ({ ...p, instance_id: v }))}
-                        placeholder="Selecione uma instância..."
-                        options={waInstances.map(i => ({
-                          value: i.id,
-                          label: i.instance_name,
-                          sublabel: i.phone_number ? `+${i.phone_number}` : undefined,
-                        }))}
-                      />
+              {/* Accordion de configuração por ação */}
+              {selectedActions.map((at) => {
+                const cfg = ACTION_CONFIG[at]
+                const Icon = cfg.icon
+                const isExpanded = expandedAction === at
+                const p = getPayload(at)
+                return (
+                  <div key={at} className="border rounded-2xl overflow-hidden">
+                    {/* Header do accordion */}
+                    <button
+                      type="button"
+                      onClick={() => setExpandedAction(isExpanded ? null : at)}
+                      className="w-full flex items-center gap-3 px-4 py-3 bg-muted/30 hover:bg-muted/60 transition-colors text-left"
+                    >
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 bg-muted`}>
+                        <Icon size={14} className={cfg.color} weight="fill" />
+                      </div>
+                      <p className="text-sm font-semibold flex-1">{cfg.label}</p>
+                      <CheckCircle size={14} className={`flex-shrink-0 transition-colors ${isExpanded ? 'text-brand-blue' : 'text-muted-foreground/30'}`} weight="fill" />
+                    </button>
+
+                    {/* Conteúdo expandido */}
+                    {isExpanded && (
+                      <div className="px-4 py-4 space-y-3 border-t">
+
+                        {/* WhatsApp */}
+                        {at === 'send_whatsapp' && (
+                          <>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">Instância WhatsApp</Label>
+                              {waInstances.length === 0 ? (
+                                <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
+                                  Nenhuma instância conectada. Conecte uma em Conexões primeiro.
+                                </p>
+                              ) : (
+                                <CustomSelect
+                                  value={p.instance_id ?? ''}
+                                  onValueChange={v => setPayload(at, prev => ({ ...prev, instance_id: v }))}
+                                  placeholder="Selecione uma instância..."
+                                  options={waInstances.map(i => ({
+                                    value: i.id,
+                                    label: i.instance_name,
+                                    sublabel: i.phone_number ? `+${i.phone_number}` : undefined,
+                                  }))}
+                                />
+                              )}
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">Mensagem</Label>
+                              <textarea
+                                ref={waMessageRef}
+                                rows={4}
+                                value={p.message ?? ''}
+                                onChange={e => setPayload(at, prev => ({ ...prev, message: e.target.value }))}
+                                placeholder={eventType === 'message_received' ? `Olá {nome}, recebi sua mensagem!` : `Olá {nome}, tudo bem?`}
+                                className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none"
+                              />
+                              <VarChips vars={waVars} onInsert={v => setPayload(at, prev => ({ ...prev, message: (prev.message ?? '') + v }))} />
+                            </div>
+                          </>
+                        )}
+
+                        {/* Email */}
+                        {at === 'send_email' && (
+                          <>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">Conta de email</Label>
+                              {emailConfigs.length === 0 ? (
+                                <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
+                                  Nenhuma conta configurada. Configure em Conexões primeiro.
+                                </p>
+                              ) : (
+                                <CustomSelect
+                                  value={p.email_config_id ?? ''}
+                                  onValueChange={v => setPayload(at, prev => ({ ...prev, email_config_id: v }))}
+                                  placeholder="Selecione uma conta..."
+                                  options={emailConfigs.map(c => ({ value: c.id, label: c.name, sublabel: c.from_email }))}
+                                />
+                              )}
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">Assunto</Label>
+                              <Input
+                                ref={emailSubjectRef}
+                                value={p.subject ?? ''}
+                                onChange={e => setPayload(at, prev => ({ ...prev, subject: e.target.value }))}
+                                placeholder="Olá {nome}, temos uma oferta para você"
+                              />
+                              <VarChips vars={emailVars} onInsert={v => setPayload(at, prev => ({ ...prev, subject: (prev.subject ?? '') + v }))} />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">Mensagem</Label>
+                              <textarea
+                                ref={emailMessageRef}
+                                rows={4}
+                                value={p.message ?? ''}
+                                onChange={e => setPayload(at, prev => ({ ...prev, message: e.target.value }))}
+                                placeholder="Olá {nome}, ..."
+                                className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none"
+                              />
+                              <VarChips vars={emailVars} onInsert={v => setPayload(at, prev => ({ ...prev, message: (prev.message ?? '') + v }))} />
+                            </div>
+                          </>
+                        )}
+
+                        {/* Adicionar tag */}
+                        {at === 'add_tag' && (
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Tag a adicionar</Label>
+                            <Input value={p.tag ?? ''} onChange={e => setPayload(at, prev => ({ ...prev, tag: e.target.value }))} placeholder="Ex: lead-quente" />
+                            <p className="text-[10px] text-muted-foreground">Também dispara o evento "Tag adicionada" para outros gatilhos encadeados.</p>
+                          </div>
+                        )}
+
+                        {/* Remover tag */}
+                        {at === 'remove_tag' && (
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Tag a remover</Label>
+                            {allOrgTags.length > 0 ? (
+                              <CustomSelect
+                                value={p.tag ?? ''}
+                                onValueChange={v => setPayload(at, prev => ({ ...prev, tag: v }))}
+                                placeholder="Selecione a tag..."
+                                options={allOrgTags.map(t => ({ value: t, label: t }))}
+                              />
+                            ) : (
+                              <Input value={p.tag ?? ''} onChange={e => setPayload(at, prev => ({ ...prev, tag: e.target.value }))} placeholder="Ex: lead-frio" />
+                            )}
+                          </div>
+                        )}
+
+                        {/* Mudar status */}
+                        {at === 'change_status' && (
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Novo status</Label>
+                            <CustomSelect
+                              value={p.status ?? 'em_contato'}
+                              onValueChange={v => setPayload(at, prev => ({ ...prev, status: v }))}
+                              options={STATUS_OPTS}
+                            />
+                          </div>
+                        )}
+
+                        {/* Adicionar nota */}
+                        {at === 'add_note' && (
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Nota a registrar</Label>
+                            <textarea
+                              ref={noteRef}
+                              rows={3}
+                              value={p.note ?? ''}
+                              onChange={e => setPayload(at, prev => ({ ...prev, note: e.target.value }))}
+                              placeholder="Ex: Lead qualificado via formulário de campanha"
+                              className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none"
+                            />
+                            <VarChips vars={noteVars} onInsert={v => setPayload(at, prev => ({ ...prev, note: (prev.note ?? '') + v }))} />
+                            <p className="text-[10px] text-muted-foreground">A nota é adicionada com timestamp automático ao campo de notas do lead.</p>
+                          </div>
+                        )}
+
+                        {/* Enviar webhook */}
+                        {at === 'send_webhook' && (
+                          <>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">URL do webhook *</Label>
+                              <Input
+                                value={p.url ?? ''}
+                                onChange={e => setPayload(at, prev => ({ ...prev, url: e.target.value }))}
+                                placeholder="https://hooks.zapier.com/hooks/catch/..."
+                                type="url"
+                              />
+                            </div>
+                            <div className="flex items-start gap-2 p-3 bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800 rounded-xl text-xs text-violet-700 dark:text-violet-400">
+                              <Info size={13} className="flex-shrink-0 mt-0.5" weight="fill" />
+                              <span>POST com dados do lead (nome, email, telefone, status, tags, score). Use com Zapier, n8n, Make, etc.</span>
+                            </div>
+                          </>
+                        )}
+
+                        {/* Adicionar ao grupo */}
+                        {at === 'assign_to_group' && (
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Grupo de destino</Label>
+                            {groups.length === 0 ? (
+                              <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
+                                Nenhum grupo criado. Crie grupos em Leads → Grupos primeiro.
+                              </p>
+                            ) : (
+                              <CustomSelect
+                                value={p.group_id ?? ''}
+                                onValueChange={v => setPayload(at, prev => ({ ...prev, group_id: v }))}
+                                placeholder="Selecione um grupo..."
+                                options={groups.map(g => ({ value: g.id, label: g.name }))}
+                              />
+                            )}
+                          </div>
+                        )}
+
+                        {/* Atualizar score */}
+                        {at === 'update_score' && (
+                          <div className="space-y-3">
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">Operação</Label>
+                              <CustomSelect
+                                value={p.operation ?? 'increment'}
+                                onValueChange={v => setPayload(at, prev => ({ ...prev, operation: v }))}
+                                options={SCORE_OPS}
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">{p.operation === 'set' ? 'Novo valor (0–100)' : 'Pontos (0–100)'}</Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={p.value ?? '10'}
+                                onChange={e => setPayload(at, prev => ({ ...prev, value: e.target.value }))}
+                                placeholder="10"
+                              />
+                              <p className="text-[10px] text-muted-foreground">
+                                {p.operation === 'set' ? 'Define o score exatamente para este valor.'
+                                  : p.operation === 'increment' ? 'Soma ao score atual (máximo 100).'
+                                  : 'Subtrai do score atual (mínimo 0).'}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+
+                      </div>
                     )}
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Mensagem</Label>
-                    <textarea
-                      ref={waMessageRef}
-                      rows={4}
-                      value={actionPayload.message ?? ''}
-                      onChange={e => setActionPayload(p => ({ ...p, message: e.target.value }))}
-                      placeholder={eventType === 'message_received' ? `Olá {nome}, recebi sua mensagem: "{mensagem}". Em breve retorno!` : `Olá {nome}, tudo bem? Vi que você tem interesse em...`}
-                      className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none"
-                    />
-                    <VarChips
-                      vars={waVars}
-                      onInsert={v => insertVar(waMessageRef as React.RefObject<HTMLTextAreaElement | HTMLInputElement>, actionPayload.message ?? '', v, msg => setActionPayload(p => ({ ...p, message: msg })))}
-                    />
-                  </div>
-                  <div className="flex items-start gap-2 p-3 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl text-xs text-blue-700 dark:text-blue-400">
-                    <Info size={13} className="flex-shrink-0 mt-0.5" weight="fill" />
-                    <span>O gatilho envia a mensagem automaticamente. Para ver as respostas dos leads, ative o módulo de Inbox quando disponível.</span>
-                  </div>
-                </>
-              )}
-
-              {actionType === 'send_email' && (
-                <>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Conta de email</Label>
-                    {emailConfigs.length === 0 ? (
-                      <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
-                        Nenhuma conta de email configurada. Configure em Conexões primeiro.
-                      </p>
-                    ) : (
-                      <CustomSelect
-                        value={actionPayload.email_config_id ?? ''}
-                        onValueChange={v => setActionPayload(p => ({ ...p, email_config_id: v }))}
-                        placeholder="Selecione uma conta..."
-                        options={emailConfigs.map(c => ({
-                          value: c.id,
-                          label: c.name,
-                          sublabel: c.from_email,
-                        }))}
-                      />
-                    )}
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Assunto</Label>
-                    <Input
-                      ref={emailSubjectRef}
-                      value={actionPayload.subject ?? ''}
-                      onChange={e => setActionPayload(p => ({ ...p, subject: e.target.value }))}
-                      placeholder={`Olá {nome}, temos uma oferta para você`}
-                    />
-                    <VarChips
-                      vars={emailVars}
-                      onInsert={v => insertVar(emailSubjectRef as React.RefObject<HTMLTextAreaElement | HTMLInputElement>, actionPayload.subject ?? '', v, s => setActionPayload(p => ({ ...p, subject: s })))}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Mensagem</Label>
-                    <textarea
-                      ref={emailMessageRef}
-                      rows={4}
-                      value={actionPayload.message ?? ''}
-                      onChange={e => setActionPayload(p => ({ ...p, message: e.target.value }))}
-                      placeholder={`Olá {nome}, ...`}
-                      className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none"
-                    />
-                    <VarChips
-                      vars={emailVars}
-                      onInsert={v => insertVar(emailMessageRef as React.RefObject<HTMLTextAreaElement | HTMLInputElement>, actionPayload.message ?? '', v, msg => setActionPayload(p => ({ ...p, message: msg })))}
-                    />
-                  </div>
-                </>
-              )}
-
-              {actionType === 'add_tag' && (
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Tag a adicionar</Label>
-                  <Input value={actionPayload.tag ?? ''} onChange={e => setActionPayload(p => ({ ...p, tag: e.target.value }))} placeholder="Ex: lead-quente" />
-                </div>
-              )}
-
-              {actionType === 'change_status' && (
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Novo status</Label>
-                  <CustomSelect
-                    value={actionPayload.status ?? 'em_contato'}
-                    onValueChange={v => setActionPayload(p => ({ ...p, status: v }))}
-                    options={STATUS_OPTS}
-                  />
-                </div>
-              )}
+                )
+              })}
 
               {eventType === 'scheduled' && (
                 <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-700 dark:text-amber-400">
@@ -517,6 +769,9 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                   if (step === 0 && eventType === 'scheduled' && !conditions.run_at) {
                     toast.error('Selecione uma data e horário para o gatilho agendado'); return
                   }
+                  if (step === 1 && selectedActions.length === 0) {
+                    toast.error('Selecione pelo menos uma ação'); return
+                  }
                   setStep(s => s + 1)
                 }} className="btn-shimmer">Próximo →</Button>
               : <Button onClick={handleSave} disabled={loading} className="btn-shimmer">
@@ -535,7 +790,6 @@ function TriggerModal({ initial, onClose, onSuccess }: {
 export default function AutomationsPage() {
   const { org } = useOrg()
   const qc = useQueryClient()
-  // null = fechado · 'new' = criar · DbTrigger = editar
   const [modal, setModal] = useState<DbTrigger | 'new' | null>(null)
 
   const { data: triggers, isLoading } = useQuery<DbTrigger[]>({
@@ -595,9 +849,9 @@ export default function AutomationsPage() {
       {/* Explicação rápida */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {[
-          { icon: Lightning, color: 'text-brand-blue', bg: 'bg-brand-blue/10', title: 'Evento', desc: 'O que aciona o gatilho: novo lead, mudança de status ou agendamento.' },
-          { icon: ArrowsClockwise, color: 'text-brand-cyan', bg: 'bg-brand-cyan/10', title: 'Condição', desc: 'Filtros opcionais: qual status, categoria de lead, cidade etc.' },
-          { icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-100 dark:bg-green-950/40', title: 'Ação', desc: 'O que acontece: enviar mensagem, adicionar tag ou mudar status.' },
+          { icon: Lightning, color: 'text-brand-blue', bg: 'bg-brand-blue/10', title: 'Evento', desc: '6 tipos: novo lead, status, formulário, mensagem WA, tag adicionada ou horário.' },
+          { icon: ArrowsClockwise, color: 'text-brand-cyan', bg: 'bg-brand-cyan/10', title: 'Condição', desc: 'Filtros opcionais: tag, status, formulário específico ou tag adicionada.' },
+          { icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-100 dark:bg-green-950/40', title: 'Múltiplas ações', desc: 'Combine ações: WA + tag + nota + status + score tudo no mesmo gatilho.' },
         ].map(({ icon: Icon, color, bg, title, desc }) => (
           <div key={title} className="p-4 rounded-2xl border bg-card flex items-start gap-3">
             <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${bg}`}>
@@ -625,35 +879,56 @@ export default function AutomationsPage() {
         <div className="space-y-3">
           {triggers?.map(trigger => {
             const evtCfg = EVENT_CONFIG[trigger.event_type]
-            const actCfg = ACTION_CONFIG[trigger.action_type]
+            if (!evtCfg) return null
             const EvtIcon = evtCfg.icon
-            const ActIcon = actCfg.icon
+
+            // Resolve ações para exibição: multi-action array ou ação única legada
+            const displayActions: TriggerAction[] = (trigger.actions as TriggerAction[])?.length > 0
+              ? (trigger.actions as TriggerAction[])
+              : trigger.action_type ? [{ action_type: trigger.action_type, action_payload: trigger.action_payload }] : []
+            const firstActCfg = displayActions[0] ? ACTION_CONFIG[displayActions[0].action_type] : null
+
             return (
               <div key={trigger.id} className={`flex items-center gap-4 p-4 rounded-2xl border bg-card transition-all ${!trigger.enabled ? 'opacity-50' : ''}`}>
-                {/* Evento */}
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <div className="w-8 h-8 rounded-xl bg-muted flex items-center justify-center flex-shrink-0">
                     <EvtIcon size={16} className={evtCfg.color} weight="fill" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold truncate">{trigger.name}</p>
-                    <p className="text-xs text-muted-foreground">{evtCfg.label} → {actCfg.label}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {evtCfg.label} → {displayActions.map(a => ACTION_CONFIG[a.action_type]?.label ?? a.action_type).join(', ')}
+                    </p>
                   </div>
                 </div>
 
-                {/* Ação badge */}
-                <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-muted text-xs font-semibold text-muted-foreground">
-                  <ActIcon size={12} className={actCfg.color} weight="fill" />
-                  {actCfg.label}
+                <div className="hidden md:flex items-center gap-1 flex-shrink-0">
+                  {displayActions.slice(0, 3).map((a, i) => {
+                    const aCfg = ACTION_CONFIG[a.action_type]
+                    if (!aCfg) return null
+                    const AIcon = aCfg.icon
+                    return (
+                      <div key={i} className="flex items-center gap-1 px-2 py-1 rounded-lg bg-muted text-xs font-semibold text-muted-foreground">
+                        <AIcon size={11} className={aCfg.color} weight="fill" />
+                        {displayActions.length === 1 && <span>{aCfg.label}</span>}
+                      </div>
+                    )
+                  })}
+                  {displayActions.length > 3 && (
+                    <div className="px-2 py-1 rounded-lg bg-muted text-xs text-muted-foreground">+{displayActions.length - 3}</div>
+                  )}
+                  {firstActCfg && displayActions.length === 0 && (
+                    <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-muted text-xs font-semibold text-muted-foreground">
+                      {firstActCfg.label}
+                    </div>
+                  )}
                 </div>
 
-                {/* Run count */}
                 <div className="hidden sm:block text-xs text-muted-foreground text-center min-w-[60px]">
                   <p className="font-bold text-sm">{trigger.run_count}</p>
                   <p>execuções</p>
                 </div>
 
-                {/* Actions */}
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                   <button
                     onClick={() => toggleMutation.mutate({ id: trigger.id, enabled: !trigger.enabled })}
