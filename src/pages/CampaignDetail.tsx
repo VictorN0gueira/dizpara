@@ -261,10 +261,18 @@ export default function CampaignDetailPage() {
     onError: (err: Error) => toast.error(err.message),
   })
 
+  // Erros permanentes: não adianta reenviar — o número/email não vai aceitar de jeito nenhum
+  const PERMANENT_ERRORS: string[] = [
+    'invalid_number', 'invalid_format', 'missing_phone',
+    'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
+  ]
+
   const retryFailedMutation = useMutation({
     mutationFn: async () => {
-      const failed = recipients?.filter(r => r.status === 'falhou') ?? []
-      if (failed.length === 0) throw new Error('Nenhum destinatário com falha')
+      const failed = recipients?.filter(
+        r => r.status === 'falhou' && !PERMANENT_ERRORS.includes(r.error_kind ?? '')
+      ) ?? []
+      if (failed.length === 0) throw new Error('Nenhum destinatário com falha retentável')
 
       // Reset failed to pendente
       const { error } = await db
@@ -356,11 +364,17 @@ export default function CampaignDetailPage() {
     return true
   })
 
+  const PERMANENT_ERRORS_SET = new Set([
+    'invalid_number', 'invalid_format', 'missing_phone',
+    'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
+  ])
+
   const failedRecipients = recipients?.filter(r => r.status === 'falhou') ?? []
   const failedCount = failedRecipients.length
+  const retryableFailedCount = failedRecipients.filter(r => !PERMANENT_ERRORS_SET.has(r.error_kind ?? '')).length
+  const permanentFailedCount = failedCount - retryableFailedCount
 
   // Agrupa falhas por error_kind pra o banner mostrar contagens claras
-  // ("3 números sem WhatsApp, 1 instância desconectada") em vez de só "4 falhas"
   const failedByKind = failedRecipients.reduce<Record<string, number>>((acc, r) => {
     const k = (r.error_kind ?? 'unknown') as string
     acc[k] = (acc[k] ?? 0) + 1
@@ -410,7 +424,7 @@ export default function CampaignDetailPage() {
         </div>
 
         <div className="flex gap-2 flex-shrink-0 flex-wrap">
-          {failedCount > 0 && (
+          {retryableFailedCount > 0 && (
             <Button
               variant="outline"
               size="sm"
@@ -418,8 +432,14 @@ export default function CampaignDetailPage() {
               disabled={retryFailedMutation.isPending}
             >
               <ArrowClockwise size={14} className={retryFailedMutation.isPending ? 'animate-spin' : ''} />
-              Reenviar falhas ({failedCount})
+              Reenviar falhas ({retryableFailedCount})
             </Button>
+          )}
+          {permanentFailedCount > 0 && retryableFailedCount === 0 && (
+            <span className="text-xs text-muted-foreground flex items-center gap-1 px-2">
+              <XCircle size={13} className="text-destructive" />
+              {permanentFailedCount} falha{permanentFailedCount !== 1 ? 's' : ''} permanente{permanentFailedCount !== 1 ? 's' : ''} (sem reenvio)
+            </span>
           )}
 
           {/* Pausar: visível enquanto envia */}

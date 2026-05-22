@@ -23,6 +23,7 @@ import {
   CursorClick,
   List,
   Play,
+  Pause,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -53,6 +54,7 @@ export default function CampaignsPage() {
   const [prefill, setPrefill] = useState<CampaignPrefill | undefined>()
   const [page, setPage] = useState(0)
   const [sendingIds, setSendingIds] = useState<Set<string>>(new Set())
+  const [pausingIds, setPausingIds] = useState<Set<string>>(new Set())
   const { confirm, dialog } = useAlertDialog()
 
   const [viewMode, setViewMode] = useState<'lista' | 'comparativo'>('lista')
@@ -195,6 +197,30 @@ export default function CampaignsPage() {
       setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
       invalidateCampaigns(qc)
       toast.error(err.message, { id: context?.toastId })
+    },
+  })
+
+  const pauseMutation = useMutation({
+    mutationFn: async (campaign: DbCampaign) => {
+      const { error } = await db.rpc('pause_campaign', { p_id: campaign.id })
+      if (error) throw error
+    },
+    onMutate: (campaign) => {
+      setPausingIds(prev => new Set([...prev, campaign.id]))
+      qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
+        ['campaigns', org?.id, page],
+        old => old ? { ...old, campaigns: old.campaigns.map(c => c.id === campaign.id ? { ...c, status: 'pausada' as CampaignStatus } : c) } : old
+      )
+    },
+    onSuccess: (_, campaign) => {
+      setPausingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
+      invalidateCampaigns(qc)
+      toast.success('Campanha pausada')
+    },
+    onError: (err: Error, campaign) => {
+      setPausingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
+      invalidateCampaigns(qc)
+      toast.error(err.message)
     },
   })
 
@@ -462,9 +488,11 @@ export default function CampaignsPage() {
                   })}
                   onSend={() => sendMutation.mutate(c)}
                   onResume={() => resumeMutation.mutate(c)}
+                  onPause={() => pauseMutation.mutate(c)}
                   onDuplicate={() => handleDuplicate(c)}
                   onEdit={() => handleEdit(c)}
                   sending={sendingIds.has(c.id)}
+                  pausing={pausingIds.has(c.id)}
                 />
               ))}
             </div>
@@ -534,17 +562,21 @@ function CampaignRow({
   onDelete,
   onSend,
   onResume,
+  onPause,
   onDuplicate,
   onEdit,
   sending,
+  pausing,
 }: {
   campaign: DbCampaign
   onDelete: () => void
   onSend: () => void
   onResume: () => void
+  onPause: () => void
   onDuplicate: () => void
   onEdit: () => void
   sending: boolean
+  pausing: boolean
 }) {
   const s = statusConfig[c.status]
   const isEmail = c.channel === 'email'
@@ -632,6 +664,20 @@ function CampaignRow({
 
       {/* Hover actions */}
       <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+        {c.status === 'enviando' && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs gap-1"
+            onClick={onPause}
+            disabled={pausing}
+          >
+            {pausing
+              ? <><span className="w-3 h-3 border-2 border-foreground/20 border-t-foreground/60 rounded-full animate-spin" /> Pausando...</>
+              : <><Pause size={12} weight="fill" /> Pausar</>
+            }
+          </Button>
+        )}
         {c.status === 'pausada' && (
           <Button
             size="sm"
