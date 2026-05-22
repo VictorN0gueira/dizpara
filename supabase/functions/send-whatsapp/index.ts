@@ -83,6 +83,7 @@ async function scheduleNextBatch(campaign_id: string): Promise<void> {
         'Authorization': `Bearer ${SERVICE_KEY}`,
       },
       body: JSON.stringify({ campaign_id }),
+      signal: AbortSignal.timeout(10_000),
     })
     // Cancel body to avoid holding the connection open — we only need the
     // response headers to confirm the next invocation was accepted.
@@ -458,6 +459,7 @@ Deno.serve(async (req) => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
           body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(15_000),
         })
         if (!res.ok) throw new Error(await res.text())
       } else {
@@ -470,6 +472,7 @@ Deno.serve(async (req) => {
             delay: 1000,
             linkPreview: true,
           }),
+          signal: AbortSignal.timeout(15_000),
         })
         if (!res.ok) throw new Error(await res.text())
       }
@@ -583,10 +586,13 @@ Deno.serve(async (req) => {
       })
     } else {
       // Mais mensagens para enviar → encadear próxima invocação.
-      // Cap at 95 s to stay within Supabase's 150 s timeout budget.
-      // For batchSize=1 (lento) the in-loop delay never fires (i < 0 is false),
-      // so this is the ONLY anti-ban gap between consecutive messages.
-      await antibanDelay(Math.min(speedCfg.baseMs, 95_000), randomInterval)
+      // Budget breakdown for lento + randomInterval=true (worst case):
+      //   overhead (DB + pre-check + send) ≤ 30s
+      //   delay = 70s base + 30s jitter = 100s
+      //   scheduleNextBatch = 10s timeout
+      //   TOTAL = 140s < 150s Supabase wall-clock limit ✓
+      // (Previous cap was 95s which left only 5s margin — too tight with jitter)
+      await antibanDelay(Math.min(speedCfg.baseMs, 70_000), randomInterval)
       await scheduleNextBatch(campaign_id)
     }
   } else {
