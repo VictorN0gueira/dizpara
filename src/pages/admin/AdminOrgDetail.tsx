@@ -150,12 +150,8 @@ export default function AdminOrgDetail() {
   const { data: waInstances = [] } = useQuery<WaInstance[]>({
     queryKey: ['admin-org-wa', orgId],
     queryFn: async () => {
-      const { data } = await supabase
-        .from('whatsapp_instances')
-        .select('id, instance_name, phone_number, status, connected_at')
-        .eq('org_id', orgId)
-        .order('created_at')
-      return (data ?? []) as WaInstance[]
+      const result = await adminRead<{ data: WaInstance[] }>('get_org_wa_instances', { org_id: orgId })
+      return result.data ?? []
     },
     enabled: !!orgId,
     staleTime: 10_000,
@@ -164,12 +160,8 @@ export default function AdminOrgDetail() {
   const { data: emailConfigs = [] } = useQuery<EmailCfg[]>({
     queryKey: ['admin-org-email', orgId],
     queryFn: async () => {
-      const { data } = await supabase
-        .from('email_configs')
-        .select('id, name, provider, from_email, smtp_host, is_verified, created_at')
-        .eq('org_id', orgId)
-        .order('created_at')
-      return (data ?? []) as EmailCfg[]
+      const result = await adminRead<{ data: EmailCfg[] }>('get_org_email_configs', { org_id: orgId })
+      return result.data ?? []
     },
     enabled: !!orgId,
     staleTime: 10_000,

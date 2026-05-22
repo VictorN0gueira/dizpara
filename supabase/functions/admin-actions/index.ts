@@ -66,6 +66,8 @@ Deno.serve(async (req) => {
       case 'get_org_stats':             return await getOrgStats(ctx, payload)
       case 'list_org_users_with_email': return await listOrgUsersWithEmail(ctx, payload)
       case 'list_all_users_with_email': return await listAllUsersWithEmail(ctx)
+      case 'get_org_wa_instances':      return await getOrgWaInstances(ctx, payload)
+      case 'get_org_email_configs':     return await getOrgEmailConfigs(ctx, payload)
       default:
         return jsonResponse({ error: `Action desconhecida: ${action}` }, 400)
     }
@@ -607,6 +609,28 @@ async function listAllUsersWithEmail(ctx: Awaited<ReturnType<typeof requireAdmin
       id: u.id, email: u.email ?? null, ...(profileMap.get(u.id) ?? {}),
     })),
   })
+}
+
+async function getOrgWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const { data, error } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('id, instance_name, phone_number, status, connected_at, created_at')
+    .eq('org_id', p.org_id as string)
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return jsonResponse({ data: data ?? [] })
+}
+
+async function getOrgEmailConfigs(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const { data, error } = await ctx.adminClient
+    .from('email_configs')
+    .select('id, name, provider, from_email, smtp_host, is_verified, created_at')
+    .eq('org_id', p.org_id as string)
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return jsonResponse({ data: data ?? [] })
 }
 
 // ─── Mutações ─────────────────────────────────────────────────────────────────
