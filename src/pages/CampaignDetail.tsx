@@ -53,11 +53,12 @@ const statusConfig: Record<string, { label: string; variant: 'default' | 'cyan' 
 }
 
 const recipientStatusConfig: Record<RecipientStatus, { label: string; icon: React.ReactNode; color: string }> = {
-  pendente: { label: 'Pendente', icon: <Clock size={12} />, color: 'text-muted-foreground' },
-  enviado: { label: 'Enviado', icon: <CheckCircle size={12} />, color: 'text-green-500' },
-  falhou: { label: 'Falhou', icon: <XCircle size={12} />, color: 'text-destructive' },
-  abriu: { label: 'Abriu', icon: <CheckCircle size={12} />, color: 'text-brand-cyan' },
-  clicou: { label: 'Clicou', icon: <CheckCircle size={12} />, color: 'text-brand-blue' },
+  pendente:     { label: 'Pendente',    icon: <Clock size={12} />,       color: 'text-muted-foreground' },
+  processando:  { label: 'Pendente',    icon: <Clock size={12} />,       color: 'text-muted-foreground' },
+  enviado:      { label: 'Enviado',     icon: <CheckCircle size={12} />, color: 'text-green-500' },
+  falhou:       { label: 'Falhou',      icon: <XCircle size={12} />,     color: 'text-destructive' },
+  abriu:        { label: 'Abriu',       icon: <CheckCircle size={12} />, color: 'text-brand-cyan' },
+  clicou:       { label: 'Clicou',      icon: <CheckCircle size={12} />, color: 'text-brand-blue' },
 }
 
 type FilterTab = 'todos' | 'falhou' | 'enviado' | 'pendente'
@@ -150,9 +151,14 @@ export default function CampaignDetailPage() {
             if (!old) return old
             return { ...old, ...(payload.new as DbCampaign) }
           })
-          // Invalidar em qualquer mudança de status para manter lista e estatísticas sincronizadas
-          qc.invalidateQueries({ queryKey: ['campaign', id] })
-          qc.invalidateQueries({ queryKey: ['campaigns'] })
+          // Durante 'enviando', setQueryData é suficiente para atualizações em tempo real.
+          // Invalidar apenas em estados terminais/pausados para evitar refetch excessivo
+          // que causa flicker. Durante envio ativo, setQueryData já mantém a UI sincronizada.
+          const newStatus = payload.new.status as string
+          if (['concluida', 'pausada', 'erro'].includes(newStatus)) {
+            qc.invalidateQueries({ queryKey: ['campaign', id] })
+            qc.invalidateQueries({ queryKey: ['campaigns'] })
+          }
         }
       )
       .subscribe()
@@ -336,7 +342,9 @@ export default function CampaignDetailPage() {
     : `~${etaSec}s`
 
   const filteredRecipients = (recipients ?? []).filter(r => {
-    if (filter !== 'todos' && r.status !== filter) return false
+    // 'processando' é estado interno temporário — exibe na aba 'pendente'
+    const displayStatus = r.status === 'processando' ? 'pendente' : r.status
+    if (filter !== 'todos' && displayStatus !== filter) return false
     if (search) {
       const q = search.toLowerCase()
       return (
@@ -783,7 +791,11 @@ export default function CampaignDetailPage() {
                 {tab === 'todos' ? 'Todos' : tab === 'enviado' ? 'Enviados' : tab === 'falhou' ? 'Falhas' : 'Pendentes'}
                 {tab !== 'todos' && (
                   <span className="ml-1 opacity-60">
-                    ({recipients?.filter(r => r.status === tab).length ?? 0})
+                    ({recipients?.filter(r =>
+                      tab === 'pendente'
+                        ? r.status === 'pendente' || r.status === 'processando'
+                        : r.status === tab
+                    ).length ?? 0})
                   </span>
                 )}
               </button>

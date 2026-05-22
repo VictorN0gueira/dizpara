@@ -8,7 +8,7 @@ const CORS = {
 }
 
 // ─── Configuração por velocidade ──────────────────────────────────────────────
-// lento  (~2min/msg): batchSize=1, base 110s
+// lento  (~2min/msg): batchSize=1, base 110s (efetivo: cap 85s pela restrição da Supabase)
 // medio  (~30s/msg):  batchSize=4, base 25s
 // rapido (~10s/msg):  batchSize=10, base 8s
 const SPEED_CONFIG = {
@@ -19,9 +19,10 @@ const SPEED_CONFIG = {
 type SendSpeed = keyof typeof SPEED_CONFIG
 
 function antibanDelay(baseMs: number, addRandom: boolean): Promise<void> {
-  // Se intervalo aleatório ativo: +0-30s extra. Caso contrário: jitter ±15% do base.
+  // Se intervalo aleatório ativo: +0-20s extra (reduzido de 30s para manter budget Supabase).
+  // Caso contrário: jitter ±15% do base.
   const jitter = addRandom
-    ? Math.floor(Math.random() * 30_000)
+    ? Math.floor(Math.random() * 20_000)
     : Math.floor(Math.random() * (baseMs * 0.15))
   return new Promise(r => setTimeout(r, baseMs + jitter))
 }
@@ -629,12 +630,12 @@ Deno.serve(async (req) => {
     } else {
       // Mais mensagens para enviar → encadear próxima invocação.
       // Budget breakdown for lento + randomInterval=true (worst case):
-      //   overhead (DB + pre-check + send) ≤ 30s
-      //   delay = 70s base + 30s jitter = 100s
+      //   overhead (auth + DB + pre-check + claim + send com AbortSignal.timeout(15s)) ≤ 35s
+      //   delay = 85s base + 20s jitter = 105s  (jitter reduzido de 30s→20s)
       //   scheduleNextBatch = 10s timeout
-      //   TOTAL = 140s < 150s Supabase wall-clock limit ✓
-      // (Previous cap was 95s which left only 5s margin — too tight with jitter)
-      await antibanDelay(Math.min(speedCfg.baseMs, 70_000), randomInterval)
+      //   TOTAL = 35 + 105 + 10 = 150s ≤ Supabase wall-clock limit ✓
+      // → Intervalo efetivo entre mensagens: 85-105s delay + ~25s next-invocation startup ≈ 110-130s ≈ ~2min/msg
+      await antibanDelay(Math.min(speedCfg.baseMs, 85_000), randomInterval)
       await scheduleNextBatch(campaign_id)
     }
   } else if (remaining && remaining > 0) {
