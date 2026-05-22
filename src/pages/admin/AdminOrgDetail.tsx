@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   ArrowLeft, Buildings, CircleNotch, Prohibit, CheckCircle, PencilSimple,
   CreditCard, Users, Lightning, Warning, Trash, ArrowsClockwise,
+  WhatsappLogo, EnvelopeSimple, WifiHigh, WifiSlash, QrCode, SmileyXEyes,
+  GoogleLogo, Plugs,
 } from '@phosphor-icons/react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { supabase } from '@/lib/supabase'
@@ -49,6 +51,24 @@ interface OrgCountStats {
   leads_count: number
   campaigns_count: number
   last_activity: string | null
+}
+
+interface WaInstance {
+  id: string
+  instance_name: string
+  phone_number: string | null
+  status: 'connected' | 'disconnected' | 'qr_pending' | 'error'
+  connected_at: string | null
+}
+
+interface EmailCfg {
+  id: string
+  name: string
+  provider: 'smtp' | 'gmail'
+  from_email: string
+  smtp_host: string | null
+  is_verified: boolean
+  created_at: string
 }
 
 const PLAN_OPTIONS: Plan[] = ['inicial', 'pro', 'business']
@@ -126,6 +146,49 @@ export default function AdminOrgDetail() {
   })
 
   const emailByUserId = new Map(usersWithEmail.map(u => [u.id, u.email]))
+
+  const { data: waInstances = [] } = useQuery<WaInstance[]>({
+    queryKey: ['admin-org-wa', orgId],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('whatsapp_instances')
+        .select('id, instance_name, phone_number, status, connected_at')
+        .eq('org_id', orgId)
+        .order('created_at')
+      return (data ?? []) as WaInstance[]
+    },
+    enabled: !!orgId,
+    staleTime: 10_000,
+  })
+
+  const { data: emailConfigs = [] } = useQuery<EmailCfg[]>({
+    queryKey: ['admin-org-email', orgId],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('email_configs')
+        .select('id, name, provider, from_email, smtp_host, is_verified, created_at')
+        .eq('org_id', orgId)
+        .order('created_at')
+      return (data ?? []) as EmailCfg[]
+    },
+    enabled: !!orgId,
+    staleTime: 10_000,
+  })
+
+  // Realtime — atualiza conexões sem refresh manual
+  useEffect(() => {
+    if (!orgId) return
+    const ch = supabase
+      .channel(`admin-connections-${orgId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'whatsapp_instances', filter: `org_id=eq.${orgId}` }, () => {
+        qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'email_configs', filter: `org_id=eq.${orgId}` }, () => {
+        qc.invalidateQueries({ queryKey: ['admin-org-email', orgId] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [orgId, qc])
 
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['admin-org', orgId] })
@@ -426,6 +489,110 @@ export default function AdminOrgDetail() {
               : orgStats ? '—' : '…'}
           />
         </div>
+      </div>
+
+      {/* Conexões — WhatsApp + Email */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+        {/* WhatsApp */}
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-[#25D366]/10 flex items-center justify-center">
+                <WhatsappLogo size={14} weight="fill" className="text-[#25D366]" />
+              </div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">WhatsApp</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground tabular-nums">{waInstances.length} instância{waInstances.length !== 1 ? 's' : ''}</span>
+              <span className="flex items-center gap-1 text-[10px] text-[#25D366] font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#25D366] animate-pulse" />
+                live
+              </span>
+            </div>
+          </div>
+          {waInstances.length === 0 ? (
+            <div className="px-5 py-6 flex flex-col items-center gap-2 text-muted-foreground/50">
+              <Plugs size={24} />
+              <p className="text-xs">Nenhuma instância conectada</p>
+            </div>
+          ) : (
+            <div className="divide-y">
+              {waInstances.map(inst => {
+                const statusMap = {
+                  connected:    { label: 'Conectado',    cls: 'bg-green-500/10 text-green-600 border-green-500/20',  icon: <WifiHigh size={11} weight="bold" /> },
+                  disconnected: { label: 'Desconectado', cls: 'bg-muted text-muted-foreground border-border',          icon: <WifiSlash size={11} weight="bold" /> },
+                  qr_pending:   { label: 'Aguard. QR',   cls: 'bg-amber-500/10 text-amber-600 border-amber-500/20',  icon: <QrCode size={11} weight="bold" /> },
+                  error:        { label: 'Erro',          cls: 'bg-red-500/10 text-red-500 border-red-500/20',        icon: <SmileyXEyes size={11} weight="bold" /> },
+                }[inst.status] ?? { label: inst.status, cls: 'bg-muted text-muted-foreground border-border', icon: null }
+                return (
+                  <div key={inst.id} className="px-5 py-3 flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">{inst.instance_name}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {inst.phone_number ?? (inst.status === 'connected' ? '—' : 'Sem número')}
+                      </p>
+                    </div>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusMap.cls}`}>
+                      {statusMap.icon}{statusMap.label}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Email */}
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-brand-blue/10 flex items-center justify-center">
+                <EnvelopeSimple size={14} weight="fill" className="text-brand-blue" />
+              </div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Email</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground tabular-nums">{emailConfigs.length} conta{emailConfigs.length !== 1 ? 's' : ''}</span>
+              <span className="flex items-center gap-1 text-[10px] text-brand-blue font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-brand-blue animate-pulse" />
+                live
+              </span>
+            </div>
+          </div>
+          {emailConfigs.length === 0 ? (
+            <div className="px-5 py-6 flex flex-col items-center gap-2 text-muted-foreground/50">
+              <EnvelopeSimple size={24} />
+              <p className="text-xs">Nenhuma conta de email configurada</p>
+            </div>
+          ) : (
+            <div className="divide-y">
+              {emailConfigs.map(cfg => (
+                <div key={cfg.id} className="px-5 py-3 flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-medium truncate">{cfg.name}</p>
+                      {cfg.is_verified && (
+                        <CheckCircle size={12} weight="fill" className="text-green-500 flex-shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground truncate">{cfg.from_email || cfg.smtp_host || '—'}</p>
+                  </div>
+                  {cfg.provider === 'gmail' ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-red-500/10 text-red-500 border-red-500/20">
+                      <GoogleLogo size={10} weight="bold" /> Gmail
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-brand-blue/10 text-brand-blue border-brand-blue/20">
+                      <EnvelopeSimple size={10} weight="bold" /> SMTP
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
       </div>
 
       {/* Usuários */}
