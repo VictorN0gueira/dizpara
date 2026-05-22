@@ -193,7 +193,28 @@ Deno.serve(async (req) => {
   // Velocidade efetiva: nunca mais rápida que o teto do warm-up.
   const sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
   const speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
+
+  // ─── Check de warmup por instância (multi-campanha) ──────────────────────
+  // Se warmup ativo, soma o sent_today de todas as outras campanhas ativas na
+  // mesma instância hoje para evitar que múltiplas campanhas coletivamente
+  // ultrapassem o limite diário de aquecimento do número.
+  let instanceSentToday = sentToday
+  if (warmup.isWarmup) {
+    const { data: instanceTotal } = await supabase
+      .rpc('get_instance_sent_today', {
+        p_instance_id: instance.id,
+        p_exclude_campaign: campaign_id,
+        p_today: today,
+      })
+    if (typeof instanceTotal === 'number') {
+      instanceSentToday = sentToday + instanceTotal
+    }
+  }
+
   // Limite diário efetivo: o MENOR entre o da campanha e o do warm-up.
+  // O warmup usa instanceSentToday (total da instância), não só desta campanha.
+  const warmupLimitHit = warmup.isWarmup && instanceSentToday >= warmup.maxPerDay
+  const campaignLimitHit = campaignDailyLimit !== null && sentToday >= campaignDailyLimit
   const dailyLimit: number | null = (() => {
     const campLimit = campaignDailyLimit ?? Infinity
     const eff = Math.min(campLimit, warmup.maxPerDay)
@@ -243,7 +264,8 @@ Deno.serve(async (req) => {
   }
 
   // Verificar limite diário (campanha OU warm-up — o que for menor)
-  if (dailyLimit !== null && sentToday >= dailyLimit) {
+  // Para warmup: checa instanceSentToday (todos as campanhas na mesma instância hoje)
+  if (warmupLimitHit || campaignLimitHit || (dailyLimit !== null && sentToday >= dailyLimit)) {
     // Pausar até o reset diário de sent_today
     await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
     await supabase.from('notifications').insert({
@@ -276,21 +298,33 @@ Deno.serve(async (req) => {
     }).eq('id', campaign_id)
   }
 
-  // Buscar próximo lote de destinatários pendentes
-  const { data: recipients } = await supabase
-    .from('campaign_recipients')
-    .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp)')
-    .eq('campaign_id', campaign_id)
-    .eq('status', 'pendente')
-    .limit(batchSize)
+  // ── Claim atômico de destinatários (FOR UPDATE SKIP LOCKED) ─────────────────
+  // Previne envios duplicados se duas invocações rodarem em paralelo
+  // (ex: usuário clica "Retomar" enquanto a auto-chain ainda está rodando).
+  const { data: claimedRows, error: claimErr } = await supabase
+    .rpc('claim_campaign_recipients', { p_campaign_id: campaign_id, p_batch_size: batchSize })
+
+  if (claimErr) {
+    console.error('claim_campaign_recipients failed:', claimErr)
+  }
+
+  // Buscar dados completos (leads) para os IDs claimados
+  const claimedIds = (claimedRows ?? []).map((r: { id: string }) => r.id)
+  const { data: recipients } = claimedIds.length > 0
+    ? await supabase
+        .from('campaign_recipients')
+        .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp)')
+        .in('id', claimedIds)
+    : { data: [] }
 
   if (!recipients || recipients.length === 0) {
-    // Sem pendentes → finalizar se não estiver finalizada
+    // Sem pendentes → finalizar se não houver também records em processamento
+    // (inclui 'processando' para não marcar concluída enquanto outra invocação ainda processa)
     const { count: stillPending } = await supabase
       .from('campaign_recipients')
       .select('*', { count: 'exact', head: true })
       .eq('campaign_id', campaign_id)
-      .eq('status', 'pendente')
+      .in('status', ['pendente', 'processando'])
 
     if (!stillPending || stillPending === 0) {
       const { data: finalCampaign } = await supabase
@@ -559,17 +593,25 @@ Deno.serve(async (req) => {
     }).eq('id', campaign_id)
   }
 
-  // Verificar se há mais pendentes
-  const { count: remaining } = await supabase
+  // Verificar se há mais pendentes para scheduling
+  const { count: pendingCount } = await supabase
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', campaign_id)
     .eq('status', 'pendente')
 
-  // Verificar se atingiu limite diário neste lote
-  const hitDailyLimit = dailyLimit !== null && (sentToday + sent) >= dailyLimit
+  // Para decisão de conclusão: inclui 'processando' (outra invocação pode estar rodando)
+  const { count: remaining } = await supabase
+    .from('campaign_recipients')
+    .select('*', { count: 'exact', head: true })
+    .eq('campaign_id', campaign_id)
+    .in('status', ['pendente', 'processando'])
 
-  if (remaining && remaining > 0) {
+  // Verificar se atingiu limite diário neste lote
+  const hitDailyLimit = (campaignDailyLimit !== null && (sentToday + sent) >= campaignDailyLimit)
+    || (warmup.isWarmup && (instanceSentToday + sent) >= warmup.maxPerDay)
+
+  if (pendingCount && pendingCount > 0) {
     if (hitDailyLimit) {
       // Pausar por limite diário — retoma automaticamente à meia-noite
       await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
@@ -595,6 +637,10 @@ Deno.serve(async (req) => {
       await antibanDelay(Math.min(speedCfg.baseMs, 70_000), randomInterval)
       await scheduleNextBatch(campaign_id)
     }
+  } else if (remaining && remaining > 0) {
+    // Nenhum 'pendente' mas há 'processando' — outra invocação ainda está rodando.
+    // Não marcar concluída: a outra invocação vai finalizar quando terminar.
+    // (remaining aqui = contagem de 'pendente' + 'processando')
   } else {
     // Tudo enviado → finalizar campanha
     const { data: finalCampaign } = await supabase
@@ -616,7 +662,7 @@ Deno.serve(async (req) => {
     )
   }
 
-  return new Response(JSON.stringify({ sent, failed, remaining: remaining ?? 0 }), {
+  return new Response(JSON.stringify({ sent, failed, remaining: pendingCount ?? 0 }), {
     headers: { ...CORS, 'Content-Type': 'application/json' },
   })
 })

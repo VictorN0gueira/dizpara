@@ -255,20 +255,29 @@ Deno.serve(async (req) => {
     }).eq('id', campaign_id)
   }
 
-  const { data: recipients } = await supabase
-    .from('campaign_recipients')
-    .select('id, lead_id, leads(name, email, phone, city, category, unsubscribed_email)')
-    .eq('campaign_id', campaign_id)
-    .eq('status', 'pendente')
-    .limit(batchSize)
+  // ── Claim atômico (FOR UPDATE SKIP LOCKED) — previne envios duplicados ──────
+  const { data: claimedRows, error: claimErr } = await supabase
+    .rpc('claim_campaign_recipients', { p_campaign_id: campaign_id, p_batch_size: batchSize })
+
+  if (claimErr) {
+    console.error('claim_campaign_recipients failed:', claimErr)
+  }
+
+  const claimedIds = (claimedRows ?? []).map((r: { id: string }) => r.id)
+  const { data: recipients } = claimedIds.length > 0
+    ? await supabase
+        .from('campaign_recipients')
+        .select('id, lead_id, leads(name, email, phone, city, category, unsubscribed_email)')
+        .in('id', claimedIds)
+    : { data: [] }
 
   if (!recipients || recipients.length === 0) {
-    // Double-check with a count query to guard against race conditions
+    // Inclui 'processando' para não marcar concluída enquanto outra invocação está rodando
     const { count: stillPending } = await supabase
       .from('campaign_recipients')
       .select('*', { count: 'exact', head: true })
       .eq('campaign_id', campaign_id)
-      .eq('status', 'pendente')
+      .in('status', ['pendente', 'processando'])
 
     if (!stillPending || stillPending === 0) {
       const { data: finalCampaign } = await supabase
@@ -524,13 +533,21 @@ Deno.serve(async (req) => {
   // Verificar se atingiu limite diário neste lote
   const hitDailyLimit = dailyLimit !== null && newSentToday >= dailyLimit
 
-  const { count } = await supabase
+  // pendingCount: usado para decidir se há mais pra enviar (agendar próximo lote)
+  const { count: pendingCount } = await supabase
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', campaign_id)
     .eq('status', 'pendente')
 
-  if (count && count > 0) {
+  // count: inclui 'processando' para não marcar concluída cedo demais
+  const { count } = await supabase
+    .from('campaign_recipients')
+    .select('*', { count: 'exact', head: true })
+    .eq('campaign_id', campaign_id)
+    .in('status', ['pendente', 'processando'])
+
+  if (pendingCount && pendingCount > 0) {
     if (hitDailyLimit) {
       // Pausa por limite diário — retoma automaticamente à meia-noite
       await supabase.from('campaigns').update({
@@ -548,6 +565,9 @@ Deno.serve(async (req) => {
       // Mais destinatários pendentes → encadear próxima invocação
       await scheduleNextBatch(campaign_id)
     }
+  } else if (count && count > 0) {
+    // Nenhum 'pendente' mas há 'processando' — outra invocação ainda está rodando.
+    // A outra invocação vai finalizar a campanha quando terminar.
   } else {
     const { data: finalCampaign } = await supabase
       .from('campaigns')
