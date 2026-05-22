@@ -150,10 +150,9 @@ export default function CampaignDetailPage() {
             if (!old) return old
             return { ...old, ...(payload.new as DbCampaign) }
           })
-          // Revalidar quando concluída para parar subscription
-          if (payload.new.status === 'concluida') {
-            qc.invalidateQueries({ queryKey: ['campaign', id] })
-          }
+          // Invalidar em qualquer mudança de status para manter lista e estatísticas sincronizadas
+          qc.invalidateQueries({ queryKey: ['campaign', id] })
+          qc.invalidateQueries({ queryKey: ['campaigns'] })
         }
       )
       .subscribe()
@@ -169,23 +168,21 @@ export default function CampaignDetailPage() {
       const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 
-      const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+      // Fire-and-forget: a edge function gerencia os erros internamente (pausa campanha +
+      // notificação). Não aguardar o lote completo — o botão ficaria travado por minutos.
+      fetch(`${supabaseUrl}/functions/v1/${fn}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ campaign_id: id }),
-      })
-
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error ?? 'Erro ao disparar')
-      }
-      return res.json()
+      }).catch(() => {})
     },
     onSuccess: () => {
       toast.success('Campanha disparada!')
+      // Atualização otimista: mostra 'enviando' imediatamente sem aguardar refetch
+      qc.setQueryData<DbCampaign>(['campaign', id], old => old ? { ...old, status: 'enviando' } : old)
       invalidateCampaigns(qc)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -217,27 +214,25 @@ export default function CampaignDetailPage() {
     mutationFn: async () => {
       const { error } = await db.rpc('resume_campaign', { p_id: id! })
       if (error) throw new Error(error.message)
-
+      // RPC alterou status para 'enviando' no banco — agora dispara a edge function sem aguardar
       const { data: { session } } = await supabase.auth.getSession()
-      if (!session) throw new Error('Não autenticado')
-      const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-      const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({ campaign_id: id }),
-      })
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error ?? 'Erro ao retomar')
+      if (session) {
+        const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
+        const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+        fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ campaign_id: id }),
+        }).catch(() => {})
       }
-      return res.json()
     },
     onSuccess: () => {
       toast.success('Campanha retomada — continuando de onde parou')
+      // Atualização otimista: a RPC já mudou o status — reflete na UI imediatamente
+      qc.setQueryData<DbCampaign>(['campaign', id], old => old ? { ...old, status: 'enviando', pause_reason: null } : old)
       invalidateCampaigns(qc)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -275,30 +270,24 @@ export default function CampaignDetailPage() {
       // Reset campaign to rascunho so send-email picks it up
       await db.from('campaigns').update({ status: 'rascunho' }).eq('id', id!)
 
-      // Immediately re-dispatch
+      // Fire-and-forget: inicia envio sem aguardar o lote completo
       const { data: { session } } = await supabase.auth.getSession()
-      if (!session) throw new Error('Não autenticado')
-
-      const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-
-      const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({ campaign_id: id }),
-      })
-
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error ?? 'Erro ao reenviar')
+      if (session) {
+        const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
+        const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+        fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ campaign_id: id }),
+        }).catch(() => {})
       }
-      return res.json()
     },
     onSuccess: () => {
       toast.success('Reenvio das falhas iniciado!')
+      qc.setQueryData<DbCampaign>(['campaign', id], old => old ? { ...old, status: 'enviando' } : old)
       invalidateCampaigns(qc)
     },
     onError: (err: Error) => toast.error(err.message),
