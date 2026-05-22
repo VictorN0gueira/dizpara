@@ -288,7 +288,7 @@ export default function CampaignsPage() {
                     <th className="text-left px-5 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-8">#</th>
                     <th className="text-left px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Campanha</th>
                     <th className="text-right px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Enviados</th>
-                    <th className="text-right px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Entrega</th>
+                    <th className="text-right px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Entrega / Progresso</th>
                     <th className="text-right px-4 py-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
                       <span className="flex items-center justify-end gap-1"><Eye size={10} /> Abertura</span>
                     </th>
@@ -300,7 +300,10 @@ export default function CampaignsPage() {
                 <tbody className="divide-y divide-border/50">
                   {analyticsData.map((c, idx) => {
                     const sent = c.sent_count || 0
-                    const delivery = sent + c.failed_count > 0 ? Math.round((sent / (sent + c.failed_count)) * 100) : 0
+                    const isConcluida = c.status === 'concluida'
+                    const delivery = isConcluida
+                      ? (sent + c.failed_count > 0 ? Math.round((sent / (sent + c.failed_count)) * 100) : 0)
+                      : (c.total_recipients > 0 ? Math.round((sent / c.total_recipients) * 100) : 0)
                     const openRate = c.channel === 'email' && sent > 0 ? Math.round(((c.open_count || 0) / sent) * 100) : null
                     const clickRate = c.channel === 'email' && sent > 0 ? Math.round(((c.click_count || 0) / sent) * 100) : null
                     const maxSent = analyticsData[0]?.sent_count || 1
@@ -325,9 +328,12 @@ export default function CampaignsPage() {
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums font-semibold text-sm">{formatNumber(sent)}</td>
                         <td className="px-4 py-3 text-right">
-                          <span className={`text-sm font-bold tabular-nums ${delivery >= 90 ? 'text-green-600' : delivery >= 70 ? 'text-amber-500' : 'text-destructive'}`}>
+                          <span className={`text-sm font-bold tabular-nums ${isConcluida ? (delivery >= 90 ? 'text-green-600' : delivery >= 70 ? 'text-amber-500' : 'text-destructive') : 'text-brand-blue'}`}>
                             {delivery}%
                           </span>
+                          {!isConcluida && (
+                            <div className="text-[9px] text-muted-foreground/60 leading-none mt-0.5">progresso</div>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right">
                           {openRate !== null ? (
@@ -487,9 +493,15 @@ function CampaignRow({
   const isEmail = c.channel === 'email'
   const canSend = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'erro'
   const canEdit = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'agendada'
+  const isCompleted = c.status === 'concluida'
+  const completionRate = c.total_recipients > 0
+    ? Math.round((c.sent_count / c.total_recipients) * 100)
+    : null
   const deliveryRate = c.sent_count + c.failed_count > 0
     ? Math.round((c.sent_count / (c.sent_count + c.failed_count)) * 100)
     : null
+  const displayRate = isCompleted ? deliveryRate : completionRate
+  const rateLabel = isCompleted ? 'entrega' : 'progresso'
 
   return (
     <div className="flex items-center gap-4 px-5 py-4 hover:bg-muted/20 transition-colors group">
@@ -541,16 +553,16 @@ function CampaignRow({
           )}
         </div>
 
-        {/* Delivery rate bar */}
-        {deliveryRate !== null && (
+        {/* Progress / delivery bar */}
+        {displayRate !== null && (
           <div className="flex items-center gap-2 mt-2">
             <div className="flex-1 max-w-32 h-1 bg-muted rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full ${deliveryRate === 100 ? 'bg-green-500' : deliveryRate > 50 ? 'bg-brand-cyan' : 'bg-amber-400'}`}
-                style={{ width: `${deliveryRate}%` }}
+                className={`h-full rounded-full ${isCompleted ? (displayRate === 100 ? 'bg-green-500' : displayRate > 50 ? 'bg-brand-cyan' : 'bg-amber-400') : 'bg-brand-blue/60'}`}
+                style={{ width: `${displayRate}%` }}
               />
             </div>
-            <span className="text-[10px] text-muted-foreground tabular-nums">{deliveryRate}%</span>
+            <span className="text-[10px] text-muted-foreground tabular-nums">{displayRate}% <span className="opacity-60">{rateLabel}</span></span>
           </div>
         )}
       </div>
