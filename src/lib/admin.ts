@@ -66,7 +66,7 @@ export async function adminRead<T = unknown>(
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Sessão inválida — faça login novamente')
 
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-read`, {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-actions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
