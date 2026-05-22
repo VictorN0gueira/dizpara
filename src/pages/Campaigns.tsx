@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
@@ -22,6 +22,7 @@ import {
   Eye,
   CursorClick,
   List,
+  Play,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -133,28 +134,22 @@ export default function CampaignsPage() {
     mutationFn: async (campaign: DbCampaign) => {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Não autenticado')
-
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-
-      const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+      // Fire-and-forget — edge function pode demorar minutos (anti-ban lento)
+      fetch(`${supabaseUrl}/functions/v1/${fn}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`,
-        },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
         body: JSON.stringify({ campaign_id: campaign.id }),
-      })
-
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error ?? 'Erro ao disparar campanha')
-      }
+      }).catch(() => {})
     },
     onMutate: (campaign) => {
       setSendingIds(prev => new Set([...prev, campaign.id]))
-      const toastId = toast.loading(`Disparando "${campaign.name}"...`)
-      return { toastId }
+      qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
+        ['campaigns', org?.id, page],
+        old => old ? { ...old, campaigns: old.campaigns.map(c => c.id === campaign.id ? { ...c, status: 'enviando' as CampaignStatus } : c) } : old
+      )
+      return { toastId: toast.loading(`Disparando "${campaign.name}"...`) }
     },
     onSuccess: (_, campaign, context) => {
       setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
@@ -163,9 +158,68 @@ export default function CampaignsPage() {
     },
     onError: (err: Error, campaign, context) => {
       setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
+      invalidateCampaigns(qc)
       toast.error(err.message, { id: context?.toastId })
     },
   })
+
+  const resumeMutation = useMutation({
+    mutationFn: async (campaign: DbCampaign) => {
+      const { error } = await db.rpc('resume_campaign', { p_id: campaign.id })
+      if (error) throw error
+      const { data: { session } } = await supabase.auth.getSession()
+      if (session) {
+        const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+        const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+        fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+          body: JSON.stringify({ campaign_id: campaign.id }),
+        }).catch(() => {})
+      }
+    },
+    onMutate: (campaign) => {
+      setSendingIds(prev => new Set([...prev, campaign.id]))
+      qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
+        ['campaigns', org?.id, page],
+        old => old ? { ...old, campaigns: old.campaigns.map(c => c.id === campaign.id ? { ...c, status: 'enviando' as CampaignStatus, pause_reason: null } : c) } : old
+      )
+      return { toastId: toast.loading(`Retomando "${campaign.name}"...`) }
+    },
+    onSuccess: (_, campaign, context) => {
+      setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
+      invalidateCampaigns(qc)
+      toast.success('Campanha retomada!', { id: context?.toastId })
+    },
+    onError: (err: Error, campaign, context) => {
+      setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
+      invalidateCampaigns(qc)
+      toast.error(err.message, { id: context?.toastId })
+    },
+  })
+
+  // Realtime: atualiza status e contadores de campanhas em tempo real
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel(`campaigns-list-${org.id}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'campaigns',
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        const updated = payload.new as DbCampaign
+        qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
+          ['campaigns', org.id, page],
+          old => old
+            ? { ...old, campaigns: old.campaigns.map(c => c.id === updated.id ? { ...c, ...updated } : c) }
+            : old
+        )
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, page, qc])
 
   function handleDuplicate(c: DbCampaign) {
     setPrefill({
@@ -407,6 +461,7 @@ export default function CampaignsPage() {
                     onConfirm: () => deleteMutation.mutate(c.id),
                   })}
                   onSend={() => sendMutation.mutate(c)}
+                  onResume={() => resumeMutation.mutate(c)}
                   onDuplicate={() => handleDuplicate(c)}
                   onEdit={() => handleEdit(c)}
                   sending={sendingIds.has(c.id)}
@@ -478,6 +533,7 @@ function CampaignRow({
   campaign: c,
   onDelete,
   onSend,
+  onResume,
   onDuplicate,
   onEdit,
   sending,
@@ -485,13 +541,13 @@ function CampaignRow({
   campaign: DbCampaign
   onDelete: () => void
   onSend: () => void
+  onResume: () => void
   onDuplicate: () => void
   onEdit: () => void
   sending: boolean
 }) {
   const s = statusConfig[c.status]
   const isEmail = c.channel === 'email'
-  const canSend = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'erro'
   const canEdit = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'agendada'
   const isCompleted = c.status === 'concluida'
   const completionRate = c.total_recipients > 0
@@ -576,7 +632,20 @@ function CampaignRow({
 
       {/* Hover actions */}
       <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        {canSend && (
+        {c.status === 'pausada' && (
+          <Button
+            size="sm"
+            className="h-8 text-xs gap-1 bg-green-600 hover:bg-green-700 text-white"
+            onClick={onResume}
+            disabled={sending}
+          >
+            {sending
+              ? <><span className="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Retomando...</>
+              : <><Play size={12} weight="fill" /> Retomar</>
+            }
+          </Button>
+        )}
+        {(c.status === 'rascunho' || c.status === 'erro') && (
           <Button
             size="sm"
             className="h-8 text-xs gap-1"
