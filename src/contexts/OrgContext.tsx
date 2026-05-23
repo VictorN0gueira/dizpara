@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
 import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
@@ -50,20 +50,29 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const [subscription, setSubscription] = useState<DbSubscription | null>(null)
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
+  const prevUserIdRef = React.useRef<string | undefined>(undefined)
 
   useEffect(() => {
     if (!user) {
+      prevUserIdRef.current = undefined
       setOrg(null)
       setSubscription(null)
       setLoading(false)
       return
     }
 
-    // Reseta org/subscription imediatamente ao trocar de usuário para evitar
-    // flash de dados do usuário anterior.
-    setOrg(null)
-    setSubscription(null)
-    setLoading(true)
+    const userChanged = prevUserIdRef.current !== user.id
+    prevUserIdRef.current = user.id
+
+    // Reseta estado imediatamente ao trocar de usuário (evita flash de dados do usuário anterior).
+    // Em re-fetches manuais (tick++) mantém dados anteriores visíveis sem spinner.
+    if (userChanged) {
+      setOrg(null)
+      setSubscription(null)
+      setLoading(true)
+    } else if (!org) {
+      setLoading(true)
+    }
 
     let ignore = false
 
