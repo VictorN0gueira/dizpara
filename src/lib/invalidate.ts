@@ -49,3 +49,12 @@ export function invalidateConnections(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['email-configs'] })           // Connections.tsx + CampaignCreateModal
   qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })      // Connections.tsx + CampaignCreateModal
 }
+
+export function invalidatePipeline(qc: QueryClient, orgId?: string, status?: string) {
+  if (orgId && status) {
+    qc.invalidateQueries({ queryKey: ['pipeline', orgId, status] })
+  } else {
+    qc.invalidateQueries({ queryKey: ['pipeline'] })              // todas as colunas
+  }
+  qc.invalidateQueries({ queryKey: ['pipeline-stages'] })         // configuração de colunas
+}

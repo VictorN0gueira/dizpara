@@ -33,6 +33,7 @@ const LeadGroupDetailPage = lazy(() => import('@/pages/LeadGroupDetail'))
 const AutomationsPage = lazy(() => import('@/pages/Automations'))
 const SmartListsPage  = lazy(() => import('@/pages/SmartLists'))
 const FormsPage       = lazy(() => import('@/pages/Forms'))
+const PipelinePage    = lazy(() => import('@/pages/Pipeline'))
 
 // Lazy — admin pages
 const AdminDashboardPage = lazy(() => import('@/pages/admin/AdminDashboard'))
@@ -131,6 +132,7 @@ export default function App() {
         >
           <Route path="/dashboard" element={<Suspense fallback={<PageLoadingFallback />}><DashboardPage /></Suspense>} />
           <Route path="/leads" element={<Suspense fallback={<PageLoadingFallback />}><LeadsPage /></Suspense>} />
+          <Route path="/pipeline" element={<Suspense fallback={<PageLoadingFallback />}><PipelinePage /></Suspense>} />
           <Route path="/groups" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupsPage /></Suspense>} />
           <Route path="/groups/:id" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupDetailPage /></Suspense>} />
           <Route path="/smart-lists" element={<Suspense fallback={<PageLoadingFallback />}><SmartListsPage /></Suspense>} />

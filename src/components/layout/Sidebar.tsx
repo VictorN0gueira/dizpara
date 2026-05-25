@@ -22,6 +22,7 @@ import {
   Star,
   Funnel,
   FileText,
+  Kanban,
 } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
@@ -53,6 +54,7 @@ const navGroups: NavGroup[] = [
     label: 'Prospecção',
     items: [
       { label: 'Leads', href: '/leads', icon: Users },
+      { label: 'Pipeline', href: '/pipeline', icon: Kanban },
       { label: 'Favoritos', href: '/leads?fav=true', icon: Star },
       { label: 'Grupos', href: '/groups', icon: UsersThree },
       { label: 'Smart Lists', href: '/smart-lists', icon: Funnel },
