@@ -79,6 +79,13 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
     })
   }, [])
 
+  // Fecha no Escape
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', handler)
+    return () => document.removeEventListener('keydown', handler)
+  }, [onClose])
+
   // Pre-fill custom fields when editing
   useEffect(() => {
     if (lead?.custom_fields) {

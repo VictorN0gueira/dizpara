@@ -82,6 +82,13 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const [notesDirty, setNotesDirty] = useState(false)
   useEffect(() => { setNotes(lead.notes ?? ''); setNotesDirty(false) }, [lead.id, lead.notes])
 
+  // Fecha no Escape
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', handler)
+    return () => document.removeEventListener('keydown', handler)
+  }, [onClose])
+
   const saveNotesMutation = useMutation({
     mutationFn: async () => {
       const trimmed = notes.trim()

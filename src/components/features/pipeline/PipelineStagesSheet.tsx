@@ -38,6 +38,14 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
   const [draft, setDraft] = useState<PipelineStage[]>(DEFAULTS)
   const draftInitialized = useRef(false)
 
+  // Fecha no Escape
+  useEffect(() => {
+    if (!open) return
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', handler)
+    return () => document.removeEventListener('keydown', handler)
+  }, [open, onClose])
+
   // Quando o painel fecha, reseta a flag para que na próxima abertura o draft seja recarregado
   useEffect(() => {
     if (!open) draftInitialized.current = false
@@ -109,7 +117,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
           <h2 className="font-semibold text-base">Configurar colunas</h2>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose} aria-label="Fechar">
             <X size={16} />
           </Button>
         </div>

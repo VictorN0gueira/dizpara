@@ -288,7 +288,7 @@ async function executeSingleAction(
         await actionAddTag(supabase, triggerWithAction, lead, depth)
         break
       case 'change_status':
-        await actionChangeStatus(supabase, triggerWithAction, lead)
+        await actionChangeStatus(supabase, triggerWithAction, lead, depth)
         break
       case 'remove_tag':
         await actionRemoveTag(supabase, triggerWithAction, lead)
@@ -434,6 +434,7 @@ async function actionChangeStatus(
   supabase: ReturnType<typeof createClient>,
   trigger: Trigger,
   lead: Lead,
+  depth = 0,
 ) {
   const payload = trigger.action_payload as { status?: string }
   if (!payload.status) return
