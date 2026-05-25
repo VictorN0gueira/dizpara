@@ -78,7 +78,7 @@ export function KanbanColumn({
       ref={setNodeRef}
       style={dropStyle}
       className={[
-        'flex flex-col flex-none w-[17rem] h-full rounded-xl border-2 transition-colors duration-150 p-2',
+        'flex flex-col flex-1 min-w-[15rem] h-full rounded-xl border-2 transition-colors duration-150 p-2',
         isOver ? 'border-dashed' : 'border-transparent',
       ].join(' ')}
     >

@@ -175,7 +175,7 @@ export default function Pipeline() {
       </div>
 
       {/* Board */}
-      <div className="flex-1 min-h-0 overflow-x-auto px-6 py-4">
+      <div className="flex-1 min-h-0 overflow-x-auto px-4 py-3">
         <KanbanBoard
           stages={stages ?? DEFAULT_STAGES}
           orgId={org.id}

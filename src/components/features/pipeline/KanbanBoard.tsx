@@ -124,7 +124,7 @@ export function KanbanBoard({
 
   return (
     <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="flex gap-3 h-full">
+      <div className="flex gap-3 h-full w-full">
         {sortedStages.map(stage => (
           <KanbanColumn
             key={stage.status}
