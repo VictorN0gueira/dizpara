@@ -131,6 +131,10 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
           }
         },
       )
+      // Otimismo: badge "Favoritos" na sidebar — reflete antes do RPC responder
+      qc.setQueryData<number>(['leads-favorites-count', lead.org_id], old =>
+        typeof old === 'number' ? Math.max(0, lead.is_favorite ? old - 1 : old + 1) : old
+      )
       return { snapshot }
     },
     onSuccess: (newState) => {

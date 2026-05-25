@@ -43,7 +43,7 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
     e.stopPropagation()
     const newFav = !lead.is_favorite
 
-    // Atualização otimista: reflete na UI antes da resposta do servidor
+    // Otimismo: cards do kanban
     qc.setQueriesData<ColData>(
       { queryKey: ['pipeline'], type: 'active' },
       old => {
@@ -58,11 +58,19 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
       }
     )
 
+    // Otimismo: badge "Favoritos" na sidebar
+    qc.setQueryData<number>(['leads-favorites-count', lead.org_id], old =>
+      typeof old === 'number' ? Math.max(0, newFav ? old + 1 : old - 1) : old
+    )
+
     try {
       await db.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
+      // Sincroniza contador com o servidor (pode ter divergido por corridas)
+      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
     } catch {
-      // Rollback: força refetch para recuperar estado real
+      // Rollback total
       qc.invalidateQueries({ queryKey: ['pipeline'] })
+      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
       toast.error('Erro ao atualizar favorito')
     }
   }
