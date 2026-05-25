@@ -54,11 +54,12 @@ const statusOptions: { value: LeadStatus; label: string }[] = [
 
 interface Props {
   lead?: DbLead
+  defaultStatus?: LeadStatus
   onClose: () => void
   onSuccess: () => void
 }
 
-export function LeadFormModal({ lead, onClose, onSuccess }: Props) {
+export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props) {
   const { org } = useOrg()
   const isEditing = !!lead
   const [step, setStep] = useState(0)
@@ -99,7 +100,7 @@ export function LeadFormModal({ lead, onClose, onSuccess }: Props) {
     defaultValues: {
       name: '', email: '', phone: '', category: '',
       address: '', city: '', state: '', website: '',
-      rating: '', status: 'novo', tags: '',
+      rating: '', status: defaultStatus ?? 'novo', tags: '',
     },
   })
 

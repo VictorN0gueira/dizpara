@@ -64,7 +64,13 @@ export default function Pipeline() {
         (payload) => {
           const oldStatus = (payload.old as Partial<DbLead>)?.status
           const newStatus = (payload.new as Partial<DbLead>)?.status
-          if (oldStatus) qc.invalidateQueries({ queryKey: ['pipeline', org.id, oldStatus] })
+          // Com REPLICA IDENTITY FULL (migration 059) oldStatus sempre vem preenchido.
+          // Fallback: invalida todas as colunas caso a identidade ainda não tenha propagado.
+          if (oldStatus) {
+            qc.invalidateQueries({ queryKey: ['pipeline', org.id, oldStatus] })
+          } else {
+            qc.invalidateQueries({ queryKey: ['pipeline', org.id] })
+          }
           if (newStatus && newStatus !== oldStatus)
             qc.invalidateQueries({ queryKey: ['pipeline', org.id, newStatus] })
         }
@@ -214,6 +220,7 @@ export default function Pipeline() {
       {/* Modal de novo lead com status pré-definido */}
       {newLeadStatus && (
         <LeadFormModal
+          defaultStatus={newLeadStatus}
           onClose={() => setNewLeadStatus(null)}
           onSuccess={() => {
             setNewLeadStatus(null)

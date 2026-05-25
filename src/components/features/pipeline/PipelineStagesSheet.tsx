@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowCounterClockwise, FloppyDisk, X } from '@phosphor-icons/react'
@@ -36,8 +36,14 @@ interface PipelineStagesSheetProps {
 export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesSheetProps) {
   const qc = useQueryClient()
   const [draft, setDraft] = useState<PipelineStage[]>(DEFAULTS)
+  const draftInitialized = useRef(false)
 
-  useQuery({
+  // Quando o painel fecha, reseta a flag para que na próxima abertura o draft seja recarregado
+  useEffect(() => {
+    if (!open) draftInitialized.current = false
+  }, [open])
+
+  const { data: stagesData } = useQuery({
     queryKey: ['pipeline-stages', orgId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -47,12 +53,18 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
         .order('position')
       if (error) throw error
       const rows = (data ?? []) as PipelineStage[]
-      const resolved = DEFAULTS.map(d => rows.find(r => r.status === d.status) ?? d)
-      setDraft(resolved)
-      return resolved
+      return DEFAULTS.map(d => rows.find(r => r.status === d.status) ?? d)
     },
     enabled: open,
   })
+
+  // Inicializa o draft apenas uma vez por abertura do painel — evita resetar edições em andamento
+  useEffect(() => {
+    if (stagesData && !draftInitialized.current) {
+      setDraft(stagesData)
+      draftInitialized.current = true
+    }
+  }, [stagesData])
 
   const saveMutation = useMutation({
     mutationFn: async (stages: PipelineStage[]) => {
