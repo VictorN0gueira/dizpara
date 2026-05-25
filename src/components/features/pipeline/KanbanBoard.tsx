@@ -2,6 +2,7 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  pointerWithin,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -36,7 +37,6 @@ export function KanbanBoard({
   stages, orgId, search, tagFilter, minScore, onCardClick, onAddLead,
 }: KanbanBoardProps) {
   const qc = useQueryClient()
-  const [activeId, setActiveId]         = useState<string | null>(null)
   const [activeLead, setActiveLead]     = useState<DbLead | null>(null)
   const [activeColor, setActiveColor]   = useState('#09C0E0')
 
@@ -47,7 +47,6 @@ export function KanbanBoard({
   function handleDragStart(event: DragStartEvent) {
     const lead = event.active.data.current?.lead as DbLead | undefined
     if (!lead) return
-    setActiveId(lead.id)
     setActiveLead(lead)
     const stage = stages.find(s => s.status === lead.status)
     if (stage) setActiveColor(stage.color)
@@ -55,7 +54,6 @@ export function KanbanBoard({
 
   async function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event
-    setActiveId(null)
     setActiveLead(null)
 
     if (!over) return
@@ -86,7 +84,7 @@ export function KanbanBoard({
   const sortedStages = [...stages].sort((a, b) => a.position - b.position)
 
   return (
-    <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+    <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
       <div className="flex gap-3 h-full">
         {sortedStages.map(stage => (
           <KanbanColumn
@@ -98,7 +96,6 @@ export function KanbanBoard({
             minScore={minScore}
             onCardClick={onCardClick}
             onAddLead={onAddLead}
-            activeId={activeId}
           />
         ))}
       </div>

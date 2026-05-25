@@ -18,11 +18,10 @@ interface KanbanColumnProps {
   minScore: number
   onCardClick: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
-  activeId: string | null
 }
 
 export function KanbanColumn({
-  stage, orgId, search, tagFilter, minScore, onCardClick, onAddLead, activeId,
+  stage, orgId, search, tagFilter, minScore, onCardClick, onAddLead,
 }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.status })
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -124,21 +123,14 @@ export function KanbanColumn({
           </div>
         ) : (
           <>
-            {leads.map(lead =>
-              lead.id !== activeId ? (
-                <KanbanCard
-                  key={lead.id}
-                  lead={lead}
-                  stageColor={stage.color}
-                  onClick={onCardClick}
-                />
-              ) : (
-                <div
-                  key={lead.id}
-                  className="h-[130px] rounded-xl border-2 border-dashed border-border/40 bg-muted/20"
-                />
-              )
-            )}
+            {leads.map(lead => (
+              <KanbanCard
+                key={lead.id}
+                lead={lead}
+                stageColor={stage.color}
+                onClick={onCardClick}
+              />
+            ))}
           </>
         )}
 

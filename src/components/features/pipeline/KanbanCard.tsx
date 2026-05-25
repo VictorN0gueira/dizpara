@@ -1,5 +1,4 @@
 import { useDraggable } from '@dnd-kit/core'
-import { CSS } from '@dnd-kit/utilities'
 import { MapPin, FileText, Clipboard, PencilLine, Envelope, Phone, Star } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
@@ -25,15 +24,21 @@ const SOURCE_CONFIG: Record<string, { Icon: React.ElementType; label: string; co
 
 export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
   const qc = useQueryClient()
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
     data: { lead },
   })
 
-  const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    borderLeftColor: stageColor,
-    opacity: isDragging ? 0.45 : 1,
+  // Ghost placeholder — mantém useDraggable montado para o drag continuar funcionando
+  if (isDragging) {
+    return (
+      <div
+        ref={setNodeRef}
+        {...attributes}
+        {...listeners}
+        className="h-[130px] rounded-xl border-2 border-dashed border-border/40 bg-muted/20"
+      />
+    )
   }
 
   const src = SOURCE_CONFIG[lead.source] ?? SOURCE_CONFIG.manual
@@ -57,7 +62,7 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
   return (
     <div
       ref={setNodeRef}
-      style={style}
+      style={{ borderLeftColor: stageColor }}
       {...attributes}
       {...listeners}
       onClick={() => onClick(lead)}
@@ -65,7 +70,6 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
         'bg-card border border-border border-l-[3px] rounded-xl shadow-sm p-3.5',
         'cursor-grab active:cursor-grabbing select-none',
         'transition-shadow duration-200 hover:shadow-md hover:shadow-brand-cyan/10',
-        isDragging ? 'rotate-1 shadow-xl' : '',
       ].join(' ')}
     >
       {/* Origem + Score + Favorito */}
