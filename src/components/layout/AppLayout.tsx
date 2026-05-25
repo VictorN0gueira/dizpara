@@ -76,10 +76,19 @@ export default function AppLayout() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto scrollbar-thin bg-zinc-50 dark:bg-zinc-900">
-          <div className="p-5 md:p-7 max-w-screen-2xl mx-auto animate-fade-in">
-            <Outlet />
-          </div>
+        <main className={[
+          'flex-1 bg-zinc-50 dark:bg-zinc-900',
+          location.pathname === '/pipeline' ? 'overflow-hidden' : 'overflow-y-auto scrollbar-thin',
+        ].join(' ')}>
+          {location.pathname === '/pipeline' ? (
+            <div className="h-full">
+              <Outlet />
+            </div>
+          ) : (
+            <div className="p-5 md:p-7 max-w-screen-2xl mx-auto animate-fade-in">
+              <Outlet />
+            </div>
+          )}
         </main>
       </div>
     </div>

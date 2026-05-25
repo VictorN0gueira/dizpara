@@ -63,9 +63,14 @@ export function KanbanBoard({
     const lead = active.data.current?.lead as DbLead | undefined
     if (!lead) return
 
-    // over.id é sempre o id do droppable (status da coluna)
-    const newStatus = over.id as LeadStatus
-    if (!stages.find(s => s.status === newStatus)) return
+    // Se solto sobre um card, over.id é o UUID do card → usar containerId da coluna
+    // Se solto sobre a coluna vazia, over.id já é o status
+    const targetColumn =
+      (over.data.current?.sortable?.containerId as string | undefined) ??
+      (over.id as string)
+    const stageMatch = stages.find(s => s.status === targetColumn)
+    if (!stageMatch) return
+    const newStatus = stageMatch.status
     if (newStatus === lead.status) return
 
     // Optimistic: invalida ambas as colunas imediatamente

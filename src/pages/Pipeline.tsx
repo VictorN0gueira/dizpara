@@ -114,7 +114,7 @@ export default function Pipeline() {
   if (!org) return null
 
   return (
-    <div className="h-screen flex flex-col bg-background overflow-hidden">
+    <div className="h-full flex flex-col bg-background overflow-hidden">
       {/* Header */}
       <div className="flex-none px-6 pt-6 pb-4 border-b border-border/60">
         <div className="flex items-center justify-between gap-4 flex-wrap">

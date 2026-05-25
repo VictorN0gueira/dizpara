@@ -124,7 +124,7 @@ export function KanbanColumn({
             <span>Nenhum lead aqui</span>
           </div>
         ) : (
-          <SortableContext items={leads.map(l => l.id)} strategy={verticalListSortingStrategy}>
+          <SortableContext id={stage.status} items={leads.map(l => l.id)} strategy={verticalListSortingStrategy}>
             {leads.map(lead =>
               lead.id !== activeId ? (
                 <KanbanCard
