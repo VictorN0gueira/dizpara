@@ -9,7 +9,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { KanbanColumn } from './KanbanColumn'
 import { KanbanCardOverlay } from './KanbanCard'
@@ -61,23 +61,61 @@ export function KanbanBoard({
     const lead = active.data.current?.lead as DbLead | undefined
     if (!lead) return
 
-    // Com useDroppable nas colunas e useDraggable nos cards, over.id é sempre o status da coluna
     const newStatus = over.id as LeadStatus
     if (!stages.find(s => s.status === newStatus)) return
     if (newStatus === lead.status) return
 
-    // Optimistic: invalida ambas as colunas imediatamente
-    qc.invalidateQueries({ queryKey: ['pipeline', orgId, lead.status] })
-    qc.invalidateQueries({ queryKey: ['pipeline', orgId, newStatus] })
+    type ColPage = { leads: DbLead[]; total: number }
+    type ColData = InfiniteData<ColPage>
+
+    const oldKey = ['pipeline', orgId, lead.status, search, tagFilter, minScore]
+    const newKey = ['pipeline', orgId, newStatus,   search, tagFilter, minScore]
+
+    // Cancela qualquer refetch em andamento para não sobrescrever o optimistic
+    await qc.cancelQueries({ queryKey: oldKey })
+    await qc.cancelQueries({ queryKey: newKey })
+
+    // Snapshot para rollback em caso de erro
+    const snapOld = qc.getQueryData<ColData>(oldKey)
+    const snapNew = qc.getQueryData<ColData>(newKey)
+
+    // Atualiza cache local instantaneamente — sem round-trip de rede
+    qc.setQueryData<ColData>(oldKey, old => {
+      if (!old) return old
+      return {
+        ...old,
+        pages: old.pages.map((p, i) => ({
+          ...p,
+          leads: p.leads.filter(l => l.id !== lead.id),
+          total: i === 0 ? Math.max(0, p.total - 1) : p.total,
+        })),
+      }
+    })
+
+    qc.setQueryData<ColData>(newKey, old => {
+      if (!old) return old
+      const moved = { ...lead, status: newStatus }
+      return {
+        ...old,
+        pages: old.pages.map((p, i) =>
+          i === 0
+            ? { leads: [moved, ...p.leads], total: p.total + 1 }
+            : p
+        ),
+      }
+    })
 
     try {
       const { error } = await db.from('leads').update({ status: newStatus }).eq('id', lead.id)
       if (error) throw error
-    } catch {
-      toast.error('Erro ao mover lead. Tente novamente.')
-      // Reverte invalidando novamente para re-fetch
+      // Sincroniza com o servidor em background após sucesso
       qc.invalidateQueries({ queryKey: ['pipeline', orgId, lead.status] })
       qc.invalidateQueries({ queryKey: ['pipeline', orgId, newStatus] })
+    } catch {
+      // Rollback: restaura snapshots e mostra erro
+      qc.setQueryData(oldKey, snapOld)
+      qc.setQueryData(newKey, snapNew)
+      toast.error('Erro ao mover lead. Tente novamente.')
     }
   }
 
