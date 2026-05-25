@@ -443,8 +443,18 @@ async function actionChangeStatus(
     return
   }
 
+  const oldStatus = lead.status
   await supabase.from('leads').update({ status: payload.status }).eq('id', lead.id)
     .eq('org_id', lead.org_id)
+
+  // Cascateia lead_status_changed para outros gatilhos encadeados
+  fireEventAsync({
+    event: 'lead_status_changed',
+    lead_id: lead.id,
+    org_id: lead.org_id,
+    old_status: oldStatus,
+    new_status: payload.status,
+  }, depth)
 }
 
 // ── Novas ações ───────────────────────────────────────────────────────────────

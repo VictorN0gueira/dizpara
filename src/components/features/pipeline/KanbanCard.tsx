@@ -3,11 +3,15 @@ import { MapPin, FileText, Clipboard, PencilLine, Envelope, Phone, Star } from '
 import { Badge } from '@/components/ui/badge'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import type { DbLead } from '@/types/database'
+import type { InfiniteData } from '@tanstack/react-query'
 import { db } from '@/lib/supabase'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+
+type ColPage = { leads: DbLead[]; total: number }
+type ColData = InfiniteData<ColPage>
 
 interface KanbanCardProps {
   lead: DbLead
@@ -29,34 +33,67 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
     data: { lead },
   })
 
-  // Ghost placeholder — mantém useDraggable montado para o drag continuar funcionando
+  const src = SOURCE_CONFIG[lead.source] ?? SOURCE_CONFIG.manual
+  const { Icon: SrcIcon } = src
+  const visibleTags = lead.tags.slice(0, 2)
+  const extraTags = lead.tags.length - 2
+  const timeAgo = formatDistanceToNow(new Date(lead.created_at), { addSuffix: true, locale: ptBR })
+
+  async function handleFavToggle(e: React.MouseEvent) {
+    e.stopPropagation()
+    const newFav = !lead.is_favorite
+
+    // Atualização otimista: reflete na UI antes da resposta do servidor
+    qc.setQueriesData<ColData>(
+      { queryKey: ['pipeline'], type: 'active' },
+      old => {
+        if (!old) return old
+        return {
+          ...old,
+          pages: old.pages.map(p => ({
+            ...p,
+            leads: p.leads.map(l => l.id === lead.id ? { ...l, is_favorite: newFav } : l),
+          })),
+        }
+      }
+    )
+
+    try {
+      await db.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
+    } catch {
+      // Rollback: força refetch para recuperar estado real
+      qc.invalidateQueries({ queryKey: ['pipeline'] })
+      toast.error('Erro ao atualizar favorito')
+    }
+  }
+
+  // Ghost: estrutura esqueleto que acompanha a altura real do card
   if (isDragging) {
     return (
       <div
         ref={setNodeRef}
         {...attributes}
         {...listeners}
-        className="h-[90px] rounded-lg border-2 border-dashed border-border/40 bg-muted/20"
-      />
+        className="rounded-lg border-2 border-dashed border-border/40 bg-muted/10 p-2.5"
+      >
+        <div className="flex items-center justify-between gap-1.5 mb-1.5">
+          <div className="h-2.5 rounded-full bg-muted/50 w-14" />
+          <div className="h-4 rounded bg-muted/50 w-8" />
+        </div>
+        <div className="h-3 rounded bg-muted/50 w-3/4 mb-1" />
+        {(lead.email || lead.phone || lead.city) && (
+          <div className="space-y-0.5 mb-1.5">
+            {lead.city && <div className="h-2.5 rounded bg-muted/40 w-1/2" />}
+            {lead.email && <div className="h-2.5 rounded bg-muted/40 w-2/3" />}
+            {lead.phone && <div className="h-2.5 rounded bg-muted/40 w-1/2" />}
+          </div>
+        )}
+        <div className="flex justify-between pt-1.5 border-t border-border/20">
+          <div className="h-2.5 rounded-full bg-muted/40 w-10" />
+          <div className="h-2.5 rounded bg-muted/40 w-14" />
+        </div>
+      </div>
     )
-  }
-
-  const src = SOURCE_CONFIG[lead.source] ?? SOURCE_CONFIG.manual
-  const { Icon: SrcIcon } = src
-
-  const visibleTags = lead.tags.slice(0, 2)
-  const extraTags = lead.tags.length - 2
-
-  const timeAgo = formatDistanceToNow(new Date(lead.created_at), { addSuffix: true, locale: ptBR })
-
-  async function handleFavToggle(e: React.MouseEvent) {
-    e.stopPropagation()
-    try {
-      await db.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
-      qc.invalidateQueries({ queryKey: ['pipeline'] })
-    } catch {
-      toast.error('Erro ao atualizar favorito')
-    }
   }
 
   return (
