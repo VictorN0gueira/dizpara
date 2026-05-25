@@ -8,6 +8,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
+import { snapCenterToCursor } from '@dnd-kit/modifiers'
 import { useState } from 'react'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -138,7 +139,7 @@ export function KanbanBoard({
         ))}
       </div>
 
-      <DragOverlay dropAnimation={{ duration: 150, easing: 'ease' }}>
+      <DragOverlay modifiers={[snapCenterToCursor]} dropAnimation={{ duration: 150, easing: 'ease' }}>
         {activeLead && (
           <KanbanCardOverlay lead={activeLead} stageColor={activeColor} />
         )}
