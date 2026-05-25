@@ -1,4 +1,4 @@
-import { useSortable } from '@dnd-kit/sortable'
+import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { MapPin, FileText, Clipboard, PencilLine, Envelope, Phone, Star } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
@@ -25,14 +25,13 @@ const SOURCE_CONFIG: Record<string, { Icon: React.ElementType; label: string; co
 
 export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
   const qc = useQueryClient()
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: lead.id,
     data: { lead },
   })
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
-    transition,
     borderLeftColor: stageColor,
     opacity: isDragging ? 0.45 : 1,
   }

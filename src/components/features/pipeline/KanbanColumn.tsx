@@ -1,5 +1,4 @@
 import { useDroppable } from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { Plus, CircleNotch } from '@phosphor-icons/react'
@@ -124,7 +123,7 @@ export function KanbanColumn({
             <span>Nenhum lead aqui</span>
           </div>
         ) : (
-          <SortableContext id={stage.status} items={leads.map(l => l.id)} strategy={verticalListSortingStrategy}>
+          <>
             {leads.map(lead =>
               lead.id !== activeId ? (
                 <KanbanCard
@@ -134,14 +133,13 @@ export function KanbanColumn({
                   onClick={onCardClick}
                 />
               ) : (
-                // Placeholder fantasma onde o card foi retirado
                 <div
                   key={lead.id}
                   className="h-[130px] rounded-xl border-2 border-dashed border-border/40 bg-muted/20"
                 />
               )
             )}
-          </SortableContext>
+          </>
         )}
 
         {/* Sentinela IntersectionObserver */}
