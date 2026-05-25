@@ -36,7 +36,7 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
         ref={setNodeRef}
         {...attributes}
         {...listeners}
-        className="h-[130px] rounded-xl border-2 border-dashed border-border/40 bg-muted/20"
+        className="h-[90px] rounded-lg border-2 border-dashed border-border/40 bg-muted/20"
       />
     )
   }
@@ -67,18 +67,18 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
       {...listeners}
       onClick={() => onClick(lead)}
       className={[
-        'bg-card border border-border border-l-[3px] rounded-xl shadow-sm p-3.5',
+        'bg-card border border-border border-l-[3px] rounded-lg shadow-sm p-2.5',
         'cursor-grab active:cursor-grabbing select-none',
         'transition-shadow duration-200 hover:shadow-md hover:shadow-brand-cyan/10',
       ].join(' ')}
     >
       {/* Origem + Score + Favorito */}
-      <div className="flex items-center justify-between gap-2 mb-2.5">
+      <div className="flex items-center justify-between gap-1.5 mb-1.5">
         <div className="flex items-center gap-1 min-w-0">
-          <SrcIcon size={11} className={`shrink-0 ${src.color}`} />
+          <SrcIcon size={10} className={`shrink-0 ${src.color}`} />
           <span className="text-[10px] text-muted-foreground truncate">{src.label}</span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <LeadScoreBadge score={lead.lead_score} size="sm" />
           <button
             onClick={handleFavToggle}
@@ -86,7 +86,7 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
             aria-label={lead.is_favorite ? 'Remover favorito' : 'Marcar favorito'}
           >
             <Star
-              size={13}
+              size={12}
               weight={lead.is_favorite ? 'fill' : 'regular'}
               className={lead.is_favorite ? 'text-amber-400' : 'text-muted-foreground hover:text-amber-400'}
             />
@@ -95,51 +95,44 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
       </div>
 
       {/* Nome */}
-      <p className="font-semibold text-sm text-foreground leading-snug mb-0.5 line-clamp-2">
+      <p className="font-semibold text-[13px] text-foreground leading-snug mb-1 line-clamp-1">
         {lead.name}
       </p>
 
-      {/* Localização */}
-      {(lead.city || lead.state) && (
-        <p className="text-[11px] text-muted-foreground mb-2.5">
-          {[lead.city, lead.state].filter(Boolean).join(', ')}
-        </p>
-      )}
-
-      {/* Contato */}
-      {(lead.email || lead.phone) && (
-        <div className="space-y-1 mb-2.5">
-          {lead.email && (
-            <div className="flex items-center gap-1.5">
-              <Envelope size={11} className="text-muted-foreground shrink-0" />
-              <span className="text-[11px] text-muted-foreground truncate">{lead.email}</span>
-            </div>
-          )}
-          {lead.phone && (
-            <div className="flex items-center gap-1.5">
-              <Phone size={11} className="text-muted-foreground shrink-0" />
-              <span className="text-[11px] text-muted-foreground">{lead.phone}</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Separador */}
-      <div className="border-t border-border/50 mb-2" />
+      {/* Localização + Contato compactos */}
+      <div className="space-y-0.5 mb-1.5">
+        {(lead.city || lead.state) && (
+          <p className="text-[10px] text-muted-foreground">
+            {[lead.city, lead.state].filter(Boolean).join(', ')}
+          </p>
+        )}
+        {lead.email && (
+          <div className="flex items-center gap-1">
+            <Envelope size={10} className="text-muted-foreground shrink-0" />
+            <span className="text-[10px] text-muted-foreground truncate">{lead.email}</span>
+          </div>
+        )}
+        {lead.phone && (
+          <div className="flex items-center gap-1">
+            <Phone size={10} className="text-muted-foreground shrink-0" />
+            <span className="text-[10px] text-muted-foreground">{lead.phone}</span>
+          </div>
+        )}
+      </div>
 
       {/* Tags + tempo */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 flex-wrap min-w-0">
+      <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-border/40">
+        <div className="flex items-center gap-1 min-w-0 flex-wrap">
           {visibleTags.map(tag => (
-            <Badge key={tag} variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
+            <Badge key={tag} variant="secondary" className="text-[9px] px-1 py-0 h-3.5 leading-none">
               {tag}
             </Badge>
           ))}
           {extraTags > 0 && (
-            <span className="text-[10px] text-muted-foreground">+{extraTags}</span>
+            <span className="text-[9px] text-muted-foreground">+{extraTags}</span>
           )}
         </div>
-        <span className="text-[10px] text-muted-foreground shrink-0 whitespace-nowrap">{timeAgo}</span>
+        <span className="text-[9px] text-muted-foreground shrink-0 whitespace-nowrap">{timeAgo}</span>
       </div>
     </div>
   )

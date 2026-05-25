@@ -108,7 +108,7 @@ export function KanbanColumn({
       </div>
 
       {/* Lista de cards com scroll interno */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-2 pr-0.5 pb-2">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-1.5 pr-0.5 pb-2">
         {isLoading ? (
           <div className="flex items-center justify-center py-10 text-muted-foreground">
             <CircleNotch size={20} className="animate-spin" />
