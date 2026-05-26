@@ -827,6 +827,87 @@ Retorne APENAS este JSON (sem markdown, sem texto extra):
     return
   }
 
+  // Descarte automático: rejeição explícita com alta confiança
+  if (classification === 'negativo' && confidence >= 0.80) {
+    const now = new Date()
+    const dateStr = now.toLocaleDateString('pt-BR', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    })
+    const noteText = `❌ Descartado automaticamente via WhatsApp em ${dateStr}.\n\nMensagem: "${(message_body ?? '').slice(0, 200)}"\nMotivo: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
+    const existingNotes = (lead.notes ?? '').trim()
+    const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+    const oldStatus = lead.status
+    const newTags = lead.tags.includes('descartado-ia') ? lead.tags : [...lead.tags, 'descartado-ia']
+
+    const { data: discarded } = await supabase.from('leads').update({
+      status: 'descartado',
+      tags: newTags,
+      notes: updatedNotes,
+      unsubscribed_whatsapp: true,
+      unsubscribed_reason: 'opt_out',
+      unsubscribed_at: new Date().toISOString(),
+    }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
+
+    if (discarded) {
+      await supabase.from('notifications').insert({
+        org_id: lead.org_id,
+        title: `🚫 ${lead.name} foi descartado via WhatsApp`,
+        body: reason,
+        type: 'info',
+        link: '/pipeline',
+      })
+      fireEventAsync({
+        event: 'lead_status_changed',
+        lead_id: lead.id,
+        org_id: lead.org_id,
+        old_status: oldStatus,
+        new_status: 'descartado',
+      }, depth)
+      console.log(`[ai_qualify_lead] lead ${lead.id} descartado (negativo) — ${reason} (${Math.round(confidence * 100)}%)`)
+    }
+    return
+  }
+
+  // Descarte automático: loop de bot/IVR detectado com alta confiança
+  if (classification === 'bot' && confidence >= 0.85) {
+    const now = new Date()
+    const dateStr = now.toLocaleDateString('pt-BR', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    })
+    const noteText = `🤖 Descartado automaticamente em ${dateStr} — resposta de bot/IVR detectada.\nMotivo: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
+    const existingNotes = (lead.notes ?? '').trim()
+    const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+    const oldStatus = lead.status
+    const newTags = lead.tags.includes('bot-detectado') ? lead.tags : [...lead.tags, 'bot-detectado']
+
+    const { data: discarded } = await supabase.from('leads').update({
+      status: 'descartado',
+      tags: newTags,
+      notes: updatedNotes,
+    }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
+
+    if (discarded) {
+      await supabase.from('notifications').insert({
+        org_id: lead.org_id,
+        title: `🤖 ${lead.name} — resposta de bot detectada`,
+        body: 'Lead descartado automaticamente. Número pode ser IVR ou bot.',
+        type: 'info',
+        link: '/pipeline',
+      })
+      fireEventAsync({
+        event: 'lead_status_changed',
+        lead_id: lead.id,
+        org_id: lead.org_id,
+        old_status: oldStatus,
+        new_status: 'descartado',
+      }, depth)
+      console.log(`[ai_qualify_lead] lead ${lead.id} descartado (bot) — ${reason} (${Math.round(confidence * 100)}%)`)
+    }
+    return
+  }
+
   // Qualificação: apenas interesse com confiança alta
   if (classification !== 'interesse' || confidence < 0.80) return
 
