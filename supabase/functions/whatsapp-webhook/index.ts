@@ -106,63 +106,96 @@ async function handleMessages(
     const phone = normalizePhone(msg.key?.remoteJid ?? '')
     if (!phone) continue // ignora grupos
 
+    // Dedup: ignora mensagem já processada (retry do Evolution API com mesmo messageId)
+    const externalId = msg.key?.id ?? null
+    if (externalId) {
+      const { data: dupCheck } = await supabase
+        .from('whatsapp_messages')
+        .select('id')
+        .eq('org_id', org_id)
+        .eq('external_id', externalId)
+        .limit(1)
+        .maybeSingle()
+      if (dupCheck) {
+        console.log(`[whatsapp-webhook] mensagem duplicada ignorada: external_id=${externalId}`)
+        continue
+      }
+    }
+
     // Mensagens enviadas pela empresa (eco Evolution API) →
     // salva no histórico para o AI ter contexto completo, mas NÃO dispara automações.
     if (msg.key?.fromMe) {
-      const body = extractBody(msg)
-      if (body) {
-        const leadId = await findLeadId(supabase, phone, org_id)
-        if (leadId) {
-          const sentAt = msg.messageTimestamp
-            ? new Date(msg.messageTimestamp * 1000).toISOString()
-            : new Date().toISOString()
-          const { error: outErr } = await supabase.from('whatsapp_messages').insert({
-            org_id,
-            instance_id: instanceId,
-            lead_id: leadId,
-            phone,
-            direction: 'outbound',
-            body,
-            status: 'delivered',   // válido: pending|delivered|read|failed
-            sent_at: sentAt,
-          })
-          if (outErr) console.error('[whatsapp-webhook] falha ao salvar msg outbound:', outErr.message)
-          else console.log(`[whatsapp-webhook] msg outbound salva — lead=${leadId} body="${body.slice(0, 60)}"`)
-        }
+      const rawBody = extractBody(msg)
+      const body = (rawBody || '[mídia]').slice(0, 4000)
+      const outboundLead = await findLead(supabase, phone, org_id)
+      const leadId = outboundLead?.id ?? null
+      if (leadId) {
+        const sentAt = msg.messageTimestamp
+          ? new Date(msg.messageTimestamp * 1000).toISOString()
+          : new Date().toISOString()
+        const { error: outErr } = await supabase.from('whatsapp_messages').insert({
+          org_id,
+          instance_id: instanceId,
+          lead_id: leadId,
+          phone,
+          direction: 'outbound',
+          body,
+          external_id: externalId,
+          status: 'delivered',   // válido: pending|delivered|read|failed
+          sent_at: sentAt,
+        })
+        if (outErr) console.error('[whatsapp-webhook] falha ao salvar msg outbound:', outErr.message)
+        else console.log(`[whatsapp-webhook] msg outbound salva — lead=${leadId} body="${body.slice(0, 60)}"`)
       }
       continue // NÃO dispara automações para mensagens enviadas por nós
     }
 
     // Tenta encontrar o lead pelo telefone
-    const leadId = await findLeadId(supabase, phone, org_id)
-    if (!leadId) continue
+    const leadData = await findLead(supabase, phone, org_id)
+    if (!leadData) continue
 
-    const body = extractBody(msg)
+    const leadId = leadData.id
+    // body vazio = mídia sem legenda (áudio, sticker, imagem sem texto).
+    // Substituímos por placeholder para que o AI tenha contexto ("lead mandou mídia")
+    // em vez de <MSG></MSG> que seria completamente invisível na análise.
+    const rawBody = extractBody(msg)
+    const body = (rawBody || '[mídia]').slice(0, 4000)
+    const inboundSentAt = msg.messageTimestamp
+      ? new Date(msg.messageTimestamp * 1000).toISOString()
+      : new Date().toISOString()
 
     // ── Opt-out detection (LGPD) ────────────────────────────────────────────
-    const OPT_OUT = /^\s*(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero|0)\s*$/i
-    if (OPT_OUT.test(body)) {
+    // "0" removido do regex: dígito sozinho é comum em menus numerados e causaria
+    // opt-out involuntário quando o lead responde a um menu (ex: "0 para voltar").
+    const OPT_OUT = /^\s*(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero)\s*$/i
+    if (OPT_OUT.test(rawBody)) {
       await supabase.from('leads').update({
         unsubscribed_whatsapp: true,
         unsubscribed_at: new Date().toISOString(),
         unsubscribed_reason: 'opt_out',
       }).eq('id', leadId)
-      // Save opt-out message to history (awaited — fire-and-forget pode ser encerrado pelo runtime antes de completar)
       try {
         await supabase.from('whatsapp_messages').insert({
-          org_id,
-          instance_id: instanceId,
-          lead_id: leadId,
-          phone,
-          direction: 'inbound',
-          body,
-          status: 'delivered',
-          sent_at: new Date().toISOString(),
+          org_id, instance_id: instanceId, lead_id: leadId, phone,
+          direction: 'inbound', body: rawBody, external_id: externalId,
+          status: 'delivered', sent_at: inboundSentAt,
         })
       } catch (e) {
         console.error('[opt-out] falha ao salvar mensagem de opt-out:', e)
       }
       continue // Do NOT trigger automations for opt-out
+    }
+
+    // Guard LGPD: lead opted-out anteriormente — salva mensagem no histórico
+    // (auditoria) mas NÃO dispara automações. Evita contato após opt-out.
+    if (leadData.unsubscribed_whatsapp) {
+      console.log(`[whatsapp-webhook] lead ${leadId} opted-out — mensagem registrada sem automação`)
+      await supabase.from('whatsapp_messages').insert({
+        org_id, instance_id: instanceId, lead_id: leadId, phone,
+        direction: 'inbound', body, external_id: externalId,
+        status: 'delivered', sent_at: inboundSentAt,
+      }).catch(e => console.error('[whatsapp-webhook] erro ao salvar msg opted-out:', e))
+      continue
     }
 
     // Salva mensagem inbound ANTES de chamar trigger-processor para que
@@ -174,21 +207,23 @@ async function handleMessages(
       phone,
       direction: 'inbound',
       body,
+      external_id: externalId,
       status: 'delivered',
-      sent_at: new Date().toISOString(),
+      sent_at: inboundSentAt,
     })
     if (inErr) console.error('[whatsapp-webhook] falha ao salvar mensagem inbound:', inErr.message)
 
-    // Busca últimas 5 mensagens por PHONE (não lead_id) para preservar contexto
+    // Busca últimas 10 mensagens por PHONE (não lead_id) para preservar contexto
     // quando o lead é deletado e recriado — ON DELETE SET NULL zera lead_id mas
     // mantém phone, então a query por phone sempre encontra o histórico completo.
+    // 10 mensagens dão contexto suficiente para conversas comerciais longas.
     const { data: recentMsgs } = await supabase
       .from('whatsapp_messages')
       .select('direction, body, sent_at')
       .eq('phone', phone)
       .eq('org_id', org_id)
       .order('sent_at', { ascending: false })
-      .limit(5)
+      .limit(10)
 
     console.log(`[whatsapp-webhook] inbound lead=${leadId} body="${body.slice(0, 60)}" histórico=${recentMsgs?.length ?? 0} msgs`)
 
@@ -207,7 +242,14 @@ async function handleMessages(
         message_history: recentMsgs ?? [],
       }),
       signal: AbortSignal.timeout(30_000),
-    }).catch(e => console.error('trigger-processor call failed:', e))
+    }).then(async r => {
+      if (!r.ok) {
+        const errText = await r.text().catch(() => '')
+        console.error(`[whatsapp-webhook] trigger-processor retornou ${r.status}: ${errText.slice(0, 300)}`)
+      } else {
+        console.log(`[whatsapp-webhook] trigger-processor OK (${r.status}) lead=${leadId}`)
+      }
+    }).catch(e => console.error('[whatsapp-webhook] trigger-processor call failed:', e))
   }
 }
 
@@ -264,21 +306,23 @@ function extractBody(msg: EvoMessage): string {
   )
 }
 
-async function findLeadId(
+async function findLead(
   supabase: ReturnType<typeof createClient>,
   phone: string,
   org_id: string,
-): Promise<string | null> {
+): Promise<{ id: string; unsubscribed_whatsapp: boolean } | null> {
   // Busca pelos últimos 8 dígitos para cobrir variações de código de país
   // Escapar caracteres especiais do ILIKE para evitar injeção de wildcard
   const suffix = phone.slice(-8).replace(/[%_\\]/g, '\\$&')
   const { data } = await supabase
     .from('leads')
-    .select('id')
+    .select('id, unsubscribed_whatsapp')
     .eq('org_id', org_id)
     .ilike('phone', `%${suffix}`)
+    .order('created_at', { ascending: false }) // mais recente em caso de colisão de sufixo
     .limit(1)
     .maybeSingle()
 
-  return data?.id ?? null
+  if (!data) return null
+  return { id: data.id, unsubscribed_whatsapp: data.unsubscribed_whatsapp ?? false }
 }

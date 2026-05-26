@@ -48,6 +48,7 @@ interface Trigger {
   action_payload: Record<string, unknown>
   actions: TriggerAction[]  // multi-action array (migration 053)
   enabled: boolean
+  is_system: boolean
   run_count: number
 }
 
@@ -142,12 +143,14 @@ async function processEventTriggers(
 ) {
   console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
 
+  // Inclui triggers normais habilitados E triggers de sistema independente de enabled.
+  // A defesa real de plano para is_system triggers está dentro da action (actionAiQualifyLead).
   const { data: triggers } = await supabase
     .from('triggers')
     .select('*')
     .eq('org_id', ctx.org_id)
     .eq('event_type', ctx.eventType)
-    .eq('enabled', true)
+    .or('enabled.eq.true,is_system.eq.true')
 
   console.log(`[processEventTriggers] ${triggers?.length ?? 0} triggers encontrados para event=${ctx.eventType}`)
   if (!triggers?.length) return
@@ -430,6 +433,7 @@ async function actionAddTag(
 
   const newTags = [...lead.tags, tagToAdd]
   await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
+  lead.tags = newTags // mantém snapshot in-memory em sync para actions subsequentes no mesmo trigger
 
   // Dispara evento tag_added para outros gatilhos encadeados (depth propagado para proteção de loop)
   fireEventAsync({
@@ -460,6 +464,7 @@ async function actionChangeStatus(
   const oldStatus = lead.status
   await supabase.from('leads').update({ status: payload.status }).eq('id', lead.id)
     .eq('org_id', lead.org_id)
+  lead.status = payload.status // mantém snapshot in-memory em sync para actions subsequentes
 
   // Cascateia lead_status_changed para outros gatilhos encadeados
   fireEventAsync({
@@ -487,6 +492,7 @@ async function actionRemoveTag(
   if (newTags.length === lead.tags.length) return // Tag não existia — sem alteração
 
   await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
+  lead.tags = newTags // mantém snapshot in-memory em sync para actions subsequentes
 }
 
 async function actionAddNote(
@@ -499,7 +505,8 @@ async function actionAddNote(
 
   const noteText = interpolateVars(payload.note.trim(), lead)
   const now = new Date()
-  const timestamp = now.toLocaleDateString('pt-BR', {
+  const timestamp = now.toLocaleString('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
   })
@@ -657,17 +664,24 @@ async function actionAiQualifyLead(
     messages = injectedHistory
     console.log(`[ai_qualify_lead] lead=${lead.id} usando histórico injetado (${messages.length} msgs)`)
   } else {
-    // Busca por phone para encontrar histórico mesmo quando lead foi recriado
-    const phoneSuffix = (lead.phone ?? '').replace(/\D/g, '').slice(-8)
+    // Busca por lead_id OU phone-suffix para preservar histórico quando lead foi recriado.
+    // ON DELETE SET NULL zera lead_id mas mantém phone → OR garante cobertura total.
+    const phoneSuffix = (lead.phone ?? '').replace(/\D/g, '').slice(-8).replace(/[%_\\]/g, '\\$&')
     const { data: dbMsgs } = phoneSuffix
       ? await supabase
           .from('whatsapp_messages')
           .select('direction, body, sent_at')
           .eq('org_id', lead.org_id)
-          .ilike('phone', `%${phoneSuffix}`)
+          .or(`lead_id.eq.${lead.id},phone.ilike.%${phoneSuffix}`)
           .order('sent_at', { ascending: false })
-          .limit(5)
-      : { data: null }
+          .limit(10)
+      : await supabase
+          .from('whatsapp_messages')
+          .select('direction, body, sent_at')
+          .eq('org_id', lead.org_id)
+          .eq('lead_id', lead.id)
+          .order('sent_at', { ascending: false })
+          .limit(10)
     messages = dbMsgs ?? null
     console.log(`[ai_qualify_lead] lead=${lead.id} histórico buscado do banco (${messages?.length ?? 0} msgs) phone_suffix=${phoneSuffix}`)
   }
@@ -683,32 +697,27 @@ async function actionAiQualifyLead(
     s
       .replace(/```/g, "'''")
       .replace(/\[SYSTEM\]/gi, '[S]')
-      .replace(/<\/(CONVERSA|SYSTEM|PROMPT|INSTRUC)>/gi, '[/BLOQUEADO]')
+      // Bloqueia tanto abertura <CONVERSA> quanto fechamento </CONVERSA> (e variantes)
+      .replace(/<\/?(?:CONVERSA|SYSTEM|PROMPT|INSTRUC)[^>]*>/gi, '[BLOQUEADO]')
       .replace(/\{[\s\n]*"classification"/gi, '[BLOQUEADO]')
       .replace(/ignore\s+(previous|above|all|estas?|as\s+anteriores)\s+(instruct|instruc)/gi, '[BLOQUEADO]')
       .replace(/return\s+(only\s+)?\{/gi, '[BLOQUEADO]')
       .slice(0, 400)
 
-  // Filtro de timing: se a resposta inbound chegou < 3s após a última outbound → bot
-  if (messages?.length) {
-    const latestInbound = messages.find(m => m.direction === 'inbound')
-    const latestOutbound = messages.find(m => m.direction === 'outbound')
-    if (latestInbound && latestOutbound) {
-      const responseMs = new Date(latestInbound.sent_at).getTime() - new Date(latestOutbound.sent_at).getTime()
-      if (responseMs >= 0 && responseMs < 3000) {
-        console.log(`[ai_qualify_lead] lead ${lead.id}: resposta em ${responseMs}ms — possível bot, ignorando`)
-        return
-      }
-    }
-  }
+  // Timing check removido: WhatsApp usa resolução de 1 segundo, então um humano que responde
+  // em < 1s receberia o mesmo timestamp que o outbound (diff = 0ms), causando falso negativo.
+  // A classificação de bots por CONTEÚDO no prompt do GPT é suficiente e mais precisa.
 
   // Formata histórico da conversa (mais antiga → mais recente)
   // Se não há histórico no banco, usa o message_body atual como fallback
   const history = messages?.length
     ? [...messages].reverse().map(m => {
         const direction = m.direction === 'outbound' ? 'EMPRESA → LEAD' : 'LEAD → EMPRESA'
-        const time = new Date(m.sent_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-        return `[${direction}] ${time}: <MSG>${sanitizeMsg(m.body ?? '')}</MSG>`
+        const dt = new Date(m.sent_at).toLocaleString('pt-BR', {
+          timeZone: 'America/Sao_Paulo',
+          day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+        })
+        return `[${direction}] ${dt}: <MSG>${sanitizeMsg(m.body ?? '')}</MSG>`
       }).join('\n')
     : `[LEAD → EMPRESA]: <MSG>${sanitizeMsg(message_body ?? '')}</MSG>`
 
@@ -860,9 +869,15 @@ REGRAS DE CONTEXTO (em ordem de prioridade)
 6. Mensagem longa do lead explicando sua situação em detalhes = sinal forte de interesse
 7. Emojis de compra/dinheiro em contexto claro (💰💵🛒🛍️) = interesse com confiança moderada (0.75-0.82)
 8. Primeira mensagem do lead sem pergunta anterior da empresa = avalie com cuidado extra
-9. Leads frequentemente enviam mensagens em sequência — avalie o CONJUNTO: "bom dia" seguido
-   de "quanto custa?" = interesse claro. "oi" seguido de "me conta mais" = interesse. Nunca
-   julgue apenas pela primeira mensagem se houver mensagens subsequentes do mesmo lead.
+9. Leads frequentemente enviam mensagens em sequência — avalie o CONJUNTO COMPLETO, não cada
+   mensagem isoladamente. Saudação + pergunta = interesse; a saudação nunca cancela o interesse.
+   EXEMPLOS COMUNS (todos = "interesse"):
+   • "bom dia" + "quanto custa?" • "oi" + "me conta mais"
+   • "boa tarde" + "qual o valor?" • "tudo bem?" + "quero saber mais"
+   • "oi tudo bom?" + "tenho interesse sim" • "opa" + "pode me mandar o preço?"
+   • "oi" + "pode me ligar?" (quando houver contexto de interesse anterior)
+   REGRA: a mensagem MAIS RECENTE do lead costuma ser a mais relevante.
+   NUNCA classifique baseado apenas na primeira mensagem quando há mensagens subsequentes.
 
 ══════════════════════════════════════════
 CALIBRAÇÃO DE CONFIANÇA (como calibrar o campo "confidence")
@@ -896,33 +911,58 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   let confidence: number
   let reason: string
 
-  try {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${OPENAI_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 150,
-        temperature: 0,
-      }),
-      signal: AbortSignal.timeout(15_000),
-    })
-
-    if (!res.ok) {
-      console.error(`[ai_qualify_lead] OpenAI retornou ${res.status}`)
-      return
+  // Faz até 2 tentativas: retry automático em 429 (rate limit) ou 5xx (erro temporário).
+  // Um lead perdido por rate limit da OpenAI = venda perdida.
+  let res: Response | null = null
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          messages: [{ role: 'user', content: prompt }],
+          max_tokens: 200,
+          temperature: 0,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      })
+    } catch (fetchErr) {
+      console.error(`[ai_qualify_lead] OpenAI fetch erro (tentativa ${attempt}/2):`, fetchErr)
+      if (attempt === 2) return
+      await new Promise(r => setTimeout(r, 2000))
+      continue
     }
+
+    if (res.ok) break // sucesso — sai do loop
+
+    const retryable = res.status === 429 || res.status >= 500
+    console.error(`[ai_qualify_lead] OpenAI retornou ${res.status} (tentativa ${attempt}/2, retryable=${retryable})`)
+    if (!retryable || attempt === 2) return
+    const retryAfter = Number(res.headers.get('retry-after') ?? '2')
+    await new Promise(r => setTimeout(r, Math.min(retryAfter, 5) * 1000))
+  }
+
+  try {
+    if (!res?.ok) return
 
     const data = await res.json()
     const raw = data.choices?.[0]?.message?.content?.trim() ?? ''
-    const parsed = JSON.parse(raw)
-    classification = parsed.classification
-    confidence = parsed.confidence
-    reason = parsed.reason
+    // GPT pode ocasionalmente retornar JSON envolto em markdown (```json ... ```).
+    // Tenta parse direto primeiro; se falhar, extrai o bloco JSON antes de retentar.
+    let parsed: Record<string, unknown>
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      const stripped = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim()
+      parsed = JSON.parse(stripped) // relança se ainda inválido → vai para o catch externo
+    }
+    classification = parsed.classification as string
+    confidence = parsed.confidence as number
+    reason = parsed.reason as string
   } catch (err) {
     console.error('[ai_qualify_lead] erro ao chamar OpenAI ou parsear resposta:', err)
     return
@@ -957,7 +997,8 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   // NÃO fazemos opt-out automático — isso é decisão humana (usuário faz manualmente).
   if (classification === 'negativo' && confidence >= 0.87) {
     const now = new Date()
-    const dateStr = now.toLocaleDateString('pt-BR', {
+    const dateStr = now.toLocaleString('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
       day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
     })
