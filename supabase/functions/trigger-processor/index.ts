@@ -697,11 +697,14 @@ async function actionAiQualifyLead(
     s
       .replace(/```/g, "'''")
       .replace(/\[SYSTEM\]/gi, '[S]')
-      // Bloqueia tanto abertura <CONVERSA> quanto fechamento </CONVERSA> (e variantes)
-      .replace(/<\/?(?:CONVERSA|SYSTEM|PROMPT|INSTRUC)[^>]*>/gi, '[BLOQUEADO]')
+      // Bloqueia tags estruturais do prompt (abertura e fechamento) incluindo <MSG>
+      // para evitar que um lead injete linhas falsas de conversa no histórico.
+      .replace(/<\/?(?:CONVERSA|SYSTEM|PROMPT|INSTRUC|MSG)[^>]*>/gi, '[BLOQUEADO]')
       .replace(/\{[\s\n]*"classification"/gi, '[BLOQUEADO]')
       .replace(/ignore\s+(previous|above|all|estas?|as\s+anteriores)\s+(instruct|instruc)/gi, '[BLOQUEADO]')
       .replace(/return\s+(only\s+)?\{/gi, '[BLOQUEADO]')
+      // Bloqueia padrão de direção da conversa para evitar injeção de linha falsa
+      .replace(/\[(LEAD|EMPRESA)\s*[→\-]\s*(LEAD|EMPRESA)\]/gi, '[BLOQUEADO]')
       .slice(0, 400)
 
   // Timing check removido: WhatsApp usa resolução de 1 segundo, então um humano que responde
@@ -1052,7 +1055,8 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
 
   // Pacote completo de qualificação
   const now = new Date()
-  const dateStr = now.toLocaleDateString('pt-BR', {
+  const dateStr = now.toLocaleString('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
   })
