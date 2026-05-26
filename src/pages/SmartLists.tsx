@@ -42,7 +42,7 @@ const ENUM_VALUES: Partial<Record<SmartListRule['field'], { value: string; label
   status: [
     { value: 'novo', label: 'Novo' },
     { value: 'em_contato', label: 'Em contato' },
-    { value: 'convertido', label: 'Convertido' },
+    { value: 'qualificado', label: 'Qualificado' },
     { value: 'descartado', label: 'Descartado' },
   ],
   source: [

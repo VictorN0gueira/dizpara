@@ -23,7 +23,7 @@ import type { DbLead, LeadStatus } from '@/types/database'
 const STATUS: Record<LeadStatus, { label: string; dot: string; bg: string; text: string }> = {
   novo:       { label: 'Novo',       dot: 'bg-brand-cyan', bg: 'bg-brand-cyan/15', text: 'text-brand-cyan' },
   em_contato: { label: 'Em contato', dot: 'bg-brand-blue', bg: 'bg-brand-blue/15', text: 'text-brand-blue' },
-  convertido: { label: 'Convertido', dot: 'bg-green-500',  bg: 'bg-green-100 dark:bg-green-950/40', text: 'text-green-700 dark:text-green-400' },
+  qualificado: { label: 'Qualificado', dot: 'bg-green-500',  bg: 'bg-green-100 dark:bg-green-950/40', text: 'text-green-700 dark:text-green-400' },
   descartado: { label: 'Descartado', dot: 'bg-zinc-400',   bg: 'bg-muted', text: 'text-muted-foreground' },
 }
 

@@ -39,7 +39,7 @@ const schema = z.object({
   state: z.string().max(2, 'Use a sigla (ex: SP)').optional(),
   website: z.string().url('URL inválida').optional().or(z.literal('')),
   rating: z.coerce.number().min(0).max(5).optional().or(z.literal('')),
-  status: z.enum(['novo', 'em_contato', 'convertido', 'descartado']),
+  status: z.enum(['novo', 'em_contato', 'qualificado', 'descartado']),
   tags: z.string().optional(),
 })
 
@@ -48,7 +48,7 @@ type FormData = z.infer<typeof schema>
 const statusOptions: { value: LeadStatus; label: string }[] = [
   { value: 'novo', label: 'Novo' },
   { value: 'em_contato', label: 'Em contato' },
-  { value: 'convertido', label: 'Convertido' },
+  { value: 'qualificado', label: 'Qualificado' },
   { value: 'descartado', label: 'Descartado' },
 ]
 

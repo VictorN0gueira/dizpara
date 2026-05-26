@@ -23,7 +23,7 @@ const PALETTE = [
 const DEFAULTS: PipelineStage[] = [
   { status: 'novo',       label: 'Novo',       color: '#09C0E0', position: 0 },
   { status: 'em_contato', label: 'Em Contato', color: '#008BFE', position: 1 },
-  { status: 'convertido', label: 'Convertido', color: '#22c55e', position: 2 },
+  { status: 'qualificado', label: 'Qualificado', color: '#22c55e', position: 2 },
   { status: 'descartado', label: 'Descartado', color: '#a1a1aa', position: 3 },
 ]
 

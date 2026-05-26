@@ -521,6 +521,9 @@ Deno.serve(async (req) => {
         sent_at: new Date().toISOString(),
         variant_index: variantIdx,
       }).eq('id', recipient.id)
+      // Move para Em Contato apenas se ainda estiver em Novo
+      supabase.from('leads').update({ status: 'em_contato' })
+        .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
       sent++
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)

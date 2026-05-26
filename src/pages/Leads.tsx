@@ -151,7 +151,7 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
         state: r.state.trim().toUpperCase().slice(0, 2) || null,
         website: r.website.trim() || null,
         rating: r.rating ? Number(r.rating) : null,
-        status: (['novo', 'em_contato', 'convertido', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
+        status: (['novo', 'em_contato', 'qualificado', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
         tags: r.tags ? r.tags.split(';').map(t => t.trim()).filter(Boolean) : [],
         source: 'csv' as const,
         source_id: null,
@@ -352,7 +352,7 @@ function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () => void; 
         state: r.state.trim().toUpperCase().slice(0, 2) || null,
         website: r.website.trim() || null,
         rating: r.rating ? Number(r.rating) : null,
-        status: (['novo', 'em_contato', 'convertido', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
+        status: (['novo', 'em_contato', 'qualificado', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
         tags: r.tags ? r.tags.split(';').map(t => t.trim()).filter(Boolean) : [],
         source: 'csv' as const,
         source_id: null,
@@ -473,7 +473,7 @@ const PAGE_SIZE = 20
 const statusConfig: Record<LeadStatus, { label: string; variant: 'default' | 'cyan' | 'success' | 'destructive' | 'secondary'; dot: string; bg: string; text: string }> = {
   novo: { label: 'Novo', variant: 'cyan', dot: 'bg-brand-cyan', bg: 'bg-brand-cyan/10', text: 'text-brand-cyan' },
   em_contato: { label: 'Em contato', variant: 'default', dot: 'bg-brand-blue', bg: 'bg-brand-blue/10', text: 'text-brand-blue' },
-  convertido: { label: 'Convertido', variant: 'success', dot: 'bg-green-500', bg: 'bg-green-100 dark:bg-green-950/40', text: 'text-green-700 dark:text-green-400' },
+  qualificado: { label: 'Qualificado', variant: 'success', dot: 'bg-green-500', bg: 'bg-green-100 dark:bg-green-950/40', text: 'text-green-700 dark:text-green-400' },
   descartado: { label: 'Descartado', variant: 'destructive', dot: 'bg-red-500', bg: 'bg-red-100 dark:bg-red-950/40', text: 'text-red-700 dark:text-red-400' },
 }
 
@@ -1029,7 +1029,7 @@ export default function LeadsPage() {
             </div>
 
             <div className="flex gap-1 flex-wrap p-1 bg-muted/40 rounded-lg border">
-              {(['all', 'novo', 'em_contato', 'convertido', 'descartado'] as const).map(s => (
+              {(['all', 'novo', 'em_contato', 'qualificado', 'descartado'] as const).map(s => (
                 <button
                   key={s}
                   onClick={() => { setStatusFilter(s); setPage(0); setSelected(new Set()) }}
@@ -1196,7 +1196,7 @@ export default function LeadsPage() {
             <div className="flex items-center gap-2 mt-2 p-2 bg-primary/5 rounded-lg border border-primary/20 flex-wrap">
               <span className="text-sm font-medium text-primary">{selected.size} selecionados</span>
               <div className="flex gap-1 ml-auto flex-wrap">
-                {(['em_contato', 'convertido', 'descartado'] as LeadStatus[]).map(s => (
+                {(['em_contato', 'qualificado', 'descartado'] as LeadStatus[]).map(s => (
                   <Button
                     key={s}
                     variant="outline"
@@ -1455,7 +1455,7 @@ export default function LeadsPage() {
 const avatarBg: Record<LeadStatus, string> = {
   novo:       'bg-brand-cyan/15 text-brand-cyan',
   em_contato: 'bg-brand-blue/15 text-brand-blue',
-  convertido: 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400',
+  qualificado: 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400',
   descartado: 'bg-muted text-muted-foreground',
 }
 

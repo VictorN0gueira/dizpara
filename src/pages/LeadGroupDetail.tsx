@@ -33,13 +33,13 @@ interface MemberWithLead {
 const STATUS_LABEL: Record<string, string> = {
   novo:        'Novo',
   em_contato:  'Em contato',
-  convertido:  'Convertido',
+  qualificado:  'Qualificado',
   descartado:  'Descartado',
 }
 const STATUS_VARIANT: Record<string, 'default' | 'success' | 'warning' | 'destructive' | 'secondary'> = {
   novo:       'default',
   em_contato: 'warning',
-  convertido: 'success',
+  qualificado: 'success',
   descartado: 'destructive',
 }
 
@@ -186,7 +186,7 @@ function AddLeadsDialog({
               { value: 'todos', label: 'Todos os status' },
               { value: 'novo', label: 'Novo' },
               { value: 'em_contato', label: 'Em contato' },
-              { value: 'convertido', label: 'Convertido' },
+              { value: 'qualificado', label: 'Qualificado' },
               { value: 'descartado', label: 'Descartado' },
             ]}
             className="h-10 w-full sm:w-44"
@@ -537,7 +537,7 @@ export default function LeadGroupDetailPage() {
             { value: 'todos', label: 'Todos os status' },
             { value: 'novo', label: 'Novo' },
             { value: 'em_contato', label: 'Em contato' },
-            { value: 'convertido', label: 'Convertido' },
+            { value: 'qualificado', label: 'Qualificado' },
             { value: 'descartado', label: 'Descartado' },
           ]}
           className="h-9 w-44"

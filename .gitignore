@@ -33,6 +33,11 @@ supabase/.temp
 # Claude Code local metadata
 .claude/
 
+# Credenciais e segredos locais — NUNCA commitar
+Acessos/
+*.credentials
+secrets/
+
 # Logs
 npm-debug.log*
 yarn-debug.log*
