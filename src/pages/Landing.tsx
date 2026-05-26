@@ -45,19 +45,13 @@ const LOTTIE_WORKFLOW = 'https://assets3.lottiefiles.com/packages/lf20_zhl8lan4.
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 const features = [
+  // ── Hero (4 principais — exibidas com card completo) ──────────────
   {
     icon: MapPin,
     title: 'Captura via Google Maps',
     description: 'Encontre empresas por categoria e localização. Importamos nome, telefone, site e avaliações automaticamente.',
     color: 'text-brand-cyan',
     bg: 'bg-brand-cyan/10',
-  },
-  {
-    icon: EnvelopeSimple,
-    title: 'Disparos por E-mail',
-    description: 'Use seu próprio SMTP ou Gmail. Crie campanhas personalizadas e acompanhe entrega em tempo real.',
-    color: 'text-brand-blue',
-    bg: 'bg-brand-blue/10',
   },
   {
     icon: WhatsappLogo,
@@ -67,18 +61,26 @@ const features = [
     bg: 'bg-green-500/10',
   },
   {
+    icon: EnvelopeSimple,
+    title: 'Disparos por E-mail',
+    description: 'Use seu próprio SMTP ou Gmail. Crie campanhas personalizadas e acompanhe entrega em tempo real.',
+    color: 'text-brand-blue',
+    bg: 'bg-brand-blue/10',
+  },
+  {
+    icon: Sparkle,
+    title: 'Qualificação por IA',
+    description: 'O DizPara analisa automaticamente as respostas do WhatsApp com GPT-4o e qualifica leads com interesse genuíno — sem você precisar ler cada conversa.',
+    color: 'text-violet-500',
+    bg: 'bg-violet-500/10',
+  },
+  // ── Secundárias (exibidas como chips compactos) ───────────────────
+  {
     icon: ChartLineUp,
     title: 'Analytics em tempo real',
     description: 'Acompanhe taxa de entrega, abertura e conversão de cada campanha com gráficos detalhados.',
     color: 'text-amber-500',
     bg: 'bg-amber-500/10',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Multi-empresa seguro',
-    description: 'Isolamento total por empresa garantido por Row Level Security — nenhum dado vaza entre contas.',
-    color: 'text-brand-navy',
-    bg: 'bg-brand-navy/10',
   },
   {
     icon: Lightning,
@@ -88,23 +90,9 @@ const features = [
     bg: 'bg-brand-lime/10',
   },
   {
-    icon: Database,
-    title: 'Dedup inteligente',
-    description: 'Nunca importe o mesmo lead duas vezes. Detectamos duplicatas pelo ID do Google Maps automaticamente.',
-    color: 'text-purple-500',
-    bg: 'bg-purple-500/10',
-  },
-  {
-    icon: Export,
-    title: 'Export CSV',
-    description: 'Exporte seus leads a qualquer momento no formato CSV para usar em outras ferramentas do seu stack.',
-    color: 'text-rose-500',
-    bg: 'bg-rose-500/10',
-  },
-  {
-    icon: FileText,
-    title: 'Formulários de Captura',
-    description: 'Crie formulários públicos com link e QR Code. Capture leads inbound do seu site, Instagram ou WhatsApp Bio.',
+    icon: Kanban,
+    title: 'Pipeline Kanban',
+    description: 'Visualize seus leads em um funil visual. Arraste cards entre colunas ou deixe as automações mover leads automaticamente.',
     color: 'text-brand-blue',
     bg: 'bg-brand-blue/10',
   },
@@ -116,18 +104,32 @@ const features = [
     bg: 'bg-teal-500/10',
   },
   {
-    icon: Kanban,
-    title: 'Pipeline Kanban',
-    description: 'Visualize seus leads em um funil visual. Arraste cards entre colunas ou deixe as automações mover leads automaticamente.',
+    icon: FileText,
+    title: 'Formulários de Captura',
+    description: 'Crie formulários públicos com link e QR Code. Capture leads inbound do seu site, Instagram ou WhatsApp Bio.',
     color: 'text-brand-blue',
     bg: 'bg-brand-blue/10',
   },
   {
-    icon: Sparkle,
-    title: 'Qualificação por IA',
-    description: 'O DizPara analisa automaticamente as respostas do WhatsApp com GPT-4o e qualifica leads com interesse genuíno — sem você precisar ler cada conversa.',
-    color: 'text-violet-500',
-    bg: 'bg-violet-500/10',
+    icon: Database,
+    title: 'Dedup inteligente',
+    description: 'Nunca importe o mesmo lead duas vezes. Detectamos duplicatas pelo ID do Google Maps automaticamente.',
+    color: 'text-purple-500',
+    bg: 'bg-purple-500/10',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Multi-empresa seguro',
+    description: 'Isolamento total por empresa garantido por Row Level Security — nenhum dado vaza entre contas.',
+    color: 'text-brand-navy',
+    bg: 'bg-brand-navy/10',
+  },
+  {
+    icon: Export,
+    title: 'Export CSV',
+    description: 'Exporte seus leads a qualquer momento no formato CSV para usar em outras ferramentas do seu stack.',
+    color: 'text-rose-500',
+    bg: 'bg-rose-500/10',
   },
 ]
 
@@ -705,8 +707,9 @@ export default function LandingPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {features.map((f) => (
+          {/* Hero features — 4 principais */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-4">
+            {features.slice(0, 4).map((f) => (
               <div
                 key={f.title}
                 className="group p-6 rounded-2xl bg-white border border-border/60 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-default"
@@ -716,6 +719,21 @@ export default function LandingPage() {
                 </div>
                 <h3 className="font-bold text-sm mb-2 text-foreground">{f.title}</h3>
                 <p className="text-xs text-muted-foreground leading-relaxed">{f.description}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Features secundárias — compactas */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {features.slice(4).map((f) => (
+              <div
+                key={f.title}
+                className="group flex items-center gap-3 px-4 py-3.5 rounded-xl bg-white border border-border/50 hover:border-border hover:shadow-sm transition-all duration-200 cursor-default"
+              >
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${f.bg} group-hover:scale-110 transition-transform duration-200`}>
+                  <f.icon size={16} weight="fill" className={f.color} />
+                </div>
+                <span className="text-xs font-semibold text-foreground leading-tight">{f.title}</span>
               </div>
             ))}
           </div>
