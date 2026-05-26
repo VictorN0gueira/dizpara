@@ -425,8 +425,20 @@ Deno.serve(async (req) => {
       unsubscribed_whatsapp?: boolean
     } | null
 
+    // Lead foi deletado entre o claim e o envio (FK CASCADE removeu a linha,
+    // mas claimedIds foi coletado antes — lead pode ter sido excluído entre o claim e agora)
+    if (!lead) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: 'Lead foi removido do sistema antes do envio.',
+        error_kind: 'lead_deleted',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
+
     // Skip leads that opted out via WhatsApp STOP message
-    if (lead?.unsubscribed_whatsapp) {
+    if (lead.unsubscribed_whatsapp) {
       await supabase.from('campaign_recipients').update({
         status: 'falhou',
         error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
@@ -436,7 +448,7 @@ Deno.serve(async (req) => {
       continue
     }
 
-    if (!lead?.phone) {
+    if (!lead.phone) {
       await supabase.from('campaign_recipients').update({
         status: 'falhou',
         error_msg: 'Lead não tem telefone cadastrado.',

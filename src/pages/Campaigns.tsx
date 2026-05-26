@@ -155,7 +155,9 @@ export default function CampaignsPage() {
     },
     onSuccess: (_, campaign, context) => {
       setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
-      invalidateCampaigns(qc)
+      // Não invalida aqui: o status otimista 'enviando' já está correto e o
+      // realtime vai aplicar as atualizações quando send-whatsapp processar.
+      // Invalidar agora causaria um flash de status antigo do banco.
       toast.success('Campanha disparada!', { id: context?.toastId })
     },
     onError: (err: Error, campaign, context) => {
@@ -190,7 +192,7 @@ export default function CampaignsPage() {
     },
     onSuccess: (_, campaign, context) => {
       setSendingIds(prev => { const s = new Set(prev); s.delete(campaign.id); return s })
-      invalidateCampaigns(qc)
+      // Mesmo padrão do sendMutation: otimista já correto, realtime aplica o resto
       toast.success('Campanha retomada!', { id: context?.toastId })
     },
     onError: (err: Error, campaign, context) => {

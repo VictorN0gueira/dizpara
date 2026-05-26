@@ -651,29 +651,40 @@ async function actionAiQualifyLead(
     .order('sent_at', { ascending: false })
     .limit(5)
 
-  if (!messages?.length) return
-
-  // Filtro de timing: se a resposta inbound chegou < 3s após a última outbound → bot
-  const latestInbound = messages.find(m => m.direction === 'inbound')
-  const latestOutbound = messages.find(m => m.direction === 'outbound')
-  if (latestInbound && latestOutbound) {
-    const responseMs = new Date(latestInbound.sent_at).getTime() - new Date(latestOutbound.sent_at).getTime()
-    if (responseMs >= 0 && responseMs < 3000) {
-      console.log(`[ai_qualify_lead] lead ${lead.id}: resposta em ${responseMs}ms — possível bot, ignorando`)
-      return
-    }
+  // Fallback: se não há histórico mas temos o body atual, usamos ele diretamente.
+  // Cobre o caso onde o insert em whatsapp_messages falhou silenciosamente antes
+  // de trigger-processor ser chamado.
+  if (!messages?.length && !message_body) {
+    console.log(`[ai_qualify_lead] lead ${lead.id}: sem histórico e sem message_body — abortando`)
+    return
   }
 
   // Sanitiza corpo da mensagem para evitar prompt injection
   const sanitizeMsg = (s: string) =>
     s.replace(/```/g, "'''").replace(/\[SYSTEM\]/gi, '[S]').slice(0, 400)
 
+  // Filtro de timing: se a resposta inbound chegou < 3s após a última outbound → bot
+  if (messages?.length) {
+    const latestInbound = messages.find(m => m.direction === 'inbound')
+    const latestOutbound = messages.find(m => m.direction === 'outbound')
+    if (latestInbound && latestOutbound) {
+      const responseMs = new Date(latestInbound.sent_at).getTime() - new Date(latestOutbound.sent_at).getTime()
+      if (responseMs >= 0 && responseMs < 3000) {
+        console.log(`[ai_qualify_lead] lead ${lead.id}: resposta em ${responseMs}ms — possível bot, ignorando`)
+        return
+      }
+    }
+  }
+
   // Formata histórico da conversa (mais antiga → mais recente)
-  const history = [...messages].reverse().map(m => {
-    const direction = m.direction === 'outbound' ? 'EMPRESA → LEAD' : 'LEAD → EMPRESA'
-    const time = new Date(m.sent_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-    return `[${direction}] ${time}: <MSG>${sanitizeMsg(m.body ?? '')}</MSG>`
-  }).join('\n')
+  // Se não há histórico no banco, usa o message_body atual como fallback
+  const history = messages?.length
+    ? [...messages].reverse().map(m => {
+        const direction = m.direction === 'outbound' ? 'EMPRESA → LEAD' : 'LEAD → EMPRESA'
+        const time = new Date(m.sent_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        return `[${direction}] ${time}: <MSG>${sanitizeMsg(m.body ?? '')}</MSG>`
+      }).join('\n')
+    : `[LEAD → EMPRESA]: <MSG>${sanitizeMsg(message_body ?? '')}</MSG>`
 
   const prompt = `Você é um especialista em vendas B2C/B2B brasileiro que analisa respostas de WhatsApp de campanhas de prospecção. Seu objetivo é identificar se o lead demonstrou INTERESSE COMERCIAL GENUÍNO — sinal de que vale a pena um vendedor entrar em contato.
 
@@ -775,7 +786,7 @@ Retorne APENAS este JSON (sem markdown, sem texto extra):
       body: JSON.stringify({
         model: 'gpt-4o-mini',
         messages: [{ role: 'user', content: prompt }],
-        max_tokens: 120,
+        max_tokens: 150,
         temperature: 0,
       }),
       signal: AbortSignal.timeout(15_000),
