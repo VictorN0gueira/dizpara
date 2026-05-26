@@ -113,6 +113,7 @@ Deno.serve(async (req) => {
           ])
 
           notifyOperator(sb, recipient.lead_id, recipient.campaign_id, 'click').catch(() => {})
+          qualifyByEmailScore(sb, recipient.lead_id).catch(() => {})
         }
       }
     } catch (err) {
@@ -125,6 +126,50 @@ Deno.serve(async (req) => {
 
   return new Response('Not found', { status: 404 })
 })
+
+async function qualifyByEmailScore(
+  sb: ReturnType<typeof createClient>,
+  leadId: string,
+) {
+  const { data: lead } = await sb
+    .from('leads')
+    .select('id, org_id, name, status, tags, notes, lead_score')
+    .eq('id', leadId)
+    .maybeSingle()
+
+  if (!lead) return
+  if (lead.status !== 'em_contato') return
+  if ((lead.lead_score ?? 0) < 75) return
+
+  const now = new Date()
+  const dateStr = now.toLocaleDateString('pt-BR', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  })
+  const noteText = `✅ Qualificado automaticamente via E-mail em ${dateStr}.\n\nScore de engajamento atingiu ${lead.lead_score} pontos (abertura + cliques na campanha).`
+  const existingNotes = ((lead.notes as string | null) ?? '').trim()
+  const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+
+  const currentTags: string[] = (lead.tags as string[]) ?? []
+  const newTags = currentTags.includes('qualificado-email')
+    ? currentTags
+    : [...currentTags, 'qualificado-email']
+
+  await Promise.all([
+    sb.from('leads').update({
+      status: 'qualificado',
+      tags: newTags,
+      notes: updatedNotes,
+    }).eq('id', lead.id).eq('org_id', lead.org_id),
+    sb.from('notifications').insert({
+      org_id: lead.org_id,
+      title: `🔥 ${lead.name} se qualificou via E-mail`,
+      body: `Score de engajamento atingiu ${lead.lead_score} pontos. Acesse o pipeline.`,
+      type: 'success',
+      link: '/pipeline',
+    }),
+  ])
+}
 
 async function notifyOperator(
   sb: ReturnType<typeof createClient>,
