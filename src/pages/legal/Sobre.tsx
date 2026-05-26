@@ -41,7 +41,7 @@ export default function SobrePage() {
             <div>
               <h2 className="text-2xl font-bold text-foreground mb-4">Como tudo começou</h2>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
-                Em 2025, a equipe da VN One Tecnologia percebeu que pequenas empresas brasileiras perdiam horas capturando leads manualmente no Google Maps e depois copiando para planilhas antes de enviar e-mails um a um.
+                Em 2025, a equipe da ns.lab percebeu que pequenas empresas brasileiras perdiam horas capturando leads manualmente no Google Maps e depois copiando para planilhas antes de enviar e-mails um a um.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
                 A solução existia para grandes corporações — cara, complexa e em inglês. Para o mercado brasileiro de PMEs, o gap era enorme.

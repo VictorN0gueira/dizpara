@@ -17,6 +17,22 @@ interface Release {
 
 const releases: Release[] = [
   {
+    version: '1.4.0',
+    date: '2026-05-26',
+    highlight: 'Qualificação de leads por IA via WhatsApp',
+    changes: [
+      { type: 'new', text: 'Qualificação automática de leads por IA (GPT-4o-mini) ao responder no WhatsApp — classifica como qualificado ou descartado com base no interesse detectado na conversa' },
+      { type: 'new', text: 'Gate de plano Pro/Business para ai_qualify_lead — plano Starter não acessa a funcionalidade (proteção em 4 camadas: RLS, trigger SQL, runtime check, frontend)' },
+      { type: 'new', text: 'Histórico completo de mensagens enviado ao contexto da IA para classificação mais precisa' },
+      { type: 'improvement', text: 'Deduplicação atômica de mensagens WhatsApp via índice único parcial (org_id, external_id) — elimina processamento duplicado em retentativas da Evolution API' },
+      { type: 'improvement', text: 'Guarda LGPD: leads com opt-out têm mensagens registradas no histórico mas não disparam automações' },
+      { type: 'improvement', text: 'Mensagens outbound salvas no histórico para que a IA tenha contexto completo da conversa (incluindo respostas da empresa)' },
+      { type: 'fix', text: 'Nota de qualificação exibia horário UTC em vez de horário de Brasília — corrigido para America/Sao_Paulo' },
+      { type: 'fix', text: 'Vulnerabilidade de prompt injection via tags MSG e rótulos de direção corrigida no sanitizador de mensagens' },
+      { type: 'fix', text: 'Gap de segurança RLS: campo JSONB actions dos triggers não era verificado nas policies — corrigido em migration 074' },
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-05-16',
     highlight: 'Landing page redesenhada + páginas legais',

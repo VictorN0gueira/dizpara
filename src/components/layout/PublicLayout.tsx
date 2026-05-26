@@ -50,13 +50,10 @@ function PublicFooter() {
       { label: 'Termos de Uso', href: '/termos' },
       { label: 'Política de Privacidade', href: '/privacidade' },
       { label: 'LGPD', href: '/lgpd' },
-      { label: 'Status', href: '/status' },
     ],
     Empresa: [
       { label: 'Sobre nós', href: '/sobre' },
       { label: 'Blog', href: '/blog' },
-      { label: 'Parceiros', href: '/parceiros' },
-      { label: 'Afiliados', href: '/afiliados' },
     ],
   }
 
@@ -75,7 +72,7 @@ function PublicFooter() {
               Plataforma de captura de leads e disparo de campanhas por e-mail e WhatsApp.
             </p>
             <div className="space-y-1 text-xs text-muted-foreground mb-4">
-              <p>VN ONE TECNOLOGIA DA INFORMAÇÃO LTDA</p>
+              <p className="font-semibold">ns.lab</p>
               <p>CNPJ 62.924.262/0001-08</p>
             </div>
             <div className="space-y-1 text-xs text-muted-foreground">
@@ -126,7 +123,7 @@ function PublicFooter() {
 
         <div className="border-t border-border/40 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} DizPara — VN One Tecnologia. Todos os direitos reservados.
+            © {new Date().getFullYear()} DizPara — ns.lab. Todos os direitos reservados.
           </p>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />

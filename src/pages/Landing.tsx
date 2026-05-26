@@ -237,25 +237,34 @@ const tableFeatures = [
 
 const testimonials = [
   {
-    name: 'Rafaela Mendes',
-    role: 'Diretora de Marketing',
-    company: 'Agência Pulse',
-    quote: 'Em menos de uma semana capturamos 400 leads de restaurantes em São Paulo e disparamos uma campanha de e-mail. A taxa de abertura foi de 34% — o melhor resultado que já tivemos.',
+    name: 'Daniel Francisco',
+    role: 'CEO',
+    company: 'Visto Studio',
+    segment: 'Audiovisual & Fotografia',
+    quote: 'Usamos o DizPara para capturar empresas no Google Maps e disparar propostas de fotografia corporativa. Em poucas semanas a agenda já estava cheia de reuniões — resultado que e-mail frio jamais conseguiu.',
     stars: 5,
+    logo: '/logos/visto-studio.png',
+    logoBg: '#000000',
   },
   {
-    name: 'Carlos Andrade',
-    role: 'Fundador',
-    company: 'Imob Digital',
-    quote: 'O disparo por WhatsApp é absurdamente eficiente. Consigo atingir donos de imobiliárias diretamente no celular com uma taxa de resposta que e-mail jamais conseguiu.',
+    name: 'Micael Santiago',
+    role: 'Desenvolvedor Freelancer',
+    company: '',
+    segment: '',
+    quote: 'Como freelancer eu perdia muito tempo procurando novos projetos. Com o DizPara mapeio empresas que precisam de desenvolvimento e entro em contato de forma profissional. Triplicou minha taxa de proposta aceita.',
     stars: 5,
+    logo: '/logos/micael-santiago.png',
+    logoBg: '#ffffff',
   },
   {
-    name: 'Priya Oliveira',
-    role: 'Growth Manager',
-    company: 'Clínica Viva',
-    quote: 'Antes levávamos dias para montar listas de prospecção. Agora o DizPara captura, organiza e dispara em minutos. Nossa equipe comercial triplicou a produtividade.',
+    name: 'Wellington Leite',
+    role: 'CEO',
+    company: 'Criativa Marketing',
+    segment: 'Agência de Marketing',
+    quote: 'O DizPara virou a base da nossa prospecção. Capturamos leads segmentados do Google Maps e disparamos por WhatsApp com uma taxa de resposta absurda. É a ferramenta que faltava na nossa operação.',
     stars: 5,
+    logo: '/logos/criativa-marketing.png',
+    logoBg: '#ffffff',
   },
 ]
 
@@ -1058,7 +1067,7 @@ export default function LandingPage() {
             {testimonials.map((t, i) => (
               <div
                 key={i}
-                className="bg-white border border-border/60 rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300"
+                className="bg-white border border-border/60 rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col"
               >
                 {/* Stars */}
                 <div className="flex gap-1 mb-4">
@@ -1068,21 +1077,43 @@ export default function LandingPage() {
                 </div>
 
                 {/* Quote */}
-                <p className="text-muted-foreground text-sm leading-relaxed mb-6 italic">
+                <p className="text-muted-foreground text-sm leading-relaxed mb-6 italic flex-1">
                   "{t.quote}"
                 </p>
 
                 {/* Author */}
                 <div className="flex items-center gap-3">
+                  {/* Logo or fallback initial */}
                   <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
-                    style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)' }}
+                    className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden border border-border/40"
+                    style={{ background: t.logoBg }}
                   >
-                    {t.name.charAt(0)}
+                    <img
+                      src={t.logo}
+                      alt={t.company || t.name}
+                      className="w-full h-full object-contain p-1"
+                      onError={(e) => {
+                        const el = e.currentTarget
+                        el.style.display = 'none'
+                        const parent = el.parentElement!
+                        parent.style.background = 'linear-gradient(135deg, #0A0A93, #09C0E0)'
+                        parent.textContent = t.name.charAt(0)
+                        Object.assign(parent.style, {
+                          color: 'white',
+                          fontWeight: 'bold',
+                          fontSize: '16px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        })
+                      }}
+                    />
                   </div>
                   <div>
                     <p className="font-semibold text-sm text-foreground">{t.name}</p>
-                    <p className="text-xs text-muted-foreground">{t.role} · {t.company}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t.role}{t.company ? ` · ${t.company}` : ''}{t.segment ? ` — ${t.segment}` : ''}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -1148,7 +1179,7 @@ export default function LandingPage() {
                 Plataforma de captura de leads e disparo de campanhas por e-mail e WhatsApp.
               </p>
               <div className="space-y-1 text-xs text-muted-foreground mb-4">
-                <p>VN ONE TECNOLOGIA DA INFORMAÇÃO LTDA</p>
+                <p className="font-semibold">ns.lab</p>
                 <p>CNPJ 62.924.262/0001-08</p>
               </div>
               <div className="space-y-1 text-xs text-muted-foreground">
@@ -1194,7 +1225,6 @@ export default function LandingPage() {
                   { label: 'Termos de Uso', href: '/termos' },
                   { label: 'Política de Privacidade', href: '/privacidade' },
                   { label: 'LGPD', href: '/lgpd' },
-                  { label: 'Status', href: '/status' },
                 ].map(item => (
                   <li key={item.label}>
                     <Link to={item.href} className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</Link>
@@ -1210,16 +1240,9 @@ export default function LandingPage() {
                 {[
                   { label: 'Sobre nós', href: '/sobre' },
                   { label: 'Blog', href: '/blog' },
-                  { label: 'Carreiras', href: '#' },
-                  { label: 'Parceiros', href: '/parceiros' },
-                  { label: 'Afiliados', href: '/afiliados' },
                 ].map(item => (
                   <li key={item.label}>
-                    {item.href === '#' ? (
-                      <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</a>
-                    ) : (
-                      <Link to={item.href} className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</Link>
-                    )}
+                    <Link to={item.href} className="text-sm text-muted-foreground hover:text-foreground transition-colors">{item.label}</Link>
                   </li>
                 ))}
               </ul>
@@ -1246,7 +1269,7 @@ export default function LandingPage() {
           {/* Bottom bar */}
           <div className="border-t border-border/40 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              © {new Date().getFullYear()} DizPara — VN One Tecnologia. Todos os direitos reservados.
+              © {new Date().getFullYear()} DizPara — ns.lab. Todos os direitos reservados.
             </p>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
