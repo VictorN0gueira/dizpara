@@ -21,16 +21,20 @@
       position: relative;
       overflow: hidden;
       font-family: 'Montserrat', -apple-system, 'Helvetica Neue', sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
-    /* ── Background ──────────────────────────────────────────── */
-    .bg-base {
+    /* ── Background ─────────────────────────────────────────────── */
+    .bg {
       position: absolute;
       inset: 0;
       background:
-        radial-gradient(ellipse 900px 700px at 18% 52%, rgba(10,10,147,0.48) 0%, transparent 68%),
-        radial-gradient(ellipse 500px 380px at 82% 18%, rgba(9,192,224,0.055) 0%, transparent 70%),
-        linear-gradient(140deg, #0C0C82 0%, #05053A 52%, #020210 100%);
+        radial-gradient(ellipse 900px 700px at 50% 40%, rgba(10,10,147,0.55) 0%, transparent 68%),
+        radial-gradient(ellipse 500px 400px at 15% 80%, rgba(9,192,224,0.05) 0%, transparent 70%),
+        radial-gradient(ellipse 400px 300px at 88% 15%, rgba(9,192,224,0.05) 0%, transparent 70%),
+        linear-gradient(160deg, #0C0C82 0%, #04043A 52%, #020210 100%);
     }
 
     .bg-dots {
@@ -40,86 +44,70 @@
       background-size: 28px 28px;
     }
 
-    /* ── Geometric accents ───────────────────────────────────── */
+    /* ── Decorative geometry ────────────────────────────────────── */
     .strip-left {
       position: absolute;
       left: 0; top: 0;
       width: 4px; height: 100%;
-      background: linear-gradient(180deg, rgba(9,192,224,0.85) 0%, rgba(9,192,224,0.12) 100%);
+      background: linear-gradient(180deg, rgba(9,192,224,0.8) 0%, rgba(9,192,224,0.1) 100%);
     }
 
-    .diagonal-line {
+    .strip-right {
       position: absolute;
-      top: -140px;
-      left: 516px;
-      width: 1px;
-      height: 950px;
-      background: linear-gradient(180deg,
-        transparent 0%,
-        rgba(188,227,79,0.18) 25%,
-        rgba(188,227,79,0.18) 75%,
-        transparent 100%);
-      transform: rotate(5.5deg);
-      transform-origin: top center;
+      right: 0; top: 0;
+      width: 4px; height: 100%;
+      background: linear-gradient(180deg, rgba(9,192,224,0.1) 0%, rgba(9,192,224,0.8) 100%);
     }
 
-    .divider-v {
+    .arc-tl {
       position: absolute;
-      left: 502px; top: 56px;
-      width: 1px; height: 518px;
-      background: rgba(255,255,255,0.06);
-    }
-
-    .arc-tr {
-      position: absolute;
-      width: 580px; height: 580px;
+      width: 440px; height: 440px;
       border-radius: 50%;
-      border: 54px solid rgba(9,192,224,0.045);
-      top: -290px; right: -290px;
+      border: 44px solid rgba(9,192,224,0.04);
+      top: -220px; left: -220px;
     }
 
-    .arc-bl {
+    .arc-br {
       position: absolute;
-      width: 220px; height: 220px;
+      width: 540px; height: 540px;
       border-radius: 50%;
-      border: 36px solid rgba(188,227,79,0.035);
-      bottom: -110px; left: -110px;
+      border: 48px solid rgba(9,192,224,0.04);
+      bottom: -270px; right: -270px;
     }
 
-    /* ── Bottom lime bar ─────────────────────────────────────── */
+    /* ── Lime bar ───────────────────────────────────────────────── */
     .lime-bar {
       position: absolute;
-      bottom: 74px;
+      bottom: 72px;
       left: 80px; right: 80px;
-      height: 2px; border-radius: 1px;
+      height: 1.5px; border-radius: 1px;
       background: linear-gradient(90deg,
         transparent 0%,
         #BCE34F 18%,
         #BCE34F 82%,
         transparent 100%);
-      opacity: 0.62;
+      opacity: 0.58;
     }
 
-    /* ── Left panel ──────────────────────────────────────────── */
-    .panel-left {
-      position: absolute;
-      left: 0; top: 0;
-      width: 502px; height: 630px;
+    /* ── Center content ─────────────────────────────────────────── */
+    .center {
+      position: relative;
+      z-index: 2;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      padding-bottom: 38px;
+      text-align: center;
+      padding-bottom: 40px;
     }
 
     /* Sonar rings */
     .sonar-wrap {
       position: relative;
-      width: 296px; height: 296px;
+      width: 340px; height: 340px;
       display: flex;
       align-items: center;
       justify-content: center;
-      margin-bottom: 26px;
+      margin-bottom: 22px;
     }
 
     .ring {
@@ -128,139 +116,102 @@
       border-style: solid;
     }
 
-    .ring-1 {
-      width: 290px; height: 290px;
-      border-width: 1px;
-      border-color: rgba(9,192,224,0.10);
-    }
-
-    .ring-2 {
-      width: 226px; height: 226px;
-      border-width: 1px;
-      border-color: rgba(9,192,224,0.17);
-    }
-
-    .ring-3 {
-      width: 166px; height: 166px;
-      border-width: 1px;
-      border-color: rgba(9,192,224,0.26);
-    }
+    .ring-1 { width: 336px; height: 336px; border-width: 1px; border-color: rgba(9,192,224,0.09); }
+    .ring-2 { width: 268px; height: 268px; border-width: 1px; border-color: rgba(9,192,224,0.15); }
+    .ring-3 { width: 202px; height: 202px; border-width: 1px; border-color: rgba(9,192,224,0.24); }
 
     .sonar-glow {
       position: absolute;
-      width: 270px; height: 270px;
+      width: 310px; height: 310px;
       border-radius: 50%;
       background: radial-gradient(ellipse,
-        rgba(9,192,224,0.20) 0%,
-        rgba(9,192,224,0.06) 48%,
-        transparent 70%);
+        rgba(9,192,224,0.22) 0%,
+        rgba(9,192,224,0.07) 45%,
+        transparent 68%);
     }
 
     /* Badge */
     .badge {
       position: relative;
-      width: 132px; height: 132px;
-      border-radius: 28px;
+      width: 148px; height: 148px;
+      border-radius: 32px;
       background: linear-gradient(135deg, #1515D0 0%, #0060D0 58%, #09C0E0 100%);
       display: flex;
       align-items: center;
       justify-content: center;
       box-shadow:
-        0 0 0 1px rgba(9,192,224,0.32),
-        0 0 18px rgba(9,192,224,0.28),
-        0 0 52px rgba(9,192,224,0.14),
-        0 10px 36px rgba(0,0,0,0.55);
+        0 0 0 1px rgba(9,192,224,0.36),
+        0 0 22px rgba(9,192,224,0.32),
+        0 0 64px rgba(9,192,224,0.16),
+        0 12px 40px rgba(0,0,0,0.60);
     }
 
     .badge::before {
       content: '';
       position: absolute;
       top: 0; left: 0; right: 0;
-      height: 44px;
+      height: 48px;
       background: rgba(255,255,255,0.08);
-      border-radius: 28px 28px 0 0;
+      border-radius: 32px 32px 0 0;
     }
 
     /* Wordmark */
     .wordmark {
-      font-size: 66px;
-      letter-spacing: -2.5px;
+      font-size: 80px;
+      letter-spacing: -3px;
       color: #FFFFFF;
       line-height: 1;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
-
     .w-thin  { font-weight: 200; }
     .w-heavy { font-weight: 900; }
 
+    /* Tagline */
     .tagline {
-      font-size: 9.5px;
+      font-size: 10px;
       font-weight: 600;
-      letter-spacing: 5px;
-      color: rgba(9,192,224,0.62);
+      letter-spacing: 5.5px;
+      color: rgba(9,192,224,0.60);
       text-transform: uppercase;
+      margin-bottom: 30px;
     }
 
-    /* ── Right panel ─────────────────────────────────────────── */
-    .panel-right {
-      position: absolute;
-      left: 542px; top: 0;
-      right: 0; height: 630px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding-right: 52px;
-      padding-bottom: 16px;
-    }
-
-    .headline {
-      font-size: 44px;
-      font-weight: 800;
-      color: #FFFFFF;
-      letter-spacing: -1.5px;
-      line-height: 1.12;
-      margin-bottom: 8px;
-    }
-
-    .headline-light {
-      font-size: 44px;
-      font-weight: 300;
-      color: rgba(255,255,255,0.48);
-      letter-spacing: -1.5px;
-      line-height: 1.12;
-      margin-bottom: 24px;
-    }
-
-    .sep {
-      width: 100%;
-      height: 1px;
-      background: rgba(255,255,255,0.07);
-      margin-bottom: 20px;
-    }
-
-    .body-copy {
-      font-size: 17px;
-      font-weight: 400;
-      color: rgba(255,255,255,0.37);
-      line-height: 1.58;
+    /* Headline */
+    .headline-wrap {
       margin-bottom: 28px;
     }
 
-    /* Chips */
+    .h1 {
+      font-size: 36px;
+      font-weight: 800;
+      color: #FFFFFF;
+      letter-spacing: -1px;
+      line-height: 1.18;
+    }
+
+    .h2 {
+      font-size: 36px;
+      font-weight: 300;
+      color: rgba(255,255,255,0.48);
+      letter-spacing: -1px;
+      line-height: 1.18;
+    }
+
+    /* Chips row */
     .chips {
       display: flex;
       gap: 8px;
+      justify-content: center;
       flex-wrap: wrap;
-      margin-bottom: 22px;
     }
 
     .chip {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 7px 13px 7px 11px;
+      gap: 6px;
+      padding: 6px 12px;
       border-radius: 20px;
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 600;
       font-family: inherit;
     }
@@ -269,42 +220,23 @@
     .chip-wa   { border: 1px solid rgba(37,211,102,0.30);  background: rgba(37,211,102,0.09);  color: rgba(37,211,102,0.90); }
     .chip-cyan { border: 1px solid rgba(9,192,224,0.28);   background: rgba(9,192,224,0.09);   color: rgba(9,192,224,0.90); }
 
-    .dot {
-      width: 7px; height: 7px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 
-    /* Free badge */
-    .free-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 7px 20px;
-      border-radius: 16px;
-      border: 1px solid rgba(188,227,79,0.30);
-      background: rgba(188,227,79,0.10);
-      font-size: 11.5px;
-      font-weight: 700;
-      color: #BCE34F;
-      letter-spacing: 0.6px;
-      align-self: flex-start;
-    }
-
-    /* ── Bottom bar ──────────────────────────────────────────── */
+    /* ── Bottom bar ─────────────────────────────────────────────── */
     .bottom-bar {
       position: absolute;
       bottom: 0; left: 0; right: 0;
-      height: 74px;
+      height: 72px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
 
     .bottom-url {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       letter-spacing: 5px;
-      color: rgba(255,255,255,0.20);
+      color: rgba(255,255,255,0.18);
       text-transform: uppercase;
     }
 
@@ -327,35 +259,49 @@
     .status-text {
       font-size: 11px;
       font-weight: 500;
-      color: rgba(255,255,255,0.20);
+      color: rgba(255,255,255,0.18);
+    }
+
+    /* Free plan badge */
+    .free-badge {
+      position: absolute;
+      top: 26px; right: 46px;
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 16px;
+      border-radius: 14px;
+      border: 1px solid rgba(188,227,79,0.30);
+      background: rgba(188,227,79,0.10);
+      font-size: 11px;
+      font-weight: 700;
+      color: #BCE34F;
+      letter-spacing: 0.4px;
     }
   </style>
 </head>
 <body>
   <div class="root">
-
-    <!-- Backgrounds -->
-    <div class="bg-base"></div>
+    <div class="bg"></div>
     <div class="bg-dots"></div>
 
-    <!-- Geometry -->
     <div class="strip-left"></div>
-    <div class="diagonal-line"></div>
-    <div class="divider-v"></div>
-    <div class="arc-tr"></div>
-    <div class="arc-bl"></div>
+    <div class="strip-right"></div>
+    <div class="arc-tl"></div>
+    <div class="arc-br"></div>
     <div class="lime-bar"></div>
 
-    <!-- ── Left: badge + wordmark ── -->
-    <div class="panel-left">
+    <div class="free-badge">Plano gratuito disponível</div>
+
+    <!-- ── Centered composition ── -->
+    <div class="center">
+
       <div class="sonar-wrap">
         <div class="ring ring-1"></div>
         <div class="ring ring-2"></div>
         <div class="ring ring-3"></div>
         <div class="sonar-glow"></div>
         <div class="badge">
-          <!-- Pin Mensagem SVG: teardrop shape + 3 typing dots (evenodd holes) -->
-          <svg width="76" height="76" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <svg width="84" height="84" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path
               fill="#FFFFFF"
               fill-rule="evenodd"
@@ -372,39 +318,28 @@
         <span class="w-thin">Diz</span><span class="w-heavy">Para</span>
       </div>
       <div class="tagline">Prospecção B2B Automatizada</div>
-    </div>
 
-    <!-- ── Right: copy ── -->
-    <div class="panel-right">
-      <div class="headline">Leads do Google Maps.</div>
-      <div class="headline-light">Fechamentos no WhatsApp.</div>
-      <div class="sep"></div>
-      <div class="body-copy">
-        Capture, qualifique com IA e dispare campanhas<br>
-        em um único painel. Do zero ao contato em minutos.
+      <div class="headline-wrap">
+        <div class="h1">Leads do Google Maps.</div>
+        <div class="h2">Fechamentos no WhatsApp.</div>
       </div>
+
       <div class="chips">
         <div class="chip chip-std">
-          <div class="dot" style="background:#EA4335"></div>
-          Google Maps
+          <div class="dot" style="background:#EA4335"></div>Google Maps
         </div>
         <div class="chip chip-wa">
-          <div class="dot" style="background:#25d366"></div>
-          WhatsApp
+          <div class="dot" style="background:#25d366"></div>WhatsApp
         </div>
         <div class="chip chip-std">
-          <div class="dot" style="background:#008BFE"></div>
-          E-mail
+          <div class="dot" style="background:#008BFE"></div>E-mail
         </div>
         <div class="chip chip-cyan">
-          <div class="dot" style="background:#09C0E0"></div>
-          IA Qualify
+          <div class="dot" style="background:#09C0E0"></div>IA Qualify
         </div>
       </div>
-      <div class="free-badge">Plano gratuito disponível</div>
     </div>
 
-    <!-- ── Bottom ── -->
     <div class="bottom-bar">
       <div class="bottom-url">dizpara.com</div>
     </div>
@@ -412,7 +347,6 @@
       <div class="status-dot"></div>
       <div class="status-text">Plataforma ativa</div>
     </div>
-
   </div>
 </body>
 </html>
