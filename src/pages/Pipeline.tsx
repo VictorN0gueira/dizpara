@@ -65,14 +65,17 @@ export default function Pipeline() {
           const oldStatus = (payload.old as Partial<DbLead>)?.status
           const newStatus = (payload.new as Partial<DbLead>)?.status
           // Com REPLICA IDENTITY FULL (migration 059) oldStatus sempre vem preenchido.
-          // Fallback: invalida todas as colunas caso a identidade ainda não tenha propagado.
+          // Invalida a coluna de origem (status atual ou antigo), sempre.
           if (oldStatus) {
             qc.invalidateQueries({ queryKey: ['pipeline', org.id, oldStatus] })
           } else {
+            // Fallback: invalida todas as colunas (REPLICA IDENTITY não propagou ainda)
             qc.invalidateQueries({ queryKey: ['pipeline', org.id] })
           }
-          if (newStatus && newStatus !== oldStatus)
+          // Se o status mudou, invalida também a coluna de destino
+          if (newStatus && newStatus !== oldStatus) {
             qc.invalidateQueries({ queryKey: ['pipeline', org.id, newStatus] })
+          }
         }
       )
       .subscribe()

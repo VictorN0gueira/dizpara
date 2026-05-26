@@ -407,6 +407,135 @@ Deno.serve(async (req) => {
 
       break
     }
+
+    // ── PAUSA DE ASSINATURA ──────────────────────────────────────────────────────
+    // Stripe Pause Collection — cliente pausa temporariamente via portal
+    case 'customer.subscription.paused': {
+      const sub = event.data.object as Stripe.Subscription
+
+      const { data: existing } = await supabase
+        .from('subscriptions')
+        .select('org_id')
+        .eq('stripe_subscription_id', sub.id)
+        .single()
+      if (!existing) break
+
+      await supabase.from('subscriptions').update({
+        status: 'paused',
+        grace_period_end: null,
+      }).eq('stripe_subscription_id', sub.id)
+
+      // Downgrade para Starter enquanto pausado — sem cobrança = sem features Pro
+      await supabase.from('organizations').update({
+        plan: 'inicial',
+        leads_limit: PLAN_LIMITS['inicial'],
+      }).eq('id', existing.org_id)
+
+      console.log(`[stripe-webhook] assinatura ${sub.id} pausada — org ${existing.org_id} movida para inicial`)
+      break
+    }
+
+    // ── RETOMADA DE ASSINATURA ───────────────────────────────────────────────────
+    case 'customer.subscription.resumed': {
+      const sub = event.data.object as Stripe.Subscription
+
+      const priceId = sub.items.data[0]?.price.id
+      const plan = planFromPriceId(priceId)
+      if (!plan) break
+
+      const { data: existing } = await supabase
+        .from('subscriptions')
+        .select('org_id')
+        .eq('stripe_subscription_id', sub.id)
+        .single()
+      if (!existing) break
+
+      await supabase.from('subscriptions').update({
+        status: 'active',
+        plan,
+        current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+        grace_period_end: null,
+        cancel_at_period_end: sub.cancel_at_period_end,
+      }).eq('stripe_subscription_id', sub.id)
+
+      await supabase.from('organizations').update({
+        plan,
+        leads_limit: PLAN_LIMITS[plan],
+      }).eq('id', existing.org_id)
+
+      console.log(`[stripe-webhook] assinatura ${sub.id} retomada — org ${existing.org_id} restaurada para ${plan}`)
+      break
+    }
+
+    // ── REEMBOLSO ───────────────────────────────────────────────────────────────
+    // Reembolso manual via painel Stripe — remove acesso imediatamente se total
+    case 'charge.refunded': {
+      const charge = event.data.object as Stripe.Charge
+
+      // Ignora reembolsos parciais (admin pode reembolsar taxa de conveniência etc.)
+      if (charge.amount_refunded < charge.amount) {
+        console.log(`[stripe-webhook] charge.refunded parcial ignorado: ${charge.id} (${charge.amount_refunded}/${charge.amount})`)
+        break
+      }
+
+      // ── Caso 1: Fatura de assinatura reembolsada ────────────────────────────
+      if (charge.invoice) {
+        const invoice = await stripe.invoices.retrieve(charge.invoice as string)
+        if (!invoice.subscription) break
+
+        const { data: existing } = await supabase
+          .from('subscriptions')
+          .select('org_id')
+          .eq('stripe_subscription_id', invoice.subscription as string)
+          .single()
+        if (!existing) break
+
+        // Reembolso total da fatura = pagamento desfeito → downgrade imediato
+        await supabase.from('subscriptions').update({
+          status: 'unpaid',
+          grace_period_end: null,
+        }).eq('stripe_subscription_id', invoice.subscription as string)
+
+        await supabase.from('organizations').update({
+          plan: 'inicial',
+          leads_limit: PLAN_LIMITS['inicial'],
+        }).eq('id', existing.org_id)
+
+        console.log(`[stripe-webhook] charge.refunded (subscription): org ${existing.org_id} downgraded para inicial`)
+        break
+      }
+
+      // ── Caso 2: Topup de leads reembolsado ─────────────────────────────────
+      // Localiza a checkout session original via payment_intent
+      if (!charge.payment_intent) break
+
+      const sessions = await stripe.checkout.sessions.list({
+        payment_intent: charge.payment_intent as string,
+        limit: 1,
+      })
+      const session = sessions.data[0]
+      if (session?.metadata?.purpose !== 'lead_topup') break
+
+      const orgId = session.metadata?.org_id
+      const priceId = session.metadata?.price_id ?? ''
+      const leadsToRemove = leadsFromTopupPriceId(priceId)
+      if (!orgId || !leadsToRemove) break
+
+      const { data: orgData } = await supabase
+        .from('organizations')
+        .select('extra_leads')
+        .eq('id', orgId)
+        .single()
+
+      if (orgData) {
+        const currentExtra = (orgData as { extra_leads?: number }).extra_leads ?? 0
+        const newExtra = Math.max(0, currentExtra - leadsToRemove)
+        await supabase.from('organizations').update({ extra_leads: newExtra }).eq('id', orgId)
+        console.log(`[stripe-webhook] charge.refunded (topup): ${leadsToRemove} leads removidos de ${orgId} (saldo: ${newExtra})`)
+      }
+
+      break
+    }
   }
 
   return new Response(JSON.stringify({ received: true }), {

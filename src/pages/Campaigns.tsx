@@ -243,6 +243,15 @@ export default function CampaignsPage() {
             : old
         )
       })
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'campaigns',
+        filter: `org_id=eq.${org.id}`,
+      }, () => {
+        // Nova campanha criada por outro membro — recarrega a lista
+        qc.invalidateQueries({ queryKey: ['campaigns', org.id] })
+      })
       .subscribe()
     return () => { supabase.removeChannel(channel) }
   }, [org?.id, page, qc])

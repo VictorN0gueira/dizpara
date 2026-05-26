@@ -110,6 +110,36 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     return () => { ignore = true }
   }, [user, tick])
 
+  // Realtime — mantém org e subscription sincronizados sem reload
+  // Crítico para: troca de plano via Stripe, downgrade/upgrade, grace period
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel(`org-rt-${org.id}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'organizations',
+        filter: `id=eq.${org.id}`,
+      }, (payload) => {
+        setOrg(payload.new as DbOrganization)
+      })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'subscriptions',
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        if (payload.eventType === 'DELETE') {
+          setSubscription(null)
+        } else {
+          setSubscription(payload.new as DbSubscription)
+        }
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id])
+
   const plan: Plan = org?.plan ?? 'inicial'
   const leadsUsed = org?.leads_used ?? 0           // consumidos do PLANO (reseta no ciclo)
   const leadsLimit = org?.leads_limit ?? PLAN_LIMITS[plan]
