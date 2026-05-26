@@ -18,7 +18,6 @@ import {
   ArrowUp,
   InstagramLogo,
   LinkedinLogo,
-  TwitterLogo,
   Envelope,
   Phone,
   Database,
@@ -1287,13 +1286,14 @@ export default function LandingPage() {
               {/* Social links */}
               <div className="flex items-center gap-3 mt-6">
                 {[
-                  { icon: InstagramLogo, label: 'Instagram' },
-                  { icon: LinkedinLogo, label: 'LinkedIn' },
-                  { icon: TwitterLogo, label: 'Twitter' },
-                ].map(({ icon: Icon, label }) => (
+                  { icon: InstagramLogo, label: 'Instagram', href: 'https://www.instagram.com/nslab.ia/' },
+                  { icon: LinkedinLogo, label: 'LinkedIn', href: 'https://www.linkedin.com/company/ns-lab-ai/about/' },
+                ].map(({ icon: Icon, label, href }) => (
                   <a
                     key={label}
-                    href="#"
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     aria-label={label}
                     className="w-8 h-8 rounded-lg border border-border/60 flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-brand-cyan/30 transition-all"
                   >

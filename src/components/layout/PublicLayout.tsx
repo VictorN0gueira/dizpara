@@ -5,7 +5,6 @@ import {
   Phone,
   InstagramLogo,
   LinkedinLogo,
-  TwitterLogo,
   ArrowUp,
 } from '@phosphor-icons/react'
 import { Logo } from '@/components/ui/Logo'
@@ -107,13 +106,14 @@ function PublicFooter() {
               {title === 'Empresa' && (
                 <div className="flex items-center gap-3 mt-6">
                   {[
-                    { icon: InstagramLogo, label: 'Instagram' },
-                    { icon: LinkedinLogo, label: 'LinkedIn' },
-                    { icon: TwitterLogo, label: 'Twitter' },
-                  ].map(({ icon: Icon, label }) => (
+                    { icon: InstagramLogo, label: 'Instagram', href: 'https://www.instagram.com/nslab.ia/' },
+                    { icon: LinkedinLogo, label: 'LinkedIn', href: 'https://www.linkedin.com/company/ns-lab-ai/about/' },
+                  ].map(({ icon: Icon, label, href }) => (
                     <a
                       key={label}
-                      href="#"
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       aria-label={label}
                       className="w-8 h-8 rounded-lg border border-border/60 flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-cyan-300/40 transition-all"
                     >
