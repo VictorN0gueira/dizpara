@@ -657,15 +657,19 @@ async function actionAiQualifyLead(
     messages = injectedHistory
     console.log(`[ai_qualify_lead] lead=${lead.id} usando histórico injetado (${messages.length} msgs)`)
   } else {
-    const { data: dbMsgs } = await supabase
-      .from('whatsapp_messages')
-      .select('direction, body, sent_at')
-      .eq('lead_id', lead.id)
-      .eq('org_id', lead.org_id)
-      .order('sent_at', { ascending: false })
-      .limit(5)
+    // Busca por phone para encontrar histórico mesmo quando lead foi recriado
+    const phoneSuffix = (lead.phone ?? '').replace(/\D/g, '').slice(-8)
+    const { data: dbMsgs } = phoneSuffix
+      ? await supabase
+          .from('whatsapp_messages')
+          .select('direction, body, sent_at')
+          .eq('org_id', lead.org_id)
+          .ilike('phone', `%${phoneSuffix}`)
+          .order('sent_at', { ascending: false })
+          .limit(5)
+      : { data: null }
     messages = dbMsgs ?? null
-    console.log(`[ai_qualify_lead] lead=${lead.id} histórico buscado do banco (${messages?.length ?? 0} msgs)`)
+    console.log(`[ai_qualify_lead] lead=${lead.id} histórico buscado do banco (${messages?.length ?? 0} msgs) phone_suffix=${phoneSuffix}`)
   }
 
   // Fallback: se não há histórico mas temos o body atual, usamos ele diretamente.
@@ -748,12 +752,16 @@ Use quando há evidência CLARA de que o lead quer saber mais ou comprar.
 ⚠️ "pode me ligar?" APÓS mensagem de recusa = provável pedido para pararem de ligar = "negativo"
 ⚠️ "me adiciona" sozinho = ambíguo, pode ser para grupo/contato = "neutro"
 
-✅ CONFIRMAÇÕES POSITIVAS — APENAS após pergunta direta da empresa (confidence 0.83-0.92):
-"tenho interesse", "quero sim", "me interessa", "tô interessado",
-"tô dentro", "vamos", "topo", "combinado", "fechado",
-"quero ver", "me mostra", "conta mais", "me fala mais",
-"sim!" (resposta DIRETA a "você tem interesse?" — não "sim" solto),
+✅ AFIRMAÇÕES EXPLÍCITAS DE INTERESSE — qualificam mesmo sem contexto visível (confidence 0.83-0.92):
+Estas frases DECLARAM interesse diretamente — não precisam de pergunta prévia da empresa:
+"tenho interesse", "sim eu tenho interesse", "tenho sim", "me interessa",
+"tô interessado", "tenho muito interesse", "sim tenho interesse",
 "claro que sim", "com certeza", "to precisando disso"
+
+✅ CONFIRMAÇÕES POSITIVAS — confidence mais alta quando há pergunta direta da empresa:
+"quero sim", "quero ver", "me mostra", "conta mais", "me fala mais",
+"tô dentro", "vamos", "topo", "combinado", "fechado",
+"sim!" (resposta DIRETA a "você tem interesse?" — não "sim" solto)
 ⚠️ "pode ser" sozinho = muito ambíguo = "neutro" (confiança máx 0.65)
 ⚠️ "né" sozinho = tag question/filler = "neutro"
 ⚠️ "gostei" COM ressalva ("gostei mas não é pra mim") = "neutro" ou "negativo"

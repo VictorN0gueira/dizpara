@@ -179,13 +179,13 @@ async function handleMessages(
     })
     if (inErr) console.error('[whatsapp-webhook] falha ao salvar mensagem inbound:', inErr.message)
 
-    // Busca últimas 5 mensagens APÓS salvar o inbound para passar contexto completo
-    // ao trigger-processor — garante que o histórico inclui a mensagem atual e
-    // qualquer mensagem outbound recente, eliminando race condition na IA.
+    // Busca últimas 5 mensagens por PHONE (não lead_id) para preservar contexto
+    // quando o lead é deletado e recriado — ON DELETE SET NULL zera lead_id mas
+    // mantém phone, então a query por phone sempre encontra o histórico completo.
     const { data: recentMsgs } = await supabase
       .from('whatsapp_messages')
       .select('direction, body, sent_at')
-      .eq('lead_id', leadId)
+      .eq('phone', phone)
       .eq('org_id', org_id)
       .order('sent_at', { ascending: false })
       .limit(5)
