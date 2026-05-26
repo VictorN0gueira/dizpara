@@ -1323,7 +1323,7 @@ export default function LandingPage() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Falar no WhatsApp"
-        className="fixed bottom-6 left-5 z-50"
+        className="fixed bottom-9 left-7 z-50"
         style={{ display: 'inline-flex', position: 'fixed' }}
       >
         <span
