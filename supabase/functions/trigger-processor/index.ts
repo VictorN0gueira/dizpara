@@ -730,26 +730,34 @@ EXPRESSÕES INFORMAIS BRASILEIRAS:
 
 ═══ NÃO É INTERESSE — retorne "negativo", "bot", "neutro" ou "suspeito" ═══
 
-RECUSA CLARA — classification: "negativo":
+RECUSA CLARA E CONSCIENTE — classification: "negativo":
+Apenas rejeições pessoais, explícitas e intencionais de um humano real.
 "não quero", "não tenho interesse", "para de me mandar", "remove meu número",
 "não preciso", "já tenho", "não é para mim", "sem interesse", "chega",
 "me tira dessa lista", "não me mande mais", "desinscrever"
+⚠️ Use "negativo" SOMENTE quando tiver certeza absoluta (confidence >= 0.87) de que:
+  a) É um humano real (não auto-resposta)
+  b) A rejeição é consciente e definitiva
+  c) Não é uma recusa temporária ("não agora", "não hoje", "to ocupado")
+Recusas temporárias ou com ressalva → use "neutro"
 
 BOT/IVR — classification: "bot":
+Resposta claramente automática de sistema, NÃO humano.
 "Digite 1 para...", "Protocolo #", "Atendimento automático", "Horário de atendimento:",
 "Olá! Sou o assistente virtual", "Para falar com um atendente pressione",
-mensagens com menu numerado, respostas exatamente padronizadas de sistema
-
-AUSÊNCIA/OOO — classification: "negativo":
-"Estou de férias até", "Estarei fora até", "Retornarei no dia",
-"Mensagem automática de ausência", "Em viagem até"
+mensagens com menu numerado, respostas exatamente padronizadas de sistema.
+⚠️ Auto-respostas do WhatsApp Business de empresas reais NÃO são "bot" — são humanos
+ocupados com atendimento automático temporário. Use "neutro" nesses casos.
 
 NEUTRO — classification: "neutro" (lead recebeu mas não demonstrou interesse):
 "ok" sozinho, "👍" sozinho, "entendi" sozinho, "certo" sozinho,
 "recebi" sozinho, "obrigado" sozinho, "obg", "vlw" sozinho,
 "oi" sozinho sem nada mais, "olá" sozinho, "bom dia" sozinho,
 "tá" sozinho, "sim" (sem contexto de pergunta anterior da empresa),
-"ok obrigado", respostas que apenas confirmam recebimento sem qualquer curiosidade
+"ok obrigado", respostas que apenas confirmam recebimento sem qualquer curiosidade,
+"não agora", "não hoje", "to ocupado", "depois vejo", "não tenho tempo agora",
+mensagens de ausência/férias/OOO ("Estou de férias até", "Estarei fora até",
+"Retornarei no dia", "Mensagem automática de ausência", "Em viagem até")
 
 SUSPEITO — classification: "suspeito":
 Mensagem MUITO formal para WhatsApp: pontuação perfeita, sem abreviações, sem erros,
@@ -827,8 +835,11 @@ Retorne APENAS este JSON (sem markdown, sem texto extra):
     return
   }
 
-  // Descarte automático: rejeição explícita com alta confiança
-  if (classification === 'negativo' && confidence >= 0.80) {
+  // Descarte automático: rejeição explícita com confiança muito alta (0.87+)
+  // Threshold elevado intencionalmente para evitar falsos positivos — preferimos
+  // deixar um lead duvidoso em "em_contato" a descartar alguém que ainda pode converter.
+  // NÃO fazemos opt-out automático — isso é decisão humana (usuário faz manualmente).
+  if (classification === 'negativo' && confidence >= 0.87) {
     const now = new Date()
     const dateStr = now.toLocaleDateString('pt-BR', {
       day: '2-digit', month: '2-digit', year: 'numeric',
@@ -844,9 +855,6 @@ Retorne APENAS este JSON (sem markdown, sem texto extra):
       status: 'descartado',
       tags: newTags,
       notes: updatedNotes,
-      unsubscribed_whatsapp: true,
-      unsubscribed_reason: 'opt_out',
-      unsubscribed_at: new Date().toISOString(),
     }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
 
     if (discarded) {
@@ -869,42 +877,16 @@ Retorne APENAS este JSON (sem markdown, sem texto extra):
     return
   }
 
-  // Descarte automático: loop de bot/IVR detectado com alta confiança
-  if (classification === 'bot' && confidence >= 0.85) {
-    const now = new Date()
-    const dateStr = now.toLocaleDateString('pt-BR', {
-      day: '2-digit', month: '2-digit', year: 'numeric',
-      hour: '2-digit', minute: '2-digit',
-    })
-    const noteText = `🤖 Descartado automaticamente em ${dateStr} — resposta de bot/IVR detectada.\nMotivo: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
-    const existingNotes = (lead.notes ?? '').trim()
-    const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
-    const oldStatus = lead.status
-    const newTags = lead.tags.includes('bot-detectado') ? lead.tags : [...lead.tags, 'bot-detectado']
-
-    const { data: discarded } = await supabase.from('leads').update({
-      status: 'descartado',
-      tags: newTags,
-      notes: updatedNotes,
-    }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
-
-    if (discarded) {
-      await supabase.from('notifications').insert({
-        org_id: lead.org_id,
-        title: `🤖 ${lead.name} — resposta de bot detectada`,
-        body: 'Lead descartado automaticamente. Número pode ser IVR ou bot.',
-        type: 'info',
-        link: '/pipeline',
-      })
-      fireEventAsync({
-        event: 'lead_status_changed',
-        lead_id: lead.id,
-        org_id: lead.org_id,
-        old_status: oldStatus,
-        new_status: 'descartado',
-      }, depth)
-      console.log(`[ai_qualify_lead] lead ${lead.id} descartado (bot) — ${reason} (${Math.round(confidence * 100)}%)`)
+  // Bot/IVR detectado: apenas adiciona tag, NÃO descarta
+  // Motivo: empresas com WhatsApp Business têm auto-resposta legítima — descartar
+  // automaticamente eliminaria leads reais. Deixamos para o usuário decidir.
+  if (classification === 'bot' && confidence >= 0.90) {
+    if (!lead.tags.includes('bot-detectado')) {
+      await supabase.from('leads').update({
+        tags: [...lead.tags, 'bot-detectado'],
+      }).eq('id', lead.id).eq('org_id', lead.org_id)
     }
+    console.log(`[ai_qualify_lead] lead ${lead.id} — bot/IVR detectado, tag adicionada (sem descarte)`)
     return
   }
 
