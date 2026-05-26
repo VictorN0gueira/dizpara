@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;400;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;800;900&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -12,7 +12,6 @@
       width: 1200px;
       height: 630px;
       overflow: hidden;
-      background: #020210;
     }
 
     .root {
@@ -20,330 +19,261 @@
       height: 630px;
       position: relative;
       overflow: hidden;
-      font-family: 'Montserrat', -apple-system, 'Helvetica Neue', sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      font-family: 'Montserrat', -apple-system, sans-serif;
+      /* Sólido, sem gradientes sutis que o JPEG distorce */
+      background: #05051C;
     }
 
-    /* ── Background ─────────────────────────────────────────────── */
-    .bg {
+    /* ── Fundo sólido com gradiente simples e forte ─────────────── */
+    .bg-glow {
       position: absolute;
       inset: 0;
+      /* radial grande central — sólido, não sutil */
       background:
-        radial-gradient(ellipse 900px 700px at 50% 40%, rgba(10,10,147,0.55) 0%, transparent 68%),
-        radial-gradient(ellipse 500px 400px at 15% 80%, rgba(9,192,224,0.05) 0%, transparent 70%),
-        radial-gradient(ellipse 400px 300px at 88% 15%, rgba(9,192,224,0.05) 0%, transparent 70%),
-        linear-gradient(160deg, #0C0C82 0%, #04043A 52%, #020210 100%);
+        radial-gradient(ellipse 860px 560px at 50% 42%,
+          rgba(12,12,120,0.95) 0%,
+          rgba(5,5,40,0.60) 55%,
+          transparent 80%),
+        radial-gradient(ellipse 300px 300px at 50% 38%,
+          rgba(9,192,224,0.12) 0%,
+          transparent 65%);
     }
 
-    .bg-dots {
-      position: absolute;
-      inset: 0;
-      background-image: radial-gradient(circle, rgba(9,192,224,0.09) 1.1px, transparent 1.1px);
-      background-size: 28px 28px;
-    }
-
-    /* ── Decorative geometry ────────────────────────────────────── */
-    .strip-left {
+    /* ── Borda cyan nas laterais — elementos sólidos ────────────── */
+    .border-left {
       position: absolute;
       left: 0; top: 0;
-      width: 4px; height: 100%;
-      background: linear-gradient(180deg, rgba(9,192,224,0.8) 0%, rgba(9,192,224,0.1) 100%);
+      width: 6px; height: 100%;
+      background: linear-gradient(180deg, #09C0E0 0%, rgba(9,192,224,0.2) 100%);
     }
-
-    .strip-right {
+    .border-right {
       position: absolute;
       right: 0; top: 0;
-      width: 4px; height: 100%;
-      background: linear-gradient(180deg, rgba(9,192,224,0.1) 0%, rgba(9,192,224,0.8) 100%);
+      width: 6px; height: 100%;
+      background: linear-gradient(180deg, rgba(9,192,224,0.2) 0%, #09C0E0 100%);
     }
 
+    /* ── Arcos decorativos sólidos ───────────────────────────────── */
     .arc-tl {
       position: absolute;
-      width: 440px; height: 440px;
+      width: 480px; height: 480px;
       border-radius: 50%;
-      border: 44px solid rgba(9,192,224,0.04);
-      top: -220px; left: -220px;
+      border: 1px solid rgba(9,192,224,0.12);
+      top: -240px; left: -240px;
     }
-
     .arc-br {
       position: absolute;
-      width: 540px; height: 540px;
+      width: 480px; height: 480px;
       border-radius: 50%;
-      border: 48px solid rgba(9,192,224,0.04);
-      bottom: -270px; right: -270px;
+      border: 1px solid rgba(9,192,224,0.12);
+      bottom: -240px; right: -240px;
     }
 
-    /* ── Lime bar ───────────────────────────────────────────────── */
-    .lime-bar {
+    /* ── Linha lime no fundo ─────────────────────────────────────── */
+    .lime-line {
       position: absolute;
-      bottom: 72px;
-      left: 80px; right: 80px;
-      height: 1.5px; border-radius: 1px;
+      bottom: 68px;
+      left: 100px; right: 100px;
+      height: 2px; border-radius: 2px;
       background: linear-gradient(90deg,
         transparent 0%,
-        #BCE34F 18%,
-        #BCE34F 82%,
+        #BCE34F 15%,
+        #BCE34F 85%,
         transparent 100%);
-      opacity: 0.58;
+      opacity: 0.75;
     }
 
-    /* ── Center content ─────────────────────────────────────────── */
+    /* ── Composição central ──────────────────────────────────────── */
     .center {
-      position: relative;
-      z-index: 2;
+      position: absolute;
+      inset: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
-      text-align: center;
-      padding-bottom: 40px;
-    }
-
-    /* Sonar rings */
-    .sonar-wrap {
-      position: relative;
-      width: 340px; height: 340px;
-      display: flex;
-      align-items: center;
       justify-content: center;
-      margin-bottom: 22px;
+      padding-bottom: 36px;
+      gap: 0;
     }
 
-    .ring {
-      position: absolute;
-      border-radius: 50%;
-      border-style: solid;
+    /* Badge grande, sem sonar rings — mais limpo */
+    .badge-wrap {
+      position: relative;
+      margin-bottom: 28px;
     }
 
-    .ring-1 { width: 336px; height: 336px; border-width: 1px; border-color: rgba(9,192,224,0.09); }
-    .ring-2 { width: 268px; height: 268px; border-width: 1px; border-color: rgba(9,192,224,0.15); }
-    .ring-3 { width: 202px; height: 202px; border-width: 1px; border-color: rgba(9,192,224,0.24); }
-
-    .sonar-glow {
+    /* Halo sólido atrás do badge */
+    .badge-halo {
       position: absolute;
-      width: 310px; height: 310px;
+      width: 280px; height: 280px;
       border-radius: 50%;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
       background: radial-gradient(ellipse,
-        rgba(9,192,224,0.22) 0%,
-        rgba(9,192,224,0.07) 45%,
-        transparent 68%);
+        rgba(9,192,224,0.28) 0%,
+        rgba(9,192,224,0.06) 50%,
+        transparent 72%);
     }
 
-    /* Badge */
     .badge {
       position: relative;
-      width: 148px; height: 148px;
-      border-radius: 32px;
-      background: linear-gradient(135deg, #1515D0 0%, #0060D0 58%, #09C0E0 100%);
+      z-index: 1;
+      width: 172px; height: 172px;
+      border-radius: 38px;
+      /* Gradiente sólido e forte */
+      background: linear-gradient(145deg, #1E1EE8 0%, #0055D4 55%, #06B8DE 100%);
       display: flex;
       align-items: center;
       justify-content: center;
+      /* Sombra forte e definida */
       box-shadow:
-        0 0 0 1px rgba(9,192,224,0.36),
-        0 0 22px rgba(9,192,224,0.32),
-        0 0 64px rgba(9,192,224,0.16),
-        0 12px 40px rgba(0,0,0,0.60);
+        0 0 0 2px rgba(9,192,224,0.45),
+        0 0 32px rgba(9,192,224,0.35),
+        0 0 80px rgba(9,192,224,0.16),
+        0 16px 48px rgba(0,0,0,0.70);
     }
 
     .badge::before {
       content: '';
       position: absolute;
       top: 0; left: 0; right: 0;
-      height: 48px;
-      background: rgba(255,255,255,0.08);
-      border-radius: 32px 32px 0 0;
+      height: 56px;
+      background: rgba(255,255,255,0.10);
+      border-radius: 38px 38px 0 0;
     }
 
-    /* Wordmark */
+    /* ── Wordmark ────────────────────────────────────────────────── */
     .wordmark {
-      font-size: 80px;
-      letter-spacing: -3px;
+      font-size: 96px;
+      letter-spacing: -4px;
       color: #FFFFFF;
       line-height: 1;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
     .w-thin  { font-weight: 200; }
-    .w-heavy { font-weight: 900; }
+    .w-black { font-weight: 900; }
 
-    /* Tagline */
-    .tagline {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 5.5px;
-      color: rgba(9,192,224,0.60);
+    /* ── Subtítulo em cyan ──────────────────────────────────────── */
+    .sub {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 6px;
+      color: #09C0E0;
       text-transform: uppercase;
       margin-bottom: 30px;
+      opacity: 0.85;
     }
 
-    /* Headline */
-    .headline-wrap {
-      margin-bottom: 28px;
+    /* ── Headline — grande e legível ────────────────────────────── */
+    .headline {
+      text-align: center;
+      margin-bottom: 0;
     }
-
     .h1 {
-      font-size: 36px;
+      font-size: 34px;
       font-weight: 800;
       color: #FFFFFF;
-      letter-spacing: -1px;
-      line-height: 1.18;
+      letter-spacing: -0.5px;
+      line-height: 1.2;
     }
-
     .h2 {
-      font-size: 36px;
+      font-size: 34px;
       font-weight: 300;
-      color: rgba(255,255,255,0.48);
-      letter-spacing: -1px;
-      line-height: 1.18;
+      color: rgba(255,255,255,0.50);
+      letter-spacing: -0.5px;
+      line-height: 1.2;
     }
 
-    /* Chips row */
-    .chips {
-      display: flex;
-      gap: 8px;
-      justify-content: center;
-      flex-wrap: wrap;
-    }
-
-    .chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      border-radius: 20px;
-      font-size: 12px;
-      font-weight: 600;
-      font-family: inherit;
-    }
-
-    .chip-std  { border: 1px solid rgba(255,255,255,0.11); background: rgba(255,255,255,0.055); color: rgba(255,255,255,0.78); }
-    .chip-wa   { border: 1px solid rgba(37,211,102,0.30);  background: rgba(37,211,102,0.09);  color: rgba(37,211,102,0.90); }
-    .chip-cyan { border: 1px solid rgba(9,192,224,0.28);   background: rgba(9,192,224,0.09);   color: rgba(9,192,224,0.90); }
-
-    .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-
-    /* ── Bottom bar ─────────────────────────────────────────────── */
-    .bottom-bar {
+    /* ── URL bottom ─────────────────────────────────────────────── */
+    .bottom {
       position: absolute;
       bottom: 0; left: 0; right: 0;
-      height: 72px;
+      height: 68px;
       display: flex;
       align-items: center;
       justify-content: center;
+      gap: 14px;
     }
 
     .bottom-url {
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: 5px;
-      color: rgba(255,255,255,0.18);
+      color: rgba(255,255,255,0.22);
       text-transform: uppercase;
     }
 
-    .status-pill {
-      position: absolute;
-      right: 50px;
-      bottom: 22px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .status-dot {
-      width: 7px; height: 7px;
-      border-radius: 50%;
-      background: #22c55e;
-      box-shadow: 0 0 7px rgba(34,197,94,0.85);
-    }
-
-    .status-text {
-      font-size: 11px;
-      font-weight: 500;
-      color: rgba(255,255,255,0.18);
-    }
-
-    /* Free plan badge */
+    /* ── Plano grátis badge — top right ─────────────────────────── */
     .free-badge {
       position: absolute;
-      top: 26px; right: 46px;
-      display: inline-flex;
-      align-items: center;
-      padding: 6px 16px;
+      top: 28px; right: 44px;
+      padding: 7px 18px;
       border-radius: 14px;
-      border: 1px solid rgba(188,227,79,0.30);
-      background: rgba(188,227,79,0.10);
-      font-size: 11px;
+      border: 1.5px solid rgba(188,227,79,0.40);
+      background: rgba(188,227,79,0.12);
+      font-size: 11.5px;
       font-weight: 700;
       color: #BCE34F;
       letter-spacing: 0.4px;
+    }
+
+    /* ── Status bottom right ─────────────────────────────────────── */
+    .status {
+      position: absolute;
+      right: 48px; bottom: 20px;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34,197,94,0.9);
+    }
+    .status-text {
+      font-size: 11px; font-weight: 600;
+      color: rgba(255,255,255,0.22);
     }
   </style>
 </head>
 <body>
   <div class="root">
-    <div class="bg"></div>
-    <div class="bg-dots"></div>
-
-    <div class="strip-left"></div>
-    <div class="strip-right"></div>
+    <div class="bg-glow"></div>
+    <div class="border-left"></div>
+    <div class="border-right"></div>
     <div class="arc-tl"></div>
     <div class="arc-br"></div>
-    <div class="lime-bar"></div>
+    <div class="lime-line"></div>
 
     <div class="free-badge">Plano gratuito disponível</div>
 
-    <!-- ── Centered composition ── -->
     <div class="center">
-
-      <div class="sonar-wrap">
-        <div class="ring ring-1"></div>
-        <div class="ring ring-2"></div>
-        <div class="ring ring-3"></div>
-        <div class="sonar-glow"></div>
+      <!-- Badge maior sem sonar rings -->
+      <div class="badge-wrap">
+        <div class="badge-halo"></div>
         <div class="badge">
-          <svg width="84" height="84" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path
-              fill="#FFFFFF"
-              fill-rule="evenodd"
+          <svg width="94" height="94" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path fill="#FFFFFF" fill-rule="evenodd"
               d="M26 44.08A20 20 0 1 1 38 44.08L32 60Z
                  M22 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0
                  M29 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0
-                 M36 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0"
-            />
+                 M36 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0"/>
           </svg>
         </div>
       </div>
 
       <div class="wordmark">
-        <span class="w-thin">Diz</span><span class="w-heavy">Para</span>
+        <span class="w-thin">Diz</span><span class="w-black">Para</span>
       </div>
-      <div class="tagline">Prospecção B2B Automatizada</div>
+      <div class="sub">Prospecção B2B Automatizada</div>
 
-      <div class="headline-wrap">
+      <div class="headline">
         <div class="h1">Leads do Google Maps.</div>
         <div class="h2">Fechamentos no WhatsApp.</div>
       </div>
-
-      <div class="chips">
-        <div class="chip chip-std">
-          <div class="dot" style="background:#EA4335"></div>Google Maps
-        </div>
-        <div class="chip chip-wa">
-          <div class="dot" style="background:#25d366"></div>WhatsApp
-        </div>
-        <div class="chip chip-std">
-          <div class="dot" style="background:#008BFE"></div>E-mail
-        </div>
-        <div class="chip chip-cyan">
-          <div class="dot" style="background:#09C0E0"></div>IA Qualify
-        </div>
-      </div>
     </div>
 
-    <div class="bottom-bar">
+    <div class="bottom">
       <div class="bottom-url">dizpara.com</div>
     </div>
-    <div class="status-pill">
+    <div class="status">
       <div class="status-dot"></div>
       <div class="status-text">Plataforma ativa</div>
     </div>
