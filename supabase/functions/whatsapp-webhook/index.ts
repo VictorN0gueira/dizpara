@@ -7,6 +7,7 @@ const CORS = {
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 // Segredo que a Evolution API envia como header "apikey" em cada webhook
 const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? Deno.env.get('EVOLUTION_API_KEY') ?? ''
 
@@ -162,7 +163,7 @@ async function handleMessages(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        'x-internal-token': INTERNAL_FUNCTION_TOKEN,
       },
       body: JSON.stringify({
         event: 'message_received',

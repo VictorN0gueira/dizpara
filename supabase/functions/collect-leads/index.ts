@@ -8,6 +8,7 @@ const CORS = {
 const CACHE_TTL_DAYS = 30
 const SUPABASE_URL_ENV = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 
 interface PlaceBasic {
   place_id: string
@@ -594,7 +595,7 @@ Deno.serve(async (req) => {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+              'x-internal-token': INTERNAL_FUNCTION_TOKEN,
             },
             body: JSON.stringify({ event: 'lead_created', lead_id: leadId, org_id: profile.org_id }),
             signal: AbortSignal.timeout(30_000),

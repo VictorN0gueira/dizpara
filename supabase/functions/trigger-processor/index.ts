@@ -3,7 +3,7 @@ import nodemailer from 'npm:nodemailer'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-internal-token',
 }
 
 const EVOLUTION_API_URL = Deno.env.get('EVOLUTION_API_URL') ?? ''
@@ -11,6 +11,7 @@ const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
+const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 
 type TriggerEventType =
   | 'lead_created'
@@ -66,9 +67,10 @@ interface Lead {
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
-  // Somente chamadas internas com SERVICE_KEY são aceitas
-  const authHeader = req.headers.get('Authorization')
-  if (!authHeader || authHeader !== `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`) {
+  // Somente chamadas internas são aceitas via x-internal-token (INTERNAL_FUNCTION_TOKEN).
+  // Falha-fechado: se o secret não estiver configurado, recusa tudo.
+  const internalToken = req.headers.get('x-internal-token') ?? ''
+  if (!INTERNAL_FUNCTION_TOKEN || internalToken !== INTERNAL_FUNCTION_TOKEN) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -818,7 +820,7 @@ function fireEventAsync(payload: Record<string, unknown>, depth = 0) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      'x-internal-token': INTERNAL_FUNCTION_TOKEN,
     },
     body: JSON.stringify({ ...payload, _depth: depth + 1 }),
     signal: AbortSignal.timeout(30_000),

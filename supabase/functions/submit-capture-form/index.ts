@@ -219,10 +219,10 @@ serve(async (req) => {
   // Dispara eventos de automação (fire-and-forget) para lead_created e form_submitted
   if (createdLeadId) {
     const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
-    const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    const INTERNAL_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
     const triggerBase = {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SERVICE_KEY}` },
+      headers: { 'Content-Type': 'application/json', 'x-internal-token': INTERNAL_TOKEN },
     }
     const triggerUrl = `${SUPABASE_URL}/functions/v1/trigger-processor`
 
