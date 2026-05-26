@@ -19,6 +19,7 @@ async function registerWebhook(instanceName: string, evoUrl: string, apiKey: str
         webhook: {
           enabled: true,
           url: webhookUrl,
+          headers: { apikey: apiKey },
           events: [
             'MESSAGES_UPSERT',
             'MESSAGES_UPDATE',
