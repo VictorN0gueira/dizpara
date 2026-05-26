@@ -618,6 +618,19 @@ async function actionAiQualifyLead(
   message_body?: string,
   depth = 0,
 ) {
+  // Camada 3 — Defense in depth: verifica plano diretamente no banco
+  // Nunca confia em cache, JWT ou payload — lê organizations.plan em tempo real
+  const { data: orgPlan } = await supabase
+    .from('organizations')
+    .select('plan')
+    .eq('id', lead.org_id)
+    .single()
+
+  if (!orgPlan || !['pro', 'business'].includes(orgPlan.plan)) {
+    console.log(`[ai_qualify_lead] plano '${orgPlan?.plan ?? 'desconhecido'}' não autorizado — org ${lead.org_id}, lead ${lead.id}`)
+    return
+  }
+
   // Filtro de status: só processa leads em estado intermediário
   if (lead.status === 'qualificado' || lead.status === 'descartado') return
 
