@@ -4,15 +4,11 @@
   <meta charset="UTF-8">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;900&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
-    body {
-      width: 1200px;
-      height: 630px;
-      overflow: hidden;
-    }
+    body { width: 1200px; height: 630px; overflow: hidden; background: #03030F; }
 
     .root {
       width: 1200px;
@@ -20,249 +16,198 @@
       position: relative;
       overflow: hidden;
       font-family: 'Montserrat', -apple-system, sans-serif;
-      /* Sólido, sem gradientes sutis que o JPEG distorce */
-      background: #05051C;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
-    /* ── Fundo sólido com gradiente simples e forte ─────────────── */
+    /* ── Fundo — sólido e escuro, sem padrões ───────────────────── */
+    .bg {
+      position: absolute; inset: 0;
+      background:
+        radial-gradient(ellipse 700px 500px at 50% 44%,
+          #0B0B70 0%,
+          #050530 50%,
+          transparent 78%),
+        #03030F;
+    }
+
+    /* Glow central sutil atrás do badge */
     .bg-glow {
       position: absolute;
-      inset: 0;
-      /* radial grande central — sólido, não sutil */
-      background:
-        radial-gradient(ellipse 860px 560px at 50% 42%,
-          rgba(12,12,120,0.95) 0%,
-          rgba(5,5,40,0.60) 55%,
-          transparent 80%),
-        radial-gradient(ellipse 300px 300px at 50% 38%,
-          rgba(9,192,224,0.12) 0%,
-          transparent 65%);
-    }
-
-    /* ── Borda cyan nas laterais — elementos sólidos ────────────── */
-    .border-left {
-      position: absolute;
-      left: 0; top: 0;
-      width: 6px; height: 100%;
-      background: linear-gradient(180deg, #09C0E0 0%, rgba(9,192,224,0.2) 100%);
-    }
-    .border-right {
-      position: absolute;
-      right: 0; top: 0;
-      width: 6px; height: 100%;
-      background: linear-gradient(180deg, rgba(9,192,224,0.2) 0%, #09C0E0 100%);
-    }
-
-    /* ── Arcos decorativos sólidos ───────────────────────────────── */
-    .arc-tl {
-      position: absolute;
-      width: 480px; height: 480px;
+      width: 500px; height: 500px;
       border-radius: 50%;
-      border: 1px solid rgba(9,192,224,0.12);
-      top: -240px; left: -240px;
-    }
-    .arc-br {
-      position: absolute;
-      width: 480px; height: 480px;
-      border-radius: 50%;
-      border: 1px solid rgba(9,192,224,0.12);
-      bottom: -240px; right: -240px;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -52%);
+      background: radial-gradient(ellipse,
+        rgba(9,192,224,0.20) 0%,
+        rgba(9,192,224,0.04) 50%,
+        transparent 72%);
     }
 
-    /* ── Linha lime no fundo ─────────────────────────────────────── */
-    .lime-line {
+    /* ── Bordas laterais — únicas decorações ────────────────────── */
+    .edge-l {
+      position: absolute; left: 0; top: 0;
+      width: 5px; height: 100%;
+      background: linear-gradient(180deg, #09C0E0 0%, rgba(9,192,224,0.15) 100%);
+    }
+    .edge-r {
+      position: absolute; right: 0; top: 0;
+      width: 5px; height: 100%;
+      background: linear-gradient(0deg, #09C0E0 0%, rgba(9,192,224,0.15) 100%);
+    }
+
+    /* Linha lime — única decoração horizontal */
+    .lime {
       position: absolute;
-      bottom: 68px;
-      left: 100px; right: 100px;
+      bottom: 58px; left: 120px; right: 120px;
       height: 2px; border-radius: 2px;
       background: linear-gradient(90deg,
-        transparent 0%,
-        #BCE34F 15%,
-        #BCE34F 85%,
-        transparent 100%);
-      opacity: 0.75;
+        transparent, #BCE34F 15%, #BCE34F 85%, transparent);
+      opacity: 0.70;
     }
 
     /* ── Composição central ──────────────────────────────────────── */
     .center {
-      position: absolute;
-      inset: 0;
+      position: relative; z-index: 2;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      padding-bottom: 36px;
       gap: 0;
+      padding-bottom: 28px;
     }
 
-    /* Badge grande, sem sonar rings — mais limpo */
-    .badge-wrap {
-      position: relative;
-      margin-bottom: 28px;
-    }
-
-    /* Halo sólido atrás do badge */
-    .badge-halo {
-      position: absolute;
-      width: 280px; height: 280px;
-      border-radius: 50%;
-      top: 50%; left: 50%;
-      transform: translate(-50%, -50%);
-      background: radial-gradient(ellipse,
-        rgba(9,192,224,0.28) 0%,
-        rgba(9,192,224,0.06) 50%,
-        transparent 72%);
-    }
-
+    /* Badge — enorme, o herói da composição */
     .badge {
-      position: relative;
-      z-index: 1;
-      width: 172px; height: 172px;
-      border-radius: 38px;
-      /* Gradiente sólido e forte */
-      background: linear-gradient(145deg, #1E1EE8 0%, #0055D4 55%, #06B8DE 100%);
+      width: 210px; height: 210px;
+      border-radius: 48px;
+      background: linear-gradient(145deg, #2020EE 0%, #0055D4 52%, #09C0E0 100%);
       display: flex;
       align-items: center;
       justify-content: center;
-      /* Sombra forte e definida */
+      margin-bottom: 32px;
+      position: relative;
       box-shadow:
-        0 0 0 2px rgba(9,192,224,0.45),
-        0 0 32px rgba(9,192,224,0.35),
-        0 0 80px rgba(9,192,224,0.16),
-        0 16px 48px rgba(0,0,0,0.70);
+        0 0 0 2px rgba(9,192,224,0.50),
+        0 0 40px rgba(9,192,224,0.38),
+        0 0 90px rgba(9,192,224,0.18),
+        0 20px 60px rgba(0,0,0,0.75);
     }
 
     .badge::before {
       content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 56px;
+      position: absolute; top: 0; left: 0; right: 0;
+      height: 68px; border-radius: 48px 48px 0 0;
       background: rgba(255,255,255,0.10);
-      border-radius: 38px 38px 0 0;
     }
 
-    /* ── Wordmark ────────────────────────────────────────────────── */
+    /* Wordmark — dominante */
     .wordmark {
-      font-size: 96px;
-      letter-spacing: -4px;
-      color: #FFFFFF;
+      font-size: 118px;
+      letter-spacing: -5px;
+      color: #fff;
       line-height: 1;
-      margin-bottom: 6px;
+      margin-bottom: 10px;
     }
-    .w-thin  { font-weight: 200; }
-    .w-black { font-weight: 900; }
+    .thin  { font-weight: 200; }
+    .black { font-weight: 900; }
 
-    /* ── Subtítulo em cyan ──────────────────────────────────────── */
-    .sub {
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 6px;
+    /* Tagline em cyan */
+    .tag {
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 7px;
       color: #09C0E0;
       text-transform: uppercase;
-      margin-bottom: 30px;
-      opacity: 0.85;
+      opacity: 0.80;
+      margin-bottom: 26px;
     }
 
-    /* ── Headline — grande e legível ────────────────────────────── */
+    /* Headline — menor, não compete com o wordmark */
     .headline {
       text-align: center;
-      margin-bottom: 0;
+      opacity: 0.72;
     }
     .h1 {
-      font-size: 34px;
+      font-size: 28px;
       font-weight: 800;
-      color: #FFFFFF;
-      letter-spacing: -0.5px;
-      line-height: 1.2;
+      color: #fff;
+      letter-spacing: -0.3px;
+      line-height: 1.25;
     }
     .h2 {
-      font-size: 34px;
+      font-size: 28px;
       font-weight: 300;
-      color: rgba(255,255,255,0.50);
-      letter-spacing: -0.5px;
-      line-height: 1.2;
+      color: rgba(255,255,255,0.55);
+      letter-spacing: -0.3px;
+      line-height: 1.25;
     }
 
-    /* ── URL bottom ─────────────────────────────────────────────── */
-    .bottom {
+    /* URL */
+    .url {
       position: absolute;
       bottom: 0; left: 0; right: 0;
-      height: 68px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
+      height: 58px;
+      display: flex; align-items: center; justify-content: center;
     }
-
-    .bottom-url {
-      font-size: 13px;
+    .url span {
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 5px;
-      color: rgba(255,255,255,0.22);
+      color: rgba(255,255,255,0.20);
       text-transform: uppercase;
     }
 
-    /* ── Plano grátis badge — top right ─────────────────────────── */
-    .free-badge {
-      position: absolute;
-      top: 28px; right: 44px;
-      padding: 7px 18px;
-      border-radius: 14px;
-      border: 1.5px solid rgba(188,227,79,0.40);
-      background: rgba(188,227,79,0.12);
-      font-size: 11.5px;
-      font-weight: 700;
-      color: #BCE34F;
-      letter-spacing: 0.4px;
+    /* "Plano gratuito" — canto, discreto */
+    .free {
+      position: absolute; top: 26px; right: 44px;
+      padding: 7px 18px; border-radius: 14px;
+      border: 1.5px solid rgba(188,227,79,0.38);
+      background: rgba(188,227,79,0.11);
+      font-size: 11px; font-weight: 800;
+      color: #BCE34F; letter-spacing: 0.3px;
     }
 
-    /* ── Status bottom right ─────────────────────────────────────── */
+    /* Status */
     .status {
-      position: absolute;
-      right: 48px; bottom: 20px;
+      position: absolute; right: 46px; bottom: 14px;
       display: flex; align-items: center; gap: 6px;
     }
-    .status-dot {
+    .dot {
       width: 8px; height: 8px; border-radius: 50%;
       background: #22c55e;
-      box-shadow: 0 0 8px rgba(34,197,94,0.9);
+      box-shadow: 0 0 8px rgba(34,197,94,0.90);
     }
-    .status-text {
-      font-size: 11px; font-weight: 600;
-      color: rgba(255,255,255,0.22);
+    .status span {
+      font-size: 10px; font-weight: 700;
+      color: rgba(255,255,255,0.20);
     }
   </style>
 </head>
 <body>
   <div class="root">
+    <div class="bg"></div>
     <div class="bg-glow"></div>
-    <div class="border-left"></div>
-    <div class="border-right"></div>
-    <div class="arc-tl"></div>
-    <div class="arc-br"></div>
-    <div class="lime-line"></div>
-
-    <div class="free-badge">Plano gratuito disponível</div>
+    <div class="edge-l"></div>
+    <div class="edge-r"></div>
+    <div class="lime"></div>
+    <div class="free">Plano gratuito disponível</div>
 
     <div class="center">
-      <!-- Badge maior sem sonar rings -->
-      <div class="badge-wrap">
-        <div class="badge-halo"></div>
-        <div class="badge">
-          <svg width="94" height="94" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path fill="#FFFFFF" fill-rule="evenodd"
-              d="M26 44.08A20 20 0 1 1 38 44.08L32 60Z
-                 M22 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0
-                 M29 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0
-                 M36 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0"/>
-          </svg>
-        </div>
+      <div class="badge">
+        <svg width="116" height="116" viewBox="0 0 64 64" fill="none">
+          <path fill="#fff" fill-rule="evenodd"
+            d="M26 44.08A20 20 0 1 1 38 44.08L32 60Z
+               M22 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0
+               M29 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0
+               M36 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0"/>
+        </svg>
       </div>
 
       <div class="wordmark">
-        <span class="w-thin">Diz</span><span class="w-black">Para</span>
+        <span class="thin">Diz</span><span class="black">Para</span>
       </div>
-      <div class="sub">Prospecção B2B Automatizada</div>
+      <div class="tag">Prospecção B2B Automatizada</div>
 
       <div class="headline">
         <div class="h1">Leads do Google Maps.</div>
@@ -270,13 +215,8 @@
       </div>
     </div>
 
-    <div class="bottom">
-      <div class="bottom-url">dizpara.com</div>
-    </div>
-    <div class="status">
-      <div class="status-dot"></div>
-      <div class="status-text">Plataforma ativa</div>
-    </div>
+    <div class="url"><span>dizpara.com</span></div>
+    <div class="status"><div class="dot"></div><span>Plataforma ativa</span></div>
   </div>
 </body>
 </html>
