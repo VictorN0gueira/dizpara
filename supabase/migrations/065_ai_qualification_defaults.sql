@@ -1,9 +1,56 @@
 -- Migration 065: Automação padrão de qualificação por IA
 --
--- 1. Insere o trigger ai_qualify_lead para todas as orgs que ainda não o têm
--- 2. Corrige seed_default_triggers: usa 'qualificado' (migration 064) e inclui ai_qualify_lead
+-- 1. Expande CHECK constraints de action_type e event_type para incluir novos valores
+-- 2. Insere o trigger ai_qualify_lead para todas as orgs que ainda não o têm
+-- 3. Corrige seed_default_triggers: usa 'qualificado' (migration 064) e inclui ai_qualify_lead
 
--- ── 1. Insere ai_qualify_lead para orgs existentes ───────────────────────────
+-- ── 1. Expande CHECK constraints da tabela triggers ──────────────────────────
+-- Remove constraints existentes e recria com novos valores
+DO $$
+DECLARE
+  c TEXT;
+BEGIN
+  FOR c IN
+    SELECT constraint_name
+      FROM information_schema.table_constraints
+     WHERE table_name = 'triggers'
+       AND constraint_type = 'CHECK'
+       AND constraint_name ILIKE '%action_type%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.triggers DROP CONSTRAINT %I', c);
+  END LOOP;
+END $$;
+
+DO $$
+DECLARE
+  c TEXT;
+BEGIN
+  FOR c IN
+    SELECT constraint_name
+      FROM information_schema.table_constraints
+     WHERE table_name = 'triggers'
+       AND constraint_type = 'CHECK'
+       AND constraint_name ILIKE '%event_type%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.triggers DROP CONSTRAINT %I', c);
+  END LOOP;
+END $$;
+
+ALTER TABLE public.triggers
+  ADD CONSTRAINT triggers_action_type_check
+    CHECK (action_type IN (
+      'send_whatsapp','send_email','add_tag','change_status','remove_tag',
+      'add_note','send_webhook','assign_to_group','update_score','ai_qualify_lead'
+    ));
+
+ALTER TABLE public.triggers
+  ADD CONSTRAINT triggers_event_type_check
+    CHECK (event_type IN (
+      'lead_created','lead_status_changed','scheduled','form_submitted',
+      'tag_added','message_received'
+    ));
+
+-- ── 2. Insere ai_qualify_lead para orgs existentes ───────────────────────────
 INSERT INTO public.triggers (org_id, name, event_type, conditions, action_type, action_payload, actions, enabled)
 SELECT
   o.id,
