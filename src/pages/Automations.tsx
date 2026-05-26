@@ -28,6 +28,7 @@ import {
   Minus,
   Sparkle,
   Lock,
+  ShieldCheck,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -1031,45 +1032,68 @@ export default function AutomationsPage() {
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-shrink-0">
-                  {(() => {
-                    const hasAiAction = displayActions.some(a => a.action_type === 'ai_qualify_lead')
-                    const isAiLocked = hasAiAction && !isAiAllowed
-                    return (
-                      <button
-                        onClick={() => {
-                          if (isAiLocked) {
-                            toast.error('Qualificação por IA disponível apenas nos planos Pro e Business.')
-                            return
-                          }
-                          toggleMutation.mutate({ id: trigger.id, enabled: !trigger.enabled })
-                        }}
-                        className={`p-2 rounded-xl transition-colors ${
-                          isAiLocked
-                            ? 'text-muted-foreground/40 cursor-not-allowed'
-                            : trigger.enabled
-                              ? 'text-green-600 hover:bg-green-100 dark:hover:bg-green-950/40'
-                              : 'text-muted-foreground hover:bg-muted'
-                        }`}
-                        title={isAiLocked ? 'Disponível no plano Pro' : trigger.enabled ? 'Pausar' : 'Ativar'}
+                  {trigger.is_system ? (
+                    // Gatilho de sistema: gerenciado pela plataforma
+                    <>
+                      {!isAiAllowed && (
+                        <span
+                          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 text-[11px] font-semibold cursor-default"
+                          title="Disponível nos planos Pro e Business"
+                        >
+                          <Lock size={11} weight="fill" /> Pro
+                        </span>
+                      )}
+                      <span
+                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-muted text-[11px] font-semibold text-muted-foreground cursor-default"
+                        title="Gatilho de sistema — gerenciado pela plataforma"
                       >
-                        {isAiLocked ? <Lock size={15} weight="fill" /> : trigger.enabled ? <Pause size={15} weight="fill" /> : <Play size={15} weight="fill" />}
+                        <ShieldCheck size={11} weight="fill" /> Sistema
+                      </span>
+                    </>
+                  ) : (
+                    // Gatilho do usuário: toggle + editar + excluir
+                    <>
+                      {(() => {
+                        const hasAiAction = displayActions.some(a => a.action_type === 'ai_qualify_lead')
+                        const isAiLocked = hasAiAction && !isAiAllowed
+                        return (
+                          <button
+                            onClick={() => {
+                              if (isAiLocked) {
+                                toast.error('Qualificação por IA disponível apenas nos planos Pro e Business.')
+                                return
+                              }
+                              toggleMutation.mutate({ id: trigger.id, enabled: !trigger.enabled })
+                            }}
+                            className={`p-2 rounded-xl transition-colors ${
+                              isAiLocked
+                                ? 'text-muted-foreground/40 cursor-not-allowed'
+                                : trigger.enabled
+                                  ? 'text-green-600 hover:bg-green-100 dark:hover:bg-green-950/40'
+                                  : 'text-muted-foreground hover:bg-muted'
+                            }`}
+                            title={isAiLocked ? 'Disponível no plano Pro' : trigger.enabled ? 'Pausar' : 'Ativar'}
+                          >
+                            {isAiLocked ? <Lock size={15} weight="fill" /> : trigger.enabled ? <Pause size={15} weight="fill" /> : <Play size={15} weight="fill" />}
+                          </button>
+                        )
+                      })()}
+                      <button
+                        onClick={() => setModal(trigger)}
+                        className="p-2 rounded-xl text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/10 transition-colors"
+                        title="Editar"
+                      >
+                        <PencilSimple size={15} />
                       </button>
-                    )
-                  })()}
-                  <button
-                    onClick={() => setModal(trigger)}
-                    className="p-2 rounded-xl text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/10 transition-colors"
-                    title="Editar"
-                  >
-                    <PencilSimple size={15} />
-                  </button>
-                  <button
-                    onClick={() => setConfirmDeleteId(trigger.id)}
-                    className="p-2 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                    title="Remover"
-                  >
-                    <Trash size={15} />
-                  </button>
+                      <button
+                        onClick={() => setConfirmDeleteId(trigger.id)}
+                        className="p-2 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                        title="Remover"
+                      >
+                        <Trash size={15} />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             )

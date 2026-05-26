@@ -297,6 +297,7 @@ export interface DbTrigger {
   action_payload: Record<string, unknown>
   actions: TriggerAction[]
   enabled: boolean
+  is_system: boolean
   last_run_at: string | null
   run_count: number
   created_at: string
