@@ -25,6 +25,7 @@ import {
   Crown,
   FileText,
   Funnel,
+  FunnelSimple,
   Kanban,
   Sparkle,
 } from '@phosphor-icons/react'
@@ -812,6 +813,99 @@ export default function LandingPage() {
 
       {/* ─── CAMPAIGN ANIMATION ─── */}
       <CampaignAnimation />
+
+      {/* ─── CAMPAIGN TYPES ─── */}
+      <section className="py-24 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-14">
+            <span
+              className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
+              style={{ background: 'rgba(10,10,147,0.08)', color: '#0A0A93' }}
+            >
+              Flexível por design
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4" style={{ color: '#0A0A93' }}>
+              Duas campanhas,{' '}
+              <span style={{ background: 'linear-gradient(90deg, #008BFE, #09C0E0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+                dois propósitos distintos.
+              </span>
+            </h2>
+            <p className="text-muted-foreground max-w-xl mx-auto">
+              Nem toda campanha tem o mesmo objetivo. O DizPara entende isso e separa as regras de cada uma.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
+
+            {/* ── Prospecção ── */}
+            <div className="relative rounded-3xl border-2 p-8 overflow-hidden transition-all duration-300 hover:shadow-xl hover:-translate-y-1" style={{ borderColor: 'rgba(9,192,224,0.3)', background: 'linear-gradient(135deg, rgba(9,192,224,0.04) 0%, transparent 60%)' }}>
+              <div className="absolute top-0 left-0 right-0 h-1 rounded-t-3xl" style={{ background: '#09C0E0' }} />
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'rgba(9,192,224,0.1)' }}>
+                <FunnelSimple size={24} weight="fill" style={{ color: '#09C0E0' }} />
+              </div>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-3" style={{ background: 'rgba(9,192,224,0.1)', color: '#09C0E0' }}>
+                Prospecção
+              </div>
+              <h3 className="text-xl font-extrabold text-foreground mb-3">Dispara, ouve e converte.</h3>
+              <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
+                A IA analisa cada resposta, qualifica o lead automaticamente e move ele pelo funil — sem você precisar tocar em nada.
+              </p>
+              <ul className="space-y-3 mb-6">
+                {[
+                  'Qualificação automática por IA ao receber resposta',
+                  'Move o lead pelo Pipeline Kanban sem intervenção',
+                  'Dispara automações ao mudar de status',
+                  'Ideal para cold outreach e captação ativa de clientes',
+                ].map(t => (
+                  <li key={t} className="flex items-start gap-2.5">
+                    <Check size={14} weight="bold" className="mt-0.5 flex-shrink-0" style={{ color: '#09C0E0' }} />
+                    <span className="text-sm text-muted-foreground">{t}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="pt-5 border-t" style={{ borderColor: 'rgba(9,192,224,0.15)' }}>
+                <p className="text-xs italic leading-relaxed" style={{ color: 'rgba(0,0,0,0.4)' }}>
+                  "Clínicas estéticas em SP" → WhatsApp → Lead responde → IA qualifica → Reunião marcada automaticamente.
+                </p>
+              </div>
+            </div>
+
+            {/* ── Marketing ── */}
+            <div className="relative rounded-3xl border-2 p-8 overflow-hidden transition-all duration-300 hover:shadow-xl hover:-translate-y-1" style={{ borderColor: 'rgba(0,139,254,0.3)', background: 'linear-gradient(135deg, rgba(0,139,254,0.04) 0%, transparent 60%)' }}>
+              <div className="absolute top-0 left-0 right-0 h-1 rounded-t-3xl" style={{ background: '#008BFE' }} />
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'rgba(0,139,254,0.1)' }}>
+                <MegaphoneSimple size={24} weight="fill" style={{ color: '#008BFE' }} />
+              </div>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-3" style={{ background: 'rgba(0,139,254,0.1)', color: '#008BFE' }}>
+                Marketing / Broadcast
+              </div>
+              <h3 className="text-xl font-extrabold text-foreground mb-3">Anuncia para toda a base.</h3>
+              <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
+                Disparo em massa para sua lista sem acionar automações. Para promoções, datas especiais e novidades de produto.
+              </p>
+              <ul className="space-y-3 mb-6">
+                {[
+                  'Envia para milhares sem ativar o pipeline nem a qualificação IA',
+                  'Rastreia entrega, abertura e cliques em tempo real',
+                  'Anti-ban com intervalos aleatórios e limites diários',
+                  'Ideal para Black Friday, Natal, lançamentos e novidades',
+                ].map(t => (
+                  <li key={t} className="flex items-start gap-2.5">
+                    <Check size={14} weight="bold" className="mt-0.5 flex-shrink-0" style={{ color: '#008BFE' }} />
+                    <span className="text-sm text-muted-foreground">{t}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="pt-5 border-t" style={{ borderColor: 'rgba(0,139,254,0.15)' }}>
+                <p className="text-xs italic leading-relaxed" style={{ color: 'rgba(0,0,0,0.4)' }}>
+                  "Feliz Natal! ❄️ Aproveite 20% OFF esta semana." → 3.500 clientes → sem interferir no CRM.
+                </p>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </section>
 
       {/* ─── COMO FUNCIONA ─── */}
       <section id="como-funciona" className="py-24 bg-white">
