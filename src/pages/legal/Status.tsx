@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle, Warning, XCircle, ArrowClockwise, Database, EnvelopeSimple, WhatsappLogo, MapPin, CreditCard, Globe } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
+import { useMeta } from '@/hooks/useMeta'
 
 type ServiceStatus = 'operational' | 'degraded' | 'outage'
 
@@ -64,6 +65,11 @@ function StatusBadge({ status }: { status: ServiceStatus }) {
 }
 
 export default function StatusPage() {
+  useMeta({
+    title: 'Status do Sistema',
+    description: 'Status em tempo real dos serviços do DizPara. Verifique a disponibilidade da plataforma, APIs e integrações.',
+    canonical: 'https://dizpara.com/status',
+  })
   const [lastUpdate, setLastUpdate] = useState(new Date())
   const allOperational = SERVICES.every(s => s.status === 'operational')
 

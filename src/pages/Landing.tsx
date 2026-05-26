@@ -30,6 +30,7 @@ import {
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
+import { useMeta } from '@/hooks/useMeta'
 import { MouseGlow } from '@/components/fx/MouseGlow'
 import { CampaignAnimation } from '@/components/landing/CampaignAnimation'
 import { KanbanDemo } from '@/components/landing/KanbanDemo'
@@ -486,6 +487,7 @@ function Counter({ value }: { value: string }) {
 
 // ─── Main Landing Page ────────────────────────────────────────────────────────
 export default function LandingPage() {
+  useMeta({ canonical: 'https://dizpara.com/' })
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
 
   return (

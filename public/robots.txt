@@ -1,0 +1,22 @@
+User-agent: *
+Allow: /
+
+# Páginas autenticadas — sem indexação
+Disallow: /dashboard
+Disallow: /leads
+Disallow: /pipeline
+Disallow: /campaigns
+Disallow: /connections
+Disallow: /billing
+Disallow: /settings
+Disallow: /automations
+Disallow: /forms
+Disallow: /groups
+Disallow: /smart-lists
+Disallow: /calendar
+Disallow: /admin/
+
+# Formulários de captura públicos — dinâmicos, sem indexação
+Disallow: /f/
+
+Sitemap: https://dizpara.com/sitemap.xml

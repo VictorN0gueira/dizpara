@@ -1,5 +1,6 @@
 import { ArrowRight, Clock } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
+import { useMeta } from '@/hooks/useMeta'
 
 const posts = [
   {
@@ -59,6 +60,11 @@ const posts = [
 ]
 
 export default function BlogPage() {
+  useMeta({
+    title: 'Blog',
+    description: 'Artigos e tutoriais sobre prospecção B2B, captura de leads do Google Maps, WhatsApp marketing e automação de vendas.',
+    canonical: 'https://dizpara.com/blog',
+  })
   const [featured, ...rest] = posts
 
   return (

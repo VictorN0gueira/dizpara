@@ -1,5 +1,6 @@
 import { Tag, Sparkle, Bug, Lightning, Wrench } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
+import { useMeta } from '@/hooks/useMeta'
 
 type ChangeType = 'new' | 'improvement' | 'fix' | 'breaking'
 
@@ -97,6 +98,11 @@ const typeConfig: Record<ChangeType, { label: string; icon: React.ElementType; b
 }
 
 export default function ChangelogPage() {
+  useMeta({
+    title: 'Changelog',
+    description: 'Acompanhe as atualizações e novidades do DizPara. Histórico completo de melhorias, correções e novas funcionalidades da plataforma.',
+    canonical: 'https://dizpara.com/changelog',
+  })
   return (
     <PublicLayout>
       <section className="py-16 relative overflow-hidden" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>

@@ -1,5 +1,6 @@
 import { ShieldCheck, User, Database, Envelope, ArrowsClockwise, Trash, Download, XCircle } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
+import { useMeta } from '@/hooks/useMeta'
 
 const rights = [
   { icon: User, title: 'Confirmação e Acesso', desc: 'Confirme se tratamos seus dados e obtenha uma cópia completa.' },
@@ -18,6 +19,11 @@ const bases = [
 ]
 
 export default function LGPDPage() {
+  useMeta({
+    title: 'LGPD — Seus Direitos',
+    description: 'Conheça os direitos garantidos pela LGPD sobre seus dados pessoais tratados pelo DizPara. Solicite acesso, correção ou exclusão dos seus dados.',
+    canonical: 'https://dizpara.com/lgpd',
+  })
   return (
     <PublicLayout>
       {/* Hero */}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CaretDown, MagnifyingGlass, Envelope, WhatsappLogo, ChatCircleDots } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
+import { useMeta } from '@/hooks/useMeta'
 
 const faqs = [
   {
@@ -116,6 +117,11 @@ function Accordion({ q, a }: { q: string; a: string }) {
 }
 
 export default function AjudaPage() {
+  useMeta({
+    title: 'Central de Ajuda',
+    description: 'Tire suas dúvidas sobre o DizPara. Perguntas frequentes sobre captura de leads, disparos por WhatsApp e e-mail, e automações de prospecção B2B.',
+    canonical: 'https://dizpara.com/ajuda',
+  })
   const [search, setSearch] = useState('')
 
   const filtered = faqs.map(cat => ({

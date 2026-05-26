@@ -1,133 +1,196 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
-  <title>DizPara — Capture leads. Dispare campanhas. Feche negócios.</title>
+  <title>DizPara — Leads do Google. Fechamentos pelo WhatsApp.</title>
 
   <defs>
-    <!-- Background gradient -->
+    <!-- Deep space background -->
     <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0A0A93"/>
-      <stop offset="60%" stop-color="#060650"/>
-      <stop offset="100%" stop-color="#030320"/>
+      <stop offset="0%"   stop-color="#0C0C82"/>
+      <stop offset="55%"  stop-color="#060640"/>
+      <stop offset="100%" stop-color="#020216"/>
     </linearGradient>
 
     <!-- Badge gradient -->
-    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1a1ae0"/>
+    <linearGradient id="badge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#1515D0"/>
+      <stop offset="60%"  stop-color="#0060D0"/>
       <stop offset="100%" stop-color="#09C0E0"/>
     </linearGradient>
 
-    <!-- Glow radial -->
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#09C0E0" stop-opacity="0.22"/>
+    <!-- Badge glow halo -->
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%"   stop-color="#09C0E0" stop-opacity="0.35"/>
+      <stop offset="60%"  stop-color="#09C0E0" stop-opacity="0.08"/>
       <stop offset="100%" stop-color="#09C0E0" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Grid pattern -->
-    <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
-      <path d="M60 0L0 0L0 60" fill="none" stroke="rgba(9,192,224,0.07)" stroke-width="1"/>
+    <!-- Right side atmosphere -->
+    <radialGradient id="rAtmos" cx="50%" cy="50%" r="50%">
+      <stop offset="0%"   stop-color="#0A0A93" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#0A0A93" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Dot grid -->
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1.2" fill="rgba(9,192,224,0.10)"/>
     </pattern>
 
-    <!-- Lime accent gradient for bottom bar -->
-    <linearGradient id="lime" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#BCE34F" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#BCE34F"/>
+    <!-- Lime line gradient -->
+    <linearGradient id="lime" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox">
+      <stop offset="0%"   stop-color="#BCE34F" stop-opacity="0"/>
+      <stop offset="20%"  stop-color="#BCE34F"/>
+      <stop offset="80%"  stop-color="#BCE34F"/>
       <stop offset="100%" stop-color="#BCE34F" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Cyan strip gradient -->
+    <linearGradient id="cyanStrip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#09C0E0" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#09C0E0" stop-opacity="0.2"/>
     </linearGradient>
   </defs>
 
-  <!-- Background -->
+  <!-- ─── Base ─────────────────────────────────────────────────── -->
   <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#dots)"/>
 
-  <!-- Grid overlay -->
-  <rect width="1200" height="630" fill="url(#grid)"/>
+  <!-- ─── Atmosfera ────────────────────────────────────────────── -->
+  <!-- Halo atrás do badge -->
+  <ellipse cx="228" cy="270" rx="260" ry="260" fill="url(#halo)"/>
+  <!-- Atmosfera direita -->
+  <ellipse cx="900" cy="220" rx="380" ry="280" fill="url(#rAtmos)"/>
 
-  <!-- Glow behind logo -->
-  <ellipse cx="600" cy="220" rx="280" ry="200" fill="url(#glow)"/>
+  <!-- ─── Detalhes geométricos ─────────────────────────────────── -->
+  <!-- Barra esquerda cyan -->
+  <rect x="0" y="0" width="5" height="630" fill="url(#cyanStrip)" opacity="0.6"/>
+  <!-- Linha diagonal sutil -->
+  <line x1="500" y1="0" x2="560" y2="630" stroke="#BCE34F" stroke-width="1" stroke-opacity="0.15"/>
+  <!-- Arco decorativo canto superior direito -->
+  <circle cx="1200" cy="0" r="320" fill="none" stroke="rgba(9,192,224,0.06)" stroke-width="60"/>
+  <!-- Arco decorativo canto inferior esquerdo -->
+  <circle cx="0" cy="630" r="200" fill="none" stroke="rgba(188,227,79,0.04)" stroke-width="40"/>
 
-  <!-- Decorative corner accents -->
-  <circle cx="80" cy="80" r="120" fill="rgba(9,192,224,0.04)"/>
-  <circle cx="1120" cy="550" r="150" fill="rgba(10,10,147,0.15)"/>
-  <circle cx="1100" cy="80" r="80" fill="rgba(188,227,79,0.04)"/>
-
-  <!-- Logo badge 100×100 centered (x=550, y=145) — Pin Mensagem v3 -->
-  <g transform="translate(550, 145)">
-    <rect width="100" height="100" rx="22" fill="url(#badge)"/>
-    <!-- Símbolo Pin Mensagem escalado 100/64 = 1.5625 -->
-    <g transform="scale(1.5625)">
-      <path
-        fill="#FFFFFF"
-        fill-rule="evenodd"
-        d="M 26 44.08 A 20 20 0 1 1 38 44.08 L 32 60 Z
-           M 22 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
-           M 29 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
-           M 36 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0"
-      />
-    </g>
+  <!-- ─── Logo Badge (148×148) em (66, 148) ───────────────────── -->
+  <!-- Sombra/glow do badge -->
+  <rect x="58" y="155" width="164" height="164" rx="36" fill="url(#badge)" opacity="0.25"/>
+  <!-- Badge principal -->
+  <rect x="66" y="148" width="148" height="148" rx="32" fill="url(#badge)"/>
+  <!-- Highlight interno -->
+  <rect x="66" y="148" width="148" height="50" rx="32" fill="rgba(255,255,255,0.07)"/>
+  <!-- Símbolo Pin Mensagem — original 64×64, scale 148/64 = 2.3125 -->
+  <g transform="translate(66,148) scale(2.3125)">
+    <path
+      fill="#FFFFFF"
+      fill-rule="evenodd"
+      d="M 26 44.08 A 20 20 0 1 1 38 44.08 L 32 60 Z
+         M 22 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+         M 29 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+         M 36 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0"
+    />
   </g>
 
-  <!-- Brand name "DizPara" -->
+  <!-- ─── Wordmark "DizPara" ────────────────────────────────────── -->
   <text
-    x="600"
-    y="310"
-    text-anchor="middle"
+    x="70" y="382"
     font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
-    font-size="78"
-    letter-spacing="-2"
+    font-size="96"
+    letter-spacing="-3"
     fill="white"
   >
-    <tspan font-weight="200">Diz</tspan><tspan font-weight="800">Para</tspan>
+    <tspan font-weight="200">Diz</tspan><tspan font-weight="900">Para</tspan>
   </text>
 
-  <!-- Tagline -->
+  <!-- Tagline sob wordmark -->
   <text
-    x="600"
-    y="368"
-    text-anchor="middle"
+    x="72" y="422"
     font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
-    font-size="24"
-    font-weight="400"
-    letter-spacing="0.5"
+    font-size="14"
+    font-weight="600"
+    letter-spacing="3.5"
+    fill="rgba(9,192,224,0.75)"
+  >PROSPECÇÃO B2B AUTOMATIZADA</text>
+
+  <!-- ─── Divisor vertical ─────────────────────────────────────── -->
+  <line x1="506" y1="90" x2="506" y2="540" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
+
+  <!-- ─── Lado direito — proposta de valor ─────────────────────── -->
+  <!-- Headline principal -->
+  <text
+    x="546" y="178"
+    font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
+    font-size="42"
+    font-weight="800"
+    letter-spacing="-1"
+    fill="white"
+  >Leads do Google Maps.</text>
+
+  <text
+    x="546" y="235"
+    font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
+    font-size="42"
+    font-weight="300"
+    letter-spacing="-1"
     fill="rgba(255,255,255,0.55)"
-  >
-    Capture leads · Dispare campanhas · Feche negócios
-  </text>
+  >Fechamentos no WhatsApp.</text>
 
-  <!-- Feature pills -->
-  <g transform="translate(600, 430)" text-anchor="middle">
-    <!-- Google Maps pill -->
-    <rect x="-320" y="-18" width="170" height="36" rx="18" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
-    <text x="-235" y="6" font-family="sans-serif" font-size="14" fill="rgba(255,255,255,0.7)" text-anchor="middle">Google Maps</text>
+  <!-- Linha separadora sutil -->
+  <line x1="546" y1="264" x2="1140" y2="264" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
 
-    <!-- E-mail pill -->
-    <rect x="-125" y="-18" width="110" height="36" rx="18" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
-    <text x="-70" y="6" font-family="sans-serif" font-size="14" fill="rgba(255,255,255,0.7)" text-anchor="middle">E-mail</text>
+  <!-- Sub-linha de proposta -->
+  <text
+    x="546" y="302"
+    font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
+    font-size="20"
+    font-weight="400"
+    fill="rgba(255,255,255,0.40)"
+  >Capture, qualifique com IA e dispare campanhas</text>
+  <text
+    x="546" y="330"
+    font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
+    font-size="20"
+    font-weight="400"
+    fill="rgba(255,255,255,0.40)"
+  >em um único painel. Do zero ao contato em minutos.</text>
 
-    <!-- WhatsApp pill -->
-    <rect x="15" y="-18" width="130" height="36" rx="18" fill="rgba(37,211,102,0.12)" stroke="rgba(37,211,102,0.25)" stroke-width="1"/>
-    <text x="80" y="6" font-family="sans-serif" font-size="14" fill="rgba(37,211,102,0.9)" text-anchor="middle">WhatsApp</text>
+  <!-- ─── Feature chips ─────────────────────────────────────────── -->
+  <!-- Google Maps -->
+  <rect x="546" y="368" width="178" height="40" rx="20" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+  <circle cx="571" cy="388" r="6" fill="#EA4335"/>
+  <text x="586" y="394" font-family="Montserrat, sans-serif" font-size="14" font-weight="600" fill="rgba(255,255,255,0.80)">Google Maps</text>
 
-    <!-- Analytics pill -->
-    <rect x="170" y="-18" width="130" height="36" rx="18" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
-    <text x="235" y="6" font-family="sans-serif" font-size="14" fill="rgba(255,255,255,0.7)" text-anchor="middle">Analytics</text>
-  </g>
+  <!-- WhatsApp -->
+  <rect x="736" y="368" width="148" height="40" rx="20" fill="rgba(37,211,102,0.10)" stroke="rgba(37,211,102,0.28)" stroke-width="1"/>
+  <circle cx="759" cy="388" r="6" fill="#25d366"/>
+  <text x="774" y="394" font-family="Montserrat, sans-serif" font-size="14" font-weight="600" fill="rgba(37,211,102,0.90)">WhatsApp</text>
 
-  <!-- Lime accent bar at bottom -->
-  <rect x="200" y="546" width="800" height="2" rx="1" fill="url(#lime)" opacity="0.6"/>
+  <!-- E-mail -->
+  <rect x="896" y="368" width="110" height="40" rx="20" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+  <circle cx="919" cy="388" r="6" fill="#008BFE"/>
+  <text x="934" y="394" font-family="Montserrat, sans-serif" font-size="14" font-weight="600" fill="rgba(255,255,255,0.80)">E-mail</text>
+
+  <!-- IA Qualify -->
+  <rect x="1018" y="368" width="122" height="40" rx="20" fill="rgba(9,192,224,0.10)" stroke="rgba(9,192,224,0.25)" stroke-width="1"/>
+  <circle cx="1041" cy="388" r="6" fill="#09C0E0"/>
+  <text x="1056" y="394" font-family="Montserrat, sans-serif" font-size="14" font-weight="600" fill="rgba(9,192,224,0.90)">IA Qualify</text>
+
+  <!-- ─── Plano gratuito badge ───────────────────────────────────── -->
+  <rect x="546" y="432" width="200" height="34" rx="17" fill="rgba(188,227,79,0.12)" stroke="rgba(188,227,79,0.30)" stroke-width="1"/>
+  <text x="646" y="454" text-anchor="middle" font-family="Montserrat, sans-serif" font-size="13" font-weight="700" fill="#BCE34F" letter-spacing="0.5">Plano gratuito disponível</text>
+
+  <!-- ─── Bottom bar ────────────────────────────────────────────── -->
+  <rect x="100" y="556" width="1000" height="2" rx="1" fill="url(#lime)" opacity="0.65"/>
 
   <!-- URL -->
   <text
-    x="600"
-    y="592"
+    x="600" y="600"
     text-anchor="middle"
-    font-family="Montserrat, sans-serif"
+    font-family="Montserrat, -apple-system, 'Segoe UI', Arial, sans-serif"
     font-size="18"
-    font-weight="500"
-    letter-spacing="1.5"
-    fill="rgba(255,255,255,0.3)"
-  >
-    DIZPARA.COM
-  </text>
+    font-weight="600"
+    letter-spacing="3"
+    fill="rgba(255,255,255,0.25)"
+  >DIZPARA.COM</text>
 
-  <!-- Operational status dot -->
-  <circle cx="490" cy="588" r="5" fill="#22c55e"/>
-  <text x="502" y="592" font-family="sans-serif" font-size="13" fill="rgba(255,255,255,0.25)">Plataforma ativa</text>
+  <!-- Status dot -->
+  <circle cx="462" cy="596" r="5" fill="#22c55e"/>
+  <text x="474" y="600" font-family="Montserrat, sans-serif" font-size="13" fill="rgba(255,255,255,0.22)">Plataforma ativa</text>
 </svg>

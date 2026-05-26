@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, MapPin, Envelope, Phone, LinkedinLogo } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
+import { useMeta } from '@/hooks/useMeta'
 
 const team = [
   { name: 'Victor Nogueira', role: 'CEO & Co-fundador', initials: 'VN', bio: 'Especialista em automação de marketing e growth hacking para pequenas e médias empresas.' },
@@ -15,6 +16,11 @@ const values = [
 ]
 
 export default function SobrePage() {
+  useMeta({
+    title: 'Sobre',
+    description: 'Conheça a equipe e a missão do DizPara — a plataforma que automatiza a prospecção B2B no Brasil, do Google Maps ao fechamento pelo WhatsApp.',
+    canonical: 'https://dizpara.com/sobre',
+  })
   return (
     <PublicLayout>
       {/* Hero */}

@@ -1,5 +1,6 @@
 import { Lock } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
+import { useMeta } from '@/hooks/useMeta'
 
 const sections = [
   {
@@ -94,6 +95,11 @@ Para exercer seus direitos: contato@vnone.com.br — respondemos em até 15 dias
 ]
 
 export default function PrivacidadePage() {
+  useMeta({
+    title: 'Política de Privacidade',
+    description: 'Política de Privacidade do DizPara. Saiba como coletamos, usamos e protegemos suas informações pessoais.',
+    canonical: 'https://dizpara.com/privacidade',
+  })
   return (
     <PublicLayout>
       <section className="py-16 relative overflow-hidden" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>

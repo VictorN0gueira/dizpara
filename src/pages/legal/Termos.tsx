@@ -1,5 +1,6 @@
 import { FileText } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
+import { useMeta } from '@/hooks/useMeta'
 
 const sections = [
   {
@@ -82,6 +83,11 @@ Caso alguma disposição destes termos seja considerada inválida ou inexequíve
 ]
 
 export default function TermosPage() {
+  useMeta({
+    title: 'Termos de Uso',
+    description: 'Leia os Termos de Uso do DizPara. Entenda seus direitos e responsabilidades ao usar nossa plataforma de prospecção B2B.',
+    canonical: 'https://dizpara.com/termos',
+  })
   return (
     <PublicLayout>
       {/* Header */}
