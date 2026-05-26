@@ -25,10 +25,14 @@ import {
   Crown,
   FileText,
   Funnel,
+  Kanban,
+  Sparkle,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
 import { MouseGlow } from '@/components/fx/MouseGlow'
+import { CampaignAnimation } from '@/components/landing/CampaignAnimation'
+import { KanbanDemo } from '@/components/landing/KanbanDemo'
 // IntegrationHub eh importado quando incluirmos o hub visual na landing
 
 // Contato comercial pro plano Business — mesma constante usada no app autenticado.
@@ -110,6 +114,20 @@ const features = [
     color: 'text-teal-500',
     bg: 'bg-teal-500/10',
   },
+  {
+    icon: Kanban,
+    title: 'Pipeline Kanban',
+    description: 'Visualize seus leads em um funil visual. Arraste cards entre colunas ou deixe as automações mover leads automaticamente.',
+    color: 'text-brand-blue',
+    bg: 'bg-brand-blue/10',
+  },
+  {
+    icon: Sparkle,
+    title: 'Qualificação por IA',
+    description: 'O DizPara analisa automaticamente as respostas do WhatsApp com GPT-4o e qualifica leads com interesse genuíno — sem você precisar ler cada conversa.',
+    color: 'text-violet-500',
+    bg: 'bg-violet-500/10',
+  },
 ]
 
 const plans = [
@@ -131,8 +149,10 @@ const plans = [
       { text: 'Dashboard e analytics', included: true },
       { text: 'Dedup automático por Google Maps ID', included: true },
       { text: '5 formulários de captura', included: true },
+      { text: 'Pipeline Kanban', included: true },
       { text: 'Pacotes extras de leads sob demanda', included: true },
       { text: 'Gerador de mensagens com IA', included: false },
+      { text: 'Qualificação automática de leads por IA', included: false },
       { text: 'Conexão WhatsApp', included: false },
       { text: 'Suporte prioritário', included: false },
     ],
@@ -157,9 +177,11 @@ const plans = [
       { text: 'Dashboard e analytics avançados', included: true },
       { text: 'Dedup automático por Google Maps ID', included: true },
       { text: '25 formulários de captura', included: true },
+      { text: 'Pipeline Kanban', included: true },
       { text: '1 conexão WhatsApp', included: true },
       { text: 'Agendamento de campanhas', included: true },
       { text: 'Gerador de mensagens com IA', included: true },
+      { text: 'Qualificação automática de leads por IA', included: true },
       { text: 'Pacotes extras de leads sob demanda', included: true },
       { text: 'Suporte prioritário', included: true },
     ],
@@ -182,8 +204,10 @@ const plans = [
       { text: 'Múltiplas conexões WhatsApp', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
       { text: 'Formulários de captura ilimitados', included: true },
+      { text: 'Pipeline Kanban', included: true },
       { text: 'Dashboard e analytics exclusivos', included: true },
       { text: 'Gerador de mensagens com IA', included: true },
+      { text: 'Qualificação automática de leads por IA', included: true },
       { text: 'Agendamento de campanhas', included: true },
       { text: 'Onboarding dedicado', included: true },
       { text: 'Suporte 24/7 dedicado', included: true },
@@ -200,9 +224,11 @@ const tableFeatures = [
   { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: 'Sob demanda' },
   { label: 'Formulários de captura', inicial: '5', pro: '25', business: 'Ilimitados' },
   { label: 'Smart Lists (segmentos)', inicial: true, pro: true, business: true },
+  { label: 'Pipeline Kanban', inicial: true, pro: true, business: true },
   { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
   { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: 'Múltiplas' },
   { label: 'Gerador de mensagens com IA', inicial: false, pro: true, business: true },
+  { label: 'Qualificação automática por IA', inicial: false, pro: true, business: true },
   { label: 'Agendamento de campanhas', inicial: false, pro: true, business: true },
   { label: 'Dedup inteligente', inicial: true, pro: true, business: true },
   { label: 'Analytics avançados', inicial: false, pro: true, business: true },
@@ -472,8 +498,9 @@ export default function LandingPage() {
           {/* Nav */}
           <nav className="hidden md:flex items-center gap-7 text-sm text-muted-foreground font-medium">
             <a href="#recursos" className="hover:text-foreground transition-colors">Recursos</a>
+            <a href="#campanhas" className="hover:text-foreground transition-colors">Campanhas</a>
+            <a href="#pipeline" className="hover:text-foreground transition-colors">Pipeline</a>
             <a href="#como-funciona" className="hover:text-foreground transition-colors">Como funciona</a>
-            <a href="#noticias" className="hover:text-foreground transition-colors">Notícias</a>
             <a href="#pricing" className="hover:text-foreground transition-colors">Preços</a>
           </nav>
 
@@ -719,6 +746,9 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* ─── CAMPAIGN ANIMATION ─── */}
+      <CampaignAnimation />
+
       {/* ─── COMO FUNCIONA ─── */}
       <section id="como-funciona" className="py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -762,6 +792,9 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* ─── KANBAN DEMO ─── */}
+      <KanbanDemo />
 
       {/* ─── NOTÍCIAS ─── */}
       <NewsSection />
