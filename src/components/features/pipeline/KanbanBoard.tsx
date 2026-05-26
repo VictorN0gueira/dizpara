@@ -94,8 +94,11 @@ export function KanbanBoard({
     })
 
     qc.setQueryData<ColData>(newKey, old => {
-      if (!old) return old
       const moved = { ...lead, status: newStatus }
+      // Inicializa cache da coluna de destino se estiver vazia (sem cache anterior)
+      if (!old) {
+        return { pages: [{ leads: [moved], total: 1 }], pageParams: [0] }
+      }
       return {
         ...old,
         pages: old.pages.map((p, i) =>
@@ -107,11 +110,13 @@ export function KanbanBoard({
     })
 
     try {
-      const { error } = await db.from('leads').update({ status: newStatus }).eq('id', lead.id)
+      const { error } = await db.from('leads').update({ status: newStatus }).eq('id', lead.id).eq('org_id', orgId)
       if (error) throw error
       // Sincroniza com o servidor em background após sucesso
       qc.invalidateQueries({ queryKey: ['pipeline', orgId, lead.status] })
       qc.invalidateQueries({ queryKey: ['pipeline', orgId, newStatus] })
+      // Invalida lista de leads para manter consistência com Leads.tsx
+      qc.invalidateQueries({ queryKey: ['leads'] })
     } catch {
       // Rollback: restaura snapshots e mostra erro
       qc.setQueryData(oldKey, snapOld)
@@ -123,7 +128,7 @@ export function KanbanBoard({
   const sortedStages = [...stages].sort((a, b) => a.position - b.position)
 
   return (
-    <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+    <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveLead(null)}>
       <div className="flex gap-3 h-full w-full">
         {sortedStages.map(stage => (
           <KanbanColumn

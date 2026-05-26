@@ -242,13 +242,27 @@ Deno.serve(async (req) => {
 
   if (mediaUrl) {
     try {
-      const res = await fetch(mediaUrl)
-      if (res.ok) {
-        const arr = await res.arrayBuffer()
-        attachmentBuffer = new Uint8Array(arr)
-        attachmentMime = res.headers.get('content-type') ?? 'application/octet-stream'
-        const urlParts = mediaUrl.split('/')
-        attachmentFilename = urlParts[urlParts.length - 1].split('?')[0] || 'anexo'
+      // Valida URL para prevenir SSRF — aceita apenas http/https externos
+      const mediaUrlObj = new URL(mediaUrl)
+      const validProtocol = ['http:', 'https:'].includes(mediaUrlObj.protocol)
+      const h = mediaUrlObj.hostname.toLowerCase()
+      const isInternal =
+        h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
+        /^127\./.test(h) || /^10\./.test(h) ||
+        /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+        h === '169.254.169.254'
+
+      if (!validProtocol || isInternal) {
+        console.warn('[send-email] mediaUrl bloqueado (SSRF ou protocolo inválido):', mediaUrl)
+      } else {
+        const res = await fetch(mediaUrl, { signal: AbortSignal.timeout(15_000) })
+        if (res.ok) {
+          const arr = await res.arrayBuffer()
+          attachmentBuffer = new Uint8Array(arr)
+          attachmentMime = res.headers.get('content-type') ?? 'application/octet-stream'
+          const urlParts = mediaUrl.split('/')
+          attachmentFilename = urlParts[urlParts.length - 1].split('?')[0] || 'anexo'
+        }
       }
     } catch {
       // Non-fatal: send email without attachment if fetch fails
@@ -432,6 +446,9 @@ Deno.serve(async (req) => {
         sent_at: new Date().toISOString(),
         variant_index: variantIdx,
       }).eq('id', recipient.id)
+      // Move para Em Contato apenas se ainda estiver em Novo
+      supabase.from('leads').update({ status: 'em_contato' })
+        .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
       sent++
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)

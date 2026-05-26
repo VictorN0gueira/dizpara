@@ -140,6 +140,23 @@ async function handleMessages(
       continue // Do NOT trigger automations for opt-out
     }
 
+    // Salva mensagem inbound ANTES de chamar trigger-processor para que
+    // ai_qualify_lead já encontre a mensagem ao buscar o histórico da conversa.
+    try {
+      await supabase.from('whatsapp_messages').insert({
+        org_id,
+        instance_id: instanceId,
+        lead_id: leadId,
+        phone,
+        direction: 'inbound',
+        body,
+        status: 'delivered',
+        sent_at: new Date().toISOString(),
+      })
+    } catch (e) {
+      console.error('[whatsapp-webhook] falha ao salvar mensagem inbound:', e)
+    }
+
     // Dispara trigger-processor (awaited — fire-and-forget pode ser encerrado antes de completar)
     await fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
       method: 'POST',

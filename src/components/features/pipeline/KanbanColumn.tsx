@@ -37,7 +37,7 @@ export function KanbanColumn({
         )
         .eq('org_id', orgId)
         .eq('status', stage.status)
-        .order('lead_score', { ascending: false })
+        .order('lead_score', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false })
         .range(pageParam * PAGE_SIZE, pageParam * PAGE_SIZE + PAGE_SIZE - 1)
 
@@ -62,12 +62,15 @@ export function KanbanColumn({
   useEffect(() => {
     if (!bottomRef.current || !hasNextPage) return
     const obs = new IntersectionObserver(
-      entries => { if (entries[0].isIntersecting) fetchNextPage() },
+      entries => {
+        // Guarda isFetchingNextPage para evitar disparos duplos ao rolar devagar
+        if (entries[0].isIntersecting && !isFetchingNextPage) fetchNextPage()
+      },
       { threshold: 0.1 }
     )
     obs.observe(bottomRef.current)
     return () => obs.disconnect()
-  }, [hasNextPage, fetchNextPage])
+  }, [hasNextPage, fetchNextPage, isFetchingNextPage])
 
   const dropStyle: React.CSSProperties = isOver
     ? { borderColor: stage.color, backgroundColor: `${stage.color}0D` }

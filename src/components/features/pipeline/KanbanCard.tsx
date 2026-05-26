@@ -127,6 +127,7 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
           <LeadScoreBadge score={lead.lead_score} size="sm" />
           <button
             onClick={handleFavToggle}
+            onPointerDown={e => e.stopPropagation()}
             className="p-0.5 rounded hover:bg-muted transition-colors"
             aria-label={lead.is_favorite ? 'Remover favorito' : 'Marcar favorito'}
           >
