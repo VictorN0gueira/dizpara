@@ -116,16 +116,18 @@ async function handleMessages(
           const sentAt = msg.messageTimestamp
             ? new Date(msg.messageTimestamp * 1000).toISOString()
             : new Date().toISOString()
-          await supabase.from('whatsapp_messages').insert({
+          const { error: outErr } = await supabase.from('whatsapp_messages').insert({
             org_id,
             instance_id: instanceId,
             lead_id: leadId,
             phone,
             direction: 'outbound',
             body,
-            status: 'sent',
+            status: 'delivered',   // válido: pending|delivered|read|failed
             sent_at: sentAt,
-          }).catch(e => console.error('[whatsapp-webhook] falha ao salvar msg outbound:', e))
+          })
+          if (outErr) console.error('[whatsapp-webhook] falha ao salvar msg outbound:', outErr.message)
+          else console.log(`[whatsapp-webhook] msg outbound salva — lead=${leadId} body="${body.slice(0, 60)}"`)
         }
       }
       continue // NÃO dispara automações para mensagens enviadas por nós
@@ -165,20 +167,30 @@ async function handleMessages(
 
     // Salva mensagem inbound ANTES de chamar trigger-processor para que
     // ai_qualify_lead já encontre a mensagem ao buscar o histórico da conversa.
-    try {
-      await supabase.from('whatsapp_messages').insert({
-        org_id,
-        instance_id: instanceId,
-        lead_id: leadId,
-        phone,
-        direction: 'inbound',
-        body,
-        status: 'delivered',
-        sent_at: new Date().toISOString(),
-      })
-    } catch (e) {
-      console.error('[whatsapp-webhook] falha ao salvar mensagem inbound:', e)
-    }
+    const { error: inErr } = await supabase.from('whatsapp_messages').insert({
+      org_id,
+      instance_id: instanceId,
+      lead_id: leadId,
+      phone,
+      direction: 'inbound',
+      body,
+      status: 'delivered',
+      sent_at: new Date().toISOString(),
+    })
+    if (inErr) console.error('[whatsapp-webhook] falha ao salvar mensagem inbound:', inErr.message)
+
+    // Busca últimas 5 mensagens APÓS salvar o inbound para passar contexto completo
+    // ao trigger-processor — garante que o histórico inclui a mensagem atual e
+    // qualquer mensagem outbound recente, eliminando race condition na IA.
+    const { data: recentMsgs } = await supabase
+      .from('whatsapp_messages')
+      .select('direction, body, sent_at')
+      .eq('lead_id', leadId)
+      .eq('org_id', org_id)
+      .order('sent_at', { ascending: false })
+      .limit(5)
+
+    console.log(`[whatsapp-webhook] inbound lead=${leadId} body="${body.slice(0, 60)}" histórico=${recentMsgs?.length ?? 0} msgs`)
 
     // Dispara trigger-processor (awaited — fire-and-forget pode ser encerrado antes de completar)
     await fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
@@ -192,6 +204,7 @@ async function handleMessages(
         lead_id: leadId,
         org_id,
         message_body: body,
+        message_history: recentMsgs ?? [],
       }),
       signal: AbortSignal.timeout(30_000),
     }).catch(e => console.error('trigger-processor call failed:', e))

@@ -87,6 +87,7 @@ Deno.serve(async (req: Request) => {
       old_status?: string
       new_status?: string
       message_body?: string
+      message_history?: Array<{ direction: string; body: string; sent_at: string }>
       added_tag?: string    // para tag_added
       form_id?: string      // para form_submitted
       source?: string       // 'automation' = previne loops em tag_added → add_tag
@@ -95,7 +96,7 @@ Deno.serve(async (req: Request) => {
 
     try { body = await req.json() } catch { /* cron call with no body */ }
 
-    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, added_tag, form_id, source, _depth } = body
+    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, _depth } = body
 
     // Proteção de loop: abortar se a profundidade de recursão exceder o limite
     if ((_depth ?? 0) >= 3) {
@@ -106,7 +107,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (eventType && lead_id && org_id) {
-      await processEventTriggers(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, added_tag, form_id, source, depth: _depth ?? 0 })
+      await processEventTriggers(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, depth: _depth ?? 0 })
     } else {
       await processScheduledTriggers(supabase)
     }
@@ -132,12 +133,15 @@ async function processEventTriggers(
     old_status?: string
     new_status?: string
     message_body?: string
+    message_history?: Array<{ direction: string; body: string; sent_at: string }>
     added_tag?: string
     form_id?: string
     source?: string
     depth: number
   },
 ) {
+  console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
+
   const { data: triggers } = await supabase
     .from('triggers')
     .select('*')
@@ -145,6 +149,7 @@ async function processEventTriggers(
     .eq('event_type', ctx.eventType)
     .eq('enabled', true)
 
+  console.log(`[processEventTriggers] ${triggers?.length ?? 0} triggers encontrados para event=${ctx.eventType}`)
   if (!triggers?.length) return
 
   const { data: lead } = await supabase
@@ -168,7 +173,7 @@ async function processEventTriggers(
     for (const action of actionsToRun) {
       // Previne loop: tag_added disparado por automação não executa add_tag novamente
       if (ctx.eventType === 'tag_added' && ctx.source === 'automation' && action.action_type === 'add_tag') continue
-      await executeSingleAction(supabase, trigger, action, lead, ctx.message_body, ctx.depth)
+      await executeSingleAction(supabase, trigger, action, lead, ctx.message_body, ctx.depth, ctx.message_history)
       ranAny = true
     }
 
@@ -277,6 +282,7 @@ async function executeSingleAction(
   lead: Lead,
   message_body?: string,
   depth = 0,
+  message_history?: Array<{ direction: string; body: string; sent_at: string }>,
 ): Promise<void> {
   // Adapta funções legadas que recebem trigger: injeta action_type/action_payload no objeto
   const triggerWithAction: Trigger = { ...trigger, action_type: action.action_type, action_payload: action.action_payload }
@@ -310,7 +316,7 @@ async function executeSingleAction(
         await actionUpdateScore(supabase, triggerWithAction, lead)
         break
       case 'ai_qualify_lead':
-        await actionAiQualifyLead(supabase, triggerWithAction, lead, message_body, depth)
+        await actionAiQualifyLead(supabase, triggerWithAction, lead, message_body, depth, message_history)
         break
     }
   } catch (err) {
@@ -619,6 +625,7 @@ async function actionAiQualifyLead(
   lead: Lead,
   message_body?: string,
   depth = 0,
+  injectedHistory?: Array<{ direction: string; body: string; sent_at: string }>,
 ) {
   // Camada 3 — Defense in depth: verifica plano diretamente no banco
   // Nunca confia em cache, JWT ou payload — lê organizations.plan em tempo real
@@ -642,18 +649,26 @@ async function actionAiQualifyLead(
     return
   }
 
-  // Busca as últimas 5 mensagens da conversa (mais recente primeiro, invertemos depois)
-  const { data: messages } = await supabase
-    .from('whatsapp_messages')
-    .select('direction, body, sent_at')
-    .eq('lead_id', lead.id)
-    .eq('org_id', lead.org_id)
-    .order('sent_at', { ascending: false })
-    .limit(5)
+  // Usa histórico injetado pelo whatsapp-webhook (já inclui outbound + inbound recentes)
+  // Fallback: busca no banco se não foi injetado (ex: chamadas internas sem contexto)
+  let messages: Array<{ direction: string; body: string; sent_at: string }> | null = null
+  if (injectedHistory && injectedHistory.length > 0) {
+    // Já ordenado DESC por sent_at pelo whatsapp-webhook; reusa sem nova query
+    messages = injectedHistory
+    console.log(`[ai_qualify_lead] lead=${lead.id} usando histórico injetado (${messages.length} msgs)`)
+  } else {
+    const { data: dbMsgs } = await supabase
+      .from('whatsapp_messages')
+      .select('direction, body, sent_at')
+      .eq('lead_id', lead.id)
+      .eq('org_id', lead.org_id)
+      .order('sent_at', { ascending: false })
+      .limit(5)
+    messages = dbMsgs ?? null
+    console.log(`[ai_qualify_lead] lead=${lead.id} histórico buscado do banco (${messages?.length ?? 0} msgs)`)
+  }
 
   // Fallback: se não há histórico mas temos o body atual, usamos ele diretamente.
-  // Cobre o caso onde o insert em whatsapp_messages falhou silenciosamente antes
-  // de trigger-processor ser chamado.
   if (!messages?.length && !message_body) {
     console.log(`[ai_qualify_lead] lead ${lead.id}: sem histórico e sem message_body — abortando`)
     return
@@ -682,8 +697,6 @@ async function actionAiQualifyLead(
       }
     }
   }
-
-  console.log(`[ai_qualify_lead] lead=${lead.id} msgs_no_banco=${messages?.length ?? 0} message_body="${(message_body ?? '').slice(0, 80)}"`)
 
   // Formata histórico da conversa (mais antiga → mais recente)
   // Se não há histórico no banco, usa o message_body atual como fallback
