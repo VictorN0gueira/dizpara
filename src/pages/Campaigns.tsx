@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   MegaphoneSimple,
+  FunnelSimple,
   Plus,
   EnvelopeSimple,
   WhatsappLogo,
@@ -635,6 +636,17 @@ function CampaignRow({
           <span className="text-[10px] text-muted-foreground/60 px-1.5 py-0.5 bg-muted/50 rounded-full">
             {isEmail ? 'Email' : 'WhatsApp'}
           </span>
+          {c.campaign_type === 'marketing' ? (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-brand-blue/10 text-brand-blue">
+              <MegaphoneSimple size={9} weight="fill" />
+              Marketing
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-brand-cyan/10 text-brand-cyan">
+              <FunnelSimple size={9} weight="fill" />
+              Prospecção
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-4 mt-1.5 flex-wrap">
