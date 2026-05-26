@@ -93,11 +93,12 @@ Deno.serve(async (req: Request) => {
       form_id?: string      // para form_submitted
       source?: string       // 'automation' = previne loops em tag_added → add_tag
       _depth?: number       // profundidade de recursão — proteção contra loops infinitos
+      instance_id?: string  // instância WhatsApp que recebeu a mensagem (isola histórico por conexão)
     } = {}
 
     try { body = await req.json() } catch { /* cron call with no body */ }
 
-    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, _depth } = body
+    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, _depth, instance_id } = body
 
     // Proteção de loop: abortar se a profundidade de recursão exceder o limite
     if ((_depth ?? 0) >= 3) {
@@ -108,7 +109,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (eventType && lead_id && org_id) {
-      await processEventTriggers(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, depth: _depth ?? 0 })
+      await processEventTriggers(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, depth: _depth ?? 0, instance_id })
     } else {
       await processScheduledTriggers(supabase)
     }
@@ -139,6 +140,7 @@ async function processEventTriggers(
     form_id?: string
     source?: string
     depth: number
+    instance_id?: string
   },
 ) {
   console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
@@ -176,7 +178,7 @@ async function processEventTriggers(
     for (const action of actionsToRun) {
       // Previne loop: tag_added disparado por automação não executa add_tag novamente
       if (ctx.eventType === 'tag_added' && ctx.source === 'automation' && action.action_type === 'add_tag') continue
-      await executeSingleAction(supabase, trigger, action, lead, ctx.message_body, ctx.depth, ctx.message_history)
+      await executeSingleAction(supabase, trigger, action, lead, ctx.message_body, ctx.depth, ctx.message_history, ctx.instance_id)
       ranAny = true
     }
 
@@ -286,6 +288,7 @@ async function executeSingleAction(
   message_body?: string,
   depth = 0,
   message_history?: Array<{ direction: string; body: string; sent_at: string }>,
+  instance_id?: string,
 ): Promise<void> {
   // Adapta funções legadas que recebem trigger: injeta action_type/action_payload no objeto
   const triggerWithAction: Trigger = { ...trigger, action_type: action.action_type, action_payload: action.action_payload }
@@ -319,7 +322,7 @@ async function executeSingleAction(
         await actionUpdateScore(supabase, triggerWithAction, lead)
         break
       case 'ai_qualify_lead':
-        await actionAiQualifyLead(supabase, triggerWithAction, lead, message_body, depth, message_history)
+        await actionAiQualifyLead(supabase, triggerWithAction, lead, message_body, depth, message_history, instance_id)
         break
     }
   } catch (err) {
@@ -633,6 +636,7 @@ async function actionAiQualifyLead(
   message_body?: string,
   depth = 0,
   injectedHistory?: Array<{ direction: string; body: string; sent_at: string }>,
+  instance_id?: string,
 ) {
   // Camada 3 — Defense in depth: verifica plano diretamente no banco
   // Nunca confia em cache, JWT ou payload — lê organizations.plan em tempo real
@@ -666,24 +670,28 @@ async function actionAiQualifyLead(
   } else {
     // Busca por lead_id OU phone-suffix para preservar histórico quando lead foi recriado.
     // ON DELETE SET NULL zera lead_id mas mantém phone → OR garante cobertura total.
+    // Quando instance_id está disponível, filtra por ele para evitar cross-contamination
+    // entre campanhas disparadas de números diferentes para o mesmo lead.
     const phoneSuffix = (lead.phone ?? '').replace(/\D/g, '').slice(-8).replace(/[%_\\]/g, '\\$&')
+    const baseQuery = () => {
+      let q = supabase
+        .from('whatsapp_messages')
+        .select('direction, body, sent_at')
+        .eq('org_id', lead.org_id)
+      if (instance_id) q = q.eq('instance_id', instance_id)
+      return q
+    }
     const { data: dbMsgs } = phoneSuffix
-      ? await supabase
-          .from('whatsapp_messages')
-          .select('direction, body, sent_at')
-          .eq('org_id', lead.org_id)
+      ? await baseQuery()
           .or(`lead_id.eq.${lead.id},phone.ilike.%${phoneSuffix}`)
           .order('sent_at', { ascending: false })
           .limit(10)
-      : await supabase
-          .from('whatsapp_messages')
-          .select('direction, body, sent_at')
-          .eq('org_id', lead.org_id)
+      : await baseQuery()
           .eq('lead_id', lead.id)
           .order('sent_at', { ascending: false })
           .limit(10)
     messages = dbMsgs ?? null
-    console.log(`[ai_qualify_lead] lead=${lead.id} histórico buscado do banco (${messages?.length ?? 0} msgs) phone_suffix=${phoneSuffix}`)
+    console.log(`[ai_qualify_lead] lead=${lead.id} histórico buscado do banco (${messages?.length ?? 0} msgs) phone_suffix=${phoneSuffix} instance_id=${instance_id ?? 'n/a'}`)
   }
 
   // Fallback: se não há histórico mas temos o body atual, usamos ele diretamente.

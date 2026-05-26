@@ -213,19 +213,19 @@ async function handleMessages(
     })
     if (inErr) console.error('[whatsapp-webhook] falha ao salvar mensagem inbound:', inErr.message)
 
-    // Busca últimas 10 mensagens por PHONE (não lead_id) para preservar contexto
-    // quando o lead é deletado e recriado — ON DELETE SET NULL zera lead_id mas
-    // mantém phone, então a query por phone sempre encontra o histórico completo.
-    // 10 mensagens dão contexto suficiente para conversas comerciais longas.
+    // Busca últimas 10 mensagens desta instância específica (instance_id) para que
+    // a IA veja apenas o contexto da conversa relevante e não misture histórico de
+    // campanhas disparadas por números diferentes para o mesmo lead.
     const { data: recentMsgs } = await supabase
       .from('whatsapp_messages')
       .select('direction, body, sent_at')
+      .eq('instance_id', instanceId)
       .eq('phone', phone)
       .eq('org_id', org_id)
       .order('sent_at', { ascending: false })
       .limit(10)
 
-    console.log(`[whatsapp-webhook] inbound lead=${leadId} body="${body.slice(0, 60)}" histórico=${recentMsgs?.length ?? 0} msgs`)
+    console.log(`[whatsapp-webhook] inbound lead=${leadId} instance=${instanceId} body="${body.slice(0, 60)}" histórico=${recentMsgs?.length ?? 0} msgs`)
 
     // Dispara trigger-processor (awaited — fire-and-forget pode ser encerrado antes de completar)
     await fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
@@ -238,6 +238,7 @@ async function handleMessages(
         event: 'message_received',
         lead_id: leadId,
         org_id,
+        instance_id: instanceId,
         message_body: body,
         message_history: recentMsgs ?? [],
       }),
