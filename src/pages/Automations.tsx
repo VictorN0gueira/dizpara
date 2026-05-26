@@ -27,6 +27,7 @@ import {
   TrendUp,
   Minus,
   Sparkle,
+  Lock,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -49,7 +50,7 @@ const EVENT_CONFIG: Record<TriggerEventType, { label: string; desc: string; icon
 }
 
 // ── Configuração de ações ─────────────────────────────────────────────────────
-const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; icon: React.ElementType; color: string }> = {
+const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; icon: React.ElementType; color: string; plan?: string }> = {
   send_whatsapp:   { label: 'Enviar WhatsApp',    desc: 'Mensagem pelo WhatsApp',                       icon: WhatsappLogo,   color: 'text-green-500' },
   send_email:      { label: 'Enviar Email',       desc: 'Mensagem por email',                           icon: EnvelopeSimple, color: 'text-brand-blue' },
   add_tag:         { label: 'Adicionar tag',      desc: 'Tag no lead automaticamente',                  icon: Tag,            color: 'text-brand-cyan' },
@@ -59,7 +60,7 @@ const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; ic
   send_webhook:    { label: 'Enviar webhook',     desc: 'POST para URL externa (Zapier, n8n, Make…)',   icon: Globe,          color: 'text-violet-500' },
   assign_to_group: { label: 'Adicionar ao grupo', desc: 'Coloca o lead em um grupo',                   icon: UsersThree,     color: 'text-brand-cyan' },
   update_score:    { label: 'Atualizar score',    desc: 'Define ou incrementa o score do lead (0–100)', icon: TrendUp,        color: 'text-lime-500' },
-  ai_qualify_lead: { label: 'Qualificar por IA', desc: 'Analisa a resposta do WhatsApp com IA e qualifica leads com interesse genuíno', icon: Sparkle, color: 'text-violet-500' },
+  ai_qualify_lead: { label: 'Qualificar por IA', desc: 'Analisa a resposta do WhatsApp com IA e qualifica leads com interesse genuíno', icon: Sparkle, color: 'text-violet-500', plan: 'pro' },
 }
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -116,6 +117,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   onSuccess: () => void
 }) {
   const { org } = useOrg()
+  const isAiAllowed = org?.plan === 'pro' || org?.plan === 'business'
   const isEdit = !!initial
   const [step, setStep] = useState(0)
   const [name, setName] = useState(initial?.name ?? '')
@@ -219,6 +221,12 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   async function handleSave() {
     if (!name.trim()) { toast.error('Dê um nome ao gatilho'); return }
     if (selectedActions.length === 0) { toast.error('Selecione pelo menos uma ação'); return }
+
+    // Bloqueia salvamento se ai_qualify_lead selecionado sem plano adequado
+    if (selectedActions.includes('ai_qualify_lead') && !isAiAllowed) {
+      toast.error('Qualificação por IA disponível apenas nos planos Pro e Business.')
+      return
+    }
 
     // Validação por ação
     for (const at of selectedActions) {
@@ -464,20 +472,51 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                 {(Object.entries(ACTION_CONFIG) as [TriggerActionType, typeof ACTION_CONFIG[TriggerActionType]][]).map(([key, cfg]) => {
                   const Icon = cfg.icon
                   const isSelected = selectedActions.includes(key)
+                  const isPlanLocked = !!cfg.plan && !isAiAllowed
                   return (
-                    <button key={key} type="button" onClick={() => toggleAction(key)}
-                      className={`w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-all ${isSelected ? 'border-brand-blue bg-brand-blue/5' : 'border-border hover:border-muted-foreground/30'}`}
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        if (isPlanLocked) {
+                          toast.error('Qualificação por IA disponível apenas nos planos Pro e Business. Faça upgrade em Faturamento.')
+                          return
+                        }
+                        toggleAction(key)
+                      }}
+                      className={[
+                        'w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-all',
+                        isPlanLocked
+                          ? 'border-border opacity-60 cursor-not-allowed'
+                          : isSelected
+                            ? 'border-brand-blue bg-brand-blue/5'
+                            : 'border-border hover:border-muted-foreground/30',
+                      ].join(' ')}
                     >
-                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${isSelected ? 'bg-brand-blue' : 'bg-muted'}`}>
-                        <Icon size={18} className={isSelected ? 'text-white' : cfg.color} weight="fill" />
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${isSelected && !isPlanLocked ? 'bg-brand-blue' : 'bg-muted'}`}>
+                        {isPlanLocked
+                          ? <Lock size={18} className="text-muted-foreground" weight="fill" />
+                          : <Icon size={18} className={isSelected ? 'text-white' : cfg.color} weight="fill" />
+                        }
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold">{cfg.label}</p>
-                        <p className="text-xs text-muted-foreground">{cfg.desc}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold">{cfg.label}</p>
+                          {isPlanLocked && (
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400">
+                              PRO
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {isPlanLocked ? 'Disponível nos planos Pro e Business' : cfg.desc}
+                        </p>
                       </div>
-                      <div className={`w-5 h-5 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-all ${isSelected ? 'bg-brand-blue border-brand-blue' : 'border-muted-foreground/30'}`}>
-                        {isSelected && <CheckCircle size={13} className="text-white" weight="bold" />}
-                      </div>
+                      {!isPlanLocked && (
+                        <div className={`w-5 h-5 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-all ${isSelected ? 'bg-brand-blue border-brand-blue' : 'border-muted-foreground/30'}`}>
+                          {isSelected && <CheckCircle size={13} className="text-white" weight="bold" />}
+                        </div>
+                      )}
                     </button>
                   )
                 })}
@@ -777,6 +816,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
 // ── Página principal ──────────────────────────────────────────────────────────
 export default function AutomationsPage() {
   const { org } = useOrg()
+  const isAiAllowed = org?.plan === 'pro' || org?.plan === 'business'
   const qc = useQueryClient()
   const [modal, setModal] = useState<DbTrigger | 'new' | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -953,13 +993,31 @@ export default function AutomationsPage() {
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <button
-                    onClick={() => toggleMutation.mutate({ id: trigger.id, enabled: !trigger.enabled })}
-                    className={`p-2 rounded-xl transition-colors ${trigger.enabled ? 'text-green-600 hover:bg-green-100 dark:hover:bg-green-950/40' : 'text-muted-foreground hover:bg-muted'}`}
-                    title={trigger.enabled ? 'Pausar' : 'Ativar'}
-                  >
-                    {trigger.enabled ? <Pause size={15} weight="fill" /> : <Play size={15} weight="fill" />}
-                  </button>
+                  {(() => {
+                    const hasAiAction = displayActions.some(a => a.action_type === 'ai_qualify_lead')
+                    const isAiLocked = hasAiAction && !isAiAllowed
+                    return (
+                      <button
+                        onClick={() => {
+                          if (isAiLocked) {
+                            toast.error('Qualificação por IA disponível apenas nos planos Pro e Business.')
+                            return
+                          }
+                          toggleMutation.mutate({ id: trigger.id, enabled: !trigger.enabled })
+                        }}
+                        className={`p-2 rounded-xl transition-colors ${
+                          isAiLocked
+                            ? 'text-muted-foreground/40 cursor-not-allowed'
+                            : trigger.enabled
+                              ? 'text-green-600 hover:bg-green-100 dark:hover:bg-green-950/40'
+                              : 'text-muted-foreground hover:bg-muted'
+                        }`}
+                        title={isAiLocked ? 'Disponível no plano Pro' : trigger.enabled ? 'Pausar' : 'Ativar'}
+                      >
+                        {isAiLocked ? <Lock size={15} weight="fill" /> : trigger.enabled ? <Pause size={15} weight="fill" /> : <Play size={15} weight="fill" />}
+                      </button>
+                    )
+                  })()}
                   <button
                     onClick={() => setModal(trigger)}
                     className="p-2 rounded-xl text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/10 transition-colors"
