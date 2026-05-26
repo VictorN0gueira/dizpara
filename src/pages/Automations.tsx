@@ -50,7 +50,7 @@ const EVENT_CONFIG: Record<TriggerEventType, { label: string; desc: string; icon
 }
 
 // ── Configuração de ações ─────────────────────────────────────────────────────
-const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; icon: React.ElementType; color: string; plan?: string }> = {
+const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; icon: React.ElementType; color: string; plan?: string; onlyEvents?: TriggerEventType[] }> = {
   send_whatsapp:   { label: 'Enviar WhatsApp',    desc: 'Mensagem pelo WhatsApp',                       icon: WhatsappLogo,   color: 'text-green-500' },
   send_email:      { label: 'Enviar Email',       desc: 'Mensagem por email',                           icon: EnvelopeSimple, color: 'text-brand-blue' },
   add_tag:         { label: 'Adicionar tag',      desc: 'Tag no lead automaticamente',                  icon: Tag,            color: 'text-brand-cyan' },
@@ -60,7 +60,14 @@ const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; ic
   send_webhook:    { label: 'Enviar webhook',     desc: 'POST para URL externa (Zapier, n8n, Make…)',   icon: Globe,          color: 'text-violet-500' },
   assign_to_group: { label: 'Adicionar ao grupo', desc: 'Coloca o lead em um grupo',                   icon: UsersThree,     color: 'text-brand-cyan' },
   update_score:    { label: 'Atualizar score',    desc: 'Define ou incrementa o score do lead (0–100)', icon: TrendUp,        color: 'text-lime-500' },
-  ai_qualify_lead: { label: 'Qualificar por IA', desc: 'Analisa a resposta do WhatsApp com IA e qualifica leads com interesse genuíno', icon: Sparkle, color: 'text-violet-500', plan: 'pro' },
+  ai_qualify_lead: {
+    label: 'Qualificar por IA',
+    desc: 'Analisa a resposta do WhatsApp com IA e qualifica leads com interesse genuíno',
+    icon: Sparkle,
+    color: 'text-violet-500',
+    plan: 'pro',
+    onlyEvents: ['message_received'],
+  },
 }
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -156,6 +163,15 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   const [groups, setGroups] = useState<{ id: string; name: string; color: string }[]>([])
   const [captureForms, setCaptureForms] = useState<{ id: string; title: string }[]>([])
 
+  function handleEventTypeChange(et: TriggerEventType) {
+    setEventType(et)
+    // Remove ações incompatíveis com o novo evento (ex: ai_qualify_lead fora de message_received)
+    setSelectedActions(prev => prev.filter(at => {
+      const cfg = ACTION_CONFIG[at]
+      return !cfg.onlyEvents || cfg.onlyEvents.includes(et)
+    }))
+  }
+
   function toggleAction(at: TriggerActionType) {
     setSelectedActions(prev => {
       if (prev.includes(at)) {
@@ -225,6 +241,11 @@ function TriggerModal({ initial, onClose, onSuccess }: {
     // Bloqueia salvamento se ai_qualify_lead selecionado sem plano adequado
     if (selectedActions.includes('ai_qualify_lead') && !isAiAllowed) {
       toast.error('Qualificação por IA disponível apenas nos planos Pro e Business.')
+      return
+    }
+    // Bloqueia salvamento se ai_qualify_lead usado com evento incompatível
+    if (selectedActions.includes('ai_qualify_lead') && eventType !== 'message_received') {
+      toast.error('Qualificação por IA só funciona com o evento "Mensagem recebida". A IA precisa de uma mensagem do WhatsApp para analisar.')
       return
     }
 
@@ -345,7 +366,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                   const Icon = cfg.icon
                   const selected = eventType === key
                   return (
-                    <button key={key} type="button" onClick={() => setEventType(key)}
+                    <button key={key} type="button" onClick={() => handleEventTypeChange(key)}
                       className={`w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-all ${selected ? 'border-brand-blue bg-brand-blue/5' : 'border-border hover:border-muted-foreground/30'}`}
                     >
                       <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${selected ? 'bg-brand-blue' : 'bg-muted'}`}>
@@ -473,6 +494,8 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                   const Icon = cfg.icon
                   const isSelected = selectedActions.includes(key)
                   const isPlanLocked = !!cfg.plan && !isAiAllowed
+                  const isEventLocked = !!cfg.onlyEvents && !cfg.onlyEvents.includes(eventType)
+                  const isLocked = isPlanLocked || isEventLocked
                   return (
                     <button
                       key={key}
@@ -482,21 +505,27 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                           toast.error('Qualificação por IA disponível apenas nos planos Pro e Business. Faça upgrade em Faturamento.')
                           return
                         }
+                        if (isEventLocked) {
+                          toast.error('Qualificação por IA só funciona com o evento "Mensagem recebida" — é preciso haver uma mensagem do WhatsApp para analisar.')
+                          return
+                        }
                         toggleAction(key)
                       }}
                       className={[
                         'w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-all',
-                        isPlanLocked
+                        isLocked
                           ? 'border-border opacity-60 cursor-not-allowed'
                           : isSelected
                             ? 'border-brand-blue bg-brand-blue/5'
                             : 'border-border hover:border-muted-foreground/30',
                       ].join(' ')}
                     >
-                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${isSelected && !isPlanLocked ? 'bg-brand-blue' : 'bg-muted'}`}>
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${isSelected && !isLocked ? 'bg-brand-blue' : 'bg-muted'}`}>
                         {isPlanLocked
                           ? <Lock size={18} className="text-muted-foreground" weight="fill" />
-                          : <Icon size={18} className={isSelected ? 'text-white' : cfg.color} weight="fill" />
+                          : isEventLocked
+                            ? <Info size={18} className="text-muted-foreground" weight="fill" />
+                            : <Icon size={18} className={isSelected ? 'text-white' : cfg.color} weight="fill" />
                         }
                       </div>
                       <div className="flex-1 min-w-0">
@@ -507,12 +536,21 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                               PRO
                             </span>
                           )}
+                          {isEventLocked && !isPlanLocked && (
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400">
+                              WA only
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          {isPlanLocked ? 'Disponível nos planos Pro e Business' : cfg.desc}
+                          {isPlanLocked
+                            ? 'Disponível nos planos Pro e Business'
+                            : isEventLocked
+                              ? 'Requer evento "Mensagem recebida" — a IA analisa a resposta do WhatsApp'
+                              : cfg.desc}
                         </p>
                       </div>
-                      {!isPlanLocked && (
+                      {!isLocked && (
                         <div className={`w-5 h-5 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-all ${isSelected ? 'bg-brand-blue border-brand-blue' : 'border-muted-foreground/30'}`}>
                           {isSelected && <CheckCircle size={13} className="text-white" weight="bold" />}
                         </div>
