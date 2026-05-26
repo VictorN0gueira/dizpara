@@ -12,6 +12,7 @@ export type LeadStatus = 'novo' | 'em_contato' | 'qualificado' | 'descartado'
 export type CampaignChannel = 'email' | 'whatsapp'
 export type CampaignStatus = 'rascunho' | 'agendada' | 'enviando' | 'concluida' | 'pausada' | 'erro'
 export type SendSpeed = 'lento' | 'medio' | 'rapido'
+export type CampaignType = 'prospecting' | 'marketing'
 export type RecipientStatus = 'pendente' | 'processando' | 'enviado' | 'falhou' | 'abriu' | 'clicou'
 export type LogLevel = 'info' | 'warn' | 'error'
 export type NotificationType = 'info' | 'success' | 'warning' | 'error'
@@ -212,6 +213,7 @@ export interface DbCampaign {
   ab_winner_variant: number | null
   open_count: number
   click_count: number
+  campaign_type: CampaignType
   created_at: string
   updated_at: string
 }
