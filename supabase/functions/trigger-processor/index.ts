@@ -683,6 +683,8 @@ async function actionAiQualifyLead(
     }
   }
 
+  console.log(`[ai_qualify_lead] lead=${lead.id} msgs_no_banco=${messages?.length ?? 0} message_body="${(message_body ?? '').slice(0, 80)}"`)
+
   // Formata histórico da conversa (mais antiga → mais recente)
   // Se não há histórico no banco, usa o message_body atual como fallback
   const history = messages?.length
@@ -916,6 +918,10 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     return
   }
   if (!reason || typeof reason !== 'string') reason = 'Análise automática por IA'
+
+  // Log sempre — visível nos Supabase Edge Function logs para debug
+  console.log(`[ai_qualify_lead] lead=${lead.id} classification=${classification} confidence=${Math.round(confidence * 100)}% reason="${reason}" msg="${(message_body ?? '').slice(0, 80)}"`)
+  console.log(`[ai_qualify_lead] histórico=${messages?.length ?? 0} msgs | interesse>=0.80 negativo>=0.87 bot>=0.90`)
 
   // Lead suspeito (IA corporativa no lado do cliente) — tag sem qualificar
   if (classification === 'suspeito' && confidence >= 0.90) {

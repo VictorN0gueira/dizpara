@@ -103,11 +103,33 @@ async function handleMessages(
   org_id: string,
 ) {
   for (const msg of messages) {
-    // Ignora mensagens enviadas por nós (eco da Evolution API)
-    if (msg.key?.fromMe) continue
-
     const phone = normalizePhone(msg.key?.remoteJid ?? '')
     if (!phone) continue // ignora grupos
+
+    // Mensagens enviadas pela empresa (eco Evolution API) →
+    // salva no histórico para o AI ter contexto completo, mas NÃO dispara automações.
+    if (msg.key?.fromMe) {
+      const body = extractBody(msg)
+      if (body) {
+        const leadId = await findLeadId(supabase, phone, org_id)
+        if (leadId) {
+          const sentAt = msg.messageTimestamp
+            ? new Date(msg.messageTimestamp * 1000).toISOString()
+            : new Date().toISOString()
+          await supabase.from('whatsapp_messages').insert({
+            org_id,
+            instance_id: instanceId,
+            lead_id: leadId,
+            phone,
+            direction: 'outbound',
+            body,
+            status: 'sent',
+            sent_at: sentAt,
+          }).catch(e => console.error('[whatsapp-webhook] falha ao salvar msg outbound:', e))
+        }
+      }
+      continue // NÃO dispara automações para mensagens enviadas por nós
+    }
 
     // Tenta encontrar o lead pelo telefone
     const leadId = await findLeadId(supabase, phone, org_id)
