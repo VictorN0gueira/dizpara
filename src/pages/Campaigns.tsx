@@ -275,6 +275,7 @@ export default function CampaignsPage() {
       body_variants: c.body_variants?.map(v => v.body),
       email_config_id: c.email_config_id ?? undefined,
       whatsapp_instance_id: c.whatsapp_instance_id ?? undefined,
+      campaign_type: c.campaign_type,
     })
     setShowCreate(true)
   }
@@ -296,6 +297,7 @@ export default function CampaignsPage() {
       work_hours_start: c.work_hours_start,
       work_hours_end: c.work_hours_end,
       end_at: c.end_at ?? undefined,
+      campaign_type: c.campaign_type,
     })
     setShowCreate(true)
   }
