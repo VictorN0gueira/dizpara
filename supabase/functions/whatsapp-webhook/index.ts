@@ -227,6 +227,26 @@ async function handleMessages(
 
     console.log(`[whatsapp-webhook] inbound lead=${leadId} instance=${instanceId} body="${body.slice(0, 60)}" histórico=${recentMsgs?.length ?? 0} msgs`)
 
+    // Verifica se a última campanha enviada para este lead nesta instância é do tipo
+    // 'marketing' — se sim, não dispara automações (sem Kanban, sem qualificação IA).
+    const { data: lastRecipient } = await supabase
+      .from('campaign_recipients')
+      .select('campaigns!inner(campaign_type, whatsapp_instance_id)')
+      .eq('lead_id', leadId)
+      .eq('campaigns.whatsapp_instance_id', instanceId)
+      .in('status', ['enviado', 'abriu', 'clicou'])
+      .order('sent_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    const isMarketingCampaign =
+      (lastRecipient as { campaigns?: { campaign_type?: string } } | null)?.campaigns?.campaign_type === 'marketing'
+
+    if (isMarketingCampaign) {
+      console.log(`[whatsapp-webhook] campanha marketing — automações bloqueadas lead=${leadId} instance=${instanceId}`)
+      continue
+    }
+
     // Dispara trigger-processor (awaited — fire-and-forget pode ser encerrado antes de completar)
     await fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
       method: 'POST',

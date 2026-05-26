@@ -45,7 +45,7 @@ import { Label } from '@/components/ui/label'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed } from '@/types/database'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed, CampaignType } from '@/types/database'
 
 const schema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
@@ -75,6 +75,7 @@ export interface CampaignPrefill {
   work_hours_start?: string | null
   work_hours_end?: string | null
   end_at?: string | null
+  campaign_type?: CampaignType
 }
 
 const VARIABLES: { tag: string; label: string; desc: string }[] = [
@@ -426,6 +427,7 @@ export function CampaignCreateModal({
   const { org, canUseWhatsApp, plan } = useOrg()
   const [step, setStep] = useState(0)
   const [channel, setChannel] = useState<CampaignChannel>(prefill?.channel ?? 'email')
+  const [campaignType, setCampaignType] = useState<CampaignType>(prefill?.campaign_type ?? 'prospecting')
   const [selectedLeads, setSelectedLeads] = useState<Set<string>>(new Set())
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
   const [recipientMode, setRecipientMode] = useState<'leads' | 'groups' | 'smart_list'>('leads')
@@ -765,6 +767,7 @@ export function CampaignCreateModal({
           whatsapp_instance_id: data.whatsapp_instance_id || null,
           status,
           scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+          campaign_type: campaignType,
           ...antiBanPayload,
         }
         // Only overwrite media if a new file was selected
@@ -795,6 +798,7 @@ export function CampaignCreateModal({
             scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
             media_url: uploadedMediaUrl,
             media_type: uploadedMediaType,
+            campaign_type: campaignType,
             ...antiBanPayload,
           })
           .select()
@@ -1013,6 +1017,60 @@ export function CampaignCreateModal({
                         </button>
                       )
                     })}
+                  </div>
+
+                  {/* Campaign type selector */}
+                  <div className="mt-5">
+                    <p className="text-sm font-medium mb-2">Objetivo da campanha</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setCampaignType('prospecting')}
+                        className={[
+                          'p-4 rounded-2xl border-2 text-left transition-all flex flex-col gap-2 relative',
+                          campaignType === 'prospecting'
+                            ? 'border-brand-cyan bg-brand-cyan/5 shadow-md shadow-brand-cyan/10'
+                            : 'border-border hover:border-muted-foreground/30 hover:bg-muted/20',
+                        ].join(' ')}
+                      >
+                        {campaignType === 'prospecting' && (
+                          <div className="absolute top-3 right-3 w-4 h-4 rounded-full flex items-center justify-center bg-brand-cyan">
+                            <Check size={9} className="text-white" weight="bold" />
+                          </div>
+                        )}
+                        <div className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${campaignType === 'prospecting' ? 'bg-brand-cyan' : 'bg-muted'}`}>
+                          <FunnelSimple size={18} className={campaignType === 'prospecting' ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                        </div>
+                        <div>
+                          <p className="font-bold text-xs">Prospecção</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Qualifica leads e move no Kanban</p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setCampaignType('marketing')}
+                        className={[
+                          'p-4 rounded-2xl border-2 text-left transition-all flex flex-col gap-2 relative',
+                          campaignType === 'marketing'
+                            ? 'border-brand-blue bg-brand-blue/5 shadow-md shadow-brand-blue/10'
+                            : 'border-border hover:border-muted-foreground/30 hover:bg-muted/20',
+                        ].join(' ')}
+                      >
+                        {campaignType === 'marketing' && (
+                          <div className="absolute top-3 right-3 w-4 h-4 rounded-full flex items-center justify-center bg-brand-blue">
+                            <Check size={9} className="text-white" weight="bold" />
+                          </div>
+                        )}
+                        <div className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${campaignType === 'marketing' ? 'bg-brand-blue' : 'bg-muted'}`}>
+                          <MegaphoneSimple size={18} className={campaignType === 'marketing' ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                        </div>
+                        <div>
+                          <p className="font-bold text-xs">Marketing / Broadcast</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Só envia. Sem automações.</p>
+                        </div>
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
