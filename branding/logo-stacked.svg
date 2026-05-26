@@ -1,59 +1,41 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  DizPara — Logo Empilhado (Mark em cima, Wordmark embaixo)
-  Versão: 1.0 · 2026-05-18
-  Uso: avatar de rede social, splash screen, cartão de visita,
-       qualquer formato onde altura > largura faz sentido.
+  DizPara — Logo Empilhado (Badge em cima, Wordmark embaixo)
+  Versão: 3.0 · 2026-05-26
+  Uso: avatar de rede social, splash screen, cartão de visita
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" role="img" aria-label="DizPara">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220" fill="none" role="img" aria-label="DizPara">
   <defs>
-    <linearGradient id="dz-wave-s" x1="60" y1="38" x2="140" y2="118" gradientUnits="userSpaceOnUse">
-      <stop offset="0%"   stop-color="#0A0A93"/>
-      <stop offset="55%"  stop-color="#008BFE"/>
+    <linearGradient id="badge-gs" x1="50" y1="20" x2="150" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B0B9E"/>
+      <stop offset="55%" stop-color="#0051D5"/>
       <stop offset="100%" stop-color="#09C0E0"/>
-    </linearGradient>
-    <linearGradient id="dz-shell-s" x1="50" y1="30" x2="140" y2="130" gradientUnits="userSpaceOnUse">
-      <stop offset="0%"   stop-color="#0A0A93"/>
-      <stop offset="100%" stop-color="#1818BD"/>
     </linearGradient>
   </defs>
 
-  <!-- Mark centralizado (escala 2x do original) -->
-  <g transform="translate(36, 22)">
+  <!-- Badge 100×100 centralizado -->
+  <rect x="50" y="16" width="100" height="100" rx="23" fill="url(#badge-gs)"/>
+  <!-- Símbolo pin+bubble escalado (100/64 = 1.5625), offset para centralizar no badge -->
+  <g transform="translate(50,16) scale(1.5625)">
     <path
-      fill="url(#dz-shell-s)"
+      fill="#FFFFFF"
       fill-rule="evenodd"
-      transform="scale(2)"
-      d="M 10 6
-         L 32 6
-         C 47.464 6 60 17.864 60 32
-         C 60 46.136 47.464 58 32 58
-         L 10 58
-         Z
-         M 18 14
-         L 18 50
-         L 32 50
-         C 42.493 50 51 41.941 51 32
-         C 51 22.059 42.493 14 32 14
-         Z"
+      d="M 26 44.08 A 20 20 0 1 1 38 44.08 L 32 60 Z
+         M 22 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+         M 29 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+         M 36 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0"
     />
-    <g stroke="url(#dz-wave-s)" stroke-linecap="round" fill="none" transform="scale(2)">
-      <path d="M 24 38 A 8 8 0 0 1 32 30" stroke-width="3.5"/>
-      <path d="M 24 38 A 14 14 0 0 1 38 24" stroke-width="3"/>
-      <path d="M 24 38 A 20 20 0 0 1 44 18" stroke-width="2.5" stroke-opacity="0.7"/>
-    </g>
-    <circle cx="48" cy="76" r="5" fill="#0A0A93"/>
   </g>
 
   <!-- Wordmark centralizado embaixo -->
   <text
     x="100"
-    y="180"
+    y="198"
     text-anchor="middle"
     font-family="Montserrat, system-ui, -apple-system, sans-serif"
     font-weight="800"
-    font-size="32"
+    font-size="34"
     letter-spacing="-1"
     fill="#0A0A93"
-  >Diz<tspan fill="url(#dz-wave-s)">Para</tspan></text>
+  >DizPara</text>
 </svg>

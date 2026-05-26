@@ -1,60 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  DizPara — Logo Mark (símbolo isolado)
-  Versão: 1.0 · 2026-05-18
-  Conceito: letra D com onda de propagação interna.
-  A curva externa (navy) é a solidez/confiança.
-  A onda interna (gradient navy→blue→cyan) é a mensagem
-  saindo — o ato de "dizer".
-
-  Construção: viewBox 64x64 (otimizado pra favicon e até outdoor).
+  DizPara — Logo Mark "Pin Mensagem" (símbolo isolado, sem caixa)
+  Versão: 3.0 · 2026-05-26
+  Conceito: location pin (Google Maps) + speech bubble (conversas com leads)
+  Os 3 pontos = typing indicator + 3 pilares: Capturar → Contatar → Converter
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="DizPara">
   <defs>
-    <!-- Gradient da onda interna: brand navy → blue → cyan -->
-    <linearGradient id="dz-wave" x1="14" y1="14" x2="58" y2="50" gradientUnits="userSpaceOnUse">
-      <stop offset="0%"   stop-color="#0A0A93"/>
-      <stop offset="55%"  stop-color="#008BFE"/>
+    <linearGradient id="mark-g" x1="12" y1="5" x2="52" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B0B9E"/>
+      <stop offset="55%" stop-color="#0069FF"/>
       <stop offset="100%" stop-color="#09C0E0"/>
     </linearGradient>
-    <!-- Gradient sutil do D externo: navy escuro pro mais claro -->
-    <linearGradient id="dz-shell" x1="8" y1="8" x2="44" y2="56" gradientUnits="userSpaceOnUse">
-      <stop offset="0%"   stop-color="#0A0A93"/>
-      <stop offset="100%" stop-color="#1818BD"/>
-    </linearGradient>
   </defs>
-
-  <!-- D externo: lado esquerdo reto + lado direito curvo.
-       Construído como path fechado pra permitir o "vazio" interno -->
   <path
-    fill="url(#dz-shell)"
+    fill="url(#mark-g)"
     fill-rule="evenodd"
-    d="M 10 6
-       L 32 6
-       C 47.464 6 60 17.864 60 32
-       C 60 46.136 47.464 58 32 58
-       L 10 58
-       Z
-       M 18 14
-       L 18 50
-       L 32 50
-       C 42.493 50 51 41.941 51 32
-       C 51 22.059 42.493 14 32 14
-       Z"
+    d="M 26 44.08 A 20 20 0 1 1 38 44.08 L 32 60 Z
+       M 22 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+       M 29 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+       M 36 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0"
   />
-
-  <!-- Onda interna: 3 arcos concêntricos saindo do canto inferior esquerdo,
-       em gradient. Representa a mensagem se propagando.
-       Os 3 arcos têm raios crescentes 8, 16, 24 -->
-  <g stroke="url(#dz-wave)" stroke-linecap="round" fill="none">
-    <!-- Arco 1 (mais interno, mais espesso) -->
-    <path d="M 24 38 A 8 8 0 0 1 32 30" stroke-width="3.5"/>
-    <!-- Arco 2 (médio) -->
-    <path d="M 24 38 A 14 14 0 0 1 38 24" stroke-width="3"/>
-    <!-- Arco 3 (mais externo, mais fino) -->
-    <path d="M 24 38 A 20 20 0 0 1 44 18" stroke-width="2.5" stroke-opacity="0.7"/>
-  </g>
-
-  <!-- Ponto de origem da onda — sugere "fonte" da mensagem -->
-  <circle cx="24" cy="38" r="2.5" fill="#0A0A93"/>
 </svg>

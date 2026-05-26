@@ -1,51 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  DizPara — Favicon
-  Versão: 1.0 · 2026-05-18
-  Otimizado para renderização em 16x16 e 32x32:
-   - Sem arcos de stroke fino (somem em tamanho pequeno)
-   - Forma sólida do D + 1 onda mais espessa apenas
-   - Fundo navy pra contraste em qualquer aba/tema do browser
--->
+<!-- DizPara — Favicon canonical (branding master) · v3.0 · 2026-05-26 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DizPara">
   <defs>
     <linearGradient id="fav-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%"   stop-color="#0A0A93"/>
-      <stop offset="100%" stop-color="#1818BD"/>
-    </linearGradient>
-    <linearGradient id="fav-wave" x1="20" y1="48" x2="48" y2="16" gradientUnits="userSpaceOnUse">
-      <stop offset="0%"   stop-color="#09C0E0"/>
-      <stop offset="100%" stop-color="#008BFE"/>
+      <stop offset="0%" stop-color="#0B0B9E"/>
+      <stop offset="55%" stop-color="#0051D5"/>
+      <stop offset="100%" stop-color="#09C0E0"/>
     </linearGradient>
   </defs>
-
-  <!-- Fundo arredondado brand-navy -->
   <rect width="64" height="64" rx="14" fill="url(#fav-bg)"/>
-
-  <!-- D simplificado em branco -->
   <path
     fill="#FFFFFF"
     fill-rule="evenodd"
-    d="M 16 14
-       L 32 14
-       C 43.598 14 53 22.059 53 32
-       C 53 41.941 43.598 50 32 50
-       L 16 50
-       Z
-       M 23 21
-       L 23 43
-       L 32 43
-       C 39.732 43 46 38.075 46 32
-       C 46 25.925 39.732 21 32 21
-       Z"
-  />
-
-  <!-- Onda única espessa em gradient cyan→blue -->
-  <path
-    d="M 27 39 A 11 11 0 0 1 38 28"
-    stroke="url(#fav-wave)"
-    stroke-width="4.5"
-    stroke-linecap="round"
-    fill="none"
+    d="M 26 44.08 A 20 20 0 1 1 38 44.08 L 32 60 Z
+       M 22 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+       M 29 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+       M 36 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0"
   />
 </svg>

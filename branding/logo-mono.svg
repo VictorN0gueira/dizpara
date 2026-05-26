@@ -1,38 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  DizPara — Logo Monocromático (sólido)
-  Versão: 1.0 · 2026-05-18
-  Uso: fundo escuro, impressão 1-cor, watermark, app icon iOS.
-
-  A cor padrão é currentColor — herdada do CSS ambiente.
-  Para fundo escuro: aplique color: white via CSS/inline.
-  Para fundo claro: aplique color: #0A0A93 (brand-navy).
+  DizPara — Logo Monocromático
+  Versão: 3.0 · 2026-05-26
+  Uso: impressão 1-cor, watermark, fundo escuro (cor=#fff), fundo claro (cor=#0A0A93)
+  A cor é currentColor — herdada do CSS ambiente.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="currentColor" role="img" aria-label="DizPara">
-  <!-- D externo (sólido) -->
   <path
     fill-rule="evenodd"
-    d="M 10 6
-       L 32 6
-       C 47.464 6 60 17.864 60 32
-       C 60 46.136 47.464 58 32 58
-       L 10 58
-       Z
-       M 18 14
-       L 18 50
-       L 32 50
-       C 42.493 50 51 41.941 51 32
-       C 51 22.059 42.493 14 32 14
-       Z"
+    d="M 26 44.08 A 20 20 0 1 1 38 44.08 L 32 60 Z
+       M 22 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+       M 29 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
+       M 36 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0"
   />
-
-  <!-- Onda interna (mesma cor — distingue por traço fino) -->
-  <g stroke="currentColor" stroke-linecap="round" fill="none">
-    <path d="M 24 38 A 8 8 0 0 1 32 30" stroke-width="3.5"/>
-    <path d="M 24 38 A 14 14 0 0 1 38 24" stroke-width="3"/>
-    <path d="M 24 38 A 20 20 0 0 1 44 18" stroke-width="2.5" stroke-opacity="0.6"/>
-  </g>
-
-  <!-- Ponto de origem -->
-  <circle cx="24" cy="38" r="2.5"/>
 </svg>
