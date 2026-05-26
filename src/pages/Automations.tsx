@@ -26,6 +26,7 @@ import {
   UsersThree,
   TrendUp,
   Minus,
+  Sparkle,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -44,6 +45,7 @@ const EVENT_CONFIG: Record<TriggerEventType, { label: string; desc: string; icon
   scheduled:           { label: 'Agendado',               desc: 'Em um horário fixo (requer cron)',                 icon: Clock, color: 'text-purple-500' },
   form_submitted:      { label: 'Formulário enviado',     desc: 'Quando alguém preenche um formulário de captura',  icon: ClipboardText, color: 'text-teal-500' },
   tag_added:           { label: 'Tag adicionada',         desc: 'Quando uma tag específica é adicionada ao lead',   icon: TagChevron, color: 'text-cyan-500' },
+  message_received:    { label: 'Mensagem recebida',      desc: 'Quando o lead responde uma mensagem de WhatsApp',  icon: WhatsappLogo,  color: 'text-green-500' },
 }
 
 // ── Configuração de ações ─────────────────────────────────────────────────────
@@ -57,12 +59,13 @@ const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; ic
   send_webhook:    { label: 'Enviar webhook',     desc: 'POST para URL externa (Zapier, n8n, Make…)',   icon: Globe,          color: 'text-violet-500' },
   assign_to_group: { label: 'Adicionar ao grupo', desc: 'Coloca o lead em um grupo',                   icon: UsersThree,     color: 'text-brand-cyan' },
   update_score:    { label: 'Atualizar score',    desc: 'Define ou incrementa o score do lead (0–100)', icon: TrendUp,        color: 'text-lime-500' },
+  ai_qualify_lead: { label: 'Qualificar por IA', desc: 'Analisa a resposta do WhatsApp com IA e qualifica leads com interesse genuíno', icon: Sparkle, color: 'text-violet-500' },
 }
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: 'novo', label: 'Novo' },
   { value: 'em_contato', label: 'Em contato' },
-  { value: 'convertido', label: 'Convertido' },
+  { value: 'qualificado', label: 'Qualificado' },
   { value: 'descartado', label: 'Descartado' },
 ]
 
@@ -715,6 +718,16 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                                   : 'Subtrai do score atual (mínimo 0).'}
                               </p>
                             </div>
+                          </div>
+                        )}
+
+                        {/* Qualificar por IA */}
+                        {at === 'ai_qualify_lead' && (
+                          <div className="flex items-start gap-2 p-3 bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800 rounded-xl text-xs text-violet-700 dark:text-violet-400">
+                            <Info size={13} className="flex-shrink-0 mt-0.5" weight="fill" />
+                            <span>
+                              A IA analisa o histórico da conversa e qualifica automaticamente leads com interesse genuíno (confiança ≥ 80%). Bots, respostas automáticas e IAs corporativas são filtrados. Nenhuma configuração adicional necessária.
+                            </span>
                           </div>
                         )}
 
