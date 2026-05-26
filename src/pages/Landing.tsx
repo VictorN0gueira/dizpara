@@ -15,6 +15,7 @@ import {
   Star,
   Clock,
   ArrowUpRight,
+  ArrowUp,
   InstagramLogo,
   LinkedinLogo,
   TwitterLogo,
@@ -37,7 +38,7 @@ import { KanbanDemo } from '@/components/landing/KanbanDemo'
 // IntegrationHub eh importado quando incluirmos o hub visual na landing
 
 // Contato comercial pro plano Business — mesma constante usada no app autenticado.
-const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // Victor — comercial DizPara
+const BUSINESS_CONTACT_WHATSAPP = '558184451243' // comercial DizPara
 
 // ─── Lottie animation URLs (verified via LottieFiles CDN) ─────────────────────
 const LOTTIE_ROCKET = 'https://assets1.lottiefiles.com/packages/lf20_myejiggj.json'
@@ -483,6 +484,41 @@ function Counter({ value }: { value: string }) {
   }, [value])
 
   return <span ref={ref}>{display}</span>
+}
+
+// ─── Scroll-to-top ───────────────────────────────────────────────────────────
+function ScrollTopButton() {
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    const onScroll = () => setVisible(window.scrollY > 400)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  return (
+    <button
+      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      aria-label="Voltar ao topo"
+      className="fixed z-50 transition-all duration-300"
+      style={{
+        bottom: 74,
+        right: 20,
+        width: 44, height: 44,
+        borderRadius: '50%',
+        background: 'rgba(10,10,147,0.90)',
+        border: '1.5px solid rgba(9,192,224,0.35)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        boxShadow: '0 4px 16px rgba(0,0,0,0.30)',
+        cursor: 'pointer', color: '#fff',
+        opacity: visible ? 1 : 0,
+        transform: visible ? 'translateY(0) scale(1)' : 'translateY(12px) scale(0.85)',
+        pointerEvents: visible ? 'auto' : 'none',
+      }}
+    >
+      <ArrowUp size={18} weight="bold" />
+    </button>
+  )
 }
 
 // ─── Main Landing Page ────────────────────────────────────────────────────────
@@ -1280,6 +1316,37 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+
+      {/* ── Botão WhatsApp flutuante ─────────────────────────────── */}
+      <a
+        href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Quero saber mais sobre o DizPara.')}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Falar no WhatsApp"
+        className="fixed bottom-6 right-5 z-50"
+        style={{ display: 'inline-flex' }}
+      >
+        <span
+          className="absolute inset-[-4px] rounded-full animate-ping"
+          style={{ background: 'rgba(37,211,102,0.30)' }}
+        />
+        <span
+          className="relative z-10 flex items-center justify-center rounded-full transition-transform hover:scale-110"
+          style={{
+            width: 56, height: 56,
+            background: '#25D366',
+            boxShadow: '0 6px 24px rgba(37,211,102,0.45)',
+          }}
+        >
+          <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+            <path d="M16 2C8.27 2 2 8.27 2 16c0 2.47.67 4.82 1.84 6.84L2 30l7.37-1.8A13.93 13.93 0 0 0 16 30c7.73 0 14-6.27 14-14S23.73 2 16 2Z" fill="#fff"/>
+            <path d="M23.1 19.63c-.3-.15-1.8-.9-2.08-.99-.28-.1-.48-.15-.68.14-.2.3-.77.99-.95 1.19-.17.2-.35.22-.65.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.47-1.75-1.64-2.05-.17-.3-.02-.46.13-.6.13-.13.3-.35.44-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.68-1.65-.93-2.26-.24-.59-.49-.51-.68-.52-.17-.01-.37-.01-.57-.01-.2 0-.52.07-.79.37-.27.3-1.03 1.01-1.03 2.46s1.06 2.85 1.2 3.05c.15.2 2.08 3.18 5.04 4.46.7.3 1.25.48 1.68.62.71.22 1.35.19 1.86.11.57-.08 1.8-.73 2.05-1.44.26-.7.26-1.3.18-1.43-.07-.13-.27-.2-.57-.35Z" fill="#25D366"/>
+          </svg>
+        </span>
+      </a>
+
+      {/* ── Scroll-to-top (aparece após 400px de scroll) ─────────── */}
+      <ScrollTopButton />
 
     </div>
   )
