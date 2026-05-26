@@ -243,7 +243,7 @@ const testimonials = [
     segment: 'Audiovisual & Fotografia',
     quote: 'Usamos o DizPara para capturar empresas no Google Maps e disparar propostas de fotografia corporativa. Em poucas semanas a agenda já estava cheia de reuniões — resultado que e-mail frio jamais conseguiu.',
     stars: 5,
-    logo: '/logos/visto-studio.png',
+    logo: '/logos/logo-vistostudio.jpg',
     logoBg: '#000000',
   },
   {
@@ -253,7 +253,7 @@ const testimonials = [
     segment: '',
     quote: 'Como freelancer eu perdia muito tempo procurando novos projetos. Com o DizPara mapeio empresas que precisam de desenvolvimento e entro em contato de forma profissional. Triplicou minha taxa de proposta aceita.',
     stars: 5,
-    logo: '/logos/micael-santiago.png',
+    logo: '/logos/logo-Micaelsantiago.png',
     logoBg: '#ffffff',
   },
   {
@@ -263,7 +263,7 @@ const testimonials = [
     segment: 'Agência de Marketing',
     quote: 'O DizPara virou a base da nossa prospecção. Capturamos leads segmentados do Google Maps e disparamos por WhatsApp com uma taxa de resposta absurda. É a ferramenta que faltava na nossa operação.',
     stars: 5,
-    logo: '/logos/criativa-marketing.png',
+    logo: '/logos/logo-criativamarketing.png',
     logoBg: '#ffffff',
   },
 ]
