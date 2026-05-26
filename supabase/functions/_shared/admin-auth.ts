@@ -127,8 +127,8 @@ function isAllowedOrigin(origin: string): boolean {
     // Localhost: aceita qualquer porta em http (dev)
     if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true
     // Domínio próprio (inclui subdomínios — www, app, staging, preview)
+    if (u.protocol === 'https:' && /(^|\.)dizpara\.com$/i.test(u.hostname)) return true
     if (u.protocol === 'https:' && /(^|\.)vnone\.com\.br$/i.test(u.hostname)) return true
-    if (u.protocol === 'https:' && /(^|\.)diz-para\.vnone\.com\.br$/i.test(u.hostname)) return true
     return false
   } catch {
     return false

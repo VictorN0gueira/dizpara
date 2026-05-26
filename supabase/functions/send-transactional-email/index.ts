@@ -35,7 +35,7 @@ const SMTP_PORT = parseInt(Deno.env.get('TRANSACTIONAL_SMTP_PORT') ?? Deno.env.g
 const SMTP_USER = Deno.env.get('TRANSACTIONAL_SMTP_USER') ?? Deno.env.get('SMTP_USER') ?? ''
 const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('SMTP_PASSWORD') ?? ''
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
-const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@vnone.com.br'
+const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
 type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase'
 

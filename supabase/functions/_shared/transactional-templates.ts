@@ -84,7 +84,7 @@ function wrap(opts: {
   </td></tr>
   <tr><td style="padding:18px 32px;background:#fafafa;color:#a1a1aa;font-size:12px;text-align:center;border-top:1px solid #f4f4f5">
     DizPara · plataforma de captura e disparo de leads B2B<br>
-    <span style="color:#d4d4d8">Voce esta recebendo este e-mail por ter uma conta em <a href="${APP_URL}" style="color:#008BFE;text-decoration:none">diz-para.vnone.com.br</a></span>
+    <span style="color:#d4d4d8">Voce esta recebendo este e-mail por ter uma conta em <a href="${APP_URL}" style="color:#008BFE;text-decoration:none">dizpara.com</a></span>
   </td></tr>
 </table>
 </body></html>`
