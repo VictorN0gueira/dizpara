@@ -136,6 +136,14 @@ export default function CampaignsPage() {
     mutationFn: async (campaign: DbCampaign) => {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Não autenticado')
+
+      if (campaign.channel === 'whatsapp' && !campaign.whatsapp_instance_id) {
+        throw new Error('Nenhuma instância do WhatsApp selecionada. Edite a campanha e selecione uma instância.')
+      }
+      if (campaign.channel === 'email' && !campaign.email_config_id) {
+        throw new Error('Nenhuma configuração de email selecionada. Edite a campanha e configure o remetente.')
+      }
+
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
       // Fire-and-forget — edge function pode demorar minutos (anti-ban lento)

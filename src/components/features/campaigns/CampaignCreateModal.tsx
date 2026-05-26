@@ -481,7 +481,7 @@ export function CampaignCreateModal({
 
   const isDuplicate = !!prefill?.name && !isEditing
 
-  const { register, handleSubmit, formState: { errors }, watch, setValue, trigger } = useForm<FormData>({
+  const { register, handleSubmit, formState: { errors }, watch, setValue, trigger, setError: setFieldError } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: {
       channel: prefill?.channel ?? 'email',
@@ -689,6 +689,15 @@ export function CampaignCreateModal({
       else fields.push('whatsapp_instance_id')
       const ok = await trigger(fields)
       if (!ok) return
+      // Validação manual de campos obrigatórios por canal (z.string().optional() passa string vazia)
+      if (channel === 'whatsapp' && !watch('whatsapp_instance_id')) {
+        setFieldError('whatsapp_instance_id', { message: 'Selecione uma instância do WhatsApp' })
+        return
+      }
+      if (channel === 'email' && !watch('email_config_id')) {
+        setFieldError('email_config_id', { message: 'Selecione uma configuração de email' })
+        return
+      }
       // In edit mode skip recipient step (recipients are already saved)
       setStep(isEditing ? 3 : 2)
     } else if (step === 2) {
@@ -1034,6 +1043,9 @@ export function CampaignCreateModal({
                         {emailConfigs?.length === 0 && (
                           <p className="text-xs text-amber-600">Nenhuma conta verificada. Configure em Conexões.</p>
                         )}
+                        {errors.email_config_id && (
+                          <p className="text-xs text-destructive">{errors.email_config_id.message}</p>
+                        )}
                       </div>
                       <div className="space-y-1.5">
                         <Label htmlFor="subject">Assunto do email *</Label>
@@ -1057,6 +1069,9 @@ export function CampaignCreateModal({
                       />
                       {whatsappInstances?.length === 0 && (
                         <p className="text-xs text-amber-600">Nenhuma instância conectada. Configure em Conexões.</p>
+                      )}
+                      {errors.whatsapp_instance_id && (
+                        <p className="text-xs text-destructive">{errors.whatsapp_instance_id.message}</p>
                       )}
                     </div>
                   )}

@@ -177,6 +177,14 @@ export default function CampaignDetailPage() {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Não autenticado')
 
+      // Validação antes de disparar: campos obrigatórios por canal
+      if (campaign!.channel === 'whatsapp' && !campaign!.whatsapp_instance_id) {
+        throw new Error('Nenhuma instância do WhatsApp selecionada. Edite a campanha e selecione uma instância.')
+      }
+      if (campaign!.channel === 'email' && !campaign!.email_config_id) {
+        throw new Error('Nenhuma configuração de email selecionada. Edite a campanha e configure o remetente.')
+      }
+
       const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 
