@@ -5,8 +5,7 @@
 //
 // NAO eh chamada pelo cliente — auth checa que o caller eh service_role.
 //
-// SMTP: usa o mesmo provedor configurado pra emails de Auth do Supabase
-// (Hostinger smtp.hostinger.com:465 com o user contato@vnone.com.br).
+// SMTP: Hostinger smtp.hostinger.com:465.
 // Credenciais vem de Secrets da Edge Function (TRANSACTIONAL_SMTP_*).
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
