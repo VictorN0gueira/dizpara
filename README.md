@@ -35,7 +35,7 @@ O **DizPara** é um SaaS B2B de prospecção e disparo de mensagens. O usuário 
 - Notificações em tempo real via Supabase Realtime
 - Isolamento total entre orgs via Row Level Security (RLS)
 
-**URL de produção:** `https://diz-para.vnone.com.br`
+**URL de produção:** `https://dizpara.com`
 
 ---
 
@@ -164,7 +164,7 @@ npx supabase secrets set \
   EVOLUTION_API_URL=https://evo.vnone.com.br \
   EVOLUTION_API_KEY=429683C4... \
   ANTHROPIC_API_KEY=sk-ant-... \
-  APP_URL=https://diz-para.vnone.com.br \
+  APP_URL=https://dizpara.com \
   --project-ref ekexwfgkvimblauzuybn
 ```
 
@@ -708,7 +708,7 @@ npx supabase db push --project-ref ekexwfgkvimblauzuybn
 
 ### 4. Configurar domínio
 
-Aponte seu domínio (`diz-para.vnone.com.br`) para o servidor de hospedagem do frontend (Vercel, Netlify, Cloudflare Pages, VPS, etc.) com os arquivos da pasta `dist/`.
+Aponte seu domínio (`dizpara.com`) para o servidor de hospedagem do frontend (Vercel, Netlify, Cloudflare Pages, VPS, etc.) com os arquivos da pasta `dist/`.
 
 Configure rewrite para SPA:
 ```
@@ -720,8 +720,8 @@ Configure rewrite para SPA:
 No Supabase Dashboard → **Authentication → URL Configuration**:
 
 ```
-Site URL: https://diz-para.vnone.com.br
-Redirect URLs: https://diz-para.vnone.com.br/**
+Site URL: https://dizpara.com
+Redirect URLs: https://dizpara.com/**
 ```
 
 ### 6. Verificar secrets de produção
@@ -730,7 +730,7 @@ Redirect URLs: https://diz-para.vnone.com.br/**
 npx supabase secrets list --project-ref ekexwfgkvimblauzuybn
 ```
 
-Confirme que `APP_URL=https://diz-para.vnone.com.br` está configurado.
+Confirme que `APP_URL=https://dizpara.com` está configurado.
 
 ---
 

@@ -11,7 +11,7 @@
 // Compatibilidade de email: estilos inline, tabelas pra layout, sem CSS
 // avancado (Outlook + Gmail clipam media queries e classes).
 
-const APP_URL = 'https://diz-para.vnone.com.br'
+const APP_URL = 'https://dizpara.com'
 
 const PLAN_LABELS: Record<string, string> = {
   inicial: 'Starter',
