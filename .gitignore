@@ -38,6 +38,11 @@ Acessos/
 *.credentials
 secrets/
 
+# Scripts de debug com tokens hardcoded
+test_debug_session.mjs
+test_warmup_qa.mjs
+test_warmup_qa.py
+
 # Logs
 npm-debug.log*
 yarn-debug.log*
