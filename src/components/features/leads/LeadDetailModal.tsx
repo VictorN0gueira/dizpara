@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -81,6 +81,14 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const [notes, setNotes] = useState(lead.notes ?? '')
   const [notesDirty, setNotesDirty] = useState(false)
   useEffect(() => { setNotes(lead.notes ?? ''); setNotesDirty(false) }, [lead.id, lead.notes])
+
+  const notesRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = notesRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [notes])
 
   // Fecha no Escape
   useEffect(() => {
@@ -540,12 +548,13 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
           <Section title="Notas pessoais">
             <div className="space-y-2">
               <textarea
+                ref={notesRef}
                 value={notes}
                 onChange={(e) => { setNotes(e.target.value); setNotesDirty(true) }}
                 onBlur={() => { if (notesDirty) saveNotesMutation.mutate() }}
                 placeholder="Anote o que for relevante sobre este lead (ex: reunião 15/05, gostou da proposta, prefere ligar de tarde…)"
-                rows={3}
                 maxLength={2000}
+                style={{ minHeight: '72px', overflow: 'hidden' }}
                 className="w-full text-sm px-3 py-2 rounded-lg border bg-background resize-none focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:border-brand-blue/40 transition-all"
               />
               <div className="flex items-center justify-between gap-2">
