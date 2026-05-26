@@ -170,6 +170,40 @@ Deno.serve(async (req) => {
     let webhookRegistered: boolean = inst.webhook_registered ?? false
 
     if (newStatus === 'connected') {
+      // ── Verificar número duplicado ────────────────────────────────────────
+      // Um número só pode estar conectado em uma instância por vez.
+      // Se o usuário escaneou o QR com um número já conectado em outra
+      // instância, desconectamos a nova e retornamos erro.
+      if (phone_number) {
+        const { data: duplicate } = await supabase
+          .from('whatsapp_instances')
+          .select('id, instance_name')
+          .eq('phone_number', phone_number)
+          .eq('status', 'connected')
+          .neq('id', instance_id)
+          .maybeSingle()
+
+        if (duplicate) {
+          // Desconectar a nova instância na Evolution API
+          await fetch(
+            `${evoUrl}/instance/logout/${encodeURIComponent(inst.instance_name)}`,
+            { method: 'DELETE', headers: { apikey: apiKey } },
+          ).catch(() => {})
+
+          await supabase.from('whatsapp_instances').update({
+            status: 'error',
+            qr_code: null,
+            webhook_registered: false,
+          }).eq('id', instance_id)
+
+          return new Response(JSON.stringify({
+            status: 'error',
+            error: 'duplicate_phone',
+            message: `O número +${phone_number} já está conectado em outra instância. Desconecte-o primeiro ou use um número diferente.`,
+          }), { status: 409, headers: { ...CORS, 'Content-Type': 'application/json' } })
+        }
+      }
+
       // Só registra connected_at na primeira conexão — nunca sobrescreve.
       // Sobrescrever resetaria o relógio de warmup a cada queda de conexão
       // (celular sem sinal, reinício do app), voltando o número ao Dia 1.

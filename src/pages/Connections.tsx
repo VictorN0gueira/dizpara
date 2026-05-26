@@ -926,7 +926,16 @@ function WhatsAppSection() {
           // Auto-registra webhook silenciosamente ao conectar
           reactivateWebhook(instanceId, true)
         }
-      } catch { /* ignore polling errors */ }
+      } catch (e) {
+        if (e instanceof Error && e.message === 'duplicate_phone') {
+          clearInterval(pollingIntervalRef.current!)
+          pollingIntervalRef.current = null
+          setQrState(null)
+          refetchInstances()
+          toast.error('Este número já está conectado em outra instância. Conecte um número diferente.')
+        }
+        // all other polling errors are ignored (transient network issues)
+      }
     }, 3000)
   }
 
