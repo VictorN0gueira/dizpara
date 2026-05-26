@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      width: 1200px;
+      height: 630px;
+      overflow: hidden;
+      background: #020210;
+    }
+
+    .root {
+      width: 1200px;
+      height: 630px;
+      position: relative;
+      overflow: hidden;
+      font-family: 'Montserrat', -apple-system, 'Helvetica Neue', sans-serif;
+    }
+
+    /* ── Background ──────────────────────────────────────────── */
+    .bg-base {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 900px 700px at 18% 52%, rgba(10,10,147,0.48) 0%, transparent 68%),
+        radial-gradient(ellipse 500px 380px at 82% 18%, rgba(9,192,224,0.055) 0%, transparent 70%),
+        linear-gradient(140deg, #0C0C82 0%, #05053A 52%, #020210 100%);
+    }
+
+    .bg-dots {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(circle, rgba(9,192,224,0.09) 1.1px, transparent 1.1px);
+      background-size: 28px 28px;
+    }
+
+    /* ── Geometric accents ───────────────────────────────────── */
+    .strip-left {
+      position: absolute;
+      left: 0; top: 0;
+      width: 4px; height: 100%;
+      background: linear-gradient(180deg, rgba(9,192,224,0.85) 0%, rgba(9,192,224,0.12) 100%);
+    }
+
+    .diagonal-line {
+      position: absolute;
+      top: -140px;
+      left: 516px;
+      width: 1px;
+      height: 950px;
+      background: linear-gradient(180deg,
+        transparent 0%,
+        rgba(188,227,79,0.18) 25%,
+        rgba(188,227,79,0.18) 75%,
+        transparent 100%);
+      transform: rotate(5.5deg);
+      transform-origin: top center;
+    }
+
+    .divider-v {
+      position: absolute;
+      left: 502px; top: 56px;
+      width: 1px; height: 518px;
+      background: rgba(255,255,255,0.06);
+    }
+
+    .arc-tr {
+      position: absolute;
+      width: 580px; height: 580px;
+      border-radius: 50%;
+      border: 54px solid rgba(9,192,224,0.045);
+      top: -290px; right: -290px;
+    }
+
+    .arc-bl {
+      position: absolute;
+      width: 220px; height: 220px;
+      border-radius: 50%;
+      border: 36px solid rgba(188,227,79,0.035);
+      bottom: -110px; left: -110px;
+    }
+
+    /* ── Bottom lime bar ─────────────────────────────────────── */
+    .lime-bar {
+      position: absolute;
+      bottom: 74px;
+      left: 80px; right: 80px;
+      height: 2px; border-radius: 1px;
+      background: linear-gradient(90deg,
+        transparent 0%,
+        #BCE34F 18%,
+        #BCE34F 82%,
+        transparent 100%);
+      opacity: 0.62;
+    }
+
+    /* ── Left panel ──────────────────────────────────────────── */
+    .panel-left {
+      position: absolute;
+      left: 0; top: 0;
+      width: 502px; height: 630px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding-bottom: 38px;
+    }
+
+    /* Sonar rings */
+    .sonar-wrap {
+      position: relative;
+      width: 296px; height: 296px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 26px;
+    }
+
+    .ring {
+      position: absolute;
+      border-radius: 50%;
+      border-style: solid;
+    }
+
+    .ring-1 {
+      width: 290px; height: 290px;
+      border-width: 1px;
+      border-color: rgba(9,192,224,0.10);
+    }
+
+    .ring-2 {
+      width: 226px; height: 226px;
+      border-width: 1px;
+      border-color: rgba(9,192,224,0.17);
+    }
+
+    .ring-3 {
+      width: 166px; height: 166px;
+      border-width: 1px;
+      border-color: rgba(9,192,224,0.26);
+    }
+
+    .sonar-glow {
+      position: absolute;
+      width: 270px; height: 270px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse,
+        rgba(9,192,224,0.20) 0%,
+        rgba(9,192,224,0.06) 48%,
+        transparent 70%);
+    }
+
+    /* Badge */
+    .badge {
+      position: relative;
+      width: 132px; height: 132px;
+      border-radius: 28px;
+      background: linear-gradient(135deg, #1515D0 0%, #0060D0 58%, #09C0E0 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow:
+        0 0 0 1px rgba(9,192,224,0.32),
+        0 0 18px rgba(9,192,224,0.28),
+        0 0 52px rgba(9,192,224,0.14),
+        0 10px 36px rgba(0,0,0,0.55);
+    }
+
+    .badge::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 44px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 28px 28px 0 0;
+    }
+
+    /* Wordmark */
+    .wordmark {
+      font-size: 66px;
+      letter-spacing: -2.5px;
+      color: #FFFFFF;
+      line-height: 1;
+      margin-bottom: 10px;
+    }
+
+    .w-thin  { font-weight: 200; }
+    .w-heavy { font-weight: 900; }
+
+    .tagline {
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 5px;
+      color: rgba(9,192,224,0.62);
+      text-transform: uppercase;
+    }
+
+    /* ── Right panel ─────────────────────────────────────────── */
+    .panel-right {
+      position: absolute;
+      left: 542px; top: 0;
+      right: 0; height: 630px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding-right: 52px;
+      padding-bottom: 16px;
+    }
+
+    .headline {
+      font-size: 44px;
+      font-weight: 800;
+      color: #FFFFFF;
+      letter-spacing: -1.5px;
+      line-height: 1.12;
+      margin-bottom: 8px;
+    }
+
+    .headline-light {
+      font-size: 44px;
+      font-weight: 300;
+      color: rgba(255,255,255,0.48);
+      letter-spacing: -1.5px;
+      line-height: 1.12;
+      margin-bottom: 24px;
+    }
+
+    .sep {
+      width: 100%;
+      height: 1px;
+      background: rgba(255,255,255,0.07);
+      margin-bottom: 20px;
+    }
+
+    .body-copy {
+      font-size: 17px;
+      font-weight: 400;
+      color: rgba(255,255,255,0.37);
+      line-height: 1.58;
+      margin-bottom: 28px;
+    }
+
+    /* Chips */
+    .chips {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 22px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 13px 7px 11px;
+      border-radius: 20px;
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+    }
+
+    .chip-std  { border: 1px solid rgba(255,255,255,0.11); background: rgba(255,255,255,0.055); color: rgba(255,255,255,0.78); }
+    .chip-wa   { border: 1px solid rgba(37,211,102,0.30);  background: rgba(37,211,102,0.09);  color: rgba(37,211,102,0.90); }
+    .chip-cyan { border: 1px solid rgba(9,192,224,0.28);   background: rgba(9,192,224,0.09);   color: rgba(9,192,224,0.90); }
+
+    .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Free badge */
+    .free-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 7px 20px;
+      border-radius: 16px;
+      border: 1px solid rgba(188,227,79,0.30);
+      background: rgba(188,227,79,0.10);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #BCE34F;
+      letter-spacing: 0.6px;
+      align-self: flex-start;
+    }
+
+    /* ── Bottom bar ──────────────────────────────────────────── */
+    .bottom-bar {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 74px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bottom-url {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 5px;
+      color: rgba(255,255,255,0.20);
+      text-transform: uppercase;
+    }
+
+    .status-pill {
+      position: absolute;
+      right: 50px;
+      bottom: 22px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 7px rgba(34,197,94,0.85);
+    }
+
+    .status-text {
+      font-size: 11px;
+      font-weight: 500;
+      color: rgba(255,255,255,0.20);
+    }
+  </style>
+</head>
+<body>
+  <div class="root">
+
+    <!-- Backgrounds -->
+    <div class="bg-base"></div>
+    <div class="bg-dots"></div>
+
+    <!-- Geometry -->
+    <div class="strip-left"></div>
+    <div class="diagonal-line"></div>
+    <div class="divider-v"></div>
+    <div class="arc-tr"></div>
+    <div class="arc-bl"></div>
+    <div class="lime-bar"></div>
+
+    <!-- ── Left: badge + wordmark ── -->
+    <div class="panel-left">
+      <div class="sonar-wrap">
+        <div class="ring ring-1"></div>
+        <div class="ring ring-2"></div>
+        <div class="ring ring-3"></div>
+        <div class="sonar-glow"></div>
+        <div class="badge">
+          <!-- Pin Mensagem SVG: teardrop shape + 3 typing dots (evenodd holes) -->
+          <svg width="76" height="76" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path
+              fill="#FFFFFF"
+              fill-rule="evenodd"
+              d="M26 44.08A20 20 0 1 1 38 44.08L32 60Z
+                 M22 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0
+                 M29 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0
+                 M36 25a3 3 0 1 0 6 0 3 3 0 0 0-6 0"
+            />
+          </svg>
+        </div>
+      </div>
+
+      <div class="wordmark">
+        <span class="w-thin">Diz</span><span class="w-heavy">Para</span>
+      </div>
+      <div class="tagline">Prospecção B2B Automatizada</div>
+    </div>
+
+    <!-- ── Right: copy ── -->
+    <div class="panel-right">
+      <div class="headline">Leads do Google Maps.</div>
+      <div class="headline-light">Fechamentos no WhatsApp.</div>
+      <div class="sep"></div>
+      <div class="body-copy">
+        Capture, qualifique com IA e dispare campanhas<br>
+        em um único painel. Do zero ao contato em minutos.
+      </div>
+      <div class="chips">
+        <div class="chip chip-std">
+          <div class="dot" style="background:#EA4335"></div>
+          Google Maps
+        </div>
+        <div class="chip chip-wa">
+          <div class="dot" style="background:#25d366"></div>
+          WhatsApp
+        </div>
+        <div class="chip chip-std">
+          <div class="dot" style="background:#008BFE"></div>
+          E-mail
+        </div>
+        <div class="chip chip-cyan">
+          <div class="dot" style="background:#09C0E0"></div>
+          IA Qualify
+        </div>
+      </div>
+      <div class="free-badge">Plano gratuito disponível</div>
+    </div>
+
+    <!-- ── Bottom ── -->
+    <div class="bottom-bar">
+      <div class="bottom-url">dizpara.com</div>
+    </div>
+    <div class="status-pill">
+      <div class="status-dot"></div>
+      <div class="status-text">Plataforma ativa</div>
+    </div>
+
+  </div>
+</body>
+</html>
