@@ -10,6 +10,7 @@ const EVOLUTION_API_URL = Deno.env.get('EVOLUTION_API_URL') ?? ''
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 
 type TriggerEventType =
   | 'lead_created'
@@ -29,6 +30,7 @@ type TriggerActionType =
   | 'send_webhook'
   | 'assign_to_group'
   | 'update_score'
+  | 'ai_qualify_lead'
 
 interface TriggerAction {
   action_type: TriggerActionType
@@ -305,6 +307,9 @@ async function executeSingleAction(
       case 'update_score':
         await actionUpdateScore(supabase, triggerWithAction, lead)
         break
+      case 'ai_qualify_lead':
+        await actionAiQualifyLead(supabase, triggerWithAction, lead, message_body)
+        break
     }
   } catch (err) {
     console.error(`trigger ${trigger.id} action ${action.action_type} failed:`, err)
@@ -428,7 +433,7 @@ async function actionAddTag(
   }, depth)
 }
 
-const VALID_LEAD_STATUSES = ['novo', 'em_contato', 'convertido', 'descartado'] as const
+const VALID_LEAD_STATUSES = ['novo', 'em_contato', 'qualificado', 'descartado'] as const
 
 async function actionChangeStatus(
   supabase: ReturnType<typeof createClient>,
@@ -602,6 +607,163 @@ async function actionUpdateScore(
   }
 
   await supabase.from('leads').update({ lead_score: newScore }).eq('id', lead.id).eq('org_id', lead.org_id)
+}
+
+// ── Qualificação automática por IA ────────────────────────────────────────────
+
+async function actionAiQualifyLead(
+  supabase: ReturnType<typeof createClient>,
+  trigger: Trigger,
+  lead: Lead,
+  message_body?: string,
+) {
+  // Filtro de status: só processa leads em estado intermediário
+  if (lead.status === 'qualificado' || lead.status === 'descartado') return
+
+  // Sem API key configurada: log silencioso, não quebra o fluxo
+  if (!OPENAI_API_KEY) {
+    console.warn('[ai_qualify_lead] OPENAI_API_KEY não configurada — pulando qualificação por IA')
+    return
+  }
+
+  // Busca as últimas 5 mensagens da conversa (mais recente primeiro, invertemos depois)
+  const { data: messages } = await supabase
+    .from('whatsapp_messages')
+    .select('direction, body, sent_at')
+    .eq('lead_id', lead.id)
+    .eq('org_id', lead.org_id)
+    .order('sent_at', { ascending: false })
+    .limit(5)
+
+  if (!messages?.length) return
+
+  // Filtro de timing: se a resposta inbound chegou < 3s após a última outbound → bot
+  const latestInbound = messages.find(m => m.direction === 'inbound')
+  const latestOutbound = messages.find(m => m.direction === 'outbound')
+  if (latestInbound && latestOutbound) {
+    const responseMs = new Date(latestInbound.sent_at).getTime() - new Date(latestOutbound.sent_at).getTime()
+    if (responseMs >= 0 && responseMs < 3000) {
+      console.log(`[ai_qualify_lead] lead ${lead.id}: resposta em ${responseMs}ms — possível bot, ignorando`)
+      return
+    }
+  }
+
+  // Formata histórico da conversa (mais antiga → mais recente)
+  const history = [...messages].reverse().map(m => {
+    const direction = m.direction === 'outbound' ? 'EMPRESA → LEAD' : 'LEAD → EMPRESA'
+    const time = new Date(m.sent_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    return `[${direction}] ${time}: "${m.body}"`
+  }).join('\n')
+
+  const prompt = `Você analisa conversas de WhatsApp no contexto de prospecção comercial brasileira.
+
+Uma empresa enviou uma mensagem de campanha para um lead. Abaixo está o histórico recente da conversa (da mais antiga para a mais recente). Analise o conjunto completo para determinar se o lead demonstrou interesse comercial genuíno.
+
+INTERESSE GENUÍNO (classification: "interesse"):
+- Perguntas sobre preço, produto ou serviço: "quanto custa?", "kd o valor?", "tem parcela?"
+- Pedidos de contato: "pode me ligar", "manda mais info", "quero saber mais"
+- Confirmações positivas: "tenho interesse", "quero sim", "me interessa"
+- Variações informais brasileiras: "oi kd os preços", "vc atende bh?", "como funciona?"
+- Perguntas de qualificação: "atende pessoa física?", "tem para empresa?", "qual o prazo?"
+
+NÃO É INTERESSE — retorne "negativo", "bot" ou "suspeito":
+- Respostas de bot/IVR: "Digite 1 para...", "Protocolo #123", "Fora do horário de atendimento"
+- Respostas de ausência: "Estou de férias", "Retornarei no dia X", "Mensagem automática"
+- Recusas: "não quero", "para de me mandar", "remove meu número", "não tenho interesse"
+- Respostas neutras: "ok", "👍", "entendi", "certo", "recebi", "obrigado"
+- Saudações isoladas sem pergunta: "oi", "olá", "bom dia" sem nada mais
+- SUSPEITO — mensagem formal demais para WhatsApp, sem erros de digitação, pontuação perfeita, estilo corporativo → pode ser IA do lado do cliente → classification: "suspeito"
+
+CONTEXTO DA CONVERSA (últimas mensagens, da mais antiga à mais recente):
+${history}
+
+Retorne APENAS este JSON (sem markdown, sem texto extra):
+{"classification": "interesse|negativo|bot|neutro|suspeito", "confidence": 0.0-1.0, "reason": "1 frase em português explicando"}`
+
+  let classification: string
+  let confidence: number
+  let reason: string
+
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${OPENAI_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 120,
+        temperature: 0,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    })
+
+    if (!res.ok) {
+      console.error(`[ai_qualify_lead] OpenAI retornou ${res.status}`)
+      return
+    }
+
+    const data = await res.json()
+    const raw = data.choices?.[0]?.message?.content?.trim() ?? ''
+    const parsed = JSON.parse(raw)
+    classification = parsed.classification
+    confidence = parsed.confidence
+    reason = parsed.reason
+  } catch (err) {
+    console.error('[ai_qualify_lead] erro ao chamar OpenAI ou parsear resposta:', err)
+    return
+  }
+
+  // Lead suspeito (IA corporativa no lado do cliente) — tag sem qualificar
+  if (classification === 'suspeito' && confidence >= 0.90) {
+    const newTags = lead.tags.includes('lead-suspeito-ia') ? lead.tags : [...lead.tags, 'lead-suspeito-ia']
+    await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
+    return
+  }
+
+  // Qualificação: apenas interesse com confiança alta
+  if (classification !== 'interesse' || confidence < 0.80) return
+
+  // Pacote completo de qualificação
+  const now = new Date()
+  const dateStr = now.toLocaleDateString('pt-BR', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  })
+  const noteText = `✅ Qualificado automaticamente via WhatsApp em ${dateStr}.\n\nMensagem original: "${message_body ?? ''}"\nAnálise da IA: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
+  const existingNotes = (lead.notes ?? '').trim()
+  const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+
+  const oldStatus = lead.status
+  const newTags = lead.tags.includes('qualificado-ia') ? lead.tags : [...lead.tags, 'qualificado-ia']
+
+  await Promise.all([
+    supabase.from('leads').update({
+      status: 'qualificado',
+      tags: newTags,
+      notes: updatedNotes,
+    }).eq('id', lead.id).eq('org_id', lead.org_id),
+    supabase.from('notifications').insert({
+      org_id: lead.org_id,
+      title: `🔥 ${lead.name} se qualificou via WhatsApp`,
+      body: 'Resposta detectada como interesse genuíno. Acesse o pipeline.',
+      type: 'success',
+      link: '/pipeline',
+    }),
+  ])
+
+  // Cascateia lead_status_changed para outros gatilhos encadeados
+  fireEventAsync({
+    event: 'lead_status_changed',
+    lead_id: lead.id,
+    org_id: lead.org_id,
+    old_status: oldStatus,
+    new_status: 'qualificado',
+  }, 0)
+
+  console.log(`[ai_qualify_lead] lead ${lead.id} qualificado — ${reason} (${Math.round(confidence * 100)}%)`)
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
