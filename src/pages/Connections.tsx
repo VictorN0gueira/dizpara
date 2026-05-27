@@ -927,7 +927,7 @@ function OutlookWizard({
             : 'SMTP AUTH está desabilitado nesta conta Microsoft 365. Peça ao administrador do seu tenant para habilitar "Authenticated SMTP" nas configurações do usuário no Exchange Admin Center.'
           : isAuthErr
             ? isPersonal
-              ? 'Credenciais incorretas. Se você usa 2FA na conta Microsoft, precisa criar uma senha de app em account.microsoft.com/security → Senhas de app — a senha normal não funciona com 2FA ativo.'
+              ? 'Autenticação recusada pelo Microsoft. Causa mais comum: o acesso SMTP não está habilitado na sua conta. Acesse outlook.live.com → Configurações → Email → Sincronizar email → ative "Permitir que dispositivos e aplicativos usem POP". Depois tente novamente. Se já estiver ativo, verifique se a senha está correta.'
               : 'Credenciais incorretas. Verifique o e-mail e a senha. Se usar MFA no Microsoft 365, crie uma senha de app no portal Microsoft.'
             : json.error ?? 'Falha ao testar conexão Outlook'
         setSubmitError(friendly)
@@ -1022,46 +1022,45 @@ function OutlookWizard({
         {step === 2 && (
           <div className="space-y-4">
             <div>
-              <h3 className="text-base font-semibold">Qual senha usar?</h3>
+              <h3 className="text-base font-semibold">Antes de conectar: habilitar SMTP</h3>
               <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                Depende se você tem verificação em duas etapas (2FA) ativada na conta Microsoft.
+                Para contas <strong>outlook.com / hotmail.com</strong>, o acesso SMTP vem <strong>desabilitado por padrão</strong> — precisa ativar uma vez antes de conectar.
               </p>
             </div>
 
-            {/* Caso 1: Sem 2FA */}
-            <div className="border rounded-xl p-4 space-y-2">
+            {/* Passo obrigatório: habilitar POP/SMTP */}
+            <div className="border border-amber-200 dark:border-amber-800 rounded-xl p-4 bg-amber-50/60 dark:bg-amber-950/20 space-y-3">
               <div className="flex items-center gap-2">
-                <span className="text-base">✅</span>
-                <span className="text-sm font-semibold">Sem 2FA — use sua senha normal</span>
+                <span className="text-base">⚙️</span>
+                <span className="text-sm font-semibold text-amber-900 dark:text-amber-300">Passo obrigatório — habilitar acesso SMTP</span>
               </div>
-              <p className="text-xs text-muted-foreground leading-relaxed pl-6">
-                Se no portal da Microsoft aparece <strong>"Verificação em duas etapas — Ativar"</strong> (ou seja, está desativada), use sua senha do Outlook/Microsoft normalmente no próximo passo.
-              </p>
-            </div>
-
-            {/* Caso 2: Com 2FA */}
-            <div className="border rounded-xl p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <span className="text-base">🔐</span>
-                <span className="text-sm font-semibold">Com 2FA — crie uma senha de app</span>
-              </div>
-              <p className="text-xs text-muted-foreground leading-relaxed pl-6">
-                Se o 2FA está ativado, a senha normal é bloqueada para apps externos. Você precisa gerar uma senha de app específica:
-              </p>
               <a
-                href="https://account.live.com/proofs/manage/additional"
+                href="https://outlook.live.com/mail/0/options/mail/popImapAccess"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ml-6 flex items-center gap-2 bg-blue-500/5 border border-blue-500/20 rounded-lg px-3 py-2.5 hover:bg-blue-500/10 transition-colors group w-fit"
+                className="flex items-center gap-2 bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 rounded-lg px-3 py-2.5 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors group w-fit"
               >
-                <span className="text-xs font-semibold text-[#0078D4]">Abrir Senhas de aplicativo</span>
+                <span className="text-xs font-semibold text-[#0078D4]">Abrir configurações do Outlook</span>
                 <CaretRight size={11} className="text-[#0078D4] group-hover:translate-x-0.5 transition-transform" />
               </a>
-              <ol className="text-xs space-y-1.5 text-muted-foreground list-decimal pl-10 leading-relaxed">
-                <li>Faça login com sua conta Microsoft</li>
-                <li>Clique em <strong>Criar uma nova senha de app</strong></li>
-                <li>Copie a senha gerada — use ela no próximo passo</li>
+              <ol className="text-xs space-y-1.5 text-amber-800 dark:text-amber-400 list-decimal pl-4 leading-relaxed">
+                <li>Faça login no outlook.live.com</li>
+                <li>Na página que abrir, ative <strong>"Permitir que dispositivos e aplicativos usem POP"</strong></li>
+                <li>Clique em <strong>Salvar</strong></li>
               </ol>
+            </div>
+
+            {/* 2FA */}
+            <div className="border rounded-xl p-4 space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🔐</span>
+                <span className="text-sm font-semibold">Tem 2FA ativado?</span>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed pl-6">
+                Se a verificação em duas etapas está <strong>ativa</strong>, use uma senha de app no próximo passo (não a senha normal).{' '}
+                <a href="https://account.live.com/proofs/manage/additional" target="_blank" rel="noopener noreferrer" className="text-[#0078D4] underline">Criar senha de app →</a>
+                <br/>Se está <strong>desativada</strong> (como aparece no portal), use a senha normal.
+              </p>
             </div>
 
             <div className="flex justify-between gap-2">
