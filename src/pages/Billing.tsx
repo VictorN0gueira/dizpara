@@ -775,17 +775,22 @@ export default function BillingPage() {
             const isDark = p.highlight
 
             return (
-              <div key={p.key} className="relative" style={{ isolation: 'isolate' }}>
-                {/* Halo pulsante no card destaque (Pro) — efeito breathe */}
+              <div key={p.key} className="relative">
+                {/* Halo pulsante — overflow:hidden + border-radius contêm o blur */}
                 {isDark && (
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-[24px] opacity-50 blur-2xl -z-10 animate-pulse"
-                    style={{
-                      background: 'linear-gradient(135deg, #008BFE 0%, #09C0E0 50%, #BCE34F 100%)',
-                      animationDuration: '3s',
-                    }}
-                  />
+                    className="absolute -inset-2 rounded-[32px] overflow-hidden animate-pulse"
+                    style={{ animationDuration: '3s', zIndex: 0 }}
+                  >
+                    <div
+                      className="absolute inset-0 opacity-60"
+                      style={{
+                        background: 'linear-gradient(135deg, #008BFE 0%, #09C0E0 50%, #BCE34F 100%)',
+                        filter: 'blur(12px)',
+                      }}
+                    />
+                  </div>
                 )}
               <div
                 className="relative flex flex-col rounded-3xl overflow-hidden transition-all duration-300 hover:scale-[1.01] h-full"
@@ -795,6 +800,7 @@ export default function BillingPage() {
                         background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
                         boxShadow: '0 20px 60px rgba(10,10,147,0.5), 0 0 0 1px rgba(9,192,224,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
                         transform: 'scale(1.02)',
+                        zIndex: 1,
                       }
                     : {
                         background: 'white',
