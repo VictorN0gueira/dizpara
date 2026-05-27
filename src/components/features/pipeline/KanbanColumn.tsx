@@ -1,6 +1,6 @@
 import { useDroppable } from '@dnd-kit/core'
-import { useInfiniteQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useMemo } from 'react'
 import { Plus, CircleNotch } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { KanbanCard } from './KanbanCard'
@@ -57,6 +57,33 @@ export function KanbanColumn({
 
   const leads = data?.pages.flatMap(p => p.leads) ?? []
   const total  = data?.pages[0]?.total ?? 0
+
+  // Busca em lote quais canais de campanha foram usados para cada lead desta coluna
+  const leadIds = leads.map(l => l.id)
+  const { data: channelRows } = useQuery({
+    queryKey: ['lead-channels', orgId, stage.status, leadIds.slice().sort().join(',')],
+    queryFn: async () => {
+      if (leadIds.length === 0) return []
+      const { data: rows } = await supabase
+        .from('campaign_recipients')
+        .select('lead_id, campaigns(channel)')
+        .in('lead_id', leadIds)
+      return rows ?? []
+    },
+    enabled: leadIds.length > 0,
+    staleTime: 120_000,
+  })
+
+  const channelMap = useMemo(() => {
+    const map = new Map<string, Set<string>>()
+    channelRows?.forEach(row => {
+      const ch = (row.campaigns as { channel: string } | null)?.channel
+      if (!ch || !row.lead_id) return
+      if (!map.has(row.lead_id)) map.set(row.lead_id, new Set())
+      map.get(row.lead_id)!.add(ch)
+    })
+    return map
+  }, [channelRows])
 
   // IntersectionObserver — scroll infinito dentro da coluna
   useEffect(() => {
@@ -132,6 +159,7 @@ export function KanbanColumn({
                 lead={lead}
                 stageColor={stage.color}
                 onClick={onCardClick}
+                channels={channelMap.get(lead.id)}
               />
             ))}
           </>

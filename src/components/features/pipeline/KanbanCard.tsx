@@ -1,5 +1,5 @@
 import { useDraggable } from '@dnd-kit/core'
-import { MapPin, FileText, Clipboard, PencilLine, Envelope, Phone, Star } from '@phosphor-icons/react'
+import { MapPin, FileText, Clipboard, PencilLine, Envelope, Phone, Star, WhatsappLogo } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import type { DbLead } from '@/types/database'
@@ -17,6 +17,7 @@ interface KanbanCardProps {
   lead: DbLead
   stageColor: string
   onClick: (lead: DbLead) => void
+  channels?: Set<string>
 }
 
 const SOURCE_CONFIG: Record<string, { Icon: React.ElementType; label: string; color: string }> = {
@@ -26,7 +27,7 @@ const SOURCE_CONFIG: Record<string, { Icon: React.ElementType; label: string; co
   manual:      { Icon: PencilLine,  label: 'Manual',      color: 'text-muted-foreground' },
 }
 
-export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
+export function KanbanCard({ lead, stageColor, onClick, channels }: KanbanCardProps) {
   const qc = useQueryClient()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
@@ -140,10 +141,26 @@ export function KanbanCard({ lead, stageColor, onClick }: KanbanCardProps) {
         </div>
       </div>
 
-      {/* Nome */}
-      <p className="font-semibold text-[13px] text-foreground leading-snug mb-1 line-clamp-1">
-        {lead.name}
-      </p>
+      {/* Nome + canais de campanha */}
+      <div className="flex items-center gap-1 mb-1 min-w-0">
+        <p className="font-semibold text-[13px] text-foreground leading-snug line-clamp-1 flex-1 min-w-0">
+          {lead.name}
+        </p>
+        {channels && channels.size > 0 && (
+          <div className="flex items-center gap-0.5 shrink-0">
+            {channels.has('email') && (
+              <span title="Campanha de e-mail enviada">
+                <Envelope size={11} weight="fill" className="text-brand-blue opacity-80" />
+              </span>
+            )}
+            {channels.has('whatsapp') && (
+              <span title="Campanha de WhatsApp enviada">
+                <WhatsappLogo size={11} weight="fill" className="text-green-500 opacity-80" />
+              </span>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Localização + Contato compactos */}
       <div className="space-y-0.5 mb-1.5">
