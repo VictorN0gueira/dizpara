@@ -31,6 +31,7 @@ import {
   FileText,
   FunnelSimple,
   Kanban,
+  CircleNotch,
 } from '@phosphor-icons/react'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -402,6 +403,7 @@ export default function BillingPage() {
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [canceling, setCanceling] = useState(false)
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
+  const [portalLoading, setPortalLoading] = useState(false)
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const isWelcome = searchParams.get('welcome') === 'true'
@@ -1035,7 +1037,9 @@ export default function BillingPage() {
               </p>
             </div>
             <button
+              disabled={portalLoading}
               onClick={async () => {
+                setPortalLoading(true)
                 try {
                   const { data: { session } } = await supabase.auth.getSession()
                   if (!session) { toast.error('Sessão expirada. Faça login novamente.'); return }
@@ -1048,13 +1052,17 @@ export default function BillingPage() {
                   window.open(json.url, '_blank', 'noopener,noreferrer')
                 } catch (err) {
                   toast.error('Erro ao abrir portal', { description: err instanceof Error ? err.message : 'Tente novamente.' })
+                } finally {
+                  setPortalLoading(false)
                 }
               }}
-              className="mt-auto inline-flex items-center gap-2 text-sm font-bold transition-colors"
+              className="mt-auto inline-flex items-center gap-2 text-sm font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               style={{ color: '#0A0A93' }}
             >
-              Acessar portal
-              <ArrowUpRight size={14} />
+              {portalLoading
+                ? <><CircleNotch size={14} className="animate-spin" /> Abrindo portal...</>
+                : <>Acessar portal <ArrowUpRight size={14} /></>
+              }
             </button>
           </div>
         ) : (

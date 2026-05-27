@@ -84,9 +84,18 @@ Deno.serve(async (req) => {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Erro ao criar sessão Stripe'
-    console.error('[create-portal-session] Stripe error:', msg)
-    return new Response(JSON.stringify({ error: msg }), {
+    const raw = err instanceof Error ? err.message : String(err)
+    console.error('[create-portal-session] Stripe error:', raw)
+
+    // Traduz erros Stripe para mensagens amigáveis — nunca expõe chaves ou detalhes internos
+    let friendly = 'Não foi possível abrir o portal de cobrança. Tente novamente em instantes.'
+    if (/No such customer/i.test(raw)) {
+      friendly = 'Conta de cobrança não encontrada. Entre em contato com o suporte.'
+    } else if (/portal.*not.*configured|billing portal.*not/i.test(raw)) {
+      friendly = 'Portal de cobrança não configurado. Entre em contato com o suporte.'
+    }
+
+    return new Response(JSON.stringify({ error: friendly }), {
       status: 502,
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
