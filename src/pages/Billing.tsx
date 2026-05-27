@@ -782,8 +782,8 @@ export default function BillingPage() {
                   isDark
                     ? {
                         background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
-                        outline: '2px solid rgba(9,192,224,0.55)',
-                        outlineOffset: '2px',
+                        border: '2px solid rgba(9,192,224,0.6)',
+                        boxShadow: 'inset 0 0 0 1px rgba(9,192,224,0.2)',
                       }
                     : {
                         background: 'white',
