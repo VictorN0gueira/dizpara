@@ -547,7 +547,7 @@ export function CampaignCreateModal({
   const { data: leads } = useQuery<DbLead[]>({
     queryKey: ['leads-all', org?.id, leadSearch],
     queryFn: async () => {
-      let q = supabase.from('leads').select('*').order('name').limit(500)
+      let q = supabase.from('leads').select('*').neq('status', 'descartado').order('name').limit(500)
       if (leadSearch.trim()) q = q.ilike('name', `%${leadSearch.trim()}%`)
       const { data, error } = await q
       if (error) throw error

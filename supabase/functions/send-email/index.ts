@@ -311,7 +311,7 @@ Deno.serve(async (req) => {
   const { data: recipients } = claimedIds.length > 0
     ? await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, leads(name, email, phone, city, category, unsubscribed_email)')
+        .select('id, lead_id, leads(name, email, phone, city, category, unsubscribed_email, status)')
         .in('id', claimedIds)
     : { data: [] }
 
@@ -368,8 +368,19 @@ Deno.serve(async (req) => {
   for (const recipient of recipients) {
     const lead = recipient.leads as {
       name: string; email: string | null; phone?: string; city?: string; category?: string
-      unsubscribed_email?: boolean
+      unsubscribed_email?: boolean; status?: string
     } | null
+
+    // Bloco duro: leads descartados pelo operador/automação não recebem envios
+    if (lead?.status === 'descartado') {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: 'Lead descartado — não receberá envios.',
+        error_kind: 'lead_discarded',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
 
     // Skip leads that opted out or hard-bounced (LGPD compliance)
     if (lead?.unsubscribed_email) {

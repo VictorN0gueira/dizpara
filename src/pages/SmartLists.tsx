@@ -110,7 +110,7 @@ function applyFilters(
 }
 
 export async function resolveSmartList(orgId: string, filters: SmartListDefinition): Promise<string[]> {
-  let q = supabase.from('leads').select('id').eq('org_id', orgId)
+  let q = supabase.from('leads').select('id').eq('org_id', orgId).neq('status', 'descartado')
   q = applyFilters(q, filters.rules)
   const { data } = await q
   return (data ?? []).map((r: { id: string }) => r.id)

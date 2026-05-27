@@ -68,6 +68,7 @@ function AddLeadsDialog({
         .from('leads')
         .select('id, name, email, phone, city, state, category, status, photo_url, tags, created_at')
         .eq('org_id', group.org_id)
+        .neq('status', 'descartado')
         .order('name')
         .limit(500)
       if (existingLeadIds.length > 0) {

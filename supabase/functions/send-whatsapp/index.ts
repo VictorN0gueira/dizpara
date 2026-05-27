@@ -318,7 +318,7 @@ Deno.serve(async (req) => {
   const { data: recipients } = claimedIds.length > 0
     ? await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp)')
+        .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp, status)')
         .in('id', claimedIds)
     : { data: [] }
 
@@ -422,7 +422,7 @@ Deno.serve(async (req) => {
     const lead = recipient.leads as {
       name: string; phone: string | null; email?: string | null
       city?: string | null; category?: string | null
-      unsubscribed_whatsapp?: boolean
+      unsubscribed_whatsapp?: boolean; status?: string
     } | null
 
     // Lead foi deletado entre o claim e o envio (FK CASCADE removeu a linha,
@@ -432,6 +432,17 @@ Deno.serve(async (req) => {
         status: 'falhou',
         error_msg: 'Lead foi removido do sistema antes do envio.',
         error_kind: 'lead_deleted',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
+
+    // Bloco duro: leads descartados pelo operador/automação não recebem envios
+    if (lead.status === 'descartado') {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: 'Lead descartado — não receberá envios.',
+        error_kind: 'lead_discarded',
       }).eq('id', recipient.id)
       failed++
       continue
