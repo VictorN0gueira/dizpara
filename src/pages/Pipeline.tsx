@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { MagnifyingGlass, Gear } from '@phosphor-icons/react'
+import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { CustomSelect, type SelectOption } from '@/components/ui/custom-select'
@@ -28,9 +28,119 @@ const SCORE_OPTIONS: SelectOption[] = [
   { value: '71', label: '🔥 Só quentes (≥71)' },
 ]
 
+// ── Mobile: coluna ativa do pipeline como lista ──────────────────────────────
+interface MobilePipelineColumnProps {
+  stage: PipelineStage
+  stages: PipelineStage[]
+  orgId: string
+  search: string
+  tagFilter: string
+  minScore: number
+  onCardClick: (lead: DbLead) => void
+  onAddLead: (status: LeadStatus) => void
+  onMove: (lead: DbLead, newStatus: LeadStatus) => void
+}
+
+function MobilePipelineColumn({
+  stage, stages, orgId, search, tagFilter, minScore,
+  onCardClick, onAddLead, onMove,
+}: MobilePipelineColumnProps) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['pipeline-mobile', orgId, stage.status, search, tagFilter, minScore],
+    queryFn: async () => {
+      let q = supabase
+        .from('leads')
+        .select('*')
+        .eq('org_id', orgId)
+        .eq('status', stage.status)
+        .order('created_at', { ascending: false })
+        .limit(50)
+      if (search) q = q.ilike('name', `%${search}%`)
+      if (tagFilter && tagFilter !== 'all') q = q.contains('tags', [tagFilter])
+      if (minScore > 0) q = q.gte('lead_score', minScore)
+      const { data, error } = await q
+      if (error) throw error
+      return (data ?? []) as DbLead[]
+    },
+    enabled: !!orgId,
+  })
+
+  const leads = data ?? []
+  const prevStage = stages.find(s => s.position === stage.position - 1)
+  const nextStage = stages.find(s => s.position === stage.position + 1)
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-10">
+        <div className="w-6 h-6 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-2">
+      {leads.map((lead) => (
+        <div key={lead.id} className="bg-card border rounded-xl p-4 shadow-sm">
+          <div className="flex items-start justify-between gap-2 mb-1.5">
+            <button
+              onClick={() => onCardClick(lead)}
+              className="font-semibold text-sm text-left hover:text-brand-blue transition-colors"
+            >
+              {lead.name}
+            </button>
+            {lead.lead_score != null && (
+              <span className={cn(
+                'text-xs font-bold px-2 py-0.5 rounded-full flex-shrink-0',
+                lead.lead_score >= 80 ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400' :
+                lead.lead_score >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' :
+                'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+              )}>
+                {lead.lead_score}
+              </span>
+            )}
+          </div>
+          {lead.phone && (
+            <p className="text-xs text-muted-foreground mb-3">{lead.phone}</p>
+          )}
+          <div className="flex gap-2">
+            {prevStage && (
+              <button
+                onClick={() => onMove(lead, prevStage.status)}
+                className="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+              >
+                ← {prevStage.label}
+              </button>
+            )}
+            {nextStage && (
+              <button
+                onClick={() => onMove(lead, nextStage.status)}
+                className="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-950/60 transition-colors"
+              >
+                {nextStage.label} →
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+
+      {leads.length === 0 && (
+        <p className="text-center text-muted-foreground text-sm py-8">
+          Nenhum lead nesta etapa
+        </p>
+      )}
+
+      <button
+        onClick={() => onAddLead(stage.status)}
+        className="w-full border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl py-3 text-sm text-muted-foreground hover:border-brand-cyan hover:text-brand-cyan transition-colors"
+      >
+        + Adicionar lead
+      </button>
+    </div>
+  )
+}
+
 export default function Pipeline() {
   const { org } = useOrg()
-  const navigate = useNavigate()
   const qc = useQueryClient()
 
   const [search, setSearch]           = useState('')
@@ -41,11 +151,13 @@ export default function Pipeline() {
   const [viewingLead, setViewingLead] = useState<DbLead | null>(null)
   const [editingLead, setEditingLead] = useState<DbLead | null>(null)
   const [newLeadStatus, setNewLeadStatus] = useState<LeadStatus | null>(null)
+  const [activeTab, setActiveTab]     = useState<LeadStatus>('novo')
 
-  // Mobile redirect
-  useEffect(() => {
-    if (window.innerWidth < 768) navigate('/leads', { replace: true })
-  }, [navigate])
+  const moveLead = useCallback(async (lead: DbLead, newStatus: LeadStatus) => {
+    await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id)
+    invalidateLeads(qc)
+    qc.invalidateQueries({ queryKey: ['pipeline'] })
+  }, [qc])
 
   // Debounce busca
   useEffect(() => {
@@ -183,8 +295,46 @@ export default function Pipeline() {
         </div>
       </div>
 
-      {/* Board */}
-      <div className="flex-1 min-h-0 overflow-x-auto px-4 py-3">
+      {/* Mobile board: tabs por coluna (< 1024px) */}
+      <div className="lg:hidden flex-1 flex flex-col min-h-0">
+        {/* Tabs de coluna */}
+        <div className="flex gap-1.5 overflow-x-auto px-4 py-2.5 border-b border-border/60 flex-shrink-0 scrollbar-none">
+          {(stages ?? DEFAULT_STAGES).map((stage) => {
+            const isActive = activeTab === stage.status
+            return (
+              <button
+                key={stage.status}
+                onClick={() => setActiveTab(stage.status)}
+                className={cn(
+                  'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors flex-shrink-0',
+                  isActive ? 'text-white' : 'bg-zinc-100 dark:bg-zinc-800 text-muted-foreground hover:text-foreground',
+                )}
+                style={isActive ? { backgroundColor: stage.color } : undefined}
+              >
+                <span style={{ color: isActive ? 'white' : stage.color, fontSize: 8 }}>●</span>
+                {stage.label}
+              </button>
+            )
+          })}
+        </div>
+        {/* Conteúdo da coluna ativa */}
+        <div className="flex-1 overflow-y-auto px-4 py-3">
+          <MobilePipelineColumn
+            stage={(stages ?? DEFAULT_STAGES).find(s => s.status === activeTab) ?? DEFAULT_STAGES[0]}
+            stages={stages ?? DEFAULT_STAGES}
+            orgId={org.id}
+            search={debouncedSearch}
+            tagFilter={tagFilter === 'all' ? '' : tagFilter}
+            minScore={Number(minScore)}
+            onCardClick={handleCardClick}
+            onAddLead={handleAddLead}
+            onMove={moveLead}
+          />
+        </div>
+      </div>
+
+      {/* Desktop board: kanban horizontal (≥ 1024px) */}
+      <div className="hidden lg:block flex-1 min-h-0 overflow-x-auto px-4 py-3">
         <KanbanBoard
           stages={stages ?? DEFAULT_STAGES}
           orgId={org.id}
