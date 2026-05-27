@@ -31,12 +31,21 @@ function buildTrackedHtml(
     return `href=${q}${trackBase}/c/${id}${q}`
   })
 
-  // Pixel invisível antes de </body> ou no final
+  // Rodapé com pixel + link de descadastro (exigido pela LGPD para e-mails marketing)
   const pixel = `<img src="${trackBase}/p/${recipientId}" width="1" height="1" border="0" alt="" style="display:none;mso-hide:all">`
+  const unsubscribeUrl = `${trackBase}/u/${recipientId}`
+  const footer = `${pixel}
+<div style="margin-top:32px;padding-top:16px;border-top:1px solid #e2e8f0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <p style="font-size:11px;color:#94a3b8;margin:0;line-height:1.6;">
+    Você está recebendo este e-mail porque demonstrou interesse em nossos serviços.<br>
+    <a href="${unsubscribeUrl}" style="color:#94a3b8;text-decoration:underline;">Não tenho interesse — descadastrar</a>
+  </p>
+</div>`
+
   if (/<\/body>/i.test(result)) {
-    result = result.replace(/<\/body>/i, `${pixel}</body>`)
+    result = result.replace(/<\/body>/i, `${footer}</body>`)
   } else {
-    result += pixel
+    result += footer
   }
 
   return { html: result, links }
