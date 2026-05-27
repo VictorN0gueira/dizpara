@@ -8,7 +8,7 @@ const team = [
     name: 'Victor Nogueira',
     role: 'Co-fundador da ns.lab & Desenvolvedor',
     photo: '/logos/Eu - Prof.jpg',
-    photoPosition: 'object-top',
+    photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 15%', transform: 'scale(1.25)', transformOrigin: 'top center' },
     initials: 'VN',
     bio: 'Co-fundador da ns.lab e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
     linkedin: '#',
@@ -17,7 +17,7 @@ const team = [
     name: 'Micael Santiago',
     role: 'Co-fundador da ns.lab & Desenvolvedor',
     photo: '/micael.png',
-    photoPosition: 'object-center',
+    photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 20%', transform: 'scale(0.85)', transformOrigin: 'top center' },
     initials: 'MS',
     bio: 'Co-fundador da ns.lab e especialista em IA e automação de processos. Ajudou a criar o DizPara para tornar a prospecção digital acessível para MEIs e PMEs no Brasil.',
     linkedin: '#',
@@ -110,11 +110,12 @@ export default function SobrePage() {
             <div className="grid sm:grid-cols-2 gap-6">
               {team.map(m => (
                 <div key={m.name} className="flex gap-4 bg-white border border-border/60 rounded-2xl p-6">
-                  <div className="w-16 h-16 rounded-2xl flex-shrink-0 overflow-hidden ring-2 ring-border/40">
+                  <div className="w-16 h-16 rounded-2xl flex-shrink-0 overflow-hidden ring-2 ring-border/40 bg-zinc-100">
                     <img
                       src={m.photo}
                       alt={m.name}
-                      className={`w-full h-full object-cover ${m.photoPosition}`}
+                      className="w-full h-full"
+                      style={m.photoStyle}
                       onError={e => {
                         const el = e.currentTarget
                         el.style.display = 'none'
