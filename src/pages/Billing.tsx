@@ -775,20 +775,15 @@ export default function BillingPage() {
             const isDark = p.highlight
 
             return (
-              <div key={p.key}>
               <div
-                className="relative flex flex-col rounded-3xl overflow-hidden transition-all duration-300 hover:scale-[1.01] h-full"
+                key={p.key}
+                className="relative flex flex-col rounded-3xl overflow-hidden transition-all duration-300 hover:scale-[1.01]"
                 style={
                   isDark
-                    ? {
-                        background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
-                        border: '2px solid rgba(9,192,224,0.6)',
-                        boxShadow: 'inset 0 0 0 1px rgba(9,192,224,0.2)',
-                      }
+                    ? { background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)' }
                     : {
                         background: 'white',
                         border: `1px solid ${isCurrent ? '#BCE34F' : '#e5e7eb'}`,
-                        boxShadow: isCurrent ? '0 0 0 2px rgba(188,227,79,0.3)' : undefined,
                       }
                 }
               >
@@ -935,7 +930,6 @@ export default function BillingPage() {
                     </button>
                   )}
                 </div>
-              </div>
               </div>
             )
           })}
