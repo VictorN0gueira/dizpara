@@ -961,36 +961,49 @@ function OutlookWizard({
         </p>
 
         {step === 1 && (
-          <div className="space-y-3">
-            <h3 className="text-base font-semibold">Outlook pessoal ou Microsoft 365?</h3>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              A DizPara se conecta ao Outlook via SMTP — o mesmo protocolo que qualquer cliente de e-mail usa. Funciona para contas <strong>outlook.com</strong>, <strong>hotmail.com</strong>, <strong>live.com</strong> e e-mails corporativos do <strong>Microsoft 365</strong>.
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3 space-y-1">
-                <p className="text-xs font-semibold text-blue-800 dark:text-blue-400">Conta pessoal</p>
-                <p className="text-[11px] text-blue-700 dark:text-blue-500 leading-relaxed">
-                  outlook.com, hotmail.com, live.com<br/>
-                  Sem 2FA: senha normal funciona.<br/>
-                  Com 2FA: precisa de senha de app.
-                </p>
-              </div>
-              <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3 space-y-1">
-                <p className="text-xs font-semibold text-blue-800 dark:text-blue-400">Microsoft 365 Business</p>
-                <p className="text-[11px] text-blue-700 dark:text-blue-500 leading-relaxed">
-                  E-mail corporativo da empresa.<br/>
-                  Senha normal funciona se o admin habilitou SMTP AUTH.<br/>
-                  Com MFA: senha de app.
-                </p>
-              </div>
-            </div>
-            <div className="bg-zinc-50 dark:bg-zinc-900/40 border rounded-lg p-3 space-y-1">
-              <p className="text-[11px] font-semibold">Limite de envios</p>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Outlook.com pessoal: ~<strong>300 e-mails/dia</strong>. Microsoft 365: ~<strong>10.000 e-mails/dia</strong> (varia por plano). A DizPara pausa a campanha automaticamente ao atingir o limite.
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-base font-semibold">Outlook pessoal ou Microsoft 365?</h3>
+              <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                A DizPara conecta via SMTP — o mesmo protocolo que qualquer cliente de e-mail usa.
               </p>
             </div>
-            <div className="flex justify-between gap-2 pt-1">
+
+            <div className="space-y-3">
+              {/* Card: Conta pessoal */}
+              <div className="border rounded-xl p-4 bg-blue-50/60 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-lg">👤</span>
+                  <span className="text-sm font-semibold text-blue-900 dark:text-blue-300">Conta pessoal</span>
+                  <span className="ml-auto text-[11px] font-medium text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded-full">~300 e-mails/dia</span>
+                </div>
+                <ul className="text-xs text-blue-800 dark:text-blue-400 space-y-1 leading-relaxed list-none">
+                  <li>📧 outlook.com, hotmail.com, live.com</li>
+                  <li>✅ Sem 2FA: use sua senha normal</li>
+                  <li>🔐 Com 2FA: use uma senha de app</li>
+                </ul>
+              </div>
+
+              {/* Card: Microsoft 365 Business */}
+              <div className="border rounded-xl p-4 bg-slate-50/80 dark:bg-slate-900/30 border-slate-200 dark:border-slate-700">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-lg">🏢</span>
+                  <span className="text-sm font-semibold">Microsoft 365 Business</span>
+                  <span className="ml-auto text-[11px] font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">~10.000 e-mails/dia</span>
+                </div>
+                <ul className="text-xs text-muted-foreground space-y-1 leading-relaxed list-none">
+                  <li>🏷️ E-mail com domínio da sua empresa</li>
+                  <li>✅ Sem MFA: peça ao admin para habilitar SMTP AUTH</li>
+                  <li>🔐 Com MFA: use uma senha de app</li>
+                </ul>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Não sabe qual é o seu? Se seu e-mail termina em <strong>@outlook.com</strong>, <strong>@hotmail.com</strong> ou <strong>@live.com</strong>, é pessoal. Caso contrário, é corporativo.
+            </p>
+
+            <div className="flex justify-between gap-2">
               <Button variant="ghost" size="sm" onClick={handleClose}>Cancelar</Button>
               <Button size="sm" onClick={() => setStep(2)} className="gap-1">
                 Próximo <ArrowRight size={12} />
