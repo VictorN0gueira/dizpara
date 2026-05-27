@@ -4,8 +4,22 @@ import PublicLayout from '@/components/layout/PublicLayout'
 import { useMeta } from '@/hooks/useMeta'
 
 const team = [
-  { name: 'Victor Nogueira', role: 'CEO & Co-fundador', initials: 'VN', bio: 'Especialista em automação de marketing e growth hacking para pequenas e médias empresas.' },
-  { name: 'Equipe de Produto', role: 'Desenvolvimento & Design', initials: 'EP', bio: 'Time focado em entregar a melhor experiência para prospecção digital no Brasil.' },
+  {
+    name: 'Victor Nogueira',
+    role: 'CEO & Desenvolvedor',
+    photo: '/logos/Eu - Prof.jpg',
+    initials: 'VN',
+    bio: 'Especialista em IA e automação para PMEs. Lidera o desenvolvimento da plataforma com foco em resultados reais para pequenos negócios brasileiros.',
+    linkedin: '#',
+  },
+  {
+    name: 'Micael Santiago',
+    role: 'CEO, Co-fundador & Desenvolvedor',
+    photo: '/micael.png',
+    initials: 'MS',
+    bio: 'Especialista em IA e automação de processos. Co-criou o DizPara com a missão de tornar a prospecção digital acessível para MEIs e PMEs no Brasil.',
+    linkedin: '#',
+  },
 ]
 
 const values = [
@@ -35,7 +49,7 @@ export default function SobrePage() {
             Construindo a plataforma de prospecção que gostaríamos de ter.
           </h1>
           <p className="text-white/60 text-lg max-w-xl leading-relaxed">
-            O DizPara nasceu da frustração de não encontrar uma ferramenta brasileira que unisse captura de leads do Google Maps, disparo de e-mail e WhatsApp em um único painel acessível para PMEs.
+            O DizPara nasceu da frustração de não encontrar uma ferramenta brasileira que unisse captura de leads do Google Maps, disparo de e-mail e WhatsApp em um único painel acessível para PMEs e MEIs.
           </p>
         </div>
       </section>
@@ -50,15 +64,18 @@ export default function SobrePage() {
                 Em 2025, a equipe da ns.lab percebeu que pequenas empresas brasileiras perdiam horas capturando leads manualmente no Google Maps e depois copiando para planilhas antes de enviar e-mails um a um.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
-                A solução existia para grandes corporações — cara, complexa e em inglês. Para o mercado brasileiro de PMEs, o gap era enorme.
+                A solução existia para grandes corporações — cara, complexa e em inglês. Para o mercado brasileiro de PMEs e MEIs, o gap era enorme.
+              </p>
+              <p className="text-muted-foreground text-sm leading-relaxed mb-4">
+                O DizPara foi criado em 2026 para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed">
-                O DizPara foi criado para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
+                Além da prospecção, a empresa ns.lab atua com automação de processos, criação de sites e desenvolvimento de sistemas sob medida para PMEs brasileiras.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">
               {[
-                { num: '2025', label: 'Fundação' },
+                { num: '2026', label: 'Fundação' },
                 { num: '10k+', label: 'Leads capturados' },
                 { num: '500+', label: 'Campanhas disparadas' },
                 { num: '99,9%', label: 'Uptime' },
@@ -91,17 +108,33 @@ export default function SobrePage() {
             <div className="grid sm:grid-cols-2 gap-6">
               {team.map(m => (
                 <div key={m.name} className="flex gap-4 bg-white border border-border/60 rounded-2xl p-6">
-                  <div
-                    className="w-14 h-14 rounded-2xl flex items-center justify-center text-white font-extrabold text-lg flex-shrink-0"
-                    style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)' }}
-                  >
-                    {m.initials}
+                  <div className="w-16 h-16 rounded-2xl flex-shrink-0 overflow-hidden ring-2 ring-border/40">
+                    <img
+                      src={m.photo}
+                      alt={m.name}
+                      className="w-full h-full object-cover object-top"
+                      onError={e => {
+                        const el = e.currentTarget
+                        el.style.display = 'none'
+                        const fallback = el.nextElementSibling as HTMLElement | null
+                        if (fallback) fallback.style.display = 'flex'
+                      }}
+                    />
+                    <div
+                      className="w-full h-full items-center justify-center text-white font-extrabold text-lg hidden"
+                      style={{ background: 'linear-gradient(135deg, #0A0A93, #09C0E0)' }}
+                    >
+                      {m.initials}
+                    </div>
                   </div>
-                  <div>
+                  <div className="flex-1 min-w-0">
                     <p className="font-bold text-foreground">{m.name}</p>
                     <p className="text-xs text-cyan-600 font-semibold mb-2">{m.role}</p>
                     <p className="text-sm text-muted-foreground leading-relaxed">{m.bio}</p>
-                    <a href="#" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mt-2 transition-colors">
+                    <a
+                      href={m.linkedin}
+                      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mt-2 transition-colors"
+                    >
                       <LinkedinLogo size={13} /> LinkedIn
                     </a>
                   </div>
