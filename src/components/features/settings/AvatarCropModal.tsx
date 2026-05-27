@@ -68,7 +68,7 @@ export function AvatarCropModal({ imageSrc, onCancel, onConfirm }: {
         className="absolute inset-0 bg-black/70 backdrop-blur-sm"
         onClick={processing ? undefined : onCancel}
       />
-      <div className="relative w-full max-w-md bg-card rounded-3xl shadow-2xl overflow-hidden animate-scale-in">
+      <div className="relative w-[calc(100%-2rem)] max-w-md bg-card rounded-3xl shadow-2xl overflow-hidden animate-scale-in">
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b">
           <h3 className="font-bold">Ajustar foto</h3>

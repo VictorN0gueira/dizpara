@@ -574,7 +574,7 @@ export function MessageTemplatesModal({ channel, onSelect, onClose }: MessageTem
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
 
-      <div className="relative w-full max-w-2xl max-h-[82vh] bg-card rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
+      <div className="relative w-[calc(100%-2rem)] max-w-2xl max-h-[90dvh] bg-card rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b flex-shrink-0">
           <div>

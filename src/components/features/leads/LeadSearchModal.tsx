@@ -311,7 +311,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
         onClick={loading ? undefined : onClose}
       />
 
-      <div className="relative flex w-full max-w-[760px] max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in">
+      <div className="relative flex w-[calc(100%-2rem)] max-w-[760px] max-h-[90dvh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in">
 
         {/* ── Left Panel ── */}
         <div
