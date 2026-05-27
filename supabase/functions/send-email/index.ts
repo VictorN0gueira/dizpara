@@ -16,10 +16,12 @@ interface TrackingLink { id: string; original: string }
 
 // Injeta pixel 1×1 e reescreve links HTTP(S) para rastreamento de cliques.
 // Retorna o HTML modificado e a lista de links a serem persistidos.
+// O link de descadastro só é incluído em campanhas de prospecção (não marketing/broadcast).
 function buildTrackedHtml(
   html: string,
   recipientId: string,
   baseUrl: string,
+  campaignType: string,
 ): { html: string; links: TrackingLink[] } {
   const links: TrackingLink[] = []
   const trackBase = `${baseUrl}/functions/v1/track`
@@ -31,16 +33,23 @@ function buildTrackedHtml(
     return `href=${q}${trackBase}/c/${id}${q}`
   })
 
-  // Rodapé com pixel + link de descadastro (exigido pela LGPD para e-mails marketing)
   const pixel = `<img src="${trackBase}/p/${recipientId}" width="1" height="1" border="0" alt="" style="display:none;mso-hide:all">`
-  const unsubscribeUrl = `${trackBase}/u/${recipientId}`
-  const footer = `${pixel}
+
+  let footer: string
+  if (campaignType === 'prospecting') {
+    // Prospecção: inclui link de descadastro (LGPD — lead demonstrou interesse, pode recusar)
+    const unsubscribeUrl = `${trackBase}/u/${recipientId}`
+    footer = `${pixel}
 <div style="margin-top:32px;padding-top:16px;border-top:1px solid #e2e8f0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
   <p style="font-size:11px;color:#94a3b8;margin:0;line-height:1.6;">
     Você está recebendo este e-mail porque demonstrou interesse em nossos serviços.<br>
     <a href="${unsubscribeUrl}" style="color:#94a3b8;text-decoration:underline;">Não tenho interesse — descadastrar</a>
   </p>
 </div>`
+  } else {
+    // Marketing/broadcast: apenas pixel de rastreamento, sem opção de descadastro via kanban
+    footer = pixel
+  }
 
   if (/<\/body>/i.test(result)) {
     result = result.replace(/<\/body>/i, `${footer}</body>`)
@@ -442,7 +451,7 @@ Deno.serve(async (req) => {
 
       let trackingLinks: TrackingLink[] = []
       if (htmlBody) {
-        const { html: tracked, links } = buildTrackedHtml(htmlBody, recipient.id, SUPABASE_URL)
+        const { html: tracked, links } = buildTrackedHtml(htmlBody, recipient.id, SUPABASE_URL, campaign.campaign_type as string ?? 'marketing')
         htmlBody = tracked
         trackingLinks = links
       }

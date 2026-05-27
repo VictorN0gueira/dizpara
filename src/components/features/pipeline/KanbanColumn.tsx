@@ -66,7 +66,7 @@ export function KanbanColumn({
       if (leadIds.length === 0) return []
       const { data: rows } = await supabase
         .from('campaign_recipients')
-        .select('lead_id, campaigns(channel)')
+        .select('lead_id, campaigns(channel, campaign_type)')
         .in('lead_id', leadIds)
       return rows ?? []
     },
@@ -77,10 +77,11 @@ export function KanbanColumn({
   const channelMap = useMemo(() => {
     const map = new Map<string, Set<string>>()
     channelRows?.forEach(row => {
-      const ch = (row.campaigns as { channel: string } | null)?.channel
-      if (!ch || !row.lead_id) return
+      const camp = row.campaigns as { channel: string; campaign_type: string } | null
+      // Ícones de canal só aparecem em campanhas de prospecção (não marketing/broadcast)
+      if (!camp || camp.campaign_type !== 'prospecting' || !row.lead_id) return
       if (!map.has(row.lead_id)) map.set(row.lead_id, new Set())
-      map.get(row.lead_id)!.add(ch)
+      map.get(row.lead_id)!.add(camp.channel)
     })
     return map
   }, [channelRows])
