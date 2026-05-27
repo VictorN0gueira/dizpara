@@ -40,9 +40,9 @@ import { KanbanDemo } from '@/components/landing/KanbanDemo'
 // Contato comercial pro plano Business — mesma constante usada no app autenticado.
 const BUSINESS_CONTACT_WHATSAPP = '558184451243' // comercial DizPara
 
-// ─── Lottie animation URLs (verified via LottieFiles CDN) ─────────────────────
-const LOTTIE_ROCKET = 'https://assets1.lottiefiles.com/packages/lf20_myejiggj.json'
-const LOTTIE_WORKFLOW = 'https://assets3.lottiefiles.com/packages/lf20_zhl8lan4.json'
+// ─── Lottie animation files (bundled locally — evita dependência de CDN + CSP)
+const LOTTIE_ROCKET = '/animations/rocket.json'
+const LOTTIE_WORKFLOW = '/animations/workflow.json'
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 const features = [
