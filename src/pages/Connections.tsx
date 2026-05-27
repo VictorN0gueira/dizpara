@@ -326,7 +326,7 @@ function EmailSection() {
               {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="from_name">Nome do remetente</Label>
                 <Input id="from_name" {...register('from_name')} placeholder="Minha Empresa" />
@@ -339,7 +339,7 @@ function EmailSection() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="smtp_host">Servidor SMTP</Label>
                 <Input id="smtp_host" {...register('smtp_host')} placeholder="smtp.gmail.com" />
@@ -352,7 +352,7 @@ function EmailSection() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="smtp_user">Usuário</Label>
                 <Input id="smtp_user" {...register('smtp_user')} placeholder="seu@email.com" />

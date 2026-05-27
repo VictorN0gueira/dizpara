@@ -247,7 +247,7 @@ function CustomFieldsSection() {
             {showForm && (
               <form onSubmit={handleSubmit(onSubmit)} className="border rounded-xl p-4 bg-muted/30 space-y-3">
                 <p className="text-sm font-semibold">Novo campo</p>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label className="text-xs">Nome</Label>
                     <Input placeholder="Ex: Cargo" {...register('name')} />
