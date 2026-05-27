@@ -595,7 +595,7 @@ export default function LandingPage() {
           <div className="flex flex-col lg:flex-row items-center gap-12 pb-0">
 
             {/* LEFT: text */}
-            <div className="flex-1 text-left max-w-2xl">
+            <div className="flex-1 text-center lg:text-left max-w-2xl">
               {/* Badge pill */}
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-brand-cyan/30 bg-brand-cyan/8 text-brand-cyan text-sm font-semibold mb-6 animate-fade-in">
                 <Lightning size={14} weight="fill" />
@@ -618,7 +618,7 @@ export default function LandingPage() {
                 O DizPara captura empresas diretamente do Google Maps e dispara campanhas personalizadas por <strong>e-mail</strong> e <strong>WhatsApp</strong> com poucos cliques. Sem planilhas, sem complicação.
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-3 mb-8 animate-fade-in [animation-delay:300ms]">
+              <div className="flex flex-col sm:flex-row gap-3 mb-8 animate-fade-in [animation-delay:300ms] justify-center lg:justify-start">
                 <Link to="/auth?tab=signup">
                   <button
                     className="inline-flex items-center justify-center gap-2 h-14 px-8 rounded-xl font-extrabold text-base group transition-all duration-200"
@@ -643,7 +643,7 @@ export default function LandingPage() {
               </div>
 
               {/* Trust row */}
-              <div className="flex flex-wrap items-center gap-6 text-sm text-muted-foreground animate-fade-in [animation-delay:400ms]">
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-6 text-sm text-muted-foreground animate-fade-in [animation-delay:400ms]">
                 {['Sem cartão de crédito', 'Cancele quando quiser', 'Dados 100% seus'].map(t => (
                   <span key={t} className="flex items-center gap-1.5">
                     <Check size={15} weight="bold" className="text-green-500 flex-shrink-0" />
