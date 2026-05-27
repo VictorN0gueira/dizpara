@@ -1013,38 +1013,51 @@ function OutlookWizard({
         )}
 
         {step === 2 && (
-          <div className="space-y-3">
-            <h3 className="text-base font-semibold">Precisa de senha de app?</h3>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Se você usa <strong>autenticação em dois fatores (2FA/MFA)</strong> na conta Microsoft, a senha normal não funciona — você precisa criar uma <strong>senha de app</strong> específica.
-            </p>
-            <div className="space-y-2">
-              <p className="text-xs font-semibold">Tem 2FA ativado? Crie uma senha de app:</p>
-              <a
-                href="https://account.microsoft.com/security"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block bg-blue-500/5 border border-blue-500/30 rounded-lg p-3 hover:bg-blue-500/10 transition-colors group"
-              >
-                <p className="text-xs font-semibold text-[#0078D4] flex items-center gap-1.5">
-                  Abrir account.microsoft.com/security
-                  <CaretRight size={11} className="group-hover:translate-x-0.5 transition-transform" />
-                </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Faça login → Segurança avançada → Senhas de aplicativo
-                </p>
-              </a>
-              <ol className="text-xs space-y-2 text-zinc-700 dark:text-zinc-300 list-decimal pl-4 leading-relaxed">
-                <li>Acesse <strong>Segurança avançada</strong> e clique em <strong>Criar uma nova senha de app</strong>.</li>
-                <li>Copie a senha gerada (16 caracteres) — use ela no próximo passo.</li>
-              </ol>
-            </div>
-            <div className="bg-zinc-50 dark:bg-zinc-900/40 border rounded-lg p-3">
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                <strong>Sem 2FA?</strong> Ignore os passos acima e use sua senha normal do Outlook/Microsoft no próximo passo.
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-base font-semibold">Qual senha usar?</h3>
+              <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                Depende se você tem verificação em duas etapas (2FA) ativada na conta Microsoft.
               </p>
             </div>
-            <div className="flex justify-between gap-2 pt-1">
+
+            {/* Caso 1: Sem 2FA */}
+            <div className="border rounded-xl p-4 space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">✅</span>
+                <span className="text-sm font-semibold">Sem 2FA — use sua senha normal</span>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed pl-6">
+                Se no portal da Microsoft aparece <strong>"Verificação em duas etapas — Ativar"</strong> (ou seja, está desativada), use sua senha do Outlook/Microsoft normalmente no próximo passo.
+              </p>
+            </div>
+
+            {/* Caso 2: Com 2FA */}
+            <div className="border rounded-xl p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🔐</span>
+                <span className="text-sm font-semibold">Com 2FA — crie uma senha de app</span>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed pl-6">
+                Se o 2FA está ativado, a senha normal é bloqueada para apps externos. Você precisa gerar uma senha de app específica:
+              </p>
+              <a
+                href="https://account.live.com/proofs/manage/additional"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ml-6 flex items-center gap-2 bg-blue-500/5 border border-blue-500/20 rounded-lg px-3 py-2.5 hover:bg-blue-500/10 transition-colors group w-fit"
+              >
+                <span className="text-xs font-semibold text-[#0078D4]">Abrir Senhas de aplicativo</span>
+                <CaretRight size={11} className="text-[#0078D4] group-hover:translate-x-0.5 transition-transform" />
+              </a>
+              <ol className="text-xs space-y-1.5 text-muted-foreground list-decimal pl-10 leading-relaxed">
+                <li>Faça login com sua conta Microsoft</li>
+                <li>Clique em <strong>Criar uma nova senha de app</strong></li>
+                <li>Copie a senha gerada — use ela no próximo passo</li>
+              </ol>
+            </div>
+
+            <div className="flex justify-between gap-2">
               <Button variant="ghost" size="sm" onClick={() => setStep(1)} className="gap-1">
                 <ArrowLeft size={12} /> Voltar
               </Button>
