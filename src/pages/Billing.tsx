@@ -1086,7 +1086,9 @@ export default function BillingPage() {
             </p>
           </div>
           <a
-            href="mailto:contato@vnone.com.br"
+            href="https://wa.me/558184451243?text=Ol%C3%A1%21+Preciso+de+ajuda+com+minha+conta+no+DizPara."
+            target="_blank"
+            rel="noopener noreferrer"
             className="mt-auto inline-flex items-center gap-2 text-sm font-bold transition-colors"
             style={{ color: '#09C0E0' }}
           >

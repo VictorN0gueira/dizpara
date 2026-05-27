@@ -63,15 +63,32 @@ Deno.serve(async (req) => {
     })
   }
 
-  const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
-  const appUrl = Deno.env.get('APP_URL') ?? 'http://localhost:5175'
+  const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
+  if (!stripeKey) {
+    return new Response(JSON.stringify({ error: 'Portal de pagamentos não configurado.' }), {
+      status: 503,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 
-  const session = await stripe.billingPortal.sessions.create({
-    customer: subscription.stripe_customer_id,
-    return_url: `${appUrl}/billing`,
-  })
+  try {
+    const stripe = new Stripe(stripeKey, { apiVersion: '2024-11-20.acacia' })
+    const appUrl = Deno.env.get('APP_URL') ?? 'https://dizpara.com'
 
-  return new Response(JSON.stringify({ url: session.url }), {
-    headers: { ...CORS, 'Content-Type': 'application/json' },
-  })
+    const session = await stripe.billingPortal.sessions.create({
+      customer: subscription.stripe_customer_id,
+      return_url: `${appUrl}/billing`,
+    })
+
+    return new Response(JSON.stringify({ url: session.url }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro ao criar sessão Stripe'
+    console.error('[create-portal-session] Stripe error:', msg)
+    return new Response(JSON.stringify({ error: msg }), {
+      status: 502,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 })
