@@ -924,16 +924,19 @@ function OutlookWizard({
 
       if (!json.ok) {
         const isAuthErr = /credenc|auth|535|5\.7\.|invalid login|password|username|authentication/i.test(json.error ?? '')
-        const isSmtpOff = /smtp.*disabled|not allowed|client was not authenticated|5\.7\.139/i.test(json.error ?? '')
-        const friendly = isSmtpOff
-          ? isPersonal
-            ? 'Microsoft bloqueou o acesso SMTP. Para contas outlook.com/hotmail com 2FA ativo, você precisa criar uma senha de app em account.microsoft.com/security → Segurança avançada → Senhas de app.'
-            : 'SMTP AUTH está desabilitado nesta conta Microsoft 365. Peça ao administrador do seu tenant para habilitar "Authenticated SMTP" nas configurações do usuário no Exchange Admin Center.'
-          : isAuthErr
+        const isBasicAuthDisabled = /basic auth.*disabled|desabilitou autenticação básica|5\.7\.139/i.test(json.error ?? '')
+        const isSmtpOff = !isBasicAuthDisabled && /smtp.*disabled|not allowed|client was not authenticated/i.test(json.error ?? '')
+        const friendly = isBasicAuthDisabled
+          ? 'Esta conta Microsoft desabilitou autenticação básica por SMTP (política da Microsoft). Não é possível conectar com usuário e senha — a conta exige OAuth2. Use Gmail ou outro provedor para campanhas.'
+          : isSmtpOff
             ? isPersonal
-              ? 'Autenticação recusada pelo Microsoft. Causa mais comum: o acesso SMTP não está habilitado na sua conta. Acesse outlook.live.com → Configurações → Email → Sincronizar email → ative "Permitir que dispositivos e aplicativos usem POP". Depois tente novamente. Se já estiver ativo, verifique se a senha está correta.'
-              : 'Credenciais incorretas. Verifique o e-mail e a senha. Se usar MFA no Microsoft 365, crie uma senha de app no portal Microsoft.'
-            : json.error ?? 'Falha ao testar conexão Outlook'
+              ? 'Microsoft bloqueou o acesso SMTP. Acesse outlook.live.com → Configurações → Email → Sincronizar email → ative "Permitir que dispositivos e aplicativos usem POP".'
+              : 'SMTP AUTH está desabilitado nesta conta Microsoft 365. Peça ao administrador para habilitar "Authenticated SMTP" no Exchange Admin Center.'
+            : isAuthErr
+              ? isPersonal
+                ? 'Autenticação recusada pelo Microsoft. Verifique se a senha de app está correta e se "Permitir que dispositivos usem POP" está ativo em outlook.live.com → Configurações → Email → Sincronizar email.'
+                : 'Credenciais incorretas. Verifique o e-mail e a senha. Se usar MFA no Microsoft 365, crie uma senha de app no portal Microsoft.'
+              : json.error ?? 'Falha ao testar conexão Outlook'
         setSubmitError(friendly)
         onConnected()
         return

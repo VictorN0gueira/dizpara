@@ -99,7 +99,9 @@ Deno.serve(async (req) => {
         error: smtpErr instanceof Error ? smtpErr.message : String(smtpErr),
       }))
       const msg = smtpErr instanceof Error ? smtpErr.message : String(smtpErr)
-      const safeMsg = /invalid login|authentication|credentials|535|534|530/i.test(msg)
+      const safeMsg = /5\.7\.139|basic auth.*disabled|basic authentication is disabled/i.test(msg)
+        ? 'Microsoft desabilitou autenticação básica nesta conta. Esta conta só suporta OAuth2 — use Gmail ou outro provedor para campanhas.'
+        : /invalid login|authentication|credentials|535|534|530/i.test(msg)
         ? 'Credenciais inválidas ou autenticação falhou'
         : /connection|timeout|ECONNREFUSED|ETIMEDOUT/i.test(msg)
         ? 'Não foi possível conectar ao servidor SMTP. Verifique host e porta.'
