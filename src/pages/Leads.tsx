@@ -1274,8 +1274,44 @@ export default function LeadsPage() {
             </div>
           ) : (
             <>
-              {/* Table header */}
-              <div className="px-5 py-2.5 border-b flex items-center gap-3 bg-muted/30 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+              {/* Mobile: card list (< 768px) */}
+              <div className="md:hidden divide-y">
+                {leads.map(lead => (
+                  <button
+                    key={lead.id}
+                    onClick={() => setViewingLead(lead)}
+                    className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors"
+                  >
+                    <div
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
+                      style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                    >
+                      {lead.name.split(' ').slice(0, 2).map((n: string) => n[0]).join('').toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                        <span className="font-semibold text-sm truncate">{lead.name}</span>
+                        {lead.lead_score != null && (
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                            lead.lead_score >= 80 ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400' :
+                            lead.lead_score >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' :
+                            'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400'
+                          }`}>
+                            {lead.lead_score}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="truncate">{lead.phone ?? lead.email ?? '—'}</span>
+                        {lead.status && <span className="flex-shrink-0">· {lead.status}</span>}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Desktop/tablet: table header */}
+              <div className="hidden md:flex px-5 py-2.5 border-b items-center gap-3 bg-muted/30 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                 <button onClick={toggleAll} className="flex-shrink-0 w-9 flex justify-center">
                   {selected.size === leads.length && leads.length > 0
                     ? <CheckSquare size={15} className="text-brand-blue" />
@@ -1303,7 +1339,7 @@ export default function LeadsPage() {
                 <span className="w-16 text-right">Ações</span>
               </div>
 
-              <div className="divide-y">
+              <div className="hidden md:block divide-y">
                 {leads.map(lead => (
                   <LeadRow
                     key={lead.id}
