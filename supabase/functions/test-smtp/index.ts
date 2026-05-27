@@ -72,26 +72,33 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Microsoft SMTP requer LOGIN explícito — sem isso, nodemailer tenta XOAUTH2
+    // primeiro e a conexão pode ser recusada antes do fallback para senha de app.
+    const isOutlook = /outlook\.com|office365\.com/i.test(config.smtp_host ?? '')
     const transporter = nodemailer.createTransport({
       host: config.smtp_host,
       port: config.smtp_port,
       secure: config.smtp_port === 465,
-      auth: {
-        user: config.smtp_user,
-        pass: smtpPassword as string,
-      },
+      auth: isOutlook
+        ? { type: 'LOGIN', user: config.smtp_user, pass: smtpPassword as string }
+        : { user: config.smtp_user, pass: smtpPassword as string },
       tls: { rejectUnauthorized: false },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 15000,
     })
 
     try {
       await transporter.verify()
     } catch (smtpErr: unknown) {
-      // Logar o erro real, mas não expor detalhes técnicos para o cliente
-      console.error('SMTP verify failed:', smtpErr)
+      // Loga o erro técnico completo — visível apenas nos logs da Edge Function
+      console.error('SMTP verify failed:', JSON.stringify({
+        host: config.smtp_host,
+        port: config.smtp_port,
+        user: config.smtp_user,
+        error: smtpErr instanceof Error ? smtpErr.message : String(smtpErr),
+      }))
       const msg = smtpErr instanceof Error ? smtpErr.message : String(smtpErr)
-      // Erros comuns de credenciais / configuração — safe to show a hint
       const safeMsg = /invalid login|authentication|credentials|535|534|530/i.test(msg)
         ? 'Credenciais inválidas ou autenticação falhou'
         : /connection|timeout|ECONNREFUSED|ETIMEDOUT/i.test(msg)
