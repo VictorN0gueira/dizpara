@@ -7,6 +7,7 @@ import { BottomNav } from './BottomNav'
 import { MobileDrawer } from './MobileDrawer'
 import { SuspendedScreen } from './SuspendedScreen'
 import { MouseGlow } from '@/components/fx/MouseGlow'
+import { TermsGate } from '@/components/TermsGate'
 import { useOrg } from '@/contexts/OrgContext'
 
 export default function AppLayout() {
@@ -45,6 +46,9 @@ export default function AppLayout() {
 
   return (
     <div className="flex h-screen bg-white dark:bg-zinc-950 overflow-hidden">
+      {/* Aceite de termos LGPD — inescapável, z-[9999], bloqueia body scroll */}
+      <TermsGate />
+
       {/* Mouse-tracking glow — desliga em mobile + prefers-reduced-motion */}
       <MouseGlow color="rgba(0, 139, 254, 0.07)" size={720} intensity={1} />
       <Sidebar />

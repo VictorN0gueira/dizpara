@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
-import { supabase } from '@/lib/supabase'
+import { supabase, db } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
 import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
 
@@ -18,6 +18,8 @@ interface OrgContextValue {
   org: DbOrganization | null
   subscription: DbSubscription | null
   loading: boolean
+  termsAccepted: boolean
+  acceptTerms: () => Promise<void>
   leadsUsed: number
   leadsLimit: number          // limite base do plano (sem extras)
   extraLeads: number          // pacotes extras comprados, validos no ciclo atual
@@ -48,6 +50,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const [org, setOrg] = useState<DbOrganization | null>(null)
   const [subscription, setSubscription] = useState<DbSubscription | null>(null)
+  const [profile, setProfile] = useState<DbProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
   const prevUserIdRef = React.useRef<string | undefined>(undefined)
@@ -57,6 +60,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       prevUserIdRef.current = undefined
       setOrg(null)
       setSubscription(null)
+      setProfile(null)
       setLoading(false)
       return
     }
@@ -69,6 +73,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     if (userChanged) {
       setOrg(null)
       setSubscription(null)
+      setProfile(null)
       setLoading(true)
     } else if (!org) {
       setLoading(true)
@@ -90,6 +95,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
         setLoading(false)
         return
       }
+
+      setProfile(profile)
 
       const [orgRes, subRes] = await Promise.all([
         supabase.from('organizations').select('*').eq('id', profile.org_id).single(),
@@ -202,11 +209,25 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     ? Math.max(0, Math.ceil((gracePeriodEnd.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
     : 0
 
+  const termsAccepted = !loading && (profile?.accepted_terms_at != null)
+
+  async function acceptTerms() {
+    if (!user) return
+    const now = new Date().toISOString()
+    setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: '2026-05' } : p)
+    await db.from('profiles').update({
+      accepted_terms_at: now,
+      terms_version: '2026-05',
+    }).eq('id', user.id)
+  }
+
   return (
     <OrgContext.Provider value={{
       org,
       subscription,
       loading,
+      termsAccepted,
+      acceptTerms,
       leadsUsed,
       leadsLimit,
       extraLeads,

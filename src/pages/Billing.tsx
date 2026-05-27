@@ -775,12 +775,12 @@ export default function BillingPage() {
             const isDark = p.highlight
 
             return (
-              <div key={p.key} className="relative">
+              <div key={p.key} className="relative" style={{ isolation: 'isolate' }}>
                 {/* Halo pulsante no card destaque (Pro) — efeito breathe */}
                 {isDark && (
                   <div
                     aria-hidden="true"
-                    className="absolute -inset-1 rounded-[28px] opacity-60 blur-xl -z-10 animate-pulse"
+                    className="absolute inset-0 rounded-[24px] opacity-50 blur-2xl -z-10 animate-pulse"
                     style={{
                       background: 'linear-gradient(135deg, #008BFE 0%, #09C0E0 50%, #BCE34F 100%)',
                       animationDuration: '3s',
