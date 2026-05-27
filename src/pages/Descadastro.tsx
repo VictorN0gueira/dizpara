@@ -1,0 +1,18 @@
+export default function DescadastroPage() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+      <div className="bg-white rounded-2xl shadow-md p-10 max-w-md w-full text-center">
+        <div className="w-14 h-14 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-5">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        </div>
+        <h1 className="text-xl font-bold text-slate-900 mb-2">Descadastro confirmado</h1>
+        <p className="text-sm text-slate-500 leading-relaxed">
+          Você não receberá mais e-mails desta lista.<br />
+          Sua solicitação foi registrada com sucesso.
+        </p>
+      </div>
+    </div>
+  )
+}

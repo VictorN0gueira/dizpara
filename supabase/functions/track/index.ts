@@ -129,84 +129,77 @@ Deno.serve(async (req) => {
   if (unsubMatch) {
     const recipientId = unsubMatch[1]
 
-    const { data: recipient } = await sb
-      .from('campaign_recipients')
-      .select('lead_id, campaigns(org_id)')
-      .eq('id', recipientId)
-      .maybeSingle()
-
-    if (recipient?.lead_id) {
-      const { data: lead } = await sb
-        .from('leads')
-        .select('id, org_id, name, status, tags, notes')
-        .eq('id', recipient.lead_id)
+    try {
+      const { data: recipient, error: recipientErr } = await sb
+        .from('campaign_recipients')
+        .select('lead_id')
+        .eq('id', recipientId)
         .maybeSingle()
 
-      if (lead) {
-        const now = new Date()
-        const dateStr = now.toLocaleString('pt-BR', {
-          timeZone: 'America/Sao_Paulo',
-          day: '2-digit', month: '2-digit', year: 'numeric',
-          hour: '2-digit', minute: '2-digit',
-        })
-        const noteText = `🚫 Descadastrado via link no e-mail em ${dateStr}.\n\nO lead clicou em "Não tenho interesse" e não receberá mais e-mails desta organização.`
-        const existingNotes = ((lead.notes as string | null) ?? '').trim()
-        const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
-        const currentTags: string[] = (lead.tags as string[]) ?? []
-        const newTags = currentTags.includes('descartado-email')
-          ? currentTags
-          : [...currentTags, 'descartado-email']
+      if (recipientErr) console.error('[track/unsub] recipient fetch error:', recipientErr)
 
-        await Promise.all([
-          sb.from('leads').update({
-            status: 'descartado',
-            tags: newTags,
-            notes: updatedNotes,
-            unsubscribed_email: true,
-            unsubscribed_at: now.toISOString(),
-            unsubscribed_reason: 'manual_unsubscribe',
-          }).eq('id', lead.id).eq('org_id', lead.org_id),
-          sb.from('notifications').insert({
-            org_id: lead.org_id,
-            title: `${lead.name} se descadastrou`,
-            body: 'O lead clicou em "Não tenho interesse" no e-mail e foi movido para Descartado.',
-            type: 'info',
-            link: `/pipeline`,
-          }),
-        ])
+      const leadId = recipient?.lead_id as string | null
+      if (leadId) {
+        const { data: lead, error: leadErr } = await sb
+          .from('leads')
+          .select('id, org_id, name, tags, notes')
+          .eq('id', leadId)
+          .maybeSingle()
+
+        if (leadErr) console.error('[track/unsub] lead fetch error:', leadErr)
+
+        if (lead) {
+          const leadIdStr = String(lead.id)
+          const orgIdStr  = String(lead.org_id)
+
+          // Campos críticos: atualiza status e flags LGPD sem org_id na cláusula
+          // (service_role ignora RLS — org_id é desnecessário e pode silenciar o update)
+          const { error: updateErr } = await sb
+            .from('leads')
+            .update({
+              status: 'descartado',
+              unsubscribed_email: true,
+              unsubscribed_at: new Date().toISOString(),
+              unsubscribed_reason: 'manual_unsubscribe',
+            })
+            .eq('id', leadIdStr)
+
+          if (updateErr) {
+            console.error('[track/unsub] lead update error:', JSON.stringify(updateErr))
+          } else {
+            // Tags e nota: não-críticos, falha não reverte o descadastro
+            const currentTags: string[] = (lead.tags as string[]) ?? []
+            const newTags = currentTags.includes('descartado-email')
+              ? currentTags
+              : [...currentTags, 'descartado-email']
+
+            const now = new Date()
+            const d = now
+            const dateStr = `${d.getUTCDate().toString().padStart(2,'0')}/${(d.getUTCMonth()+1).toString().padStart(2,'0')}/${d.getUTCFullYear()} ${d.getUTCHours().toString().padStart(2,'0')}:${d.getUTCMinutes().toString().padStart(2,'0')}`
+            const noteText = `Descadastrado via link no e-mail em ${dateStr} UTC.\n\nO lead solicitou descadastro e nao recebera mais e-mails.`
+            const existingNotes = ((lead.notes as string | null) ?? '').trim()
+            const updatedNotes  = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+
+            sb.from('leads').update({ tags: newTags, notes: updatedNotes })
+              .eq('id', leadIdStr)
+              .then().catch((e: unknown) => console.error('[track/unsub] tags/notes error:', e))
+
+            await sb.from('notifications').insert({
+              org_id: orgIdStr,
+              title: `${String(lead.name)} se descadastrou`,
+              body: 'O lead clicou em "Nao tenho interesse" no e-mail e foi movido para Descartado.',
+              type: 'info',
+              link: `/pipeline`,
+            })
+          }
+        }
       }
+    } catch (err) {
+      console.error('[track/unsub] unexpected error:', err)
     }
 
-    // Página de confirmação — simples e clara
-    const html = `<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Descadastro confirmado</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      display: flex; align-items: center; justify-content: center; min-height: 100vh;
-      margin: 0; background: #f8fafc; color: #334155; }
-    .card { background: #fff; border-radius: 16px; padding: 40px 48px; max-width: 420px;
-      width: 100%; text-align: center; box-shadow: 0 4px 24px rgba(0,0,0,0.08); }
-    .icon { font-size: 40px; margin-bottom: 16px; }
-    h1 { font-size: 22px; font-weight: 700; margin: 0 0 10px; color: #0f172a; }
-    p { font-size: 14px; color: #64748b; line-height: 1.6; margin: 0; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div class="icon">✅</div>
-    <h1>Descadastro confirmado</h1>
-    <p>Você não receberá mais e-mails desta lista.<br>Sua solicitação foi registrada com sucesso.</p>
-  </div>
-</body>
-</html>`
-
-    return new Response(html, {
-      headers: { 'Content-Type': 'text/html; charset=utf-8' },
-    })
+    // Redireciona para página de confirmação no app (evita problemas de encoding no Edge Function)
+    return Response.redirect('https://dizpara.com/descadastro', 302)
   }
 
   return new Response('Not found', { status: 404 })
@@ -218,13 +211,15 @@ async function qualifyByEmailScore(
 ) {
   const { data: lead } = await sb
     .from('leads')
-    .select('id, org_id, name, status, tags, notes, lead_score')
+    .select('id, org_id, name, status, tags, notes, lead_score, unsubscribed_email')
     .eq('id', leadId)
     .maybeSingle()
 
   if (!lead) return
   if (lead.status !== 'em_contato') return
   if ((lead.lead_score ?? 0) < 75) return
+  // Não qualificar lead que já pediu descadastro
+  if (lead.unsubscribed_email) return
 
   const now = new Date()
   const dateStr = now.toLocaleDateString('pt-BR', {

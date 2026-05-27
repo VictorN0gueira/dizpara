@@ -17,6 +17,7 @@ import BlogPage from '@/pages/legal/Blog'
 import ParceirosPage from '@/pages/legal/Parceiros'
 import AfiliadosPage from '@/pages/legal/Afiliados'
 import ChangelogPage from '@/pages/legal/Changelog'
+import DescadastroPage from '@/pages/Descadastro'
 
 // Lazy — authenticated pages
 const AppLayout = lazy(() => import('@/components/layout/AppLayout'))
@@ -111,6 +112,7 @@ export default function App() {
         <Route path="/parceiros" element={<ParceirosPage />} />
         <Route path="/afiliados" element={<AfiliadosPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />
+        <Route path="/descadastro" element={<DescadastroPage />} />
 
         <Route
           path="/auth"
