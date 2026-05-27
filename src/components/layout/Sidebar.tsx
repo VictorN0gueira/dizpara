@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
   ChartBar,
@@ -11,8 +11,7 @@ import {
   Gear,
   CaretLeft,
   CaretRight,
-  // PaperPlaneTilt removido — substituído pelo <Logo /> com a marca nova
-
+  CaretDown,
   Lightning,
   Robot,
   Crown,
@@ -108,6 +107,7 @@ function isItemActive(href: string, pathname: string, search: string) {
 
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false)
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const location = useLocation()
   const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan } = useOrg()
   const { data: isPlatformAdmin } = usePlatformAdmin()
@@ -126,6 +126,33 @@ export default function Sidebar() {
     staleTime: 30_000,
   })
   const groups = isPlatformAdmin ? [...navGroups, adminGroup] : navGroups
+
+  // Auto-expande o grupo que contém a rota ativa (e.g., ao navegar via BottomNav)
+  useEffect(() => {
+    const allGroups = isPlatformAdmin ? [...navGroups, adminGroup] : navGroups
+    for (const group of allGroups) {
+      const hasActive = group.items.some(item =>
+        isItemActive(item.href, location.pathname, location.search)
+      )
+      if (hasActive) {
+        setCollapsedGroups(prev => {
+          if (!prev.has(group.label)) return prev // já expandido, sem re-render
+          const next = new Set(prev)
+          next.delete(group.label)
+          return next
+        })
+      }
+    }
+  }, [location.pathname, location.search, isPlatformAdmin])
+
+  function toggleGroup(label: string) {
+    setCollapsedGroups(prev => {
+      const next = new Set(prev)
+      if (next.has(label)) next.delete(label)
+      else next.add(label)
+      return next
+    })
+  }
 
   return (
     <aside
@@ -152,68 +179,95 @@ export default function Sidebar() {
       <nav className="flex-1 overflow-y-auto py-4 space-y-5 px-3">
         {groups.map((group) => {
           const isAdminGrp = group.accent === 'purple'
+          // Grupos só colapsam quando a sidebar está expandida (modo icon não tem labels)
+          const isGroupCollapsed = !collapsed && collapsedGroups.has(group.label)
+
           return (
           <div key={group.label} className={isAdminGrp ? 'pt-3 mt-3 border-t border-purple-500/20' : ''}>
             {!collapsed && (
-              <p className={cn(
-                'text-[10px] font-black uppercase tracking-[0.13em] px-2 mb-1.5 flex items-center gap-1',
-                isAdminGrp ? 'text-purple-500 dark:text-purple-400' : 'text-zinc-400 dark:text-zinc-600',
-              )}>
-                {isAdminGrp && <Shield size={10} weight="fill" />}
-                {group.label}
-              </p>
+              <button
+                onClick={() => toggleGroup(group.label)}
+                className={cn(
+                  'w-full text-[10px] font-black uppercase tracking-[0.13em] px-2 mb-1.5',
+                  'flex items-center justify-between gap-1 rounded-md py-0.5',
+                  'hover:opacity-70 active:opacity-50 transition-opacity cursor-pointer',
+                  isAdminGrp ? 'text-purple-500 dark:text-purple-400' : 'text-zinc-400 dark:text-zinc-600',
+                )}
+              >
+                <span className="flex items-center gap-1">
+                  {isAdminGrp && <Shield size={10} weight="fill" />}
+                  {group.label}
+                </span>
+                {isGroupCollapsed
+                  ? <CaretRight size={8} className="flex-shrink-0 opacity-50" />
+                  : <CaretDown  size={8} className="flex-shrink-0 opacity-50" />
+                }
+              </button>
             )}
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const active = isItemActive(item.href, location.pathname, location.search)
-                const isFavoritos = item.href === '/leads?fav=true'
-                const showBadge = isFavoritos && favoriteCount > 0 && !collapsed
-                return (
-                  <NavLink
-                    key={item.href}
-                    to={item.href}
-                    title={collapsed ? item.label : undefined}
-                    className={cn(
-                      'flex items-center rounded-xl px-2.5 py-2 text-sm font-semibold transition-all duration-150 group',
-                      active
-                        ? isAdminGrp
-                          ? 'bg-purple-600 text-white shadow-sm'
-                          : 'bg-brand-navy text-white shadow-sm'
-                        : isAdminGrp
-                          ? 'text-purple-600/80 dark:text-purple-400/80 hover:bg-purple-500/10 hover:text-purple-600 dark:hover:text-purple-300'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100',
-                      collapsed && 'justify-center px-0 w-10 h-10 mx-auto',
-                    )}
-                  >
-                    <item.icon
-                      size={18}
-                      weight={active || (isFavoritos && favoriteCount > 0) ? 'fill' : 'regular'}
-                      className={cn(
-                        'flex-shrink-0 transition-colors',
-                        !collapsed && 'mr-2.5',
-                        active
-                          ? 'text-white'
-                          : isFavoritos && favoriteCount > 0
-                            ? 'text-amber-400'
+
+            {/* Container animado com grid-template-rows — mais suave que max-height */}
+            <div
+              className="overflow-hidden"
+              style={{
+                display: 'grid',
+                gridTemplateRows: isGroupCollapsed ? '0fr' : '1fr',
+                transition: 'grid-template-rows 0.2s ease',
+              }}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <div className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const active = isItemActive(item.href, location.pathname, location.search)
+                    const isFavoritos = item.href === '/leads?fav=true'
+                    const showBadge = isFavoritos && favoriteCount > 0 && !collapsed
+                    return (
+                      <NavLink
+                        key={item.href}
+                        to={item.href}
+                        title={collapsed ? item.label : undefined}
+                        className={cn(
+                          'flex items-center rounded-xl px-2.5 py-2 text-sm font-semibold transition-all duration-150 group',
+                          active
+                            ? isAdminGrp
+                              ? 'bg-purple-600 text-white shadow-sm'
+                              : 'bg-brand-navy text-white shadow-sm'
                             : isAdminGrp
-                              ? 'text-purple-500/70 dark:text-purple-400/70 group-hover:text-purple-600 dark:group-hover:text-purple-300'
-                              : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
-                      )}
-                    />
-                    {!collapsed && (
-                      <span className="truncate flex-1">{item.label}</span>
-                    )}
-                    {showBadge && (
-                      <span className={cn(
-                        'ml-1 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full',
-                        active ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-                      )}>
-                        {favoriteCount}
-                      </span>
-                    )}
-                  </NavLink>
-                )
-              })}
+                              ? 'text-purple-600/80 dark:text-purple-400/80 hover:bg-purple-500/10 hover:text-purple-600 dark:hover:text-purple-300'
+                              : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100',
+                          collapsed && 'justify-center px-0 w-10 h-10 mx-auto',
+                        )}
+                      >
+                        <item.icon
+                          size={18}
+                          weight={active || (isFavoritos && favoriteCount > 0) ? 'fill' : 'regular'}
+                          className={cn(
+                            'flex-shrink-0 transition-colors',
+                            !collapsed && 'mr-2.5',
+                            active
+                              ? 'text-white'
+                              : isFavoritos && favoriteCount > 0
+                                ? 'text-amber-400'
+                                : isAdminGrp
+                                  ? 'text-purple-500/70 dark:text-purple-400/70 group-hover:text-purple-600 dark:group-hover:text-purple-300'
+                                  : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
+                          )}
+                        />
+                        {!collapsed && (
+                          <span className="truncate flex-1">{item.label}</span>
+                        )}
+                        {showBadge && (
+                          <span className={cn(
+                            'ml-1 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full',
+                            active ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+                          )}>
+                            {favoriteCount}
+                          </span>
+                        )}
+                      </NavLink>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
           </div>
           )
