@@ -152,50 +152,53 @@ Deno.serve(async (req) => {
           const leadIdStr = String(lead.id)
           const orgIdStr  = String(lead.org_id)
 
-          // Idempotência: ignora se já foi processado (pré-fetch de email clients / duplo clique)
-          if (lead.unsubscribed_email) {
-            console.log('[track/unsub] already unsubscribed, skipping:', leadIdStr)
-          } else {
-            // Campos críticos: atualiza status e flags LGPD sem org_id na cláusula
-            // (service_role ignora RLS — org_id é desnecessário e pode silenciar o update)
-            const { error: updateErr } = await sb
-              .from('leads')
-              .update({
-                status: 'descartado',
-                unsubscribed_email: true,
-                unsubscribed_at: new Date().toISOString(),
-                unsubscribed_reason: 'manual_unsubscribe',
-              })
+          // Atômica: atualiza apenas se o lead ainda NÃO está descartado.
+          // Usar status (não unsubscribed_email) como guarda — garante que um lead
+          // com status resetado manualmente mas unsubscribed_email=true ainda seja processado.
+          // O .select('id') retorna a linha se o UPDATE afetou alguma linha, null caso contrário.
+          const { data: updated, error: updateErr } = await sb
+            .from('leads')
+            .update({
+              status: 'descartado',
+              unsubscribed_email: true,
+              unsubscribed_at: new Date().toISOString(),
+              unsubscribed_reason: 'manual_unsubscribe',
+            })
+            .eq('id', leadIdStr)
+            .neq('status', 'descartado')
+            .select('id')
+            .maybeSingle()
+
+          if (updateErr) {
+            console.error('[track/unsub] lead update error:', JSON.stringify(updateErr))
+          } else if (updated) {
+            // Primeira vez (ou status foi resetado) — tags, nota e notificação
+            const currentTags: string[] = (lead.tags as string[]) ?? []
+            const newTags = currentTags.includes('descartado-email')
+              ? currentTags
+              : [...currentTags, 'descartado-email']
+
+            const now = new Date()
+            const d = now
+            const dateStr = `${d.getUTCDate().toString().padStart(2,'0')}/${(d.getUTCMonth()+1).toString().padStart(2,'0')}/${d.getUTCFullYear()} ${d.getUTCHours().toString().padStart(2,'0')}:${d.getUTCMinutes().toString().padStart(2,'0')}`
+            const noteText = `Descadastrado via link no e-mail em ${dateStr} UTC.\n\nO lead solicitou descadastro e nao recebera mais e-mails.`
+            const existingNotes = ((lead.notes as string | null) ?? '').trim()
+            const updatedNotes  = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+
+            sb.from('leads').update({ tags: newTags, notes: updatedNotes })
               .eq('id', leadIdStr)
+              .then().catch((e: unknown) => console.error('[track/unsub] tags/notes error:', e))
 
-            if (updateErr) {
-              console.error('[track/unsub] lead update error:', JSON.stringify(updateErr))
-            } else {
-              // Tags e nota: não-críticos, falha não reverte o descadastro
-              const currentTags: string[] = (lead.tags as string[]) ?? []
-              const newTags = currentTags.includes('descartado-email')
-                ? currentTags
-                : [...currentTags, 'descartado-email']
-
-              const now = new Date()
-              const d = now
-              const dateStr = `${d.getUTCDate().toString().padStart(2,'0')}/${(d.getUTCMonth()+1).toString().padStart(2,'0')}/${d.getUTCFullYear()} ${d.getUTCHours().toString().padStart(2,'0')}:${d.getUTCMinutes().toString().padStart(2,'0')}`
-              const noteText = `Descadastrado via link no e-mail em ${dateStr} UTC.\n\nO lead solicitou descadastro e nao recebera mais e-mails.`
-              const existingNotes = ((lead.notes as string | null) ?? '').trim()
-              const updatedNotes  = existingNotes ? `${existingNotes}\n${noteText}` : noteText
-
-              sb.from('leads').update({ tags: newTags, notes: updatedNotes })
-                .eq('id', leadIdStr)
-                .then().catch((e: unknown) => console.error('[track/unsub] tags/notes error:', e))
-
-              await sb.from('notifications').insert({
-                org_id: orgIdStr,
-                title: `${String(lead.name)} se descadastrou`,
-                body: 'O lead clicou em "Nao tenho interesse" no e-mail e foi movido para Descartado.',
-                type: 'info',
-                link: `/pipeline`,
-              })
-            }
+            await sb.from('notifications').insert({
+              org_id: orgIdStr,
+              title: `${String(lead.name)} se descadastrou`,
+              body: 'O lead clicou em "Nao tenho interesse" no e-mail e foi movido para Descartado.',
+              type: 'info',
+              link: `/pipeline`,
+            })
+          } else {
+            // Já descartado — pré-fetch ou duplo clique, ignora silenciosamente
+            console.log('[track/unsub] lead already descartado, skipping notification:', leadIdStr)
           }
         }
       }
