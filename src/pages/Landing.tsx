@@ -527,6 +527,13 @@ function ScrollTopButton() {
 export default function LandingPage() {
   useMeta({ canonical: 'https://dizpara.com/' })
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
+  const [scrolled, setScrolled] = useState(false)
+
+  useEffect(() => {
+    const handler = () => setScrolled(window.scrollY > 24)
+    window.addEventListener('scroll', handler, { passive: true })
+    return () => window.removeEventListener('scroll', handler)
+  }, [])
 
   return (
     <div className="min-h-screen bg-background overflow-x-hidden relative">
@@ -534,15 +541,25 @@ export default function LandingPage() {
       <MouseGlow color="rgba(0, 139, 254, 0.08)" size={720} intensity={1} />
 
       {/* ─── NAVBAR ─── */}
-      <header className="sticky top-0 z-50 border-b border-border/40 bg-white/90 backdrop-blur-md">
+      <header
+        className={`sticky top-0 z-50 transition-all duration-300 ${
+          scrolled
+            ? 'bg-white/92 backdrop-blur-md border-b border-border/40 shadow-sm'
+            : 'bg-transparent border-b border-transparent'
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          {/* Logo */}
-          <div className="flex items-center gap-2">
+          {/* Logo — clica e sobe ao topo */}
+          <button
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="flex items-center gap-2 cursor-pointer"
+            aria-label="Ir ao topo"
+          >
             <div style={{ boxShadow: '0 0 14px rgba(9,192,224,0.4)' }} className="rounded-lg">
               <Logo variant="badge" size={32} />
             </div>
             <span className="font-extrabold text-lg" style={{ color: '#0A0A93' }}>DizPara</span>
-          </div>
+          </button>
 
           {/* Nav */}
           <nav className="hidden md:flex items-center gap-7 text-sm text-muted-foreground font-medium">

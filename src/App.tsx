@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { Logo } from '@/components/ui/Logo'
 import { CookieNotice } from '@/components/CookieNotice'
+import { ScrollToTop } from '@/components/ScrollToTop'
 
 // Eager — public pages
 import LandingPage from '@/pages/Landing'
@@ -89,6 +90,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <Routes>
         <Route
           path="/"
