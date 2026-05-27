@@ -111,6 +111,11 @@ function EmailSection() {
   })
 
   async function onSubmit(data: SmtpForm) {
+    const userLower = data.smtp_user.trim().toLowerCase()
+    if (configs?.some(c => c.smtp_user?.toLowerCase() === userLower)) {
+      toast.error('Esta conta de email já está conectada nesta organização.')
+      return
+    }
     const { error } = await db.from('email_configs').insert({
       org_id: org!.id,
       name: data.name,
@@ -216,6 +221,7 @@ function EmailSection() {
         open={showGmailWizard}
         onClose={() => setShowGmailWizard(false)}
         orgId={org?.id ?? null}
+        existingEmails={configs?.map(c => c.smtp_user?.toLowerCase() ?? '') ?? []}
         onConnected={() => {
           qc.invalidateQueries({ queryKey: ['email-configs'] })
         }}
@@ -384,11 +390,12 @@ function EmailSection() {
 // O usuário precisa ter 2FA ativo, senão Google não libera senha de app.
 
 function GmailWizard({
-  open, onClose, orgId, onConnected,
+  open, onClose, orgId, existingEmails = [], onConnected,
 }: {
   open: boolean
   onClose: () => void
   orgId: string | null
+  existingEmails?: string[]
   onConnected: () => void
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1)
@@ -440,6 +447,10 @@ function GmailWizard({
     if (!orgId) { setSubmitError('Organização não carregada'); return }
     if (!isValidEmail || !isValidPwd || !isValidName) {
       setSubmitError('Preencha todos os campos corretamente')
+      return
+    }
+    if (!createdId && existingEmails.includes(emailTrim)) {
+      setSubmitError('Esta conta Gmail já está conectada nesta organização.')
       return
     }
     setSubmitError(null)
