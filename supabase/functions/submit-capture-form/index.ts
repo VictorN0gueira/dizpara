@@ -45,7 +45,7 @@ serve(async (req) => {
 
   if (!body || typeof body !== 'object') return json({ error: 'Payload inválido' }, 400)
 
-  const { slug, fields } = body as Record<string, unknown>
+  const { slug, fields, consent_given, consent_at } = body as Record<string, unknown>
 
   if (typeof slug !== 'string' || !slug) return json({ error: 'slug inválido' }, 400)
   if (!isValidSlug(slug)) return json({ error: 'Slug contém caracteres inválidos' }, 400)
@@ -205,6 +205,8 @@ serve(async (req) => {
       tags: [],
       status: 'novo',
       custom_fields,
+      consent_given: consent_given === true,
+      consent_at: typeof consent_at === 'string' ? consent_at : null,
     }).select('id').single()
 
     if (leadErr) {

@@ -27,6 +27,7 @@ import {
   GoogleLogo,
   FileText,
   DownloadSimple,
+  Info,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -600,6 +601,9 @@ export default function LeadsPage() {
   )
   const [page, setPage] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [showLegalBanner, setShowLegalBanner] = useState(
+    () => localStorage.getItem('leads-legal-banner-closed') !== 'true'
+  )
   const [showSearch, setShowSearch] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
@@ -945,6 +949,33 @@ export default function LeadsPage() {
 
       {/* Buscas agendadas — só aparece se houver alguma ativa ou pendente de visualização */}
       <ScheduledSearchesSection />
+
+      {/* Banner LGPD — base legal dos dados do Google Maps */}
+      {showLegalBanner && (
+        <div className="flex items-start gap-3 p-3.5 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-xl">
+          <Info size={14} className="text-brand-blue flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 text-xs text-blue-800 dark:text-blue-300 space-y-0.5">
+            <p className="font-semibold">Base legal — dados coletados do Google Maps</p>
+            <p className="leading-relaxed">
+              Os dados capturados são informações públicas de estabelecimentos comerciais
+              (nome, contato, endereço). A prospecção B2B com dados públicos é permitida
+              pela LGPD com base em <strong>legítimo interesse comercial (Art. 7º, IX)</strong>.
+              Todo e-mail enviado inclui link de descadastro. O operador é responsável
+              por contatar apenas estabelecimentos empresariais, não pessoas físicas.
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              localStorage.setItem('leads-legal-banner-closed', 'true')
+              setShowLegalBanner(false)
+            }}
+            className="text-blue-400 hover:text-blue-600 flex-shrink-0"
+            aria-label="Fechar"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

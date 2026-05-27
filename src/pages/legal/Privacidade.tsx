@@ -23,6 +23,10 @@ Dados coletados automaticamente:
 • Tipo de navegador e sistema operacional
 • Páginas visitadas e ações realizadas dentro da plataforma (logs de uso)
 • Data e hora de acessos
+• Rastreamento de e-mails enviados: e-mails de campanha contêm um pixel de rastreamento (imagem 1×1 invisível) para detectar abertura, e links rastreados para registrar cliques — permitindo medir o engajamento das campanhas. Você pode optar por não receber mais comunicações clicando em "Descadastrar-me" em qualquer e-mail recebido.
+
+Dados de formulários públicos:
+• Dados preenchidos em formulários criados por clientes da DizPara (nome, e-mail, telefone, etc.) são armazenados e disponibilizados ao responsável pelo formulário para fins de contato comercial, com base no consentimento dado no momento do preenchimento.
 
 Dados de terceiros:
 • Informações de empresas obtidas via Google Maps Places API (nome, telefone, e-mail, endereço, website, avaliação, Place ID)`,
@@ -49,6 +53,10 @@ Dados de terceiros:
 • Stripe Inc.: processamento de pagamentos (certificação PCI DSS nível 1)
 • Google LLC: API de busca de leads (Places API)
 • Evolution API: gateway WhatsApp (somente dados necessários para disparo)
+• Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha é enviado, sem dados de identificação pessoal de leads (nome, e-mail, CPF ou telefone). Certificação SOC 2 Type II.
+• OpenAI LLC (EUA): qualificação automática de leads via WhatsApp — apenas histórico de conversa sanitizado, sem dados de identificação direta do lead. Certificação SOC 2 Type II.
+
+Transferência internacional: Anthropic e OpenAI processam dados nos EUA com base em legítimo interesse (LGPD art. 7º, IX). Dados de identificação direta (nome, e-mail, CPF, telefone) nunca são transmitidos a modelos de IA.
 
 Não vendemos, alugamos ou compartilhamos seus dados com anunciantes ou parceiros comerciais.`,
   },
@@ -90,7 +98,7 @@ Para exercer seus direitos: contato@vnone.com.br — respondemos em até 15 dias
     title: '10. Alterações nesta política',
     body: `Podemos atualizar esta política periodicamente. Em caso de mudanças materiais, notificaremos por e-mail com 30 dias de antecedência. O uso continuado após a vigência constitui aceite.
 
-Última atualização: 16 de maio de 2026.`,
+Última atualização: 27 de maio de 2026.`,
   },
 ]
 
@@ -117,7 +125,7 @@ export default function PrivacidadePage() {
               <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 16 de maio de 2026</p>
+          <p className="text-white/60">Última atualização: 27 de maio de 2026</p>
         </div>
       </section>
 

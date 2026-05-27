@@ -438,9 +438,11 @@ function DataRetentionSection() {
 export default function SettingsPage() {
   const { user, signOut } = useAuth()
   const { org, refetch } = useOrg()
+  const { confirm, dialog } = useAlertDialog()
 
   const [profileSaving, setProfileSaving] = useState(false)
   const [orgSaving, setOrgSaving] = useState(false)
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false)
   const [avatarUploading, setAvatarUploading] = useState(false)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(
     (user?.user_metadata?.avatar_url as string | undefined) ?? null
@@ -552,8 +554,44 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleDeleteAccount() {
+    const confirmed = await confirm({
+      title: 'Deletar conta permanentemente?',
+      description:
+        'Todos os seus dados, organização, leads, campanhas e configurações serão ' +
+        'apagados permanentemente. Esta ação não pode ser desfeita.',
+      confirmLabel: 'Sim, deletar tudo',
+      confirmVariant: 'destructive',
+    })
+    if (!confirmed) return
+
+    setIsDeletingAccount(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Sessão expirada')
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/delete-account`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+            apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          },
+        }
+      )
+      const json = await res.json()
+      if (!json.ok) throw new Error(json.error ?? 'Falha ao deletar conta')
+      toast.success('Conta deletada com sucesso.')
+      await signOut()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao deletar conta')
+      setIsDeletingAccount(false)
+    }
+  }
+
   return (
     <div className="max-w-4xl space-y-8">
+      {dialog}
       {cropSrc && (
         <AvatarCropModal
           imageSrc={cropSrc}
@@ -715,30 +753,18 @@ export default function SettingsPage() {
           <p className="text-xs font-semibold text-destructive uppercase tracking-wider">Zona de risco</p>
         </div>
         <div className="px-6">
-          <SettingRow label="Excluir conta" description="Remove permanentemente sua conta e todos os dados associados. Esta ação é irreversível.">
-            <div className="space-y-3">
-              <Button
-                variant="outline"
-                size="sm"
-                className="border-destructive/30 text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                onClick={() => toast.error('Para excluir sua conta, entre em contato com o suporte.', {
-                  description: 'Envie um e-mail para suporte@dizpara.com.br com o assunto "Excluir conta".',
-                  duration: 8000,
-                })}
-              >
-                <Warning size={14} weight="fill" />
-                Excluir conta
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                Para solicitar a exclusão, envie um e-mail para{' '}
-                <a
-                  href="mailto:suporte@dizpara.com.br?subject=Excluir%20conta"
-                  className="text-brand-blue hover:underline"
-                >
-                  suporte@dizpara.com.br
-                </a>
-              </p>
-            </div>
+          <SettingRow label="Excluir conta" description="Remove permanentemente sua conta, organização, leads, campanhas e todos os dados associados. Esta ação é irreversível e não pode ser desfeita.">
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleDeleteAccount}
+              disabled={isDeletingAccount}
+            >
+              {isDeletingAccount
+                ? <CircleNotch size={14} className="animate-spin mr-1" />
+                : <Warning size={14} weight="fill" />}
+              {isDeletingAccount ? 'Deletando...' : 'Deletar minha conta'}
+            </Button>
           </SettingRow>
         </div>
       </div>

@@ -214,6 +214,7 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [emailSent, setEmailSent] = useState<'signup' | 'forgot' | null>(null)
+  const [termsAccepted, setTermsAccepted] = useState(false)
 
   const loginForm = useForm<LoginForm>({ resolver: zodResolver(loginSchema) })
   const signupForm = useForm<SignupForm>({ resolver: zodResolver(signupSchema) })
@@ -228,10 +229,17 @@ export default function AuthPage() {
 
   async function handleSignup(data: SignupForm) {
     setLoading(true)
-    const { error } = await supabase.auth.signUp({
+    const { data: signUpData, error } = await supabase.auth.signUp({
       email: data.email, password: data.password,
       options: { data: { name: data.name, company: data.company } },
     })
+    if (!error && signUpData?.user?.id) {
+      await supabase.from('profiles').upsert({
+        id: signUpData.user.id,
+        accepted_terms_at: new Date().toISOString(),
+        terms_version: '2026-05',
+      }, { onConflict: 'id' })
+    }
     setLoading(false)
     if (error) {
       const msg = /already registered|already exists/i.test(error.message)
@@ -577,21 +585,33 @@ export default function AuthPage() {
                           />
                         </div>
 
-                        <p className="text-[11px] leading-relaxed" style={{ color: 'rgba(255,255,255,0.60)' }}>
-                          Ao criar uma conta você concorda com os{' '}
-                          <Link to="/termos" className="underline hover:text-white transition-colors" style={{ color: 'rgba(255,255,255,0.7)' }}>
-                            termos de uso
-                          </Link>{' '}e{' '}
-                          <Link to="/privacidade" className="underline hover:text-white transition-colors" style={{ color: 'rgba(255,255,255,0.7)' }}>
-                            política de privacidade
-                          </Link>.
-                        </p>
+                        <div className="flex items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            id="lgpd-accept"
+                            checked={termsAccepted}
+                            onChange={e => setTermsAccepted(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 flex-shrink-0 cursor-pointer rounded"
+                            style={{ accentColor: '#09C0E0' }}
+                          />
+                          <label htmlFor="lgpd-accept" className="text-[11px] leading-relaxed cursor-pointer" style={{ color: 'rgba(255,255,255,0.60)' }}>
+                            Li e concordo com os{' '}
+                            <Link to="/termos" target="_blank" rel="noopener noreferrer" className="underline hover:text-white transition-colors" style={{ color: 'rgba(255,255,255,0.8)' }}>
+                              Termos de Uso
+                            </Link>
+                            {' '}e a{' '}
+                            <Link to="/privacidade" target="_blank" rel="noopener noreferrer" className="underline hover:text-white transition-colors" style={{ color: 'rgba(255,255,255,0.8)' }}>
+                              Política de Privacidade
+                            </Link>
+                            , incluindo o tratamento dos meus dados conforme a LGPD (Lei 13.709/2018).
+                          </label>
+                        </div>
 
                         <motion.button
                           whileHover={{ scale: 1.01 }}
                           whileTap={{ scale: 0.98 }}
                           type="submit"
-                          disabled={loading}
+                          disabled={loading || !termsAccepted}
                           className="w-full h-11 rounded-xl text-sm font-bold text-white transition-all disabled:opacity-60"
                           style={{
                             background: 'linear-gradient(135deg, #008BFE 0%, #09C0E0 100%)',

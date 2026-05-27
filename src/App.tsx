@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { Logo } from '@/components/ui/Logo'
+import { CookieNotice } from '@/components/CookieNotice'
 
 // Eager — public pages
 import LandingPage from '@/pages/Landing'
@@ -157,6 +158,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
       </Routes>
+      <CookieNotice />
     </BrowserRouter>
   )
 }

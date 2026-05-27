@@ -16,12 +16,12 @@ interface TrackingLink { id: string; original: string }
 
 // Injeta pixel 1×1 e reescreve links HTTP(S) para rastreamento de cliques.
 // Retorna o HTML modificado e a lista de links a serem persistidos.
-// O link de descadastro só é incluído em campanhas de prospecção (não marketing/broadcast).
+// Todas as campanhas de e-mail incluem o footer de descadastro (LGPD Art. 7º I).
 function buildTrackedHtml(
   html: string,
   recipientId: string,
   baseUrl: string,
-  campaignType: string,
+  _campaignType: string,
 ): { html: string; links: TrackingLink[] } {
   const links: TrackingLink[] = []
   const trackBase = `${baseUrl}/functions/v1/track`
@@ -35,11 +35,9 @@ function buildTrackedHtml(
 
   const pixel = `<img src="${trackBase}/p/${recipientId}" width="1" height="1" border="0" alt="" style="display:none;mso-hide:all">`
 
-  let footer: string
-  if (campaignType === 'prospecting') {
-    // Prospecção: inclui link de descadastro (LGPD — lead pode optar por não receber mais)
-    const unsubscribeUrl = `${trackBase}/u/${recipientId}`
-    footer = `${pixel}
+  // LGPD Art. 7º I: todo e-mail comercial deve incluir link de descadastro
+  const unsubscribeUrl = `${trackBase}/u/${recipientId}`
+  const footer = `${pixel}
 <div style="margin-top:40px;padding-top:20px;border-top:1px solid #e2e8f0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
   <p style="font-size:13px;color:#64748b;margin:0 0 14px 0;line-height:1.6;">
     Não quer mais receber nossos e-mails?
@@ -49,10 +47,6 @@ function buildTrackedHtml(
     Descadastrar-me desta lista
   </a>
 </div>`
-  } else {
-    // Marketing/broadcast: apenas pixel de rastreamento, sem opção de descadastro via kanban
-    footer = pixel
-  }
 
   if (/<\/body>/i.test(result)) {
     result = result.replace(/<\/body>/i, `${footer}</body>`)

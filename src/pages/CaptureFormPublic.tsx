@@ -433,7 +433,7 @@ export default function CaptureFormPublic() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${SUPABASE_ANON}`,
         },
-        body: JSON.stringify({ slug, fields: values }),
+        body: JSON.stringify({ slug, fields: values, consent_given: true, consent_at: new Date().toISOString() }),
       })
       const data = await res.json()
       if (!res.ok) { setSubmitError(data.error ?? 'Erro ao enviar. Tente novamente.'); return }
@@ -601,6 +601,19 @@ export default function CaptureFormPublic() {
                     </p>
                   )}
 
+                  {/* Aviso LGPD — exibido apenas no último passo antes do envio */}
+                  {step >= totalFields && (
+                    <p className={`text-[11px] leading-relaxed text-center px-2 ${isDark ? 'text-white/45' : 'text-zinc-400'}`}>
+                      Ao enviar este formulário, você concorda que seus dados serão armazenados e
+                      utilizados pelo responsável desta página para contato comercial, conforme a{' '}
+                      <a href="/privacidade" target="_blank" rel="noopener noreferrer"
+                         className={`underline ${isDark ? 'hover:text-white/70' : 'hover:text-zinc-600'}`}>
+                        Política de Privacidade
+                      </a>{' '}
+                      (LGPD — Lei 13.709/2018).
+                    </p>
+                  )}
+
                   {/* Botão de avanço — oculto para tipos de auto-avanço (exceto no último campo após seleção) */}
                   {!isAutoAdvance && (
                     <div className="flex items-center gap-4 mt-2">
@@ -706,6 +719,16 @@ export default function CaptureFormPublic() {
                 <p className="text-xs text-red-500">{submitError}</p>
               </div>
             )}
+
+            <p className={`text-[11px] leading-relaxed text-center px-2 ${isDark ? 'text-white/45' : 'text-zinc-400'}`}>
+              Ao enviar este formulário, você concorda que seus dados serão armazenados e
+              utilizados pelo responsável desta página para contato comercial, conforme a{' '}
+              <a href="/privacidade" target="_blank" rel="noopener noreferrer"
+                 className={`underline ${isDark ? 'hover:text-white/70' : 'hover:text-zinc-600'}`}>
+                Política de Privacidade
+              </a>{' '}
+              (LGPD — Lei 13.709/2018).
+            </p>
 
             <button
               type="submit"
