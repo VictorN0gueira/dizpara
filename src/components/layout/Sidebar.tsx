@@ -107,7 +107,14 @@ function isItemActive(href: string, pathname: string, search: string) {
 
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false)
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem('sidebar-collapsed-groups')
+      return saved ? new Set<string>(JSON.parse(saved) as string[]) : new Set()
+    } catch {
+      return new Set()
+    }
+  })
   const location = useLocation()
   const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan } = useOrg()
   const { data: isPlatformAdmin } = usePlatformAdmin()
@@ -144,6 +151,11 @@ export default function Sidebar() {
       }
     }
   }, [location.pathname, location.search, isPlatformAdmin])
+
+  // Persiste no localStorage — sobrevive a reloads (localStorage NÃO é afetado por Clear Cache de rede)
+  useEffect(() => {
+    localStorage.setItem('sidebar-collapsed-groups', JSON.stringify([...collapsedGroups]))
+  }, [collapsedGroups])
 
   function toggleGroup(label: string) {
     setCollapsedGroups(prev => {
@@ -190,8 +202,8 @@ export default function Sidebar() {
                 className={cn(
                   'w-full text-[10px] font-black uppercase tracking-[0.13em] px-2 mb-1.5',
                   'flex items-center justify-between gap-1 rounded-md py-0.5',
-                  'hover:opacity-70 active:opacity-50 transition-opacity cursor-pointer',
-                  isAdminGrp ? 'text-purple-500 dark:text-purple-400' : 'text-zinc-400 dark:text-zinc-600',
+                  'hover:bg-zinc-100 dark:hover:bg-zinc-800/60 active:opacity-70 transition-colors cursor-pointer',
+                  isAdminGrp ? 'text-purple-500 dark:text-purple-400' : 'text-zinc-400 dark:text-zinc-500',
                 )}
               >
                 <span className="flex items-center gap-1">
@@ -199,8 +211,14 @@ export default function Sidebar() {
                   {group.label}
                 </span>
                 {isGroupCollapsed
-                  ? <CaretRight size={8} className="flex-shrink-0 opacity-50" />
-                  : <CaretDown  size={8} className="flex-shrink-0 opacity-50" />
+                  ? <CaretRight size={10} weight="bold" className={cn(
+                      'flex-shrink-0 transition-transform',
+                      isAdminGrp ? 'text-purple-400 dark:text-purple-500' : 'text-zinc-400 dark:text-zinc-500',
+                    )} />
+                  : <CaretDown  size={10} weight="bold" className={cn(
+                      'flex-shrink-0 transition-transform',
+                      isAdminGrp ? 'text-purple-400 dark:text-purple-500' : 'text-zinc-400 dark:text-zinc-500',
+                    )} />
                 }
               </button>
             )}
