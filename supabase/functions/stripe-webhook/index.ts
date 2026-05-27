@@ -144,7 +144,27 @@ Deno.serve(async (req) => {
     case 'checkout.session.completed': {
       const session = event.data.object as Stripe.Checkout.Session
       const orgId = session.metadata?.org_id
-      if (!orgId) break
+
+      // Valida UUID — rejeita metadata adulterado
+      if (!orgId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) {
+        console.error(`[stripe-webhook] checkout.session.completed: org_id inválido '${orgId ?? 'null'}'`)
+        break
+      }
+      // Cross-check: customer existente no banco deve pertencer à mesma org do metadata
+      {
+        const customerId = session.customer as string
+        if (customerId) {
+          const { data: existingSub } = await supabase
+            .from('subscriptions')
+            .select('org_id')
+            .eq('stripe_customer_id', customerId)
+            .maybeSingle()
+          if (existingSub && existingSub.org_id !== orgId) {
+            console.error(`[stripe-webhook] SECURITY org_id mismatch: metadata=${orgId} banco=${existingSub.org_id} customer=${customerId}`)
+            break
+          }
+        }
+      }
 
       // Bifurcacao: mode='payment' = topup avulso de leads (one-time),
       // mode='subscription' = primeira compra/upgrade de plano recorrente.

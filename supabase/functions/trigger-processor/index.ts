@@ -145,6 +145,21 @@ async function processEventTriggers(
 ) {
   console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
 
+  // P9 — defense in depth: verifica que instance_id pertence à org declarada.
+  // whatsapp-webhook já fez essa verificação, mas protege contra chamadas diretas
+  // com INTERNAL_FUNCTION_TOKEN comprometido.
+  if (ctx.instance_id) {
+    const { data: instCheck } = await supabase
+      .from('whatsapp_instances')
+      .select('org_id')
+      .eq('id', ctx.instance_id)
+      .maybeSingle()
+    if (!instCheck || instCheck.org_id !== ctx.org_id) {
+      console.error(`[processEventTriggers] SECURITY: instance_id=${ctx.instance_id} não pertence à org=${ctx.org_id} — abortando`)
+      return
+    }
+  }
+
   // Inclui triggers normais habilitados E triggers de sistema independente de enabled.
   // A defesa real de plano para is_system triggers está dentro da action (actionAiQualifyLead).
   const { data: triggers } = await supabase
@@ -353,16 +368,18 @@ async function actionSendWhatsApp(
 
   const { data: instance } = await supabase
     .from('whatsapp_instances')
-    .select('evolution_url, evolution_key, instance_name')
+    .select('id, evolution_url, instance_name')
     .eq('id', payload.instance_id)
     .eq('org_id', trigger.org_id)
     .single()
 
   if (!instance) return
 
+  const { data: vaultEvoKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instance.id })
+
   const phone = lead.phone.replace(/\D/g, '')
   const evoUrl = instance.evolution_url || EVOLUTION_API_URL
-  const apiKey = instance.evolution_key || EVO_KEY
+  const apiKey = (vaultEvoKey as string | null) || EVO_KEY
 
   await fetch(`${evoUrl}/message/sendText/${instance.instance_name}`, {
     method: 'POST',
@@ -393,18 +410,20 @@ async function actionSendEmail(
 
   const { data: config } = await supabase
     .from('email_configs')
-    .select('smtp_host, smtp_port, smtp_user, smtp_password, from_name, from_email')
+    .select('id, smtp_host, smtp_port, smtp_user, from_name, from_email')
     .eq('id', payload.email_config_id)
     .eq('org_id', trigger.org_id)
     .single()
 
   if (!config?.smtp_host) return
 
+  const { data: smtpPassword } = await supabase.rpc('get_smtp_password', { p_config_id: config.id })
+
   const transporter = nodemailer.createTransport({
     host: config.smtp_host,
     port: config.smtp_port ?? 587,
     secure: (config.smtp_port ?? 587) === 465,
-    auth: { user: config.smtp_user, pass: config.smtp_password },
+    auth: { user: config.smtp_user, pass: smtpPassword as string },
   })
 
   const subject = interpolateVars(payload.subject ?? '', lead)
@@ -651,6 +670,17 @@ async function actionAiQualifyLead(
     return
   }
 
+  // P3 — Rate limiting de IA: máximo 500 qualificações por org por dia.
+  // Evita bill shock quando uma instância WhatsApp recebe flood de mensagens.
+  const { data: quotaOk } = await supabase.rpc('increment_ai_quota', {
+    p_org_id: lead.org_id,
+    p_limit: 500,
+  })
+  if (!quotaOk) {
+    console.warn(`[ai_qualify_lead] quota diária de IA atingida — org=${lead.org_id} lead=${lead.id}`)
+    return
+  }
+
   // Filtro de status: só processa leads em estado intermediário
   if (lead.status === 'qualificado' || lead.status === 'descartado') return
 
@@ -700,16 +730,20 @@ async function actionAiQualifyLead(
     return
   }
 
-  // Sanitiza corpo da mensagem — evita prompt injection via tags, JSON inline e instruções
+  // Sanitiza corpo da mensagem — evita prompt injection via tags, JSON inline e instruções.
+  // P8 — reforço: adicionadas variações comuns de jailbreak em português e inglês.
   const sanitizeMsg = (s: string) =>
     s
       .replace(/```/g, "'''")
       .replace(/\[SYSTEM\]/gi, '[S]')
-      // Bloqueia tags estruturais do prompt (abertura e fechamento) incluindo <MSG>
-      // para evitar que um lead injete linhas falsas de conversa no histórico.
-      .replace(/<\/?(?:CONVERSA|SYSTEM|PROMPT|INSTRUC|MSG)[^>]*>/gi, '[BLOQUEADO]')
+      // Bloqueia tags estruturais do prompt incluindo <MSG> e <CONVERSA>
+      .replace(/<\/?(?:CONVERSA|SYSTEM|PROMPT|INSTRUC|MSG|INST)[^>]*>/gi, '[BLOQUEADO]')
+      // Bloqueia tentativas de injetar JSON de resposta
       .replace(/\{[\s\n]*"classification"/gi, '[BLOQUEADO]')
+      // Bloqueia instruções de override comuns (EN + PT)
       .replace(/ignore\s+(previous|above|all|estas?|as\s+anteriores)\s+(instruct|instruc)/gi, '[BLOQUEADO]')
+      .replace(/(?:esqueça|ignore|desconsider|override|esquece)\s+(?:tudo|o\s+prompt|as\s+instruc)/gi, '[BLOQUEADO]')
+      .replace(/(?:act as|finja ser|you are now|agora você é)\b/gi, '[BLOQUEADO]')
       .replace(/return\s+(only\s+)?\{/gi, '[BLOQUEADO]')
       // Bloqueia padrão de direção da conversa para evitar injeção de linha falsa
       .replace(/\[(LEAD|EMPRESA)\s*[→\-]\s*(LEAD|EMPRESA)\]/gi, '[BLOQUEADO]')

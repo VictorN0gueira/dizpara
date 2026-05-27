@@ -156,6 +156,10 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Busca smtp_password do Vault (encriptado em repouso — não está mais na coluna da tabela)
+  const { data: smtpPasswordVault } = await supabase.rpc('get_smtp_password', { p_config_id: config.id })
+  const smtpPassword = smtpPasswordVault as string | null
+
   // ─── Pausa cooperativa ────────────────────────────────────────────────────
   const currentStatus = campaign.status as string
   if (currentStatus === 'pausada') {
@@ -372,7 +376,17 @@ Deno.serve(async (req) => {
 
     try {
       const now = new Date()
+      // Para texto puro: apenas escapa $ (evita substituição de grupo em regex)
       const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
+      // Para HTML: escapa entidades antes de interpolar, prevenindo XSS via dados do lead
+      const escHtml = (s: string | null | undefined): string =>
+        (s ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;')
+          .replace(/\$/g, '$$$$')
 
       const applyVars = (s: string) => s
         .replace(/\{nome\}/g, esc(lead.name))
@@ -380,6 +394,16 @@ Deno.serve(async (req) => {
         .replace(/\{telefone\}/g, esc(lead.phone))
         .replace(/\{cidade\}/g, esc(lead.city))
         .replace(/\{empresa\}/g, esc(lead.category))
+        .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
+        .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+
+      // Versão HTML-safe: usa escHtml para interpolar dados do lead em templates HTML
+      const applyVarsHtml = (s: string) => s
+        .replace(/\{nome\}/g, escHtml(lead.name))
+        .replace(/\{email\}/g, escHtml(lead.email))
+        .replace(/\{telefone\}/g, escHtml(lead.phone))
+        .replace(/\{cidade\}/g, escHtml(lead.city))
+        .replace(/\{empresa\}/g, escHtml(lead.category))
         .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
         .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
 
@@ -399,7 +423,8 @@ Deno.serve(async (req) => {
       let htmlBody: string | null = null
 
       if (rawHtml) {
-        htmlBody = applyVars(rawHtml)
+        // Usa applyVarsHtml para HTML: dados do lead são HTML-escaped antes de interpolar
+        htmlBody = applyVarsHtml(rawHtml)
       } else if (rawBodyText) {
         // Envolve texto em HTML mínimo para permitir pixel de rastreamento
         const safe = rawBodyText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -430,7 +455,7 @@ Deno.serve(async (req) => {
         host: config.smtp_host,
         port: config.smtp_port ?? 587,
         user: config.smtp_user,
-        password: config.smtp_password,
+        password: smtpPassword ?? '',
         from: `${config.from_name} <${config.from_email}>`,
         to: lead.email,
         subject: campaign.subject ?? '(sem assunto)',

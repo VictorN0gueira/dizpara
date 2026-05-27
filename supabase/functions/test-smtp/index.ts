@@ -54,12 +54,15 @@ Deno.serve(async (req) => {
 
     const { data: config, error: configErr } = await adminClient
       .from('email_configs')
-      .select('*')
+      .select('id, smtp_host, smtp_port, smtp_user, from_name, from_email')
       .eq('id', config_id)
       .eq('org_id', profile.org_id)
       .single()
 
     if (configErr || !config) throw new Error('Configuração não encontrada')
+
+    // Busca senha do Vault (encriptada em repouso — não está mais na coluna da tabela)
+    const { data: smtpPassword } = await adminClient.rpc('get_smtp_password', { p_config_id: config.id })
 
     // Bloquear hosts privados (SSRF)
     if (isPrivateHost(config.smtp_host)) {
@@ -75,7 +78,7 @@ Deno.serve(async (req) => {
       secure: config.smtp_port === 465,
       auth: {
         user: config.smtp_user,
-        pass: config.smtp_password,
+        pass: smtpPassword as string,
       },
       tls: { rejectUnauthorized: false },
       connectionTimeout: 10000,

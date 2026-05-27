@@ -73,6 +73,19 @@ Deno.serve(async (req: Request) => {
     }
 
     const { id: instanceId, org_id } = instanceRow
+
+    // Rate limit: 120 requests/minuto por instância — bloqueia floods sem descartar silenciosamente
+    const { data: rateOk } = await supabase.rpc('check_webhook_rate_limit', {
+      p_instance_id: instanceId,
+      p_limit: 120,
+    })
+    if (rateOk === false) {
+      console.warn(`[whatsapp-webhook] rate limit atingido — instance=${instanceId}`)
+      return new Response(JSON.stringify({ ok: true, rate_limited: true }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
     // Normaliza: "messages.upsert" → "MESSAGES_UPSERT"
     const eventNorm = event.toUpperCase().replace(/\./g, '_')
 
