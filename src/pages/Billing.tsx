@@ -768,8 +768,8 @@ export default function BillingPage() {
           </div>
         </div>
 
-        {/* padding + overflow:hidden contêm o scale(1.02) e o box-shadow do card Pro */}
-        <div style={{ padding: '12px', margin: '-12px', overflow: 'hidden' }}>
+        {/* clip-path (único que corta box-shadow) + espaço para scale e shadow */}
+        <div style={{ padding: '16px', margin: '-16px', clipPath: 'inset(-16px)' }}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
           {plans.map(p => {
             const isCurrent = plan === p.key
@@ -784,7 +784,7 @@ export default function BillingPage() {
                   isDark
                     ? {
                         background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
-                        boxShadow: '0 0 0 2px rgba(9,192,224,0.5), 0 0 0 5px rgba(9,192,224,0.15), 0 8px 24px rgba(10,10,147,0.4), inset 0 1px 0 rgba(255,255,255,0.1)',
+                        boxShadow: '0 0 0 2px rgba(9,192,224,0.5), 0 0 0 5px rgba(9,192,224,0.12), 0 4px 12px rgba(10,10,147,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
                         transform: 'scale(1.02)',
                       }
                     : {

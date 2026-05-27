@@ -209,15 +209,17 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     ? Math.max(0, Math.ceil((gracePeriodEnd.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
     : 0
 
-  const termsAccepted = !loading && (profile?.accepted_terms_at != null)
+  // '2026-05-accept' = aceite explícito pelo usuário
+  // '2026-05' (sem sufixo) = backfill retroativo da migration 093 — exige aceite
+  const termsAccepted = !loading && profile?.terms_version === '2026-05-accept'
 
   async function acceptTerms() {
     if (!user) return
     const now = new Date().toISOString()
-    setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: '2026-05' } : p)
+    setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: '2026-05-accept' } : p)
     await db.from('profiles').update({
       accepted_terms_at: now,
-      terms_version: '2026-05',
+      terms_version: '2026-05-accept',
     }).eq('id', user.id)
   }
 

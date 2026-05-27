@@ -236,7 +236,7 @@ export default function AuthPage() {
     if (!error && signUpData?.user?.id) {
       await db.from('profiles').update({
         accepted_terms_at: new Date().toISOString(),
-        terms_version: '2026-05',
+        terms_version: '2026-05-accept',
       }).eq('id', signUpData.user.id)
     }
     setLoading(false)
