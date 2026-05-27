@@ -148,8 +148,8 @@ const DarkInput = forwardRef<HTMLInputElement, DarkInputProps>(
         <div
           className="relative flex items-center rounded-xl transition-all duration-200"
           style={{
-            background: focused ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.05)',
-            border: `1px solid ${focused ? 'rgba(9,192,224,0.6)' : 'rgba(255,255,255,0.12)'}`,
+            background: focused ? 'rgba(255,255,255,0.11)' : 'rgba(255,255,255,0.07)',
+            border: `1px solid ${focused ? 'rgba(9,192,224,0.7)' : 'rgba(255,255,255,0.2)'}`,
             boxShadow: focused ? '0 0 0 3px rgba(9,192,224,0.08)' : 'none',
           }}
         >
@@ -163,7 +163,7 @@ const DarkInput = forwardRef<HTMLInputElement, DarkInputProps>(
             type={type}
             placeholder={placeholder}
             autoComplete={rest.autoComplete ?? (type === 'email' ? 'email' : type === 'password' ? 'current-password' : undefined)}
-            className="w-full h-11 pl-10 pr-10 text-sm bg-transparent outline-none text-white placeholder-white/30"
+            className="w-full h-11 pl-10 pr-10 text-sm bg-transparent outline-none text-white placeholder-white/45"
             onFocus={(e) => { setFocused(true); onFocus?.(e) }}
             onBlur={(e) => { setFocused(false); onBlur?.(e) }}
             {...rest}
@@ -193,7 +193,7 @@ function EmailSentScreen({ onBack, title, description }: { onBack: () => void; t
           <CheckCircle size={32} weight="fill" style={{ color: '#09C0E0' }} />
         </div>
         <h2 className="text-xl font-bold mb-2 text-white">{title}</h2>
-        <p className="text-sm mb-6 leading-relaxed" style={{ color: 'rgba(255,255,255,0.65)' }}>{description}</p>
+        <p className="text-sm mb-6 leading-relaxed" style={{ color: 'rgba(255,255,255,0.78)' }}>{description}</p>
         <button
           onClick={onBack}
           className="w-full py-2.5 rounded-xl text-sm font-medium transition-all hover:opacity-90"
@@ -322,7 +322,7 @@ export default function AuthPage() {
               animate={{ opacity: 1 }}
               transition={{ delay: 0.65, duration: 0.5 }}
               className="text-sm text-center max-w-[220px] leading-relaxed"
-              style={{ color: 'rgba(255,255,255,0.72)' }}
+              style={{ color: 'rgba(255,255,255,0.88)' }}
             >
               Capture leads do Google Maps e dispare campanhas por e-mail e WhatsApp em minutos.
             </motion.p>
@@ -341,12 +341,12 @@ export default function AuthPage() {
               ].map(s => (
                 <div key={s.l} className="rounded-xl p-3 text-center"
                   style={{
-                    background: 'rgba(255,255,255,0.07)',
-                    border: '1px solid rgba(255,255,255,0.1)',
+                    background: 'rgba(255,255,255,0.11)',
+                    border: '1px solid rgba(255,255,255,0.2)',
                     backdropFilter: 'blur(10px)',
                   }}>
                   <p className="text-base font-extrabold" style={{ color: '#09C0E0' }}>{s.v}</p>
-                  <p className="text-[10px] mt-0.5 leading-tight" style={{ color: 'rgba(255,255,255,0.65)' }}>{s.l}</p>
+                  <p className="text-[10px] mt-0.5 leading-tight" style={{ color: 'rgba(255,255,255,0.82)' }}>{s.l}</p>
                 </div>
               ))}
             </motion.div>
@@ -388,7 +388,7 @@ export default function AuthPage() {
                       <ArrowLeft size={14} /> Voltar ao login
                     </button>
                     <h1 className="text-2xl font-bold mb-1 text-white">Esqueceu a senha?</h1>
-                    <p className="text-sm mb-6" style={{ color: 'rgba(255,255,255,0.65)' }}>
+                    <p className="text-sm mb-6" style={{ color: 'rgba(255,255,255,0.78)' }}>
                       Informe seu e-mail e enviaremos um link para redefinir sua senha.
                     </p>
                     <form onSubmit={forgotForm.handleSubmit(handleForgot)} className="space-y-4">
@@ -422,7 +422,7 @@ export default function AuthPage() {
                     <h1 className="text-2xl md:text-3xl font-bold mb-1 text-white">
                       {tab === 'login' ? 'Bem-vindo de volta' : 'Criar conta grátis'}
                     </h1>
-                    <p className="text-sm mb-6" style={{ color: 'rgba(255,255,255,0.65)' }}>
+                    <p className="text-sm mb-6" style={{ color: 'rgba(255,255,255,0.78)' }}>
                       {tab === 'login'
                         ? 'Entre na sua conta DizPara'
                         : 'Comece a prospectar em menos de 2 minutos'}
@@ -437,7 +437,7 @@ export default function AuthPage() {
                           className="flex-1 py-2 text-sm font-semibold rounded-lg transition-all duration-200"
                           style={tab === t
                             ? { background: 'linear-gradient(135deg, #0A0A93, #008BFE)', color: 'white', boxShadow: '0 2px 12px rgba(0,139,254,0.35)' }
-                            : { color: 'rgba(255,255,255,0.55)' }}
+                            : { color: 'rgba(255,255,255,0.68)' }}
                         >
                           {t === 'login' ? 'Entrar' : 'Criar conta'}
                         </button>
@@ -577,7 +577,7 @@ export default function AuthPage() {
                           />
                         </div>
 
-                        <p className="text-[11px] leading-relaxed" style={{ color: 'rgba(255,255,255,0.45)' }}>
+                        <p className="text-[11px] leading-relaxed" style={{ color: 'rgba(255,255,255,0.60)' }}>
                           Ao criar uma conta você concorda com os{' '}
                           <Link to="/termos" className="underline hover:text-white transition-colors" style={{ color: 'rgba(255,255,255,0.7)' }}>
                             termos de uso
@@ -613,7 +613,7 @@ export default function AuthPage() {
 
             {/* Footer */}
             <div className="mt-6 text-center">
-              <Link to="/" className="text-xs transition-colors hover:text-white/60" style={{ color: 'rgba(255,255,255,0.35)' }}>
+              <Link to="/" className="text-xs transition-colors hover:text-white/60" style={{ color: 'rgba(255,255,255,0.55)' }}>
                 ← Voltar para a página inicial
               </Link>
             </div>
