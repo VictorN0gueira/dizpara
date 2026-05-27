@@ -854,11 +854,15 @@ function OutlookWizard({
     try {
       let configId: string
 
+      // Conta pessoal (outlook.com/hotmail/live) usa servidor diferente do M365
+      const smtpHost = isPersonal ? 'smtp-mail.outlook.com' : 'smtp.office365.com'
+
       if (createdId) {
         const { data: updated, error: updErr } = await db
           .from('email_configs')
           .update({
             name: cleanName,
+            smtp_host: smtpHost,
             smtp_user: emailTrim,
             smtp_password: cleanPwd,
             from_name: cleanName,
@@ -881,7 +885,7 @@ function OutlookWizard({
             org_id: orgId,
             name: cleanName,
             provider: 'outlook',
-            smtp_host: 'smtp.office365.com',
+            smtp_host: smtpHost,
             smtp_port: 587,
             smtp_user: emailTrim,
             smtp_password: cleanPwd,
