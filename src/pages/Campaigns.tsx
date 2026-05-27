@@ -497,7 +497,44 @@ export default function CampaignsPage() {
           </div>
         ) : (
           <>
-            <div className="divide-y">
+            {/* Mobile: card list */}
+            <div className="md:hidden divide-y">
+              {campaigns.map(c => {
+                const sc = statusConfig[c.status]
+                return (
+                  <Link
+                    key={c.id}
+                    to={`/campaigns/${c.id}`}
+                    className="flex items-start gap-3 px-4 py-3.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors"
+                  >
+                    <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${sc.dot}`} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="font-semibold text-sm truncate">{c.name}</span>
+                        <span className={`text-xs font-medium flex-shrink-0 ${sc.text}`}>{sc.label}</span>
+                      </div>
+                      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                        {c.channel === 'whatsapp' ? (
+                          <span className="flex items-center gap-1">
+                            <WhatsappLogo size={11} className="text-green-500" /> WhatsApp
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1">
+                            <EnvelopeSimple size={11} className="text-brand-blue" /> Email
+                          </span>
+                        )}
+                        {c.sent_count != null && c.sent_count > 0 && (
+                          <span>{formatNumber(c.sent_count)} enviados</span>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                )
+              })}
+            </div>
+
+            {/* Desktop: CampaignRow list */}
+            <div className="hidden md:block divide-y">
               {campaigns.map(c => (
                 <CampaignRow
                   key={c.id}
@@ -518,6 +555,7 @@ export default function CampaignsPage() {
                 />
               ))}
             </div>
+            {/* end hidden md:block */}
 
             {/* Pagination */}
             {totalPages > 1 && (
