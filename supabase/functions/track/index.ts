@@ -41,22 +41,22 @@ Deno.serve(async (req) => {
   if (openMatch) {
     const recipientId = openMatch[1]
 
-    const { data: recipient } = await sb
+    // Atômico: update só executa se status = 'enviado', prevenindo double-count
+    // quando Gmail pre-fetch e abertura real chegam ao mesmo tempo.
+    const { data: updated } = await sb
       .from('campaign_recipients')
-      .select('id, status, lead_id, campaign_id')
+      .update({ status: 'abriu' })
       .eq('id', recipientId)
+      .eq('status', 'enviado')
+      .select('lead_id, campaign_id')
       .maybeSingle()
 
-    // Só processa transição 'enviado' → 'abriu' (nunca downgrade de 'clicou')
-    if (recipient?.status === 'enviado') {
+    if (updated) {
       await Promise.all([
-        sb.from('campaign_recipients').update({ status: 'abriu' }).eq('id', recipientId),
-        sb.rpc('increment_lead_score', { p_lead_id: recipient.lead_id, p_delta: 15, p_factor: 'email_opened' }),
-        sb.rpc('increment_campaign_open', { p_campaign_id: recipient.campaign_id }),
+        sb.rpc('increment_lead_score', { p_lead_id: updated.lead_id, p_delta: 15, p_factor: 'email_opened' }),
+        sb.rpc('increment_campaign_open', { p_campaign_id: updated.campaign_id }),
       ])
-
-      // Notificação assíncrona — não bloqueia resposta
-      notifyOperator(sb, recipient.lead_id, recipient.campaign_id, 'open').catch(() => {})
+      notifyOperator(sb, updated.lead_id, updated.campaign_id, 'open').catch(() => {})
     }
 
     return new Response(PIXEL_GIF, { headers: PIXEL_HEADERS })
@@ -172,7 +172,7 @@ Deno.serve(async (req) => {
           if (updateErr) {
             console.error('[track/unsub] lead update error:', JSON.stringify(updateErr))
           } else if (updated) {
-            // Primeira vez (ou status foi resetado) — tags, nota e notificação
+            // Primeira vez (ou status foi resetado) — score, tags, nota e notificação
             const currentTags: string[] = (lead.tags as string[]) ?? []
             const newTags = currentTags.includes('descartado-email')
               ? currentTags
@@ -185,6 +185,10 @@ Deno.serve(async (req) => {
             const existingNotes = ((lead.notes as string | null) ?? '').trim()
             const updatedNotes  = existingNotes ? `${existingNotes}\n${noteText}` : noteText
 
+            // Decrementa score: opt-out explícito é sinal negativo forte
+            sb.rpc('increment_lead_score', { p_lead_id: leadIdStr, p_delta: -30, p_factor: 'email_unsubscribed' })
+              .catch((e: unknown) => console.error('[track/unsub] score decrement error:', e))
+
             sb.from('leads').update({ tags: newTags, notes: updatedNotes })
               .eq('id', leadIdStr)
               .then().catch((e: unknown) => console.error('[track/unsub] tags/notes error:', e))
@@ -192,7 +196,7 @@ Deno.serve(async (req) => {
             await sb.from('notifications').insert({
               org_id: orgIdStr,
               title: `${String(lead.name)} se descadastrou`,
-              body: 'O lead clicou em "Nao tenho interesse" no e-mail e foi movido para Descartado.',
+              body: 'O lead clicou em "se descadastrar" no e-mail e foi movido para Descartado.',
               type: 'info',
               link: `/pipeline`,
             })

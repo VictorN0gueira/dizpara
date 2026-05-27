@@ -40,11 +40,14 @@ function buildTrackedHtml(
     // Prospecção: inclui link de descadastro (LGPD — lead pode optar por não receber mais)
     const unsubscribeUrl = `${trackBase}/u/${recipientId}`
     footer = `${pixel}
-<div style="margin-top:32px;padding-top:16px;border-top:1px solid #e2e8f0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
-  <p style="font-size:11px;color:#94a3b8;margin:0;line-height:1.6;">
-    Se não quiser mais receber nossos e-mails,
-    <a href="${unsubscribeUrl}" style="color:#94a3b8;text-decoration:underline;">clique aqui para se descadastrar</a>.
+<div style="margin-top:40px;padding-top:20px;border-top:1px solid #e2e8f0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <p style="font-size:13px;color:#64748b;margin:0 0 14px 0;line-height:1.6;">
+    Não quer mais receber nossos e-mails?
   </p>
+  <a href="${unsubscribeUrl}"
+     style="display:inline-block;background-color:#f1f5f9;color:#475569;text-decoration:none;padding:10px 28px;border-radius:8px;font-size:13px;font-weight:500;border:1px solid #cbd5e1;line-height:1.4;">
+    Descadastrar-me desta lista
+  </a>
 </div>`
   } else {
     // Marketing/broadcast: apenas pixel de rastreamento, sem opção de descadastro via kanban
