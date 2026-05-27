@@ -162,7 +162,7 @@ Deno.serve(async (req) => {
               status: 'descartado',
               unsubscribed_email: true,
               unsubscribed_at: new Date().toISOString(),
-              unsubscribed_reason: 'manual_unsubscribe',
+              unsubscribed_reason: 'opt_out',
             })
             .eq('id', leadIdStr)
             .neq('status', 'descartado')
