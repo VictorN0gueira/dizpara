@@ -768,6 +768,8 @@ export default function BillingPage() {
           </div>
         </div>
 
+        {/* padding + overflow:hidden contêm o scale(1.02) e o box-shadow do card Pro */}
+        <div style={{ padding: '12px', margin: '-12px', overflow: 'hidden' }}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
           {plans.map(p => {
             const isCurrent = plan === p.key
@@ -782,7 +784,7 @@ export default function BillingPage() {
                   isDark
                     ? {
                         background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
-                        boxShadow: '0 8px 40px rgba(10,10,147,0.55), 0 0 0 1.5px rgba(9,192,224,0.4), 0 0 0 4px rgba(9,192,224,0.15), inset 0 1px 0 rgba(255,255,255,0.1)',
+                        boxShadow: '0 0 0 2px rgba(9,192,224,0.5), 0 0 0 5px rgba(9,192,224,0.15), 0 8px 24px rgba(10,10,147,0.4), inset 0 1px 0 rgba(255,255,255,0.1)',
                         transform: 'scale(1.02)',
                       }
                     : {
@@ -940,6 +942,7 @@ export default function BillingPage() {
             )
           })}
         </div>
+        </div>{/* end overflow clip wrapper */}
       </div>
 
       {/* ── Pacotes extras de leads (top-up) ── */}
