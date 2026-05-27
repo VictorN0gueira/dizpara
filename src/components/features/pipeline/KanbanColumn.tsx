@@ -60,7 +60,7 @@ export function KanbanColumn({
 
   // Busca em lote quais canais de campanha foram usados para cada lead desta coluna
   const leadIds = leads.map(l => l.id)
-  const { data: channelRows } = useQuery({
+  const { data: channelRows } = useQuery<{ lead_id: string | null; campaigns: { channel: string; campaign_type: string } | null }[]>({
     queryKey: ['lead-channels', orgId, stage.status, leadIds.slice().sort().join(',')],
     queryFn: async () => {
       if (leadIds.length === 0) return []
@@ -68,7 +68,7 @@ export function KanbanColumn({
         .from('campaign_recipients')
         .select('lead_id, campaigns(channel, campaign_type)')
         .in('lead_id', leadIds)
-      return rows ?? []
+      return (rows ?? []) as { lead_id: string | null; campaigns: { channel: string; campaign_type: string } | null }[]
     },
     enabled: leadIds.length > 0,
     staleTime: 120_000,
