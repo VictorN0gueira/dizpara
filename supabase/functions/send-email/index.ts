@@ -37,13 +37,13 @@ function buildTrackedHtml(
 
   let footer: string
   if (campaignType === 'prospecting') {
-    // Prospecção: inclui link de descadastro (LGPD — lead demonstrou interesse, pode recusar)
+    // Prospecção: inclui link de descadastro (LGPD — lead pode optar por não receber mais)
     const unsubscribeUrl = `${trackBase}/u/${recipientId}`
     footer = `${pixel}
 <div style="margin-top:32px;padding-top:16px;border-top:1px solid #e2e8f0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
   <p style="font-size:11px;color:#94a3b8;margin:0;line-height:1.6;">
-    Você está recebendo este e-mail porque demonstrou interesse em nossos serviços.<br>
-    <a href="${unsubscribeUrl}" style="color:#94a3b8;text-decoration:underline;">Não tenho interesse — descadastrar</a>
+    Se não quiser mais receber nossos e-mails,
+    <a href="${unsubscribeUrl}" style="color:#94a3b8;text-decoration:underline;">clique aqui para se descadastrar</a>.
   </p>
 </div>`
   } else {
