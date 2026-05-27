@@ -61,6 +61,21 @@ function GmailLogo({ size = 18, className = '' }: { size?: number; className?: s
   )
 }
 
+// Logo Outlook (Microsoft) — SVG inline com as cores oficiais.
+function OutlookLogo({ size = 18, className = '' }: { size?: number; className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} className={className} aria-label="Outlook" role="img">
+      <rect x="2" y="6" width="30" height="36" rx="4" fill="#0078D4"/>
+      <ellipse cx="17" cy="24" rx="8" ry="9" fill="white" opacity="0.95"/>
+      <ellipse cx="17" cy="24" rx="4.5" ry="5.5" fill="#0078D4"/>
+      <rect x="28" y="12" width="18" height="24" rx="3" fill="#50D9FF"/>
+      <line x1="31" y1="18" x2="43" y2="18" stroke="white" strokeWidth="2.2" strokeLinecap="round"/>
+      <line x1="31" y1="23" x2="43" y2="23" stroke="white" strokeWidth="2.2" strokeLinecap="round"/>
+      <line x1="31" y1="28" x2="39" y2="28" stroke="white" strokeWidth="2.2" strokeLinecap="round"/>
+    </svg>
+  )
+}
+
 // ─── Email Configs ────────────────────────────────────────────
 
 const smtpSchema = z.object({
@@ -80,6 +95,7 @@ function EmailSection() {
   const qc = useQueryClient()
   const [showForm, setShowForm] = useState(false)
   const [showGmailWizard, setShowGmailWizard] = useState(false)
+  const [showOutlookWizard, setShowOutlookWizard] = useState(false)
   const [testingId, setTestingId] = useState<string | null>(null)
   const { confirm, dialog } = useAlertDialog()
 
@@ -207,6 +223,16 @@ function EmailSection() {
           <Button
             size="sm"
             variant="outline"
+            onClick={() => setShowOutlookWizard(true)}
+            disabled={atLimit}
+            title={atLimit ? `Limite de ${emailLimit} conta${emailLimit !== 1 ? 's' : ''} atingido` : 'Conectar conta Outlook ou Microsoft 365'}
+            className="gap-2"
+          >
+            <OutlookLogo size={14} /> Conectar Outlook
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
             onClick={() => setShowForm(v => !v)}
             disabled={atLimit}
             title={atLimit ? `Limite de ${emailLimit} conta${emailLimit !== 1 ? 's' : ''} atingido para o plano ${PLAN_LABELS[plan] ?? plan}` : 'Adicionar conta SMTP manual'}
@@ -220,6 +246,16 @@ function EmailSection() {
       <GmailWizard
         open={showGmailWizard}
         onClose={() => setShowGmailWizard(false)}
+        orgId={org?.id ?? null}
+        existingEmails={configs?.map(c => c.smtp_user?.toLowerCase() ?? '') ?? []}
+        onConnected={() => {
+          qc.invalidateQueries({ queryKey: ['email-configs'] })
+        }}
+      />
+
+      <OutlookWizard
+        open={showOutlookWizard}
+        onClose={() => setShowOutlookWizard(false)}
         orgId={org?.id ?? null}
         existingEmails={configs?.map(c => c.smtp_user?.toLowerCase() ?? '') ?? []}
         onConnected={() => {
@@ -254,14 +290,22 @@ function EmailSection() {
         )}
 
         {configs?.map(c => {
-          const isGmail = c.provider === 'gmail' || /smtp\.gmail\.com/i.test(c.smtp_host ?? '')
+          const isGmail   = c.provider === 'gmail'   || /smtp\.gmail\.com/i.test(c.smtp_host ?? '')
+          const isOutlook = c.provider === 'outlook' || /smtp\.office365\.com|smtp-mail\.outlook\.com/i.test(c.smtp_host ?? '')
           return (
-          <div key={c.id} className={`flex items-center gap-3 p-4 rounded-xl border transition-colors ${isGmail ? 'bg-red-50/40 dark:bg-red-950/10 border-red-200/60 dark:border-red-900/30 hover:bg-red-50/70 dark:hover:bg-red-950/20' : 'bg-muted/20 hover:bg-muted/40'}`}>
-            <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${isGmail ? 'bg-white border border-zinc-200 dark:bg-zinc-100' : 'bg-brand-blue/10'}`}>
-              {isGmail
-                ? <GmailLogo size={18} />
-                : <EnvelopeSimple size={16} className="text-brand-blue" weight="fill" />
-              }
+          <div key={c.id} className={[
+            'flex items-center gap-3 p-4 rounded-xl border transition-colors',
+            isGmail   ? 'bg-red-50/40 dark:bg-red-950/10 border-red-200/60 dark:border-red-900/30 hover:bg-red-50/70 dark:hover:bg-red-950/20' :
+            isOutlook ? 'bg-blue-50/40 dark:bg-blue-950/10 border-blue-200/60 dark:border-blue-900/30 hover:bg-blue-50/70 dark:hover:bg-blue-950/20' :
+            'bg-muted/20 hover:bg-muted/40',
+          ].join(' ')}>
+            <div className={[
+              'w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0',
+              isGmail || isOutlook ? 'bg-white border border-zinc-200 dark:bg-zinc-100' : 'bg-brand-blue/10',
+            ].join(' ')}>
+              {isGmail   ? <GmailLogo size={18} /> :
+               isOutlook ? <OutlookLogo size={20} /> :
+               <EnvelopeSimple size={16} className="text-brand-blue" weight="fill" />}
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -269,6 +313,11 @@ function EmailSection() {
                 {isGmail && (
                   <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30">
                     Gmail
+                  </span>
+                )}
+                {isOutlook && (
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+                    Outlook
                   </span>
                 )}
               </div>
@@ -723,6 +772,353 @@ function GmailWizard({
                 className="gap-1.5"
               >
                 {submitting ? <CircleNotch size={12} className="animate-spin" /> : <GmailLogo size={12} />}
+                {submitting ? 'Testando…' : 'Conectar'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── Outlook Wizard ──────────────────────────────────────────
+// Conecta conta Outlook (pessoal ou Microsoft 365) via SMTP.
+// Host: smtp.office365.com:587 — funciona para outlook.com, hotmail.com, live.com
+// e Microsoft 365 Business (desde que SMTP AUTH esteja habilitado pelo admin).
+// Contas com MFA ativado precisam de senha de app — contas sem MFA podem usar
+// a senha normal (Microsoft ainda aceita para contas sem MFA em muitos planos).
+
+function OutlookWizard({
+  open, onClose, orgId, existingEmails = [], onConnected,
+}: {
+  open: boolean
+  onClose: () => void
+  orgId: string | null
+  existingEmails?: string[]
+  onConnected: () => void
+}) {
+  const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [displayName, setDisplayName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPwd, setShowPwd] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [createdId, setCreatedId] = useState<string | null>(null)
+
+  function reset() {
+    setStep(1); setDisplayName(''); setEmail(''); setPassword('')
+    setShowPwd(false); setSubmitting(false); setSubmitError(null)
+    setCreatedId(null)
+  }
+
+  function handleClose() {
+    if (submitting) return
+    reset(); onClose()
+  }
+
+  function sanitizeHeader(v: string): string {
+    return v.replace(/[\r\n\t\0]/g, '').trim()
+  }
+
+  const emailTrim   = email.trim().toLowerCase()
+  const isValidEmail = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(emailTrim)
+  const cleanPwd    = password.replace(/\s+/g, '')
+  const isValidPwd  = cleanPwd.length >= 1
+  const cleanName   = sanitizeHeader(displayName)
+  const isValidName = cleanName.length > 0 && cleanName.length <= 80
+
+  // Detecta tipo de conta para personalizar instruções
+  const isPersonal  = /^.+@(outlook|hotmail|live|msn)\./i.test(emailTrim)
+
+  async function submit() {
+    if (!orgId) { setSubmitError('Organização não carregada'); return }
+    if (!isValidEmail || !isValidPwd || !isValidName) {
+      setSubmitError('Preencha todos os campos corretamente')
+      return
+    }
+    if (!createdId && existingEmails.includes(emailTrim)) {
+      setSubmitError('Esta conta já está conectada nesta organização.')
+      return
+    }
+    setSubmitError(null)
+    setSubmitting(true)
+    try {
+      let configId: string
+
+      if (createdId) {
+        const { data: updated, error: updErr } = await db
+          .from('email_configs')
+          .update({
+            name: cleanName,
+            smtp_user: emailTrim,
+            smtp_password: cleanPwd,
+            from_name: cleanName,
+            from_email: emailTrim,
+            is_verified: false,
+          })
+          .eq('id', createdId)
+          .eq('org_id', orgId)
+          .select('id')
+          .single()
+        if (updErr || !updated) {
+          setCreatedId(null)
+          throw new Error(updErr?.message ?? 'Falha ao atualizar conta')
+        }
+        configId = updated.id
+      } else {
+        const { data: inserted, error: insErr } = await db
+          .from('email_configs')
+          .insert({
+            org_id: orgId,
+            name: cleanName,
+            provider: 'outlook',
+            smtp_host: 'smtp.office365.com',
+            smtp_port: 587,
+            smtp_user: emailTrim,
+            smtp_password: cleanPwd,
+            from_name: cleanName,
+            from_email: emailTrim,
+            is_verified: false,
+          })
+          .select('id')
+          .single()
+        if (insErr || !inserted) {
+          throw new Error(friendlyLimitError(insErr) || 'Falha ao salvar conta')
+        }
+        configId = inserted.id
+        setCreatedId(configId)
+      }
+
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Sessão expirada')
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+      const res = await fetch(`${supabaseUrl}/functions/v1/test-smtp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+          'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({ config_id: configId }),
+      })
+
+      let json: { ok?: boolean; error?: string }
+      try {
+        json = await res.json()
+      } catch {
+        throw new Error(`Backend retornou resposta inválida (HTTP ${res.status}). Clique "Testar" na conta para reverificar.`)
+      }
+
+      if (!json.ok) {
+        const isAuthErr = /credenc|auth|535|5\.7\.|invalid login|password|username|authentication/i.test(json.error ?? '')
+        const isSmtpOff = /smtp.*disabled|not allowed|client was not authenticated|5\.7\.139/i.test(json.error ?? '')
+        const friendly = isSmtpOff
+          ? isPersonal
+            ? 'Microsoft bloqueou o acesso SMTP. Para contas outlook.com/hotmail com 2FA ativo, você precisa criar uma senha de app em account.microsoft.com/security → Segurança avançada → Senhas de app.'
+            : 'SMTP AUTH está desabilitado nesta conta Microsoft 365. Peça ao administrador do seu tenant para habilitar "Authenticated SMTP" nas configurações do usuário no Exchange Admin Center.'
+          : isAuthErr
+            ? isPersonal
+              ? 'Credenciais incorretas. Se você usa 2FA na conta Microsoft, precisa criar uma senha de app em account.microsoft.com/security → Senhas de app — a senha normal não funciona com 2FA ativo.'
+              : 'Credenciais incorretas. Verifique o e-mail e a senha. Se usar MFA no Microsoft 365, crie uma senha de app no portal Microsoft.'
+            : json.error ?? 'Falha ao testar conexão Outlook'
+        setSubmitError(friendly)
+        onConnected()
+        return
+      }
+
+      toast.success(`Outlook conectado: ${emailTrim}`)
+      onConnected()
+      handleClose()
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : 'Erro inesperado')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <OutlookLogo size={20} /> Conectar Outlook
+          </DialogTitle>
+        </DialogHeader>
+
+        {/* Stepper */}
+        <div className="flex items-center gap-1.5 mb-1">
+          {[1, 2, 3].map(n => (
+            <div
+              key={n}
+              className={`flex-1 h-1 rounded-full transition-colors ${n <= step ? 'bg-[#0078D4]' : 'bg-muted'}`}
+            />
+          ))}
+        </div>
+        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">
+          Passo {step} de 3
+        </p>
+
+        {step === 1 && (
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold">Outlook pessoal ou Microsoft 365?</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              A DizPara se conecta ao Outlook via SMTP — o mesmo protocolo que qualquer cliente de e-mail usa. Funciona para contas <strong>outlook.com</strong>, <strong>hotmail.com</strong>, <strong>live.com</strong> e e-mails corporativos do <strong>Microsoft 365</strong>.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3 space-y-1">
+                <p className="text-xs font-semibold text-blue-800 dark:text-blue-400">Conta pessoal</p>
+                <p className="text-[11px] text-blue-700 dark:text-blue-500 leading-relaxed">
+                  outlook.com, hotmail.com, live.com<br/>
+                  Sem 2FA: senha normal funciona.<br/>
+                  Com 2FA: precisa de senha de app.
+                </p>
+              </div>
+              <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3 space-y-1">
+                <p className="text-xs font-semibold text-blue-800 dark:text-blue-400">Microsoft 365 Business</p>
+                <p className="text-[11px] text-blue-700 dark:text-blue-500 leading-relaxed">
+                  E-mail corporativo da empresa.<br/>
+                  Senha normal funciona se o admin habilitou SMTP AUTH.<br/>
+                  Com MFA: senha de app.
+                </p>
+              </div>
+            </div>
+            <div className="bg-zinc-50 dark:bg-zinc-900/40 border rounded-lg p-3 space-y-1">
+              <p className="text-[11px] font-semibold">Limite de envios</p>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                Outlook.com pessoal: ~<strong>300 e-mails/dia</strong>. Microsoft 365: ~<strong>10.000 e-mails/dia</strong> (varia por plano). A DizPara pausa a campanha automaticamente ao atingir o limite.
+              </p>
+            </div>
+            <div className="flex justify-between gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={handleClose}>Cancelar</Button>
+              <Button size="sm" onClick={() => setStep(2)} className="gap-1">
+                Próximo <ArrowRight size={12} />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold">Precisa de senha de app?</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Se você usa <strong>autenticação em dois fatores (2FA/MFA)</strong> na conta Microsoft, a senha normal não funciona — você precisa criar uma <strong>senha de app</strong> específica.
+            </p>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold">Tem 2FA ativado? Crie uma senha de app:</p>
+              <a
+                href="https://account.microsoft.com/security"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block bg-blue-500/5 border border-blue-500/30 rounded-lg p-3 hover:bg-blue-500/10 transition-colors group"
+              >
+                <p className="text-xs font-semibold text-[#0078D4] flex items-center gap-1.5">
+                  Abrir account.microsoft.com/security
+                  <CaretRight size={11} className="group-hover:translate-x-0.5 transition-transform" />
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Faça login → Segurança avançada → Senhas de aplicativo
+                </p>
+              </a>
+              <ol className="text-xs space-y-2 text-zinc-700 dark:text-zinc-300 list-decimal pl-4 leading-relaxed">
+                <li>Acesse <strong>Segurança avançada</strong> e clique em <strong>Criar uma nova senha de app</strong>.</li>
+                <li>Copie a senha gerada (16 caracteres) — use ela no próximo passo.</li>
+              </ol>
+            </div>
+            <div className="bg-zinc-50 dark:bg-zinc-900/40 border rounded-lg p-3">
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                <strong>Sem 2FA?</strong> Ignore os passos acima e use sua senha normal do Outlook/Microsoft no próximo passo.
+              </p>
+            </div>
+            <div className="flex justify-between gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => setStep(1)} className="gap-1">
+                <ArrowLeft size={12} /> Voltar
+              </Button>
+              <Button size="sm" onClick={() => setStep(3)} className="gap-1">
+                Próximo <ArrowRight size={12} />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold">Cole as informações</h3>
+            <div className="space-y-1.5">
+              <Label htmlFor="outlook-name">Apelido pra essa conta</Label>
+              <Input
+                id="outlook-name"
+                value={displayName}
+                onChange={e => setDisplayName(e.target.value)}
+                placeholder="Ex: Comercial, Suporte, Marketing"
+                autoFocus
+                disabled={submitting}
+              />
+              <p className="text-[10px] text-muted-foreground">Vai aparecer como nome do remetente nos e-mails enviados.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="outlook-email">E-mail Outlook / Microsoft</Label>
+              <Input
+                id="outlook-email"
+                type="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                placeholder="voce@outlook.com ou voce@empresa.com"
+                autoComplete="email"
+                spellCheck={false}
+                disabled={submitting}
+              />
+              {email.trim() && !isValidEmail && (
+                <p className="text-[11px] text-destructive">E-mail inválido</p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="outlook-pwd">Senha {isPersonal && email.trim() ? '(ou senha de app)' : ''}</Label>
+              <div className="flex gap-1">
+                <Input
+                  id="outlook-pwd"
+                  type={showPwd ? 'text' : 'password'}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder={isPersonal ? 'Senha normal ou senha de app de 16 chars' : 'Senha da conta Microsoft 365'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="flex-1"
+                  disabled={submitting}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setShowPwd(v => !v)}
+                  title={showPwd ? 'Ocultar' : 'Mostrar'}
+                  disabled={submitting}
+                >
+                  {showPwd ? <EyeSlash size={12} /> : <Eye size={12} />}
+                </Button>
+              </div>
+              <p className="text-[10px] text-muted-foreground">A senha fica protegida por isolamento de organização (RLS) e nunca é visível para outros usuários.</p>
+            </div>
+
+            {submitError && (
+              <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded-lg p-3 text-xs text-red-700 dark:text-red-400">
+                <p className="font-semibold flex items-center gap-1.5"><XCircle size={12} weight="fill" /> Não conectou</p>
+                <p className="mt-1 leading-relaxed">{submitError}</p>
+              </div>
+            )}
+
+            <div className="flex justify-between gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => setStep(2)} disabled={submitting} className="gap-1">
+                <ArrowLeft size={12} /> Voltar
+              </Button>
+              <Button
+                size="sm"
+                onClick={submit}
+                disabled={submitting || !isValidEmail || !isValidPwd || !isValidName}
+                className="gap-1.5 bg-[#0078D4] hover:bg-[#006CBE] text-white"
+              >
+                {submitting ? <CircleNotch size={12} className="animate-spin" /> : <OutlookLogo size={12} />}
                 {submitting ? 'Testando…' : 'Conectar'}
               </Button>
             </div>
