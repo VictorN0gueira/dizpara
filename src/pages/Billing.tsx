@@ -777,7 +777,7 @@ export default function BillingPage() {
             return (
               <div
                 key={p.key}
-                className="relative flex flex-col rounded-3xl overflow-hidden transition-all duration-300 hover:scale-[1.01]"
+                className="relative flex flex-col rounded-3xl overflow-hidden transition-colors duration-200"
                 style={
                   isDark
                     ? { background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)' }
