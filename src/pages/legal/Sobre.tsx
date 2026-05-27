@@ -17,7 +17,7 @@ const team = [
     name: 'Micael Santiago',
     role: 'Co-fundador da ns.lab & Desenvolvedor',
     photo: '/micael.png',
-    photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 20%', transform: 'scale(0.85)', transformOrigin: 'top center' },
+    photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 20%' },
     initials: 'MS',
     bio: 'Co-fundador da ns.lab e especialista em IA e automação de processos. Ajudou a criar o DizPara para tornar a prospecção digital acessível para MEIs e PMEs no Brasil.',
     linkedin: '#',
