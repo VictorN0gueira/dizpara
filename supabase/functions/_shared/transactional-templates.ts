@@ -258,7 +258,53 @@ export function topupPurchaseTemplate(opts: {
   }
 }
 
-// ─── 5. ALERTA DE INADIMPLÊNCIA (1 dia pra suspensão) ──────────────
+// ─── 5. AVISO DE LIMPEZA DE DADOS (3 dias antes) ─────────────────────
+export function cleanupWarningTemplate(opts: {
+  userName: string
+  cleanupDate: string
+}): { subject: string; html: string } {
+  const dateFormatted = formatBrazilianDate(opts.cleanupDate)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Em <strong>${dateFormatted} às 03:30h (horário de Brasília)</strong> será feita a limpeza automática dos dados históricos da sua conta DizPara.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 8px;color:#0369a1;font-size:13px;font-weight:700">O que será limpo:</p>
+        <ul style="color:#075985;line-height:1.8;margin:0;padding-left:20px;font-size:13px">
+          <li>Mensagens WhatsApp com mais de 60 dias</li>
+          <li>Logs de campanhas concluídas com mais de 90 dias</li>
+          <li>Registros de envio de campanhas antigas</li>
+          <li>Notificações lidas com mais de 30 dias</li>
+        </ul>
+      </td></tr>
+    </table>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:14px 18px">
+        <p style="margin:0;color:#166534;font-size:13px;font-weight:700">✓ Seus leads não são afetados</p>
+        <p style="margin:4px 0 0;color:#15803d;font-size:12px">A lista de leads da sua empresa permanece intacta. Apenas logs operacionais são removidos.</p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
+      Se quiser exportar um backup dos seus leads antes da limpeza, acesse a página de Leads e clique em "Exportar CSV".
+    </p>
+  `
+
+  return {
+    subject: `DizPara — limpeza automática de dados em 3 dias (${dateFormatted})`,
+    html: wrap({
+      preheader: `Seus dados históricos serão limpos em ${dateFormatted}. Seus leads não são afetados.`,
+      heading: `Limpeza de dados em 3 dias`,
+      bodyHtml: body,
+      ctaLabel: 'Exportar leads como CSV',
+      ctaUrl: `${APP_URL}/leads`,
+      accent: 'blue',
+    }),
+  }
+}
+
+// ─── 6. ALERTA DE INADIMPLÊNCIA (1 dia pra suspensão) ──────────────
 export function gracePeriodWarningTemplate(opts: {
   userName: string
   plan: string

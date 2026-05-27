@@ -28,6 +28,8 @@ export interface DbOrganization {
   suspended_at: string | null
   suspended_reason: string | null
   suspended_by: string | null
+  next_cleanup_at: string | null
+  cleanup_email_sent_at: string | null
   created_at: string
   updated_at: string
 }

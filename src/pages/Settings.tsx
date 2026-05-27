@@ -19,6 +19,8 @@ import {
   ListBullets,
   Tag,
   Camera,
+  Database,
+  Check,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { supabase, db } from '@/lib/supabase'
@@ -353,6 +355,86 @@ function CustomFieldsSection() {
   )
 }
 
+function DataRetentionSection() {
+  const { org } = useOrg()
+  const nextCleanupAt = org?.next_cleanup_at ?? null
+
+  const formattedDate = nextCleanupAt
+    ? new Date(nextCleanupAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })
+    : null
+
+  const daysRemaining = nextCleanupAt
+    ? Math.ceil((new Date(nextCleanupAt).getTime() - Date.now()) / 86400000)
+    : null
+
+  return (
+    <div className="bg-card border rounded-2xl overflow-hidden">
+      <div className="px-6 py-4 border-b">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Retenção de Dados</p>
+      </div>
+      <div className="px-6">
+        <SettingRow
+          label="Limpeza automática"
+          description="Logs históricos são limpos periodicamente para manter o banco de dados saudável. Seus leads nunca são deletados."
+        >
+          <div className="space-y-4 max-w-sm">
+            {formattedDate && daysRemaining !== null ? (
+              <div className={[
+                'rounded-xl border p-4',
+                daysRemaining <= 3
+                  ? 'bg-amber-500/5 border-amber-500/20'
+                  : daysRemaining <= 10
+                    ? 'bg-brand-blue/5 border-brand-blue/20'
+                    : 'bg-muted/40 border-border',
+              ].join(' ')}>
+                <div className="flex items-center gap-2 mb-1">
+                  <Database size={14} className={daysRemaining <= 3 ? 'text-amber-500' : 'text-brand-blue'} weight="fill" />
+                  <span className="text-xs font-semibold text-foreground">Próxima limpeza</span>
+                </div>
+                <p className="text-sm font-bold text-foreground">{formattedDate} às 03:30h BRT</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {daysRemaining > 0 ? `em ${daysRemaining} dias` : 'hoje à noite'}
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border bg-muted/40 p-4">
+                <div className="flex items-center gap-2">
+                  <CircleNotch size={14} className="animate-spin text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground">Carregando...</span>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-foreground">O que é limpo:</p>
+              <ul className="space-y-1">
+                {[
+                  'Mensagens WhatsApp com mais de 60 dias',
+                  'Logs de campanhas concluídas (> 90 dias)',
+                  'Registros de envio antigos (> 90 dias)',
+                  'Notificações lidas (> 30 dias)',
+                ].map(item => (
+                  <li key={item} className="flex items-start gap-2 text-xs text-muted-foreground">
+                    <span className="mt-0.5 w-3.5 h-3.5 flex-shrink-0 rounded-full bg-muted flex items-center justify-center">
+                      <span className="w-1 h-1 rounded-full bg-muted-foreground/60" />
+                    </span>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-lg bg-brand-cyan/8 border border-brand-cyan/20 px-3 py-2">
+              <Check size={13} className="text-brand-cyan flex-shrink-0" weight="bold" />
+              <p className="text-xs text-foreground font-medium">Seus leads nunca são deletados</p>
+            </div>
+          </div>
+        </SettingRow>
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsPage() {
   const { user, signOut } = useAuth()
   const { org, refetch } = useOrg()
@@ -623,6 +705,9 @@ export default function SettingsPage() {
           </SettingRow>
         </div>
       </div>
+
+      {/* Retenção de Dados */}
+      <DataRetentionSection />
 
       {/* Zona de risco */}
       <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">

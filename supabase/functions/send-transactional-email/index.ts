@@ -16,6 +16,7 @@ import {
   cancellationTemplate,
   gracePeriodWarningTemplate,
   topupPurchaseTemplate,
+  cleanupWarningTemplate,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -36,7 +37,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'cleanup_warning'
 
 interface Payload {
   type: EmailType
@@ -49,6 +50,8 @@ interface Payload {
   // Top-up specific
   leads_added?: number
   cycle_end_date?: string
+  // Cleanup warning specific
+  cleanup_date?: string
 }
 
 Deno.serve(async (req) => {
@@ -76,7 +79,7 @@ Deno.serve(async (req) => {
   if (!type || !org_id) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'cleanup_warning'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
@@ -149,6 +152,12 @@ Deno.serve(async (req) => {
         leadsAdded: body.leads_added,
         amountPaidBrl: body.amount_paid_brl,
         cycleEndDate: body.cycle_end_date ?? currentPeriodEnd,
+      })
+      break
+    case 'cleanup_warning':
+      rendered = cleanupWarningTemplate({
+        userName,
+        cleanupDate: body.cleanup_date ?? new Date(Date.now() + 3 * 86400000).toISOString(),
       })
       break
   }
