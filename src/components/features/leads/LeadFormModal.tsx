@@ -207,7 +207,7 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
-      <div className="relative flex w-full max-w-[700px] max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in">
+      <div className="relative flex w-[calc(100%-2rem)] max-w-[700px] max-h-[90dvh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in">
 
         {/* ── Left Panel ── */}
         <div

@@ -334,7 +334,7 @@ function SectorTemplatesModal({
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-[680px] max-h-[80vh] rounded-2xl bg-background shadow-2xl flex flex-col overflow-hidden animate-scale-in">
+      <div className="relative w-[calc(100%-2rem)] max-w-[680px] max-h-[90dvh] rounded-2xl bg-background shadow-2xl flex flex-col overflow-hidden animate-scale-in">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b flex-shrink-0">
           <div>
@@ -864,7 +864,7 @@ export function CampaignCreateModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
-      <div className={`relative flex w-full ${modalMaxW} max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in transition-all duration-300`}>
+      <div className={`relative flex w-[calc(100%-2rem)] ${modalMaxW} max-h-[90dvh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in transition-all duration-300`}>
 
         {/* ── Left Panel ── */}
         <div

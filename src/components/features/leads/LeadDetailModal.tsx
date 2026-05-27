@@ -356,7 +356,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-lg max-h-[90vh] bg-card rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
+      <div className="relative w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] bg-card rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
 
         {/* Hero */}
         <div className="flex-shrink-0 relative">
