@@ -1,12 +1,12 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   Robot, CalendarBlank, UsersThree, Funnel, FileText,
-  PlugsConnected, CreditCard, Gear, SignOut,
+  PlugsConnected, CreditCard, Gear, SignOut, X,
 } from '@phosphor-icons/react'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
+import { createPortal } from 'react-dom'
 
 interface MobileDrawerProps {
   open: boolean
@@ -42,12 +42,28 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
     .join('')
     .toUpperCase()
 
-  return (
-    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
-      <SheetContent side="bottom" className="h-auto max-h-[80dvh] rounded-t-2xl px-4 pt-4 pb-6">
-        <SheetHeader className="sr-only">
-          <SheetTitle>Menu</SheetTitle>
-        </SheetHeader>
+  if (!open) return null
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 md:hidden">
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        onClick={onClose}
+      />
+
+      {/* Drawer panel */}
+      <div className="absolute bottom-0 left-0 right-0 bg-white dark:bg-zinc-950 rounded-t-2xl shadow-2xl px-4 pt-4 pb-6">
+        {/* Handle + close */}
+        <div className="flex items-center justify-between mb-4">
+          <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto" />
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <X size={18} />
+          </button>
+        </div>
 
         <div className="grid grid-cols-4 gap-2 mb-4">
           {secondaryItems.map((item) => (
@@ -90,7 +106,8 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
             Sair
           </button>
         </div>
-      </SheetContent>
-    </Sheet>
+      </div>
+    </div>,
+    document.body,
   )
 }
