@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom'
 import { WarningCircle, Shield } from '@phosphor-icons/react'
 import Sidebar from './Sidebar'
 import Header from './Header'
+import { BottomNav } from './BottomNav'
+import { MobileDrawer } from './MobileDrawer'
 import { SuspendedScreen } from './SuspendedScreen'
 import { MouseGlow } from '@/components/fx/MouseGlow'
 import { useOrg } from '@/contexts/OrgContext'
@@ -10,49 +13,44 @@ export default function AppLayout() {
   const { org, needsPlan, isInGrace, isOverdue, graceDaysLeft, loading } = useOrg()
   const location = useLocation()
   const isAdminRoute = location.pathname.startsWith('/admin')
+  const [drawerOpen, setDrawerOpen] = useState(false)
 
-  // Durante carregamento inicial da org, mantém o shell visível com spinner no conteúdo
-  // para evitar tela branca. NÃO retorna null.
   if (loading) {
     return (
       <div className="flex h-screen bg-white dark:bg-zinc-950 overflow-hidden">
         <Sidebar />
         <div className="flex-1 flex flex-col min-w-0">
           <Header />
-          <main className="flex-1 overflow-y-auto scrollbar-thin bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center">
+          <main className="flex-1 overflow-y-auto scrollbar-thin bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center pb-16 md:pb-0">
             <div className="w-7 h-7 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
           </main>
         </div>
+        <BottomNav onMoreClick={() => setDrawerOpen(true)} />
+        <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
       </div>
     )
   }
 
-  // Org suspensa — bloqueia tudo antes do gate de billing
   if (org?.suspended_at) {
     return <SuspendedScreen reason={org.suspended_reason} />
   }
 
-  // Sem plano pago — onboarding gate
   if (needsPlan && location.pathname !== '/billing') {
     return <Navigate to="/billing?welcome=true" replace />
   }
 
-  // Grace period expirado — bloqueia acesso igual ao sem plano
   if (isOverdue && location.pathname !== '/billing') {
     return <Navigate to="/billing?overdue=true" replace />
   }
 
   return (
     <div className="flex h-screen bg-white dark:bg-zinc-950 overflow-hidden">
-      {/* Mouse-tracking glow (inspirado em fluxconversa.com.br) — desliga
-          em mobile + prefers-reduced-motion. mix-blend-mode garante que
-          fica bonito tanto em fundo claro quanto escuro. */}
+      {/* Mouse-tracking glow — desliga em mobile + prefers-reduced-motion */}
       <MouseGlow color="rgba(0, 139, 254, 0.07)" size={720} intensity={1} />
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
 
-        {/* Banner de Modo Admin — sempre visivel em /admin/* */}
         {isAdminRoute && (
           <div className="flex items-center gap-2 px-5 py-2 bg-purple-500/10 dark:bg-purple-500/15 border-b border-purple-500/30 flex-shrink-0">
             <Shield size={14} weight="fill" className="text-purple-500 dark:text-purple-400 flex-shrink-0" />
@@ -62,7 +60,6 @@ export default function AppLayout() {
           </div>
         )}
 
-        {/* Banner de aviso durante o grace period */}
         {isInGrace && (
           <div className="flex items-center gap-3 px-5 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800 flex-shrink-0">
             <WarningCircle size={16} weight="fill" className="text-amber-500 flex-shrink-0" />
@@ -77,7 +74,7 @@ export default function AppLayout() {
         )}
 
         <main className={[
-          'flex-1 bg-zinc-50 dark:bg-zinc-900',
+          'flex-1 bg-zinc-50 dark:bg-zinc-900 pb-16 md:pb-0',
           location.pathname === '/pipeline' ? 'overflow-hidden' : 'overflow-y-auto scrollbar-thin',
         ].join(' ')}>
           {location.pathname === '/pipeline' ? (
@@ -91,6 +88,9 @@ export default function AppLayout() {
           )}
         </main>
       </div>
+
+      <BottomNav onMoreClick={() => setDrawerOpen(true)} />
+      <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </div>
   )
 }
