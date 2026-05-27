@@ -40,9 +40,16 @@ import type { DbEmailConfig, DbWhatsAppInstance } from '@/types/database'
 // O trigger usa hint='plan_limit_exceeded:<resource>' e mensagem em portugues.
 // Se nao for esse erro, devolve a mensagem original.
 function friendlyLimitError(error: unknown): string {
-  const msg = error instanceof Error ? error.message : String(error ?? '')
+  let msg: string
+  if (error instanceof Error) {
+    msg = error.message
+  } else if (error !== null && typeof error === 'object' && 'message' in error) {
+    // PostgrestError do Supabase — objeto puro, não instância de Error
+    msg = String((error as { message: unknown }).message)
+  } else {
+    msg = String(error ?? '')
+  }
   if (/plan_limit_exceeded/i.test(msg) || /Limite de \d+ conta/i.test(msg) || /Limite de \d+ inst/i.test(msg)) {
-    // A mensagem do RAISE EXCEPTION ja vem em portugues e clara, deixa passar
     return msg
   }
   return msg || 'Erro desconhecido'
