@@ -1348,7 +1348,7 @@ export default function LandingPage() {
               <p className="font-black text-xs uppercase tracking-widest text-foreground mb-4">Produto</p>
               <ul className="space-y-2.5">
                 {[
-                  { label: 'Recursos', href: '#features' },
+                  { label: 'Recursos', href: '#recursos' },
                   { label: 'Como funciona', href: '#como-funciona' },
                   { label: 'Preços', href: '#pricing' },
                   { label: 'Notícias', href: '#noticias' },

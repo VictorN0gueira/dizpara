@@ -44,7 +44,7 @@ function PublicNav() {
 function PublicFooter() {
   const footerLinks = {
     Produto: [
-      { label: 'Recursos', href: '/#features' },
+      { label: 'Recursos', href: '/#recursos' },
       { label: 'Como funciona', href: '/#como-funciona' },
       { label: 'Preços', href: '/#pricing' },
       { label: 'Changelog', href: '/changelog' },
