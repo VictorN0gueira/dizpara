@@ -188,7 +188,6 @@ function AddLeadsDialog({
               { value: 'novo', label: 'Novo' },
               { value: 'em_contato', label: 'Em contato' },
               { value: 'qualificado', label: 'Qualificado' },
-              { value: 'descartado', label: 'Descartado' },
             ]}
             className="h-10 w-full sm:w-44"
           />

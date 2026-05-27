@@ -213,7 +213,7 @@ function SmartListCard({ list, orgId, onEdit, onDelete }: {
   const { data: count, isLoading } = useQuery<number>({
     queryKey: ['smart-list-count', list.id, list.filters],
     queryFn: async () => {
-      let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', orgId)
+      let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', orgId).neq('status', 'descartado')
       q = applyFilters(q, list.filters.rules)
       const { count: c } = await q
       return c ?? 0
@@ -301,7 +301,7 @@ function SmartListEditor({ initial, onClose, onSaved }: {
     if (!org) return
     setPreviewing(true)
     try {
-      let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', org.id)
+      let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', org.id).neq('status', 'descartado')
       q = applyFilters(q, rules)
       const { count, error } = await q
       if (error) throw error
