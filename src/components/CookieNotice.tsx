@@ -13,21 +13,24 @@ export function CookieNotice() {
   }
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50 bg-zinc-900/97 text-white
-                    border-t border-zinc-700 px-4 py-3 flex items-center gap-4
-                    text-xs backdrop-blur-sm">
-      <p className="flex-1 leading-relaxed text-zinc-300">
+    <div
+      className="fixed bottom-0 left-0 right-0 z-50 px-4 py-3 flex items-center gap-4 text-xs backdrop-blur-sm"
+      style={{ backgroundColor: 'rgba(18, 18, 20, 0.97)', borderTop: '1px solid #3f3f46', color: '#ffffff' }}
+    >
+      <p className="flex-1 leading-relaxed" style={{ color: '#d4d4d8' }}>
         Utilizamos apenas cookies essenciais para manter sua sessão autenticada.
         Não utilizamos cookies de rastreamento ou publicidade.{' '}
-        <a href="/privacidade" className="underline text-white hover:text-zinc-200">
+        <a href="/privacidade" className="underline" style={{ color: '#ffffff' }}>
           Política de Privacidade
         </a>.
       </p>
       <button
         onClick={dismiss}
-        className="flex-shrink-0 flex items-center gap-1.5 bg-white/10 hover:bg-white/20
-                   transition-colors px-3 py-1.5 rounded-lg font-medium"
+        className="flex-shrink-0 flex items-center gap-1.5 transition-colors px-3 py-1.5 rounded-lg font-medium"
+        style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#ffffff' }}
         aria-label="Entendido"
+        onMouseEnter={e => (e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.22)')}
+        onMouseLeave={e => (e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.12)')}
       >
         Entendido <X size={12} />
       </button>

@@ -554,39 +554,39 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleDeleteAccount() {
-    const confirmed = await confirm({
+  function handleDeleteAccount() {
+    confirm({
       title: 'Deletar conta permanentemente?',
       description:
         'Todos os seus dados, organização, leads, campanhas e configurações serão ' +
         'apagados permanentemente. Esta ação não pode ser desfeita.',
       confirmLabel: 'Sim, deletar tudo',
-      confirmVariant: 'destructive',
-    })
-    if (!confirmed) return
-
-    setIsDeletingAccount(true)
-    try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session) throw new Error('Sessão expirada')
-      const res = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/delete-account`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-            apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-          },
+      variant: 'destructive',
+      onConfirm: async () => {
+        setIsDeletingAccount(true)
+        try {
+          const { data: { session } } = await supabase.auth.getSession()
+          if (!session) throw new Error('Sessão expirada')
+          const res = await fetch(
+            `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/delete-account`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${session.access_token}`,
+                apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+              },
+            }
+          )
+          const json = await res.json()
+          if (!json.ok) throw new Error(json.error ?? 'Falha ao deletar conta')
+          toast.success('Conta deletada com sucesso.')
+          await signOut()
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : 'Erro ao deletar conta')
+          setIsDeletingAccount(false)
         }
-      )
-      const json = await res.json()
-      if (!json.ok) throw new Error(json.error ?? 'Falha ao deletar conta')
-      toast.success('Conta deletada com sucesso.')
-      await signOut()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao deletar conta')
-      setIsDeletingAccount(false)
-    }
+      },
+    })
   }
 
   return (

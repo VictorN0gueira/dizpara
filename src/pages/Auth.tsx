@@ -16,7 +16,7 @@ import {
   ArrowLeft,
   CheckCircle,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
+import { supabase, db } from '@/lib/supabase'
 import { Logo } from '@/components/ui/Logo'
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
@@ -234,11 +234,10 @@ export default function AuthPage() {
       options: { data: { name: data.name, company: data.company } },
     })
     if (!error && signUpData?.user?.id) {
-      await supabase.from('profiles').upsert({
-        id: signUpData.user.id,
+      await db.from('profiles').update({
         accepted_terms_at: new Date().toISOString(),
         terms_version: '2026-05',
-      }, { onConflict: 'id' })
+      }).eq('id', signUpData.user.id)
     }
     setLoading(false)
     if (error) {

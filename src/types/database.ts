@@ -75,6 +75,8 @@ export interface DbProfile {
   name: string
   role: OrgRole
   avatar_url: string | null
+  accepted_terms_at: string | null
+  terms_version: string | null
   created_at: string
   updated_at: string
 }
@@ -179,6 +181,9 @@ export interface DbLead {
   company_cnae: string | null
   company_state: string | null
   company_status: string | null
+  // LGPD consent (migration 093)
+  consent_given: boolean
+  consent_at: string | null
   created_at: string
 }
 
