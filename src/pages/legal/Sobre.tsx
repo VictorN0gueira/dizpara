@@ -6,18 +6,20 @@ import { useMeta } from '@/hooks/useMeta'
 const team = [
   {
     name: 'Victor Nogueira',
-    role: 'CEO & Desenvolvedor',
+    role: 'Co-fundador da ns.lab & Desenvolvedor',
     photo: '/logos/Eu - Prof.jpg',
+    photoPosition: 'object-top',
     initials: 'VN',
-    bio: 'Especialista em IA e automação para PMEs. Lidera o desenvolvimento da plataforma com foco em resultados reais para pequenos negócios brasileiros.',
+    bio: 'Co-fundador da ns.lab e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
     linkedin: '#',
   },
   {
     name: 'Micael Santiago',
-    role: 'CEO, Co-fundador & Desenvolvedor',
+    role: 'Co-fundador da ns.lab & Desenvolvedor',
     photo: '/micael.png',
+    photoPosition: 'object-center',
     initials: 'MS',
-    bio: 'Especialista em IA e automação de processos. Co-criou o DizPara com a missão de tornar a prospecção digital acessível para MEIs e PMEs no Brasil.',
+    bio: 'Co-fundador da ns.lab e especialista em IA e automação de processos. Ajudou a criar o DizPara para tornar a prospecção digital acessível para MEIs e PMEs no Brasil.',
     linkedin: '#',
   },
 ]
@@ -61,16 +63,16 @@ export default function SobrePage() {
             <div>
               <h2 className="text-2xl font-bold text-foreground mb-4">Como tudo começou</h2>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
-                Em 2025, a equipe da ns.lab percebeu que pequenas empresas brasileiras perdiam horas capturando leads manualmente no Google Maps e depois copiando para planilhas antes de enviar e-mails um a um.
+                A <strong className="text-foreground">ns.lab</strong> é uma empresa de tecnologia fundada por Victor Nogueira e Micael Santiago, especializada em automação de processos, criação de sites e desenvolvimento de sistemas para PMEs e MEIs brasileiros.
+              </p>
+              <p className="text-muted-foreground text-sm leading-relaxed mb-4">
+                Em 2025, a equipe percebeu que pequenas empresas perdiam horas capturando leads manualmente no Google Maps e depois copiando para planilhas antes de enviar e-mails um a um.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
                 A solução existia para grandes corporações — cara, complexa e em inglês. Para o mercado brasileiro de PMEs e MEIs, o gap era enorme.
               </p>
-              <p className="text-muted-foreground text-sm leading-relaxed mb-4">
-                O DizPara foi criado em 2026 para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
-              </p>
               <p className="text-muted-foreground text-sm leading-relaxed">
-                Além da prospecção, a empresa ns.lab atua com automação de processos, criação de sites e desenvolvimento de sistemas sob medida para PMEs brasileiras.
+                O <strong className="text-foreground">DizPara</strong> nasceu em 2026 como produto da ns.lab para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -112,7 +114,7 @@ export default function SobrePage() {
                     <img
                       src={m.photo}
                       alt={m.name}
-                      className="w-full h-full object-cover object-top"
+                      className={`w-full h-full object-cover ${m.photoPosition}`}
                       onError={e => {
                         const el = e.currentTarget
                         el.style.display = 'none'
