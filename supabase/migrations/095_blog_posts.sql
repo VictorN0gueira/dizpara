@@ -17,7 +17,14 @@ CREATE TABLE IF NOT EXISTS public.blog_posts (
 ALTER TABLE public.blog_posts ENABLE ROW LEVEL SECURITY;
 
 -- Qualquer pessoa pode ler posts publicados (blog é público)
-CREATE POLICY "Public read blog_posts"
-  ON public.blog_posts
-  FOR SELECT
-  USING (published = true);
+DO $$ BEGIN
+  CREATE POLICY "Public read blog_posts"
+    ON public.blog_posts
+    FOR SELECT
+    USING (published = true);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END; $$;
+
+-- source_url — adicionado depois da criação inicial da tabela
+ALTER TABLE public.blog_posts
+  ADD COLUMN IF NOT EXISTS source_url TEXT;
