@@ -8,13 +8,23 @@ const CORS = {
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
-// Segredo que a Evolution API envia como header "apikey" em cada webhook
 const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? Deno.env.get('EVOLUTION_API_KEY') ?? ''
+const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
+const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 
 interface EvoMessageKey {
   id: string
   remoteJid: string
   fromMe: boolean
+}
+
+interface EvoAudioMessage {
+  url?: string
+  mimetype?: string
+  seconds?: number
+  ptt?: boolean
+  base64?: string // presente se webhookBase64=true na instância
 }
 
 interface EvoMessage {
@@ -25,6 +35,8 @@ interface EvoMessage {
     imageMessage?: { caption?: string }
     videoMessage?: { caption?: string }
     documentMessage?: { title?: string }
+    audioMessage?: EvoAudioMessage
+    pttMessage?: EvoAudioMessage
   }
   pushName?: string
   messageTimestamp?: number
@@ -91,7 +103,7 @@ Deno.serve(async (req: Request) => {
 
     if (eventNorm === 'MESSAGES_UPSERT') {
       const messages: EvoMessage[] = Array.isArray(data) ? data : [data]
-      await handleMessages(supabase, messages, instanceId, org_id)
+      await handleMessages(supabase, messages, instanceId, org_id, instanceName)
     } else if (eventNorm === 'CONNECTION_UPDATE') {
       await handleConnectionUpdate(supabase, instanceId, data)
     }
@@ -114,6 +126,7 @@ async function handleMessages(
   messages: EvoMessage[],
   instanceId: string,
   org_id: string,
+  instanceName: string,
 ) {
   for (const msg of messages) {
     const phone = normalizePhone(msg.key?.remoteJid ?? '')
@@ -168,11 +181,18 @@ async function handleMessages(
     if (!leadData) continue
 
     const leadId = leadData.id
-    // body vazio = mídia sem legenda (áudio, sticker, imagem sem texto).
-    // Substituímos por placeholder para que o AI tenha contexto ("lead mandou mídia")
-    // em vez de <MSG></MSG> que seria completamente invisível na análise.
+
+    // Resolve body: texto > transcrição de áudio > placeholder de mídia
     const rawBody = extractBody(msg)
-    const body = (rawBody || '[mídia]').slice(0, 4000)
+    let body: string
+    if (!rawBody && isAudioMessage(msg)) {
+      const transcript = await transcribeAudio(msg, instanceName)
+      body = transcript
+        ? `🎵 [áudio]: ${transcript}`.slice(0, 4000)
+        : '[áudio]'
+    } else {
+      body = (rawBody || '[mídia]').slice(0, 4000)
+    }
     const inboundSentAt = msg.messageTimestamp
       ? new Date(msg.messageTimestamp * 1000).toISOString()
       : new Date().toISOString()
@@ -328,6 +348,10 @@ function normalizePhone(jid: string): string | null {
   return jid.replace('@s.whatsapp.net', '').replace(/\D/g, '') || null
 }
 
+function isAudioMessage(msg: EvoMessage): boolean {
+  return !!(msg.message?.audioMessage || msg.message?.pttMessage)
+}
+
 function extractBody(msg: EvoMessage): string {
   const m = msg.message
   if (!m) return ''
@@ -339,6 +363,80 @@ function extractBody(msg: EvoMessage): string {
     m.documentMessage?.title ??
     ''
   )
+}
+
+// Transcreve áudio de uma mensagem WhatsApp usando OpenAI Whisper.
+// Tenta usar o base64 inline do payload (se webhookBase64=true na instância),
+// caso contrário busca via Evolution API. Retorna null se falhar (sem quebrar o fluxo).
+async function transcribeAudio(msg: EvoMessage, instanceName: string): Promise<string | null> {
+  if (!OPENAI_API_KEY) {
+    console.warn('[transcribe] OPENAI_API_KEY não configurado — áudio ignorado')
+    return null
+  }
+
+  try {
+    const audioMsg = msg.message?.audioMessage ?? msg.message?.pttMessage
+    let base64Data = audioMsg?.base64 ?? null
+
+    // Fallback: busca base64 via Evolution API se não veio no payload
+    if (!base64Data) {
+      const fetchRes = await fetch(
+        `${EVO_URL}/chat/getBase64FromMediaMessage/${encodeURIComponent(instanceName)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+          body: JSON.stringify({
+            message: { key: msg.key, message: msg.message },
+            convertToMp4: false,
+          }),
+          signal: AbortSignal.timeout(15_000),
+        },
+      )
+      if (!fetchRes.ok) {
+        console.warn(`[transcribe] Evolution API retornou ${fetchRes.status} ao buscar mídia`)
+        return null
+      }
+      const fetchJson = await fetchRes.json() as { base64?: string }
+      base64Data = fetchJson.base64 ?? null
+    }
+
+    if (!base64Data) {
+      console.warn('[transcribe] base64 não disponível — áudio ignorado')
+      return null
+    }
+
+    // Decodifica base64 → Blob OGG/Opus (formato nativo do WhatsApp)
+    const binaryStr = atob(base64Data.replace(/^data:[^;]+;base64,/, ''))
+    const bytes = new Uint8Array(binaryStr.length)
+    for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i)
+    const audioBlob = new Blob([bytes], { type: 'audio/ogg' })
+
+    const form = new FormData()
+    form.append('file', audioBlob, 'audio.ogg')
+    form.append('model', 'whisper-1')
+    form.append('language', 'pt') // português — melhora acurácia e reduz custo de inferência
+
+    const whisperRes = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${OPENAI_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(30_000),
+    })
+
+    if (!whisperRes.ok) {
+      const errText = await whisperRes.text().catch(() => '')
+      console.error(`[transcribe] Whisper retornou ${whisperRes.status}: ${errText.slice(0, 200)}`)
+      return null
+    }
+
+    const whisperJson = await whisperRes.json() as { text?: string }
+    const transcript = whisperJson.text?.trim() ?? ''
+    console.log(`[transcribe] áudio transcrito (${transcript.length} chars): "${transcript.slice(0, 80)}"`)
+    return transcript || null
+  } catch (err) {
+    console.error('[transcribe] erro inesperado:', err instanceof Error ? err.message : String(err))
+    return null
+  }
 }
 
 async function findLead(

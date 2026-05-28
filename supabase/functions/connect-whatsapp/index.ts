@@ -153,6 +153,7 @@ Deno.serve(async (req) => {
           instanceName,
           qrcode: true,
           integration: 'WHATSAPP-BAILEYS',
+          webhookBase64: true,
         }),
       })
 
