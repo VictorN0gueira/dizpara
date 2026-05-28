@@ -153,7 +153,13 @@ Deno.serve(async (req) => {
           instanceName,
           qrcode: true,
           integration: 'WHATSAPP-BAILEYS',
-          webhookBase64: true,
+          webhook: {
+            url: `${Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')}/functions/v1/whatsapp-webhook`,
+            enabled: true,
+            events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'],
+            byEvents: false,
+            base64: true,
+          },
         }),
       })
 
