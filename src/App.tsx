@@ -16,6 +16,7 @@ import LGPDPage from '@/pages/legal/LGPD'
 import StatusPage from '@/pages/legal/Status'
 import SobrePage from '@/pages/legal/Sobre'
 import BlogPage from '@/pages/legal/Blog'
+import BlogPostPage from '@/pages/legal/BlogPost'
 import ParceirosPage from '@/pages/legal/Parceiros'
 import AfiliadosPage from '@/pages/legal/Afiliados'
 import ChangelogPage from '@/pages/legal/Changelog'
@@ -112,6 +113,7 @@ export default function App() {
         <Route path="/status" element={<StatusPage />} />
         <Route path="/sobre" element={<SobrePage />} />
         <Route path="/blog" element={<BlogPage />} />
+        <Route path="/blog/:slug" element={<BlogPostPage />} />
         <Route path="/parceiros" element={<ParceirosPage />} />
         <Route path="/afiliados" element={<AfiliadosPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />

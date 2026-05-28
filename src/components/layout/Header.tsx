@@ -288,7 +288,7 @@ export default function Header() {
   const avatarUrl = (user?.user_metadata?.avatar_url as string | undefined) ?? null
 
   return (
-    <header className="h-[60px] border-b border-zinc-200/60 dark:border-zinc-800/60 bg-white/80 dark:bg-zinc-950/80 backdrop-blur-xl flex items-center justify-between px-4 md:px-6 gap-4 sticky top-0 z-30">
+    <header className="h-[60px] border-b border-zinc-200/60 dark:border-zinc-800/60 bg-white/95 dark:bg-zinc-950/95 flex items-center justify-between px-4 md:px-6 gap-4 sticky top-0 z-30">
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1 text-sm min-w-0">
         {breadcrumbs.map((crumb, i) => (

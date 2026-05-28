@@ -322,21 +322,21 @@ const FALLBACK_NEWS: NewsArticle[] = [
   {
     title: 'WhatsApp Business cresce 38% e se consolida como principal canal de vendas B2B no Brasil',
     description: 'Com mais de 150 milhões de usuários no país, o WhatsApp Business está redefinindo como empresas prospectam e convertem clientes em 2026. Taxas de resposta chegam a 40% contra 6% do e-mail.',
-    link: '#',
+    link: 'https://rockcontent.com/br/blog/whatsapp-business/',
     pubDate: '2026-05-14',
     source: 'ROCK CONTENT',
   },
   {
     title: 'Email marketing supera redes sociais em ROI pelo terceiro ano consecutivo, mostra pesquisa da HubSpot',
     description: 'Para cada R$1 investido em e-mail marketing, empresas brasileiras retornam em média R$42. O estudo analisou mais de 1.200 campanhas de PMEs em 2025.',
-    link: '#',
+    link: 'https://blog.hubspot.com/marketing/email-marketing',
     pubDate: '2026-05-10',
     source: 'HUBSPOT',
   },
   {
     title: 'Google Maps como ferramenta de prospecção: o novo eldorado do marketing B2B para pequenas empresas',
     description: 'Empresas que utilizam dados do Google Maps para prospecção reportam redução de 60% no custo de aquisição de clientes. A estratégia combina geolocalização, segmentação por categoria e automação de disparos.',
-    link: '#',
+    link: 'https://resultadosdigitais.com.br/marketing/prospecao-de-clientes/',
     pubDate: '2026-05-07',
     source: 'RESULTADOS DIGITAIS',
   },
@@ -355,7 +355,7 @@ function NewsSection() {
         if (data.status === 'ok' && data.items?.length) {
           setNews(data.items.slice(0, 3).map((item: Record<string, string>) => ({
             title: item.title,
-            description: item.description?.replace(/<[^>]*>/g, '').slice(0, 180) + '...' || '',
+            description: (item.description?.replace(/<[^>]*>/g, '').slice(0, 180) ?? '') + '...',
             link: item.link,
             pubDate: item.pubDate?.slice(0, 10) || '',
             source: 'HUBSPOT BLOG',

@@ -49,8 +49,11 @@ export default function AppLayout() {
       {/* Aceite de termos LGPD — inescapável, z-[9999], bloqueia body scroll */}
       <TermsGate />
 
-      {/* Mouse-tracking glow — desliga em mobile + prefers-reduced-motion */}
-      <MouseGlow color="rgba(0, 139, 254, 0.07)" size={720} intensity={1} />
+      {/* Mouse-tracking glow — desliga em mobile + prefers-reduced-motion + billing
+          (billing tem card escuro entre cards brancos — screen-blend cria halo visível) */}
+      {location.pathname !== '/billing' && (
+        <MouseGlow color="rgba(0, 139, 254, 0.07)" size={720} intensity={1} />
+      )}
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
@@ -95,6 +98,11 @@ export default function AppLayout() {
 
       <BottomNav onMoreClick={() => setDrawerOpen(true)} />
       <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+
+      {/* Portal target para Dialogs — renderizar dentro do AppLayout garante que o
+          overlay fique no mesmo stacking context que o Header (sticky+backdrop-filter)
+          e z-[200] o cobre corretamente */}
+      <div id="app-portal-root" />
     </div>
   )
 }

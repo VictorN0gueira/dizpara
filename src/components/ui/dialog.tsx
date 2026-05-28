@@ -1,3 +1,4 @@
+import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
@@ -13,7 +14,7 @@ export function DialogOverlay({ className, ...props }: React.ComponentPropsWitho
       className={cn(
         // Blur intensificado (12px ao inves de sm/4px) + opacidade maior pra sensacao "premium"
         // mesma estetica que o fluxconversa usa em modais.
-        'fixed inset-0 z-50 bg-black/70 backdrop-blur-xl data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+        'fixed inset-0 z-[9998] bg-black/70 backdrop-blur-xl data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         className
       )}
       {...props}
@@ -27,13 +28,21 @@ export function DialogContent({
   showClose = true,
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { showClose?: boolean }) {
+  // Render inside AppLayout's portal root so dialogs share the same stacking
+  // context as the Header (sticky + backdrop-filter) — otherwise the Portal
+  // at document.body ends up in a different stacking context and z-index
+  // comparisons against the Header don't work as expected.
+  const portalContainer = React.useMemo(
+    () => (typeof document !== 'undefined' ? document.getElementById('app-portal-root') ?? document.body : undefined),
+    [],
+  )
   return (
-    <DialogPortal>
+    <DialogPortal container={portalContainer ?? undefined}>
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
           // shadow-2xl + glow azul sutil + borda mais visivel pra destacar contra o blur
-          'fixed left-[50%] top-[50%] z-50 w-full max-w-lg translate-x-[-50%] translate-y-[-50%] bg-card border border-border/80 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-2xl p-6 ring-1 ring-brand-blue/10',
+          'fixed left-[50%] top-[50%] z-[9999] w-full max-w-lg translate-x-[-50%] translate-y-[-50%] bg-card border border-border/80 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-2xl p-6 ring-1 ring-brand-blue/10',
           className
         )}
         style={{ boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5), 0 0 32px rgba(0, 139, 254, 0.08)' }}

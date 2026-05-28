@@ -780,7 +780,10 @@ export default function BillingPage() {
                 className="relative flex flex-col rounded-3xl overflow-hidden transition-colors duration-200"
                 style={
                   isDark
-                    ? { background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)' }
+                    ? {
+                        background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
+                        border: '1px solid rgba(9,192,224,0.35)',
+                      }
                     : {
                         background: 'white',
                         border: `1px solid ${isCurrent ? '#BCE34F' : '#e5e7eb'}`,
