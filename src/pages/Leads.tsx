@@ -643,7 +643,7 @@ export default function LeadsPage() {
     enabled: !!org?.id,
   })
 
-  const { data, isLoading } = useQuery<{ leads: DbLead[]; total: number }>({
+  const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number }>({
     queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, page],
     queryFn: async () => {
       let q = supabase
@@ -1279,11 +1279,11 @@ export default function LeadsPage() {
         </div>
 
         <div>
-          {isLoading ? (
+          {isLoading && !data ? (
             <div className="p-10 text-center">
               <div className="w-7 h-7 border-2 border-brand-blue border-t-transparent rounded-full animate-spin mx-auto" />
             </div>
-          ) : leads.length === 0 ? (
+          ) : leads.length === 0 && !isFetching ? (
             <div className="p-14 text-center">
               <div className="w-14 h-14 rounded-2xl bg-brand-cyan/10 flex items-center justify-center mx-auto mb-3">
                 <Users size={26} className="text-brand-cyan" />
