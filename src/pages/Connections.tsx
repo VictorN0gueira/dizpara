@@ -1022,7 +1022,7 @@ function WhatsAppSection() {
           <div>
             <p className="text-base font-semibold">WhatsApp</p>
             <p className="text-xs text-muted-foreground">
-              WhatsApp Business · {instances?.length ?? 0}/{whatsappLimit} número{whatsappLimit !== 1 ? 's' : ''}
+              WhatsApp · {instances?.length ?? 0}/{whatsappLimit} número{whatsappLimit !== 1 ? 's' : ''}
               {plan === 'business' ? ' (Plano Business)' : ''}
             </p>
           </div>

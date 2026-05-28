@@ -19,7 +19,7 @@ const SERVICES: Service[] = [
   { name: 'Autenticação', description: 'Login, cadastro e gestão de sessões', status: 'operational', latency: '31ms', icon: CheckCircle },
   { name: 'Google Maps API', description: 'Captura de leads via Places API', status: 'operational', latency: '120ms', icon: MapPin },
   { name: 'Disparo de E-mail', description: 'Fila de envio via SMTP', status: 'operational', latency: '—', icon: EnvelopeSimple },
-  { name: 'Gateway WhatsApp', description: 'Instâncias WhatsApp Business conectadas', status: 'operational', latency: '65ms', icon: WhatsappLogo },
+  { name: 'Gateway WhatsApp', description: 'Números conectados e ativos', status: 'operational', latency: '65ms', icon: WhatsappLogo },
   { name: 'Processamento de Pagamentos', description: 'Stripe — cobranças e webhooks', status: 'operational', latency: '95ms', icon: CreditCard },
   { name: 'CDN / Hospedagem', description: 'Frontend e assets estáticos', status: 'operational', latency: '8ms', icon: Globe },
 ]

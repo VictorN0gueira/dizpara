@@ -31,7 +31,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
   inicial: [],
   pro: [
     { icon: MapPin,         text: '5.000 leads/mês via Google Maps' },
-    { icon: WhatsappLogo,   text: '1 instância WhatsApp Business' },
+    { icon: WhatsappLogo,   text: '1 número WhatsApp conectado' },
     { icon: Sparkle,        text: 'Gerar mensagens com IA' },
     { icon: Sparkle,        text: 'Qualificação automática de leads por IA' },
     { icon: CalendarBlank,  text: 'Agendamento de campanhas' },
@@ -51,7 +51,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
 const DOWNGRADE_LOST: Record<Plan, { icon: React.ElementType; text: string }[]> = {
   inicial: [],
   pro: [
-    { icon: WhatsappLogo,  text: 'WhatsApp Business' },
+    { icon: WhatsappLogo,  text: 'Disparos via WhatsApp' },
     { icon: Sparkle,       text: 'Gerar mensagens com IA' },
     { icon: Sparkle,       text: 'Qualificação automática por IA' },
     { icon: CalendarBlank, text: 'Agendamento de campanhas' },
