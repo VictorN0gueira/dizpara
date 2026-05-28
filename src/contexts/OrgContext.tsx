@@ -41,6 +41,8 @@ interface OrgContextValue {
   isInGrace: boolean      // pagamento falhou mas ainda no grace period de 3 dias
   isOverdue: boolean      // grace period expirado — bloqueia igual a sem plano
   graceDaysLeft: number   // dias restantes no grace period (0 se não estiver em grace)
+  planChangeEvent: { from: Plan; to: Plan } | null
+  dismissPlanChangeEvent: () => void
   refetch: () => void
 }
 
@@ -54,6 +56,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
   const prevUserIdRef = React.useRef<string | undefined>(undefined)
+  const prevPlanRef = React.useRef<Plan | undefined>(undefined)
+  const [planChangeEvent, setPlanChangeEvent] = useState<{ from: Plan; to: Plan } | null>(null)
 
   useEffect(() => {
     if (!user) {
@@ -111,6 +115,12 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       setOrg(orgData ?? null)
       setSubscription(subData ?? null)
       setLoading(false)
+
+      // Inicializa o ref com o plano atual para que mudanças futuras via Realtime
+      // possam ser comparadas. Não dispara notificação no carregamento inicial.
+      if (orgData?.plan && prevPlanRef.current === undefined) {
+        prevPlanRef.current = orgData.plan as Plan
+      }
     }
 
     load()
@@ -129,7 +139,16 @@ export function OrgProvider({ children }: { children: ReactNode }) {
         table: 'organizations',
         filter: `id=eq.${org.id}`,
       }, (payload) => {
-        setOrg(payload.new as DbOrganization)
+        const newOrg = payload.new as DbOrganization
+        const prevPlan = prevPlanRef.current
+        const newPlan = newOrg.plan as Plan
+
+        if (prevPlan !== undefined && newPlan && prevPlan !== newPlan) {
+          setPlanChangeEvent({ from: prevPlan, to: newPlan })
+        }
+
+        prevPlanRef.current = newPlan
+        setOrg(newOrg)
       })
       .on('postgres_changes', {
         event: '*',
@@ -213,6 +232,10 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   // '2026-05' (sem sufixo) = backfill retroativo da migration 093 — exige aceite
   const termsAccepted = !loading && profile?.terms_version === '2026-05-accept'
 
+  function dismissPlanChangeEvent() {
+    setPlanChangeEvent(null)
+  }
+
   async function acceptTerms() {
     if (!user) return
     const now = new Date().toISOString()
@@ -249,6 +272,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       isInGrace,
       isOverdue,
       graceDaysLeft,
+      planChangeEvent,
+      dismissPlanChangeEvent,
       refetch: () => setTick(t => t + 1),
     }}>
       {children}
