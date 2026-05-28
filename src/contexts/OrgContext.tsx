@@ -62,9 +62,11 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) {
       prevUserIdRef.current = undefined
+      prevPlanRef.current = undefined
       setOrg(null)
       setSubscription(null)
       setProfile(null)
+      setPlanChangeEvent(null)
       setLoading(false)
       return
     }
@@ -79,6 +81,10 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       setSubscription(null)
       setProfile(null)
       setLoading(true)
+      // Reseta o ref de plano para evitar comparação cruzada entre usuários:
+      // sem isso, o plan do usuário anterior poderia disparar um downgrade falso
+      // quando qualquer UPDATE chega via Realtime para o novo usuário.
+      prevPlanRef.current = undefined
     } else if (!org) {
       setLoading(true)
     }
