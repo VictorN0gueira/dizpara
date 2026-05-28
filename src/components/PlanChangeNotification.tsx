@@ -110,6 +110,7 @@ function UpgradeModal({
       onClick={(e) => { if (e.target === e.currentTarget) onDismiss() }}
     >
       <div
+        data-testid="plan-change-upgrade-modal"
         className="relative w-full max-w-md overflow-hidden rounded-2xl"
         style={{
           background: 'hsl(240,87%,9%)',
@@ -162,7 +163,7 @@ function UpgradeModal({
               {features.map((f, i) => {
                 const Icon = f.icon
                 return (
-                  <div key={i} className="flex items-center gap-3">
+                  <div key={i} data-testid="upgrade-feature-item" className="flex items-center gap-3">
                     <span
                       className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg"
                       style={{ background: 'rgba(9,192,224,0.1)', color: '#09C0E0' }}
@@ -231,6 +232,7 @@ function DowngradeCard({
 
   return (
     <div
+      data-testid="plan-change-downgrade-card"
       className="fixed bottom-5 right-5 z-[9999] w-80 overflow-hidden rounded-2xl"
       style={{
         background: 'hsl(240,87%,9%)',
@@ -287,7 +289,7 @@ function DowngradeCard({
             {lostFeatures.map((f, i) => {
               const Icon = f.icon
               return (
-                <div key={i} className="flex items-center gap-2.5">
+                <div key={i} data-testid="downgrade-lost-feature" className="flex items-center gap-2.5">
                   <X size={11} weight="bold" className="flex-shrink-0 text-red-400/70" />
                   <Icon size={13} weight="fill" className="flex-shrink-0 text-muted-foreground" />
                   <span className="text-xs text-muted-foreground">{f.text}</span>

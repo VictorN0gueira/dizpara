@@ -242,6 +242,12 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     setPlanChangeEvent(null)
   }
 
+  // Helper de dev — permite disparar notificação manualmente via console/testes
+  // Tree-shaken pelo Vite em produção (import.meta.env.DEV → false → dead code)
+  if (import.meta.env.DEV) {
+    ;(window as Window & { __setPlanChangeEvent?: typeof setPlanChangeEvent }).__setPlanChangeEvent = setPlanChangeEvent
+  }
+
   async function acceptTerms() {
     if (!user) return
     const now = new Date().toISOString()
