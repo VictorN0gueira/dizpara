@@ -1008,7 +1008,7 @@ export function CampaignCreateModal({
                           <div>
                             <p className="font-bold text-sm">{isEmail ? 'Email' : 'WhatsApp'}</p>
                             <p className="text-xs text-muted-foreground mt-0.5">
-                              {isEmail ? 'Via SMTP — Gmail, Outlook e outros' : 'Via Evolution API'}
+                              {isEmail ? 'Via SMTP — Gmail e outros provedores' : 'Via WhatsApp Business'}
                             </p>
                             {!available && (
                               <p className="text-[11px] text-amber-600 mt-1 font-semibold">Plano Profissional+</p>

@@ -15,7 +15,7 @@ Estes termos devem ser lidos em conjunto com nossa Política de Privacidade e co
 
 • Coleta de dados de empresas via Google Maps Places API, incluindo nome, telefone, e-mail, endereço e avaliações;
 • Disparo de campanhas por e-mail via servidor SMTP configurado pelo próprio usuário;
-• Disparo de mensagens via WhatsApp mediante integração com Evolution API;
+• Disparo de mensagens via WhatsApp;
 • Dashboard de acompanhamento de métricas de campanhas;
 • Gestão multi-usuário com isolamento de dados por organização.
 

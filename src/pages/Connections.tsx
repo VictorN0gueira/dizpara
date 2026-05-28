@@ -240,7 +240,7 @@ function EmailSection() {
           <Warning size={16} weight="fill" className="text-amber-600 flex-shrink-0 mt-0.5" />
           <div className="text-xs text-amber-800 dark:text-amber-400 space-y-0.5">
             <p className="font-bold">Limite de envios do provedor</p>
-            <p>Provedores de e-mail (Gmail, Outlook, Hostinger, etc.) limitam quantos e-mails você pode enviar por dia, semana ou mês. Ao atingir esse limite, o provedor recusa novos envios e a campanha é pausada automaticamente — basta aguardar a renovação do limite ou conectar outra conta de e-mail.</p>
+            <p>Provedores de e-mail limitam quantos e-mails você pode enviar por dia, semana ou mês. Ao atingir esse limite, o provedor recusa novos envios e a campanha é pausada automaticamente — basta aguardar a renovação do limite ou conectar outra conta de e-mail.</p>
           </div>
         </div>
 
@@ -283,11 +283,6 @@ function EmailSection() {
                 {isGmail && (
                   <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30">
                     Gmail
-                  </span>
-                )}
-                {isOutlook && (
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30">
-                    Outlook
                   </span>
                 )}
               </div>
@@ -839,7 +834,7 @@ function WhatsAppSection() {
     mutationFn: (id: string) => callManage('delete', id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
-      toast.success('Instância removida da Evolution API e do banco')
+      toast.success('Número removido com sucesso')
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao remover instância'),
   })
@@ -921,7 +916,7 @@ function WhatsAppSection() {
       qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
       if (!silent) {
         if (result?.webhook_registered === false) {
-          toast.error('Não foi possível registrar o webhook na Evolution API. Verifique as credenciais da instância.')
+          toast.error('Não foi possível conectar o número. Verifique as credenciais da instância.')
         } else {
           toast.success('Webhook registrado com sucesso!')
         }
@@ -1027,7 +1022,7 @@ function WhatsAppSection() {
           <div>
             <p className="text-base font-semibold">WhatsApp</p>
             <p className="text-xs text-muted-foreground">
-              Evolution API · {instances?.length ?? 0}/{whatsappLimit} número{whatsappLimit !== 1 ? 's' : ''}
+              WhatsApp Business · {instances?.length ?? 0}/{whatsappLimit} número{whatsappLimit !== 1 ? 's' : ''}
               {plan === 'business' ? ' (Plano Business)' : ''}
             </p>
           </div>
@@ -1231,7 +1226,7 @@ function WhatsAppSection() {
                     className="h-7 w-7 p-0 text-muted-foreground hover:text-brand-blue"
                     onClick={() => restartMutation.mutate(inst.id)}
                     disabled={restartMutation.isPending}
-                    title="Reiniciar instância na Evolution API"
+                    title="Reiniciar conexão WhatsApp"
                   >
                     {restartMutation.isPending
                       ? <CircleNotch size={13} className="animate-spin" />
@@ -1247,7 +1242,7 @@ function WhatsAppSection() {
                   className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
                   onClick={() => confirm({
                     title: `Remover "${inst.instance_name}"?`,
-                    description: 'A instância será apagada da Evolution API e removida permanentemente. Esta ação não pode ser desfeita.',
+                    description: 'O número será desconectado e removido permanentemente. Esta ação não pode ser desfeita.',
                     confirmLabel: 'Remover',
                     onConfirm: () => deleteMutation.mutate(inst.id),
                   })}

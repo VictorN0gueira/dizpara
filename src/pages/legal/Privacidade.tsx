@@ -52,7 +52,7 @@ Dados de terceiros:
 • Supabase Inc.: banco de dados e autenticação (servidores na região AWS sa-east-1, Brasil)
 • Stripe Inc.: processamento de pagamentos (certificação PCI DSS nível 1)
 • Google LLC: API de busca de leads (Places API)
-• Evolution API: gateway WhatsApp (somente dados necessários para disparo)
+• Gateway de mensagens WhatsApp (somente dados necessários para disparo)
 • Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha é enviado, sem dados de identificação pessoal de leads (nome, e-mail, CPF ou telefone). Certificação SOC 2 Type II.
 • OpenAI LLC (EUA): qualificação automática de leads via WhatsApp — apenas histórico de conversa sanitizado, sem dados de identificação direta do lead. Certificação SOC 2 Type II.
 
