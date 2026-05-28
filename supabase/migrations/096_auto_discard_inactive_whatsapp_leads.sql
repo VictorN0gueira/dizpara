@@ -35,8 +35,6 @@ BEGIN
      AND wm_out.direction = 'outbound'
     WHERE
       l.status = 'em_contato'
-      -- Última mensagem outbound enviada há mais de 7 dias
-      AND wm_out.sent_at < NOW() - INTERVAL '7 days'
       -- Nenhuma resposta (inbound) do lead nos últimos 7 dias
       AND NOT EXISTS (
         SELECT 1
