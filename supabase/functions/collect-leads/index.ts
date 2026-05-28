@@ -473,7 +473,9 @@ Deno.serve(async (req) => {
     )
 
     for (let i = 0; i < allEntries.length; i++) {
-      if (newPlacesToInsert.length >= maxResults) break
+      // Em modo multi: só para por cota após processar TODAS as entradas iniciais,
+      // garantindo que cada nicho/cidade tenha chance de contribuir com resultados.
+      if (newPlacesToInsert.length >= maxResults && (!isMulti || i >= initialEntries.length)) break
       if (apiCallsUsed >= apiCap) break
 
       const entry = allEntries[i]
@@ -510,7 +512,14 @@ Deno.serve(async (req) => {
       const trueNew = unseen.filter(p => !existingIds.has(p.place_id))
       totalSkipped += unseen.length - trueNew.length
 
-      newPlacesToInsert.push(...trueNew.slice(0, maxResults - newPlacesToInsert.length))
+      // Em modo multi: distribui a cota proporcionalmente pelas entradas restantes
+      // para que o primeiro nicho não monopolize todos os slots.
+      // Ex: 50 resultados, 2 nichos → cada um tem direito a ~25 slots.
+      // Se o primeiro nicho produzir menos, o segundo herda o saldo.
+      const remaining = maxResults - newPlacesToInsert.length
+      const entriesLeft = (isMulti && i < initialEntries.length) ? initialEntries.length - i : 1
+      const slotForEntry = Math.ceil(remaining / entriesLeft)
+      newPlacesToInsert.push(...trueNew.slice(0, slotForEntry))
 
       // Modo multi (nicho ou cidade): segue para a próxima entrada — sem expansão, sem break
       if (isMulti) continue
