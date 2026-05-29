@@ -38,6 +38,42 @@ Deno.serve(async (req) => {
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
   const today = todayBRT()
 
+  // Determina qual trigger acionou: 'next_batch' (cron/minuto) ou diário (default)
+  let triggerType = 'daily'
+  try {
+    const body = await req.json().catch(() => ({}))
+    if (body?.trigger === 'next_batch') triggerType = 'next_batch'
+  } catch { /* sem body */ }
+
+  // ── TRIGGER: next_batch — retoma campanhas com next_batch_at chegando ────────
+  if (triggerType === 'next_batch') {
+    const now = new Date().toISOString()
+    const { data: nextBatchCampaigns } = await supabase
+      .from('campaigns')
+      .select('id, channel')
+      .eq('status', 'enviando')
+      .not('next_batch_at', 'is', null)
+      .lte('next_batch_at', now)
+
+    const nextResults: { id: string; dispatched: boolean }[] = []
+    for (const campaign of nextBatchCampaigns ?? []) {
+      const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
+        body: JSON.stringify({ campaign_id: campaign.id }),
+      }).catch(() => null)
+      const ok = res?.ok ?? false
+      nextResults.push({ id: campaign.id, dispatched: ok })
+      console.log(`[auto-resume/next_batch] campanha=${campaign.id} dispatched=${ok}`)
+    }
+    return new Response(JSON.stringify({ trigger: 'next_batch', resumed: nextResults.filter(r => r.dispatched).length }), {
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  // ── TRIGGER: daily — retoma campanhas pausadas por limite diário ──────────────
+
   // Buscar todas as campanhas pausadas por limite diário
   const { data: campaigns, error } = await supabase
     .from('campaigns')

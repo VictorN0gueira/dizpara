@@ -347,15 +347,21 @@ export default function CampaignDetailPage() {
   const total = campaign?.total_recipients ?? 0
   const pending = Math.max(0, total - processed)
   const progressPct = total > 0 ? Math.round((processed / total) * 100) : 0
-  // Seconds per message based on actual send speed config
-  const ETA_PER_MSG: Record<string, number> = { lento: 110, medio: 45, rapido: 30 }
-  const etaSecondsPerMsg = campaign?.channel === 'email' ? 0.2 : (ETA_PER_MSG[campaign?.send_speed ?? 'medio'] ?? 25)
+  // Segundos por mensagem baseado na velocidade configurada (v2: 4-20 min)
+  const ETA_PER_MSG: Record<string, number> = {
+    lento:  20 * 60,   // 20 min
+    medio:  10 * 60,   // 10 min
+    rapido:  4 * 60,   //  4 min
+  }
+  const etaSecondsPerMsg = campaign?.channel === 'email' ? 0.2 : (ETA_PER_MSG[campaign?.send_speed ?? 'medio'] ?? 600)
   const etaSeconds = Math.round(pending * etaSecondsPerMsg)
-  const etaMin = Math.floor(etaSeconds / 60)
-  const etaSec = etaSeconds % 60
-  const etaText = etaMin > 0
-    ? `~${etaMin}min${etaSec > 0 ? ` ${etaSec}s` : ''}`
-    : `~${etaSec}s`
+  const etaHours = Math.floor(etaSeconds / 3600)
+  const etaMin = Math.floor((etaSeconds % 3600) / 60)
+  const etaText = etaHours > 0
+    ? `~${etaHours}h${etaMin > 0 ? ` ${etaMin}min` : ''}`
+    : etaMin > 0
+      ? `~${etaMin}min`
+      : `<1 min`
 
   const filteredRecipients = (recipients ?? []).filter(r => {
     // 'processando' é estado interno temporário — exibe na aba 'pendente'

@@ -1781,12 +1781,12 @@ export function CampaignCreateModal({
                               </p>
                               <div className="space-y-0.5">
                                 {([
-                                  { label: 'Dia 1',      limit: 15,  speed: 'lento', range: [1, 1]   },
-                                  { label: 'Dia 2',      limit: 25,  speed: 'lento', range: [2, 2]   },
-                                  { label: 'Dias 3–4',   limit: 50,  speed: 'lento', range: [3, 4]   },
-                                  { label: 'Dias 5–6',   limit: 80,  speed: 'lento', range: [5, 6]   },
-                                  { label: 'Dias 7–10',  limit: 150, speed: 'médio', range: [7, 10]  },
-                                  { label: 'Dias 11–14', limit: 250, speed: 'médio', range: [11, 14] },
+                                  { label: 'Dia 1',      limit: 15,  speed: 'lento',  range: [1, 1]   },
+                                  { label: 'Dia 2',      limit: 25,  speed: 'lento',  range: [2, 2]   },
+                                  { label: 'Dias 3–4',   limit: 50,  speed: 'lento',  range: [3, 4]   },
+                                  { label: 'Dias 5–6',   limit: 80,  speed: 'médio',  range: [5, 6]   },
+                                  { label: 'Dias 7–8',   limit: 150, speed: 'médio',  range: [7, 8]   },
+                                  { label: 'Dias 9–10',  limit: 250, speed: 'rápido', range: [9, 10]  },
                                 ] as const).map(row => {
                                   const isActive = warmup.dayNumber >= row.range[0] && warmup.dayNumber <= row.range[1]
                                   return (
@@ -1818,7 +1818,7 @@ export function CampaignCreateModal({
                                 })}
                               </div>
                               <p className="text-[10px] text-amber-600/70 dark:text-amber-500/60">
-                                Dia 15+: sem limite · qualquer velocidade
+                                Dia 11+: sem limite · número maduro
                               </p>
                             </div>
                           </div>
@@ -1835,9 +1835,9 @@ export function CampaignCreateModal({
                           </p>
                           <div className="grid grid-cols-3 gap-2">
                             {([
-                              { key: 'lento' as SendSpeed, label: 'Lento', desc: '~2 min/msg', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-950/30', border: 'border-green-300 dark:border-green-800' },
-                              { key: 'medio' as SendSpeed, label: 'Médio', desc: '~45s/msg', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800' },
-                              { key: 'rapido' as SendSpeed, label: 'Rápido', desc: '~30s/msg', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-300 dark:border-red-800' },
+                              { key: 'lento' as SendSpeed, label: 'Lento', desc: '~20 min/msg', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-950/30', border: 'border-green-300 dark:border-green-800' },
+                              { key: 'medio' as SendSpeed, label: 'Médio', desc: '~10 min/msg', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800' },
+                              { key: 'rapido' as SendSpeed, label: 'Rápido', desc: '~4 min/msg', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-300 dark:border-red-800' },
                             ] as const).map(({ key, label, desc, color, bg, border }) => {
                               const speedOrder: SendSpeed[] = ['lento', 'medio', 'rapido']
                               const blocked = !!(warmup?.isWarmup && speedOrder.indexOf(key) > speedOrder.indexOf(warmup.maxSpeed))

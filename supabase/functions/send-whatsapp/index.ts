@@ -8,27 +8,42 @@ const CORS = {
 }
 
 // ─── Configuração por velocidade ──────────────────────────────────────────────
-// Nota: a self-chain usa antibanDelay(Math.min(baseMs, 85_000)) para caber no
-// budget da Supabase (~150s wall-clock). Para lento isso significa que o delay
-// efetivo antes do próximo lote é 85s + ~25s de startup ≈ ~2min/msg.
-// lento  (~2min/msg): batchSize=1, base 85s  (cap de Supabase)
-// medio  (~45s/msg):  batchSize=2, base 45s
-// rapido (~30s/msg):  batchSize=3, base 30s
-// Warmup: dia1=15,dia2=25,dia3-4=50,dia5-6=80,dia7-10=150,dia11-14=250,dia15+=livre
+// Delays longos (> 90s) usam next_batch_at: a função salva o próximo horário
+// no banco e retorna imediatamente. O cron 'dizpara-resume-next-batch' (1/min)
+// chama auto-resume-campaigns que retoma o lote quando next_batch_at chegar.
+//
+// rapido (~4 min/msg):  base 3 min + jitter → 3-5 min
+// medio  (~10 min/msg): base 10 min
+// lento  (~20 min/msg): base 20 min
+// Warmup (10 dias): dia1=15,dia2=25,dia3-4=50,dia5-6=80,dia7-8=150,dia9-10=250,dia11+=livre
 const SPEED_CONFIG = {
-  lento:  { baseMs: 85_000,  batchSize: 1 },
-  medio:  { baseMs: 45_000,  batchSize: 2 },
-  rapido: { baseMs: 30_000,  batchSize: 3 },
+  lento:  { baseMs: 20 * 60_000, batchSize: 1 },  // 20 min
+  medio:  { baseMs: 10 * 60_000, batchSize: 1 },  // 10 min
+  rapido: { baseMs:  3 * 60_000, batchSize: 1 },  // 3 min base (3-5 min c/ jitter)
 } as const
 type SendSpeed = keyof typeof SPEED_CONFIG
 
+// Threshold: se delay > 90s, usa next_batch_at (agendar) em vez de esperar
+const LONG_DELAY_THRESHOLD_MS = 90_000
+
 function antibanDelay(baseMs: number, addRandom: boolean): Promise<void> {
-  // Se intervalo aleatório ativo: +0-20s extra (reduzido de 30s para manter budget Supabase).
+  // Intervalo aleatório ativo: +0 a 33% do base (parece mais humano).
   // Caso contrário: jitter ±15% do base.
+  // Para rapido (3 min base): 33% = +60s → range 3-4 min efetivo
+  // Para medio (10 min):      33% = +200s → range 10-13 min
+  // Para lento (20 min):      33% = +400s → range 20-27 min
   const jitter = addRandom
-    ? Math.floor(Math.random() * 20_000)
+    ? Math.floor(Math.random() * (baseMs * 0.33))
     : Math.floor(Math.random() * (baseMs * 0.15))
   return new Promise(r => setTimeout(r, baseMs + jitter))
+}
+
+// Calcula next_batch_at somando o delay ao momento atual
+function calcNextBatchAt(baseMs: number, addRandom: boolean): Date {
+  const jitter = addRandom
+    ? Math.floor(Math.random() * (baseMs * 0.33))
+    : Math.floor(Math.random() * (baseMs * 0.15))
+  return new Date(Date.now() + baseMs + jitter)
 }
 
 // ─── Horário de funcionamento (UTC-3, Brasília) ───────────────────────────────
@@ -295,12 +310,16 @@ Deno.serve(async (req) => {
   const remainingToday = dailyLimit !== null ? dailyLimit - sentToday : Infinity
   const batchSize = Math.min(speedCfg.batchSize, remainingToday === Infinity ? speedCfg.batchSize : remainingToday)
 
-  // Marcar como "enviando" (apenas na primeira invocação)
+  // Marcar como "enviando" + limpar next_batch_at (lote está sendo processado)
   if (campaign.status !== 'enviando') {
     await supabase.from('campaigns').update({
       status: 'enviando',
       started_at: new Date().toISOString(),
+      next_batch_at: null,
     }).eq('id', campaign_id)
+  } else {
+    // Já estava enviando: limpa next_batch_at para evitar re-trigger duplicado
+    await supabase.from('campaigns').update({ next_batch_at: null }).eq('id', campaign_id)
   }
 
   // ── Claim atômico de destinatários (FOR UPDATE SKIP LOCKED) ─────────────────
@@ -665,8 +684,17 @@ Deno.serve(async (req) => {
       //   scheduleNextBatch = 10s timeout
       //   TOTAL = 35 + 105 + 10 = 150s ≤ Supabase wall-clock limit ✓
       // → Intervalo efetivo entre mensagens: 85-105s delay + ~25s next-invocation startup ≈ 110-130s ≈ ~2min/msg
-      await antibanDelay(Math.min(speedCfg.baseMs, 85_000), randomInterval)
-      await scheduleNextBatch(campaign_id)
+      // Delays longos (> 90s): registra next_batch_at e retorna imediatamente.
+      // O cron 'dizpara-resume-next-batch' (1/min) vai retomar no horário certo.
+      // Delays curtos (≤ 90s): espera em-processo e chama scheduleNextBatch.
+      if (speedCfg.baseMs > LONG_DELAY_THRESHOLD_MS) {
+        const nextAt = calcNextBatchAt(speedCfg.baseMs, randomInterval)
+        await supabase.from('campaigns').update({ next_batch_at: nextAt.toISOString() }).eq('id', campaign_id)
+        console.log(`[send-whatsapp] next_batch_at agendado para ${nextAt.toISOString()} (${Math.round(speedCfg.baseMs / 60000)} min)`)
+      } else {
+        await antibanDelay(speedCfg.baseMs, randomInterval)
+        await scheduleNextBatch(campaign_id)
+      }
     }
   } else if (remaining && remaining > 0) {
     // Nenhum 'pendente' mas há 'processando' — outra invocação ainda está rodando.
