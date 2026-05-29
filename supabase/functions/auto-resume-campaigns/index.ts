@@ -57,6 +57,24 @@ Deno.serve(async (req) => {
 
     const nextResults: { id: string; dispatched: boolean }[] = []
     for (const campaign of nextBatchCampaigns ?? []) {
+      // Limpa next_batch_at atomicamente antes de despachar.
+      // Se outra instância do cron já limpou (next_batch_at virou null),
+      // o RETURNING retorna 0 linhas → skip (evita double-dispatch).
+      const { data: claimed } = await supabase
+        .from('campaigns')
+        .update({ next_batch_at: null })
+        .eq('id', campaign.id)
+        .eq('status', 'enviando')
+        .not('next_batch_at', 'is', null)
+        .lte('next_batch_at', now)
+        .select('id')
+        .maybeSingle()
+
+      if (!claimed) {
+        console.log(`[auto-resume/next_batch] campanha=${campaign.id} já foi reivindicada — skip`)
+        continue
+      }
+
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
         method: 'POST',
