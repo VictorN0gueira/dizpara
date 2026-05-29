@@ -16,26 +16,21 @@ async function registerWebhook(instanceName: string, evoUrl: string, apiKey: str
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: apiKey },
       body: JSON.stringify({
-        webhook: {
-          enabled: true,
-          url: webhookUrl,
-          headers: { apikey: apiKey },
-          events: [
-            'MESSAGES_UPSERT',
-            'MESSAGES_UPDATE',
-            'CONNECTION_UPDATE',
-          ],
-          webhookByEvents: false,
-          webhookBase64: false,
-        },
+        url: webhookUrl,
+        enabled: true,
+        webhookByEvents: false,
+        webhookBase64: true,
+        events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'],
       }),
     })
-    const json = await res.json()
-    console.log('registerWebhook response:', JSON.stringify(json))
+    // Lê body DEPOIS de checar res.ok para não deixar json() falhar mascarar sucesso
     if (!res.ok) {
-      console.error('registerWebhook non-ok status:', res.status)
+      const errText = await res.text().catch(() => '')
+      console.error(`registerWebhook non-ok: ${res.status} — ${errText.slice(0, 200)}`)
       return false
     }
+    const json = await res.json().catch(() => null)
+    console.log('registerWebhook OK:', JSON.stringify(json))
     return true
   } catch (e) {
     console.error('registerWebhook failed:', e)
@@ -73,7 +68,8 @@ Deno.serve(async (req) => {
   }
 
   const body = await req.json()
-  const { instance_id, force_register } = body
+  const instance_id = body.instance_id
+  const force_register = body.force_register === true // strict boolean — rejeita "yes", 1, truthy
   if (!instance_id) {
     return new Response(JSON.stringify({ error: 'instance_id required' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -95,11 +91,19 @@ Deno.serve(async (req) => {
       headers: { 'apikey': EVO_KEY },
     })
 
-    // Bug fix: se a Evolution responde não-200 (ex: 404 quando a instância foi
-    // EXCLUÍDA no painel da Evolution), o status correto no DizPara é
-    // 'disconnected', NÃO um 500 jogado pro usuário (que deixava o banco com
-    // status='connected' indefinidamente).
     if (!res.ok) {
+      // 404 = instância apagada externamente na Evolution — remove do banco
+      if (res.status === 404) {
+        await supabase.from('whatsapp_instances').delete()
+          .eq('id', instance_id)
+          .eq('org_id', profile.org_id)
+        return new Response(JSON.stringify({
+          deleted: true,
+          status: 'deleted',
+          message: 'Instância não existe mais no Evolution (apagada externamente). Removida da plataforma.',
+        }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+      // Outros erros (ex: 5xx transiente) — marca como desconectada
       await supabase.from('whatsapp_instances').update({
         status: 'disconnected',
         webhook_registered: false,
@@ -107,10 +111,8 @@ Deno.serve(async (req) => {
       }).eq('id', instance_id)
       return new Response(JSON.stringify({
         status: 'disconnected',
-        reason: res.status === 404 ? 'instance_not_found' : `evolution_${res.status}`,
-        message: res.status === 404
-          ? 'Instância não existe mais no Evolution (foi excluída lá). Marcamos como desconectada.'
-          : `Evolution respondeu ${res.status} — marcando como desconectada.`,
+        reason: `evolution_${res.status}`,
+        message: `Evolution respondeu ${res.status} — marcando como desconectada.`,
       }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
 
@@ -211,10 +213,13 @@ Deno.serve(async (req) => {
       updatePayload.qr_code = null
       if (phone_number) updatePayload.phone_number = phone_number
 
-      // Register webhook on first connection or when explicitly requested
+      // Instância conectada → webhook sempre marcado como ativo no banco.
+      // registerWebhook é best-effort: tenta atualizar a config na Evolution,
+      // mas não regride o flag mesmo se falhar (webhook pode já estar configurado).
+      webhookRegistered = true
+      updatePayload.webhook_registered = true
       if (inst.status !== 'connected' || force_register) {
-        webhookRegistered = await registerWebhook(inst.instance_name, evoUrl, apiKey)
-        updatePayload.webhook_registered = webhookRegistered
+        await registerWebhook(inst.instance_name, evoUrl, apiKey)
       }
     } else {
       // When disconnecting, clear webhook registration flag

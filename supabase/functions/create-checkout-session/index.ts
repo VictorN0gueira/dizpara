@@ -8,14 +8,23 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 //
 // Mantido em sync com src/pages/Billing.tsx (plans + leadTopups)
 const SUBSCRIPTION_PRICES = new Set<string>([
-  // Prices 2026 v2 (R$87 Starter / R$780 anual; R$297 Pro / R$2664 anual)
+  // Básico 2026 (R$52 mensal / R$562 anual)
+  'price_1TcGEuDEIM6JilOtaha8WM2h', // Básico mensal R$52
+  'price_1TcGEuDEIM6JilOtEPWeqHdf', // Básico anual R$562
+  // Starter 2026 v3 (R$120 mensal / R$1296 anual)
+  'price_1TcFXuDEIM6JilOtl6mUUtJx', // Starter mensal R$120
+  'price_1TcFbuDEIM6JilOt1wbpjZvm', // Starter anual R$1296
+  // Pro 2026 v3 (R$347 mensal / R$3748 anual)
+  'price_1TcFaDDEIM6JilOtGkTue6md', // Pro mensal R$347
+  'price_1TcFbvDEIM6JilOt9xDHS7mP', // Pro anual R$3748
+  // Prices 2026 v2 — retrocompat
   'price_1TZDtsDEIM6JilOt59WiBkxB', // Starter mensal R$87
   'price_1TZDuODEIM6JilOtpGL4MZcE', // Starter anual R$780
   'price_1TZDuEDEIM6JilOtpOyxhWPC', // Pro mensal R$297
   'price_1TZDudDEIM6JilOt5yz2WmZ4', // Pro anual R$2664
-  // Prices 2026 v1 — retrocompat com clientes existentes que tentam reativar
-  'price_1TYxlhDEIM6JilOt94SFUW8A', // Inicial R$85/mes
-  'price_1TYxlhDEIM6JilOt9nVgXq5H', // Pro R$267/mes
+  // Prices 2026 v1 — retrocompat
+  'price_1TYxlhDEIM6JilOt94SFUW8A',
+  'price_1TYxlhDEIM6JilOt9nVgXq5H',
 ])
 
 const TOPUP_PRICES = new Set<string>([

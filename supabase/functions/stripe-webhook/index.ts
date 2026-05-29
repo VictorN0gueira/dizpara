@@ -2,21 +2,31 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const PLAN_LIMITS: Record<string, number> = {
+  basico: 500,
   inicial: 1500,
   pro: 5000,
   business: 15000,
 }
 
 const PRICE_TO_PLAN: Record<string, string> = {
-  // Prices 2026 v2 (R$87 mensal / R$780 anual — Starter; R$297 mensal / R$2664 anual — Pro)
-  'price_1TZDtsDEIM6JilOt59WiBkxB': 'inicial', // Starter mensal R$87
-  'price_1TZDuODEIM6JilOtpGL4MZcE': 'inicial', // Starter anual R$780
-  'price_1TZDuEDEIM6JilOtpOyxhWPC': 'pro',     // Pro mensal R$297
-  'price_1TZDudDEIM6JilOt5yz2WmZ4': 'pro',     // Pro anual R$2664
-  // Prices 2026 v1 (R$85, R$267) — manter para retrocompat com assinaturas existentes
+  // Básico 2026 (R$52 mensal / R$562 anual)
+  'price_1TcGEuDEIM6JilOtaha8WM2h': 'basico',  // Básico mensal R$52
+  'price_1TcGEuDEIM6JilOtEPWeqHdf': 'basico',  // Básico anual R$562
+  // Starter 2026 v3 (R$120 mensal / R$1296 anual)
+  'price_1TcFXuDEIM6JilOtl6mUUtJx': 'inicial', // Starter mensal R$120
+  'price_1TcFbuDEIM6JilOt1wbpjZvm': 'inicial', // Starter anual R$1296
+  // Pro 2026 v3 (R$347 mensal / R$3748 anual)
+  'price_1TcFaDDEIM6JilOtGkTue6md': 'pro',     // Pro mensal R$347
+  'price_1TcFbvDEIM6JilOt9xDHS7mP': 'pro',     // Pro anual R$3748
+  // Prices 2026 v2 (R$87 mensal / R$780 anual — retrocompat)
+  'price_1TZDtsDEIM6JilOt59WiBkxB': 'inicial',
+  'price_1TZDuODEIM6JilOtpGL4MZcE': 'inicial',
+  'price_1TZDuEDEIM6JilOtpOyxhWPC': 'pro',
+  'price_1TZDudDEIM6JilOt5yz2WmZ4': 'pro',
+  // Prices 2026 v1 — retrocompat
   'price_1TYxlhDEIM6JilOt94SFUW8A': 'inicial',
   'price_1TYxlhDEIM6JilOt9nVgXq5H': 'pro',
-  // Prices antigos arquivados (R$75, R$237, R$447) — retrocompat
+  // Prices antigos arquivados — retrocompat
   'price_1TY6WlDEIM6JilOtABykzgoK': 'inicial',
   'price_1TY6XFDEIM6JilOtv1CQgbJy': 'pro',
   'price_1TY6XHDEIM6JilOtpAQy6e0S': 'business',

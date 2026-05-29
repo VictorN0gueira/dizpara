@@ -19,8 +19,9 @@ import { useOrg } from '@/contexts/OrgContext'
 import type { Plan } from '@/types/database'
 
 // ─── Ordem dos planos ─────────────────────────────────────────────────────────
-const PLAN_ORDER: Record<Plan, number> = { inicial: 0, pro: 1, business: 2 }
+const PLAN_ORDER: Record<Plan, number> = { basico: -1, inicial: 0, pro: 1, business: 2 }
 const PLAN_LABEL: Record<Plan, string> = {
+  basico: 'Básico',
   inicial: 'Starter',
   pro: 'Pro',
   business: 'Business',
@@ -28,7 +29,14 @@ const PLAN_LABEL: Record<Plan, string> = {
 
 // ─── Features ganhas ao fazer upgrade PARA o plano ───────────────────────────
 const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]> = {
-  inicial: [],
+  basico: [],
+  inicial: [
+    { icon: WhatsappLogo,   text: '1 conexão WhatsApp incluída' },
+    { icon: MapPin,         text: '1.500 leads/mês via Google Maps' },
+    { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
+    { icon: Sparkle,        text: '100 qualificações automáticas por semana' },
+    { icon: ChartBar,       text: '5 formulários de captura' },
+  ],
   pro: [
     { icon: MapPin,         text: '5.000 leads/mês via Google Maps' },
     { icon: WhatsappLogo,   text: '1 número WhatsApp conectado' },
@@ -49,7 +57,14 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
 
 // ─── Features perdidas ao fazer downgrade DO plano ───────────────────────────
 const DOWNGRADE_LOST: Record<Plan, { icon: React.ElementType; text: string }[]> = {
-  inicial: [],
+  basico: [],
+  inicial: [
+    { icon: WhatsappLogo,   text: 'Conexão WhatsApp (removida)' },
+    { icon: MapPin,         text: 'Reduz para 500 leads/mês' },
+    { icon: EnvelopeSimple, text: 'Reduz para 1 conta de e-mail' },
+    { icon: Sparkle,        text: 'Qualificação automática por IA (removida)' },
+    { icon: ChartBar,       text: 'Reduz para 1 formulário de captura' },
+  ],
   pro: [
     { icon: WhatsappLogo,  text: 'Disparos via WhatsApp' },
     { icon: Sparkle,       text: 'Gerar mensagens com IA' },
@@ -324,6 +339,11 @@ function DowngradeCard({
 // ─── Chip de plano ────────────────────────────────────────────────────────────
 function PlanChip({ plan }: { plan: Plan }) {
   const styles: Record<Plan, { bg: string; color: string; border: string }> = {
+    basico: {
+      bg: 'hsla(240,87%,18%,1)',
+      color: 'hsl(220,15%,55%)',
+      border: 'hsla(240,87%,22%,1)',
+    },
     inicial: {
       bg: 'hsla(240,87%,18%,1)',
       color: 'hsl(220,15%,55%)',

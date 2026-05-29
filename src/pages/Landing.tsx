@@ -38,7 +38,7 @@ import { KanbanDemo } from '@/components/landing/KanbanDemo'
 // IntegrationHub eh importado quando incluirmos o hub visual na landing
 
 // Contato comercial pro plano Business — mesma constante usada no app autenticado.
-const BUSINESS_CONTACT_WHATSAPP = '558184451243' // comercial DizPara
+const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // comercial DizPara
 
 // ─── Lottie animation files (bundled locally — evita dependência de CDN + CSP)
 const LOTTIE_ROCKET = '/animations/rocket.json'
@@ -136,28 +136,54 @@ const features = [
 
 const plans = [
   {
+    name: 'Básico',
+    price: 'R$52',
+    monthly: 52,
+    annualMonthly: 47,
+    annualTotal: 562,
+    period: '/mês',
+    description: 'Para quem quer testar a prospecção',
+    highlight: false,
+    badge: null,
+    features: [
+      { text: '500 leads capturados/mês via Google Maps', included: true },
+      { text: '1 conta de e-mail SMTP', included: true },
+      { text: 'Campanhas de e-mail ilimitadas', included: true },
+      { text: '1 formulário de captura', included: true },
+      { text: 'Pipeline Kanban', included: true },
+      { text: 'Export CSV de leads', included: true },
+      { text: 'Dedup automático por Google Maps ID', included: true },
+      { text: 'WhatsApp não incluído', included: false },
+      { text: 'Qualificação automática por IA', included: false },
+      { text: 'Agendamento de campanhas', included: false },
+    ],
+    cta: 'Começar agora',
+    ctaVariant: 'outline' as const,
+  },
+  {
     name: 'Starter',
-    price: 'R$87',
-    monthly: 87,
-    annualMonthly: 65,
-    annualTotal: 780,
+    price: 'R$120',
+    monthly: 120,
+    annualMonthly: 108,
+    annualTotal: 1296,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     highlight: false,
     badge: null,
     features: [
-      { text: '1.500 leads capturados/mês', included: true },
-      { text: '1 conta de e-mail SMTP', included: true },
+      { text: '1.500 leads capturados/mês via Google Maps', included: true },
+      { text: '1 conexão WhatsApp', included: true },
+      { text: '2 contas de e-mail SMTP', included: true },
+      { text: '100 qualificações automáticas por semana', included: true },
+      { text: 'IA qualifica leads no WhatsApp automaticamente', included: true },
+      { text: 'Transcrição de áudio do WhatsApp', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
-      { text: 'Export CSV de leads', included: true },
-      { text: 'Dashboard e analytics', included: true },
-      { text: 'Dedup automático por Google Maps ID', included: true },
       { text: '5 formulários de captura', included: true },
       { text: 'Pipeline Kanban', included: true },
+      { text: 'Export CSV de leads', included: true },
+      { text: 'Dedup automático por Google Maps ID', included: true },
       { text: 'Pacotes extras de leads sob demanda', included: true },
-      { text: 'Gerador de mensagens com IA', included: false },
-      { text: 'Qualificação automática de leads por IA', included: false },
-      { text: 'Conexão WhatsApp', included: false },
+      { text: 'Agendamento de campanhas', included: false },
       { text: 'Suporte prioritário', included: false },
     ],
     cta: 'Começar agora',
@@ -165,78 +191,50 @@ const plans = [
   },
   {
     name: 'Pro',
-    price: 'R$297',
-    monthly: 297,
-    annualMonthly: 222,
-    annualTotal: 2664,
+    price: 'R$347',
+    monthly: 347,
+    annualMonthly: 312,
+    annualTotal: 3748,
     period: '/mês',
-    description: 'Para quem quer escalar a prospecção',
+    description: 'Prospecte no piloto automático — sem anúncios',
     highlight: true,
     badge: 'Mais popular',
     features: [
-      { text: '5.000 leads capturados/mês', included: true },
-      { text: '3 contas de e-mail SMTP', included: true },
+      { text: '500 qualificações automáticas por semana', included: true },
+      { text: 'IA qualifica leads no WhatsApp automaticamente', included: true },
+      { text: 'Transcrição de áudio do WhatsApp', included: true },
+      { text: '5.000 leads capturados/mês via Google Maps', included: true },
+      { text: '3 conexões WhatsApp', included: true },
+      { text: '5 contas de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
-      { text: 'Export CSV de leads', included: true },
-      { text: 'Dashboard e analytics avançados', included: true },
-      { text: 'Dedup automático por Google Maps ID', included: true },
-      { text: '25 formulários de captura', included: true },
-      { text: 'Pipeline Kanban', included: true },
-      { text: '1 conexão WhatsApp', included: true },
       { text: 'Agendamento de campanhas', included: true },
-      { text: 'Gerador de mensagens com IA', included: true },
-      { text: 'Qualificação automática de leads por IA', included: true },
+      { text: '25 formulários de captura', included: true },
+      { text: 'Pipeline Kanban + automações', included: true },
+      { text: 'Dashboard e analytics avançados', included: true },
       { text: 'Pacotes extras de leads sob demanda', included: true },
       { text: 'Suporte prioritário', included: true },
     ],
     cta: 'Escolher Pro',
     ctaVariant: 'lime' as const,
   },
-  {
-    name: 'Business',
-    price: 'Sob consulta',
-    monthly: 0,
-    annualMonthly: 0,
-    annualTotal: 0,
-    period: '',
-    description: 'Volume customizado para operações de alta escala',
-    highlight: false,
-    badge: 'Personalizado',
-    features: [
-      { text: 'Volume de leads customizado', included: true },
-      { text: 'Contas de e-mail conforme demanda', included: true },
-      { text: 'Múltiplas conexões WhatsApp', included: true },
-      { text: 'Campanhas de e-mail ilimitadas', included: true },
-      { text: 'Formulários de captura ilimitados', included: true },
-      { text: 'Pipeline Kanban', included: true },
-      { text: 'Dashboard e analytics exclusivos', included: true },
-      { text: 'Gerador de mensagens com IA', included: true },
-      { text: 'Qualificação automática de leads por IA', included: true },
-      { text: 'Agendamento de campanhas', included: true },
-      { text: 'Onboarding dedicado', included: true },
-      { text: 'Suporte 24/7 dedicado', included: true },
-      { text: 'SLA e contrato comercial', included: true },
-    ],
-    cta: 'Falar com vendas',
-    ctaVariant: 'outline' as const,
-  },
 ]
 
 const tableFeatures = [
-  { label: 'Leads capturados/mês', inicial: '1.500', pro: '5.000', business: 'Customizado' },
-  { label: 'Campanhas de e-mail', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
-  { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: 'Sob demanda' },
-  { label: 'Formulários de captura', inicial: '5', pro: '25', business: 'Ilimitados' },
-  { label: 'Smart Lists (segmentos)', inicial: true, pro: true, business: true },
-  { label: 'Pipeline Kanban', inicial: true, pro: true, business: true },
-  { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
-  { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: 'Múltiplas' },
-  { label: 'Gerador de mensagens com IA', inicial: false, pro: true, business: true },
-  { label: 'Qualificação automática por IA', inicial: false, pro: true, business: true },
-  { label: 'Agendamento de campanhas', inicial: false, pro: true, business: true },
-  { label: 'Dedup inteligente', inicial: true, pro: true, business: true },
-  { label: 'Analytics avançados', inicial: false, pro: true, business: true },
-  { label: 'Suporte', inicial: 'E-mail', pro: 'Prioritário', business: 'Dedicado' },
+  { label: 'Leads capturados/mês', basico: '500', inicial: '1.500', pro: '5.000', business: 'Customizado' },
+  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
+  { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
+  { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },
+  { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Transcrição de áudio (WhatsApp)', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Campanhas de e-mail', basico: 'Ilimitadas', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
+  { label: 'Formulários de captura', basico: '1', inicial: '5', pro: '25', business: 'Ilimitados' },
+  { label: 'Smart Lists (segmentos)', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Pipeline Kanban', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Export CSV de leads', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Agendamento de campanhas', basico: false, inicial: false, pro: true, business: true },
+  { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Analytics avançados', basico: false, inicial: false, pro: true, business: true },
+  { label: 'Suporte', basico: 'E-mail', inicial: 'E-mail', pro: 'Prioritário', business: 'Dedicado' },
 ]
 
 const testimonials = [
@@ -387,9 +385,7 @@ function NewsSection() {
               Notícias e tendências sobre campanhas, prospecção e automação — atualizadas para sua tomada de decisão.
             </p>
             <a
-              href="https://blog.hubspot.com/marketing"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="/blog"
               className="inline-flex items-center gap-1 font-semibold text-brand-cyan hover:text-brand-blue transition-colors text-sm"
             >
               Ver todos os insights <ArrowRight size={14} weight="bold" />
@@ -528,6 +524,7 @@ export default function LandingPage() {
   useMeta({ canonical: 'https://dizpara.com/' })
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [scrolled, setScrolled] = useState(false)
+  const [waHovered, setWaHovered] = useState(false)
 
   useEffect(() => {
     const handler = () => setScrolled(window.scrollY > 24)
@@ -1155,6 +1152,29 @@ export default function LandingPage() {
             })}
           </div>
 
+          {/* Business / Enterprise — banner compacto */}
+          <div className="max-w-5xl mx-auto mb-8">
+            <a
+              href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Tenho interesse no plano Business do DizPara e gostaria de discutir volume e preços customizados.')}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex flex-col sm:flex-row items-center justify-between gap-4 px-6 py-4 rounded-2xl border border-dashed border-muted-foreground/25 hover:border-brand-blue/40 hover:bg-brand-blue/3 transition-all group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-muted/60 flex items-center justify-center flex-shrink-0">
+                  <Crown size={16} weight="fill" className="text-muted-foreground group-hover:text-brand-blue transition-colors" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Precisa de mais? Plano Business personalizado</p>
+                  <p className="text-xs text-muted-foreground">+50.000 leads · múltiplas instâncias WhatsApp · SLA e onboarding dedicado</p>
+                </div>
+              </div>
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">
+                Falar com especialista <ArrowRight size={12} weight="bold" />
+              </span>
+            </a>
+          </div>
+
           {/* Pacotes extras de leads — destaque sutil */}
           <div className="max-w-5xl mx-auto mb-16 p-6 rounded-2xl border border-brand-blue/20 bg-gradient-to-br from-brand-blue/5 to-brand-cyan/5">
             <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -1452,18 +1472,30 @@ export default function LandingPage() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Falar no WhatsApp"
-        className="fixed bottom-9 left-7 z-50"
-        style={{ display: 'inline-flex', position: 'fixed' }}
+        onMouseEnter={() => setWaHovered(true)}
+        onMouseLeave={() => setWaHovered(false)}
+        style={{ position: 'fixed', bottom: 36, left: 28, zIndex: 50, display: 'flex', alignItems: 'center', gap: 10 }}
       >
-        <span
-          className="absolute inset-[-4px] rounded-full animate-ping"
-          style={{ background: 'rgba(37,211,102,0.28)' }}
-        />
-        <span
-          className="relative z-10 flex items-center justify-center rounded-full transition-transform hover:scale-110"
-          style={{ width: 56, height: 56, boxShadow: '0 6px 24px rgba(37,211,102,0.40)' }}
-        >
-          <img src="/whatsapp.png" alt="WhatsApp" style={{ width: 56, height: 56, borderRadius: '50%' }} />
+        <span style={{ position: 'relative', width: 56, height: 56, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <span
+            className="animate-ping"
+            style={{ position: 'absolute', inset: -4, borderRadius: '50%', background: 'rgba(37,211,102,0.28)' }}
+          />
+          <span style={{ position: 'relative', zIndex: 10, width: 56, height: 56, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 24px rgba(37,211,102,0.40)' }}>
+            <img src="/whatsapp.png" alt="WhatsApp" style={{ width: 56, height: 56, borderRadius: '50%' }} />
+          </span>
+        </span>
+        <span style={{
+          background: '#fff', color: '#111', fontSize: 13, fontWeight: 600,
+          padding: '6px 14px', borderRadius: 999, whiteSpace: 'nowrap',
+          border: '1px solid rgba(0,0,0,0.10)', position: 'relative', zIndex: 10,
+          boxShadow: '0 2px 12px rgba(0,0,0,0.18)',
+          opacity: waHovered ? 1 : 0,
+          transform: waHovered ? 'translateX(0)' : 'translateX(-8px)',
+          transition: 'opacity 0.2s ease, transform 0.2s ease',
+          pointerEvents: 'none',
+        }}>
+          Fale conosco
         </span>
       </a>
 

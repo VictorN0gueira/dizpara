@@ -42,3 +42,11 @@ enable_signup = false
 
 [analytics]
 enabled = false
+
+# Webhook endpoints chamados por serviços externos: não validar JWT (segurança via lógica interna)
+[functions.whatsapp-webhook]
+verify_jwt = false
+
+# Função interna chamada por outras edge functions via x-internal-token (sem JWT de usuário)
+[functions.trigger-processor]
+verify_jwt = false

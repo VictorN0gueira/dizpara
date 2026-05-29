@@ -157,15 +157,36 @@ function FloatingButtons() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Falar no WhatsApp"
-        className="fixed bottom-9 left-7 z-50"
-        style={{ display: 'inline-flex', position: 'fixed' }}
+        className="fixed bottom-9 left-7 z-50 flex items-center gap-2"
       >
-        <span className="absolute inset-[-4px] rounded-full animate-ping" style={{ background: 'rgba(37,211,102,0.28)' }} />
         <span
-          className="relative z-10 flex items-center justify-center rounded-full transition-transform hover:scale-110"
-          style={{ width: 56, height: 56, boxShadow: '0 6px 24px rgba(37,211,102,0.40)' }}
+          className="relative flex items-center justify-center flex-shrink-0"
+          style={{ width: 56, height: 56 }}
         >
-          <img src="/whatsapp.png" alt="WhatsApp" style={{ width: 56, height: 56, borderRadius: '50%' }} />
+          <span className="absolute inset-[-4px] rounded-full animate-ping" style={{ background: 'rgba(37,211,102,0.28)' }} />
+          <span
+            className="relative z-10 flex items-center justify-center rounded-full transition-transform hover:scale-110"
+            style={{ width: 56, height: 56, boxShadow: '0 6px 24px rgba(37,211,102,0.40)' }}
+          >
+            <img src="/whatsapp.png" alt="WhatsApp" style={{ width: 56, height: 56, borderRadius: '50%' }} />
+          </span>
+        </span>
+        <span
+          style={{
+            background: '#fff',
+            color: '#111',
+            fontSize: 13,
+            fontWeight: 600,
+            padding: '6px 14px',
+            borderRadius: 999,
+            boxShadow: '0 2px 12px rgba(0,0,0,0.18)',
+            whiteSpace: 'nowrap',
+            border: '1px solid rgba(0,0,0,0.10)',
+            position: 'relative',
+            zIndex: 60,
+          }}
+        >
+          Fale conosco
         </span>
       </a>
 

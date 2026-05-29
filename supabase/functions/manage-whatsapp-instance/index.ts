@@ -115,8 +115,18 @@ Deno.serve(async (req) => {
           headers: { apikey: apiKey },
         })
 
-        // 404 significa que a instância já não estava conectada na Evolution API — tudo bem
-        if (!res.ok && res.status !== 404) {
+        if (!res.ok) {
+          // 404 = instância apagada externamente na Evolution → remove do banco
+          if (res.status === 404) {
+            await supabase
+              .from('whatsapp_instances')
+              .delete()
+              .eq('id', instance_id)
+              .eq('org_id', profile.org_id)
+            return new Response(JSON.stringify({ ok: true, action: 'logout', deleted: true }), {
+              headers: { ...CORS, 'Content-Type': 'application/json' },
+            })
+          }
           const errText = await res.text()
           throw new Error(`Evolution API logout error: ${errText}`)
         }
@@ -142,6 +152,22 @@ Deno.serve(async (req) => {
           method: 'POST',
           headers: { apikey: apiKey },
         })
+
+        // 404 = instância não existe mais na Evolution (apagada externamente).
+        // Remove o registro do banco para sincronizar o estado.
+        if (res.status === 404) {
+          await supabase
+            .from('whatsapp_instances')
+            .delete()
+            .eq('id', instance_id)
+            .eq('org_id', profile.org_id)
+          return new Response(JSON.stringify({
+            ok: true,
+            action: 'restart',
+            deleted: true,
+            message: 'Instância não encontrada na Evolution API — registro removido da plataforma.',
+          }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+        }
 
         if (!res.ok) {
           const errText = await res.text()

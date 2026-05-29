@@ -28,6 +28,7 @@ interface AdminSubRow {
 }
 
 const planBadgeClasses: Record<Plan, string> = {
+  basico:   'bg-zinc-500/10 text-zinc-600 border-zinc-500/30',
   inicial:  'bg-zinc-500/10 text-zinc-600 border-zinc-500/30',
   pro:      'bg-brand-blue/10 text-brand-blue border-brand-blue/30',
   business: 'bg-brand-cyan/10 text-brand-cyan border-brand-cyan/30',

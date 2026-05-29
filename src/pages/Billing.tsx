@@ -82,63 +82,91 @@ const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // Victor — comercial DizPar
 // ─── Dados dos planos ─────────────────────────────────────────────────────────
 const plans: Plan[] = [
   {
+    key: 'basico',
+    name: 'Básico',
+    price: 'R$52',
+    monthly: 52,
+    annualMonthly: 47,
+    annualTotal: 562,
+    period: '/mês',
+    description: 'Para quem quer testar a prospecção',
+    icon: Star,
+    accentColor: '#6B7280',
+    highlight: false,
+    priceId: 'price_1TcGEuDEIM6JilOtaha8WM2h',
+    annualPriceId: 'price_1TcGEuDEIM6JilOtEPWeqHdf',
+    cta: 'Começar grátis',
+    features: [
+      { icon: MapPin, text: '500 leads/mês via Google Maps' },
+      { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },
+      { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
+      { icon: FileText, text: '1 formulário de captura' },
+      { icon: Kanban, text: 'Pipeline Kanban' },
+      { icon: DownloadSimple, text: 'Export CSV de leads' },
+      { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
+      { icon: Headset, text: 'Suporte por e-mail' },
+      { icon: WhatsappLogo, text: 'WhatsApp não incluído', disabled: true },
+      { icon: Sparkle, text: 'Qualificação automática por IA', disabled: true },
+    ],
+  },
+  {
     key: 'inicial',
     name: 'Starter',
-    price: 'R$87',
-    monthly: 87,
-    annualMonthly: 65,
-    annualTotal: 780,
+    price: 'R$120',
+    monthly: 120,
+    annualMonthly: 108,
+    annualTotal: 1296,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     icon: Star,
     accentColor: '#008BFE',
     highlight: false,
-    priceId: 'price_1TZDtsDEIM6JilOt59WiBkxB',
-    annualPriceId: 'price_1TZDuODEIM6JilOtpGL4MZcE',
+    priceId: 'price_1TcFXuDEIM6JilOtl6mUUtJx',
+    annualPriceId: 'price_1TcFbuDEIM6JilOt1wbpjZvm',
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '1.500 leads/mês via Google Maps' },
-      { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },
+      { icon: WhatsappLogo, text: '1 conexão WhatsApp' },
+      { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
+      { icon: Sparkle, text: '100 qualificações automáticas por semana' },
+      { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
+      { icon: Sparkle, text: 'Transcrição de áudio do WhatsApp' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: FileText, text: '5 formulários de captura' },
       { icon: FunnelSimple, text: 'Smart Lists (segmentos dinâmicos)' },
-      { icon: DownloadSimple, text: 'Export CSV de leads' },
-      { icon: ChartBar, text: 'Dashboard e métricas básicos' },
-      { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
       { icon: Kanban, text: 'Pipeline Kanban' },
+      { icon: DownloadSimple, text: 'Export CSV de leads' },
+      { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
       { icon: Headset, text: 'Suporte por e-mail' },
-      { icon: WhatsappLogo, text: 'WhatsApp não incluído', disabled: true },
-      { icon: Sparkle, text: 'Gerar mensagens com IA', disabled: true },
-      { icon: Sparkle, text: 'Qualificação automática de leads por IA', disabled: true },
     ],
   },
   {
     key: 'pro',
     name: 'Pro',
-    price: 'R$297',
-    monthly: 297,
-    annualMonthly: 222,
-    annualTotal: 2664,
+    price: 'R$347',
+    monthly: 347,
+    annualMonthly: 312,
+    annualTotal: 3748,
     period: '/mês',
-    description: 'Para quem quer escalar a prospecção',
+    description: 'Prospecte no piloto automático — sem anúncios',
     icon: Lightning,
     accentColor: '#09C0E0',
     highlight: true,
-    priceId: 'price_1TZDuEDEIM6JilOtpOyxhWPC',
-    annualPriceId: 'price_1TZDudDEIM6JilOt5yz2WmZ4',
+    priceId: 'price_1TcFaDDEIM6JilOtGkTue6md',
+    annualPriceId: 'price_1TcFbvDEIM6JilOt9xDHS7mP',
     cta: 'Escolher Pro',
     features: [
+      { icon: Sparkle, text: '500 qualificações automáticas por semana' },
+      { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
+      { icon: Sparkle, text: 'Transcrição de áudio do WhatsApp' },
       { icon: MapPin, text: '5.000 leads/mês via Google Maps' },
-      { icon: EnvelopeSimple, text: '3 contas de e-mail SMTP' },
+      { icon: WhatsappLogo, text: '3 conexões WhatsApp' },
+      { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
-      { icon: WhatsappLogo, text: '1 instância WhatsApp conectada' },
+      { icon: CalendarBlank, text: 'Agendamento de campanhas' },
       { icon: FileText, text: '25 formulários de captura' },
       { icon: FunnelSimple, text: 'Smart Lists (segmentos dinâmicos)' },
-      { icon: Kanban, text: 'Pipeline Kanban' },
-      { icon: CalendarBlank, text: 'Agendamento de campanhas' },
-      { icon: Sparkle, text: 'Gerar mensagens com IA' },
-      { icon: Sparkle, text: 'Qualificação automática de leads por IA' },
-      { icon: DownloadSimple, text: 'Export CSV de leads' },
+      { icon: Kanban, text: 'Pipeline Kanban + automações' },
       { icon: ChartBar, text: 'Analytics avançados' },
       { icon: Headset, text: 'Suporte prioritário' },
     ],
@@ -175,21 +203,23 @@ const plans: Plan[] = [
 ]
 
 const tableRows = [
-  { label: 'Leads/mês via Google Maps', inicial: '1.500', pro: '5.000', business: 'Customizado' },
-  { label: 'Contas de e-mail SMTP', inicial: '1', pro: '3', business: 'Sob demanda' },
-  { label: 'Campanhas de e-mail', inicial: true, pro: true, business: true },
-  { label: 'Export CSV de leads', inicial: true, pro: true, business: true },
-  { label: 'Formulários de captura', inicial: '5', pro: '25', business: 'Ilimitados' },
-  { label: 'Smart Lists (segmentos)', inicial: true, pro: true, business: true },
-  { label: 'Pipeline Kanban', inicial: true, pro: true, business: true },
-  { label: 'Conexões WhatsApp', inicial: '—', pro: '1', business: 'Múltiplas' },
-  { label: 'Agendamento de campanhas', inicial: false, pro: true, business: true },
-  { label: 'Gerar mensagens com IA', inicial: false, pro: true, business: true },
-  { label: 'Qualificação automática por IA', inicial: false, pro: true, business: true },
-  { label: 'Analytics avançados', inicial: false, pro: true, business: true },
-  { label: 'Dedup inteligente', inicial: true, pro: true, business: true },
-  { label: 'Onboarding dedicado', inicial: false, pro: false, business: true },
-  { label: 'Suporte', inicial: 'E-mail', pro: 'Prioritário', business: '24/7 dedicado' },
+  { label: 'Leads/mês via Google Maps', basico: '500', inicial: '1.500', pro: '5.000', business: 'Customizado' },
+  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
+  { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
+  { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },
+  { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Transcrição de áudio (WhatsApp)', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Campanhas de e-mail', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Export CSV de leads', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Formulários de captura', basico: '1', inicial: '5', pro: '25', business: 'Ilimitados' },
+  { label: 'Smart Lists (segmentos)', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Pipeline Kanban', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Agendamento de campanhas', basico: false, inicial: false, pro: true, business: true },
+  { label: 'Gerar mensagens com IA', basico: false, inicial: false, pro: true, business: true },
+  { label: 'Analytics avançados', basico: false, inicial: false, pro: true, business: true },
+  { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
+  { label: 'Suporte', basico: 'E-mail', inicial: 'E-mail', pro: 'Prioritário', business: '24/7 dedicado' },
 ]
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -490,8 +520,9 @@ export default function BillingPage() {
     business: 'Business',
   }
   const planPrices: Record<string, string> = {
-    inicial: 'R$87',
-    pro: 'R$297',
+    basico: 'R$52',
+    inicial: 'R$120',
+    pro: 'R$347',
     business: 'Sob consulta',
   }
 
@@ -626,8 +657,10 @@ export default function BillingPage() {
                     openSalesContact()
                     return
                   }
-                  // Starter → Pro (próximo plano com priceId válido)
-                  const next = plans.find(p => p.key !== plan && p.key !== 'business' && p.priceId)
+                  // Ordem explícita de upgrade para garantir plano correto
+                  const upgradeOrder: Record<string, string> = { basico: 'inicial', inicial: 'pro', pro: 'business' }
+                  const nextKey = upgradeOrder[plan]
+                  const next = plans.find(p => p.key === nextKey)
                   if (next) {
                     const pid = billingPeriod === 'annual' && next.annualPriceId ? next.annualPriceId : next.priceId
                     redirectToCheckout(pid)
@@ -769,7 +802,7 @@ export default function BillingPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-          {plans.map(p => {
+          {plans.filter(p => p.key !== 'business').map(p => {
             const isCurrent = plan === p.key
             const Icon = p.icon
             const isDark = p.highlight
@@ -938,6 +971,34 @@ export default function BillingPage() {
           })}
         </div>
       </div>
+
+      {/* ── Business / Enterprise — banner compacto ── */}
+      <a
+        href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Tenho interesse no plano Business do DizPara e gostaria de discutir volume e preços customizados.')}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`flex flex-col sm:flex-row items-center justify-between gap-4 px-6 py-4 rounded-2xl border transition-all group ${
+          plan === 'business'
+            ? 'border-brand-lime bg-brand-lime/5'
+            : 'border-dashed border-muted-foreground/25 hover:border-brand-blue/40 hover:bg-brand-blue/3'
+        }`}
+      >
+        <div className="flex items-center gap-3">
+          <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${plan === 'business' ? 'bg-brand-lime/20' : 'bg-muted/60'}`}>
+            <Crown size={16} weight="fill" className={plan === 'business' ? 'text-brand-navy' : 'text-muted-foreground group-hover:text-brand-blue transition-colors'} />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+              Business
+              {plan === 'business' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-lime text-brand-navy">Plano atual</span>}
+            </p>
+            <p className="text-xs text-muted-foreground">+50.000 leads · múltiplas instâncias WhatsApp · SLA e onboarding dedicado · preço sob consulta</p>
+          </div>
+        </div>
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">
+          Falar com especialista <ArrowUpRight size={12} />
+        </span>
+      </a>
 
       {/* ── Pacotes extras de leads (top-up) ── */}
       <TopUpSection

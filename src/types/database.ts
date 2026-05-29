@@ -1,4 +1,4 @@
-export type Plan = 'inicial' | 'pro' | 'business'
+export type Plan = 'basico' | 'inicial' | 'pro' | 'business'
 export type TriggerEventType = 'lead_created' | 'lead_status_changed' | 'scheduled' | 'form_submitted' | 'tag_added' | 'message_received'
 export type TriggerActionType = 'send_whatsapp' | 'send_email' | 'add_tag' | 'change_status' | 'remove_tag' | 'add_note' | 'send_webhook' | 'assign_to_group' | 'update_score' | 'ai_qualify_lead'
 export type CustomFieldType = 'text' | 'number' | 'date' | 'boolean' | 'select'

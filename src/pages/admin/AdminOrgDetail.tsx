@@ -71,7 +71,7 @@ interface EmailCfg {
   created_at: string
 }
 
-const PLAN_OPTIONS: Plan[] = ['inicial', 'pro', 'business']
+const PLAN_OPTIONS: Plan[] = ['basico', 'inicial', 'pro', 'business']
 
 export default function AdminOrgDetail() {
   const { id: orgId = '' } = useParams()

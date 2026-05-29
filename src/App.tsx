@@ -1,5 +1,63 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, Component } from 'react'
+import type { ReactNode, ErrorInfo } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+
+// ── Error boundary para ChunkLoadError ────────────────────────────────────────
+// Quando o usuário tem o app antigo carregado e um novo deploy substitui os
+// chunks JS (hashes mudam), a navegação client-side tenta carregar o chunk
+// antigo que não existe mais → ChunkLoadError → React desmonta → tela branca.
+// Este boundary detecta o erro e força reload, obtendo os chunks frescos.
+class ChunkErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props)
+    this.state = { hasError: false }
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  componentDidCatch(error: Error, _info: ErrorInfo) {
+    const isChunkError =
+      error.name === 'ChunkLoadError' ||
+      /loading chunk|failed to fetch dynamically imported module|dynamically imported module|unable to preload css/i.test(error.message ?? '')
+
+    if (isChunkError) {
+      // Previne loop infinito de reloads
+      const reloads = parseInt(sessionStorage.getItem('_chunkReloads') ?? '0', 10)
+      if (reloads < 3) {
+        sessionStorage.setItem('_chunkReloads', String(reloads + 1))
+        window.location.reload()
+      }
+    }
+  }
+
+  render() {
+    // Se entrou em erro mas não é chunk (outro erro JS), renderiza children nulos
+    // para não mostrar UI quebrada — o erro já foi logado pelo React
+    if (this.state.hasError) return null
+    return this.props.children
+  }
+}
+
+// Limpa o contador de reloads quando a app carrega com sucesso
+if (typeof window !== 'undefined') {
+  window.addEventListener('load', () => sessionStorage.removeItem('_chunkReloads'))
+  // Handler global para dynamic import rejections não capturadas por boundary
+  window.addEventListener('unhandledrejection', (e) => {
+    const msg = (e.reason as Error)?.message ?? ''
+    if (/failed to fetch dynamically imported module|loading chunk/i.test(msg)) {
+      const reloads = parseInt(sessionStorage.getItem('_chunkReloads') ?? '0', 10)
+      if (reloads < 3) {
+        sessionStorage.setItem('_chunkReloads', String(reloads + 1))
+        window.location.reload()
+      }
+    }
+  })
+}
 import { useAuth } from '@/contexts/AuthContext'
 import { Logo } from '@/components/ui/Logo'
 import { CookieNotice } from '@/components/CookieNotice'
@@ -91,6 +149,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <BrowserRouter>
+    <ChunkErrorBoundary>
       <ScrollToTop />
       <Routes>
         <Route
@@ -163,6 +222,7 @@ export default function App() {
         </Route>
       </Routes>
       <CookieNotice />
+    </ChunkErrorBoundary>
     </BrowserRouter>
   )
 }

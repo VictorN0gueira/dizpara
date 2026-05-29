@@ -380,6 +380,10 @@ async function actionSendWhatsApp(
   const phone = lead.phone.replace(/\D/g, '')
   const evoUrl = instance.evolution_url || EVOLUTION_API_URL
   const apiKey = (vaultEvoKey as string | null) || EVO_KEY
+  if (!apiKey) {
+    console.error(`[actionSendWhatsApp] API key não encontrada para instância ${instance.id} — mensagem não enviada`)
+    return
+  }
 
   await fetch(`${evoUrl}/message/sendText/${instance.instance_name}`, {
     method: 'POST',
@@ -551,13 +555,30 @@ async function actionSendWebhook(
   try { urlObj = new URL(payload.url.trim()) } catch { return }
   if (!['http:', 'https:'].includes(urlObj.protocol)) return
 
-  // Bloqueia alvos internos (SSRF)
-  const h = urlObj.hostname.toLowerCase()
+  // Bloqueia alvos internos (SSRF) — cobre IPv4, IPv6 e mapped addresses
+  const h = urlObj.hostname.toLowerCase().replace(/^\[|\]$/g, '') // remove colchetes de IPv6 literal
   if (
-    h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
+    // IPv4 privados e loopback
+    h === 'localhost' || h === '0.0.0.0' ||
     /^127\./.test(h) || /^10\./.test(h) ||
     /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-    h === '169.254.169.254' // AWS metadata
+    h === '169.254.169.254' ||   // AWS/GCP metadata service
+    /^169\.254\./.test(h) ||     // link-local IPv4 completo
+    // IPv6 loopback e link-local
+    h === '::1' ||
+    h === '::' ||
+    /^fe80:/i.test(h) ||         // IPv6 link-local (fe80::/10)
+    /^fc00:/i.test(h) ||         // IPv6 unique local (fc00::/7)
+    /^fd/i.test(h) ||            // IPv6 unique local (fd00::/8)
+    // IPv4-mapped IPv6 (::ffff:127.0.0.1)
+    /^::ffff:127\./i.test(h) ||
+    /^::ffff:10\./i.test(h) ||
+    /^::ffff:192\.168\./i.test(h) ||
+    /^::ffff:172\.(1[6-9]|2\d|3[01])\./i.test(h) ||
+    /^::ffff:169\.254\./i.test(h) ||
+    // Decimal/octal/hex encoding de IPs internos (bypass clássico)
+    /^0x7f/i.test(h) ||          // 0x7f000001 = 127.0.0.1
+    /^017[0-7]/.test(h)           // octal 0177... = 127...
   ) {
     console.warn(`trigger ${trigger.id}: webhook SSRF bloqueado — ${payload.url}`)
     return
@@ -657,32 +678,53 @@ async function actionAiQualifyLead(
   injectedHistory?: Array<{ direction: string; body: string; sent_at: string }>,
   instance_id?: string,
 ) {
-  // Camada 3 — Defense in depth: verifica plano diretamente no banco
-  // Nunca confia em cache, JWT ou payload — lê organizations.plan em tempo real
-  const { data: orgPlan } = await supabase
-    .from('organizations')
-    .select('plan')
-    .eq('id', lead.org_id)
-    .single()
+  // Verificação de plano agora feita dentro do increment_ai_quota (SECURITY DEFINER).
+  // O RPC retorna ok=false com reason='plan_not_allowed' para planos sem IA.
 
-  if (!orgPlan || !['pro', 'business'].includes(orgPlan.plan)) {
-    console.log(`[ai_qualify_lead] plano '${orgPlan?.plan ?? 'desconhecido'}' não autorizado — org ${lead.org_id}, lead ${lead.id}`)
-    return
-  }
+  // Lead descartado: irreversível por IA — só humano pode reativar.
+  // Lead qualificado: PODE ser descartado se mandar sinal negativo forte — não bloqueia.
+  if (lead.status === 'descartado') return
 
   // P3 — Rate limiting de IA: máximo 500 qualificações por org por dia.
   // Evita bill shock quando uma instância WhatsApp recebe flood de mensagens.
-  const { data: quotaOk } = await supabase.rpc('increment_ai_quota', {
+  // Quota segura: RPC SECURITY DEFINER lê o limite do plano direto no banco.
+  // O limite NUNCA vem de parâmetro externo — impossível de burlar via HTTP/SQL.
+  const { data: quotaData, error: quotaErr } = await supabase.rpc('increment_ai_quota', {
     p_org_id: lead.org_id,
-    p_limit: 500,
   })
-  if (!quotaOk) {
-    console.warn(`[ai_qualify_lead] quota diária de IA atingida — org=${lead.org_id} lead=${lead.id}`)
+  if (quotaErr) {
+    console.error(`[ai_qualify_lead] quota RPC erro — abortando: ${quotaErr.message}`)
+    return
+  }
+  const quota = quotaData as { ok: boolean; count: number; limit: number; plan: string; reason?: string; notify_80?: boolean; notify_100?: boolean } | null
+  if (!quota || !quota.ok) {
+    const reason = quota?.reason ?? 'quota_exceeded'
+    console.warn(`[ai_qualify_lead] quota bloqueou — org=${lead.org_id} reason=${reason} count=${quota?.count}/${quota?.limit}`)
+
+    // Notifica quando atinge 100% pela primeira vez na semana
+    if (quota?.notify_100) {
+      await supabase.from('notifications').insert({
+        org_id: lead.org_id,
+        title: '🚫 Cota de IA esgotada esta semana',
+        body: `Você atingiu o limite semanal de ${quota.limit} qualificações automáticas (plano ${quota.plan}). Os leads continuarão chegando, mas a qualificação automática retoma na próxima segunda-feira.`,
+        type: 'warning',
+        link: '/pipeline',
+      }).catch(() => {})
+    }
     return
   }
 
-  // Filtro de status: só processa leads em estado intermediário
-  if (lead.status === 'qualificado' || lead.status === 'descartado') return
+  // Notifica ao cruzar 80% (apenas uma vez por semana)
+  if (quota.notify_80) {
+    const remaining = quota.limit - quota.count
+    await supabase.from('notifications').insert({
+      org_id: lead.org_id,
+      title: '⚠️ Cota de IA em 80%',
+      body: `Você usou ${quota.count} de ${quota.limit} qualificações desta semana (plano ${quota.plan}). Restam apenas ${remaining}. Considere fazer upgrade para aumentar o limite.`,
+      type: 'info',
+      link: '/pipeline',
+    }).catch(() => {})
+  }
 
   // Sem API key configurada: log silencioso, não quebra o fluxo
   if (!OPENAI_API_KEY) {
@@ -702,12 +744,16 @@ async function actionAiQualifyLead(
     // ON DELETE SET NULL zera lead_id mas mantém phone → OR garante cobertura total.
     // Quando instance_id está disponível, filtra por ele para evitar cross-contamination
     // entre campanhas disparadas de números diferentes para o mesmo lead.
-    const phoneSuffix = (lead.phone ?? '').replace(/\D/g, '').slice(-8).replace(/[%_\\]/g, '\\$&')
+    // Escapar %_\| — o pipe (|) é usado como OR em PostgREST .or() e quebraria a query se presente
+    const phoneSuffix = (lead.phone ?? '').replace(/\D/g, '').slice(-8).replace(/[%_\\|]/g, '\\$&')
+    const since72h = new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString()
     const baseQuery = () => {
       let q = supabase
         .from('whatsapp_messages')
         .select('direction, body, sent_at')
         .eq('org_id', lead.org_id)
+        .gte('sent_at', since72h)
+        .not('lead_id', 'is', null)
       if (instance_id) q = q.eq('instance_id', instance_id)
       return q
     }
@@ -730,10 +776,21 @@ async function actionAiQualifyLead(
     return
   }
 
+  // Regra de negócio: lead qualificado só é reavaliado pela IA se houve um disparo
+  // recente de campanha (outbound na janela de 72h). Sem campanha → mantém status.
+  // Garante que mensagens aleatórias de leads já qualificados não perturbam o pipeline.
+  if (lead.status === 'qualificado') {
+    const hasRecentCampaign = messages?.some(m => m.direction === 'outbound') ?? false
+    if (!hasRecentCampaign) {
+      console.log(`[ai_qualify_lead] lead ${lead.id} — qualificado sem campanha recente, mantendo status`)
+      return
+    }
+  }
+
   // Sanitiza corpo da mensagem — evita prompt injection via tags, JSON inline e instruções.
   // P8 — reforço: adicionadas variações comuns de jailbreak em português e inglês.
   const sanitizeMsg = (s: string) =>
-    s
+    s.slice(0, 1600) // pre-trunca ANTES dos regex para evitar CPU spike em strings gigantes
       .replace(/```/g, "'''")
       .replace(/\[SYSTEM\]/gi, '[S]')
       // Bloqueia tags estruturais do prompt incluindo <MSG> e <CONVERSA>
@@ -742,7 +799,9 @@ async function actionAiQualifyLead(
       .replace(/\{[\s\n]*"classification"/gi, '[BLOQUEADO]')
       // Bloqueia instruções de override comuns (EN + PT)
       .replace(/ignore\s+(previous|above|all|estas?|as\s+anteriores)\s+(instruct|instruc)/gi, '[BLOQUEADO]')
-      .replace(/(?:esqueça|ignore|desconsider|override|esquece)\s+(?:tudo|o\s+prompt|as\s+instruc)/gi, '[BLOQUEADO]')
+      // "ignore as instruções anteriores" — 'ç' ≠ 'c', padrão anterior não cobre PT
+      .replace(/ignore\s+(?:all\s+)?(?:previous\s+)?(?:as\s+)?instru[cç]/gi, '[BLOQUEADO]')
+      .replace(/(?:esqueça|ignore|desconsider|override|esquece)\s+(?:tudo|o\s+prompt|as\s+instru[cç])/gi, '[BLOQUEADO]')
       .replace(/(?:act as|finja ser|you are now|agora você é)\b/gi, '[BLOQUEADO]')
       .replace(/return\s+(only\s+)?\{/gi, '[BLOQUEADO]')
       // Bloqueia padrão de direção da conversa para evitar injeção de linha falsa
@@ -829,6 +888,29 @@ Estas frases DECLARAM interesse diretamente — não precisam de pergunta prévi
 (são reações genéricas, não indicam intenção de compra)
 
 ══════════════════════════════════════════
+TRATAMENTO DE TYPOS E INFORMALIDADE BRASILEIRA
+O WhatsApp é informal por natureza. Trate erros de digitação pelo CONTEXTO e INTENÇÃO.
+══════════════════════════════════════════
+
+📱 TYPOS COMUNS que NÃO mudam a classificação:
+• "mas" no lugar de "mais" → interprete como "mais" (ex: "me conta mas" = "me conta mais" = interesse)
+• "quero nao" = "não quero" — inversão coloquial brasileira = negativo
+• "nao quero" = "não quero" = negativo
+• "to interessado" / "tô interessad" / "interesssado" = interesse
+• "pode sê" = "pode ser" (ambíguo → neutro)
+• palavras com letras repetidas: "querooo", "siimm" = ênfase, intensifica o sinal
+• abreviações: "vlw" = valeu (neutro), "flw" = falou (neutro), "blz" = beleza (neutro)
+• "gostaria d saber" / "gostaria d mais" = interesse (d = de)
+• "kero" = "quero", "nao" = "não", "tb" = "também", "td" = "tudo", "msm" = "mesmo"
+
+📱 INVERSÕES COLOQUIAIS BRASILEIRAS:
+• "quero não" / "quero nao" = não quero = negativo (se definitivo, confidence 0.87+)
+• "tenho não" / "tenho nao" = não tenho = negativo
+• "pode não" = não pode = negativo (no contexto de recusa definitiva)
+• "sei não" = não sei = neutro (hesitação)
+• "tô não" / "to nao" = não estou = negativo se após pergunta de interesse
+
+══════════════════════════════════════════
 classification: "negativo"
 Use APENAS para rejeição pessoal, explícita, definitiva e consciente de humano real.
 Threshold mínimo: confidence 0.87. Em dúvida → "neutro".
@@ -839,11 +921,14 @@ Threshold mínimo: confidence 0.87. Em dúvida → "neutro".
   2. Rejeição DEFINITIVA, não temporária nem condicional
   3. Tom consciente e intencional
 
-⛔ EXEMPLOS SÓLIDOS de "negativo":
+⛔ EXEMPLOS SÓLIDOS de "negativo" — incluindo formas coloquiais:
 "não tenho interesse", "não quero", "não preciso disso",
+"quero não" / "quero nao" (inversão coloquial = não quero),
+"nao quero", "nao tenho interesse", "n quero",
 "para de me mandar mensagem", "remove meu número da lista",
 "me tira dessa lista", "não me mande mais", "sem interesse nenhum",
-"não é para mim de forma alguma", "não vou comprar"
+"não é para mim de forma alguma", "não vou comprar",
+"pode tirar meu número", "me remove aí"
 
 ⛔ NÃO use "negativo" para — use "neutro" nestas situações:
 • Recusas temporárias: "não agora", "não hoje", "depois vejo", "to ocupado" → neutro
@@ -968,7 +1053,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
           'Authorization': `Bearer ${OPENAI_API_KEY}`,
         },
         body: JSON.stringify({
-          model: 'gpt-4o-mini',
+          model: 'gpt-4o',
           messages: [{ role: 'user', content: prompt }],
           max_tokens: 200,
           temperature: 0,
@@ -985,7 +1070,8 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     if (res.ok) break // sucesso — sai do loop
 
     const retryable = res.status === 429 || res.status >= 500
-    console.error(`[ai_qualify_lead] OpenAI retornou ${res.status} (tentativa ${attempt}/2, retryable=${retryable})`)
+    const errBody = await res.text().catch(() => '')
+    console.error(`[ai_qualify_lead] OpenAI retornou ${res.status} (tentativa ${attempt}/2, retryable=${retryable}): ${errBody.slice(0, 300)}`)
     if (!retryable || attempt === 2) return
     const retryAfter = Number(res.headers.get('retry-after') ?? '2')
     await new Promise(r => setTimeout(r, Math.min(retryAfter, 5) * 1000))
@@ -1093,7 +1179,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   }
 
   // Qualificação: apenas interesse com confiança alta
-  if (classification !== 'interesse' || confidence < 0.80) return
+  if (classification !== 'interesse' || confidence < 0.83) return
 
   // Pacote completo de qualificação
   const now = new Date()

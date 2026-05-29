@@ -183,7 +183,7 @@ function EmailSection() {
   const configCount = configs?.length ?? 0
   const atLimit = configCount >= emailLimit
 
-  const PLAN_LABELS: Record<string, string> = { inicial: 'Inicial', pro: 'Pro', business: 'Business' }
+  const PLAN_LABELS: Record<string, string> = { basico: 'Básico', inicial: 'Starter', pro: 'Pro', business: 'Business' }
 
   return (
     <div className="bg-card border rounded-2xl overflow-hidden">
@@ -792,14 +792,21 @@ function WhatsAppSection() {
   useEffect(() => {
     if (!instances || instances.length === 0 || reconciledRef.current) return
     reconciledRef.current = true
-    const candidates = instances.filter(i => i.status === 'connected' || i.status === 'qr_pending')
+    const candidates = instances.filter(i =>
+      i.status === 'connected' || i.status === 'qr_pending' || i.status === 'disconnected'
+    )
     if (candidates.length === 0) return
     ;(async () => {
       let anyChanged = false
       for (const inst of candidates) {
         try {
-          const r = await callEdge('check-whatsapp-status', { instance_id: inst.id })
-          if (r?.status && r.status !== inst.status) anyChanged = true
+          // force_register=true para instâncias connected: garante que o webhook
+          // na Evolution inclui o header de auth (fix para instâncias criadas sem ele)
+          const r = await callEdge('check-whatsapp-status', {
+            instance_id: inst.id,
+            force_register: inst.status === 'connected',
+          })
+          if (r?.deleted || (r?.status && r.status !== inst.status)) anyChanged = true
         } catch {
           // Silencioso — não interrompe a UI por erro de reconciliação
         }
@@ -850,9 +857,13 @@ function WhatsAppSection() {
 
   const restartMutation = useMutation({
     mutationFn: (id: string) => callManage('restart', id),
-    onSuccess: () => {
+    onSuccess: (data: { deleted?: boolean }) => {
       qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
-      toast.success('Instância reiniciada')
+      if (data?.deleted) {
+        toast.info('Instância removida — não existia mais na Evolution API.')
+      } else {
+        toast.success('Instância reiniciada')
+      }
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao reiniciar'),
   })

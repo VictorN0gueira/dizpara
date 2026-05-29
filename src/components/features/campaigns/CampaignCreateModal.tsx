@@ -881,7 +881,7 @@ export function CampaignCreateModal({
                 : <WhatsappLogo size={30} className="text-green-400" weight="fill" />
               }
             </div>
-            <p className="text-white font-bold text-sm text-center mt-1 leading-snug">
+            <p className="text-white font-bold text-sm text-center mt-1 leading-snug break-words w-full px-1">
               {nameValue?.trim() || (isEditing ? 'Editar campanha' : isDuplicate ? 'Duplicar campanha' : 'Nova campanha')}
             </p>
             <p className="text-white/40 text-[11px] text-center">{STEPS[step].subtitle}</p>

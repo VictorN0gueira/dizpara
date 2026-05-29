@@ -37,7 +37,7 @@ import type { DbCampaign, CampaignStatus } from '@/types/database'
 import { formatNumber } from '@/lib/utils'
 import { toast } from 'sonner'
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 10
 
 const statusConfig: Record<CampaignStatus, { label: string; dot: string; bg: string; text: string }> = {
   rascunho: { label: 'Rascunho', dot: 'bg-muted-foreground', bg: 'bg-muted/50', text: 'text-muted-foreground' },
@@ -510,7 +510,7 @@ export default function CampaignsPage() {
                     <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${sc.dot}`} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="font-semibold text-sm truncate">{c.name}</span>
+                        <span className="font-semibold text-sm break-words min-w-0">{c.name}</span>
                         <span className={`text-xs font-medium flex-shrink-0 ${sc.text}`}>{sc.label}</span>
                       </div>
                       <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -666,7 +666,7 @@ function CampaignRow({
       {/* Info */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <p className="font-semibold text-sm">{c.name}</p>
+          <p className="font-semibold text-sm break-words">{c.name}</p>
           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${s.bg} ${s.text}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
             {s.label}

@@ -12,6 +12,7 @@ import {
   Star,
   Phone,
   EnvelopeSimple,
+  Brain,
 } from '@phosphor-icons/react'
 import {
   AreaChart,
@@ -200,6 +201,18 @@ export default function DashboardPage() {
     staleTime: 30_000,
   })
 
+  const { data: aiQuota } = useQuery<{ count: number; limit: number; plan: string; pct: number; resets_in?: number }>({
+    queryKey: ['ai-quota-today', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_my_ai_quota')
+      if (error) throw error
+      return data as { count: number; limit: number; plan: string; pct: number }
+    },
+    enabled: !!org?.id,
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+  })
+
   const sentCampaigns = campaignStats?.concluded ?? 0
   const totalSent = campaignStats?.sentTotal ?? 0
   const totalFailed = campaignStats?.failedTotal ?? 0
@@ -207,7 +220,7 @@ export default function DashboardPage() {
     ? Math.round((totalSent / (totalSent + totalFailed)) * 100)
     : 0
 
-  const planLabels: Record<string, string> = { inicial: 'Inicial', pro: 'Pro', business: 'Business' }
+  const planLabels: Record<string, string> = { basico: 'Básico', inicial: 'Starter', pro: 'Pro', business: 'Business' }
   const firstName = (user?.user_metadata?.name as string | undefined)?.split(' ')[0] ?? 'usuário'
 
   const maxLeads = Math.max(...(leadsByDay?.map(d => d.leads) ?? [0]), 1)
@@ -280,6 +293,77 @@ export default function DashboardPage() {
           iconColor="text-amber-600 dark:text-amber-400"
         />
       </div>
+
+      {/* Card de quota de IA — sempre visível quando o plano permite */}
+      {aiQuota && aiQuota.limit > 0 && (() => {
+        const pct = aiQuota.pct
+        const isWarning = pct >= 80 && pct < 100
+        const isExhausted = pct >= 100
+        const barColor = isExhausted
+          ? 'bg-red-500'
+          : isWarning
+          ? 'bg-amber-500'
+          : 'bg-violet-500'
+        const borderColor = isExhausted
+          ? 'border-red-500/30 bg-red-500/5'
+          : isWarning
+          ? 'border-amber-500/30 bg-amber-500/5'
+          : 'border-border'
+        const textColor = isExhausted ? 'text-red-600 dark:text-red-400' : isWarning ? 'text-amber-600 dark:text-amber-400' : 'text-violet-600 dark:text-violet-400'
+
+        return (
+          <div className={`bg-card border rounded-xl p-5 transition-all ${borderColor}`}>
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                  isExhausted ? 'bg-red-100 dark:bg-red-950/40' : isWarning ? 'bg-amber-100 dark:bg-amber-950/40' : 'bg-violet-100 dark:bg-violet-950/40'
+                }`}>
+                  <Brain size={16} weight="fill" className={textColor} />
+                </div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">IA — Qualificações esta semana</p>
+              </div>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                isExhausted
+                  ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400'
+                  : isWarning
+                  ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400'
+                  : 'bg-muted text-muted-foreground'
+              }`}>
+                {isExhausted ? 'Esgotado' : isWarning ? `${pct}% usado` : 'Normal'}
+              </span>
+            </div>
+
+            <div className="flex items-end justify-between mb-2">
+              <p className="text-2xl font-bold">
+                {aiQuota.count}
+                <span className="text-base font-normal text-muted-foreground">/{aiQuota.limit}</span>
+              </p>
+              <p className="text-xs text-muted-foreground mb-0.5">
+                {(aiQuota.resets_in ?? 7) <= 1 ? 'Renova amanhã (segunda)' : `Renova em ${aiQuota.resets_in ?? 7} dias`}
+              </p>
+            </div>
+
+            {/* Barra de progresso */}
+            <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                style={{ width: `${Math.min(pct, 100)}%` }}
+              />
+            </div>
+
+            {isExhausted && (
+              <p className="text-xs text-red-600 dark:text-red-400 mt-2">
+                Limite semanal atingido. Novos leads continuam chegando, mas a qualificação automática retoma na próxima segunda-feira.
+              </p>
+            )}
+            {isWarning && !isExhausted && (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">
+                Restam apenas {aiQuota.limit - aiQuota.count} qualificações hoje.
+              </p>
+            )}
+          </div>
+        )
+      })()}
 
       {/* Widget: qualidade da base (lead scoring) */}
       {scoreDistribution && scoreDistribution.total > 0 && (

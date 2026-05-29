@@ -7,6 +7,29 @@ const CORS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 }
 
+// Normaliza telefone brasileiro para o formato da Evolution API (só dígitos + DDI 55).
+// Entrada: qualquer formato humano — "(81) 9 8445-1243", "+55 81 98445-1243", "81984451243"
+// Saída:   "5581984451243" (DDI + DDD + número, sem separadores)
+function normalizePhoneBR(raw: string): string | null {
+  const digits = raw.replace(/\D/g, '')
+  if (!digits) return null
+
+  // Já começa com 55 e tem 12-13 dígitos → formato correto
+  if (/^55\d{10,11}$/.test(digits)) return digits
+
+  // Começa com 0055 → remover prefixo internacional
+  if (digits.startsWith('0055') && digits.length >= 14) return digits.slice(2)
+
+  // Começa com 0 (discagem nacional antiga) → remover 0, adicionar 55
+  if (digits.startsWith('0') && digits.length >= 11) return '55' + digits.slice(1)
+
+  // DDD + número (10-11 dígitos sem DDI) → adicionar 55
+  if (/^\d{10,11}$/.test(digits)) return '55' + digits
+
+  // Número inválido ou muito curto — retornar como veio (só dígitos)
+  return digits.length >= 8 ? digits : null
+}
+
 // Limites de segurança para campos submetidos via formulário público
 const MAX_FIELD_VALUE_LENGTH = 1000   // chars por campo
 const MAX_FIELDS_COUNT       = 30     // máximo de campos por submissão
@@ -164,7 +187,11 @@ serve(async (req) => {
   // Fallback: se não há campo name, usar email ou placeholder
   const name = nameRaw || email || 'Anônimo'
 
-  const phone = sanitizedFields.phone?.trim() || null
+  // Normaliza telefone para o formato da Evolution API: apenas dígitos com DDI 55
+  // Exemplos de entrada: "(81) 9 8445-1243", "+55 81 98445-1243", "81984451243"
+  // Saída esperada: "5581984451243"
+  const rawPhone = sanitizedFields.phone?.trim() || null
+  const phone = rawPhone ? normalizePhoneBR(rawPhone) : null
   const message = sanitizedFields.message?.trim() || null
 
   // ── Dedup: mesma origem + identificador estável na mesma org ─────────────

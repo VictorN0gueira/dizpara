@@ -9,9 +9,10 @@ const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br'
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 
 const WHATSAPP_LIMITS: Record<string, number> = {
-  inicial: 0,
-  pro: 1,
-  business: 3,
+  basico: 0,
+  inicial: 1,
+  pro: 3,
+  business: 5,
 }
 
 Deno.serve(async (req) => {
@@ -190,6 +191,33 @@ Deno.serve(async (req) => {
         })
       }
     }
+  }
+
+  // Garante que o webhook está configurado corretamente na Evolution — executa SEMPRE,
+  // tanto em instâncias novas quanto existentes (reconexões não recriam a instância,
+  // então o webhook ficaria desatualizado sem esta chamada).
+  try {
+    const webhookUrl = `${Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')}/functions/v1/whatsapp-webhook`
+    const webhookSetRes = await fetch(`${EVO_URL}/webhook/set/${encodeURIComponent(instanceName)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+      body: JSON.stringify({
+        url: webhookUrl,
+        enabled: true,
+        webhookByEvents: false,
+        webhookBase64: true,
+        events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'],
+      }),
+    })
+    if (!webhookSetRes.ok) {
+      const wErr = await webhookSetRes.text().catch(() => '')
+      console.warn(`[connect-whatsapp] webhook/set retornou ${webhookSetRes.status}: ${wErr.slice(0, 200)}`)
+    } else {
+      console.log(`[connect-whatsapp] webhook/set OK — url=${webhookUrl}`)
+    }
+  } catch (wErr) {
+    // Não falha o fluxo — o QR ainda é útil mesmo se o webhook não atualizou
+    console.warn('[connect-whatsapp] falha ao configurar webhook:', wErr instanceof Error ? wErr.message : String(wErr))
   }
 
   // Get QR code

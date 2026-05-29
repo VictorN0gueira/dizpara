@@ -57,6 +57,7 @@ function slugify(text: string) {
 
 // Limites de formulários por plano (espelho do trigger no banco)
 const FORM_LIMITS: Record<string, number> = {
+  basico:   1,
   inicial:  5,
   pro:      25,
   business: -1,   // ilimitado

@@ -4,13 +4,14 @@ import { useAuth } from './AuthContext'
 import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
+  basico: 500,
   inicial: 1500,
   pro: 5000,
   business: 15000,
 }
 
-const WHATSAPP_LIMITS: Record<Plan, number> = { inicial: 0, pro: 1, business: 3 }
-const EMAIL_LIMITS: Record<Plan, number> = { inicial: 1, pro: 3, business: 5 }
+const WHATSAPP_LIMITS: Record<Plan, number> = { basico: 0, inicial: 1, pro: 3, business: 5 }
+const EMAIL_LIMITS: Record<Plan, number> = { basico: 1, inicial: 2, pro: 5, business: 10 }
 
 const CYCLE_DAYS = 30
 
@@ -192,7 +193,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     (extraLeads === 0 && leadsUsed >= leadsLimit * 0.8) ||
     leadsRemaining < 100
   )
-  const canUseWhatsApp = plan === 'pro' || plan === 'business'
+  const canUseWhatsApp = WHATSAPP_LIMITS[plan] > 0
   const whatsappLimit = WHATSAPP_LIMITS[plan]
   const emailLimit = EMAIL_LIMITS[plan]
 
