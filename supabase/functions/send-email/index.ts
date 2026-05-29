@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import nodemailer from 'npm:nodemailer'
 import { classifyEmailError } from '../_shared/send-errors.ts'
 
@@ -162,6 +163,12 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
+  }
+
+  // Gate: verificar assinatura ativa para chamadas de usuário
+  if (callerOrgId !== null) {
+    const subGuard = await requireActiveSubscription(supabase, campaign.org_id)
+    if (subGuard) return subGuard
   }
 
   const config = campaign.email_configs

@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -53,6 +54,10 @@ Deno.serve(async (req) => {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+
+  // Gate: verificar assinatura ativa antes de conectar WhatsApp
+  const subGuard = await requireActiveSubscription(supabase, org.id)
+  if (subGuard) return subGuard
 
   const limit = WHATSAPP_LIMITS[org.plan] ?? 0
 

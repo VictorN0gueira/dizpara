@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError } from '../_shared/send-errors.ts'
 import { getWarmupState, clampSpeed } from '../_shared/warmup.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -166,6 +167,12 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada ou não é WhatsApp' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
+  }
+
+  // Gate: verificar assinatura ativa para chamadas de usuário (não para cron/auto-resume)
+  if (callerOrgId !== null) {
+    const subGuard = await requireActiveSubscription(supabase, campaign.org_id)
+    if (subGuard) return subGuard
   }
 
   // Verificar que a campanha pertence ao org do chamador (para chamadas via JWT de usuário)

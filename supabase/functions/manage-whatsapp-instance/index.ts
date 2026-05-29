@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -42,6 +43,10 @@ Deno.serve(async (req) => {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+
+  // Gate: verificar assinatura ativa
+  const subGuard = await requireActiveSubscription(supabase, profile.org_id)
+  if (subGuard) return subGuard
 
   let body: { action: Action; instance_id: string }
   try {

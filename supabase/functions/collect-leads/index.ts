@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -345,6 +346,12 @@ Deno.serve(async (req) => {
     }
     // Shim: o código abaixo usa profile.org_id em vários lugares — manter compat
     const profile = { org_id: orgId }
+
+    // Gate: verificar assinatura ativa antes de qualquer busca (chamadas de usuário)
+    if (!isInternalCall) {
+      const subGuard = await requireActiveSubscription(supabase, orgId)
+      if (subGuard) return subGuard
+    }
 
     const { data: org } = await supabase
       .from('organizations')
