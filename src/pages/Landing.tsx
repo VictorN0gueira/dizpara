@@ -583,7 +583,7 @@ export default function LandingPage() {
                   boxShadow: '0 4px 14px rgba(188,227,79,0.35)',
                 }}
               >
-                Criar conta grátis
+                Criar conta
                 <ArrowRight size={14} weight="bold" />
               </Button>
             </Link>

@@ -440,7 +440,7 @@ export function CampaignAnimation() {
                   boxShadow: '0 4px 20px rgba(10,10,147,0.3)',
                 }}
               >
-                Começar grátis agora
+                Começar agora
                 <ArrowRight size={16} weight="bold" />
               </Button>
             </Link>

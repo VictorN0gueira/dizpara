@@ -129,7 +129,7 @@ export default function BlogPost() {
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white hover:opacity-90 transition-opacity"
               style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
             >
-              Criar conta grátis →
+              Criar conta →
             </Link>
           </div>
 

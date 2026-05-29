@@ -9,7 +9,7 @@ const faqs = [
     items: [
       {
         q: 'Como começo a usar o DizPara?',
-        a: 'Crie uma conta gratuita em dizpara.com/auth. Após confirmar o e-mail você já pode buscar leads via Google Maps, configurar seu SMTP e disparar campanhas. O plano inicial é gratuito e não requer cartão de crédito.',
+        a: 'Crie sua conta em dizpara.com/auth. Após confirmar o e-mail, escolha um plano e você já pode buscar leads via Google Maps, configurar seu SMTP e disparar campanhas.',
       },
       {
         q: 'Preciso de conhecimento técnico?',

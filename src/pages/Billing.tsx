@@ -95,7 +95,7 @@ const plans: Plan[] = [
     highlight: false,
     priceId: 'price_1TcGEuDEIM6JilOtaha8WM2h',
     annualPriceId: 'price_1TcGEuDEIM6JilOtEPWeqHdf',
-    cta: 'Começar grátis',
+    cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '500 leads/mês via Google Maps' },
       { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },

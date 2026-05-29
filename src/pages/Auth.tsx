@@ -427,7 +427,7 @@ export default function AuthPage() {
                 {tab !== 'forgot' && (
                   <div>
                     <h1 className="text-2xl md:text-3xl font-bold mb-1 text-white">
-                      {tab === 'login' ? 'Bem-vindo de volta' : 'Criar conta grátis'}
+                      {tab === 'login' ? 'Bem-vindo de volta' : 'Criar sua conta'}
                     </h1>
                     <p className="text-sm mb-6" style={{ color: 'rgba(255,255,255,0.78)' }}>
                       {tab === 'login'
@@ -619,7 +619,7 @@ export default function AuthPage() {
                         >
                           {loading ? 'Criando conta...' : (
                             <span className="flex items-center justify-center gap-2">
-                              Criar conta grátis <ArrowRight size={16} weight="bold" />
+                              Criar sua conta <ArrowRight size={16} weight="bold" />
                             </span>
                           )}
                         </motion.button>
