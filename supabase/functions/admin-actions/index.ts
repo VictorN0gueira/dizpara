@@ -8,8 +8,9 @@ import {
 } from '../_shared/admin-auth.ts'
 
 const PLAN_DEFAULT_LIMITS: Record<string, number> = {
-  inicial: 2500,
-  pro: 6000,
+  basico:   500,
+  inicial:  1500,
+  pro:      5000,
   business: 15000,
 }
 
@@ -797,7 +798,11 @@ async function grantTrial(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
   const { data: prevSub } = await ctx.adminClient
     .from('subscriptions').select('status, plan, current_period_end').eq('org_id', orgId).maybeSingle()
 
-  // Upsert subscription: status=trialing com stripe_subscription_id=null indica trial manual
+  // IMPORTANTE: stripe_subscription_id precisa ser NÃO-null para o OrgContext não bloquear.
+  // OrgContext.needsPlan = trialing && !stripe_sub_id → null causaria redirect para billing.
+  // Usamos prefixo 'admin_trial_' como sentinela para identificar trials manuais.
+  const trialSubId = `admin_trial_${orgId.slice(0, 8)}_${Date.now()}`
+
   const { error: subErr } = await ctx.adminClient
     .from('subscriptions')
     .upsert({
@@ -805,8 +810,8 @@ async function grantTrial(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
       status: 'trialing',
       plan,
       current_period_end: periodEnd,
-      stripe_subscription_id: null,  // null = trial manual sem Stripe
-      cancel_at_period_end: true,     // auto-expira ao fim do trial
+      stripe_subscription_id: trialSubId,  // sentinela: não-null para o gate funcionar
+      cancel_at_period_end: true,           // auto-expira ao fim do trial
     }, { onConflict: 'org_id' })
   if (subErr) throw subErr
 
