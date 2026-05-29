@@ -1,12 +1,17 @@
 import { lazy, Suspense, Component } from 'react'
 import type { ReactNode, ErrorInfo } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 
-// ── Error boundary para ChunkLoadError ────────────────────────────────────────
-// Quando o usuário tem o app antigo carregado e um novo deploy substitui os
-// chunks JS (hashes mudam), a navegação client-side tenta carregar o chunk
-// antigo que não existe mais → ChunkLoadError → React desmonta → tela branca.
-// Este boundary detecta o erro e força reload, obtendo os chunks frescos.
+// ── Error boundary para erros de renderização e ChunkLoadError ────────────────
+//
+// PROBLEMA ORIGINAL: qualquer erro React → hasError=true → render null → tela
+// branca permanente que só volta com F5. O boundary nunca resetava ao navegar.
+//
+// SOLUÇÃO:
+// 1. Para QUALQUER erro: tenta reload (com contador anti-loop)
+// 2. Mostra tela de "Carregando..." durante o reload em vez de branco
+// 3. RouteErrorBoundary (abaixo) usa key={pathname} para resetar o boundary
+//    automaticamente a cada mudança de rota — erros transientes somem sozinhos
 class ChunkErrorBoundary extends Component<
   { children: ReactNode },
   { hasError: boolean }
@@ -21,26 +26,42 @@ class ChunkErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, _info: ErrorInfo) {
-    const isChunkError =
-      error.name === 'ChunkLoadError' ||
-      /loading chunk|failed to fetch dynamically imported module|dynamically imported module|unable to preload css/i.test(error.message ?? '')
+    console.error('[ErrorBoundary] erro capturado:', error.name, error.message?.slice(0, 120))
 
-    if (isChunkError) {
-      // Previne loop infinito de reloads
-      const reloads = parseInt(sessionStorage.getItem('_chunkReloads') ?? '0', 10)
-      if (reloads < 3) {
-        sessionStorage.setItem('_chunkReloads', String(reloads + 1))
-        window.location.reload()
-      }
+    // Para QUALQUER erro de renderização: recarrega a página para recuperar estado limpo.
+    // Cobre: ChunkLoadError (chunk stale após deploy), erros de framer-motion,
+    // erros de contexto durante transição de rota, etc.
+    const reloads = parseInt(sessionStorage.getItem('_chunkReloads') ?? '0', 10)
+    if (reloads < 3) {
+      sessionStorage.setItem('_chunkReloads', String(reloads + 1))
+      // Pequeno delay para garantir que o log acima seja visível no console
+      setTimeout(() => window.location.reload(), 100)
     }
+    // Após 3 tentativas: mantém hasError=true e mostra UI de fallback (abaixo)
   }
 
   render() {
-    // Se entrou em erro mas não é chunk (outro erro JS), renderiza children nulos
-    // para não mostrar UI quebrada — o erro já foi logado pelo React
-    if (this.state.hasError) return null
+    if (this.state.hasError) {
+      // Mostra spinner em vez de tela branca enquanto o reload acontece
+      return (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#f9fafb' }}>
+          <div style={{ textAlign: 'center', color: '#6b7280' }}>
+            <div style={{ width: 28, height: 28, border: '3px solid #008BFE', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite', margin: '0 auto 12px' }} />
+            <p style={{ fontSize: 13 }}>Carregando...</p>
+          </div>
+        </div>
+      )
+    }
     return this.props.children
   }
+}
+
+// Wrapper com useLocation — reseta o boundary a cada mudança de rota.
+// key={pathname} faz React recriar o ChunkErrorBoundary com estado limpo,
+// eliminando tela branca persistente ao navegar entre Landing ↔ Auth ↔ App.
+function RouteErrorBoundary({ children }: { children: ReactNode }) {
+  const location = useLocation()
+  return <ChunkErrorBoundary key={location.pathname}>{children}</ChunkErrorBoundary>
 }
 
 // Limpa o contador de reloads quando a app carrega com sucesso
@@ -149,7 +170,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <BrowserRouter>
-    <ChunkErrorBoundary>
+    <RouteErrorBoundary>
       <ScrollToTop />
       <Routes>
         <Route
@@ -222,7 +243,7 @@ export default function App() {
         </Route>
       </Routes>
       <CookieNotice />
-    </ChunkErrorBoundary>
+    </RouteErrorBoundary>
     </BrowserRouter>
   )
 }
