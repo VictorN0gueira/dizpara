@@ -224,12 +224,13 @@ export function OrgProvider({ children }: { children: ReactNode }) {
 
   const isOverdue = !loading
     && !needsPlan
-    && !!subscription?.stripe_subscription_id
     && (
       subscription?.status === 'canceled' ||
       subscription?.status === 'unpaid' ||
       (subscription?.status === 'past_due' && !isInGrace)
     )
+  // Nota: removida a condição `!!stripe_subscription_id` — um trial cancelado
+  // sem Stripe também deve ser redirecionado para billing (estava escapando do gate)
 
   const graceDaysLeft = isInGrace && gracePeriodEnd
     ? Math.max(0, Math.ceil((gracePeriodEnd.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))

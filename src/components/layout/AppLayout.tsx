@@ -31,12 +31,15 @@ export default function AppLayout() {
     return <SuspendedScreen reason={org.suspended_reason} />
   }
 
-  if (needsPlan && location.pathname !== '/billing') {
-    return <Navigate to="/billing?welcome=true" replace />
-  }
-
-  if (isOverdue && location.pathname !== '/billing') {
-    return <Navigate to="/billing?overdue=true" replace />
+  // Admins não são bloqueados pelo gate de assinatura — precisam acessar
+  // o painel mesmo sem plano (para gerenciar orgs de clientes)
+  if (!isAdminRoute) {
+    if (needsPlan && location.pathname !== '/billing') {
+      return <Navigate to="/billing?welcome=true" replace />
+    }
+    if (isOverdue && location.pathname !== '/billing') {
+      return <Navigate to="/billing?overdue=true" replace />
+    }
   }
 
   return (
