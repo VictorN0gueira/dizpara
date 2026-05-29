@@ -7,6 +7,9 @@ import {
   isTargetPlatformAdmin, isValidUuid, isValidEmail,
 } from '../_shared/admin-auth.ts'
 
+const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
+const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+
 const PLAN_DEFAULT_LIMITS: Record<string, number> = {
   basico:   500,
   inicial:  1500,
@@ -703,10 +706,13 @@ async function extendGracePeriod(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
     .from('subscriptions').select('status, grace_period_end').eq('org_id', orgId).maybeSingle()
   if (!sub) return jsonResponse({ error: 'Assinatura não encontrada' }, 404)
 
+  // Preserva status atual — só força past_due se já estava nesse estado ou pior.
+  // Regredir uma org 'active' para 'past_due' quebraria o acesso do cliente.
+  const newStatus = ['active', 'trialing'].includes(sub.status) ? sub.status : 'past_due'
   const newGrace = new Date(Date.now() + days * 86_400_000).toISOString()
   const { error } = await ctx.adminClient
     .from('subscriptions')
-    .update({ grace_period_end: newGrace, status: 'past_due' })
+    .update({ grace_period_end: newGrace, status: newStatus })
     .eq('org_id', orgId)
   if (error) throw error
 
@@ -714,9 +720,9 @@ async function extendGracePeriod(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
     action: 'extend_grace_period',
     target_org_id: orgId,
     before: { grace_period_end: sub.grace_period_end, status: sub.status },
-    after:  { grace_period_end: newGrace, status: 'past_due', days_granted: days },
+    after:  { grace_period_end: newGrace, status: newStatus, days_granted: days },
   })
-  return jsonResponse({ ok: true, grace_period_end: newGrace, audit_id: auditId })
+  return jsonResponse({ ok: true, grace_period_end: newGrace, status: newStatus, audit_id: auditId })
 }
 
 // 2. Resetar quota de IA da semana atual — útil após upgrade de plano
@@ -760,6 +766,23 @@ async function disconnectWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin
     .from('whatsapp_instances').select('id, instance_name, status').eq('org_id', orgId)
   if (!instances?.length) return jsonResponse({ ok: true, disconnected: 0 })
 
+  // Chama Evolution API para desconectar realmente (best-effort — falha não bloqueia)
+  const evoResults: string[] = []
+  for (const inst of instances.filter(i => i.status === 'connected')) {
+    try {
+      const evoUrl = (inst as any).evolution_url || EVO_URL
+      const apiKey = EVO_KEY
+      await fetch(`${evoUrl}/instance/logout/${encodeURIComponent(inst.instance_name)}`, {
+        method: 'DELETE',
+        headers: { apikey: apiKey },
+        signal: AbortSignal.timeout(8_000),
+      })
+      evoResults.push(inst.instance_name)
+    } catch (e) {
+      console.warn(`[admin] logout Evolution falhou para ${inst.instance_name}:`, e)
+    }
+  }
+
   const { error } = await ctx.adminClient
     .from('whatsapp_instances')
     .update({ status: 'disconnected', qr_code: null, webhook_registered: false })
@@ -772,9 +795,9 @@ async function disconnectWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin
     target_org_id: orgId,
     before: { instances: instances.map(i => ({ id: i.id, name: i.instance_name, status: i.status })) },
     after:  { status: 'disconnected', count: instances.length },
-    metadata: { reason: String(p.reason ?? 'Admin action') },
+    metadata: { reason: String(p.reason ?? 'Admin action'), evo_logout: evoResults },
   })
-  return jsonResponse({ ok: true, disconnected: instances.length, audit_id: auditId })
+  return jsonResponse({ ok: true, disconnected: instances.length, evo_logged_out: evoResults.length, audit_id: auditId })
 }
 
 // 4. Conceder trial temporário — ativa org por N dias sem Stripe (admin override)
@@ -796,7 +819,15 @@ async function grantTrial(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
   const newLeadsLimit = ({ basico: 500, inicial: 1500, pro: 5000, business: 15000 } as Record<string, number>)[plan] ?? 1500
 
   const { data: prevSub } = await ctx.adminClient
-    .from('subscriptions').select('status, plan, current_period_end').eq('org_id', orgId).maybeSingle()
+    .from('subscriptions').select('status, plan, current_period_end, stripe_subscription_id').eq('org_id', orgId).maybeSingle()
+
+  // Bloqueia sobrescrever subscription ATIVA com Stripe real — evita downgrade acidental
+  // de cliente pagante para trial manual (que expiraria e removeria o acesso).
+  if (prevSub?.status === 'active' && prevSub?.stripe_subscription_id && !prevSub.stripe_subscription_id.startsWith('admin_trial_')) {
+    return jsonResponse({
+      error: 'Org com subscription Stripe ativa. Cancele no Stripe primeiro ou use "Estender grace period".',
+    }, 409)
+  }
 
   // IMPORTANTE: stripe_subscription_id precisa ser NÃO-null para o OrgContext não bloquear.
   // OrgContext.needsPlan = trialing && !stripe_sub_id → null causaria redirect para billing.

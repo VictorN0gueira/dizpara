@@ -275,7 +275,7 @@ export default function AdminOrgDetail() {
     onSuccess: (d: any) => { toast.success(`Trial concedido: plano ${d.plan} por ${d.days} dia(s)`); invalidate(); setTrialReason('') },
     onError: (e: Error) => toast.error(e.message),
   })
-  const { data: auditLog } = useQuery<{ logs: Array<{ id: string; created_at: string; action: string; metadata?: { reason?: string } }> }>({
+  const { data: auditLog } = useQuery<{ logs: Array<{ id: string; created_at: string; action: string; admin_user_id?: string; before?: Record<string, unknown>; after?: Record<string, unknown>; metadata?: Record<string, unknown> }> }>({
     queryKey: ['admin-org-audit', orgId],
     queryFn: () => adminRead('get_org_audit_log', { org_id: orgId }),
     enabled: !!orgId,
