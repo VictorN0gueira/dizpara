@@ -42,7 +42,8 @@ const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // comercial DizPara
 
 // ─── Lottie animation files (bundled locally — evita dependência de CDN + CSP)
 const LOTTIE_ROCKET = '/animations/rocket.json'
-const LOTTIE_WORKFLOW = '/animations/workflow.json'
+const LOTTIE_PHONE_CHAT = '/animations/phone-chat.json'
+const LOTTIE_WORKFLOW = '/animations/workflow.json' // fallback
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 const features = [
@@ -813,7 +814,7 @@ export default function LandingPage() {
                   style={{ background: 'radial-gradient(circle at 50% 50%, rgba(9,192,224,0.1) 0%, transparent 70%)' }}
                 />
                 <Player
-                  src={LOTTIE_WORKFLOW}
+                  src={LOTTIE_PHONE_CHAT}
                   loop
                   autoplay
                   background="transparent"
