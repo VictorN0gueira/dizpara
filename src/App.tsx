@@ -64,13 +64,19 @@ function RouteErrorBoundary({ children }: { children: ReactNode }) {
   return <ChunkErrorBoundary key={location.pathname}>{children}</ChunkErrorBoundary>
 }
 
-// Limpa o contador de reloads quando a app carrega com sucesso
+// Handler global: captura falhas de chunk JS e CSS não detectadas pelo boundary
 if (typeof window !== 'undefined') {
-  window.addEventListener('load', () => sessionStorage.removeItem('_chunkReloads'))
-  // Handler global para dynamic import rejections não capturadas por boundary
+  // Ao carregar com sucesso, reseta contadores
+  window.addEventListener('load', () => {
+    sessionStorage.removeItem('_chunkReloads')
+    sessionStorage.removeItem('_cssReloads')
+  })
+
+  // Captura falhas de módulos dinâmicos e CSS preload (ambos chegam como PromiseRejection)
   window.addEventListener('unhandledrejection', (e) => {
-    const msg = (e.reason as Error)?.message ?? ''
-    if (/failed to fetch dynamically imported module|loading chunk/i.test(msg)) {
+    const msg = String((e.reason as Error)?.message ?? e.reason ?? '')
+    const isModuleError = /failed to fetch dynamically imported module|loading chunk|unable to preload css|failed to load module script/i.test(msg)
+    if (isModuleError) {
       const reloads = parseInt(sessionStorage.getItem('_chunkReloads') ?? '0', 10)
       if (reloads < 3) {
         sessionStorage.setItem('_chunkReloads', String(reloads + 1))
@@ -78,6 +84,18 @@ if (typeof window !== 'undefined') {
       }
     }
   })
+
+  // Captura erros de carregamento de recursos (scripts/links com 404)
+  window.addEventListener('error', (e) => {
+    const target = e.target as HTMLElement
+    if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+      const reloads = parseInt(sessionStorage.getItem('_chunkReloads') ?? '0', 10)
+      if (reloads < 3) {
+        sessionStorage.setItem('_chunkReloads', String(reloads + 1))
+        window.location.reload()
+      }
+    }
+  }, true) // capture phase para pegar erros de recursos
 }
 import { useAuth } from '@/contexts/AuthContext'
 import { Logo } from '@/components/ui/Logo'

@@ -90,5 +90,25 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!-- Fallback: se o React não montar em 5s (bundle falhou), recarrega.
+         Cobre casos onde chunk JS/CSS fez 404 e o app ficou em branco. -->
+    <script>
+      (function() {
+        var TIMEOUT = 5000;
+        var KEY = '_reactMountReloads';
+        setTimeout(function() {
+          var root = document.getElementById('root');
+          if (!root || !root.children.length) {
+            var n = parseInt(sessionStorage.getItem(KEY) || '0', 10);
+            if (n < 2) {
+              sessionStorage.setItem(KEY, n + 1);
+              location.reload(true);
+            }
+          } else {
+            sessionStorage.removeItem(KEY);
+          }
+        }, TIMEOUT);
+      })();
+    </script>
   </body>
 </html>
