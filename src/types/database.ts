@@ -55,6 +55,11 @@ export type AdminAction =
   | 'update_user_profile'
   | 'reset_user_password'
   | 'delete_user'
+  // Novas ações admin
+  | 'extend_grace_period'
+  | 'reset_ai_quota'
+  | 'disconnect_wa_instances'
+  | 'grant_trial'
 
 export interface DbAdminAuditLog {
   id: string

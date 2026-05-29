@@ -26,6 +26,10 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   update_user_profile:    { label: 'Editou usuário',      color: 'bg-blue-500/10 text-blue-500 border-blue-500/30' },
   reset_user_password:    { label: 'Resetou senha',       color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
   delete_user:            { label: 'Excluiu usuário',     color: 'bg-red-500/10 text-red-500 border-red-500/30' },
+  extend_grace_period:    { label: 'Estendeu grace',      color: 'bg-orange-500/10 text-orange-500 border-orange-500/30' },
+  reset_ai_quota:         { label: 'Resetou quota IA',    color: 'bg-violet-500/10 text-violet-500 border-violet-500/30' },
+  disconnect_wa_instances:{ label: 'Desconectou WA',      color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
+  grant_trial:            { label: 'Concedeu trial',      color: 'bg-purple-500/10 text-purple-500 border-purple-500/30' },
 }
 
 const PAGE_SIZE = 50

@@ -6,7 +6,7 @@ import {
   ArrowLeft, Buildings, CircleNotch, Prohibit, CheckCircle, PencilSimple,
   CreditCard, Users, Lightning, Warning, Trash, ArrowsClockwise,
   WhatsappLogo, EnvelopeSimple, WifiHigh, WifiSlash, QrCode, SmileyXEyes,
-  GoogleLogo, Plugs,
+  GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain,
 } from '@phosphor-icons/react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { supabase } from '@/lib/supabase'
@@ -246,6 +246,44 @@ export default function AdminOrgDetail() {
     mutationFn: () => adminCall('reset_org_leads_cycle', { org_id: orgId }),
     onSuccess: () => { toast.success('Ciclo de leads resetado'); invalidate() },
     onError: (e: Error) => toast.error(e.message),
+  })
+
+  // ── Novas ações admin ─────────────────────────────────────────────────────
+  const [graceDays, setGraceDays] = useState(7)
+  const [trialDays, setTrialDays] = useState(7)
+  const [trialPlan, setTrialPlan] = useState<'basico'|'inicial'|'pro'|'business'>('inicial')
+  const [trialReason, setTrialReason] = useState('')
+  const [disconnectReason, setDisconnectReason] = useState('')
+
+  const extendGraceMutation = useMutation({
+    mutationFn: () => adminCall('extend_grace_period', { org_id: orgId, days: graceDays }),
+    onSuccess: () => { toast.success(`Grace period estendido por ${graceDays} dia(s)`); invalidate() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  const resetAiQuotaMutation = useMutation({
+    mutationFn: () => adminCall('reset_ai_quota', { org_id: orgId }),
+    onSuccess: (d: any) => { toast.success(`Quota de IA zerada (era ${d.previous_count})`); invalidate() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  const disconnectWaMutation = useMutation({
+    mutationFn: () => adminCall('disconnect_wa_instances', { org_id: orgId, reason: disconnectReason }),
+    onSuccess: (d: any) => { toast.success(`${d.disconnected} instância(s) desconectada(s)`); invalidate() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  const grantTrialMutation = useMutation({
+    mutationFn: () => adminCall('grant_trial', { org_id: orgId, days: trialDays, plan: trialPlan, reason: trialReason }),
+    onSuccess: (d: any) => { toast.success(`Trial concedido: plano ${d.plan} por ${d.days} dia(s)`); invalidate(); setTrialReason('') },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  const { data: auditLog } = useQuery<{ logs: Array<{ id: string; created_at: string; action: string; metadata?: { reason?: string } }> }>({
+    queryKey: ['admin-org-audit', orgId],
+    queryFn: () => adminRead('get_org_audit_log', { org_id: orgId }),
+    enabled: !!orgId,
+  })
+  const { data: aiQuotaData } = useQuery<{ quota: Array<{ week_start: string; count: number; notified_80: boolean; notified_100: boolean }> }>({
+    queryKey: ['admin-org-ai-quota', orgId],
+    queryFn: () => adminRead('get_org_ai_quota', { org_id: orgId }),
+    enabled: !!orgId,
   })
 
   const deleteMutation = useMutation({
@@ -687,8 +725,113 @@ export default function AdminOrgDetail() {
             </Button>
           </div>
 
+          {/* ── Estender grace period ─────────────────────────────────────────── */}
+          <div className="p-6 flex items-center justify-between gap-4 border-t">
+            <div>
+              <p className="text-sm font-semibold">Estender grace period</p>
+              <p className="text-xs text-muted-foreground">Concede dias extras para recuperação de pagamento sem mexer no Stripe.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number" min={1} max={30} value={graceDays}
+                onChange={e => setGraceDays(Number(e.target.value))}
+                className="w-16 h-8 text-sm border rounded-md px-2 text-center"
+              />
+              <span className="text-xs text-muted-foreground">dias</span>
+              <Button size="sm" variant="outline" onClick={() => extendGraceMutation.mutate()} disabled={extendGraceMutation.isPending}>
+                {extendGraceMutation.isPending ? <CircleNotch size={13} className="animate-spin" /> : <Timer size={13} />}
+                Conceder
+              </Button>
+            </div>
+          </div>
+
+          {/* ── Resetar quota de IA da semana ────────────────────────────────── */}
+          <div className="p-6 flex items-center justify-between gap-4 border-t">
+            <div>
+              <p className="text-sm font-semibold">Resetar quota de IA</p>
+              <p className="text-xs text-muted-foreground">
+                Zera o contador semanal de qualificações.
+                {aiQuotaData?.quota?.[0] && (
+                  <span className="ml-1 font-medium text-foreground">
+                    Uso atual: {aiQuotaData.quota[0].count} esta semana.
+                  </span>
+                )}
+              </p>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => resetAiQuotaMutation.mutate()} disabled={resetAiQuotaMutation.isPending}>
+              {resetAiQuotaMutation.isPending ? <CircleNotch size={13} className="animate-spin" /> : <ArrowsClockwise size={13} />}
+              Resetar quota IA
+            </Button>
+          </div>
+
+          {/* ── Desconectar instâncias WhatsApp ──────────────────────────────── */}
+          <div className="p-6 flex items-start justify-between gap-4 border-t">
+            <div>
+              <p className="text-sm font-semibold text-amber-600">Desconectar instâncias WhatsApp</p>
+              <p className="text-xs text-muted-foreground">Desconecta todas as instâncias WA da org (medida de segurança).</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                placeholder="Motivo (obrigatório)"
+                value={disconnectReason}
+                onChange={e => setDisconnectReason(e.target.value)}
+                className="h-8 text-sm border rounded-md px-2 w-48"
+              />
+              <Button
+                size="sm" variant="outline"
+                className="text-amber-600 border-amber-300 hover:bg-amber-50"
+                onClick={() => disconnectWaMutation.mutate()}
+                disabled={disconnectWaMutation.isPending || !disconnectReason.trim()}
+              >
+                {disconnectWaMutation.isPending ? <CircleNotch size={13} className="animate-spin" /> : <WifiSlash size={13} />}
+                Desconectar
+              </Button>
+            </div>
+          </div>
+
+          {/* ── Conceder trial temporário ─────────────────────────────────────── */}
+          <div className="p-6 border-t space-y-3">
+            <div>
+              <p className="text-sm font-semibold text-purple-600">Conceder trial temporário</p>
+              <p className="text-xs text-muted-foreground">Ativa a org por N dias em um plano específico sem cobrança Stripe. Expira automaticamente.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={trialPlan}
+                onChange={e => setTrialPlan(e.target.value as any)}
+                className="h-8 text-sm border rounded-md px-2"
+              >
+                <option value="basico">Básico</option>
+                <option value="inicial">Starter</option>
+                <option value="pro">Pro</option>
+                <option value="business">Business</option>
+              </select>
+              <input
+                type="number" min={1} max={90} value={trialDays}
+                onChange={e => setTrialDays(Number(e.target.value))}
+                className="w-16 h-8 text-sm border rounded-md px-2 text-center"
+              />
+              <span className="text-xs text-muted-foreground">dias</span>
+              <input
+                placeholder="Motivo (obrigatório, min 5 chars)"
+                value={trialReason}
+                onChange={e => setTrialReason(e.target.value)}
+                className="h-8 text-sm border rounded-md px-2 flex-1 min-w-48"
+              />
+              <Button
+                size="sm" variant="outline"
+                className="text-purple-600 border-purple-300 hover:bg-purple-50"
+                onClick={() => grantTrialMutation.mutate()}
+                disabled={grantTrialMutation.isPending || trialReason.trim().length < 5}
+              >
+                {grantTrialMutation.isPending ? <CircleNotch size={13} className="animate-spin" /> : <Gift size={13} />}
+                Conceder trial
+              </Button>
+            </div>
+          </div>
+
           {/* Excluir organização */}
-          <div className="p-6 flex items-center justify-between gap-4">
+          <div className="p-6 flex items-center justify-between gap-4 border-t">
             <div>
               <p className="text-sm font-semibold text-red-500">Excluir organização</p>
               <p className="text-xs text-muted-foreground">
@@ -746,6 +889,54 @@ export default function AdminOrgDetail() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ── Log de Auditoria ─────────────────────────────────────────────────── */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-2">
+          <ClockCounterClockwise size={16} weight="fill" className="text-muted-foreground" />
+          <h3 className="text-sm font-semibold">Histórico de Ações Admin</h3>
+          <span className="text-xs text-muted-foreground ml-auto">Últimas 50 ações</span>
+        </div>
+        <div className="divide-y max-h-80 overflow-y-auto">
+          {!auditLog?.logs?.length ? (
+            <p className="px-6 py-4 text-xs text-muted-foreground">Nenhuma ação registrada.</p>
+          ) : auditLog.logs.map((log: any) => (
+            <div key={log.id} className="px-6 py-3 flex items-start justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <span className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded text-foreground">{log.action}</span>
+                {log.metadata?.reason && (
+                  <span className="ml-2 text-xs text-muted-foreground">— {log.metadata.reason}</span>
+                )}
+              </div>
+              <span className="text-[10px] text-muted-foreground flex-shrink-0">
+                {new Date(log.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Quota de IA semanal ──────────────────────────────────────────────── */}
+      {(aiQuotaData?.quota?.length ?? 0) > 0 && (
+        <div className="bg-card border rounded-2xl overflow-hidden">
+          <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-2">
+            <Brain size={16} weight="fill" className="text-violet-500" />
+            <h3 className="text-sm font-semibold">Uso de IA — Últimas Semanas</h3>
+          </div>
+          <div className="divide-y">
+            {(aiQuotaData?.quota ?? []).map((q) => (
+              <div key={q.week_start} className="px-6 py-3 flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">Semana {q.week_start}</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-sm font-semibold">{q.count} qualificações</span>
+                  {q.notified_100 && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-red-100 text-red-600 font-semibold">ESGOTADO</span>}
+                  {q.notified_80 && !q.notified_100 && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-600 font-semibold">80%</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

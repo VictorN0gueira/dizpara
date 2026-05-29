@@ -62,12 +62,19 @@ Deno.serve(async (req) => {
       case 'update_user_profile':     return await updateUserProfile(ctx, payload)
       case 'reset_user_password':     return await resetUserPassword(ctx, payload)
       case 'delete_user':             return await deleteUser(ctx, payload)
+      // ── Novas ações admin ────────────────────────────────────────────────────
+      case 'extend_grace_period':     return await extendGracePeriod(ctx, payload)
+      case 'reset_ai_quota':          return await resetAiQuota(ctx, payload)
+      case 'disconnect_wa_instances': return await disconnectWaInstances(ctx, payload)
+      case 'grant_trial':             return await grantTrial(ctx, payload)
       // Ações de leitura cross-org (sem audit log — somente consulta via service_role)
       case 'get_org_stats':             return await getOrgStats(ctx, payload)
       case 'list_org_users_with_email': return await listOrgUsersWithEmail(ctx, payload)
       case 'list_all_users_with_email': return await listAllUsersWithEmail(ctx)
       case 'get_org_wa_instances':      return await getOrgWaInstances(ctx, payload)
       case 'get_org_email_configs':     return await getOrgEmailConfigs(ctx, payload)
+      case 'get_org_audit_log':         return await getOrgAuditLog(ctx, payload)
+      case 'get_org_ai_quota':          return await getOrgAiQuota(ctx, payload)
       default:
         return jsonResponse({ error: `Action desconhecida: ${action}` }, 400)
     }
@@ -678,4 +685,170 @@ async function deleteUser(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
   if (error) throw error
 
   return jsonResponse({ ok: true, audit_id: auditId })
+}
+
+// ─── NOVAS AÇÕES ADMIN ────────────────────────────────────────────────────────
+
+// 1. Estender grace period — concede N dias extras para recuperar pagamento
+async function extendGracePeriod(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const days = Number(p.days ?? 7)
+  if (!Number.isInteger(days) || days < 1 || days > 30) {
+    return jsonResponse({ error: 'days deve ser entre 1 e 30' }, 400)
+  }
+  const orgId = String(p.org_id)
+
+  const { data: sub } = await ctx.adminClient
+    .from('subscriptions').select('status, grace_period_end').eq('org_id', orgId).maybeSingle()
+  if (!sub) return jsonResponse({ error: 'Assinatura não encontrada' }, 404)
+
+  const newGrace = new Date(Date.now() + days * 86_400_000).toISOString()
+  const { error } = await ctx.adminClient
+    .from('subscriptions')
+    .update({ grace_period_end: newGrace, status: 'past_due' })
+    .eq('org_id', orgId)
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, {
+    action: 'extend_grace_period',
+    target_org_id: orgId,
+    before: { grace_period_end: sub.grace_period_end, status: sub.status },
+    after:  { grace_period_end: newGrace, status: 'past_due', days_granted: days },
+  })
+  return jsonResponse({ ok: true, grace_period_end: newGrace, audit_id: auditId })
+}
+
+// 2. Resetar quota de IA da semana atual — útil após upgrade de plano
+async function resetAiQuota(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const orgId = String(p.org_id)
+
+  // Calcula início da semana atual (segunda-feira UTC)
+  const now = new Date()
+  const dayOfWeek = now.getUTCDay()
+  const diffToMonday = (dayOfWeek === 0 ? -6 : 1 - dayOfWeek)
+  const monday = new Date(now)
+  monday.setUTCDate(now.getUTCDate() + diffToMonday)
+  monday.setUTCHours(0, 0, 0, 0)
+  const weekStart = monday.toISOString().slice(0, 10)
+
+  const { data: quota } = await ctx.adminClient
+    .from('ai_weekly_quota').select('count, week_start').eq('org_id', orgId).eq('week_start', weekStart).maybeSingle()
+
+  const { error } = await ctx.adminClient
+    .from('ai_weekly_quota')
+    .upsert({ org_id: orgId, week_start: weekStart, count: 0, notified_80: false, notified_100: false },
+             { onConflict: 'org_id,week_start' })
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, {
+    action: 'reset_ai_quota',
+    target_org_id: orgId,
+    before: { count: quota?.count ?? 0, week_start: weekStart },
+    after:  { count: 0, week_start: weekStart },
+  })
+  return jsonResponse({ ok: true, week_start: weekStart, previous_count: quota?.count ?? 0, audit_id: auditId })
+}
+
+// 3. Desconectar todas as instâncias WhatsApp da org (medida de segurança)
+async function disconnectWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const orgId = String(p.org_id)
+
+  const { data: instances } = await ctx.adminClient
+    .from('whatsapp_instances').select('id, instance_name, status').eq('org_id', orgId)
+  if (!instances?.length) return jsonResponse({ ok: true, disconnected: 0 })
+
+  const { error } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .update({ status: 'disconnected', qr_code: null, webhook_registered: false })
+    .eq('org_id', orgId)
+    .neq('status', 'disconnected')
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, {
+    action: 'disconnect_wa_instances',
+    target_org_id: orgId,
+    before: { instances: instances.map(i => ({ id: i.id, name: i.instance_name, status: i.status })) },
+    after:  { status: 'disconnected', count: instances.length },
+    metadata: { reason: String(p.reason ?? 'Admin action') },
+  })
+  return jsonResponse({ ok: true, disconnected: instances.length, audit_id: auditId })
+}
+
+// 4. Conceder trial temporário — ativa org por N dias sem Stripe (admin override)
+async function grantTrial(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const days = Number(p.days ?? 7)
+  if (!Number.isInteger(days) || days < 1 || days > 90) {
+    return jsonResponse({ error: 'days deve ser entre 1 e 90' }, 400)
+  }
+  const plan = String(p.plan ?? 'inicial')
+  if (!['basico', 'inicial', 'pro', 'business'].includes(plan)) {
+    return jsonResponse({ error: 'plan inválido' }, 400)
+  }
+  const orgId = String(p.org_id)
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
+  const periodEnd = new Date(Date.now() + days * 86_400_000).toISOString()
+  const newLeadsLimit = ({ basico: 500, inicial: 1500, pro: 5000, business: 15000 } as Record<string, number>)[plan] ?? 1500
+
+  const { data: prevSub } = await ctx.adminClient
+    .from('subscriptions').select('status, plan, current_period_end').eq('org_id', orgId).maybeSingle()
+
+  // Upsert subscription: status=trialing com stripe_subscription_id=null indica trial manual
+  const { error: subErr } = await ctx.adminClient
+    .from('subscriptions')
+    .upsert({
+      org_id: orgId,
+      status: 'trialing',
+      plan,
+      current_period_end: periodEnd,
+      stripe_subscription_id: null,  // null = trial manual sem Stripe
+      cancel_at_period_end: true,     // auto-expira ao fim do trial
+    }, { onConflict: 'org_id' })
+  if (subErr) throw subErr
+
+  // Atualiza plan e leads_limit na org
+  const { error: orgErr } = await ctx.adminClient
+    .from('organizations')
+    .update({ plan, leads_limit: newLeadsLimit })
+    .eq('id', orgId)
+  if (orgErr) throw orgErr
+
+  const auditId = await auditLog(ctx, {
+    action: 'grant_trial',
+    target_org_id: orgId,
+    before: { status: prevSub?.status, plan: prevSub?.plan },
+    after:  { status: 'trialing', plan, days, period_end: periodEnd },
+    metadata: { reason },
+  })
+  return jsonResponse({ ok: true, plan, period_end: periodEnd, days, audit_id: auditId })
+}
+
+// 5a. Leitura: log de auditoria da org (últimas 50 ações)
+async function getOrgAuditLog(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const { data, error } = await ctx.adminClient
+    .from('admin_audit_log')
+    .select('id, created_at, action, admin_user_id, before, after, metadata')
+    .eq('target_org_id', String(p.org_id))
+    .order('created_at', { ascending: false })
+    .limit(50)
+  if (error) throw error
+  return jsonResponse({ logs: data ?? [] })
+}
+
+// 5b. Leitura: quota de IA da org (semana atual e histórico)
+async function getOrgAiQuota(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const { data, error } = await ctx.adminClient
+    .from('ai_weekly_quota')
+    .select('week_start, count, notified_80, notified_100')
+    .eq('org_id', String(p.org_id))
+    .order('week_start', { ascending: false })
+    .limit(8)
+  if (error) throw error
+  return jsonResponse({ quota: data ?? [] })
 }
