@@ -346,6 +346,11 @@ Deno.serve(async (req) => {
         .single()
       if (!existing) break
 
+      // BUG M6: Verificar se grace period já expirou (log warning, não bloqueia)
+      if (existing.grace_period_end && new Date(existing.grace_period_end) < new Date()) {
+        console.warn(`[stripe-webhook] Grace period already expired for ${existing.org_id} — consider notifying customer`)
+      }
+
       // Só inicia o grace period se ainda não estiver contando
       const alreadyInGrace = existing.grace_period_end != null
 
@@ -355,6 +360,29 @@ Deno.serve(async (req) => {
         ...(alreadyInGrace ? {} : { grace_period_end: gracePeriodEnd() }),
       }).eq('stripe_subscription_id', subscriptionId)
 
+      break
+    }
+
+    // ── 3D SECURE OU AUTENTICAÇÃO ADICIONAL NECESSÁRIA ──────────────────────
+    case 'invoice.payment_action_requires_action': {
+      const invoice = event.data.object as Stripe.Invoice
+      const subscriptionId = invoice.subscription as string
+      if (!subscriptionId) break
+
+      const { data: existing } = await supabase
+        .from('subscriptions')
+        .select('org_id')
+        .eq('stripe_subscription_id', subscriptionId)
+        .single()
+      if (!existing) break
+
+      // 3D Secure ou autenticação adicional necessária
+      await supabase.from('subscriptions').update({
+        status: 'past_due',
+        grace_period_end: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+      }).eq('stripe_subscription_id', subscriptionId)
+
+      console.log(`[stripe-webhook] 3DS required for subscription ${subscriptionId}`)
       break
     }
 

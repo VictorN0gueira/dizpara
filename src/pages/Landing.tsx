@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
-import { useEffect, useState, useRef } from 'react'
-import { Player } from '@lottiefiles/react-lottie-player'
+import { useEffect, useState, useRef, lazy, Suspense } from 'react'
+const Player = lazy(() => import('@lottiefiles/react-lottie-player').then(m => ({ default: m.Player })))
 import {
   EnvelopeSimple,
   WhatsappLogo,
@@ -394,13 +394,15 @@ function NewsSection() {
           </div>
           {/* Decorative lottie / illustration */}
           <div className="w-48 h-48 flex-shrink-0 hidden lg:block">
-            <Player
-              src={LOTTIE_WORKFLOW}
-              loop
-              autoplay
-              background="transparent"
-              style={{ width: '100%', height: '100%' }}
-            />
+            <Suspense fallback={null}>
+              <Player
+                src={LOTTIE_WORKFLOW}
+                loop
+                autoplay
+                background="transparent"
+                style={{ width: '100%', height: '100%' }}
+              />
+            </Suspense>
           </div>
         </div>
 
@@ -676,13 +678,15 @@ export default function LandingPage() {
                   className="absolute inset-0 rounded-full pointer-events-none"
                   style={{ background: 'radial-gradient(circle, rgba(9,192,224,0.15) 0%, transparent 70%)', transform: 'scale(1.3)' }}
                 />
-                <Player
-                  src={LOTTIE_ROCKET}
-                  loop
-                  autoplay
-                  background="transparent"
-                  style={{ width: '100%', height: '420px' }}
-                />
+                <Suspense fallback={null}>
+                  <Player
+                    src={LOTTIE_ROCKET}
+                    loop
+                    autoplay
+                    background="transparent"
+                    style={{ width: '100%', height: '420px' }}
+                  />
+                </Suspense>
               </div>
             </div>
           </div>

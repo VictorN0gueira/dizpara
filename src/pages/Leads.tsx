@@ -628,6 +628,7 @@ export default function LeadsPage() {
   const { data: allTagsData } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
     queryFn: fetchAllOrgTags,
+    staleTime: 30_000,
     enabled: !!org?.id,
   })
 
@@ -675,6 +676,7 @@ export default function LeadsPage() {
       if (error) throw error
       return { leads: (leads ?? []) as DbLead[], total: count ?? 0 }
     },
+    staleTime: 30_000,
     enabled: !!org?.id,
     placeholderData: prev => prev,
   })
@@ -689,6 +691,7 @@ export default function LeadsPage() {
         .eq('is_favorite', true)
       return count ?? 0
     },
+    staleTime: 30_000,
     enabled: !!org?.id,
   })
 
@@ -796,7 +799,10 @@ export default function LeadsPage() {
         qc.invalidateQueries({ queryKey: ['leads-favorites-count', org.id] })
       })
       .subscribe()
-    return () => { supabase.removeChannel(channel) }
+    return () => {
+      channel.unsubscribe()
+      supabase.removeChannel(channel)
+    }
   }, [org?.id, qc])
 
   // Auto-enriquece emails de leads .br sem email em background (silent).
@@ -849,7 +855,12 @@ export default function LeadsPage() {
       setBulkTags([])
       setSelected(new Set())
     },
-    onError: () => toast.error('Erro ao atualizar tags'),
+    onError: () => {
+      toast.error('Erro ao atualizar tags')
+      setBulkTagAction(null)
+      setBulkTags([])
+      setSelected(new Set())
+    },
   })
 
   function toggleSelect(id: string) {
@@ -884,6 +895,9 @@ export default function LeadsPage() {
         if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
         if (statusFilter !== 'all') q = q.eq('status', statusFilter)
         if (tagFilter) q = q.contains('tags', [tagFilter])
+        if (favoriteFilter) q = q.eq('is_favorite', true)
+        if (formFilter) q = q.eq('source', 'form').like('source_id', `form_${formFilter}_%`)
+        if (minScore > 0) q = q.gte('lead_score', minScore)
         const { data: allLeads, error } = await q
         if (error) throw error
         target = (allLeads ?? []) as DbLead[]

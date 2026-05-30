@@ -1210,6 +1210,7 @@ function WhatsAppSection() {
                     onClick={() => reactivateWebhook(inst.id)}
                     disabled={webhookRegisteringId === inst.id}
                     title="Re-registrar webhook"
+                    aria-label="Re-registrar webhook"
                   >
                     <Link size={13} />
                   </Button>
@@ -1238,6 +1239,7 @@ function WhatsAppSection() {
                     onClick={() => restartMutation.mutate(inst.id)}
                     disabled={restartMutation.isPending}
                     title="Reiniciar conexão WhatsApp"
+                    aria-label="Reiniciar conexão WhatsApp"
                   >
                     {restartMutation.isPending
                       ? <CircleNotch size={13} className="animate-spin" />
@@ -1251,6 +1253,7 @@ function WhatsAppSection() {
                   variant="ghost"
                   size="sm"
                   className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                  aria-label={`Remover instância ${inst.instance_name}`}
                   onClick={() => confirm({
                     title: `Remover "${inst.instance_name}"?`,
                     description: 'O número será desconectado e removido permanentemente. Esta ação não pode ser desfeita.',

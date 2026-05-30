@@ -455,7 +455,7 @@ export default function BillingPage() {
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
   // Precos atualizados em 2026 (planos 2026)
-  const planPriceMap: Record<string, number> = { inicial: 87, pro: 297, business: 0 /* sob consulta — sem refund estimado */ }
+  const planPriceMap: Record<string, number> = { inicial: 120, pro: 347, business: 0 /* sob consulta — sem refund estimado */ }
   const estimatedRefund = (() => {
     if (!subscription?.current_period_end) return 0
     const periodEnd = new Date(subscription.current_period_end).getTime()

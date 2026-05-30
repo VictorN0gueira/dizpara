@@ -706,6 +706,11 @@ async function extendGracePeriod(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
     .from('subscriptions').select('status, grace_period_end').eq('org_id', orgId).maybeSingle()
   if (!sub) return jsonResponse({ error: 'Assinatura não encontrada' }, 404)
 
+  // Bloquear operação em assinaturas canceladas — grace period não faz sentido
+  if (sub.status === 'canceled') {
+    return jsonResponse({ error: 'Assinatura cancelada. Use grant_trial para reativar acesso.' }, 400)
+  }
+
   // Preserva status atual — só força past_due se já estava nesse estado ou pior.
   // Regredir uma org 'active' para 'past_due' quebraria o acesso do cliente.
   const newStatus = ['active', 'trialing'].includes(sub.status) ? sub.status : 'past_due'

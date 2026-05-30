@@ -727,8 +727,8 @@ function CampaignRow({
       </div>
 
       {/* Navigate arrow — always visible */}
-      <Link to={`/campaigns/${c.id}`} className="flex-shrink-0">
-        <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-muted-foreground">
+      <Link to={`/campaigns/${c.id}`} className="flex-shrink-0" aria-label={`Ver detalhes de ${c.name}`}>
+        <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-muted-foreground" tabIndex={-1} aria-hidden="true">
           <ArrowRight size={14} />
         </Button>
       </Link>
