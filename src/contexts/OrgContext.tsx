@@ -232,6 +232,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     && (
       subscription?.status === 'canceled' ||
       subscription?.status === 'unpaid' ||
+      subscription?.status === 'paused' ||   // Stripe pause: backend bloqueia, UI deve explicar
       (subscription?.status === 'past_due' && !isInGrace)
     )
   // Nota: removida a condição `!!stripe_subscription_id` — um trial cancelado
