@@ -218,8 +218,8 @@ async function handleMessages(
     // Verificado ANTES da transcrição para não gastar créditos Whisper em opt-outs.
     // "0" removido do regex: dígito sozinho é comum em menus numerados e causaria
     // opt-out involuntário quando o lead responde a um menu (ex: "0 para voltar").
-    const OPT_OUT = /^\s*(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero)\s*$/i
-    if (OPT_OUT.test(rawBody)) {
+    const OPT_OUT = /^(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero)$/i
+    if (OPT_OUT.test((rawBody ?? '').trim())) {
       await supabase.from('leads').update({
         unsubscribed_whatsapp: true,
         unsubscribed_at: new Date().toISOString(),

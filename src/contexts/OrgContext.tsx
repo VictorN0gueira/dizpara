@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { supabase, db } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
 import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
@@ -51,6 +52,7 @@ const OrgContext = createContext<OrgContextValue | null>(null)
 
 export function OrgProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
+  const qc = useQueryClient()
   const [org, setOrg] = useState<DbOrganization | null>(null)
   const [subscription, setSubscription] = useState<DbSubscription | null>(null)
   const [profile, setProfile] = useState<DbProfile | null>(null)
@@ -69,6 +71,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       setProfile(null)
       setPlanChangeEvent(null)
       setLoading(false)
+      // Limpa todo o cache do React Query ao fazer logout — impede que dados
+      // do usuário anterior vazem para o próximo usuário na mesma sessão
+      qc.clear()
       return
     }
 

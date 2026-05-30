@@ -8,9 +8,20 @@ export default function DescadastroPage() {
           </svg>
         </div>
         <h1 className="text-xl font-bold text-slate-900 mb-2">Descadastro confirmado</h1>
-        <p className="text-sm text-slate-500 leading-relaxed">
+        <p className="text-sm text-slate-500 leading-relaxed mb-4">
           Você não receberá mais e-mails desta lista.<br />
           Sua solicitação foi registrada com sucesso.
+        </p>
+        <p className="text-xs text-slate-400 border-t border-slate-100 pt-4 mt-2">
+          Seus dados são tratados conforme a{' '}
+          <a href="/lgpd" className="underline hover:text-slate-600 transition-colors">
+            Lei Geral de Proteção de Dados (LGPD)
+          </a>
+          . Para exercer outros direitos sobre seus dados, acesse nossa{' '}
+          <a href="/privacidade" className="underline hover:text-slate-600 transition-colors">
+            Política de Privacidade
+          </a>
+          .
         </p>
       </div>
     </div>

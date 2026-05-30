@@ -84,6 +84,7 @@ export default function CalendarPage() {
       const { data, error } = await supabase
         .from('campaigns')
         .select('id, name, channel, status, scheduled_at, created_at, sent_count, total_recipients')
+        .eq('org_id', org!.id)
         .order('created_at', { ascending: false })
       if (error) throw error
       return (data ?? []) as CalendarCampaign[]

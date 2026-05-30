@@ -123,6 +123,11 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
   const fileRef = useRef<HTMLInputElement>(null)
 
   function handleFile(file: File) {
+    const MAX_CSV_SIZE = 10 * 1024 * 1024 // 10 MB
+    if (file.size > MAX_CSV_SIZE) {
+      toast.error(`Arquivo muito grande (${(file.size / 1024 / 1024).toFixed(1)} MB). Máximo: 10 MB.`)
+      return
+    }
     setFileName(file.name)
     const reader = new FileReader()
     reader.onload = e => {

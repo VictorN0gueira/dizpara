@@ -26,21 +26,32 @@ serve(async (req) => {
   const { url } = body
   if (!url) return new Response(JSON.stringify({ error: 'url é obrigatório' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
 
-  // Só permite domínios Google Sheets (segurança)
-  const allowed = url.includes('docs.google.com/spreadsheets') || url.includes('docs.google.com/spreadsheets')
-  if (!allowed) return new Response(JSON.stringify({ error: 'Apenas Google Sheets é aceito' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  // Valida que é realmente um Google Sheets (usando URL parser — evita bypass com subdomínio)
+  try {
+    const parsed = new URL(url)
+    if (parsed.hostname !== 'docs.google.com' || !parsed.pathname.includes('/spreadsheets/')) {
+      return new Response(JSON.stringify({ error: 'Apenas Google Sheets é aceito' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+  } catch {
+    return new Response(JSON.stringify({ error: 'URL inválida' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  }
 
   const csvUrl = sheetToCsvUrl(url) ?? url
   try {
-    const res = await fetch(csvUrl, { redirect: 'follow' })
+    const res = await fetch(csvUrl, { redirect: 'follow', signal: AbortSignal.timeout(30_000) })
+    if (res.ok) {
+      const text = await res.text()
+      if (text.length > 10_000_000) {
+        return new Response(JSON.stringify({ error: 'Planilha muito grande (máx 10MB)' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ csv: text }), { status: 200, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
     if (!res.ok) {
       return new Response(
         JSON.stringify({ error: `Google retornou ${res.status}. Verifique se a planilha está compartilhada publicamente.` }),
         { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } },
       )
     }
-    const csv = await res.text()
-    return new Response(JSON.stringify({ csv }), { status: 200, headers: { ...CORS, 'Content-Type': 'application/json' } })
   } catch (e) {
     return new Response(
       JSON.stringify({ error: 'Não foi possível buscar a planilha. Verifique o link e as permissões.' }),

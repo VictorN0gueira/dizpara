@@ -89,8 +89,11 @@ export default function AdminOrgDetail() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [deleteConfirmName, setDeleteConfirmName] = useState('')
 
+  const isValidOrgId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)
+
   const { data: org, isLoading } = useQuery<OrgDetail | null>({
     queryKey: ['admin-org', orgId],
+    enabled: isValidOrgId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('organizations')
@@ -100,7 +103,6 @@ export default function AdminOrgDetail() {
       if (error) throw error
       return data as OrgDetail | null
     },
-    enabled: !!orgId,
   })
 
   const { data: sub } = useQuery<SubDetail | null>({

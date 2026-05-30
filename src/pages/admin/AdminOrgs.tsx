@@ -47,6 +47,7 @@ export default function AdminOrgs() {
         .from('organizations')
         .select('id, name, slug, plan, leads_used, leads_limit, suspended_at, suspended_reason, created_at')
         .order('created_at', { ascending: false })
+        .limit(500)
       if (error) throw error
       return (data ?? []) as AdminOrgRow[]
     },

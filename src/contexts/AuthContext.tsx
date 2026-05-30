@@ -63,6 +63,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   async function signOut() {
+    // Limpar todos os canais Realtime antes de deslogar — evita
+    // que updates de dados do usuário anterior cheguem ao próximo usuário
+    supabase.removeAllChannels()
     await supabase.auth.signOut()
   }
 
