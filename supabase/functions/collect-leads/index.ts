@@ -554,9 +554,11 @@ Deno.serve(async (req) => {
       : []
 
     // ── Insert ────────────────────────────────────────────────────────────────
-    const toInsert = detailedPlaces.map(p => ({
+    const toInsert = detailedPlaces
+      .filter(p => p.name && p.name.trim().length >= 2)
+      .map(p => ({
       org_id: profile.org_id,
-      name: p.name,
+      name: p.name.trim(),
       address: p.formatted_address ?? null,
       phone: p.international_phone_number ?? p.formatted_phone_number ?? null,
       website: p.website ?? null,

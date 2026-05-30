@@ -129,6 +129,20 @@ Deno.serve(async (req) => {
   if (unsubMatch) {
     const recipientId = unsubMatch[1]
 
+    // Proteção contra prefetch automático de email clients (Gmail, Outlook, Apple Mail,
+    // Googlebot de segurança) que fazem GET em todos os links do email antes da entrega.
+    // RFC 8058 recomenda POST para descadastro; como usamos GET (links em emails),
+    // bloqueamos User-Agents conhecidos de prefetch para evitar opt-out involuntário.
+    const ua = req.headers.get('user-agent') ?? ''
+    const isPrefetcher = /googlebot|bingbot|yandexbot|duckduckbot|facebookexternalhit|twitterbot|linkedinbot|slackbot|whatsapp|telegrambot|applebot|preview|prefetch|msnbot|google-safety|yahoo|semrushbot/i.test(ua)
+    if (isPrefetcher) {
+      // Retorna página de confirmação sem processar o descadastro
+      return new Response(
+        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Confirmar descadastro</title></head><body><p>Para confirmar o descadastro, <a href="' + req.url + '?confirm=1">clique aqui</a>.</p></body></html>',
+        { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+      )
+    }
+
     try {
       const { data: recipient, error: recipientErr } = await sb
         .from('campaign_recipients')

@@ -63,6 +63,8 @@ interface Lead {
   custom_fields: Record<string, unknown>
   lead_score: number | null
   notes: string | null
+  unsubscribed_email: boolean | null
+  unsubscribed_whatsapp: boolean | null
 }
 
 Deno.serve(async (req: Request) => {
@@ -354,6 +356,7 @@ async function actionSendWhatsApp(
   message_body?: string,
 ) {
   if (!lead.phone) return
+  if (lead.unsubscribed_whatsapp) return
 
   const payload = trigger.action_payload as {
     instance_id?: string
@@ -402,6 +405,7 @@ async function actionSendEmail(
   lead: Lead,
 ) {
   if (!lead.email) return
+  if (lead.unsubscribed_email) return
 
   const payload = trigger.action_payload as {
     email_config_id?: string
