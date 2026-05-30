@@ -412,6 +412,8 @@ function DataRetentionSection() {
                   'Mensagens WhatsApp com mais de 60 dias',
                   'Logs de campanhas concluídas (> 90 dias)',
                   'Registros de envio antigos (> 90 dias)',
+                  'Links de rastreamento de e-mail (> 90 dias)',
+                  'Cache de buscas antigas (> 30 dias)',
                   'Notificações lidas (> 30 dias)',
                 ].map(item => (
                   <li key={item} className="flex items-start gap-2 text-xs text-muted-foreground">
