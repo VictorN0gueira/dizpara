@@ -443,6 +443,7 @@ export default function SettingsPage() {
   const [profileSaving, setProfileSaving] = useState(false)
   const [orgSaving, setOrgSaving] = useState(false)
   const [isDeletingAccount, setIsDeletingAccount] = useState(false)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [avatarUploading, setAvatarUploading] = useState(false)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(
     (user?.user_metadata?.avatar_url as string | undefined) ?? null
@@ -754,17 +755,26 @@ export default function SettingsPage() {
         </div>
         <div className="px-6">
           <SettingRow label="Excluir conta" description="Remove permanentemente sua conta, organização, leads, campanhas e todos os dados associados. Esta ação é irreversível e não pode ser desfeita.">
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={handleDeleteAccount}
-              disabled={isDeletingAccount}
-            >
-              {isDeletingAccount
-                ? <CircleNotch size={14} className="animate-spin mr-1" />
-                : <Warning size={14} weight="fill" />}
-              {isDeletingAccount ? 'Deletando...' : 'Deletar minha conta'}
-            </Button>
+            <div className="flex flex-col gap-2 items-end">
+              <input
+                type="text"
+                placeholder={`Digite "${org?.name}" para confirmar`}
+                value={deleteConfirmText}
+                onChange={e => setDeleteConfirmText(e.target.value)}
+                className="h-8 px-3 text-xs rounded-lg border border-destructive/40 bg-destructive/5 focus:outline-none focus:ring-1 focus:ring-destructive/60 w-52"
+              />
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={handleDeleteAccount}
+                disabled={isDeletingAccount || deleteConfirmText !== (org?.name ?? '')}
+              >
+                {isDeletingAccount
+                  ? <CircleNotch size={14} className="animate-spin mr-1" />
+                  : <Warning size={14} weight="fill" />}
+                {isDeletingAccount ? 'Deletando...' : 'Deletar minha conta'}
+              </Button>
+            </div>
           </SettingRow>
         </div>
       </div>

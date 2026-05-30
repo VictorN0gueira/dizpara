@@ -276,7 +276,10 @@ Deno.serve(async (req) => {
         h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
         /^127\./.test(h) || /^10\./.test(h) ||
         /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-        h === '169.254.169.254'
+        h === '169.254.169.254' ||
+        // IPv6 privado: loopback, link-local, unique-local, IPv4-mapped
+        /^::1$/.test(h) || /^fe[89ab][0-9a-f]:/i.test(h) ||
+        /^f[cd][0-9a-f]{2}:/i.test(h) || /^::ffff:/i.test(h)
 
       if (!validProtocol || isInternal) {
         console.warn('[send-email] mediaUrl bloqueado (SSRF ou protocolo inválido):', mediaUrl)
@@ -465,7 +468,8 @@ Deno.serve(async (req) => {
       }
 
       let trackingLinks: TrackingLink[] = []
-      if (htmlBody) {
+      // Rastrear apenas se tracking não foi explicitamente desabilitado na campanha
+      if (htmlBody && (campaign as { tracking_enabled?: boolean }).tracking_enabled !== false) {
         const { html: tracked, links } = buildTrackedHtml(htmlBody, recipient.id, SUPABASE_URL, campaign.campaign_type as string ?? 'marketing')
         htmlBody = tracked
         trackingLinks = links
@@ -697,6 +701,7 @@ async function sendSmtp(opts: {
     host: opts.host,
     port: opts.port,
     secure: opts.port === 465,
+    requireTLS: opts.port !== 465, // Porta 587 (STARTTLS) exige TLS — sem fallback plaintext
     auth: { user: opts.user, pass: opts.password },
     connectionTimeout: 15000,
     greetingTimeout: 10000,

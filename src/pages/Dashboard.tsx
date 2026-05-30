@@ -83,6 +83,7 @@ export default function DashboardPage() {
       return data ?? []
     },
     enabled: !!org?.id,
+    staleTime: 60_000,
   })
 
   const { data: campaignStats } = useQuery({
@@ -99,6 +100,7 @@ export default function DashboardPage() {
       return { sentTotal, failedTotal, concluded }
     },
     enabled: !!org?.id,
+    staleTime: 60_000,
   })
 
   const { data: leadsByDay } = useQuery({
@@ -125,6 +127,7 @@ export default function DashboardPage() {
       return Object.entries(map).map(([date, leads]) => ({ date, leads }))
     },
     enabled: !!org?.id,
+    staleTime: 5 * 60_000,
   })
 
   const { data: leadsByState } = useQuery({
@@ -146,6 +149,7 @@ export default function DashboardPage() {
         .map(([state, count]) => ({ state, count }))
     },
     enabled: !!org?.id,
+    staleTime: 5 * 60_000,
   })
 
   // Distribuição de score da base — via RPC de agregação (não traz todas
@@ -164,6 +168,7 @@ export default function DashboardPage() {
       }
     },
     enabled: !!org?.id,
+    staleTime: 5 * 60_000,
   })
 
   const { data: connectionsCount } = useQuery({
@@ -176,6 +181,7 @@ export default function DashboardPage() {
       return { email: emailCount ?? 0, whatsapp: waCount ?? 0 }
     },
     enabled: !!org?.id,
+    staleTime: 60_000,
   })
 
   // Top 5 favoritos por score (migration 039)
@@ -209,8 +215,7 @@ export default function DashboardPage() {
       return data as { count: number; limit: number; plan: string; pct: number }
     },
     enabled: !!org?.id,
-    staleTime: 60_000,
-    refetchInterval: 120_000,
+    staleTime: 5 * 60_000,
   })
 
   const sentCampaigns = campaignStats?.concluded ?? 0

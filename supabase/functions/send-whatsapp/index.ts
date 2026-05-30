@@ -524,7 +524,7 @@ Deno.serve(async (req) => {
       }
       // Escapa $ porque .replace() trata $$, $&, $1 etc. como padrões especiais no replacement
       const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
-      const body = rawBody
+      const bodyRaw = rawBody
         .replace(/\{nome\}/g, esc(lead.name))
         .replace(/\{email\}/g, esc(lead.email))
         .replace(/\{telefone\}/g, esc(lead.phone))
@@ -532,6 +532,8 @@ Deno.serve(async (req) => {
         .replace(/\{empresa\}/g, esc(lead.category))
         .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
         .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+      // WhatsApp limita ~4096 chars; truncar antes para evitar rejeição silenciosa pela Evolution API
+      const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
 
       if (mediaUrl && mediaType) {
         const fileName = decodeURIComponent(

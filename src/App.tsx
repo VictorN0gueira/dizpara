@@ -102,22 +102,23 @@ import { Logo } from '@/components/ui/Logo'
 import { CookieNotice } from '@/components/CookieNotice'
 import { ScrollToTop } from '@/components/ScrollToTop'
 
-// Eager — public pages
+// Eager — apenas as páginas do primeiro carregamento (landing + auth)
 import LandingPage from '@/pages/Landing'
 import AuthPage from '@/pages/Auth'
-import CaptureFormPublicPage from '@/pages/CaptureFormPublic'
-import AjudaPage from '@/pages/legal/Ajuda'
-import TermosPage from '@/pages/legal/Termos'
-import PrivacidadePage from '@/pages/legal/Privacidade'
-import LGPDPage from '@/pages/legal/LGPD'
-import StatusPage from '@/pages/legal/Status'
-import SobrePage from '@/pages/legal/Sobre'
-const BlogPage      = lazy(() => import('@/pages/legal/Blog'))
-const BlogPostPage  = lazy(() => import('@/pages/legal/BlogPost'))
-const ParceirosPage = lazy(() => import('@/pages/legal/Parceiros'))
-const AfiliadosPage = lazy(() => import('@/pages/legal/Afiliados'))
-const ChangelogPage = lazy(() => import('@/pages/legal/Changelog'))
-import DescadastroPage from '@/pages/Descadastro'
+// Lazy — páginas públicas secundárias (raramente acessadas, fora do bundle principal)
+const CaptureFormPublicPage = lazy(() => import('@/pages/CaptureFormPublic'))
+const AjudaPage      = lazy(() => import('@/pages/legal/Ajuda'))
+const TermosPage     = lazy(() => import('@/pages/legal/Termos'))
+const PrivacidadePage = lazy(() => import('@/pages/legal/Privacidade'))
+const LGPDPage       = lazy(() => import('@/pages/legal/LGPD'))
+const StatusPage     = lazy(() => import('@/pages/legal/Status'))
+const SobrePage      = lazy(() => import('@/pages/legal/Sobre'))
+const BlogPage       = lazy(() => import('@/pages/legal/Blog'))
+const BlogPostPage   = lazy(() => import('@/pages/legal/BlogPost'))
+const ParceirosPage  = lazy(() => import('@/pages/legal/Parceiros'))
+const AfiliadosPage  = lazy(() => import('@/pages/legal/Afiliados'))
+const ChangelogPage  = lazy(() => import('@/pages/legal/Changelog'))
+const DescadastroPage = lazy(() => import('@/pages/Descadastro'))
 
 // Lazy — authenticated pages
 const AppLayout = lazy(() => import('@/components/layout/AppLayout'))
