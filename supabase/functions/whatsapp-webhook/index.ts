@@ -151,8 +151,16 @@ async function handleMessages(
     // Se Evolution não enviar key.id (null), gera ID derivado de conteúdo para garantir
     // dedup mesmo com payloads malformados — evita consumir quota de IA 3x pela mesma msg.
     const rawExternalId = msg.key?.id ?? null
-    const externalId = rawExternalId
-      ?? `fallback_${phone}_${msg.messageTimestamp ?? Date.now()}_${(extractBody(msg) ?? '').slice(0, 20)}`
+    // Fallback: hash SHA-256 do conteúdo completo — mais robusto que truncar 20 chars
+    // (evita colisões entre mensagens simultâneas com o mesmo início de texto)
+    let externalId: string
+    if (rawExternalId) {
+      externalId = rawExternalId
+    } else {
+      const raw = `${phone}_${msg.messageTimestamp ?? 0}_${extractBody(msg) ?? ''}`
+      const hashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw))
+      externalId = `fallback_${[...new Uint8Array(hashBuf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32)}`
+    }
     {
       const { data: dupCheck } = await supabase
         .from('whatsapp_messages')

@@ -403,6 +403,7 @@ export default function LeadGroupsPage() {
       const { data, error } = await supabase
         .from('lead_groups')
         .select('*, lead_group_members(id, leads(id, name))')
+        .eq('org_id', org!.id)
         .order('created_at', { ascending: false })
       if (error) throw error
       return (data ?? []) as GroupWithMembers[]

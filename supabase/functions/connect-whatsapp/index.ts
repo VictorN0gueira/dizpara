@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
   try {
     const stateRes = await fetch(
       `${EVO_URL}/instance/connectionState/${encodeURIComponent(instanceName)}`,
-      { headers: { 'apikey': EVO_KEY } },
+      { headers: { 'apikey': EVO_KEY }, signal: AbortSignal.timeout(10_000) },
     )
     if (stateRes.ok) instanceExists = true
     // Outras respostas (404, 5xx) → tratamos como "não existe", tentamos criar
@@ -154,6 +154,7 @@ Deno.serve(async (req) => {
     try {
       const createRes = await fetch(`${EVO_URL}/instance/create`, {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
         body: JSON.stringify({
           instanceName,
@@ -205,6 +206,7 @@ Deno.serve(async (req) => {
     const webhookUrl = `${Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')}/functions/v1/whatsapp-webhook`
     const webhookSetRes = await fetch(`${EVO_URL}/webhook/set/${encodeURIComponent(instanceName)}`, {
       method: 'POST',
+      signal: AbortSignal.timeout(10_000),
       headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
       body: JSON.stringify({
         url: webhookUrl,
@@ -229,6 +231,7 @@ Deno.serve(async (req) => {
   try {
     const connectRes = await fetch(`${EVO_URL}/instance/connect/${instanceName}`, {
       headers: { 'apikey': EVO_KEY },
+      signal: AbortSignal.timeout(15_000),
     })
 
     if (!connectRes.ok) {

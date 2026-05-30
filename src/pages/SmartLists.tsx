@@ -211,7 +211,7 @@ function SmartListCard({ list, orgId, onEdit, onDelete }: {
   onDelete: () => void
 }) {
   const { data: count, isLoading } = useQuery<number>({
-    queryKey: ['smart-list-count', list.id, list.filters],
+    queryKey: ['smart-list-count', list.id],
     queryFn: async () => {
       let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', orgId).neq('status', 'descartado')
       q = applyFilters(q, list.filters.rules)

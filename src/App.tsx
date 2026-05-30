@@ -112,11 +112,11 @@ import PrivacidadePage from '@/pages/legal/Privacidade'
 import LGPDPage from '@/pages/legal/LGPD'
 import StatusPage from '@/pages/legal/Status'
 import SobrePage from '@/pages/legal/Sobre'
-import BlogPage from '@/pages/legal/Blog'
-import BlogPostPage from '@/pages/legal/BlogPost'
-import ParceirosPage from '@/pages/legal/Parceiros'
-import AfiliadosPage from '@/pages/legal/Afiliados'
-import ChangelogPage from '@/pages/legal/Changelog'
+const BlogPage      = lazy(() => import('@/pages/legal/Blog'))
+const BlogPostPage  = lazy(() => import('@/pages/legal/BlogPost'))
+const ParceirosPage = lazy(() => import('@/pages/legal/Parceiros'))
+const AfiliadosPage = lazy(() => import('@/pages/legal/Afiliados'))
+const ChangelogPage = lazy(() => import('@/pages/legal/Changelog'))
 import DescadastroPage from '@/pages/Descadastro'
 
 // Lazy — authenticated pages

@@ -1,0 +1,95 @@
+<h2>Pipeline Kanban no Mobile</h2>
+<p class="subtitle">O Kanban tem 4 colunas (Novo, Em Contato, Qualificado, Descartado) com cards arrastáveis. No mobile, arrastar horizontalmente é difícil.</p>
+
+<div class="cards">
+
+  <div class="card" data-choice="swipe" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#0f172a;border-radius:8px;padding:10px;min-height:210px;">
+      <!-- Stage tabs -->
+      <div style="display:flex;gap:4px;margin-bottom:8px;overflow:hidden">
+        <div style="background:#09C0E020;border:1px solid #09C0E0;color:#09C0E0;font-size:8px;font-weight:700;padding:4px 8px;border-radius:20px;white-space:nowrap">● Novo <span style="opacity:0.7">0</span></div>
+        <div style="background:#008BFE20;border:1px solid #008BFE;color:#008BFE;font-size:8px;font-weight:700;padding:4px 8px;border-radius:20px;white-space:nowrap">● Em Contato <span style="opacity:0.7">1</span></div>
+        <div style="background:#334155;color:#64748b;font-size:8px;padding:4px 8px;border-radius:20px;white-space:nowrap">Qualificado</div>
+        <div style="background:#334155;color:#64748b;font-size:8px;padding:4px 8px;border-radius:20px;white-space:nowrap">Descartado</div>
+      </div>
+      <!-- Active column content -->
+      <div style="background:#1e293b;border-radius:8px;padding:10px;border-top:3px solid #008BFE;">
+        <div style="color:#64748b;font-size:9px;font-weight:600;text-transform:uppercase;margin-bottom:8px">Em Contato · 1 lead</div>
+        <!-- Lead card -->
+        <div style="background:#0f172a;border-radius:6px;padding:8px 10px;margin-bottom:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px">
+            <div style="color:white;font-size:11px;font-weight:600">João Victor</div>
+            <div style="background:#BCE34F20;color:#BCE34F;font-size:8px;font-weight:700;padding:1px 5px;border-radius:8px">60</div>
+          </div>
+          <div style="color:#64748b;font-size:9px;margin-bottom:5px">81987348633</div>
+          <!-- Move buttons -->
+          <div style="display:flex;gap:4px;margin-top:6px">
+            <div style="flex:1;background:#334155;color:#94a3b8;font-size:8px;border-radius:4px;padding:4px;text-align:center">← Novo</div>
+            <div style="flex:1;background:#22c55e20;color:#22c55e;font-size:8px;border-radius:4px;padding:4px;text-align:center">Qualificado →</div>
+          </div>
+        </div>
+        <!-- Add lead button -->
+        <div style="border:1px dashed #334155;border-radius:6px;padding:6px;text-align:center;color:#475569;font-size:9px">+ Adicionar lead</div>
+      </div>
+      <!-- Swipe hint -->
+      <div style="text-align:center;margin-top:6px;color:#475569;font-size:8px">deslize as abas para trocar de coluna ←→</div>
+    </div>
+    <div class="card-body">
+      <h3>A — Abas deslizáveis por coluna</h3>
+      <p>Cada coluna vira uma aba. Toque na aba para ver a coluna. Botões "← Novo" / "Qualificado →" nos cards substituem o arrastar. Scroll vertical dentro de cada coluna.</p>
+      <div class="pros-cons" style="margin-top:8px">
+        <div class="pros"><h4>Prós</h4><ul><li>Nativo no mobile</li><li>Sem arrastar — mais preciso</li><li>Fácil de implementar</li></ul></div>
+        <div class="cons"><h4>Contras</h4><ul><li>Perde visão geral das colunas</li><li>Mover lead precisa de 2 toques</li></ul></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" data-choice="scroll-h" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#0f172a;border-radius:8px;padding:10px;min-height:210px;overflow:hidden;">
+      <!-- Horizontal scroll kanban - showing partial columns -->
+      <div style="display:flex;gap:8px;overflow:hidden;padding-bottom:4px">
+        <!-- Column 1 - partial view -->
+        <div style="min-width:140px;background:#1e293b;border-radius:8px;padding:8px;border-top:3px solid #09C0E0;flex-shrink:0;">
+          <div style="color:#09C0E0;font-size:9px;font-weight:700;margin-bottom:6px">NOVO · 0</div>
+          <div style="border:1px dashed #334155;border-radius:4px;padding:5px;text-align:center;color:#475569;font-size:8px">+ Lead</div>
+        </div>
+        <!-- Column 2 - main view -->
+        <div style="min-width:140px;background:#1e293b;border-radius:8px;padding:8px;border-top:3px solid #008BFE;flex-shrink:0;">
+          <div style="color:#008BFE;font-size:9px;font-weight:700;margin-bottom:6px">EM CONTATO · 1</div>
+          <div style="background:#0f172a;border-radius:5px;padding:7px;margin-bottom:4px;">
+            <div style="color:white;font-size:10px;font-weight:600;margin-bottom:2px">João Victor</div>
+            <div style="color:#64748b;font-size:8px">81987348...</div>
+            <div style="display:flex;justify-content:space-between;margin-top:4px">
+              <div style="background:#f59e0b20;color:#f59e0b;font-size:8px;padding:1px 5px;border-radius:8px">Em Contato</div>
+              <div style="color:#BCE34F;font-size:9px;font-weight:700">60</div>
+            </div>
+          </div>
+        </div>
+        <!-- Column 3 - partially visible -->
+        <div style="min-width:140px;background:#1e293b;border-radius:8px;padding:8px;border-top:3px solid #22c55e;flex-shrink:0;opacity:0.6">
+          <div style="color:#22c55e;font-size:9px;font-weight:700;margin-bottom:6px">QUALIFICADO · 0</div>
+          <div style="height:30px;background:#0f172a;border-radius:4px;opacity:0.3"></div>
+        </div>
+      </div>
+      <div style="text-align:center;margin-top:8px;color:#475569;font-size:8px">← deslize para ver outras colunas →</div>
+      <!-- Drag indicator -->
+      <div style="margin-top:6px;background:#1e293b;border-radius:6px;padding:6px 10px;display:flex;align-items:center;gap:6px">
+        <div style="width:6px;height:6px;background:#f59e0b;border-radius:50%"></div>
+        <div style="color:#64748b;font-size:8px">Arraste cards entre colunas (toque longo)</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B — Scroll horizontal com colunas</h3>
+      <p>Kanban scroll horizontal — vê ~1.5 colunas por vez. Arrastar cards funciona com toque longo + arrastar. Mais próximo da experiência desktop.</p>
+      <div class="pros-cons" style="margin-top:8px">
+        <div class="pros"><h4>Prós</h4><ul><li>Visual idêntico ao desktop</li><li>Arrastar ainda funciona</li></ul></div>
+        <div class="cons"><h4>Contras</h4><ul><li>Arrastar entre colunas é difícil no touch</li><li>Cards pequenos demais</li></ul></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div style="margin-top:16px;padding:12px 16px;background:#1e2a1a;border-radius:8px;border-left:3px solid #BCE34F;">
+  <p style="margin:0;font-size:13px;color:#94a3b8"><strong style="color:#BCE34F">Recomendação:</strong> Opção A (abas por coluna). Arrastar cards entre colunas em tela de 6" é frustrante. Os botões "← coluna anterior / próxima coluna →" nos cards compensam perfeitamente e são mais precisos.</p>
+</div>

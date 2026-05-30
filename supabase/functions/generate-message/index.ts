@@ -137,6 +137,7 @@ Output ONLY the final message body, ready to send. Do not include any preamble o
       // ── GPT-4.1 mini ──────────────────────────────────────────────────────
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
+        signal: AbortSignal.timeout(20_000),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${OPENAI_API_KEY}`,
@@ -159,6 +160,7 @@ Output ONLY the final message body, ready to send. Do not include any preamble o
       // ── Claude Haiku ──────────────────────────────────────────────────────
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
+        signal: AbortSignal.timeout(20_000),
         headers: {
           'Content-Type': 'application/json',
           'x-api-key': ANTHROPIC_API_KEY,

@@ -67,7 +67,7 @@ export async function rdapLookup(rawDomain: string, signal?: AbortSignal): Promi
   let resp: Response
   try {
     resp = await fetch(`${RDAP_BASE}${encodeURIComponent(domain)}`, {
-      signal,
+      signal: signal ?? AbortSignal.timeout(8_000),
       headers: { 'Accept': 'application/rdap+json' },
     })
   } catch {
