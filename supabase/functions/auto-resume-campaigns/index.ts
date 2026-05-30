@@ -98,6 +98,42 @@ Deno.serve(async (req) => {
     })
   }
 
+  // ── TRIGGER: rate_limit_resume — retoma campanhas pausadas por rate limit com next_batch_at ──
+  // Campanhas pausadas por rate_limit têm next_batch_at setado para 30min após a pausa.
+  // Como o next_batch handler filtra por status='enviando', precisamos de um handler separado.
+  const now2 = new Date().toISOString()
+  const { data: rateLimitCampaigns } = await supabase
+    .from('campaigns')
+    .select('id, channel')
+    .eq('status', 'pausada')
+    .eq('pause_reason', 'rate_limit')
+    .not('next_batch_at', 'is', null)
+    .lte('next_batch_at', now2)
+    .limit(20)
+
+  for (const campaign of rateLimitCampaigns ?? []) {
+    // Claim atômico — limpa next_batch_at e muda status para enviando
+    const { data: claimed } = await supabase
+      .from('campaigns')
+      .update({ status: 'enviando', pause_reason: null, next_batch_at: null })
+      .eq('id', campaign.id)
+      .eq('status', 'pausada')
+      .eq('pause_reason', 'rate_limit')
+      .not('next_batch_at', 'is', null)
+      .lte('next_batch_at', now2)
+      .select('id')
+      .maybeSingle()
+    if (!claimed) continue
+    const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(20_000),
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
+      body: JSON.stringify({ campaign_id: campaign.id }),
+    }).catch(() => null)
+    console.log(`[auto-resume/rate_limit] campanha=${campaign.id} retomada=${res?.ok ?? false}`)
+  }
+
   // ── TRIGGER: daily — retoma campanhas pausadas por limite diário ──────────────
 
   // Buscar todas as campanhas pausadas por limite diário

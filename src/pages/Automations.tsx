@@ -208,14 +208,23 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   const steps = ['Evento', 'Ações', 'Configurar']
 
   useEffect(() => {
-    supabase.from('whatsapp_instances').select('id,instance_name,phone_number,status').eq('status', 'connected')
-      .then(({ data }) => setWaInstances((data ?? []) as DbWhatsAppInstance[]))
-    supabase.from('email_configs').select('id,name,from_email')
-      .then(({ data }) => setEmailConfigs((data ?? []) as DbEmailConfig[]))
-    supabase.from('lead_groups').select('id,name,color').order('name')
-      .then(({ data }) => setGroups((data ?? []) as { id: string; name: string; color: string }[]))
-    supabase.from('capture_forms').select('id,title').eq('active', true).order('title')
-      .then(({ data }) => setCaptureForms((data ?? []) as { id: string; title: string }[]))
+    const load = async () => {
+      const [wa, emails, groups_, forms_] = await Promise.allSettled([
+        supabase.from('whatsapp_instances').select('id,instance_name,phone_number,status').eq('status', 'connected'),
+        supabase.from('email_configs').select('id,name,from_email'),
+        supabase.from('lead_groups').select('id,name,color').order('name'),
+        supabase.from('capture_forms').select('id,title').eq('active', true).order('title'),
+      ])
+      if (wa.status === 'fulfilled') setWaInstances((wa.value.data ?? []) as DbWhatsAppInstance[])
+      else console.error('[Automations] WA:', wa.reason)
+      if (emails.status === 'fulfilled') setEmailConfigs((emails.value.data ?? []) as DbEmailConfig[])
+      else console.error('[Automations] email:', emails.reason)
+      if (groups_.status === 'fulfilled') setGroups((groups_.value.data ?? []) as { id: string; name: string; color: string }[])
+      else console.error('[Automations] groups:', groups_.reason)
+      if (forms_.status === 'fulfilled') setCaptureForms((forms_.value.data ?? []) as { id: string; title: string }[])
+      else console.error('[Automations] forms:', forms_.reason)
+    }
+    load()
   }, [])
 
   // Quando avança para step 2, inicializa defaults para ações que precisam

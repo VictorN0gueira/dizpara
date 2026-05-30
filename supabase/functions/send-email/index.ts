@@ -475,16 +475,17 @@ Deno.serve(async (req) => {
         trackingLinks = links
       }
 
-      // Persiste links de tracking (não-bloqueante — falha é não-crítica)
+      // Persiste links de tracking com upsert — idempotente em retries da edge function
       if (trackingLinks.length > 0) {
-        supabase.from('email_tracking_links').insert(
+        supabase.from('email_tracking_links').upsert(
           trackingLinks.map(l => ({
             id: l.id,
             recipient_id: recipient.id,
             campaign_id: campaign_id,
             org_id: campaign.org_id,
             original_url: l.original,
-          }))
+          })),
+          { onConflict: 'id', ignoreDuplicates: true }
         ).then().catch(() => {})
       }
 

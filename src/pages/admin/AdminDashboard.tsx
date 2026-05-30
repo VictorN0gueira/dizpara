@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
 import { Link } from 'react-router-dom'
 import {
   Crown, Buildings, CurrencyDollar, Users, TrendUp, ArrowRight, CircleNotch,
@@ -50,9 +51,11 @@ interface RecentAuditEntry {
 
 export default function AdminDashboard() {
   const { user: currentUser } = useAuth()
+  const { data: isAdmin } = usePlatformAdmin()
 
   const { data: stats, isLoading: loadingStats } = useQuery<OrgStats>({
     queryKey: ['admin-stats'],
+    enabled: !!isAdmin,
     queryFn: async () => {
       const [orgsRes, profsRes] = await Promise.all([
         supabase.from('organizations').select('id, name, leads_used, leads_limit, suspended_at'),
@@ -81,10 +84,12 @@ export default function AdminDashboard() {
     queryFn: fetchMrr,
     staleTime: 60_000,
     retry: 1,
+    enabled: !!isAdmin,
   })
 
   const { data: platformAdmins = [] } = useQuery<PlatformAdminInfo[]>({
     queryKey: ['admin-dashboard-platform-admins'],
+    enabled: !!isAdmin,
     queryFn: async () => {
       const { data: pa } = await supabase
         .from('platform_admins')
@@ -102,6 +107,7 @@ export default function AdminDashboard() {
 
   const { data: recentAudit = [] } = useQuery<RecentAuditEntry[]>({
     queryKey: ['admin-dashboard-recent-audit'],
+    enabled: !!isAdmin,
     queryFn: async () => {
       const { data } = await supabase
         .from('admin_audit_log')

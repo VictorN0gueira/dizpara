@@ -438,6 +438,7 @@ export default function CaptureFormPublic() {
     try {
       const res = await fetch(getEdgeFnUrl(), {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${SUPABASE_ANON}`,
@@ -503,6 +504,8 @@ export default function CaptureFormPublic() {
   }
 
   // ── Modo passo a passo ───────────────────────────────────────────────────────
+  // Honeypot é renderizado aqui para o modo step (no classic está antes do submit button)
+  const honeypotField = <input id="_hp_confirm" name="confirm_email" type="text" style={{ display: 'none' }} tabIndex={-1} autoComplete="off" aria-hidden="true" />
   if (isStep) {
     const totalFields = form.fields.length
     const isAutoAdvance = currentField &&
@@ -512,6 +515,7 @@ export default function CaptureFormPublic() {
 
     return (
       <div className="min-h-screen flex flex-col" style={{ background: bgColor }}>
+        {honeypotField}
         <style>{`
           @keyframes cf-slide-right{from{transform:translateX(56px);opacity:0}to{transform:translateX(0);opacity:1}}
           @keyframes cf-slide-left{from{transform:translateX(-56px);opacity:0}to{transform:translateX(0);opacity:1}}

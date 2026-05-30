@@ -564,6 +564,7 @@ export default function SettingsPage() {
       confirmLabel: 'Sim, deletar tudo',
       variant: 'destructive',
       onConfirm: async () => {
+        setDeleteConfirmText('')
         setIsDeletingAccount(true)
         try {
           const { data: { session } } = await supabase.auth.getSession()

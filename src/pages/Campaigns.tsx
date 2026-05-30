@@ -140,12 +140,13 @@ export default function CampaignsPage() {
 
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-      // Fire-and-forget — edge function pode demorar minutos (anti-ban lento)
+      // Fire-and-forget — edge function pode demorar minutos (anti-ban lento).
+      // Logar erro para visibilidade, mas não bloquear a UI (é intencional ser async).
       fetch(`${supabaseUrl}/functions/v1/${fn}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
         body: JSON.stringify({ campaign_id: campaign.id }),
-      }).catch(() => {})
+      }).catch(err => console.error(`[dispatch] falha ao disparar ${fn} para campanha ${campaign.id}:`, err))
     },
     onMutate: (campaign) => {
       setSendingIds(prev => new Set([...prev, campaign.id]))

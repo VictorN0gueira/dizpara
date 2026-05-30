@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
 import {
   Buildings, MagnifyingGlass, CircleNotch, Prohibit, CheckCircle, ArrowRight,
 } from '@phosphor-icons/react'
@@ -35,6 +36,7 @@ const planBadgeClasses: Record<Plan, string> = {
 }
 
 export default function AdminOrgs() {
+  const { data: isAdmin } = usePlatformAdmin()
   const [search, setSearch] = useState('')
   const [planFilter, setPlanFilter] = useState<'all' | Plan>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
@@ -42,6 +44,7 @@ export default function AdminOrgs() {
 
   const { data: orgs = [], isLoading } = useQuery<AdminOrgRow[]>({
     queryKey: ['admin-orgs'],
+    enabled: !!isAdmin,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('organizations')
@@ -55,6 +58,7 @@ export default function AdminOrgs() {
 
   const { data: subs = [] } = useQuery<AdminSubRow[]>({
     queryKey: ['admin-subs'],
+    enabled: !!isAdmin,
     queryFn: async () => {
       const { data } = await supabase.from('subscriptions').select('org_id, status, stripe_subscription_id')
       return (data ?? []) as AdminSubRow[]

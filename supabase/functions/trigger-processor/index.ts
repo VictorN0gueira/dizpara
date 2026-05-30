@@ -111,7 +111,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (eventType && lead_id && org_id) {
-      await processEventTriggers(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, depth: _depth ?? 0, instance_id })
+      await processEventTriggersSafe(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, depth: _depth ?? 0, instance_id })
     } else {
       await processScheduledTriggers(supabase)
     }
@@ -147,21 +147,8 @@ async function processEventTriggers(
 ) {
   console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
 
-  // Anti race condition: adquire lock atômico no lead para prevenir execução paralela.
-  // Se outro trigger-processor já está rodando para este lead, aborta silenciosamente.
-  // Lock expira em 20s para evitar deadlock se a função crashar antes de liberar.
-  if (ctx.depth === 0) {
-    const lockExpiry = new Date(Date.now() + 20_000).toISOString()
-    const { data: acquired } = await supabase.rpc('acquire_lead_processing_lock', {
-      p_lead_id: ctx.lead_id,
-      p_org_id: ctx.org_id,
-      p_expires_at: lockExpiry,
-    })
-    if (!acquired) {
-      console.warn(`[processEventTriggers] lead=${ctx.lead_id} já em processamento — abortando (race condition prevenida)`)
-      return
-    }
-  }
+  // Lock é gerenciado pelo wrapper processEventTriggersSafe (depth=0).
+  // Aqui não adquirimos lock para evitar dupla aquisição em chamadas recursivas (depth>0).
 
   // P9 — defense in depth: verifica que instance_id pertence à org declarada.
   // whatsapp-webhook já fez essa verificação, mas protege contra chamadas diretas
@@ -222,8 +209,23 @@ async function processEventTriggers(
         .eq('id', trigger.id)
     }
   }
-  // Liberar lock ao final (apenas no depth=0 que o adquiriu)
-  if (ctx.depth === 0) {
+  // Lock é liberado pelo wrapper processEventTriggersSafe via finally.
+}
+
+// Wrapper que garante release do lock mesmo em caso de exceção
+async function processEventTriggersSafe(
+  supabase: ReturnType<typeof createClient>,
+  ctx: Parameters<typeof processEventTriggers>[1],
+) {
+  if (ctx.depth !== 0) return processEventTriggers(supabase, ctx)
+  const lockExpiry = new Date(Date.now() + 20_000).toISOString()
+  const { data: acquired } = await supabase.rpc('acquire_lead_processing_lock', {
+    p_lead_id: ctx.lead_id, p_org_id: ctx.org_id, p_expires_at: lockExpiry,
+  })
+  if (!acquired) { console.warn(`[processEventTriggers] lead=${ctx.lead_id} já em processamento`); return }
+  try {
+    await processEventTriggers(supabase, { ...ctx })
+  } finally {
     await supabase.rpc('release_lead_processing_lock', { p_lead_id: ctx.lead_id }).catch(() => {})
   }
 }

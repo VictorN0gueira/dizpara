@@ -166,7 +166,13 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
         source: 'csv' as const,
         // source_id com email ou telefone normalizado como chave de dedup.
         // Sem identificador único, source_id=null faz upsert nunca colidir e cria duplicatas.
-        source_id: r.email.trim().toLowerCase() || r.phone.replace(/\D/g, '') || null,
+        source_id: (() => {
+          const e = r.email.trim().toLowerCase()
+          const p = r.phone.replace(/\D/g, '')
+          // Usar email apenas se válido (evita emails inválidos como source_id)
+          if (e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return e
+          return p || null
+        })(),
         custom_fields: {},
       }))
 
@@ -367,7 +373,13 @@ function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () => void; 
         status: (['novo', 'em_contato', 'qualificado', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
         tags: r.tags ? r.tags.split(';').map(t => t.trim()).filter(Boolean) : [],
         source: 'csv' as const,
-        source_id: r.email.trim().toLowerCase() || r.phone.replace(/\D/g, '') || null,
+        source_id: (() => {
+          const e = r.email.trim().toLowerCase()
+          const p = r.phone.replace(/\D/g, '')
+          // Usar email apenas se válido (evita emails inválidos como source_id)
+          if (e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return e
+          return p || null
+        })(),
         custom_fields: {},
       }))
       const { data, error } = await (db as any).from('leads').upsert(batch, { onConflict: 'org_id,source,source_id', ignoreDuplicates: true }).select('id')
