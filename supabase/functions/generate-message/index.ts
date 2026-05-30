@@ -66,6 +66,12 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Sanitiza o prompt: remove tags XML que poderiam escapar o bloco <topic>...</topic>
+  // e injetar instruções no system prompt do LLM.
+  const sanitizedPrompt = prompt.trim()
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')  // strip qualquer tag HTML/XML
+    .slice(0, 2000)                        // limite absoluto de tamanho
+
   const CHANNEL_GUIDE = channel === 'whatsapp'
     ? `WhatsApp marketing message formatting rules:
 - Write 3-5 short blocks separated by a BLANK LINE (\\n\\n) between each block
@@ -125,7 +131,7 @@ CRITICAL RULES:
   const userMessage = `Write a ${channel === 'whatsapp' ? 'WhatsApp' : 'email'} outbound marketing message for the following brief:
 
 <topic>
-${prompt.trim()}
+${sanitizedPrompt}
 </topic>
 
 Output ONLY the final message body, ready to send. Do not include any preamble or explanation.`

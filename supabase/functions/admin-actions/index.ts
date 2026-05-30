@@ -95,7 +95,7 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
   if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
   const orgId   = p.org_id
   const newPlan = String(p.plan ?? '')
-  if (!['inicial', 'pro', 'business'].includes(newPlan)) {
+  if (!['basico', 'inicial', 'pro', 'business'].includes(newPlan)) {
     return jsonResponse({ error: 'plan inválido' }, 400)
   }
 
@@ -178,7 +178,7 @@ async function createUserOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
   }
   if (userName.length > 80) return jsonResponse({ error: 'Nome muito longo (máx 80)' }, 400)
   if (orgName.length > 80) return jsonResponse({ error: 'Nome da org muito longo (máx 80)' }, 400)
-  if (!['inicial', 'pro', 'business'].includes(plan)) return jsonResponse({ error: 'plan inválido' }, 400)
+  if (!['basico', 'inicial', 'pro', 'business'].includes(plan)) return jsonResponse({ error: 'plan inválido' }, 400)
   if (leadsLimit > 10_000_000) return jsonResponse({ error: 'leads_limit excessivo' }, 400)
   const email = emailRaw
 
