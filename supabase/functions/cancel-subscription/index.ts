@@ -97,12 +97,29 @@ Deno.serve(async (req) => {
 
   let refundId: string | null = null
 
+  // ── Passo 1: cancela no Stripe (operação crítica, reversível se falhar) ──────
   try {
-    // Cancela a subscription imediatamente no Stripe
     await stripe.subscriptions.cancel(subscription.stripe_subscription_id)
+  } catch (cancelErr) {
+    // Cancelamento falhou — subscription ainda ativa no Stripe, podemos reverter.
+    await supabase.from('subscriptions')
+      .update({ status: 'active' })
+      .eq('org_id', profile.org_id)
+      .eq('status', 'canceling')
+    console.error('[cancel-subscription] erro ao cancelar no Stripe — lock revertido:', cancelErr)
+    return new Response(JSON.stringify({ error: 'Erro ao processar cancelamento. Tente novamente.' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    })
+  }
 
-    // Emite reembolso proporcional (idempotente via idempotencyKey)
-    if (refundAmountCents > 0 && paymentIntentId) {
+  // ── Passo 2: emite reembolso proporcional (best-effort — não reverte o cancel) ──
+  // IMPORTANTE: Se o reembolso falhar aqui, a subscription JÁ está cancelada no Stripe.
+  // NÃO revertemos o status para 'active' (o Stripe enviará customer.subscription.deleted
+  // que reconcilia o banco). O reembolso pode ser tentado novamente pelo admin via
+  // painel Stripe. Logamos o erro para visibilidade operacional.
+  if (refundAmountCents > 0 && paymentIntentId) {
+    try {
       const existingRefunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 1 })
       if (existingRefunds.data.length > 0) {
         refundId = existingRefunds.data[0].id
@@ -113,18 +130,12 @@ Deno.serve(async (req) => {
         )
         refundId = refund.id
       }
+    } catch (refundErr) {
+      // Reembolso falhou mas cancelamento foi confirmado — não revertemos.
+      // Admin deve emitir o reembolso manualmente no painel Stripe.
+      console.error('[cancel-subscription] reembolso falhou após cancelamento confirmado:', refundErr)
+      // Continua para atualizar o banco e retornar sucesso (sem reembolso)
     }
-  } catch (stripeErr) {
-    // Reverter o lock para não deixar o usuário travado permanentemente
-    await supabase.from('subscriptions')
-      .update({ status: 'active' })
-      .eq('org_id', profile.org_id)
-      .eq('status', 'canceling')
-    console.error('[cancel-subscription] erro no Stripe — lock revertido:', stripeErr)
-    return new Response(JSON.stringify({ error: 'Erro ao processar cancelamento. Tente novamente.' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-    })
   }
 
   // O webhook customer.subscription.deleted vai atualizar o banco automaticamente,

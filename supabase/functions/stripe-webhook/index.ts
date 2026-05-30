@@ -595,6 +595,53 @@ Deno.serve(async (req) => {
       break
     }
 
+    // ── CHARGEBACK / DISPUTA ─────────────────────────────────────────────────
+    // Um usuário pode contestar uma cobrança diretamente no banco (chargeback).
+    // Quando a disputa é criada, retiramos o acesso imediatamente para evitar
+    // que o usuário use o serviço sem pagar enquanto a disputa está em aberto.
+    // O Stripe envia charge.dispute.created logo após o banco iniciar a contestação.
+    case 'charge.dispute.created': {
+      const dispute = event.data.object as Stripe.Dispute
+      const chargeId = typeof dispute.charge === 'string' ? dispute.charge : dispute.charge?.id
+      if (!chargeId) break
+
+      try {
+        // Resolve o customer via charge → invoice → subscription
+        const charge = await stripe.charges.retrieve(chargeId)
+        const invoiceId = charge.invoice as string | null
+
+        if (invoiceId) {
+          const invoice = await stripe.invoices.retrieve(invoiceId)
+          const subscriptionId = invoice.subscription as string | null
+          if (!subscriptionId) break
+
+          const { data: existing } = await supabase
+            .from('subscriptions')
+            .select('org_id, plan')
+            .eq('stripe_subscription_id', subscriptionId)
+            .single()
+          if (!existing) break
+
+          // Suspende acesso imediatamente — disputa indica possível fraude ou
+          // insatisfação grave. Admin deve revisar antes de restaurar.
+          await supabase.from('subscriptions').update({
+            status: 'past_due',
+            grace_period_end: new Date().toISOString(), // grace já expirado = bloqueio imediato
+          }).eq('stripe_subscription_id', subscriptionId)
+
+          await supabase.from('organizations').update({
+            plan: 'inicial',
+            leads_limit: PLAN_LIMITS['inicial'],
+          }).eq('id', existing.org_id)
+
+          console.warn(`[stripe-webhook] CHARGEBACK dispute=${dispute.id} org=${existing.org_id} valor=${dispute.amount/100} — acesso suspenso`)
+        }
+      } catch (e) {
+        console.error('[stripe-webhook] charge.dispute.created: erro ao processar:', e)
+      }
+      break
+    }
+
     // ── TRIAL EXPIRANDO EM 3 DIAS ────────────────────────────────────────────
     case 'customer.subscription.trial_will_end': {
       const sub = event.data.object as Stripe.Subscription
