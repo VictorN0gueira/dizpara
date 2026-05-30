@@ -55,6 +55,31 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Assinatura já cancelada ou cancelamento em andamento' }), { status: 400 })
   }
 
+  // Admin trials usam sentinela 'admin_trial_*' — não existem no Stripe.
+  // Não há reembolso; apenas atualiza o banco para cancelar o acesso.
+  if (subscription.stripe_subscription_id.startsWith('admin_trial_')) {
+    await supabase.from('subscriptions').update({
+      status: 'canceled',
+      grace_period_end: null,
+      cancel_at_period_end: false,
+    }).eq('org_id', profile.org_id)
+
+    await supabase.from('organizations').update({
+      plan: 'inicial',
+      leads_limit: 1500,
+    }).eq('id', profile.org_id)
+
+    return new Response(JSON.stringify({
+      canceled: true,
+      refund_amount_cents: 0,
+      refund_amount_brl: 0,
+      refund_id: null,
+      days_remaining: 0,
+    }), {
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    })
+  }
+
   // Marcar como "canceling" atomicamente antes de chamar o Stripe
   // Previne que duas requisições simultâneas emitam dois reembolsos
   const { count: lockCount } = await supabase
@@ -70,10 +95,26 @@ Deno.serve(async (req) => {
 
   const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
 
-  // Busca a subscription no Stripe para obter o período e último pagamento
-  const stripeSub = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id, {
-    expand: ['latest_invoice.payment_intent'],
-  })
+  // Busca a subscription no Stripe para obter o período e último pagamento.
+  // CRÍTICO: Qualquer falha aqui (outage, timeout) reverteria o lock 'canceling'
+  // sem este try-catch, deixando a org permanentemente bloqueada.
+  let stripeSub: Stripe.Subscription & { latest_invoice?: (Stripe.Invoice & { payment_intent: Stripe.PaymentIntent | null }) | null }
+  try {
+    stripeSub = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id, {
+      expand: ['latest_invoice.payment_intent'],
+    }) as typeof stripeSub
+  } catch (retrieveErr) {
+    // Revert lock — subscription ainda está ativa no Stripe
+    await supabase.from('subscriptions')
+      .update({ status: 'active' })
+      .eq('org_id', profile.org_id)
+      .eq('status', 'canceling')
+    console.error('[cancel-subscription] erro ao buscar subscription no Stripe — lock revertido:', retrieveErr)
+    return new Response(JSON.stringify({ error: 'Erro ao acessar dados de pagamento. Tente novamente.' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    })
+  }
 
   const periodStart = stripeSub.current_period_start * 1000
   const periodEnd = stripeSub.current_period_end * 1000
@@ -85,9 +126,7 @@ Deno.serve(async (req) => {
   const proportion = totalMs > 0 ? remainingMs / totalMs : 0
 
   // Valor pago na última fatura
-  const latestInvoice = stripeSub.latest_invoice as Stripe.Invoice & {
-    payment_intent: Stripe.PaymentIntent | null
-  } | null
+  const latestInvoice = stripeSub.latest_invoice
 
   const amountPaid = latestInvoice?.amount_paid ?? 0
   const paymentIntentId = latestInvoice?.payment_intent?.id ?? null

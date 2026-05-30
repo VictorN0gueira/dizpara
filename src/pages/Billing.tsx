@@ -455,7 +455,7 @@ export default function BillingPage() {
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
   // Precos atualizados em 2026 (planos 2026)
-  const planPriceMap: Record<string, number> = { inicial: 120, pro: 347, business: 0 /* sob consulta — sem refund estimado */ }
+  const planPriceMap: Record<string, number> = { basico: 52, inicial: 120, pro: 347, business: 0 /* sob consulta — sem refund estimado */ }
   const estimatedRefund = (() => {
     if (!subscription?.current_period_end) return 0
     const periodEnd = new Date(subscription.current_period_end).getTime()
@@ -515,6 +515,7 @@ export default function BillingPage() {
   }
 
   const planLabels: Record<string, string> = {
+    basico: 'Básico',
     inicial: 'Starter',
     pro: 'Pro',
     business: 'Business',
@@ -527,14 +528,14 @@ export default function BillingPage() {
   }
 
   const subStatusConfig: Record<string, { label: string; dot: string; text: string }> = {
-    active: { label: 'Ativo', dot: '#22c55e', text: 'text-green-400' },
-    // "trialing" no banco vem do trigger handle_new_user e do Stripe (se um dia
-    // habilitarmos trial pago). Distinguimos abaixo entre os dois casos.
-    trialing: { label: 'Trial gratuito', dot: '#09C0E0', text: 'text-cyan-400' },
-    past_due: { label: 'Pagamento pendente', dot: '#f59e0b', text: 'text-amber-400' },
-    canceled: { label: 'Cancelado', dot: '#ef4444', text: 'text-red-400' },
-    unpaid: { label: 'Inadimplente', dot: '#ef4444', text: 'text-red-400' },
-    incomplete: { label: 'Incompleto', dot: '#f59e0b', text: 'text-amber-400' },
+    active:     { label: 'Ativo',               dot: '#22c55e', text: 'text-green-400' },
+    trialing:   { label: 'Trial gratuito',       dot: '#09C0E0', text: 'text-cyan-400' },
+    past_due:   { label: 'Pagamento pendente',   dot: '#f59e0b', text: 'text-amber-400' },
+    canceled:   { label: 'Cancelado',            dot: '#ef4444', text: 'text-red-400' },
+    canceling:  { label: 'Cancelando…',          dot: '#f59e0b', text: 'text-amber-400' },
+    unpaid:     { label: 'Inadimplente',         dot: '#ef4444', text: 'text-red-400' },
+    incomplete: { label: 'Incompleto',           dot: '#f59e0b', text: 'text-amber-400' },
+    paused:     { label: 'Pausado',              dot: '#a1a1aa', text: 'text-zinc-400' },
   }
   // Quando status='trialing' SEM stripe_subscription_id = user nunca assinou,
   // foi criado pelo trigger e ta bloqueado de usar a plataforma (needsPlan=true).

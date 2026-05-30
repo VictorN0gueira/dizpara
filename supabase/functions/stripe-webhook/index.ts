@@ -579,17 +579,17 @@ Deno.serve(async (req) => {
       const leadsToRemove = leadsFromTopupPriceId(priceId)
       if (!orgId || !leadsToRemove) break
 
-      const { data: orgData } = await supabase
-        .from('organizations')
-        .select('extra_leads')
-        .eq('id', orgId)
-        .single()
-
-      if (orgData) {
-        const currentExtra = (orgData as { extra_leads?: number }).extra_leads ?? 0
-        const newExtra = Math.max(0, currentExtra - leadsToRemove)
-        await supabase.from('organizations').update({ extra_leads: newExtra }).eq('id', orgId)
-        console.log(`[stripe-webhook] charge.refunded (topup): ${leadsToRemove} leads removidos de ${orgId} (saldo: ${newExtra})`)
+      // RPC atômica: UPDATE com GREATEST(0, extra_leads - amount) no banco.
+      // Evita race condition de READ-THEN-WRITE em refunds simultâneos do mesmo org.
+      // (migration 112 cria esta função)
+      const { error: deductErr } = await supabase.rpc('deduct_extra_leads', {
+        p_org_id: orgId,
+        p_amount: leadsToRemove,
+      })
+      if (deductErr) {
+        console.error(`[stripe-webhook] charge.refunded (topup): deduct_extra_leads falhou para ${orgId}:`, deductErr)
+      } else {
+        console.log(`[stripe-webhook] charge.refunded (topup): ${leadsToRemove} leads deduzidos de ${orgId}`)
       }
 
       break
