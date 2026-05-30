@@ -251,7 +251,7 @@ export function topupPurchaseTemplate(opts: {
   return {
     subject: `+ ${leadsLabel} leads adicionados à sua conta DizPara`,
     html: wrap({
-      preheader: `Pacote de ${leadsLabel} leads ativado. Válido até ${cycleEnd}.`,
+      preheader: `Pacote de ${leadsLabel} leads ativado. O saldo não expira — acumula entre ciclos.`,
       heading: `Pacote extra ativado ⚡`,
       bodyHtml: body,
       ctaLabel: 'Capturar leads agora',
@@ -277,8 +277,9 @@ export function cleanupWarningTemplate(opts: {
         <p style="margin:0 0 8px;color:#0369a1;font-size:13px;font-weight:700">O que será limpo:</p>
         <ul style="color:#075985;line-height:1.8;margin:0;padding-left:20px;font-size:13px">
           <li>Mensagens WhatsApp com mais de 60 dias</li>
-          <li>Logs de campanhas concluídas com mais de 90 dias</li>
-          <li>Registros de envio de campanhas antigas</li>
+          <li>Logs e registros de campanhas concluídas com mais de 90 dias</li>
+          <li>Links de rastreamento de e-mail com mais de 90 dias</li>
+          <li>Cache de buscas do Google Maps com mais de 30 dias</li>
           <li>Notificações lidas com mais de 30 dias</li>
         </ul>
       </td></tr>
