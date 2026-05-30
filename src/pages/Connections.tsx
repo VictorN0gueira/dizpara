@@ -887,6 +887,11 @@ function WhatsAppSection() {
 
   async function onSubmit(data: WaForm) {
     try {
+      // Validar unicidade do nome antes de chamar a edge function
+      if (instances?.some(i => i.instance_name.toLowerCase() === data.instance_name.toLowerCase())) {
+        toast.error(`Já existe uma instância com o nome "${data.instance_name}" nesta organização.`)
+        return
+      }
       const result = await callEdge('connect-whatsapp', { instance_name: data.instance_name })
       setQrState({
         instance_id: result.instance_id,

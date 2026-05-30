@@ -271,8 +271,8 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
                         <tr>{['Nome', 'Email', 'Telefone', 'Cidade'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr>
                       </thead>
                       <tbody>
-                        {rows.slice(0, 10).map((r, i) => (
-                          <tr key={i} className="border-t">
+                        {rows.slice(0, 10).map((r) => (
+                          <tr key={`${r.name}-${r.email || r.phone || ''}`} className="border-t">
                             <td className="px-3 py-1.5 truncate max-w-[100px]">{r.name}</td>
                             <td className="px-3 py-1.5 truncate max-w-[120px] text-muted-foreground">{r.email || '—'}</td>
                             <td className="px-3 py-1.5 text-muted-foreground">{r.phone || '—'}</td>
@@ -448,8 +448,8 @@ function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () => void; 
                         <tr>{['Nome', 'Email', 'Telefone', 'Cidade'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr>
                       </thead>
                       <tbody>
-                        {rows.slice(0, 10).map((r, i) => (
-                          <tr key={i} className="border-t">
+                        {rows.slice(0, 10).map((r) => (
+                          <tr key={`${r.name}-${r.email || r.phone || ''}`} className="border-t">
                             <td className="px-3 py-1.5 truncate max-w-[100px]">{r.name}</td>
                             <td className="px-3 py-1.5 truncate max-w-[120px] text-muted-foreground">{r.email || '—'}</td>
                             <td className="px-3 py-1.5 text-muted-foreground">{r.phone || '—'}</td>

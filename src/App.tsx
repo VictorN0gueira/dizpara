@@ -42,12 +42,31 @@ class ChunkErrorBoundary extends Component<
 
   render() {
     if (this.state.hasError) {
-      // Mostra spinner em vez de tela branca enquanto o reload acontece
+      const reloads = parseInt(sessionStorage.getItem('_chunkReloads') ?? '0', 10)
+      const isFinal = reloads >= 3
       return (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#f9fafb' }}>
-          <div style={{ textAlign: 'center', color: '#6b7280' }}>
-            <div style={{ width: 28, height: 28, border: '3px solid #008BFE', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite', margin: '0 auto 12px' }} />
-            <p style={{ fontSize: 13 }}>Carregando...</p>
+          <div style={{ textAlign: 'center', color: '#6b7280', maxWidth: 320, padding: '0 24px' }}>
+            {isFinal ? (
+              <>
+                <div style={{ width: 48, height: 48, margin: '0 auto 16px', background: '#fee2e2', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24 }}>⚠️</div>
+                <p style={{ fontSize: 15, fontWeight: 600, color: '#1f2937', marginBottom: 8 }}>Erro ao carregar</p>
+                <p style={{ fontSize: 12, color: '#6b7280', marginBottom: 20, lineHeight: 1.5 }}>
+                  Não foi possível carregar a aplicação após 3 tentativas. Tente novamente ou entre em contato com o suporte.
+                </p>
+                <button
+                  onClick={() => { sessionStorage.removeItem('_chunkReloads'); window.location.reload() }}
+                  style={{ padding: '9px 20px', background: '#008BFE', color: '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Tentar novamente
+                </button>
+              </>
+            ) : (
+              <>
+                <div style={{ width: 28, height: 28, border: '3px solid #008BFE', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite', margin: '0 auto 12px' }} />
+                <p style={{ fontSize: 13 }}>Carregando...</p>
+              </>
+            )}
           </div>
         </div>
       )

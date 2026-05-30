@@ -147,6 +147,22 @@ async function processEventTriggers(
 ) {
   console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
 
+  // Anti race condition: adquire lock atômico no lead para prevenir execução paralela.
+  // Se outro trigger-processor já está rodando para este lead, aborta silenciosamente.
+  // Lock expira em 20s para evitar deadlock se a função crashar antes de liberar.
+  if (ctx.depth === 0) {
+    const lockExpiry = new Date(Date.now() + 20_000).toISOString()
+    const { data: acquired } = await supabase.rpc('acquire_lead_processing_lock', {
+      p_lead_id: ctx.lead_id,
+      p_org_id: ctx.org_id,
+      p_expires_at: lockExpiry,
+    })
+    if (!acquired) {
+      console.warn(`[processEventTriggers] lead=${ctx.lead_id} já em processamento — abortando (race condition prevenida)`)
+      return
+    }
+  }
+
   // P9 — defense in depth: verifica que instance_id pertence à org declarada.
   // whatsapp-webhook já fez essa verificação, mas protege contra chamadas diretas
   // com INTERNAL_FUNCTION_TOKEN comprometido.
@@ -205,6 +221,10 @@ async function processEventTriggers(
         .update({ last_run_at: new Date().toISOString(), run_count: trigger.run_count + 1 })
         .eq('id', trigger.id)
     }
+  }
+  // Liberar lock ao final (apenas no depth=0 que o adquiriu)
+  if (ctx.depth === 0) {
+    await supabase.rpc('release_lead_processing_lock', { p_lead_id: ctx.lead_id }).catch(() => {})
   }
 }
 
@@ -1257,11 +1277,16 @@ function escapeReplacement(s: string | null | undefined): string {
 }
 
 function interpolateVars(template: string, lead: Lead): string {
-  return template
-    .replace(/\{nome\}/gi, escapeReplacement(lead.name))
-    .replace(/\{email\}/gi, escapeReplacement(lead.email))
-    .replace(/\{telefone\}/gi, escapeReplacement(lead.phone))
-    .replace(/\{status\}/gi, escapeReplacement(lead.status))
-    .replace(/\{score\}/gi, escapeReplacement(String(lead.lead_score ?? '')))
-    .replace(/\{tags\}/gi, escapeReplacement(lead.tags.join(', ')))
+  const vars: Record<string, string> = {
+    nome: lead.name ?? '',
+    email: lead.email ?? '',
+    telefone: lead.phone ?? '',
+    status: lead.status ?? '',
+    score: String(lead.lead_score ?? ''),
+    tags: lead.tags.join(', '),
+  }
+  // Substitui placeholders conhecidos; desconhecidos viram string vazia (não ficam literais)
+  return template.replace(/\{(\w+)\}/gi, (_match, key) =>
+    escapeReplacement(vars[key.toLowerCase()] ?? '')
+  )
 }

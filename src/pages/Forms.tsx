@@ -219,7 +219,7 @@ export default function FormsPage() {
                 onEdit={() => openEdit(f)}
                 onDelete={() => confirm({
                   title: `Excluir "${f.title}"?`,
-                  description: 'O formulário e seu link serão desativados permanentemente.',
+                  description: 'O formulário, seu link e todos os leads capturados por ele serão excluídos permanentemente. Esta ação não pode ser desfeita.',
                   onConfirm: () => deleteMutation.mutate(f.id),
                 })}
                 onToggle={() => toggleMutation.mutate({ id: f.id, active: !f.active })}
@@ -851,6 +851,16 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
     if (trimmedRedirect && !/^https?:\/\//.test(trimmedRedirect)) {
       toast.error('URL de redirecionamento deve começar com http:// ou https://')
       return
+    }
+    // Validar campos select/multiple_choice com opções vazias
+    for (const f of fields) {
+      if (['select', 'multiple_choice'].includes(f.type)) {
+        const validOpts = (f.options ?? []).filter(o => o.trim())
+        if (validOpts.length === 0) {
+          toast.error(`Campo "${f.label || f.type}" precisa ter pelo menos 1 opção`)
+          return
+        }
+      }
     }
     if (!org) return
     setLoading(true)

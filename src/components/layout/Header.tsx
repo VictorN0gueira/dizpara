@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import {
   Bell, SignOut, CaretRight, Gear,
@@ -103,6 +104,15 @@ function NotificationBell() {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
 
+  const markAllMutation = useMutation({
+    mutationFn: async () => {
+      if (!org?.id) return
+      const { error } = await db.from('notifications').update({ read: true }).eq('org_id', org.id).eq('read', false)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications', org?.id] }),
+  })
+
   const { data: notifications = [] } = useQuery<DbNotification[]>({
     queryKey: ['notifications', org?.id],
     queryFn: async () => {
@@ -188,18 +198,12 @@ function NotificationBell() {
           </div>
           {unreadCount > 0 && (
             <button
-              className="flex items-center gap-1 text-[11px] text-brand-blue hover:text-brand-navy transition-colors"
-              onClick={() => {
-                if (!org?.id) return
-                db.from('notifications')
-                  .update({ read: true })
-                  .eq('org_id', org.id)
-                  .eq('read', false)
-                  .then(() => qc.invalidateQueries({ queryKey: ['notifications', org.id] }))
-              }}
+              className="flex items-center gap-1 text-[11px] text-brand-blue hover:text-brand-navy transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={() => markAllMutation.mutate()}
+              disabled={markAllMutation.isPending}
             >
-              <Check size={11} weight="bold" />
-              Marcar todas
+              <Check size={11} weight="bold" className={markAllMutation.isPending ? 'animate-pulse' : ''} />
+              {markAllMutation.isPending ? 'Marcando...' : 'Marcar todas'}
             </button>
           )}
         </div>

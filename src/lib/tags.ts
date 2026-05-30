@@ -14,6 +14,9 @@ export async function fetchAllOrgTags(): Promise<string[]> {
     supabase.from('tags').select('name'),
   ])
 
+  if (leadsRes.error) console.error('[fetchAllOrgTags] leads query falhou:', leadsRes.error.message)
+  if (registryRes.error) console.error('[fetchAllOrgTags] registry query falhou:', registryRes.error.message)
+
   const set = new Set<string>()
   for (const row of (leadsRes.data ?? []) as { tags: string[] }[]) {
     for (const t of row.tags ?? []) if (t) set.add(t)

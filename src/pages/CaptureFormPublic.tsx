@@ -408,6 +408,15 @@ export default function CaptureFormPublic() {
   async function doSubmit() {
     if (!form || submitting) return
 
+    // Honeypot anti-bot: campo oculto que humanos não preenchem; bots preenchem
+    const hp = (document.getElementById('_hp_confirm') as HTMLInputElement)?.value ?? ''
+    if (hp.trim()) {
+      // Simula sucesso silenciosamente para não alertar o bot
+      setSubmitted(true)
+      setConfirmation('Obrigado!')
+      return
+    }
+
     // Final validation across all fields
     const errs: Record<string, string> = {}
     for (const f of form.fields) {
@@ -729,6 +738,9 @@ export default function CaptureFormPublic() {
               </a>{' '}
               (LGPD — Lei 13.709/2018).
             </p>
+
+            {/* Honeypot — visível apenas para bots, não para humanos */}
+            <input id="_hp_confirm" name="confirm_email" type="text" style={{ display: 'none' }} tabIndex={-1} autoComplete="off" aria-hidden="true" />
 
             <button
               type="submit"

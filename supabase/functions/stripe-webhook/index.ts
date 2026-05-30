@@ -594,6 +594,31 @@ Deno.serve(async (req) => {
 
       break
     }
+
+    // ── TRIAL EXPIRANDO EM 3 DIAS ────────────────────────────────────────────
+    case 'customer.subscription.trial_will_end': {
+      const sub = event.data.object as Stripe.Subscription
+      const custId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id
+      if (!custId) break
+      const { data: existing } = await supabase
+        .from('subscriptions')
+        .select('org_id, status')
+        .eq('stripe_subscription_id', sub.id)
+        .maybeSingle()
+      if (!existing) break
+      // Notifica a org que o trial termina em ~3 dias
+      const trialEnd = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null
+      await supabase.from('notifications').insert({
+        org_id: existing.org_id,
+        title: 'Seu período de teste termina em breve',
+        body: `Seu trial encerra em 3 dias. Assine um plano para continuar usando o DizPara sem interrupções.`,
+        type: 'warning',
+        link: '/billing',
+        metadata: { trial_end: trialEnd },
+      })
+      console.log(`[stripe-webhook] trial_will_end notificação enviada para org ${existing.org_id}`)
+      break
+    }
   }
 
   return new Response(JSON.stringify({ received: true }), {

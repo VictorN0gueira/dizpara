@@ -633,18 +633,20 @@ Deno.serve(async (req) => {
 
       // ── Rate limit também aborta o batch (próximas falhariam também) ──
       if (classified.kind === 'rate_limited') {
+        // Auto-retomar em 30min via next_batch_at — usuário não precisa clicar "Retomar"
+        const autoResumeAt = new Date(Date.now() + 30 * 60_000).toISOString()
         await supabase.from('campaigns')
-          .update({ status: 'pausada', pause_reason: 'rate_limit' })
+          .update({ status: 'pausada', pause_reason: 'rate_limit', next_batch_at: autoResumeAt })
           .eq('id', campaign_id)
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
           title: `Campanha "${campaign.name}" pausada — limite do WhatsApp atingido`,
-          body: 'O WhatsApp está limitando o ritmo de envio. A campanha foi pausada pra evitar piorar a situação. Aguarde 10-30 minutos e use "Retomar". Considere usar velocidade lenta nas próximas campanhas.',
+          body: 'O WhatsApp está limitando o ritmo de envio. A campanha foi pausada e retomará automaticamente em 30 minutos. Considere usar velocidade lenta nas próximas campanhas.',
           type: 'warning',
           link: `/campaigns/${campaign_id}`,
         })
         return new Response(JSON.stringify({
-          sent, failed, aborted: true, reason: 'rate_limited',
+          sent, failed, aborted: true, reason: 'rate_limited', auto_resume_at: autoResumeAt,
         }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
     }

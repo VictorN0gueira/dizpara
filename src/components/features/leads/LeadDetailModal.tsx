@@ -473,8 +473,8 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
               <p className="text-xs text-muted-foreground/60 italic">Nenhuma informação de contato</p>
             ) : (
               <div className="space-y-1.5">
-                {contactRows.map((r, i) => (
-                  <div key={i} className="flex items-center gap-2.5 text-sm">
+                {contactRows.map((r) => (
+                  <div key={r.href ?? r.value} className="flex items-center gap-2.5 text-sm">
                     <span className="text-muted-foreground flex-shrink-0">{r.icon}</span>
                     {r.href ? (
                       <a
@@ -673,13 +673,13 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
               <p className="text-xs text-muted-foreground/60 italic">Este lead ainda não foi incluído em nenhuma campanha</p>
             ) : (
               <div className="space-y-1.5">
-                {campaigns.map((c, i) => {
+                {campaigns.map((c) => {
                   const camp = c.campaigns
                   if (!camp) return null
                   const rs = RECIPIENT_STATUS[c.status] ?? { label: c.status, cls: 'bg-muted text-muted-foreground' }
                   return (
                     <button
-                      key={i}
+                      key={`${camp.id}-${c.created_at}`}
                       onClick={() => go(`/campaigns/${camp.id}`)}
                       className="w-full flex items-center gap-2.5 p-2.5 rounded-xl border bg-muted/20 hover:bg-muted/50 transition-colors text-left"
                     >
@@ -739,12 +739,12 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
               <p className="text-xs text-muted-foreground/60 italic">Este lead não pertence a nenhum grupo</p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
-                {groups.map((g, i) => {
+                {groups.map((g) => {
                   const grp = g.lead_groups
                   if (!grp) return null
                   return (
                     <button
-                      key={i}
+                      key={`${grp.id}-${g.added_at}`}
                       onClick={() => go(`/groups/${grp.id}`)}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-transform hover:scale-105"
                       style={{ background: `${grp.color}15`, color: grp.color, borderColor: `${grp.color}40` }}

@@ -95,6 +95,9 @@ export default function AdminOrgs() {
             {filtered.length !== orgs.length
               ? `${filtered.length} de ${orgs.length} org${orgs.length !== 1 ? 's' : ''}`
               : `${orgs.length} org${orgs.length !== 1 ? 's' : ''} cadastrada${orgs.length !== 1 ? 's' : ''}`}
+            {orgs.length >= 500 && (
+              <span className="ml-2 text-amber-600 dark:text-amber-400 text-xs">(limite de exibição atingido — existem mais)</span>
+            )}
           </p>
         </div>
       </div>
