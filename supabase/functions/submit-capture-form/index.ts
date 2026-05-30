@@ -98,7 +98,7 @@ serve(async (req) => {
 
   // Validação básica de email se fornecido
   const email = sanitizedFields.email?.trim() || null
-  if (email && !/^[^\s@]{1,200}@[^\s@]{1,200}\.[^\s@]{1,50}$/.test(email)) {
+  if (email && !/^[^\s@]{2,200}@[^\s@]{2,200}\.[^\s@]{2,50}$/.test(email)) {
     return json({ error: 'E-mail inválido' }, 400)
   }
 
@@ -196,9 +196,19 @@ serve(async (req) => {
 
   // ── Dedup: mesma origem + identificador estável na mesma org ─────────────
   // email e phone são identificadores únicos confiáveis.
-  // Quando nenhum dos dois está presente, usar um UUID aleatório evita que
-  // dois envios com o mesmo nome (ex: "João") colidam e um seja descartado.
-  const dedupKey = email ?? phone ?? globalThis.crypto.randomUUID()
+  // Fallback: hash SHA-256 dos campos sanitizados pra evitar duplicatas com
+  // mesmo conteúdo quando email/phone estão ausentes (dois "João" diferentes
+  // ainda colidem, mas é menos pior que UUID sempre único).
+  let dedupKey: string
+  if (email) {
+    dedupKey = email
+  } else if (phone) {
+    dedupKey = phone
+  } else {
+    const raw = JSON.stringify(sanitizedFields)
+    const hashBuf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw))
+    dedupKey = [...new Uint8Array(hashBuf)].map(b => b.toString(16).padStart(2, '0')).join('')
+  }
   const sourceId = `form_${form.id}_${dedupKey}`
 
   const { data: existing } = await sb

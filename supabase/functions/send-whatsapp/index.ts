@@ -499,6 +499,17 @@ Deno.serve(async (req) => {
     let phone = lead.phone.replace(/\D/g, '')
     if (!phone.startsWith('55')) phone = `55${phone}`
 
+    // Validar que é um número brasileiro plausível após normalização (12-13 dígitos)
+    if (!/^\d{12,13}$/.test(phone)) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
+        error_kind: 'invalid_phone',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
+
     try {
       const now = new Date()
       // Select variant: use winner if elected, else random (anti-ban A/B/C)

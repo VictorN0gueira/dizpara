@@ -11,6 +11,18 @@ const sessionDomainCache = new Map<string, 'applied' | 'skipped' | 'failed'>()
 // Cache de leads já tentados nesta sessão (evita reprocessar entre re-renders)
 const sessionAttemptedLeads = new Set<string>()
 
+const MAX_CACHE_SIZE = 5_000
+function pruneCache() {
+  if (sessionDomainCache.size > MAX_CACHE_SIZE) {
+    const toDelete = [...sessionDomainCache.keys()].slice(0, MAX_CACHE_SIZE / 2)
+    toDelete.forEach(k => sessionDomainCache.delete(k))
+  }
+  if (sessionAttemptedLeads.size > MAX_CACHE_SIZE) {
+    const toDelete = [...sessionAttemptedLeads].slice(0, MAX_CACHE_SIZE / 2)
+    toDelete.forEach(k => sessionAttemptedLeads.delete(k))
+  }
+}
+
 // Throttle: 1 lookup a cada 600ms pra ser educado com o registro.br
 // (consultas vindas de IPs residenciais distintos via cada admin)
 const THROTTLE_MS = 600
@@ -33,6 +45,7 @@ export function useAutoEnrichLeadEmails(leads: DbLead[] | undefined) {
   useEffect(() => {
     if (!leads || leads.length === 0) return
 
+    pruneCache()
     // Filtra: sem email + website .br + ainda não tentado nesta sessão
     const candidates = leads.filter(l =>
       !l.email &&

@@ -79,19 +79,12 @@ export default function CampaignsPage() {
   const { data: allStats } = useQuery<{ totalEnviados: number; totalFailed: number; concluidas: number; total: number }>({
     queryKey: ['campaigns-stats', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('campaigns')
-        .select('status, sent_count, failed_count') as unknown as { data: { status: string; sent_count: number; failed_count: number }[] | null; error: unknown }
+      const { data, error } = await supabase.rpc('campaign_stats')
       if (error) throw error
-      const rows = data ?? []
-      return {
-        total: rows.length,
-        concluidas: rows.filter(c => c.status === 'concluida').length,
-        totalEnviados: rows.reduce((acc, c) => acc + c.sent_count, 0),
-        totalFailed: rows.reduce((acc, c) => acc + c.failed_count, 0),
-      }
+      return data as { total: number; concluidas: number; totalEnviados: number; totalFailed: number }
     },
     enabled: !!org?.id,
+    staleTime: 30_000,
   })
 
   const { data: analyticsData } = useQuery<DbCampaign[]>({

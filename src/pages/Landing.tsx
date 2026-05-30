@@ -817,13 +817,15 @@ export default function LandingPage() {
                   className="absolute inset-0 pointer-events-none"
                   style={{ background: 'radial-gradient(circle at 50% 50%, rgba(9,192,224,0.1) 0%, transparent 70%)' }}
                 />
-                <Player
-                  src={LOTTIE_PHONE_CHAT}
-                  loop
-                  autoplay
-                  background="transparent"
-                  style={{ width: '100%', height: '420px' }}
-                />
+                <Suspense fallback={null}>
+                  <Player
+                    src={LOTTIE_PHONE_CHAT}
+                    loop
+                    autoplay
+                    background="transparent"
+                    style={{ width: '100%', height: '420px' }}
+                  />
+                </Suspense>
               </div>
             </div>
           </div>

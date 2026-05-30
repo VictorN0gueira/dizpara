@@ -372,6 +372,7 @@ export default function CampaignDetailPage() {
       return (
         r.leads?.name?.toLowerCase().includes(q) ||
         r.leads?.email?.toLowerCase().includes(q) ||
+        r.leads?.phone?.toLowerCase().includes(q) ||
         false
       )
     }
