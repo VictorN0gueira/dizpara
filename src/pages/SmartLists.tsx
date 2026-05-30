@@ -110,10 +110,26 @@ function applyFilters(
 }
 
 export async function resolveSmartList(orgId: string, filters: SmartListDefinition): Promise<string[]> {
-  let q = supabase.from('leads').select('id').eq('org_id', orgId).neq('status', 'descartado')
-  q = applyFilters(q, filters.rules)
-  const { data } = await q
-  return (data ?? []).map((r: { id: string }) => r.id)
+  // Sem .limit() explícito, PostgREST retorna no máximo 1000 linhas (default).
+  // Busca em batches de 1000 para cobrir planos business (até 15.000 leads).
+  const allIds: string[] = []
+  const PAGE = 1000
+  let offset = 0
+  while (true) {
+    let q = supabase
+      .from('leads')
+      .select('id')
+      .eq('org_id', orgId)
+      .neq('status', 'descartado')
+      .range(offset, offset + PAGE - 1)
+    q = applyFilters(q, filters.rules) as typeof q
+    const { data } = await q
+    const ids = (data ?? []).map((r: { id: string }) => r.id)
+    allIds.push(...ids)
+    if (ids.length < PAGE) break  // última página — sai do loop
+    offset += PAGE
+  }
+  return allIds
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────

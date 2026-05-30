@@ -219,7 +219,7 @@ export default function FormsPage() {
                 onEdit={() => openEdit(f)}
                 onDelete={() => confirm({
                   title: `Excluir "${f.title}"?`,
-                  description: 'O formulário, seu link e todos os leads capturados por ele serão excluídos permanentemente. Esta ação não pode ser desfeita.',
+                  description: 'O formulário e seu link público serão excluídos permanentemente. Os leads já capturados continuam salvos na sua conta.',
                   onConfirm: () => deleteMutation.mutate(f.id),
                 })}
                 onToggle={() => toggleMutation.mutate({ id: f.id, active: !f.active })}

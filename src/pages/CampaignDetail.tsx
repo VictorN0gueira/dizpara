@@ -108,11 +108,14 @@ export default function CampaignDetailPage() {
   const { data: recipients, isLoading: loadingRecipients } = useQuery<RecipientWithLead[]>({
     queryKey: ['campaign-recipients', id],
     queryFn: async () => {
+      // Limita a 3000 para evitar travamento do browser em campanhas grandes.
+      // Para auditar uma campanha Pro (5000 leads), use a exportação CSV.
       const { data, error } = await supabase
         .from('campaign_recipients')
         .select('*, leads(name, email, phone)')
         .eq('campaign_id', id!)
         .order('created_at', { ascending: true })
+        .limit(3000)
       if (error) throw error
       return (data ?? []) as RecipientWithLead[]
     },
