@@ -24,8 +24,8 @@ const DEFAULT_STAGES: PipelineStage[] = [
 
 const SCORE_OPTIONS: SelectOption[] = [
   { value: '0',  label: 'Score: todos' },
-  { value: '50', label: 'Score â‰¥ 50' },
-  { value: '71', label: 'ðŸ”¥ SÃ³ quentes (â‰¥71)' },
+  { value: '50', label: 'Score ≥ 50' },
+  { value: '71', label: '🔥 Só quentes (≥71)' },
 ]
 
 // â”€â”€ Mobile: coluna ativa do pipeline como lista â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -118,7 +118,7 @@ function MobilePipelineColumn({
                 disabled={movingLeadId === lead.id}
                 className="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
               >
-                â† {prevStage.label}
+                ← {prevStage.label}
               </button>
             )}
             {nextStage && (
@@ -127,7 +127,7 @@ function MobilePipelineColumn({
                 disabled={movingLeadId === lead.id}
                 className="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-950/60 transition-colors"
               >
-                {nextStage.label} â†’
+                {nextStage.label} →
               </button>
             )}
           </div>
@@ -179,7 +179,7 @@ export default function Pipeline() {
     return () => clearTimeout(t)
   }, [search])
 
-  // Supabase Realtime â€” invalidaÃ§Ã£o seletiva por coluna afetada
+  // Supabase Realtime — invalidação seletiva por coluna afetada
   useEffect(() => {
     if (!org?.id) return
     const channel = supabase
@@ -195,10 +195,10 @@ export default function Pipeline() {
           if (oldStatus) {
             qc.invalidateQueries({ queryKey: ['pipeline', org.id, oldStatus] })
           } else {
-            // Fallback: invalida todas as colunas (REPLICA IDENTITY nÃ£o propagou ainda)
+            // Fallback: invalida todas as colunas (REPLICA IDENTITY não propagou ainda)
             qc.invalidateQueries({ queryKey: ['pipeline', org.id] })
           }
-          // Se o status mudou, invalida tambÃ©m a coluna de destino
+          // Se o status mudou, invalida também a coluna de destino
           if (newStatus && newStatus !== oldStatus) {
             qc.invalidateQueries({ queryKey: ['pipeline', org.id, newStatus] })
           }
@@ -256,7 +256,7 @@ export default function Pipeline() {
           <div>
             <h1 className="text-xl font-bold tracking-tight text-foreground">Pipeline</h1>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Arraste leads entre etapas ou use automaÃ§Ãµes para mover automaticamente
+              Arraste leads entre etapas ou use automações para mover automaticamente
             </p>
           </div>
 
@@ -268,7 +268,7 @@ export default function Pipeline() {
                 className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
               />
               <Input
-                placeholder="Buscar leadâ€¦"
+                placeholder="Buscar lead…"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 className="pl-8 h-8 w-44 text-sm"
@@ -325,13 +325,13 @@ export default function Pipeline() {
                 )}
                 style={isActive ? { backgroundColor: stage.color } : undefined}
               >
-                <span style={{ color: isActive ? 'white' : stage.color, fontSize: 8 }}>â—</span>
+                <span style={{ color: isActive ? 'white' : stage.color, fontSize: 8 }}>●</span>
                 {stage.label}
               </button>
             )
           })}
         </div>
-        {/* ConteÃºdo da coluna ativa */}
+        {/* Conteúdo da coluna ativa */}
         <div className="flex-1 overflow-y-auto px-4 py-3">
           <MobilePipelineColumn
             stage={(stages ?? DEFAULT_STAGES).find(s => s.status === activeTab) ?? DEFAULT_STAGES[0]}
@@ -372,7 +372,7 @@ export default function Pipeline() {
         />
       )}
 
-      {/* Modal de ediÃ§Ã£o */}
+      {/* Modal de edição */}
       {editingLead && (
         <LeadFormModal
           lead={editingLead}
@@ -384,7 +384,7 @@ export default function Pipeline() {
         />
       )}
 
-      {/* Modal de novo lead com status prÃ©-definido */}
+      {/* Modal de novo lead com status pré-definido */}
       {newLeadStatus && (
         <LeadFormModal
           defaultStatus={newLeadStatus}
@@ -396,7 +396,7 @@ export default function Pipeline() {
         />
       )}
 
-      {/* Sheet de configuraÃ§Ã£o de colunas */}
+      {/* Sheet de configuração de colunas */}
       <PipelineStagesSheet
         open={stagesOpen}
         onClose={() => setStagesOpen(false)}
