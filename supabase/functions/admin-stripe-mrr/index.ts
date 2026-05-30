@@ -23,6 +23,7 @@ function classifyPlan(text: string): string {
   if (t.includes('business')) return 'business'
   if (t.includes('pro'))      return 'pro'
   if (t.includes('inicial'))  return 'inicial'
+  if (t.includes('basico'))   return 'basico'
   return 'outro'
 }
 
