@@ -42,6 +42,10 @@ secrets/
 test_debug_session.mjs
 test_warmup_qa.mjs
 test_warmup_qa.py
+fix_webhook.js
+
+# Superpowers brainstorm (arquivos temporários de sessão)
+.superpowers/
 
 # Logs
 npm-debug.log*
