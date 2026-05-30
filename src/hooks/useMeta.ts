@@ -5,11 +5,20 @@ interface MetaOptions {
   description?: string
   canonical?: string
   ogImage?: string
+  /** Structured data JSON-LD para injetar na página (Article, FAQPage, etc.) */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  structuredData?: Record<string, any>
+  /** Tipo OG — padrão 'website', usar 'article' para posts do blog */
+  ogType?: 'website' | 'article'
+  /** Data de publicação do artigo (ISO) — og:article:published_time */
+  publishedTime?: string
+  /** Categoria / seção do artigo */
+  articleSection?: string
 }
 
 const BASE = 'DizPara'
-const DEFAULT_TITLE = `${BASE} — Capture leads e dispare campanhas`
-const DEFAULT_DESC = 'Capture leads do Google Maps, dispare campanhas por e-mail e WhatsApp e acompanhe resultados em um único painel. Automatize sua prospecção B2B.'
+export const DEFAULT_TITLE = `DizPara — Captura de Leads do Google Maps + WhatsApp e E-mail`
+export const DEFAULT_DESC = 'Capture leads de empresas direto do Google Maps, dispare campanhas por WhatsApp e e-mail e qualifique prospects com IA. Prospecção B2B automatizada para PMEs brasileiras.'
 
 function setMeta(name: string, content: string, attr: 'name' | 'property' = 'name') {
   const sel = `meta[${attr}="${name}"]`
@@ -24,7 +33,26 @@ function setMeta(name: string, content: string, attr: 'name' | 'property' = 'nam
   }
 }
 
-export function useMeta({ title, description, canonical, ogImage }: MetaOptions = {}) {
+function removeMeta(name: string, attr: 'name' | 'property' = 'name') {
+  document.querySelector(`meta[${attr}="${name}"]`)?.remove()
+}
+
+const STRUCTURED_DATA_ID = 'dynamic-structured-data'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function injectStructuredData(data: Record<string, any>) {
+  document.getElementById(STRUCTURED_DATA_ID)?.remove()
+  const script = document.createElement('script')
+  script.id = STRUCTURED_DATA_ID
+  script.type = 'application/ld+json'
+  script.textContent = JSON.stringify({ '@context': 'https://schema.org', ...data })
+  document.head.appendChild(script)
+}
+
+export function useMeta({
+  title, description, canonical, ogImage,
+  structuredData, ogType = 'website', publishedTime, articleSection,
+}: MetaOptions = {}) {
   useEffect(() => {
     const fullTitle = title ? `${title} — ${BASE}` : DEFAULT_TITLE
     const desc = description ?? DEFAULT_DESC
@@ -32,19 +60,52 @@ export function useMeta({ title, description, canonical, ogImage }: MetaOptions 
     document.title = fullTitle
 
     setMeta('description', desc)
+    setMeta('og:type', ogType, 'property')
     setMeta('og:title', fullTitle, 'property')
     setMeta('og:description', desc, 'property')
-    if (ogImage) setMeta('og:image', ogImage, 'property')
+    setMeta('twitter:title', fullTitle)
+    setMeta('twitter:description', desc.slice(0, 200))
+
+    if (ogImage) {
+      setMeta('og:image', ogImage, 'property')
+      setMeta('twitter:image', ogImage)
+    }
+
     if (canonical) {
       const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
       if (link) link.href = canonical
+      setMeta('og:url', canonical, 'property')
+    }
+
+    if (ogType === 'article' && publishedTime) {
+      setMeta('article:published_time', publishedTime, 'property')
+      setMeta('article:author', 'DizPara', 'property')
+    }
+    if (ogType === 'article' && articleSection) {
+      setMeta('article:section', articleSection, 'property')
+    }
+
+    if (structuredData) {
+      injectStructuredData(structuredData)
     }
 
     return () => {
       document.title = DEFAULT_TITLE
       setMeta('description', DEFAULT_DESC)
+      setMeta('og:type', 'website', 'property')
       setMeta('og:title', DEFAULT_TITLE, 'property')
       setMeta('og:description', DEFAULT_DESC, 'property')
+      setMeta('twitter:title', DEFAULT_TITLE)
+      setMeta('twitter:description', DEFAULT_DESC.slice(0, 200))
+      removeMeta('article:published_time', 'property')
+      removeMeta('article:section', 'property')
+      removeMeta('article:author', 'property')
+      if (canonical) {
+        const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+        if (link) link.href = 'https://dizpara.com'
+        setMeta('og:url', 'https://dizpara.com', 'property')
+      }
+      document.getElementById(STRUCTURED_DATA_ID)?.remove()
     }
-  }, [title, description, canonical, ogImage])
+  }, [title, description, canonical, ogImage, structuredData, ogType, publishedTime, articleSection])
 }

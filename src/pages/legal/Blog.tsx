@@ -334,9 +334,17 @@ export const posts: BlogPostData[] = [
 
 export default function BlogPage() {
   useMeta({
-    title: 'Blog',
-    description: 'Artigos e tutoriais sobre prospecção B2B, captura de leads do Google Maps, WhatsApp marketing e automação de vendas.',
+    title: 'Blog — Prospecção B2B, Leads e WhatsApp Marketing',
+    description: 'Artigos práticos sobre prospecção B2B, captura de leads do Google Maps, WhatsApp marketing, campanhas de e-mail e automação de vendas para PMEs brasileiras.',
     canonical: 'https://dizpara.com/blog',
+    structuredData: {
+      '@type': 'Blog',
+      name: 'Blog DizPara',
+      url: 'https://dizpara.com/blog',
+      description: 'Artigos sobre prospecção B2B, captura de leads e automação de vendas para PMEs brasileiras.',
+      publisher: { '@type': 'Organization', name: 'DizPara', url: 'https://dizpara.com' },
+      inLanguage: 'pt-BR',
+    },
   })
 
   useEffect(() => { window.scrollTo(0, 0) }, [])

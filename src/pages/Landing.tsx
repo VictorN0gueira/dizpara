@@ -524,7 +524,12 @@ function ScrollTopButton() {
 
 // ─── Main Landing Page ────────────────────────────────────────────────────────
 export default function LandingPage() {
-  useMeta({ canonical: 'https://dizpara.com/' })
+  useMeta({
+    title: 'Captura de Leads do Google Maps + WhatsApp e E-mail',
+    description: 'Capture leads de empresas direto do Google Maps, dispare campanhas por WhatsApp e e-mail e qualifique prospects com IA. Prospecção B2B automatizada para PMEs brasileiras. Comece hoje.',
+    canonical: 'https://dizpara.com/',
+    ogImage: 'https://dizpara.com/og-image.png',
+  })
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [scrolled, setScrolled] = useState(false)
   const [waHovered, setWaHovered] = useState(false)

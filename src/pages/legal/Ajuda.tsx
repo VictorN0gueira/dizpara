@@ -116,11 +116,24 @@ function Accordion({ q, a }: { q: string; a: string }) {
   )
 }
 
+// Schema FAQPage gerado a partir do array de FAQs para rich results no Google
+const faqSchema = {
+  '@type': 'FAQPage',
+  mainEntity: faqs.flatMap(cat =>
+    cat.items.map(item => ({
+      '@type': 'Question',
+      name: item.q,
+      acceptedAnswer: { '@type': 'Answer', text: item.a },
+    }))
+  ),
+}
+
 export default function AjudaPage() {
   useMeta({
-    title: 'Central de Ajuda',
-    description: 'Tire suas dúvidas sobre o DizPara. Perguntas frequentes sobre captura de leads, disparos por WhatsApp e e-mail, e automações de prospecção B2B.',
+    title: 'Central de Ajuda — Perguntas Frequentes',
+    description: 'Tire suas dúvidas sobre o DizPara. Perguntas frequentes sobre captura de leads do Google Maps, disparos por WhatsApp e e-mail, automações de prospecção B2B e planos.',
     canonical: 'https://dizpara.com/ajuda',
+    structuredData: faqSchema,
   })
   const [search, setSearch] = useState('')
 

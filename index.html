@@ -10,18 +10,19 @@
     <meta name="theme-color" content="#0A0A93" />
 
     <!-- ── SEO básico ──────────────────────────────────────────── -->
-    <title>DizPara — Capture leads e dispare campanhas</title>
-    <meta name="description" content="Capture leads do Google Maps, dispare campanhas por e-mail e WhatsApp e acompanhe resultados em um único painel. Automatize sua prospecção com DizPara." />
+    <title>DizPara — Captura de Leads do Google Maps + WhatsApp e E-mail</title>
+    <meta name="description" content="Capture leads de empresas direto do Google Maps, dispare campanhas por WhatsApp e e-mail e qualifique prospects com IA. Prospecção B2B automatizada para PMEs brasileiras. Comece hoje." />
     <meta name="keywords" content="captura de leads, disparo de e-mail, WhatsApp marketing, Google Maps leads, prospecção digital, CRM, campanha de e-mail" />
     <meta name="author" content="ns.lab" />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large" />
     <link rel="canonical" href="https://dizpara.com" />
 
     <!-- ── Open Graph (Facebook, LinkedIn, WhatsApp) ──────────── -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="DizPara" />
-    <meta property="og:title" content="DizPara — Capture leads e dispare campanhas" />
-    <meta property="og:description" content="Capture leads do Google Maps, dispare por e-mail e WhatsApp e acompanhe resultados em tempo real. Automatize sua prospecção." />
+    <meta property="og:title" content="DizPara — Captura de Leads do Google Maps + WhatsApp e E-mail" />
+    <meta property="og:description" content="Capture leads de empresas do Google Maps, dispare campanhas por WhatsApp e e-mail e qualifique prospects com IA. Prospecção B2B automatizada para PMEs brasileiras." />
     <meta property="og:image" content="https://dizpara.com/og-image.png" />
     <meta property="og:image:secure_url" content="https://dizpara.com/og-image.png" />
     <meta property="og:image:type" content="image/png" />
@@ -34,49 +35,79 @@
     <!-- ── Twitter Card ───────────────────────────────────────── -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@dizpara" />
-    <meta name="twitter:title" content="DizPara — Capture leads e dispare campanhas" />
-    <meta name="twitter:description" content="Capture leads do Google Maps, dispare por e-mail e WhatsApp. Automatize sua prospecção." />
+    <meta name="twitter:title" content="DizPara — Leads do Google Maps + WhatsApp e E-mail" />
+    <meta name="twitter:description" content="Capture leads de empresas do Google Maps e dispare campanhas por WhatsApp e e-mail com qualificação automática por IA. Prospecção B2B para PMEs." />
     <meta name="twitter:image" content="https://dizpara.com/og-image.png" />
+    <meta name="twitter:image:alt" content="DizPara — plataforma de prospecção B2B" />
 
     <!-- ── Performance ───────────────────────────────────────── -->
     <link rel="dns-prefetch" href="https://ekexwfgkvimblauzuybn.supabase.co" />
     <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
 
-    <!-- ── Dados estruturados ────────────────────────────────── -->
+    <!-- ── Dados estruturados (Schema.org) ──────────────────── -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@graph": [
         {
-          "@type": "SoftwareApplication",
+          "@type": "WebSite",
+          "@id": "https://dizpara.com/#website",
           "name": "DizPara",
           "url": "https://dizpara.com",
-          "applicationCategory": "BusinessApplication",
-          "operatingSystem": "Web",
-          "description": "Plataforma B2B para captura de leads do Google Maps, disparos por WhatsApp e e-mail com qualificação por IA.",
-          "offers": {
-            "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "BRL",
-            "description": "Plano gratuito disponível"
+          "description": "Plataforma de captura de leads do Google Maps e disparos por WhatsApp e e-mail para PMEs brasileiras.",
+          "inLanguage": "pt-BR",
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": { "@type": "EntryPoint", "urlTemplate": "https://dizpara.com/blog?q={search_term_string}" },
+            "query-input": "required name=search_term_string"
           }
         },
         {
           "@type": "Organization",
+          "@id": "https://dizpara.com/#organization",
+          "name": "DizPara",
+          "legalName": "ns.lab",
+          "url": "https://dizpara.com",
+          "logo": { "@type": "ImageObject", "url": "https://dizpara.com/logo-mark.png", "width": 512, "height": 512 },
+          "description": "Plataforma SaaS brasileira de prospecção B2B com captura de leads do Google Maps, disparos por WhatsApp e e-mail e qualificação por IA.",
+          "foundingDate": "2025",
+          "contactPoint": [
+            { "@type": "ContactPoint", "contactType": "customer support", "email": "contato@vnone.com.br", "availableLanguage": "pt-BR" }
+          ],
+          "address": { "@type": "PostalAddress", "addressLocality": "Recife", "addressRegion": "PE", "addressCountry": "BR" },
+          "sameAs": ["https://www.instagram.com/dizpara", "https://www.linkedin.com/company/dizpara"],
+          "areaServed": { "@type": "Country", "name": "Brasil" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "@id": "https://dizpara.com/#software",
           "name": "DizPara",
           "url": "https://dizpara.com",
-          "logo": "https://dizpara.com/favicon.svg",
-          "contactPoint": {
-            "@type": "ContactPoint",
-            "contactType": "customer service",
-            "email": "contato@vnone.com.br"
-          },
-          "address": {
-            "@type": "PostalAddress",
-            "addressLocality": "Recife",
-            "addressRegion": "PE",
-            "addressCountry": "BR"
-          }
+          "applicationCategory": "BusinessApplication",
+          "applicationSubCategory": "CRM, Lead Generation, Email Marketing",
+          "operatingSystem": "Web Browser",
+          "inLanguage": "pt-BR",
+          "description": "Plataforma B2B para captura de leads do Google Maps, disparos por WhatsApp e e-mail, automação de prospecção e qualificação de leads com IA para PMEs brasileiras.",
+          "screenshot": "https://dizpara.com/og-image.png",
+          "featureList": "Captura de leads do Google Maps, Disparo por WhatsApp, Campanhas de e-mail, Qualificação por IA com GPT-4o, Pipeline Kanban, Automações de funil, Formulários de captura, Smart Lists dinâmicas, Analytics de campanhas",
+          "offers": [
+            { "@type": "Offer", "name": "Plano Básico", "price": "52.00", "priceCurrency": "BRL", "description": "500 leads/mês via Google Maps, e-mail SMTP, Pipeline Kanban" },
+            { "@type": "Offer", "name": "Plano Starter", "price": "120.00", "priceCurrency": "BRL", "description": "1.500 leads/mês, 1 WhatsApp, IA qualifica leads automaticamente" },
+            { "@type": "Offer", "name": "Plano Pro", "price": "347.00", "priceCurrency": "BRL", "description": "5.000 leads/mês, 3 WhatsApp, 500 qualificações IA/semana" }
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "@id": "https://dizpara.com/#faq",
+          "mainEntity": [
+            { "@type": "Question", "name": "Como o DizPara captura leads do Google Maps?", "acceptedAnswer": { "@type": "Answer", "text": "O DizPara usa a Google Places API para buscar empresas por categoria e cidade. Você digita o nicho (ex: Dentista) e a localização (ex: Recife) e o sistema retorna automaticamente nome, telefone, site e avaliação das empresas cadastradas no Google Maps." } },
+            { "@type": "Question", "name": "Preciso de conhecimento técnico para usar o DizPara?", "acceptedAnswer": { "@type": "Answer", "text": "Não. O DizPara foi desenvolvido para times de vendas e marketing sem experiência técnica. Em menos de 5 minutos você já está capturando leads e disparando campanhas por e-mail e WhatsApp." } },
+            { "@type": "Question", "name": "O DizPara funciona com WhatsApp?", "acceptedAnswer": { "@type": "Answer", "text": "Sim. Você conecta seu número de WhatsApp via QR Code e dispara mensagens personalizadas em massa. A IA analisa as respostas automaticamente e qualifica leads com interesse genuíno sem você precisar ler cada conversa." } },
+            { "@type": "Question", "name": "Quanto custa o DizPara?", "acceptedAnswer": { "@type": "Answer", "text": "O DizPara tem três planos: Básico (R$52/mês, 500 leads), Starter (R$120/mês, 1.500 leads + WhatsApp) e Pro (R$347/mês, 5.000 leads + IA avançada). Todos incluem campanhas de e-mail ilimitadas." } },
+            { "@type": "Question", "name": "Os leads capturados são de empresas reais?", "acceptedAnswer": { "@type": "Answer", "text": "Sim. Todos os dados vêm diretamente do Google Maps: nome, telefone, e-mail, endereço e avaliação de estabelecimentos publicamente cadastrados. O sistema detecta automaticamente duplicatas pelo Place ID único do Google." } },
+            { "@type": "Question", "name": "O DizPara está em conformidade com a LGPD?", "acceptedAnswer": { "@type": "Answer", "text": "Sim. O DizPara inclui opt-out automático via WhatsApp e e-mail, registro de consentimento nos formulários de captura e ferramentas de exclusão de dados conforme a Lei Geral de Proteção de Dados (Lei 13.709/2018)." } },
+            { "@type": "Question", "name": "Como funciona a qualificação de leads por IA?", "acceptedAnswer": { "@type": "Answer", "text": "O DizPara usa GPT-4o para analisar automaticamente as respostas dos leads no WhatsApp e classificar o nível de interesse. Leads com interesse genuíno são movidos automaticamente para 'Qualificado' no pipeline, sem você precisar ler cada mensagem." } }
+          ]
         }
       ]
     }

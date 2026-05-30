@@ -74,6 +74,29 @@ export default function BlogPost() {
     title: post?.title,
     description: post?.excerpt,
     canonical: post ? `https://dizpara.com/blog/${post.slug}` : undefined,
+    ogType: post ? 'article' : 'website',
+    publishedTime: post?.date ? new Date(post.date).toISOString() : undefined,
+    articleSection: post?.category,
+    ogImage: 'https://dizpara.com/og-image.png',
+    structuredData: post ? {
+      '@type': 'Article',
+      headline: post.title,
+      description: post.excerpt,
+      image: 'https://dizpara.com/og-image.png',
+      datePublished: new Date(post.date).toISOString(),
+      dateModified: new Date(post.date).toISOString(),
+      author: { '@type': 'Organization', name: 'DizPara', url: 'https://dizpara.com' },
+      publisher: {
+        '@type': 'Organization',
+        name: 'DizPara',
+        logo: { '@type': 'ImageObject', url: 'https://dizpara.com/logo-mark.png' },
+      },
+      mainEntityOfPage: { '@type': 'WebPage', '@id': `https://dizpara.com/blog/${post.slug}` },
+      articleSection: post.category,
+      url: `https://dizpara.com/blog/${post.slug}`,
+      inLanguage: 'pt-BR',
+      isPartOf: { '@type': 'Blog', name: 'Blog DizPara', url: 'https://dizpara.com/blog' },
+    } : undefined,
   })
 
   // Aguarda fetch antes de redirecionar — post pode existir só no DB
