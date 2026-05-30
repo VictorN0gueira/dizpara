@@ -49,3 +49,17 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+
+# Arquivos de teste temporários
+test-*.mjs
+test-*.js
+test-*.py
+test_*.mjs
+test_*.js
+test_*.py
+
+# Arquivos gerados pela skill logo-creator
+.skill-archive/
+
+# Pasta de branding/desenvolvimento
+branding/
