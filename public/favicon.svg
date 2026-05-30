@@ -1,22 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  DizPara — Favicon "Signal Meridian" v4.0
-  Badge: caixa rounded com gradiente + símbolo branco
+  DizPara — Favicon "Signal Meridian" v5.0
+  Badge: caixa rounded com gradiente + símbolo SVG branco
   Mantém o fundo para visibilidade na aba do browser
+  Usa o mesmo conceito visual do logo AI gerado
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DizPara">
   <defs>
-    <linearGradient id="fav-bg" x1="0" y1="0" x2="0.4" y2="1" gradientUnits="objectBoundingBox">
+    <linearGradient id="fav-bg" x1="0" y1="0" x2="0.3" y2="1" gradientUnits="objectBoundingBox">
       <stop offset="0%"   stop-color="#0A0A93"/>
       <stop offset="55%"  stop-color="#008BFE"/>
       <stop offset="100%" stop-color="#09C0E0"/>
     </linearGradient>
   </defs>
-
   <!-- Fundo rounded -->
   <rect width="64" height="64" rx="14" fill="url(#fav-bg)"/>
-
-  <!-- Símbolo branco com buracos via evenodd -->
+  <!-- Símbolo branco knockout — mesmo path do logo AI -->
   <path
     fill="#FFFFFF"
     fill-rule="evenodd"

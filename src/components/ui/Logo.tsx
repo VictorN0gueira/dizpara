@@ -1,7 +1,9 @@
-// Logo do DizPara — "Signal Meridian" v4.0
+// Logo do DizPara — "Signal Meridian" v5.0
 // Conceito: pin de localização + balão de mensagem + 3 dots de digitação
-// Os 3 pontos = anticipação WhatsApp ("...") + Capturar → Contatar → Converter
-// v4: sem fundo, gradiente vertical no ícone, proporções refinadas
+// v5: imagem AI (gpt-image-1) para mark/lockup, SVG para badge/favicon
+// mark    → PNG AI sem fundo (logo-mark.png) — alta fidelidade em qualquer contexto
+// badge   → SVG em caixinha gradient — crisp em tamanhos pequenos
+// lockup  → PNG mark + wordmark
 
 import { cn } from '@/lib/utils'
 
@@ -73,28 +75,19 @@ function LogoBadge({ size, className }: { size: number; className?: string }) {
   )
 }
 
-// ─── MARK (gradiente vertical no ícone, fundo transparente) ──────────────────
+// ─── MARK (PNG AI sem fundo — máxima fidelidade visual) ─────────────────────
 function LogoMark({ size, className }: { size: number; className?: string }) {
-  const uid = `dz-g-${size}`
   return (
-    <svg
+    <img
+      src="/logo-mark.png"
       width={size}
       height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      className={cn('flex-shrink-0', className)}
+      alt="DizPara"
       role="img"
-      aria-label="DizPara"
-    >
-      <defs>
-        <linearGradient id={uid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%"   stopColor="#0A0A93" />
-          <stop offset="50%"  stopColor="#008BFE" />
-          <stop offset="100%" stopColor="#09C0E0" />
-        </linearGradient>
-      </defs>
-      <path d={SYMBOL} fill={`url(#${uid})`} fillRule="evenodd" />
-    </svg>
+      draggable={false}
+      className={cn('flex-shrink-0 select-none', className)}
+      style={{ objectFit: 'contain' }}
+    />
   )
 }
 
