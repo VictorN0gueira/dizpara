@@ -321,7 +321,7 @@ function DowngradeCard({
             className="flex-1 rounded-xl py-2 text-center text-xs font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
           >
-            Reativar Pro
+            Reativar {PLAN_LABEL[event.from]}
           </a>
           <button
             onClick={onDismiss}

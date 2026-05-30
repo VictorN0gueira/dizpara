@@ -17,7 +17,7 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
     category: 'Restaurante',
     channel: 'email',
     subject: 'Oferta especial de hoje — só até meia-noite!',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Hoje temos uma oferta especial no cardápio que você não pode perder:
 
@@ -37,8 +37,8 @@ Até logo,
     name: 'Presente de aniversário',
     category: 'Restaurante',
     channel: 'email',
-    subject: '🎂 Um presente especial no seu aniversário, {{nome}}!',
-    body: `Olá, {{nome}}!
+    subject: '🎂 Um presente especial no seu aniversário, {nome}!',
+    body: `Olá, {nome}!
 
 Sabemos que hoje é um dia muito especial para você, e queremos celebrar junto!
 
@@ -58,7 +58,7 @@ Com carinho,
     category: 'Restaurante',
     channel: 'email',
     subject: 'Você ganhou pontos! Veja seu saldo 🏆',
-    body: `Oi, {{nome}}!
+    body: `Oi, {nome}!
 
 Que ótima notícia: você acumulou pontos no nosso programa de fidelidade!
 
@@ -77,7 +77,7 @@ Abraços,
     name: 'Promoção relâmpago',
     category: 'Restaurante',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! 🍽️
+    body: `Oi, {nome}! 🍽️
 
 Hoje temos uma promoção especial pra você:
 
@@ -95,7 +95,7 @@ _[Nome do restaurante]_`,
     name: 'Delivery / Pedido online',
     category: 'Restaurante',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! 🛵
+    body: `Olá, {nome}! 🛵
 
 Sabia que agora você pode pedir pelo WhatsApp?
 
@@ -115,7 +115,7 @@ _[Nome do restaurante]_`,
     name: 'Reativação de cliente',
     category: 'Restaurante',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! Sentimos sua falta por aqui 😢
+    body: `Oi, {nome}! Sentimos sua falta por aqui 😢
 
 Faz um tempinho que você não vem nos visitar no *[Nome do restaurante]*!
 
@@ -135,7 +135,7 @@ Esperamos te ver em breve! 😊`,
     category: 'Clínica / Saúde',
     channel: 'email',
     subject: 'Lembrete: sua consulta está próxima',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Passando para lembrar que você tem uma consulta agendada com a [Nome da clínica]:
 
@@ -154,8 +154,8 @@ Cuide-se!
     name: 'Convite para retorno',
     category: 'Clínica / Saúde',
     channel: 'email',
-    subject: 'Está na hora do seu retorno, {{nome}}',
-    body: `Olá, {{nome}}!
+    subject: 'Está na hora do seu retorno, {nome}',
+    body: `Olá, {nome}!
 
 Com base no seu histórico, está na hora de agendar seu retorno na [Nome da clínica].
 
@@ -175,7 +175,7 @@ Estamos esperando por você!
     category: 'Clínica / Saúde',
     channel: 'email',
     subject: '[Mês]: Campanha de [especialidade] na [Nome da clínica]',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Este mês é o momento ideal para cuidar da sua [área de saúde]!
 
@@ -196,7 +196,7 @@ Sua saúde é nossa prioridade!
     name: 'Captação de novos pacientes',
     category: 'Clínica / Saúde',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! 👋
+    body: `Olá, {nome}! 👋
 
 Somos a *[Nome da clínica]*, especializada em *[área]*.
 
@@ -214,7 +214,7 @@ Quer agendar uma consulta? É só responder esta mensagem! 😊
     name: 'Lembrete de consulta (WhatsApp)',
     category: 'Clínica / Saúde',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! 🏥
+    body: `Olá, {nome}! 🏥
 
 Lembrando que você tem consulta amanhã na *[Nome da clínica]*:
 
@@ -232,7 +232,7 @@ Até amanhã! 😊`,
     name: 'Resultado de exame disponível',
     category: 'Clínica / Saúde',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Seus resultados de *[nome do exame]* já estão disponíveis na [Nome da clínica].
 
@@ -253,7 +253,7 @@ Qualquer dúvida, estamos à disposição!`,
     category: 'Advocacia',
     channel: 'email',
     subject: 'Proposta de serviços jurídicos — [Nome do escritório]',
-    body: `Prezado(a) {{nome}},
+    body: `Prezado(a) {nome},
 
 Conforme nosso contato, encaminho a proposta de serviços do escritório [Nome do escritório].
 
@@ -276,7 +276,7 @@ Atenciosamente,
     category: 'Advocacia',
     channel: 'email',
     subject: 'Próximos passos no seu processo — [Nome do escritório]',
-    body: `Prezado(a) {{nome}},
+    body: `Prezado(a) {nome},
 
 Foi um prazer atendê-lo(a) na consulta do dia [data].
 
@@ -299,7 +299,7 @@ Atenciosamente,
     name: 'Captação de clientes',
     category: 'Advocacia',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! 👋
+    body: `Olá, {nome}! 👋
 
 Sou [Nome], advogado(a) especializado(a) em *[área do direito]*.
 
@@ -318,7 +318,7 @@ _[Nome do escritório] — OAB [número]_`,
     name: 'Alerta de prazo processual',
     category: 'Advocacia',
     channel: 'whatsapp',
-    body: `⚠️ *Atenção, {{nome}}!*
+    body: `⚠️ *Atenção, {nome}!*
 
 Precisamos da sua colaboração para um prazo importante no seu processo.
 
@@ -339,7 +339,7 @@ _[Nome do escritório]_`,
     category: 'Comércio',
     channel: 'email',
     subject: 'Liquidação imperdível — até [X]% de desconto!',
-    body: `Oi, {{nome}}!
+    body: `Oi, {nome}!
 
 Chegou a hora de renovar! Nossa liquidação de [mês/temporada] começa AGORA:
 
@@ -359,8 +359,8 @@ Abraços,
     name: 'Lançamento de produto',
     category: 'Comércio',
     channel: 'email',
-    subject: 'Novidade exclusiva chegou para você, {{nome}}!',
-    body: `Oi, {{nome}}!
+    subject: 'Novidade exclusiva chegou para você, {nome}!',
+    body: `Oi, {nome}!
 
 Temos uma novidade imperdível que chegou especialmente para você:
 
@@ -382,8 +382,8 @@ Garanta o seu agora:
     name: 'Desconto de aniversário',
     category: 'Comércio',
     channel: 'email',
-    subject: '🎁 Presente especial no seu aniversário, {{nome}}!',
-    body: `Oi, {{nome}}!
+    subject: '🎁 Presente especial no seu aniversário, {nome}!',
+    body: `Oi, {nome}!
 
 A [Nome da loja] tem um presente especial para você neste dia tão importante!
 
@@ -402,7 +402,7 @@ Feliz aniversário! Esperamos te ver em breve 🎉
     name: 'Promoção flash',
     category: 'Comércio',
     channel: 'whatsapp',
-    body: `Oi {{nome}}! 🛍️
+    body: `Oi {nome}! 🛍️
 
 *PROMOÇÃO RELÂMPAGO* na [Nome da loja]!
 
@@ -420,7 +420,7 @@ _Não perca essa chance!_`,
     name: 'Recuperação de carrinho',
     category: 'Comércio',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! 👋
+    body: `Oi, {nome}! 👋
 
 Vi que você se interessou por alguns itens na [Nome da loja] mas não finalizou o pedido.
 
@@ -437,7 +437,7 @@ _[Nome da loja]_`,
     name: 'Programa de pontos',
     category: 'Comércio',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! 🏆
+    body: `Oi, {nome}! 🏆
 
 Você tem *[X] pontos* acumulados na [Nome da loja]!
 
@@ -457,7 +457,7 @@ _Pontos válidos até [data]_`,
     name: 'Follow-up pós-orçamento',
     category: 'Serviços',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! Como você está? 😊
+    body: `Olá, {nome}! Como você está? 😊
 
 Passando para saber se você teve a oportunidade de analisar o orçamento que enviamos para *[serviço]*.
 
@@ -473,7 +473,7 @@ _[Seu nome] — [Empresa]_`,
     category: 'Serviços',
     channel: 'email',
     subject: 'Orçamento — [Nome do serviço] — [Nome da empresa]',
-    body: `Prezado(a) {{nome}},
+    body: `Prezado(a) {nome},
 
 Segue o orçamento solicitado para [nome do serviço]:
 
@@ -498,7 +498,7 @@ Atenciosamente,
     category: 'Serviços',
     channel: 'email',
     subject: 'Bem-vindo(a) à [Nome da empresa]!',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Seja muito bem-vindo(a) à [Nome da empresa]! Estamos muito felizes em tê-lo(a) como nosso cliente.
 
@@ -519,7 +519,7 @@ Obrigado pela confiança!
     name: 'Reativação de cliente inativo',
     category: 'Serviços',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! Tudo bem?
+    body: `Olá, {nome}! Tudo bem?
 
 Faz um tempo que não nos falamos e queria saber como você está! 😊
 
@@ -538,7 +538,7 @@ _[Seu nome] — [Empresa]_`,
     name: 'Pesquisa de satisfação',
     category: 'Serviços',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! 😊
+    body: `Oi, {nome}! 😊
 
 Ficamos muito felizes em ter atendido você recentemente na [Empresa].
 
@@ -558,7 +558,7 @@ _[Seu nome] — [Empresa]_`,
     category: 'Imobiliário',
     channel: 'email',
     subject: 'Lançamento exclusivo — [Nome do empreendimento]',
-    body: `Prezado(a) {{nome}},
+    body: `Prezado(a) {nome},
 
 Temos o prazer de apresentar o mais novo lançamento da [Nome da imobiliária]:
 
@@ -583,7 +583,7 @@ Agende sua visita:
     category: 'Imobiliário',
     channel: 'email',
     subject: 'Agendemos sua visita — [endereço do imóvel]',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Com base no seu interesse, selecionei um imóvel que acredito ser perfeito para você:
 
@@ -605,7 +605,7 @@ Posso agendar uma visita esta semana no melhor horário para você. Quando você
     name: 'Follow-up após visita',
     category: 'Imobiliário',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! 😊
+    body: `Olá, {nome}! 😊
 
 Que bom ter te recebido na visita ao imóvel em *[endereço]* hoje!
 
@@ -622,7 +622,7 @@ _[Nome do corretor] — CRECI [número]_`,
     name: 'Novo imóvel disponível',
     category: 'Imobiliário',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! 🏠
+    body: `Oi, {nome}! 🏠
 
 Acabou de entrar em carteira um imóvel que combina com o que você procura:
 
@@ -644,7 +644,7 @@ _[Nome do corretor] — CRECI [número]_`,
     category: 'Educação',
     channel: 'email',
     subject: 'Matrículas abertas — [Nome do curso/escola]',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 As matrículas para [Nome do curso / turma] estão abertas!
 
@@ -666,7 +666,7 @@ Até lá!
     category: 'Educação',
     channel: 'email',
     subject: 'Sua aula experimental gratuita está reservada!',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Queremos que você conheça a qualidade do [Nome do curso] sem compromisso!
 
@@ -690,7 +690,7 @@ Até lá!
     name: 'Reengajamento de alunos',
     category: 'Educação',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! Tudo bem? 😊
+    body: `Oi, {nome}! Tudo bem? 😊
 
 Sentimos sua falta na *[Nome do curso/escola]*!
 
@@ -707,7 +707,7 @@ Será um prazer ter você de volta! 🎓`,
     name: 'Oferta especial de curso',
     category: 'Educação',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! 📚
+    body: `Oi, {nome}! 📚
 
 Temos uma oportunidade imperdível para você:
 
@@ -727,7 +727,7 @@ _[Nome da instituição]_`,
     name: 'Certificado disponível',
     category: 'Educação',
     channel: 'whatsapp',
-    body: `Parabéns, {{nome}}! 🎉🎓
+    body: `Parabéns, {nome}! 🎉🎓
 
 Seu certificado de conclusão do curso *[Nome do curso]* já está disponível!
 
@@ -746,7 +746,7 @@ _[Nome da instituição]_`,
     name: 'Lembrete de agendamento',
     category: 'Beleza / Estética',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! 💅
+    body: `Olá, {nome}! 💅
 
 Lembrando que você tem um horário marcado na *[Nome do salão/estúdio]*:
 
@@ -765,7 +765,7 @@ Te esperamos! 😊`,
     name: 'Promoção de serviço',
     category: 'Beleza / Estética',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! ✨
+    body: `Oi, {nome}! ✨
 
 A *[Nome do salão]* tem uma oferta especial pra você:
 
@@ -785,7 +785,7 @@ _Válido até [data]_`,
     category: 'Beleza / Estética',
     channel: 'email',
     subject: 'Conheça o [Nome do salão] — Primeira visita com desconto!',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Que tal se presentear? O [Nome do salão/clínica] convida você para conhecer nossos serviços!
 
@@ -807,8 +807,8 @@ Te esperamos!
     name: 'Cartão fidelidade',
     category: 'Beleza / Estética',
     channel: 'email',
-    subject: 'Você está quase ganhando um serviço grátis, {{nome}}!',
-    body: `Oi, {{nome}}!
+    subject: 'Você está quase ganhando um serviço grátis, {nome}!',
+    body: `Oi, {nome}!
 
 Você já completou [X] serviços no [Nome do salão] — está quase lá!
 
@@ -832,7 +832,7 @@ Você merece!
     category: 'Contabilidade',
     channel: 'email',
     subject: 'Proposta de serviços — [Nome do escritório contábil]',
-    body: `Prezado(a) {{nome}},
+    body: `Prezado(a) {nome},
 
 Conforme solicitado, segue nossa proposta de serviços contábeis:
 
@@ -859,7 +859,7 @@ Atenciosamente,
     name: 'Alerta de obrigações fiscais',
     category: 'Contabilidade',
     channel: 'whatsapp',
-    body: `⚠️ *Alerta fiscal, {{nome}}!*
+    body: `⚠️ *Alerta fiscal, {nome}!*
 
 Lembrete importante para a sua empresa:
 
@@ -878,7 +878,7 @@ _[Nome do escritório] — CRC [número]_`,
     name: 'Captação — Abertura de empresa',
     category: 'Contabilidade',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! 👋
+    body: `Olá, {nome}! 👋
 
 Pensando em abrir sua empresa? O *[Nome do escritório]* pode ajudar!
 
@@ -900,7 +900,7 @@ _[Nome do escritório] — CRC [número]_`,
     category: 'Contabilidade',
     channel: 'email',
     subject: 'Declaração de IR [ano]: comece já com nossa ajuda!',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Chegou a época do Imposto de Renda! Não deixe para a última hora.
 
@@ -924,7 +924,7 @@ Envie seus documentos pelo WhatsApp [número] ou e-mail [email] até [data].
     category: 'Tecnologia',
     channel: 'email',
     subject: 'Agende sua demonstração gratuita — [Nome do produto]',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Você demonstrou interesse em [Nome do produto] e gostaríamos de mostrar como ele pode transformar [área de benefício] da sua empresa.
 
@@ -947,7 +947,7 @@ Ou responda este e-mail e eu marco para você!
     category: 'Tecnologia',
     channel: 'email',
     subject: 'Seu período de teste começou! Veja como aproveitar ao máximo',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Seja bem-vindo(a) ao [Nome do produto]! Seu período gratuito de [X] dias começa agora.
 
@@ -969,7 +969,7 @@ Qualquer dúvida, estamos aqui para ajudar!
     name: 'Follow-up de trial',
     category: 'Tecnologia',
     channel: 'whatsapp',
-    body: `Oi, {{nome}}! 👋
+    body: `Oi, {nome}! 👋
 
 Já faz [X] dias desde que você começou a usar o *[Nome do produto]*!
 
@@ -986,7 +986,7 @@ _[Seu nome] — [Empresa]_`,
     name: 'Alerta de renovação',
     category: 'Tecnologia',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Sua assinatura do *[Nome do produto]* vence em *[X] dias* (dia [data]).
 
@@ -1007,7 +1007,7 @@ _[Nome da empresa]_`,
     category: 'Eventos',
     channel: 'email',
     subject: 'Você está convidado(a) para [Nome do evento]!',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Temos o prazer de convidá-lo(a) para [Nome do evento]!
 
@@ -1033,7 +1033,7 @@ Vagas limitadas!
     name: 'Lembrete de evento',
     category: 'Eventos',
     channel: 'whatsapp',
-    body: `Olá, {{nome}}! 🎉
+    body: `Olá, {nome}! 🎉
 
 Lembrando que *[Nome do evento]* é [amanhã / em [X] dias]!
 
@@ -1054,7 +1054,7 @@ _[Nome da empresa]_`,
     category: 'Eventos',
     channel: 'email',
     subject: 'Obrigado por participar de [Nome do evento]!',
-    body: `Olá, {{nome}}!
+    body: `Olá, {nome}!
 
 Muito obrigado pela sua participação em [Nome do evento]!
 

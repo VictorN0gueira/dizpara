@@ -22,11 +22,13 @@ export interface WarmupState {
 
 export function getWarmupState(connectedAt: string | null | undefined): WarmupState {
   if (!connectedAt) {
-    return { dayNumber: 999, isWarmup: false, maxPerDay: Infinity, maxSpeed: 'rapido' }
+    // Alinhado com o backend: sem connected_at assume dia 1 (conservador).
+    // Impede que a UI mostre "número maduro" quando o backend aplica limites do dia 1.
+    return { dayNumber: 1, isWarmup: true, maxPerDay: 15, maxSpeed: 'lento' }
   }
   const connectedMs = new Date(connectedAt).getTime()
   if (!Number.isFinite(connectedMs)) {
-    return { dayNumber: 999, isWarmup: false, maxPerDay: Infinity, maxSpeed: 'rapido' }
+    return { dayNumber: 1, isWarmup: true, maxPerDay: 15, maxSpeed: 'lento' }
   }
   const dayNumber = Math.max(1, Math.floor((Date.now() - connectedMs) / 86_400_000) + 1)
 
