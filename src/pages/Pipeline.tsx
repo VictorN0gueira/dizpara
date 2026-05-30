@@ -45,6 +45,15 @@ function MobilePipelineColumn({
   stage, stages, orgId, search, tagFilter, minScore,
   onCardClick, onAddLead, onMove,
 }: MobilePipelineColumnProps) {
+  const [movingLeadId, setMovingLeadId] = useState<string | null>(null)
+
+  const handleMove = async (lead: DbLead, newStatus: LeadStatus) => {
+    if (movingLeadId) return
+    setMovingLeadId(lead.id)
+    try { await onMove(lead, newStatus) }
+    finally { setMovingLeadId(null) }
+  }
+
   const { data, isLoading } = useQuery({
     queryKey: ['pipeline-mobile', orgId, stage.status, search, tagFilter, minScore],
     queryFn: async () => {
@@ -105,7 +114,8 @@ function MobilePipelineColumn({
           <div className="flex gap-2">
             {prevStage && (
               <button
-                onClick={() => onMove(lead, prevStage.status)}
+                onClick={() => handleMove(lead, prevStage.status)}
+                disabled={movingLeadId === lead.id}
                 className="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
               >
                 â† {prevStage.label}
@@ -113,7 +123,8 @@ function MobilePipelineColumn({
             )}
             {nextStage && (
               <button
-                onClick={() => onMove(lead, nextStage.status)}
+                onClick={() => handleMove(lead, nextStage.status)}
+                disabled={movingLeadId === lead.id}
                 className="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-950/60 transition-colors"
               >
                 {nextStage.label} â†’

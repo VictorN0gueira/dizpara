@@ -73,7 +73,8 @@ export default function AdminAudit() {
   })
 
   function exportCsv() {
-    const headers = ['created_at', 'admin_id', 'admin_name', 'action', 'target_org_id', 'target_org_name', 'target_user_id', 'ip_address', 'before', 'after', 'metadata']
+    // ip_address omitido do CSV (dado pessoal — LGPD Art. 5º)
+    const headers = ['created_at', 'admin_id', 'admin_name', 'action', 'target_org_id', 'target_org_name', 'target_user_id', 'before', 'after', 'metadata']
     const rows = logs.map(l => [
       l.created_at,
       l.admin_id,
@@ -82,7 +83,6 @@ export default function AdminAudit() {
       l.target_org_id ?? '',
       l.target_org_id ? (orgMap.get(l.target_org_id) ?? '') : '',
       l.target_user_id ?? '',
-      l.ip_address ?? '',
       l.before ? JSON.stringify(l.before) : '',
       l.after  ? JSON.stringify(l.after) : '',
       l.metadata ? JSON.stringify(l.metadata) : '',

@@ -472,6 +472,7 @@ export function CampaignCreateModal({
   const [mediaFile, setMediaFile] = useState<File | null>(null)
   const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null)
   const [mediaType, setMediaType] = useState<string | null>(null)
+  const [isUploading, setIsUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Revoke blob URL on unmount to prevent memory leaks
@@ -581,6 +582,11 @@ export function CampaignCreateModal({
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
+    const MAX_MEDIA_SIZE = 50 * 1024 * 1024 // 50 MB
+    if (file.size > MAX_MEDIA_SIZE) {
+      setError(`Arquivo muito grande (${(file.size / 1024 / 1024).toFixed(1)} MB). Máximo: 50 MB.`)
+      return
+    }
     setMediaFile(file)
     if (file.type.startsWith('image/')) setMediaType('image')
     else if (file.type.startsWith('video/')) setMediaType('video')
@@ -735,15 +741,20 @@ export function CampaignCreateModal({
       let uploadedMediaType: string | null = null
 
       if (mediaFile && mediaType) {
-        const ext = mediaFile.name.split('.').pop() ?? 'bin'
-        const path = `${org!.id}/${Date.now()}.${ext}`
-        const { error: uploadErr } = await supabase.storage
-          .from('campaign-media')
-          .upload(path, mediaFile, { contentType: mediaFile.type, upsert: false })
-        if (uploadErr) throw new Error(`Erro ao enviar mídia: ${uploadErr.message}`)
-        const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
-        uploadedMediaUrl = publicUrl
-        uploadedMediaType = mediaType
+        setIsUploading(true)
+        try {
+          const ext = mediaFile.name.split('.').pop() ?? 'bin'
+          const path = `${org!.id}/${Date.now()}.${ext}`
+          const { error: uploadErr } = await supabase.storage
+            .from('campaign-media')
+            .upload(path, mediaFile, { contentType: mediaFile.type, upsert: false })
+          if (uploadErr) throw new Error(`Erro ao enviar mídia: ${uploadErr.message}`)
+          const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
+          uploadedMediaUrl = publicUrl
+          uploadedMediaType = mediaType
+        } finally {
+          setIsUploading(false)
+        }
       }
 
       const status = scheduleMode && scheduledAt ? 'agendada' : 'rascunho'
@@ -2067,7 +2078,7 @@ export function CampaignCreateModal({
               ) : (
                 <Button
                   type="button"
-                  disabled={loading || (scheduleMode && !scheduledAt)}
+                  disabled={loading || isUploading || (scheduleMode && !scheduledAt)}
                   onClick={goNext}
                   className="btn-shimmer"
                 >

@@ -34,14 +34,14 @@ export interface WarmupState {
  */
 export function getWarmupState(connectedAt: string | null | undefined): WarmupState {
   if (!connectedAt) {
-    // Sem data de conexão registrada — trata como maduro mas send-whatsapp
-    // ainda respeita o daily_limit configurado na campanha.
-    return { dayNumber: 999, isWarmup: false, maxPerDay: Infinity, maxSpeed: 'rapido' }
+    // Sem data de conexão registrada — assume dia 1 (conservador) para evitar
+    // que números novos sem connected_at enviem sem limite e sejam banidos.
+    return { dayNumber: 1, isWarmup: true, maxPerDay: 15, maxSpeed: 'lento' }
   }
 
   const connectedMs = new Date(connectedAt).getTime()
   if (!Number.isFinite(connectedMs)) {
-    return { dayNumber: 999, isWarmup: false, maxPerDay: Infinity, maxSpeed: 'rapido' }
+    return { dayNumber: 1, isWarmup: true, maxPerDay: 15, maxSpeed: 'lento' }
   }
 
   // dia 1 = primeiras 24h

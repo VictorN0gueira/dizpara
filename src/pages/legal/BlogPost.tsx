@@ -14,6 +14,11 @@ function sanitizeHtml(html: string): string {
     .replace(/\s+on\w+\s*=\s*"[^"]*"/gi, '')
     .replace(/\s+on\w+\s*=\s*'[^']*'/gi, '')
     .replace(/href\s*=\s*["']\s*javascript:[^"']*/gi, 'href="#"')
+    // Bloqueia CSS injection via style= com javascript: ou expressões
+    .replace(/\s+style\s*=\s*"[^"]*javascript:[^"]*"/gi, '')
+    .replace(/\s+style\s*=\s*'[^']*javascript:[^']*'/gi, '')
+    // Remove atributos data-* que podem carregar payloads em frameworks
+    .replace(/\s+data-[\w-]+\s*=\s*["'][^"']*["']/gi, '')
 }
 
 async function fetchPostBySlug(slug: string): Promise<BlogPostData | null> {

@@ -88,8 +88,12 @@ function parseCSV(text: string): CsvRow[] {
   const headers = splitLine(lines[0]).map(h => h.toLowerCase().replace(/[^a-záéíóúâêîôûãõç\-_]/g, '').trim())
   const colKeys = headers.map(h => COL_MAP[h] ?? null)
 
+  // Sanitiza células contra CSV injection (fórmulas Excel/Sheets)
+  const sanitizeCell = (v: string) =>
+    /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
+
   return lines.slice(1).filter(l => l.trim()).map(line => {
-    const cells = splitLine(line)
+    const cells = splitLine(line).map(sanitizeCell)
     const row: CsvRow = { name: '', email: '', phone: '', category: '', address: '', city: '', state: '', website: '', rating: '', status: '', tags: '' }
     colKeys.forEach((key, i) => { if (key && cells[i] !== undefined) row[key] = cells[i] })
     return row
@@ -160,7 +164,9 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
         status: (['novo', 'em_contato', 'qualificado', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
         tags: r.tags ? r.tags.split(';').map(t => t.trim()).filter(Boolean) : [],
         source: 'csv' as const,
-        source_id: null,
+        // source_id com email ou telefone normalizado como chave de dedup.
+        // Sem identificador único, source_id=null faz upsert nunca colidir e cria duplicatas.
+        source_id: r.email.trim().toLowerCase() || r.phone.replace(/\D/g, '') || null,
         custom_fields: {},
       }))
 
@@ -361,7 +367,7 @@ function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () => void; 
         status: (['novo', 'em_contato', 'qualificado', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
         tags: r.tags ? r.tags.split(';').map(t => t.trim()).filter(Boolean) : [],
         source: 'csv' as const,
-        source_id: null,
+        source_id: r.email.trim().toLowerCase() || r.phone.replace(/\D/g, '') || null,
         custom_fields: {},
       }))
       const { data, error } = await (db as any).from('leads').upsert(batch, { onConflict: 'org_id,source,source_id', ignoreDuplicates: true }).select('id')

@@ -183,6 +183,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       return (data as { title: string } | null)?.title ?? null
     },
     enabled: !!formId,
+    staleTime: 5 * 60_000,
   })
 
   const resubscribeMutation = useMutation({
@@ -211,6 +212,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         .order('created_at', { ascending: false })
       return (data ?? []) as unknown as CampaignRow[]
     },
+    staleTime: 5 * 60_000,
   })
 
   const { data: groups = [], isLoading: loadingGroups } = useQuery<GroupRow[]>({
@@ -223,6 +225,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         .order('added_at', { ascending: false })
       return (data ?? []) as unknown as GroupRow[]
     },
+    staleTime: 5 * 60_000,
   })
 
   // ── Linha do Tempo: todos os eventos com timestamp real ──────────────────

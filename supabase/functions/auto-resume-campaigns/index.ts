@@ -78,10 +78,18 @@ Deno.serve(async (req) => {
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
         method: 'POST',
+        signal: AbortSignal.timeout(20_000),
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
         body: JSON.stringify({ campaign_id: campaign.id }),
       }).catch(() => null)
       const ok = res?.ok ?? false
+
+      // Se o dispatch falhou, reagendar para 5 min — evita campanha travada
+      if (!ok) {
+        const retryAt = new Date(Date.now() + 5 * 60_000).toISOString()
+        await supabase.from('campaigns').update({ next_batch_at: retryAt }).eq('id', campaign.id)
+        console.warn(`[auto-resume/next_batch] dispatch falhou para ${campaign.id} — reagendado para ${retryAt}`)
+      }
       nextResults.push({ id: campaign.id, dispatched: ok })
       console.log(`[auto-resume/next_batch] campanha=${campaign.id} dispatched=${ok}`)
     }
@@ -98,6 +106,7 @@ Deno.serve(async (req) => {
     .select('id, channel, name, org_id')
     .eq('status', 'pausada')
     .eq('pause_reason', 'daily_limit')
+    .limit(50)
 
   if (error) {
     console.error('[auto-resume] Erro ao buscar campanhas:', error.message)
