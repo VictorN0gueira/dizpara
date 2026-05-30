@@ -31,6 +31,7 @@ import {
   Plus,
   Shuffle,
   FunnelSimple,
+  Warning,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
@@ -625,6 +626,56 @@ export function CampaignCreateModal({
     if (leadTagFilter === 'todos') return leads
     return leads.filter(l => l.tags?.includes(leadTagFilter))
   }, [leads, leadTagFilter])
+
+  // ── Aviso de variáveis sem dados ─────────────────────────────────────────────
+  // Detecta quais variáveis ({empresa}, {cidade}, etc.) o template usa e verifica
+  // quantos destinatários selecionados estão sem o dado preenchido — leads manuais
+  // ou do Google Maps que vieram incompletos deixariam a variável vazia na mensagem.
+  // Mapeia a variável → coluna do banco + rótulo amigável.
+  const VAR_TO_COLUMN: Record<string, { col: 'name' | 'email' | 'phone' | 'city' | 'category'; label: string }> = {
+    nome:     { col: 'name',     label: 'nome' },
+    empresa:  { col: 'category', label: 'empresa' },
+    cidade:   { col: 'city',     label: 'cidade' },
+    email:    { col: 'email',    label: 'e-mail' },
+    telefone: { col: 'phone',    label: 'telefone' },
+  }
+
+  const subjectValue = watch('subject') ?? ''
+  const usedTemplateVars = useMemo(() => {
+    const text = [subjectValue, ...variantBodies].join(' ').toLowerCase()
+    return Object.keys(VAR_TO_COLUMN).filter(v => text.includes(`{${v}}`))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjectValue, variantBodies])
+
+  // Conta destinatários sem dado, em chunks (cobre seleção via picker, Smart List ou grupo).
+  // Limitado a 1500 leads para não disparar muitas queries; acima disso o aviso é omitido.
+  const selectedIdsKey = useMemo(() => [...selectedLeads].sort().join(','), [selectedLeads])
+  const { data: missingVarCounts } = useQuery<Record<string, number>>({
+    queryKey: ['campaign-missing-vars', org?.id, selectedIdsKey, usedTemplateVars.join(',')],
+    enabled: step === 3 && !isEditing && selectedLeads.size > 0 && selectedLeads.size <= 1500 && usedTemplateVars.length > 0,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const ids = [...selectedLeads]
+      const cols = Array.from(new Set(usedTemplateVars.map(v => VAR_TO_COLUMN[v].col)))
+      const counts: Record<string, number> = {}
+      usedTemplateVars.forEach(v => { counts[v] = 0 })
+      const CHUNK = 300
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const slice = ids.slice(i, i + CHUNK)
+        const { data } = await supabase
+          .from('leads')
+          .select(['id', ...cols].join(','))
+          .in('id', slice)
+        for (const row of (data ?? []) as Record<string, unknown>[]) {
+          for (const v of usedTemplateVars) {
+            const val = row[VAR_TO_COLUMN[v].col]
+            if (val == null || String(val).trim() === '') counts[v]++
+          }
+        }
+      }
+      return counts
+    },
+  })
 
   function toggleAll() {
     const allDisplayedSelected = displayLeads.length > 0 && displayLeads.every(l => selectedLeads.has(l.id))
@@ -2038,6 +2089,32 @@ export function CampaignCreateModal({
                       </div>
                     ))}
                   </div>
+
+                  {/* Aviso: variáveis do template sem dados em parte dos leads */}
+                  {!isEditing && missingVarCounts && Object.entries(missingVarCounts).some(([, n]) => n > 0) && (
+                    <div className="mt-2 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                      <div className="flex items-start gap-2.5">
+                        <Warning size={18} weight="fill" className="text-amber-500 flex-shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+                            Algumas variáveis vão aparecer vazias
+                          </p>
+                          <ul className="mt-1.5 space-y-1">
+                            {Object.entries(missingVarCounts)
+                              .filter(([, n]) => n > 0)
+                              .map(([v, n]) => (
+                                <li key={v} className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
+                                  <strong>{n}</strong> lead{n !== 1 ? 's' : ''} sem <strong>{VAR_TO_COLUMN[v].label}</strong> — a variável <code className="px-1 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 font-mono">{`{${v}}`}</code> ficará vazia para {n !== 1 ? 'eles' : 'ele'}.
+                                </li>
+                              ))}
+                          </ul>
+                          <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+                            Edite esses leads para preencher os dados ou ajuste o texto da campanha antes de enviar.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
 

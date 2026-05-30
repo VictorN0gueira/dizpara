@@ -58,6 +58,8 @@ interface Lead {
   name: string
   phone: string | null
   email: string | null
+  city: string | null
+  category: string | null
   status: string
   tags: string[]
   custom_fields: Record<string, unknown>
@@ -1279,13 +1281,21 @@ function escapeReplacement(s: string | null | undefined): string {
 }
 
 function interpolateVars(template: string, lead: Lead): string {
+  // {cidade}, {empresa}, {data} e {hora} estavam ausentes — campanhas (send-whatsapp)
+  // suportavam, mas automações não, deixando essas variáveis vazias nos disparos
+  // automáticos. Agora ambos os caminhos cobrem o mesmo conjunto de variáveis.
+  const now = new Date()
   const vars: Record<string, string> = {
     nome: lead.name ?? '',
     email: lead.email ?? '',
     telefone: lead.phone ?? '',
+    cidade: lead.city ?? '',
+    empresa: lead.category ?? '',
     status: lead.status ?? '',
     score: String(lead.lead_score ?? ''),
     tags: lead.tags.join(', '),
+    data: now.toLocaleDateString('pt-BR'),
+    hora: now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
   }
   // Substitui placeholders conhecidos; desconhecidos viram string vazia (não ficam literais)
   return template.replace(/\{(\w+)\}/gi, (_match, key) =>
