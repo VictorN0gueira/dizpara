@@ -136,9 +136,11 @@ Deno.serve(async (req) => {
     const ua = req.headers.get('user-agent') ?? ''
     const isPrefetcher = /googlebot|bingbot|yandexbot|duckduckbot|facebookexternalhit|twitterbot|linkedinbot|slackbot|whatsapp|telegrambot|applebot|preview|prefetch|msnbot|google-safety|yahoo|semrushbot/i.test(ua)
     if (isPrefetcher) {
-      // Retorna página de confirmação sem processar o descadastro
+      // Retorna página estática sem incorporar req.url — previne HTML injection
+      // via URLs com caracteres especiais (", >, <) não codificados.
+      // Bots que chegam aqui não processam o descadastro; somente usuários reais o fazem.
       return new Response(
-        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Confirmar descadastro</title></head><body><p>Para confirmar o descadastro, <a href="' + req.url + '?confirm=1">clique aqui</a>.</p></body></html>',
+        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Confirmar descadastro</title></head><body><p>Para confirmar o descadastro, abra este link diretamente no seu navegador.</p></body></html>',
         { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
       )
     }

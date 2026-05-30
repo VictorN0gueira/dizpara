@@ -193,6 +193,7 @@ Deno.serve(async (req) => {
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
         method: 'POST',
+        signal: AbortSignal.timeout(20_000),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${SERVICE_KEY}`,
