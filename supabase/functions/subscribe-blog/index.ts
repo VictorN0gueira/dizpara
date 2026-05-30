@@ -102,7 +102,13 @@ Deno.serve(async (req) => {
   return json({ ok: true })
 })
 
+function escHtml(s: string): string {
+  return s.replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]!))
+}
+
 function confirmationHtml(email: string): string {
+  const safeEmail = escHtml(email)
+  const urlEmail  = encodeURIComponent(email)
   return `
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -117,7 +123,7 @@ function confirmationHtml(email: string): string {
       <h2 style="margin:0 0 12px;font-size:18px;font-weight:700;color:#111;">Inscrição confirmada! 🎉</h2>
       <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">
         Olá! Você está inscrito na newsletter do Blog DizPara com o e-mail
-        <strong style="color:#0A0A93;">${email}</strong>.
+        <strong style="color:#0A0A93;">${safeEmail}</strong>.
       </p>
       <p style="margin:0 0 28px;font-size:15px;color:#444;line-height:1.6;">
         A partir de agora você receberá novos artigos sobre prospecção B2B,
@@ -135,7 +141,7 @@ function confirmationHtml(email: string): string {
     <div style="padding:20px 32px;border-top:1px solid #f0f0f0;background:#fafafa;">
       <p style="margin:0;font-size:12px;color:#aaa;line-height:1.6;">
         Não quer mais receber nossos e-mails?
-        <a href="mailto:contato@vnone.com.br?subject=Descadastro newsletter&body=Quero me descadastrar: ${email}"
+        <a href="mailto:contato@vnone.com.br?subject=Descadastro%20newsletter&body=Quero%20me%20descadastrar%3A%20${urlEmail}"
            style="color:#0A0A93;text-decoration:underline;">Clique aqui para se descadastrar</a>.
         <br>DizPara — ns.lab · CNPJ 62.924.262/0001-08
       </p>

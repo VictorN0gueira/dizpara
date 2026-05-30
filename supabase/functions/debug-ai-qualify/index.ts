@@ -41,10 +41,10 @@ Deno.serve(async (req: Request) => {
   // ── 1. Variáveis de ambiente críticas ────────────────────────────────────────
   const envStatus = {
     OPENAI_API_KEY: OPENAI_API_KEY
-      ? `✅ configurado (sk-...${OPENAI_API_KEY.slice(-4)})`
+      ? '✅ configurado'
       : '❌ NÃO CONFIGURADO → qualificação IA silenciosamente ignorada',
     INTERNAL_FUNCTION_TOKEN: INTERNAL_FUNCTION_TOKEN
-      ? `✅ configurado (${INTERNAL_FUNCTION_TOKEN.slice(0, 8)}...)`
+      ? '✅ configurado'
       : '❌ NÃO CONFIGURADO → trigger-processor retorna 401 para TODAS as chamadas',
     EVOLUTION_API_KEY: EVOLUTION_API_KEY
       ? '✅ configurado'

@@ -79,6 +79,7 @@ const navGroups: NavGroup[] = [
 ]
 
 const planLabels: Record<string, string> = {
+  basico: 'Básico',
   inicial: 'Inicial',
   pro: 'Pro',
   business: 'Business',
@@ -320,7 +321,7 @@ export default function Sidebar() {
 
       {/* CTA dinamico: "Assinar agora" se user nunca assinou (needsPlan),
           "Fazer upgrade" se ja esta em plano inicial pago. */}
-      {!collapsed && (needsPlan || plan === 'inicial') && (
+      {!collapsed && (needsPlan || plan === 'inicial' || plan === 'basico') && (
         <NavLink
           to="/billing"
           className="mx-3 mb-3 flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors border"

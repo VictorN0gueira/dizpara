@@ -3,12 +3,25 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? ''
 
 const MAX_PUBLISHED = 8
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*' } })
+  }
+
+  // Apenas chamadas internas (pg_cron ou admin) — rejeita chamadas externas não autorizadas.
+  // Sem este check, qualquer pessoa com a anon key pública pode disparar chamadas
+  // OpenAI (gpt-4o + web_search) a custo da plataforma.
+  const auth = req.headers.get('Authorization') ?? ''
+  const validTokens = [SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
+  if (!auth || !validTokens.includes(auth)) {
+    return new Response(JSON.stringify({ error: 'Unauthorized — internal only' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    })
   }
 
   try {
