@@ -125,7 +125,8 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   onSuccess: () => void
 }) {
   const { org } = useOrg()
-  const isAiAllowed = org?.plan === 'pro' || org?.plan === 'business'
+  // 'inicial' tem 100 qualificações IA/semana (migration 099 — ai_quota_limit_for_plan)
+  const isAiAllowed = ['inicial', 'pro', 'business'].includes(org?.plan ?? '')
   const isEdit = !!initial
   const [step, setStep] = useState(0)
   const [name, setName] = useState(initial?.name ?? '')
@@ -250,7 +251,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
 
     // Bloqueia salvamento se ai_qualify_lead selecionado sem plano adequado
     if (selectedActions.includes('ai_qualify_lead') && !isAiAllowed) {
-      toast.error('Qualificação por IA disponível apenas nos planos Pro e Business.')
+      toast.error('Qualificação por IA disponível nos planos Starter, Pro e Business.')
       return
     }
     // Bloqueia salvamento se ai_qualify_lead usado com evento incompatível
@@ -512,7 +513,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                       type="button"
                       onClick={() => {
                         if (isPlanLocked) {
-                          toast.error('Qualificação por IA disponível apenas nos planos Pro e Business. Faça upgrade em Faturamento.')
+                          toast.error('Qualificação por IA disponível nos planos Starter, Pro e Business. Faça upgrade em Faturamento.')
                           return
                         }
                         if (isEventLocked) {
@@ -554,7 +555,7 @@ function TriggerModal({ initial, onClose, onSuccess }: {
                         </div>
                         <p className="text-xs text-muted-foreground">
                           {isPlanLocked
-                            ? 'Disponível nos planos Pro e Business'
+                            ? 'Disponível nos planos Starter, Pro e Business'
                             : isEventLocked
                               ? 'Requer evento "Mensagem recebida" — a IA analisa a resposta do WhatsApp'
                               : cfg.desc}
@@ -864,7 +865,8 @@ function TriggerModal({ initial, onClose, onSuccess }: {
 // ── Página principal ──────────────────────────────────────────────────────────
 export default function AutomationsPage() {
   const { org } = useOrg()
-  const isAiAllowed = org?.plan === 'pro' || org?.plan === 'business'
+  // 'inicial' tem 100 qualificações IA/semana (migration 099)
+  const isAiAllowed = ['inicial', 'pro', 'business'].includes(org?.plan ?? '')
   const qc = useQueryClient()
   const [modal, setModal] = useState<DbTrigger | 'new' | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
