@@ -1,20 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- DizPara — Logo standalone · v3.0 · 2026-05-26 -->
+<!-- DizPara — Signal Meridian v4.0 · mark transparente -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="DizPara">
   <defs>
-    <linearGradient id="logo-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0B0B9E"/>
-      <stop offset="55%" stop-color="#0051D5"/>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#0A0A93"/>
+      <stop offset="50%"  stop-color="#008BFE"/>
       <stop offset="100%" stop-color="#09C0E0"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#logo-bg)"/>
   <path
-    fill="#FFFFFF"
+    fill="url(#g)"
     fill-rule="evenodd"
-    d="M 26 44.08 A 20 20 0 1 1 38 44.08 L 32 60 Z
-       M 22 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
-       M 29 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
-       M 36 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0"
+    d="M 26.5 41 A 18 18 0 1 1 37.5 41 L 32 58 Z
+       M 19.6 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0
+       M 29.2 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0
+       M 38.8 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0"
   />
 </svg>

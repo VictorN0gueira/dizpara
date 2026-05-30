@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>DizPara — Signal Meridian Logo Showcase</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, 'Inter', sans-serif;
+      background: #f4f4f8;
+      color: #1a1a2e;
+    }
+
+    /* ── Page header ── */
+    .page-header {
+      padding: 48px 64px 32px;
+      border-bottom: 1px solid #e2e2ee;
+      background: white;
+    }
+    .page-header h1 {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #888;
+      margin-bottom: 6px;
+    }
+    .page-header p { font-size: 28px; font-weight: 300; color: #0A0A93; }
+
+    /* ── Grid ── */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+    }
+
+    /* ── Panel ── */
+    .panel {
+      padding: 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 48px;
+      min-height: 460px;
+    }
+    .panel.dark  { background: #0a0a14; }
+    .panel.light { background: #ffffff; border-left: 1px solid #e2e2ee; }
+    .panel.grey  { background: #f0f0f6; }
+    .panel.brand { background: linear-gradient(135deg, #0A0A93 0%, #008BFE 60%, #09C0E0 100%); }
+
+    .panel-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    .dark  .panel-label { color: #444; }
+    .light .panel-label { color: #aaa; }
+    .grey  .panel-label { color: #aaa; }
+    .brand .panel-label { color: rgba(255,255,255,0.4); }
+
+    /* ── Mark display ── */
+    .mark-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 32px;
+    }
+
+    .mark-lg img, .mark-lg svg { width: 96px; height: 96px; }
+    .mark-md img, .mark-md svg { width: 64px; height: 64px; }
+    .mark-sm img, .mark-sm svg { width: 40px; height: 40px; }
+    .mark-xs img, .mark-xs svg { width: 24px; height: 24px; }
+
+    /* ── Wordmark ── */
+    .wordmark {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .wordmark img { width: 52px; height: 52px; }
+    .wordmark-text {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .dark  .wordmark-text { color: white; }
+    .light .wordmark-text { color: #0A0A93; }
+    .grey  .wordmark-text { color: #0A0A93; }
+    .brand .wordmark-text { color: white; }
+
+    /* ── On white: show gradient mark ── */
+    .mark-on-white { /* default: shows gradient on transparent */ }
+
+    /* On dark bg: shows gradient (works great on dark too) */
+
+    /* ── Sizes strip ── */
+    .sizes {
+      display: flex;
+      align-items: flex-end;
+      gap: 24px;
+      padding-top: 16px;
+      border-top: 1px solid;
+    }
+    .dark  .sizes { border-color: #222; }
+    .light .sizes { border-color: #eee; }
+    .grey  .sizes { border-color: #ddd; }
+    .brand .sizes { border-color: rgba(255,255,255,0.15); }
+
+    .size-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .size-label {
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    .dark  .size-label { color: #444; }
+    .light .size-label { color: #bbb; }
+    .grey  .size-label { color: #bbb; }
+    .brand .size-label { color: rgba(255,255,255,0.3); }
+
+    .size-item img { display: block; }
+
+    /* ── Full width panels ── */
+    .full {
+      grid-column: 1 / -1;
+      padding: 48px 64px;
+      display: flex;
+      align-items: center;
+      gap: 64px;
+      background: white;
+      border-top: 1px solid #e2e2ee;
+    }
+    .full .col { flex: 1; }
+    .full h3 {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #aaa;
+      margin-bottom: 20px;
+    }
+
+    /* ── Color chips ── */
+    .colors {
+      display: flex;
+      gap: 16px;
+    }
+    .chip {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .chip-swatch {
+      width: 48px;
+      height: 48px;
+      border-radius: 10px;
+    }
+    .chip-label { font-size: 10px; color: #888; text-align: center; }
+    .chip-hex   { font-size: 9px; color: #bbb; font-family: monospace; }
+
+    /* ── Favicon sizes ── */
+    .favicons {
+      display: flex;
+      align-items: flex-end;
+      gap: 20px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="page-header">
+    <h1>Signal Meridian · Logo System</h1>
+    <p>DizPara — Identidade Visual v4.0</p>
+  </div>
+
+  <div class="grid">
+
+    <!-- Dark panel -->
+    <div class="panel dark">
+      <span class="panel-label">Fundo escuro</span>
+
+      <div class="wordmark">
+        <img src="dizpara-mark.svg" alt="DizPara mark">
+        <span class="wordmark-text">DizPara</span>
+      </div>
+
+      <div class="sizes">
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="80" height="80" alt="">
+          <span class="size-label">80px</span>
+        </div>
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="56" height="56" alt="">
+          <span class="size-label">56px</span>
+        </div>
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="40" height="40" alt="">
+          <span class="size-label">40px</span>
+        </div>
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="28" height="28" alt="">
+          <span class="size-label">28px</span>
+        </div>
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="20" height="20" alt="">
+          <span class="size-label">20px</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Light panel -->
+    <div class="panel light">
+      <span class="panel-label">Fundo claro</span>
+
+      <div class="wordmark">
+        <img src="dizpara-mark.svg" alt="DizPara mark">
+        <span class="wordmark-text">DizPara</span>
+      </div>
+
+      <div class="sizes">
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="80" height="80" alt="">
+          <span class="size-label">80px</span>
+        </div>
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="56" height="56" alt="">
+          <span class="size-label">56px</span>
+        </div>
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="40" height="40" alt="">
+          <span class="size-label">40px</span>
+        </div>
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="28" height="28" alt="">
+          <span class="size-label">28px</span>
+        </div>
+        <div class="size-item">
+          <img src="dizpara-mark.svg" width="20" height="20" alt="">
+          <span class="size-label">20px</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Grey panel -->
+    <div class="panel grey">
+      <span class="panel-label">Fundo cinza</span>
+      <div class="wordmark">
+        <img src="dizpara-mark.svg" alt="DizPara mark">
+        <span class="wordmark-text">DizPara</span>
+      </div>
+    </div>
+
+    <!-- Brand gradient panel -->
+    <div class="panel brand">
+      <span class="panel-label">Fundo gradiente de marca</span>
+
+      <!-- On gradient background, need white version -->
+      <div class="wordmark">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="52" height="52">
+          <path fill="white" fill-rule="evenodd" d="
+            M 26.5 41 A 18 18 0 1 1 37.5 41 L 32 58 Z
+            M 19.6 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0
+            M 29.2 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0
+            M 38.8 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0
+          "/>
+        </svg>
+        <span class="wordmark-text">DizPara</span>
+      </div>
+    </div>
+
+    <!-- Footer info -->
+    <div class="full">
+      <div class="col">
+        <h3>Paleta de marca</h3>
+        <div class="colors">
+          <div class="chip">
+            <div class="chip-swatch" style="background:#0A0A93"></div>
+            <span class="chip-label">Navy</span>
+            <span class="chip-hex">#0A0A93</span>
+          </div>
+          <div class="chip">
+            <div class="chip-swatch" style="background:#008BFE"></div>
+            <span class="chip-label">Blue</span>
+            <span class="chip-hex">#008BFE</span>
+          </div>
+          <div class="chip">
+            <div class="chip-swatch" style="background:#09C0E0"></div>
+            <span class="chip-label">Cyan</span>
+            <span class="chip-hex">#09C0E0</span>
+          </div>
+          <div class="chip">
+            <div class="chip-swatch" style="background:#BCE34F"></div>
+            <span class="chip-label">Lime</span>
+            <span class="chip-hex">#BCE34F</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col">
+        <h3>Tamanhos de favicon</h3>
+        <div class="favicons">
+          <div class="size-item" style="background:#0a0a14; padding:12px; border-radius:8px;">
+            <img src="dizpara-mark.svg" width="32" height="32" alt="">
+            <span class="size-label" style="color:#555">32</span>
+          </div>
+          <div class="size-item" style="background:#0a0a14; padding:8px; border-radius:6px;">
+            <img src="dizpara-mark.svg" width="16" height="16" alt="">
+            <span class="size-label" style="color:#555">16</span>
+          </div>
+          <div class="size-item">
+            <img src="dizpara-mark.svg" width="32" height="32" alt="">
+            <span class="size-label">32</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col">
+        <h3>Versão v4.0 — mudanças</h3>
+        <ul style="font-size:12px; color:#666; line-height:1.8; list-style:none;">
+          <li>✦ Sem fundo (transparente)</li>
+          <li>✦ Gradiente no ícone (não no quadrado)</li>
+          <li>✦ Raio 18 → mais leve que v3 (20)</li>
+          <li>✦ Pontos simétricos perfeitos</li>
+          <li>✦ Pin mais elegante e alongado</li>
+        </ul>
+      </div>
+    </div>
+
+  </div>
+
+</body>
+</html>

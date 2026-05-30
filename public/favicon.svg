@@ -1,29 +1,28 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  DizPara — Favicon "Pin Mensagem"
-  Versão: 3.0 · 2026-05-26
-  Conceito: speech bubble + location pin com 3 pontos internos
+  DizPara — Favicon "Signal Meridian" v4.0
+  Badge: caixa rounded com gradiente + símbolo branco
+  Mantém o fundo para visibilidade na aba do browser
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DizPara">
   <defs>
-    <linearGradient id="fav-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0B0B9E"/>
-      <stop offset="55%" stop-color="#0051D5"/>
+    <linearGradient id="fav-bg" x1="0" y1="0" x2="0.4" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0%"   stop-color="#0A0A93"/>
+      <stop offset="55%"  stop-color="#008BFE"/>
       <stop offset="100%" stop-color="#09C0E0"/>
     </linearGradient>
   </defs>
 
-  <!-- Caixa -->
+  <!-- Fundo rounded -->
   <rect width="64" height="64" rx="14" fill="url(#fav-bg)"/>
 
-  <!-- Pin Mensagem em branco (evenodd → pontos viram buracos translúcidos) -->
+  <!-- Símbolo branco com buracos via evenodd -->
   <path
     fill="#FFFFFF"
     fill-rule="evenodd"
-    d="M 26 44.08 A 20 20 0 1 1 38 44.08 L 32 60 Z
-       M 22 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
-       M 29 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0
-       M 36 25 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0"
-    transform="translate(0 0)"
+    d="M 26.5 41 A 18 18 0 1 1 37.5 41 L 32 58 Z
+       M 19.6 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0
+       M 29.2 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0
+       M 38.8 24 a 2.8 2.8 0 1 0 5.6 0 a 2.8 2.8 0 1 0 -5.6 0"
   />
 </svg>
