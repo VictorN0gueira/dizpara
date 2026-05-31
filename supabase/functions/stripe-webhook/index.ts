@@ -48,6 +48,11 @@ const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
 
 const GRACE_PERIOD_DAYS = 3
 
+// Ranking de planos pra detectar upgrade vs downgrade na troca de plano.
+const PLAN_RANK: Record<string, number> = {
+  basico: 1, inicial: 2, pro: 3, business: 4,
+}
+
 function planFromPriceId(priceId: string): string | null {
   return PRICE_TO_PLAN[priceId] ?? null
 }
@@ -66,7 +71,7 @@ function gracePeriodEnd(): string {
 // 200 pro Stripe mesmo se o email falhar (Stripe nao deve retry por
 // falha de email).
 async function sendTransactionalEmail(
-  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase',
+  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase' | 'plan_change',
   payload: Record<string, unknown>,
 ): Promise<void> {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -418,6 +423,8 @@ Deno.serve(async (req) => {
       // Se o plano mudou (troca de plano), limpa qualquer inadimplência anterior
       const prevItems = prevAttr?.items as { data?: { price?: { id?: string } }[] } | undefined
       const prevPriceId = prevItems?.data?.[0]?.price?.id
+      const prevPlan = prevPriceId ? planFromPriceId(prevPriceId) : null
+      const planChanged = !!prevPlan && prevPlan !== plan
       if (prevPriceId && prevPriceId !== priceId) {
         updatePayload.grace_period_end = null
       }
@@ -429,6 +436,18 @@ Deno.serve(async (req) => {
         plan,
         leads_limit: PLAN_LIMITS[plan],
       }).eq('id', existing.org_id)
+
+      // Email de troca de plano (upgrade/downgrade) — só quando o plano mudou de fato
+      if (planChanged) {
+        const direction = (PLAN_RANK[plan] ?? 0) > (PLAN_RANK[prevPlan!] ?? 0) ? 'upgrade' : 'downgrade'
+        await sendTransactionalEmail('plan_change', {
+          org_id: existing.org_id,
+          from_plan: prevPlan,
+          to_plan: plan,
+          direction,
+          current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+        })
+      }
 
       break
     }

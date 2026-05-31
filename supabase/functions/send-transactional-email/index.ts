@@ -17,6 +17,8 @@ import {
   gracePeriodWarningTemplate,
   topupPurchaseTemplate,
   cleanupWarningTemplate,
+  planChangeTemplate,
+  accountDeletionTemplate,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -37,7 +39,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'cleanup_warning'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'cleanup_warning' | 'plan_change' | 'account_deletion'
 
 interface Payload {
   type: EmailType
@@ -52,6 +54,14 @@ interface Payload {
   cycle_end_date?: string
   // Cleanup warning specific
   cleanup_date?: string
+  // Plan change specific
+  from_plan?: string
+  to_plan?: string
+  direction?: 'upgrade' | 'downgrade'
+  // Override de destinatario (usado em account_deletion, onde o perfil pode ja
+  // estar sendo removido) — se vier, pula o lookup org -> profile -> auth user.
+  to_email?: string
+  user_name?: string
 }
 
 Deno.serve(async (req) => {
@@ -79,7 +89,7 @@ Deno.serve(async (req) => {
   if (!type || !org_id) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'cleanup_warning'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'cleanup_warning', 'plan_change', 'account_deletion'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
@@ -89,28 +99,38 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
 
-  // Resolve owner da org → email + nome
-  const { data: owner } = await supabase
-    .from('profiles')
-    .select('id, name, role')
-    .eq('org_id', org_id)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle()
+  // Destinatario: override direto (account_deletion, onde o perfil ja pode estar
+  // sendo removido) ou lookup do owner da org -> email + nome.
+  let recipientEmail: string
+  let userName: string
+  if (body.to_email) {
+    recipientEmail = body.to_email
+    userName = (body.user_name ?? '').split(' ')[0] || body.to_email.split('@')[0]
+  } else {
+    const { data: owner } = await supabase
+      .from('profiles')
+      .select('id, name, role')
+      .eq('org_id', org_id)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle()
 
-  if (!owner) {
-    return jsonResponse({ error: 'Owner da org nao encontrado' }, 404)
+    if (!owner) {
+      return jsonResponse({ error: 'Owner da org nao encontrado' }, 404)
+    }
+
+    const { data: { user: ownerUser }, error: userErr } = await supabase.auth.admin.getUserById(owner.id)
+    if (userErr || !ownerUser?.email) {
+      return jsonResponse({ error: 'Email do owner nao encontrado' }, 404)
+    }
+    recipientEmail = ownerUser.email
+    userName = (owner.name ?? '').split(' ')[0] || ownerUser.email.split('@')[0]
   }
 
-  const { data: { user: ownerUser }, error: userErr } = await supabase.auth.admin.getUserById(owner.id)
-  if (userErr || !ownerUser?.email) {
-    return jsonResponse({ error: 'Email do owner nao encontrado' }, 404)
-  }
-
-  // Resolve dados do plano se nao vieram no payload
+  // Resolve dados do plano se nao vieram no payload (so pra tipos que usam plano).
   let plan = body.plan
   let currentPeriodEnd = body.current_period_end
-  if (!plan || !currentPeriodEnd) {
+  if ((!plan || !currentPeriodEnd) && type !== 'account_deletion') {
     const { data: sub } = await supabase
       .from('subscriptions')
       .select('plan, current_period_end')
@@ -119,8 +139,6 @@ Deno.serve(async (req) => {
     plan = plan ?? sub?.plan ?? 'inicial'
     currentPeriodEnd = currentPeriodEnd ?? sub?.current_period_end ?? new Date().toISOString()
   }
-
-  const userName = (owner.name ?? '').split(' ')[0] || ownerUser.email.split('@')[0]
 
   // Renderiza template apropriado
   let rendered: { subject: string; html: string }
@@ -160,6 +178,18 @@ Deno.serve(async (req) => {
         cleanupDate: body.cleanup_date ?? new Date(Date.now() + 3 * 86400000).toISOString(),
       })
       break
+    case 'plan_change':
+      rendered = planChangeTemplate({
+        userName,
+        fromPlan: body.from_plan ?? 'inicial',
+        toPlan: body.to_plan ?? plan ?? 'inicial',
+        direction: body.direction ?? 'upgrade',
+        currentPeriodEnd: currentPeriodEnd ?? new Date().toISOString(),
+      })
+      break
+    case 'account_deletion':
+      rendered = accountDeletionTemplate({ userName })
+      break
   }
 
   // Envia via SMTP
@@ -176,12 +206,12 @@ Deno.serve(async (req) => {
   try {
     const info = await transporter.sendMail({
       from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
-      to: ownerUser.email,
+      to: recipientEmail,
       subject: rendered.subject,
       html: rendered.html,
     })
-    console.log(`[send-transactional-email] type=${type} org=${org_id} to=${ownerUser.email} messageId=${info.messageId}`)
-    return jsonResponse({ ok: true, type, to: ownerUser.email, message_id: info.messageId })
+    console.log(`[send-transactional-email] type=${type} org=${org_id} to=${recipientEmail} messageId=${info.messageId}`)
+    return jsonResponse({ ok: true, type, to: recipientEmail, message_id: info.messageId })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.error(`[send-transactional-email] SMTP error type=${type} org=${org_id}: ${msg}`)

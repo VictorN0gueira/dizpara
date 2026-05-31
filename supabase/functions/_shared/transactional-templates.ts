@@ -261,6 +261,110 @@ export function topupPurchaseTemplate(opts: {
   }
 }
 
+// ─── 4b. TROCA DE PLANO (upgrade / downgrade) ──────────────────────
+export function planChangeTemplate(opts: {
+  userName: string
+  fromPlan: string
+  toPlan: string
+  direction: 'upgrade' | 'downgrade'
+  currentPeriodEnd: string
+}): { subject: string; html: string } {
+  const fromLabel = PLAN_LABELS[opts.fromPlan] ?? opts.fromPlan
+  const toLabel = PLAN_LABELS[opts.toPlan] ?? opts.toPlan
+  const toPrice = PLAN_PRICES[opts.toPlan] ?? '—'
+  const toLeads = PLAN_LEADS[opts.toPlan] ?? '—'
+  const nextBilling = formatBrazilianDate(opts.currentPeriodEnd)
+  const isUp = opts.direction === 'upgrade'
+
+  const extra = isUp
+    ? `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
+        <tr><td style="padding:14px 18px">
+          <p style="margin:0;color:#166534;font-size:13px;font-weight:700">✓ Novos recursos já liberados</p>
+          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp e contas de e-mail foram ampliados conforme o plano ${toLabel}.</p>
+        </td></tr>
+       </table>`
+    : `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+        <tr><td style="padding:14px 18px">
+          <p style="margin:0;color:#92400e;font-size:13px;font-weight:700">Atenção aos novos limites</p>
+          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo — seus dados continuam preservados.</p>
+        </td></tr>
+       </table>`
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! ${isUp ? 'Seu plano foi atualizado — você agora tem acesso a mais recursos. 🚀' : 'Confirmamos a alteração do seu plano, conforme solicitado.'}
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f4f4f5;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${isUp ? 'Upgrade de plano' : 'Mudança de plano'}</p>
+        <p style="margin:0;color:#0A0A93;font-size:18px;font-weight:800">${fromLabel} &rarr; ${toLabel}</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${toPrice}/mês · ${toLeads} leads/mês</p>
+        <p style="margin:6px 0 0;color:#71717a;font-size:12px">Vigente imediatamente · Próxima cobrança: ${nextBilling}</p>
+      </td></tr>
+    </table>
+    ${extra}
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Para gerenciar sua assinatura ou trocar de plano novamente, acesse <a href="${APP_URL}/billing" style="color:#008BFE">Planos & Faturamento</a>.
+    </p>
+  `
+
+  return {
+    subject: isUp
+      ? `Upgrade confirmado — você está no plano ${toLabel}`
+      : `Plano alterado para ${toLabel} — DizPara`,
+    html: wrap({
+      preheader: isUp
+        ? `Upgrade para ${toLabel} confirmado. Novos recursos já liberados.`
+        : `Seu plano foi alterado de ${fromLabel} para ${toLabel}.`,
+      heading: isUp ? `Plano atualizado com sucesso 🚀` : `Plano alterado`,
+      bodyHtml: body,
+      ctaLabel: 'Ver minha assinatura',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: isUp ? 'lime' : 'blue',
+    }),
+  }
+}
+
+// ─── 4c. EXCLUSÃO DE CONTA ──────────────────────────────────────────
+export function accountDeletionTemplate(opts: {
+  userName: string
+}): { subject: string; html: string } {
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Confirmamos a <strong>exclusão da sua conta DizPara</strong>, conforme solicitado.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3f2;border:1px solid #fecdca;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0;color:#b42318;font-size:14px;font-weight:700">O que foi removido</p>
+        <ul style="color:#7f1d1d;line-height:1.7;margin:8px 0 0;padding-left:20px;font-size:13px">
+          <li>Sua conta de acesso e dados de perfil</li>
+          <li>Leads capturados, campanhas, formulários e automações</li>
+          <li>Conexões de WhatsApp e configurações de e-mail</li>
+        </ul>
+        <p style="margin:10px 0 0;color:#991b1b;font-size:12px">A exclusão é permanente e os dados não podem ser recuperados.</p>
+      </td></tr>
+    </table>
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 8px;font-size:14px">
+      Se havia uma assinatura ativa, ela foi encerrada e não haverá novas cobranças.
+    </p>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Mudou de ideia? Você pode criar uma nova conta quando quiser. Se a exclusão não foi você quem solicitou, responda este e-mail imediatamente.
+    </p>
+  `
+
+  return {
+    subject: `Sua conta DizPara foi excluída`,
+    html: wrap({
+      preheader: `Confirmamos a exclusão da sua conta e de todos os dados associados.`,
+      heading: `Conta excluída`,
+      bodyHtml: body,
+      ctaLabel: 'Criar nova conta',
+      ctaUrl: `${APP_URL}/auth`,
+      accent: 'red',
+    }),
+  }
+}
+
 // ─── 5. AVISO DE LIMPEZA DE DADOS (3 dias antes) ─────────────────────
 export function cleanupWarningTemplate(opts: {
   userName: string
