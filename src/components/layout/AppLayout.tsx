@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom'
 import { WarningCircle, Shield } from '@phosphor-icons/react'
 import Sidebar from './Sidebar'
@@ -10,12 +10,17 @@ import { MouseGlow } from '@/components/fx/MouseGlow'
 import { TermsGate } from '@/components/TermsGate'
 import { BrandLoader } from '@/components/ui/BrandLoader'
 import { useOrg } from '@/contexts/OrgContext'
+import { prefetchCommonRoutes } from '@/lib/prefetchRoutes'
 
 export default function AppLayout() {
   const { org, needsPlan, isInGrace, isOverdue, graceDaysLeft, loading } = useOrg()
   const location = useLocation()
   const isAdminRoute = location.pathname.startsWith('/admin')
   const [drawerOpen, setDrawerOpen] = useState(false)
+
+  // Pré-carrega os chunks das telas mais usadas quando o navegador fica ocioso,
+  // para que a primeira navegação a elas seja instantânea (sem spinner do Suspense).
+  useEffect(() => { prefetchCommonRoutes() }, [])
 
   // Durante carregamento: spinner fullscreen SEM sidebar/nav.
   // Sem isso o usuário conseguia clicar no Sidebar e navegar para /leads, /campaigns

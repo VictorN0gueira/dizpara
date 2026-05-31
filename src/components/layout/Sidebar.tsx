@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils'
 import { useOrg } from '@/contexts/OrgContext'
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
 import { Logo } from '@/components/ui/Logo'
+import { prefetchRoute } from '@/lib/prefetchRoutes'
 
 interface NavItem {
   label: string
@@ -244,6 +245,8 @@ export default function Sidebar() {
                         key={item.href}
                         to={item.href}
                         title={collapsed ? item.label : undefined}
+                        onMouseEnter={() => prefetchRoute(item.href)}
+                        onFocus={() => prefetchRoute(item.href)}
                         className={cn(
                           'flex items-center rounded-xl px-2.5 py-2 text-sm font-semibold transition-all duration-150 group',
                           active
