@@ -50,3 +50,14 @@ verify_jwt = false
 # Função interna chamada por outras edge functions via x-internal-token (sem JWT de usuário)
 [functions.trigger-processor]
 verify_jwt = false
+
+# Webhook do Stripe: o Stripe NÃO envia JWT do Supabase. A segurança é feita pela
+# verificação da assinatura (constructEventAsync) dentro da função. Com verify_jwt=true
+# o gateway bloqueia o Stripe com 401 e NENHUM evento de pagamento é processado.
+[functions.stripe-webhook]
+verify_jwt = false
+
+# Pixel/links de rastreamento de e-mail: carregados por <img>/clique no cliente de
+# e-mail, que não envia header de Authorization. Com verify_jwt=true o tracking quebra.
+[functions.track]
+verify_jwt = false

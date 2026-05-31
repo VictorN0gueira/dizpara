@@ -364,7 +364,9 @@ Deno.serve(async (req) => {
     }
 
     // ── 3D SECURE OU AUTENTICAÇÃO ADICIONAL NECESSÁRIA ──────────────────────
-    case 'invoice.payment_action_requires_action': {
+    // NOME CORRETO do evento Stripe é 'invoice.payment_action_required'.
+    // Antes estava 'invoice.payment_action_requires_action' (inexistente) → case morto.
+    case 'invoice.payment_action_required': {
       const invoice = event.data.object as Stripe.Invoice
       const subscriptionId = invoice.subscription as string
       if (!subscriptionId) break
