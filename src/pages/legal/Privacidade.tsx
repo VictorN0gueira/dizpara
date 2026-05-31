@@ -51,7 +51,7 @@ Dados de terceiros:
     body: `Seus dados são compartilhados somente com:
 • Supabase Inc.: banco de dados e autenticação (servidores na região AWS sa-east-1, Brasil)
 • Stripe Inc.: processamento de pagamentos (certificação PCI DSS nível 1)
-• Google LLC: API de busca de leads (Places API)
+• Google LLC: API de busca de leads (Places API) e métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies; com IP anonimizado)
 • Gateway de mensagens WhatsApp (somente dados necessários para disparo)
 • Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha é enviado, sem dados de identificação pessoal de leads (nome, e-mail, CPF ou telefone). Certificação SOC 2 Type II.
 • OpenAI LLC (EUA): qualificação automática de leads via WhatsApp — apenas histórico de conversa sanitizado, sem dados de identificação direta do lead. Certificação SOC 2 Type II.
@@ -61,8 +61,12 @@ Transferência internacional: Anthropic e OpenAI processam dados nos EUA com bas
 Não vendemos, alugamos ou compartilhamos seus dados com anunciantes ou parceiros comerciais.`,
   },
   {
-    title: '6. Cookies',
-    body: `Utilizamos apenas cookies estritamente necessários para manter a sessão autenticada. Não utilizamos cookies de rastreamento de terceiros ou publicidade.`,
+    title: '6. Cookies e tecnologias de rastreamento',
+    body: `Cookies estritamente necessários: utilizados para manter sua sessão autenticada e o funcionamento da plataforma. São sempre ativos, pois sem eles o serviço não funciona.
+
+Cookies de análise (Google Analytics 4): utilizados SOMENTE após o seu consentimento explícito no aviso de cookies exibido no primeiro acesso. Servem para entender de forma agregada como a plataforma é usada (páginas mais visitadas, fluxo de navegação) e priorizar melhorias. Configuramos o Google Analytics com anonimização de IP (anonymize_ip) e sem envio automático de dados sensíveis.
+
+Você pode recusar os cookies de análise no próprio aviso (botão "Recusar") sem qualquer prejuízo ao uso da plataforma, e pode revogar o consentimento a qualquer momento limpando os cookies/armazenamento do navegador. Não utilizamos cookies de publicidade nem compartilhamos dados com redes de anúncios.`,
   },
   {
     title: '7. Segurança dos dados',
@@ -98,7 +102,7 @@ Para exercer seus direitos: contato@vnone.com.br — respondemos em até 15 dias
     title: '10. Alterações nesta política',
     body: `Podemos atualizar esta política periodicamente. Em caso de mudanças materiais, notificaremos por e-mail com 30 dias de antecedência. O uso continuado após a vigência constitui aceite.
 
-Última atualização: 27 de maio de 2026.`,
+Última atualização: 31 de maio de 2026.`,
   },
 ]
 
@@ -125,7 +129,7 @@ export default function PrivacidadePage() {
               <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 27 de maio de 2026</p>
+          <p className="text-white/60">Última atualização: 31 de maio de 2026</p>
         </div>
       </section>
 
