@@ -5,8 +5,12 @@ import { Toaster } from 'sonner'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { OrgProvider } from '@/contexts/OrgContext'
 import { PlanChangeNotification } from '@/components/PlanChangeNotification'
+import { maybeLoadGA } from '@/lib/analytics'
 import App from './App'
 import './index.css'
+
+// Google Analytics — carrega só se o usuário já consentiu (LGPD/opt-in).
+maybeLoadGA()
 
 const queryClient = new QueryClient({
   defaultOptions: {
