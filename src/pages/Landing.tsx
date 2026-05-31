@@ -1,6 +1,32 @@
 import { Link } from 'react-router-dom'
-import { useEffect, useState, useRef, lazy, Suspense } from 'react'
+import { useEffect, useState, useRef, lazy, Suspense, Component } from 'react'
+import type { ReactNode } from 'react'
 const Player = lazy(() => import('@lottiefiles/react-lottie-player').then(m => ({ default: m.Player })))
+
+// Error boundary silencioso para as animações Lottie (conteúdo decorativo).
+// PROBLEMA: o Player é lazy → vira um chunk dinâmico separado. Se esse chunk
+// falhar (hash obsoleto após um deploy, rede instável, etc.), o <Suspense>
+// NÃO captura rejeições — só estados pendentes. O erro propagava até o
+// ChunkErrorBoundary raiz e derrubava a página inteira (tela branca + reload),
+// justamente ao navegar /auth → / (quando a Landing monta e carrega o Lottie).
+// Com este boundary local, a falha de uma animação decorativa renderiza nada
+// em vez de quebrar a página — degradação graciosa, sem reload, sem tela branca.
+class LottieErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch() { /* engole — animação é puramente decorativa */ }
+  render() { return this.state.failed ? null : this.props.children }
+}
+
+function SafeLottie({ src, style }: { src: string; style?: React.CSSProperties }) {
+  return (
+    <LottieErrorBoundary>
+      <Suspense fallback={null}>
+        <Player src={src} loop autoplay background="transparent" style={style} />
+      </Suspense>
+    </LottieErrorBoundary>
+  )
+}
 import {
   EnvelopeSimple,
   WhatsappLogo,
@@ -394,15 +420,7 @@ function NewsSection() {
           </div>
           {/* Decorative lottie / illustration */}
           <div className="w-48 h-48 flex-shrink-0 hidden lg:block">
-            <Suspense fallback={null}>
-              <Player
-                src={LOTTIE_WORKFLOW}
-                loop
-                autoplay
-                background="transparent"
-                style={{ width: '100%', height: '100%' }}
-              />
-            </Suspense>
+            <SafeLottie src={LOTTIE_WORKFLOW} style={{ width: '100%', height: '100%' }} />
           </div>
         </div>
 
@@ -683,15 +701,7 @@ export default function LandingPage() {
                   className="absolute inset-0 rounded-full pointer-events-none"
                   style={{ background: 'radial-gradient(circle, rgba(9,192,224,0.15) 0%, transparent 70%)', transform: 'scale(1.3)' }}
                 />
-                <Suspense fallback={null}>
-                  <Player
-                    src={LOTTIE_ROCKET}
-                    loop
-                    autoplay
-                    background="transparent"
-                    style={{ width: '100%', height: '420px' }}
-                  />
-                </Suspense>
+                <SafeLottie src={LOTTIE_ROCKET} style={{ width: '100%', height: '420px' }} />
               </div>
             </div>
           </div>
@@ -822,15 +832,7 @@ export default function LandingPage() {
                   className="absolute inset-0 pointer-events-none"
                   style={{ background: 'radial-gradient(circle at 50% 50%, rgba(9,192,224,0.1) 0%, transparent 70%)' }}
                 />
-                <Suspense fallback={null}>
-                  <Player
-                    src={LOTTIE_PHONE_CHAT}
-                    loop
-                    autoplay
-                    background="transparent"
-                    style={{ width: '100%', height: '420px' }}
-                  />
-                </Suspense>
+                <SafeLottie src={LOTTIE_PHONE_CHAT} style={{ width: '100%', height: '420px' }} />
               </div>
             </div>
           </div>
@@ -1178,7 +1180,7 @@ export default function LandingPage() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-foreground">Precisa de mais? Plano Business personalizado</p>
-                  <p className="text-xs text-muted-foreground">+50.000 leads · múltiplas instâncias WhatsApp · SLA e onboarding dedicado</p>
+                  <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp · SLA e onboarding dedicado</p>
                 </div>
               </div>
               <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">
