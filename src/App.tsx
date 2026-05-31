@@ -117,7 +117,7 @@ if (typeof window !== 'undefined') {
   // ChunkErrorBoundary.
 }
 import { useAuth } from '@/contexts/AuthContext'
-import { Logo } from '@/components/ui/Logo'
+import { BrandLoader } from '@/components/ui/BrandLoader'
 import { CookieNotice } from '@/components/CookieNotice'
 import { ScrollToTop } from '@/components/ScrollToTop'
 
@@ -172,25 +172,12 @@ const RequireAdmin = lazy(() =>
 
 // Tela de carregamento centralizada — substitui todos os "return null"
 function AppLoadingScreen() {
-  return (
-    <div className="fixed inset-0 flex items-center justify-center bg-background z-50">
-      <div className="flex flex-col items-center gap-4">
-        <div className="shadow-lg rounded-2xl animate-pulse">
-          <Logo variant="badge" size={40} />
-        </div>
-        <div className="w-6 h-6 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
-      </div>
-    </div>
-  )
+  return <BrandLoader fullscreen />
 }
 
 // Fallback leve para Suspense em trocas de página (lazy chunks)
 function PageLoadingFallback() {
-  return (
-    <div className="flex-1 flex items-center justify-center h-full min-h-[200px]">
-      <div className="w-6 h-6 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
-    </div>
-  )
+  return <BrandLoader />
 }
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {

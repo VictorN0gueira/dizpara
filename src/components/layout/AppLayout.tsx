@@ -8,6 +8,7 @@ import { MobileDrawer } from './MobileDrawer'
 import { SuspendedScreen } from './SuspendedScreen'
 import { MouseGlow } from '@/components/fx/MouseGlow'
 import { TermsGate } from '@/components/TermsGate'
+import { BrandLoader } from '@/components/ui/BrandLoader'
 import { useOrg } from '@/contexts/OrgContext'
 
 export default function AppLayout() {
@@ -20,11 +21,7 @@ export default function AppLayout() {
   // Sem isso o usuário conseguia clicar no Sidebar e navegar para /leads, /campaigns
   // etc. antes do gate de assinatura (needsPlan) ser verificado.
   if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-900">
-        <div className="w-7 h-7 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
-      </div>
-    )
+    return <BrandLoader fullscreen />
   }
 
   if (org?.suspended_at) {
