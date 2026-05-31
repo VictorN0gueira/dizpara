@@ -91,7 +91,9 @@ if (typeof window !== 'undefined') {
     sessionStorage.removeItem('_cssReloads')
   })
 
-  // Captura falhas de módulos dinâmicos e CSS preload (ambos chegam como PromiseRejection)
+  // Captura falhas de módulos dinâmicos / chunks lazy (chegam como PromiseRejection).
+  // SÓ recarrega em erros de IMPORT DINÂMICO reais (chunk stale após deploy) —
+  // que se resolvem ao buscar o index.html fresco (no-store) com os hashes novos.
   window.addEventListener('unhandledrejection', (e) => {
     const msg = String((e.reason as Error)?.message ?? e.reason ?? '')
     const isModuleError = /failed to fetch dynamically imported module|loading chunk|unable to preload css|failed to load module script/i.test(msg)
@@ -104,17 +106,15 @@ if (typeof window !== 'undefined') {
     }
   })
 
-  // Captura erros de carregamento de recursos (scripts/links com 404)
-  window.addEventListener('error', (e) => {
-    const target = e.target as HTMLElement
-    if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
-      const reloads = parseInt(sessionStorage.getItem('_chunkReloads') ?? '0', 10)
-      if (reloads < 3) {
-        sessionStorage.setItem('_chunkReloads', String(reloads + 1))
-        window.location.reload()
-      }
-    }
-  }, true) // capture phase para pegar erros de recursos
+  // NOTA: NÃO recarregamos a página em erros genéricos de <script>/<link>.
+  // O handler antigo fazia window.location.reload() para QUALQUER recurso que
+  // falhasse — incluindo o <link> do Google Fonts. Navegadores que bloqueiam
+  // fontes do Google (Brave Shields, ad-blockers, DNS de privacidade) disparavam
+  // esse erro a cada carregamento, gerando um LOOP de reload / tela branca,
+  // mesmo com o app perfeitamente funcional (a fonte é puramente decorativa e
+  // degrada para a fonte do sistema). Recursos não-críticos NUNCA devem
+  // recarregar a página. Erros de chunk lazy reais são tratados acima e pelo
+  // ChunkErrorBoundary.
 }
 import { useAuth } from '@/contexts/AuthContext'
 import { Logo } from '@/components/ui/Logo'
