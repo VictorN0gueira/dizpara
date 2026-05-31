@@ -9,6 +9,9 @@
 //   - ScrollToTop chama trackPageView() a cada troca de rota (SPA) — no-op
 //     enquanto o GA não estiver carregado.
 
+// ID da propriedade GA4 ATIVA e verificada (teste de conexão do Google = verde).
+// Atenção: existe uma propriedade DUPLICADA no GA (stream id G-LYYX5MQJ8C) que NÃO
+// recebe dados — ignore-a/exclua-a no painel. O site só envia para o ID abaixo.
 const GA_ID = 'G-6NJW38M7D7'
 const CONSENT_KEY = 'cookie-consent-v2' // 'granted' | 'denied'
 
