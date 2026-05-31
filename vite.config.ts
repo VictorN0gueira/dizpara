@@ -9,17 +9,10 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          'vendor-recharts':  ['recharts'],
-          'vendor-dnd':       ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities'],
-          'vendor-framer':    ['framer-motion'],
-          'vendor-tanstack':  ['@tanstack/react-query'],
-          'vendor-radix':     ['@radix-ui/react-dialog', '@radix-ui/react-select', '@radix-ui/react-popover', '@radix-ui/react-tooltip'],
-        },
-      },
-    },
-  },
+  // Sem manualChunks: o split automático do Vite mantém os vendors usados só em
+  // rotas lazy (recharts→Dashboard, @dnd-kit→Pipeline) DENTRO dos chunks dessas
+  // rotas — não são pré-carregados na /auth nem no 1º paint da landing.
+  // O formato-objeto de manualChunks colocava esses ~577kb no modulepreload da
+  // entrada; o formato-função criava dependência circular entre vendors. O
+  // padrão do Vite é o mais correto e seguro aqui.
 })

@@ -59,8 +59,11 @@ import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
 import { useMeta } from '@/hooks/useMeta'
 import { MouseGlow } from '@/components/fx/MouseGlow'
-import { CampaignAnimation } from '@/components/landing/CampaignAnimation'
-import { KanbanDemo } from '@/components/landing/KanbanDemo'
+// Animações decorativas abaixo da dobra — lazy para tirar framer-motion e
+// @dnd-kit do bundle de entrada. Sem isso, /auth (e o 1º paint da landing)
+// baixavam ~184kb de @dnd-kit sem necessidade. Carregam sob demanda ao rolar.
+const CampaignAnimation = lazy(() => import('@/components/landing/CampaignAnimation').then(m => ({ default: m.CampaignAnimation })))
+const KanbanDemo = lazy(() => import('@/components/landing/KanbanDemo').then(m => ({ default: m.KanbanDemo })))
 // IntegrationHub eh importado quando incluirmos o hub visual na landing
 
 // Contato comercial pro plano Business — mesma constante usada no app autenticado.
@@ -840,7 +843,9 @@ export default function LandingPage() {
       </section>
 
       {/* ─── CAMPAIGN ANIMATION ─── */}
-      <CampaignAnimation />
+      <Suspense fallback={<div style={{ minHeight: 420 }} />}>
+        <CampaignAnimation />
+      </Suspense>
 
       {/* ─── CAMPAIGN TYPES ─── */}
       <section className="py-24 bg-white">
@@ -980,7 +985,9 @@ export default function LandingPage() {
       </section>
 
       {/* ─── KANBAN DEMO ─── */}
-      <KanbanDemo />
+      <Suspense fallback={<div style={{ minHeight: 420 }} />}>
+        <KanbanDemo />
+      </Suspense>
 
       {/* ─── NOTÍCIAS ─── */}
       <NewsSection />
