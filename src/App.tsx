@@ -121,8 +121,10 @@ import { Logo } from '@/components/ui/Logo'
 import { CookieNotice } from '@/components/CookieNotice'
 import { ScrollToTop } from '@/components/ScrollToTop'
 
-// Eager — apenas as páginas do primeiro carregamento (landing + auth)
-import LandingPage from '@/pages/Landing'
+// Auth é eager (caminho crítico de login, sem hop de chunk). Landing é lazy:
+// é um arquivo grande (~1400 linhas + dados estáticos) que NÃO é necessário ao
+// abrir /auth — mantê-la eager inflava o bundle de entrada de TODAS as rotas.
+const LandingPage = lazy(() => import('@/pages/Landing'))
 import AuthPage from '@/pages/Auth'
 // Lazy — páginas públicas secundárias (raramente acessadas, fora do bundle principal)
 const CaptureFormPublicPage = lazy(() => import('@/pages/CaptureFormPublic'))
@@ -215,7 +217,9 @@ export default function App() {
           path="/"
           element={
             <PublicRoute>
-              <LandingPage />
+              <Suspense fallback={<AppLoadingScreen />}>
+                <LandingPage />
+              </Suspense>
             </PublicRoute>
           }
         />
