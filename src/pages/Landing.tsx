@@ -18,11 +18,27 @@ class LottieErrorBoundary extends Component<{ children: ReactNode }, { failed: b
   render() { return this.state.failed ? null : this.props.children }
 }
 
+// lottie-web pode lançar "this.elements[t].destroy is not a function" ao destruir
+// certas animações no unmount. O Player chama instance.destroy() dentro do seu
+// componentWillUnmount — e erros lançados em componentWillUnmount NÃO são capturados
+// por error boundaries: vazam e derrubam a árvore React, deixando a página de DESTINO
+// em branco (sintoma: tela branca ao clicar nos links do rodapé saindo da Landing).
+// Aqui pegamos a instância via lottieRef e blindamos o destroy num try/catch.
+function makeDestroySafe(instance: { destroy: (...a: unknown[]) => void; __safeDestroy?: boolean }) {
+  if (!instance || instance.__safeDestroy) return
+  const orig = instance.destroy.bind(instance)
+  instance.destroy = (...args: unknown[]) => {
+    try { return orig(...args) } catch { /* cleanup quebrado do lottie-web — ignora */ }
+  }
+  instance.__safeDestroy = true
+}
+
 function SafeLottie({ src, style }: { src: string; style?: React.CSSProperties }) {
   return (
     <LottieErrorBoundary>
       <Suspense fallback={null}>
-        <Player src={src} loop autoplay background="transparent" style={style} />
+        <Player src={src} loop autoplay background="transparent" style={style}
+          lottieRef={(instance) => makeDestroySafe(instance as unknown as { destroy: (...a: unknown[]) => void })} />
       </Suspense>
     </LottieErrorBoundary>
   )
