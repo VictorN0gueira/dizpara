@@ -107,6 +107,20 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   )
 
+  // ── Rate limiting por IP — endpoint público e descobrível. Sem isso, um atacante
+  // floodaria leads falsos (emails distintos driblam o dedup), poluindo a lista E
+  // disparando as automações da org (IA = custo, WhatsApp = risco de ban).
+  // 20 submissões/min por IP é folgado pra uso legítimo e barra flood automatizado.
+  const clientIp = req.headers.get('cf-connecting-ip')
+    ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? 'unknown'
+  const { data: rateOk } = await sb.rpc('check_rate_limit', {
+    p_key: `form:${clientIp}`, p_max: 20, p_window_seconds: 60,
+  })
+  if (rateOk === false) {
+    return json({ error: 'Muitas solicitações. Aguarde um minuto e tente novamente.' }, 429)
+  }
+
   // ── Buscar formulário pelo slug ────────────────────────────────────────────
   const { data: form, error: formErr } = await sb
     .from('capture_forms')
