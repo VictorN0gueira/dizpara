@@ -61,3 +61,9 @@ verify_jwt = false
 # e-mail, que não envia header de Authorization. Com verify_jwt=true o tracking quebra.
 [functions.track]
 verify_jwt = false
+
+# Inscrição pública da newsletter do Blog: o formulário público chama com apenas o
+# header apikey (sem Authorization). Com verify_jwt=true o gateway bloqueia com 401 e
+# a inscrição quebra. Segurança: validação de e-mail + rate limit por IP na função.
+[functions.subscribe-blog]
+verify_jwt = false

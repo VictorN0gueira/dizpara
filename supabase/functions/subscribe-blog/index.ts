@@ -58,6 +58,19 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   )
 
+  // Rate limit por IP — endpoint público. Sem isso, abuso spamma blog_subscribers E
+  // dispara muitos e-mails de noreply@vnone.com.br pra endereços aleatórios, manchando
+  // a reputação do domínio (que também envia os transacionais). 10/min por IP é folgado.
+  const clientIp = req.headers.get('cf-connecting-ip')
+    ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? 'unknown'
+  const { data: rateOk } = await supabase.rpc('check_rate_limit', {
+    p_key: `blog:${clientIp}`, p_max: 10, p_window_seconds: 60,
+  })
+  if (rateOk === false) {
+    return json({ error: 'Muitas solicitações. Aguarde um minuto e tente novamente.' }, 429)
+  }
+
   const { error: dbErr } = await supabase
     .from('blog_subscribers')
     .upsert(
