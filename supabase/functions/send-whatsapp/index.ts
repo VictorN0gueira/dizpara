@@ -27,6 +27,12 @@ type SendSpeed = keyof typeof SPEED_CONFIG
 // Threshold: se delay > 90s, usa next_batch_at (agendar) em vez de esperar
 const LONG_DELAY_THRESHOLD_MS = 90_000
 
+// Circuit-breaker de saúde do número: nº de falhas REAIS de envio consecutivas
+// (não desconexão/rate-limit, que já têm tratamento próprio) que pausam a campanha.
+// Sinal de chip com problema (throttling/shadow-ban) ou sequência de contatos ruins —
+// continuar disparando só piora. Reseta a cada envio bem-sucedido.
+const CIRCUIT_BREAKER_THRESHOLD = 5
+
 function antibanDelay(baseMs: number, addRandom: boolean): Promise<void> {
   // Intervalo aleatório ativo: +0 a 33% do base (parece mais humano).
   // Caso contrário: jitter ±15% do base.
@@ -452,6 +458,9 @@ Deno.serve(async (req) => {
 
   let sent = 0
   let failed = 0
+  // Falhas reais consecutivas (persistido na campanha — sobrevive entre invocações,
+  // já que batchSize=1). Circuit-breaker de saúde do número.
+  let consecFailures = ((campaign as Record<string, unknown>).consecutive_failures as number) ?? 0
 
   for (let i = 0; i < recipients.length; i++) {
     const recipient = recipients[i]
@@ -597,6 +606,11 @@ Deno.serve(async (req) => {
       supabase.from('leads').update({ status: 'em_contato' })
         .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
       sent++
+      // Circuit-breaker: envio OK zera a contagem de falhas consecutivas
+      if (consecFailures !== 0) {
+        consecFailures = 0
+        supabase.from('campaigns').update({ consecutive_failures: 0 }).eq('id', campaign_id).then().catch(() => {})
+      }
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)
       const classified = classifyWhatsAppError(rawMsg)
@@ -659,6 +673,29 @@ Deno.serve(async (req) => {
           sent, failed, aborted: true, reason: 'rate_limited', auto_resume_at: autoResumeAt,
         }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
+
+      // ── Circuit-breaker de saúde do número ───────────────────────────────
+      // Falha REAL de envio que NÃO é desconexão/rate-limit (tratados acima).
+      // Várias seguidas = chip com restrição/throttling ou sequência de números
+      // ruins. Pausa antes de piorar; reseta a cada envio OK.
+      consecFailures++
+      if (consecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+        await supabase.from('campaigns')
+          .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures })
+          .eq('id', campaign_id)
+        await supabase.from('notifications').insert({
+          org_id: campaign.org_id,
+          title: `Campanha "${campaign.name}" pausada — ${consecFailures} falhas seguidas`,
+          body: `Detectamos ${consecFailures} envios falhos consecutivos pela instância "${instanceName}". Isso costuma indicar que o número está com restrição/throttling do WhatsApp, ou uma sequência de contatos inválidos. Pausamos a campanha por segurança — continuar disparando aumentaria o risco de ban. Verifique o WhatsApp no celular; se estiver tudo certo, use "Retomar". Última falha: ${classified.message}`,
+          type: 'warning',
+          link: `/campaigns/${campaign_id}`,
+        })
+        return new Response(JSON.stringify({
+          sent, failed, aborted: true, reason: 'circuit_breaker', consecutive_failures: consecFailures,
+        }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+      // Persiste a contagem incremental pra próxima invocação enxergar
+      await supabase.from('campaigns').update({ consecutive_failures: consecFailures }).eq('id', campaign_id)
     }
 
     // ── Delay anti-ban entre mensagens (não aplica após a última do lote) ──
@@ -691,7 +728,7 @@ Deno.serve(async (req) => {
 
   // Verificar se atingiu limite diário neste lote
   const hitDailyLimit = (campaignDailyLimit !== null && (sentToday + sent) >= campaignDailyLimit)
-    || (warmup.isWarmup && (instanceSentToday + sent) >= warmup.maxPerDay)
+    || (Number.isFinite(warmup.maxPerDay) && (instanceSentToday + sent) >= warmup.maxPerDay)
 
   if (pendingCount && pendingCount > 0) {
     if (hitDailyLimit) {
