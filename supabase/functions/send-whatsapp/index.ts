@@ -48,13 +48,20 @@ function calcNextBatchAt(baseMs: number, addRandom: boolean): Date {
 }
 
 // ─── Horário de funcionamento (UTC-3, Brasília) ───────────────────────────────
+// Horário comercial padrão quando a campanha não define janela.
+const DEFAULT_WORK_START = '08:00'
+const DEFAULT_WORK_END = '20:00'
+
 function isWithinWorkHours(start: string | null, end: string | null): boolean {
-  if (!start || !end) return true
+  // Sem horário configurado → padrão comercial 08h-20h BRT. Disparo de madrugada
+  // parece robô pra Meta (risco de ban). Antes mandava 24/7 (return true).
+  const s = start || DEFAULT_WORK_START
+  const e = end || DEFAULT_WORK_END
   const brtMs = Date.now() - 3 * 60 * 60 * 1000
   const brt = new Date(brtMs)
   const currentMinutes = brt.getUTCHours() * 60 + brt.getUTCMinutes()
-  const [sh, sm] = start.split(':').map(Number)
-  const [eh, em] = end.split(':').map(Number)
+  const [sh, sm] = s.split(':').map(Number)
+  const [eh, em] = e.split(':').map(Number)
   return currentMinutes >= sh * 60 + (sm || 0) && currentMinutes < eh * 60 + (em || 0)
 }
 
@@ -226,7 +233,10 @@ Deno.serve(async (req) => {
   // mesma instância hoje para evitar que múltiplas campanhas coletivamente
   // ultrapassem o limite diário de aquecimento do número.
   let instanceSentToday = sentToday
-  if (warmup.isWarmup) {
+  // Soma o total da instância sempre que há teto finito — warmup OU teto de segurança
+  // maduro (1000/dia). Assim o limite é por NÚMERO, não só por campanha: várias
+  // campanhas no mesmo chip somam contra o teto (antes só somava durante o warmup).
+  if (Number.isFinite(warmup.maxPerDay)) {
     const { data: instanceTotal } = await supabase
       .rpc('get_instance_sent_today', {
         p_instance_id: instance.id,
@@ -238,9 +248,9 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Limite diário efetivo: o MENOR entre o da campanha e o do warm-up.
-  // O warmup usa instanceSentToday (total da instância), não só desta campanha.
-  const warmupLimitHit = warmup.isWarmup && instanceSentToday >= warmup.maxPerDay
+  // Limite diário efetivo: o MENOR entre o da campanha e o teto do warm-up/maduro.
+  // Usa instanceSentToday (total da instância), não só desta campanha.
+  const instanceCapHit = Number.isFinite(warmup.maxPerDay) && instanceSentToday >= warmup.maxPerDay
   const campaignLimitHit = campaignDailyLimit !== null && sentToday >= campaignDailyLimit
   const dailyLimit: number | null = (() => {
     const campLimit = campaignDailyLimit ?? Infinity
@@ -292,7 +302,7 @@ Deno.serve(async (req) => {
 
   // Verificar limite diário (campanha OU warm-up — o que for menor)
   // Para warmup: checa instanceSentToday (todos as campanhas na mesma instância hoje)
-  if (warmupLimitHit || campaignLimitHit || (dailyLimit !== null && sentToday >= dailyLimit)) {
+  if (instanceCapHit || campaignLimitHit || (dailyLimit !== null && sentToday >= dailyLimit)) {
     // Pausar até o reset diário de sent_today
     await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
     await supabase.from('notifications').insert({

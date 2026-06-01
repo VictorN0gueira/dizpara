@@ -9,7 +9,10 @@
 //   Dia 5-6     → 80 msgs/dia,  até médio
 //   Dia 7-8     → 150 msgs/dia, até médio
 //   Dia 9-10    → 250 msgs/dia, qualquer velocidade
-//   Dia 11+     → sem teto (número maduro)
+//   Dia 11+     → número maduro, teto de segurança de 1000/dia
+
+// Espelho de MATURE_DAILY_CAP do backend (_shared/warmup.ts).
+export const MATURE_DAILY_CAP = 1000
 
 export type SpeedTier = 'lento' | 'medio' | 'rapido'
 
@@ -38,5 +41,5 @@ export function getWarmupState(connectedAt: string | null | undefined): WarmupSt
   if (dayNumber <= 6)   return { dayNumber, isWarmup: true,  maxPerDay: 80,  maxSpeed: 'medio' }
   if (dayNumber <= 8)   return { dayNumber, isWarmup: true,  maxPerDay: 150, maxSpeed: 'medio' }
   if (dayNumber <= 10)  return { dayNumber, isWarmup: true,  maxPerDay: 250, maxSpeed: 'rapido' }
-  return { dayNumber, isWarmup: false, maxPerDay: Infinity, maxSpeed: 'rapido' }
+  return { dayNumber, isWarmup: false, maxPerDay: MATURE_DAILY_CAP, maxSpeed: 'rapido' }
 }

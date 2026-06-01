@@ -1310,6 +1310,14 @@ export function CampaignCreateModal({
                           : `${variantBodies.length} variantes — o sistema sorteia uma por destinatário automaticamente`}
                       </p>
                     )}
+                    {channel === 'whatsapp' && variantBodies.length === 1 && (
+                      <div className="flex items-start gap-2 rounded-xl border border-amber-300/70 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800/50 px-3 py-2.5 mt-1">
+                        <Warning size={14} weight="fill" className="text-amber-500 flex-shrink-0 mt-0.5" />
+                        <p className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
+                          <strong>Reduza o risco de bloqueio:</strong> disparar a <strong>mesma</strong> mensagem para muitos contatos é o padrão que a Meta detecta como spam. Toque em <strong>“+ Variante”</strong> acima e crie 1-2 versões do texto — o sistema sorteia uma por contato, deixando o envio mais natural.
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Media upload */}
