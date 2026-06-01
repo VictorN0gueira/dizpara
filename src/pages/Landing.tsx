@@ -1239,8 +1239,9 @@ export default function LandingPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ background: 'linear-gradient(90deg, #0A0A93, #050550)' }}>
-                    <th className="text-left px-6 py-4 text-white/60 font-medium text-xs uppercase tracking-wide w-1/2">Funcionalidade</th>
-                    <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Inicial</th>
+                    <th className="text-left px-6 py-4 text-white/60 font-medium text-xs uppercase tracking-wide w-2/5">Funcionalidade</th>
+                    <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Básico</th>
+                    <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Starter</th>
                     <th className="text-center px-4 py-4 font-bold text-xs uppercase tracking-wide" style={{ color: '#BCE34F' }}>Pro</th>
                     <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Business</th>
                   </tr>
@@ -1249,7 +1250,7 @@ export default function LandingPage() {
                   {tableFeatures.map((row, i) => (
                     <tr key={row.label} className={i % 2 === 0 ? 'bg-white' : 'bg-muted/20'}>
                       <td className="px-6 py-3.5 text-foreground/80 font-medium text-sm">{row.label}</td>
-                      {(['inicial', 'pro', 'business'] as const).map((plan) => (
+                      {(['basico', 'inicial', 'pro', 'business'] as const).map((plan) => (
                         <td key={plan} className="px-4 py-3.5 text-center">
                           {typeof row[plan] === 'boolean' ? (
                             row[plan] ? (

@@ -1028,16 +1028,16 @@ export default function BillingPage() {
             <table className="w-full">
               <thead>
                 <tr className="border-b border-border/60">
-                  <th className="text-left px-5 py-4 text-xs font-black uppercase tracking-widest text-muted-foreground w-1/2">
+                  <th className="text-left px-5 py-4 text-xs font-black uppercase tracking-widest text-muted-foreground w-2/5">
                     Recurso
                   </th>
-                  {['Inicial', 'Pro', 'Business'].map(n => (
+                  {plans.map(p => (
                     <th
-                      key={n}
+                      key={p.key}
                       className="px-4 py-4 text-center text-xs font-black uppercase tracking-widest"
-                      style={{ color: n === 'Pro' ? '#0A0A93' : undefined }}
+                      style={{ color: p.key === 'pro' ? '#0A0A93' : undefined }}
                     >
-                      {n}
+                      {p.name}
                     </th>
                   ))}
                 </tr>
@@ -1049,6 +1049,7 @@ export default function BillingPage() {
                     className={`border-b border-border/40 last:border-0 ${i % 2 === 0 ? 'bg-muted/20' : 'bg-white'}`}
                   >
                     <td className="px-5 py-3.5 text-sm text-foreground font-medium">{row.label}</td>
+                    <td className="px-4 py-3.5 text-center"><TableCell value={row.basico} /></td>
                     <td className="px-4 py-3.5 text-center"><TableCell value={row.inicial} /></td>
                     <td className="px-4 py-3.5 text-center"><TableCell value={row.pro} /></td>
                     <td className="px-4 py-3.5 text-center"><TableCell value={row.business} /></td>
