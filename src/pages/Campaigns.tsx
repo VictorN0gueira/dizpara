@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   MegaphoneSimple,
   FunnelSimple,
@@ -57,8 +57,19 @@ export default function CampaignsPage() {
   const [sendingIds, setSendingIds] = useState<Set<string>>(new Set())
   const [pausingIds, setPausingIds] = useState<Set<string>>(new Set())
   const { confirm, dialog } = useAlertDialog()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [viewMode, setViewMode] = useState<'lista' | 'comparativo'>('lista')
+
+  // Abre o modal pré-preenchido quando vier de "Agendar mensagem individual" no lead
+  useEffect(() => {
+    const leadId = searchParams.get('prefill_lead')
+    if (!leadId) return
+    setPrefill({ initialLeadIds: [leadId] })
+    setShowCreate(true)
+    // Limpa o parâmetro da URL sem gerar entrada no histórico
+    setSearchParams(prev => { prev.delete('prefill_lead'); return prev }, { replace: true })
+  }, [searchParams, setSearchParams])
 
   const { data, isLoading } = useQuery<{ campaigns: DbCampaign[]; count: number }>({
     queryKey: ['campaigns', org?.id, page],

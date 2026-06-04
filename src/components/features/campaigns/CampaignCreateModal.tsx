@@ -77,6 +77,7 @@ export interface CampaignPrefill {
   work_hours_end?: string | null
   end_at?: string | null
   campaign_type?: CampaignType
+  initialLeadIds?: string[]
 }
 
 const VARIABLES: { tag: string; label: string; desc: string }[] = [
@@ -426,10 +427,12 @@ export function CampaignCreateModal({
   prefill?: CampaignPrefill
 }) {
   const { org, canUseWhatsApp, plan } = useOrg()
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(() => prefill?.initialLeadIds?.length ? 2 : 0)
   const [channel, setChannel] = useState<CampaignChannel>(prefill?.channel ?? 'email')
   const [campaignType, setCampaignType] = useState<CampaignType>(prefill?.campaign_type ?? 'prospecting')
-  const [selectedLeads, setSelectedLeads] = useState<Set<string>>(new Set())
+  const [selectedLeads, setSelectedLeads] = useState<Set<string>>(
+    () => new Set(prefill?.initialLeadIds ?? [])
+  )
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
   const [recipientMode, setRecipientMode] = useState<'leads' | 'groups' | 'smart_list'>('leads')
   const [smartListId, setSmartListId] = useState<string>('')
