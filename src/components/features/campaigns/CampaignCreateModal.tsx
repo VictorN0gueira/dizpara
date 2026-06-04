@@ -427,7 +427,7 @@ export function CampaignCreateModal({
   prefill?: CampaignPrefill
 }) {
   const { org, canUseWhatsApp, plan } = useOrg()
-  const [step, setStep] = useState(() => prefill?.initialLeadIds?.length ? 2 : 0)
+  const [step, setStep] = useState(0)
   const [channel, setChannel] = useState<CampaignChannel>(prefill?.channel ?? 'email')
   const [campaignType, setCampaignType] = useState<CampaignType>(prefill?.campaign_type ?? 'prospecting')
   const [selectedLeads, setSelectedLeads] = useState<Set<string>>(
