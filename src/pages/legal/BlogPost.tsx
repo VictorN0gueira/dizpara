@@ -1,25 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link, Navigate } from 'react-router-dom'
 import { ArrowLeft, Clock, Calendar, ArrowSquareOut } from '@phosphor-icons/react'
+import DOMPurify from 'dompurify'
 import PublicLayout from '@/components/layout/PublicLayout'
 import { useMeta } from '@/hooks/useMeta'
 import { posts, BlogPostData } from './Blog'
-
-function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '')
-    .replace(/<object\b[\s\S]*?<\/object>/gi, '')
-    .replace(/<embed\b[^>]*>/gi, '')
-    .replace(/\s+on\w+\s*=\s*"[^"]*"/gi, '')
-    .replace(/\s+on\w+\s*=\s*'[^']*'/gi, '')
-    .replace(/href\s*=\s*["']\s*javascript:[^"']*/gi, 'href="#"')
-    // Bloqueia CSS injection via style= com javascript: ou expressões
-    .replace(/\s+style\s*=\s*"[^"]*javascript:[^"]*"/gi, '')
-    .replace(/\s+style\s*=\s*'[^']*javascript:[^']*'/gi, '')
-    // Remove atributos data-* que podem carregar payloads em frameworks
-    .replace(/\s+data-[\w-]+\s*=\s*["'][^"']*["']/gi, '')
-}
 
 async function fetchPostBySlug(slug: string): Promise<BlogPostData | null> {
   const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/blog_posts?slug=eq.${encodeURIComponent(slug)}&published=eq.true&select=slug,category,title,excerpt,read_time,date,color,content,source_url&limit=1`
@@ -142,7 +127,7 @@ export default function BlogPost() {
         <div className="max-w-2xl mx-auto px-4 sm:px-6">
           <div
             className="prose-blog"
-            dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.content) }}
+            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(post.content) }}
           />
 
           {/* CTA no final */}
