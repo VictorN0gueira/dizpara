@@ -29,6 +29,8 @@ import {
   Sparkle,
   Lock,
   ShieldCheck,
+  CaretDown,
+  CaretUp,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -39,6 +41,7 @@ import { Label } from '@/components/ui/label'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig } from '@/types/database'
+import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/data/automationTemplates'
 
 // ── Configuração de eventos ────────────────────────────────────────────────────
 const EVENT_CONFIG: Record<TriggerEventType, { label: string; desc: string; icon: React.ElementType; color: string }> = {
@@ -119,8 +122,9 @@ function VarChips({ vars, onInsert }: { vars: string[]; onInsert: (v: string) =>
 }
 
 // ── Modal de criação / edição ─────────────────────────────────────────────────
-function TriggerModal({ initial, onClose, onSuccess }: {
+function TriggerModal({ initial, prefill, onClose, onSuccess }: {
   initial?: DbTrigger
+  prefill?: AutomationTemplate
   onClose: () => void
   onSuccess: () => void
 }) {
@@ -129,10 +133,12 @@ function TriggerModal({ initial, onClose, onSuccess }: {
   const isAiAllowed = ['inicial', 'pro', 'business'].includes(org?.plan ?? '')
   const isEdit = !!initial
   const [step, setStep] = useState(0)
-  const [name, setName] = useState(initial?.name ?? '')
-  const [eventType, setEventType] = useState<TriggerEventType>(initial?.event_type ?? 'lead_created')
+  const [name, setName] = useState(initial?.name ?? prefill?.suggested_name ?? '')
+  const [eventType, setEventType] = useState<TriggerEventType>(initial?.event_type ?? prefill?.event_type ?? 'lead_created')
   const [conditions, setConditions] = useState<Record<string, string>>(
-    (initial?.conditions as Record<string, string>) ?? {},
+    (initial?.conditions as Record<string, string>) ??
+    (prefill?.conditions as Record<string, string>) ??
+    {},
   )
 
   // Multi-action: lista ordenada de tipos de ação selecionados
@@ -140,7 +146,9 @@ function TriggerModal({ initial, onClose, onSuccess }: {
     if ((initial?.actions?.length ?? 0) > 0) {
       return (initial!.actions as TriggerAction[]).map(a => a.action_type)
     }
-    return initial?.action_type ? [initial.action_type] : ['add_tag']
+    if (initial?.action_type) return [initial.action_type]
+    if (prefill?.action_type) return [prefill.action_type]
+    return ['add_tag']
   })
 
   // Payload por tipo de ação
@@ -152,6 +160,8 @@ function TriggerModal({ initial, onClose, onSuccess }: {
       }
     } else if (initial?.action_type) {
       map[initial.action_type] = (initial.action_payload as Record<string, string>) ?? {}
+    } else if (prefill?.action_type) {
+      map[prefill.action_type] = (prefill.action_payload as Record<string, string>) ?? {}
     }
     return map
   })
@@ -869,7 +879,18 @@ export default function AutomationsPage() {
   const isAiAllowed = ['inicial', 'pro', 'business'].includes(org?.plan ?? '')
   const qc = useQueryClient()
   const [modal, setModal] = useState<DbTrigger | 'new' | null>(null)
+  const [prefillTemplate, setPrefillTemplate] = useState<AutomationTemplate | undefined>(undefined)
+  const [showTemplates, setShowTemplates] = useState(true)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+
+  function applyTemplate(tpl: AutomationTemplate) {
+    if (tpl.plan_required && !isAiAllowed) {
+      toast.error('Esta automação requer o plano Pro ou superior. Faça upgrade em Faturamento.')
+      return
+    }
+    setPrefillTemplate(tpl)
+    setModal('new')
+  }
 
   const { data: triggers, isLoading } = useQuery<DbTrigger[]>({
     queryKey: ['triggers', org?.id],
@@ -907,8 +928,9 @@ export default function AutomationsPage() {
       {modal && (
         <TriggerModal
           initial={modal === 'new' ? undefined : modal}
-          onClose={() => setModal(null)}
-          onSuccess={() => { qc.invalidateQueries({ queryKey: ['triggers'] }); setModal(null) }}
+          prefill={modal === 'new' ? prefillTemplate : undefined}
+          onClose={() => { setModal(null); setPrefillTemplate(undefined) }}
+          onSuccess={() => { qc.invalidateQueries({ queryKey: ['triggers'] }); setModal(null); setPrefillTemplate(undefined) }}
         />
       )}
 
@@ -954,7 +976,7 @@ export default function AutomationsPage() {
             {triggers?.length ?? 0} gatilho{(triggers?.length ?? 0) !== 1 ? 's' : ''} configurado{(triggers?.length ?? 0) !== 1 ? 's' : ''}
           </p>
         </div>
-        <Button onClick={() => setModal('new')} className="btn-shimmer">
+        <Button onClick={() => { setPrefillTemplate(undefined); setModal('new') }} className="btn-shimmer">
           <Plus size={16} /> Novo gatilho
         </Button>
       </div>
@@ -978,6 +1000,87 @@ export default function AutomationsPage() {
         ))}
       </div>
 
+      {/* Galeria de templates */}
+      <div className="rounded-2xl border bg-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowTemplates(v => !v)}
+          className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted/40 transition-colors text-left"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
+              <Lightning size={14} className="text-brand-blue" weight="fill" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold">Templates rápidos</p>
+              <p className="text-xs text-muted-foreground">Comece em 1 clique — pré-configura o formulário para você</p>
+            </div>
+          </div>
+          {showTemplates
+            ? <CaretUp size={14} className="text-muted-foreground flex-shrink-0" />
+            : <CaretDown size={14} className="text-muted-foreground flex-shrink-0" />
+          }
+        </button>
+
+        {showTemplates && (
+          <div className="px-5 pb-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+              {AUTOMATION_TEMPLATES.map(tpl => {
+                const isLocked = !!tpl.plan_required && !isAiAllowed
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => applyTemplate(tpl)}
+                    className={[
+                      'relative flex flex-col gap-2 p-4 rounded-2xl border-2 text-left transition-all group',
+                      isLocked
+                        ? 'border-border opacity-60 cursor-not-allowed'
+                        : 'border-border hover:border-brand-blue/40 hover:bg-muted/30 active:scale-[0.98]',
+                    ].join(' ')}
+                  >
+                    {/* Badge */}
+                    {tpl.badge && (
+                      <span className={[
+                        'absolute top-3 right-3 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full',
+                        tpl.badge === 'Pro'
+                          ? 'bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400'
+                          : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400',
+                      ].join(' ')}>
+                        {tpl.badge}
+                      </span>
+                    )}
+
+                    {/* Ícone */}
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-xl ${tpl.bgColor}`}>
+                      {isLocked ? <Lock size={18} className="text-muted-foreground" weight="fill" /> : tpl.icon}
+                    </div>
+
+                    {/* Texto */}
+                    <div className="space-y-0.5 pr-6">
+                      <p className="text-sm font-semibold leading-tight">{tpl.name}</p>
+                      <p className="text-[11px] text-muted-foreground leading-snug">{tpl.description}</p>
+                    </div>
+
+                    {/* Hover hint */}
+                    {!isLocked && (
+                      <p className="text-[10px] text-brand-blue font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                        Usar template →
+                      </p>
+                    )}
+                    {isLocked && (
+                      <p className="text-[10px] text-muted-foreground font-semibold">
+                        Requer plano Pro
+                      </p>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Lista de gatilhos */}
       {isLoading ? (
         <div className="flex justify-center py-16"><CircleNotch size={28} className="animate-spin text-muted-foreground/40" /></div>
@@ -986,7 +1089,7 @@ export default function AutomationsPage() {
           <Robot size={40} className="mx-auto mb-3 text-muted-foreground/30" weight="duotone" />
           <p className="font-semibold text-muted-foreground">Nenhum gatilho criado</p>
           <p className="text-sm text-muted-foreground/60 mt-1">Crie seu primeiro gatilho para automatizar ações com leads.</p>
-          <Button onClick={() => setModal('new')} className="mt-4 btn-shimmer"><Plus size={14} /> Criar primeiro gatilho</Button>
+          <Button onClick={() => { setPrefillTemplate(undefined); setModal('new') }} className="mt-4 btn-shimmer"><Plus size={14} /> Criar primeiro gatilho</Button>
         </div>
       ) : (
         <div className="space-y-3">
