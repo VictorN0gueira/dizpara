@@ -50,7 +50,7 @@ Deno.serve(async (req) => {
     const now = new Date().toISOString()
     const { data: nextBatchCampaigns } = await supabase
       .from('campaigns')
-      .select('id, channel')
+      .select('id, channel, next_batch_step_id')
       .eq('status', 'enviando')
       .not('next_batch_at', 'is', null)
       .lte('next_batch_at', now)
@@ -76,11 +76,15 @@ Deno.serve(async (req) => {
       }
 
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      // deno-lint-ignore no-explicit-any
+      const stepId = (campaign as any).next_batch_step_id as string | null
+      const dispatchBody: Record<string, string> = { campaign_id: campaign.id }
+      if (stepId) dispatchBody.step_id = stepId
       const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
         method: 'POST',
         signal: AbortSignal.timeout(20_000),
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
-        body: JSON.stringify({ campaign_id: campaign.id }),
+        body: JSON.stringify(dispatchBody),
       }).catch(() => null)
       const ok = res?.ok ?? false
 
@@ -104,7 +108,7 @@ Deno.serve(async (req) => {
   const now2 = new Date().toISOString()
   const { data: rateLimitCampaigns } = await supabase
     .from('campaigns')
-    .select('id, channel')
+    .select('id, channel, next_batch_step_id')
     .eq('status', 'pausada')
     .eq('pause_reason', 'rate_limit')
     .not('next_batch_at', 'is', null)
@@ -115,7 +119,7 @@ Deno.serve(async (req) => {
     // Claim atômico — limpa next_batch_at e muda status para enviando
     const { data: claimed } = await supabase
       .from('campaigns')
-      .update({ status: 'enviando', pause_reason: null, next_batch_at: null })
+      .update({ status: 'enviando', pause_reason: null, next_batch_at: null, next_batch_step_id: null })
       .eq('id', campaign.id)
       .eq('status', 'pausada')
       .eq('pause_reason', 'rate_limit')
@@ -125,11 +129,15 @@ Deno.serve(async (req) => {
       .maybeSingle()
     if (!claimed) continue
     const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+    // deno-lint-ignore no-explicit-any
+    const rlStepId = (campaign as any).next_batch_step_id as string | null
+    const rlBody: Record<string, string> = { campaign_id: campaign.id }
+    if (rlStepId) rlBody.step_id = rlStepId
     const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
       method: 'POST',
       signal: AbortSignal.timeout(20_000),
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
-      body: JSON.stringify({ campaign_id: campaign.id }),
+      body: JSON.stringify(rlBody),
     }).catch(() => null)
     console.log(`[auto-resume/rate_limit] campanha=${campaign.id} retomada=${res?.ok ?? false}`)
   }
@@ -139,7 +147,7 @@ Deno.serve(async (req) => {
   // Buscar todas as campanhas pausadas por limite diário
   const { data: campaigns, error } = await supabase
     .from('campaigns')
-    .select('id, channel, name, org_id')
+    .select('id, channel, name, org_id, next_batch_step_id')
     .eq('status', 'pausada')
     .eq('pause_reason', 'daily_limit')
     .limit(50)
@@ -171,6 +179,7 @@ Deno.serve(async (req) => {
           pause_reason: null,
           sent_today: 0,
           sent_today_date: today,
+          next_batch_step_id: null,
         })
         .eq('id', campaign.id)
         .eq('status', 'pausada')            // só atualiza se ainda estiver pausada
@@ -189,8 +198,13 @@ Deno.serve(async (req) => {
         continue
       }
 
-      // Despachar a edge function de envio correta
+      // Despachar a edge function de envio correta.
+      // Para campanhas de sequência pausadas por limite diário, incluir step_id.
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      // deno-lint-ignore no-explicit-any
+      const dailyStepId = (campaign as any).next_batch_step_id as string | null
+      const dailyBody: Record<string, string> = { campaign_id: campaign.id }
+      if (dailyStepId) dailyBody.step_id = dailyStepId
       const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
         method: 'POST',
         signal: AbortSignal.timeout(20_000),
@@ -198,7 +212,7 @@ Deno.serve(async (req) => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${SERVICE_KEY}`,
         },
-        body: JSON.stringify({ campaign_id: campaign.id }),
+        body: JSON.stringify(dailyBody),
       })
 
       if (!res.ok) {

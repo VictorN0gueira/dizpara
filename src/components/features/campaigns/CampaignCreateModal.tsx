@@ -60,6 +60,8 @@ export interface SequenceStep {
   whatsapp_instance_id: string
   delay_hours: number
   delay_condition: StepDelayCondition
+  media_url?: string
+  media_type?: string
 }
 
 const schema = z.object({
@@ -520,12 +522,39 @@ export function CampaignCreateModal({
   const [isUploading, setIsUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // Per-step media files for sequence steps (index → file+preview+type)
+  const [seqStepMedia, setSeqStepMedia] = useState<Record<number, { file: File; preview: string; type: string } | null>>({})
+
+  function handleStepMediaSelect(stepIdx: number, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (file.size > 50 * 1024 * 1024) { setError('Arquivo muito grande. Máximo: 50 MB.'); return }
+    const preview = URL.createObjectURL(file)
+    const type = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'document'
+    setSeqStepMedia(prev => {
+      if (prev[stepIdx]?.preview) URL.revokeObjectURL(prev[stepIdx]!.preview)
+      return { ...prev, [stepIdx]: { file, preview, type } }
+    })
+    e.target.value = ''
+  }
+
+  function handleStepMediaRemove(stepIdx: number) {
+    setSeqStepMedia(prev => {
+      if (prev[stepIdx]?.preview) URL.revokeObjectURL(prev[stepIdx]!.preview)
+      const next = { ...prev }
+      delete next[stepIdx]
+      return next
+    })
+  }
+
   // Revoke blob URL on unmount to prevent memory leaks
   useEffect(() => {
     return () => {
       if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl)
+      Object.values(seqStepMedia).forEach(m => { if (m?.preview) URL.revokeObjectURL(m.preview) })
     }
-  }, [mediaPreviewUrl])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const isDuplicate = !!prefill?.name && !isEditing
 
@@ -933,6 +962,25 @@ export function CampaignCreateModal({
 
         // Insert campaign_steps for sequence campaigns
         if (isSequence && sequenceSteps.length > 0) {
+          // Upload per-step media files before building the insert payload
+          const stepMediaUrls: Record<number, { url: string; type: string }> = {}
+          for (const [idxStr, media] of Object.entries(seqStepMedia)) {
+            const idx = Number(idxStr)
+            if (!media?.file) continue
+            try {
+              const ext = media.file.name.split('.').pop() ?? 'bin'
+              const path = `${org!.id}/step-${idx}-${Date.now()}.${ext}`
+              const { error: uploadErr } = await supabase.storage
+                .from('campaign-media')
+                .upload(path, media.file, { contentType: media.file.type, upsert: false })
+              if (uploadErr) throw new Error(`Erro ao enviar mídia do step ${idx + 1}: ${uploadErr.message}`)
+              const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
+              stepMediaUrls[idx] = { url: publicUrl, type: media.type }
+            } catch (uploadErr) {
+              throw uploadErr
+            }
+          }
+
           const stepsToInsert = sequenceSteps.map((s, idx) => ({
             campaign_id: campaignId,
             org_id: org!.id,
@@ -945,6 +993,8 @@ export function CampaignCreateModal({
             delay_hours: idx === 0 ? 0 : s.delay_hours,
             delay_condition: idx === 0 ? 'always' : s.delay_condition,
             status: idx === 0 ? 'running' : 'pending',
+            media_url: stepMediaUrls[idx]?.url ?? null,
+            media_type: stepMediaUrls[idx]?.type ?? null,
           }))
           const { error: stepsErr } = await db.from('campaign_steps').insert(stepsToInsert)
           if (stepsErr) throw stepsErr
@@ -1401,16 +1451,57 @@ export function CampaignCreateModal({
                               <div className="space-y-1">
                                 <Label className="text-xs">Condição de avanço</Label>
                                 <CustomSelect
+                                  size="sm"
                                   value={seqStep.delay_condition}
                                   onValueChange={v => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, delay_condition: v as StepDelayCondition } : s))}
                                   options={[
                                     { value: 'always', label: 'Sempre' },
-                                    { value: 'if_not_opened', label: 'Não abriu o email' },
-                                    { value: 'if_not_clicked', label: 'Não clicou no email' },
-                                    { value: 'if_not_replied', label: 'Não respondeu no WhatsApp' },
+                                    { value: 'if_not_opened', label: 'Não abriu email' },
+                                    { value: 'if_not_clicked', label: 'Não clicou email' },
+                                    { value: 'if_not_replied', label: 'Não respondeu (WA)' },
                                   ]}
                                 />
                               </div>
+                            </div>
+                          )}
+
+                          {/* Mídia anexada — apenas para steps WhatsApp */}
+                          {seqStep.channel === 'whatsapp' && (
+                            <div className="pt-2 border-t">
+                              <input
+                                type="file"
+                                accept="image/*,video/mp4,video/quicktime,application/pdf,.doc,.docx"
+                                className="hidden"
+                                id={`step-media-${idx}`}
+                                onChange={e => handleStepMediaSelect(idx, e)}
+                              />
+                              {!seqStepMedia[idx] ? (
+                                <button
+                                  type="button"
+                                  onClick={() => (document.getElementById(`step-media-${idx}`) as HTMLInputElement)?.click()}
+                                  className="w-full border border-dashed border-border rounded-lg p-2.5 flex items-center gap-2 text-muted-foreground hover:border-green-500/40 hover:bg-green-500/5 transition-all text-xs group"
+                                >
+                                  <Paperclip size={12} className="flex-shrink-0 group-hover:text-green-600" />
+                                  <span className="group-hover:text-green-700">Anexar mídia ao step (opcional)</span>
+                                </button>
+                              ) : (
+                                <div className="flex items-center gap-2 p-2 rounded-lg border bg-muted/30 text-xs">
+                                  {seqStepMedia[idx]!.type === 'image'
+                                    ? <Image size={14} className="text-green-600 flex-shrink-0" />
+                                    : seqStepMedia[idx]!.type === 'video'
+                                      ? <VideoCamera size={14} className="text-green-600 flex-shrink-0" />
+                                      : <FileText size={14} className="text-green-600 flex-shrink-0" />
+                                  }
+                                  <span className="flex-1 truncate font-medium">{seqStepMedia[idx]!.file.name}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStepMediaRemove(idx)}
+                                    className="text-muted-foreground hover:text-destructive transition-colors flex-shrink-0"
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>

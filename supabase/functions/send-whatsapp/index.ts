@@ -108,15 +108,16 @@ async function insertCompletionNotification(
 // MUST be awaited before returning the HTTP response — Supabase tears down the
 // isolate immediately after the response is sent, so fire-and-forget fetch()
 // calls are never guaranteed to complete.
-async function scheduleNextBatch(campaign_id: string): Promise<void> {
+async function scheduleNextBatch(campaign_id: string, step_id?: string): Promise<void> {
   try {
+    const batchBody = step_id ? { campaign_id, step_id } : { campaign_id }
     const res = await fetch(`${SUPABASE_URL}/functions/v1/send-whatsapp`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${SERVICE_KEY}`,
       },
-      body: JSON.stringify({ campaign_id }),
+      body: JSON.stringify(batchBody),
       signal: AbortSignal.timeout(10_000),
     })
     // Cancel body to avoid holding the connection open — we only need the
@@ -162,7 +163,7 @@ Deno.serve(async (req) => {
     callerOrgId = profile.org_id
   }
 
-  const { campaign_id } = await req.json()
+  const { campaign_id, step_id } = await req.json() as { campaign_id: string; step_id?: string }
   if (!campaign_id) {
     return new Response(JSON.stringify({ error: 'campaign_id required' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -182,6 +183,24 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Para campanhas de sequência: buscar dados específicos do step
+  // (body_text, media_url, media_type e a instância WA do step)
+  // deno-lint-ignore no-explicit-any
+  let sequenceStep: { body_text: string | null; media_url: string | null; media_type: string | null; whatsapp_instances: any } | null = null
+  if (step_id) {
+    const { data: stepRow } = await supabase
+      .from('campaign_steps')
+      .select('body_text, media_url, media_type, whatsapp_instances(*)')
+      .eq('id', step_id)
+      .single()
+    if (!stepRow) {
+      return new Response(JSON.stringify({ error: 'Step não encontrado' }), {
+        status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    sequenceStep = stepRow as typeof sequenceStep
+  }
+
   // Gate: verificar assinatura ativa para chamadas de usuário (não para cron/auto-resume)
   if (callerOrgId !== null) {
     const subGuard = await requireActiveSubscription(supabase, campaign.org_id)
@@ -195,7 +214,8 @@ Deno.serve(async (req) => {
     })
   }
 
-  const instance = campaign.whatsapp_instances
+  // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
+  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null }
   if (!instance || instance.status !== 'connected') {
     return new Response(JSON.stringify({ error: 'Instância WhatsApp não está conectada' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -333,23 +353,24 @@ Deno.serve(async (req) => {
   const remainingToday = dailyLimit !== null ? dailyLimit - sentToday : Infinity
   const batchSize = Math.min(speedCfg.batchSize, remainingToday === Infinity ? speedCfg.batchSize : remainingToday)
 
-  // Marcar como "enviando" + limpar next_batch_at (lote está sendo processado)
+  // Marcar como "enviando" + limpar next_batch_at/step_id (lote está sendo processado)
   if (campaign.status !== 'enviando') {
     await supabase.from('campaigns').update({
       status: 'enviando',
       started_at: new Date().toISOString(),
       next_batch_at: null,
+      next_batch_step_id: null,
     }).eq('id', campaign_id)
   } else {
-    // Já estava enviando: limpa next_batch_at para evitar re-trigger duplicado
-    await supabase.from('campaigns').update({ next_batch_at: null }).eq('id', campaign_id)
+    // Já estava enviando: limpa next_batch_at/step para evitar re-trigger duplicado
+    await supabase.from('campaigns').update({ next_batch_at: null, next_batch_step_id: null }).eq('id', campaign_id)
   }
 
   // ── Claim atômico de destinatários (FOR UPDATE SKIP LOCKED) ─────────────────
   // Previne envios duplicados se duas invocações rodarem em paralelo
   // (ex: usuário clica "Retomar" enquanto a auto-chain ainda está rodando).
   const { data: claimedRows, error: claimErr } = await supabase
-    .rpc('claim_campaign_recipients', { p_campaign_id: campaign_id, p_batch_size: batchSize })
+    .rpc('claim_campaign_recipients', { p_campaign_id: campaign_id, p_batch_size: batchSize, p_step_id: step_id ?? null })
 
   if (claimErr) {
     console.error('claim_campaign_recipients failed:', claimErr)
@@ -365,33 +386,36 @@ Deno.serve(async (req) => {
     : { data: [] }
 
   if (!recipients || recipients.length === 0) {
-    // Sem pendentes → finalizar se não houver também records em processamento
-    // (inclui 'processando' para não marcar concluída enquanto outra invocação ainda processa)
-    const { count: stillPending } = await supabase
-      .from('campaign_recipients')
-      .select('*', { count: 'exact', head: true })
-      .eq('campaign_id', campaign_id)
-      .in('status', ['pendente', 'processando'])
+    // Sem pendentes → para campanhas de sequência, o advance-sequence gerencia o
+    // status do step; não marcamos a campanha como concluída aqui.
+    if (!step_id) {
+      // Campanha regular (não-sequência): finalizar se não houver records em processamento
+      const { count: stillPending } = await supabase
+        .from('campaign_recipients')
+        .select('*', { count: 'exact', head: true })
+        .eq('campaign_id', campaign_id)
+        .in('status', ['pendente', 'processando'])
 
-    if (!stillPending || stillPending === 0) {
-      const { data: finalCampaign } = await supabase
-        .from('campaigns')
-        .select('sent_count, failed_count, total_recipients, status')
-        .eq('id', campaign_id)
-        .single()
+      if (!stillPending || stillPending === 0) {
+        const { data: finalCampaign } = await supabase
+          .from('campaigns')
+          .select('sent_count, failed_count, total_recipients, status')
+          .eq('id', campaign_id)
+          .single()
 
-      if (finalCampaign?.status !== 'concluida') {
-        await supabase.from('campaigns').update({
-          status: 'concluida',
-          completed_at: new Date().toISOString(),
-        }).eq('id', campaign_id)
+        if (finalCampaign?.status !== 'concluida') {
+          await supabase.from('campaigns').update({
+            status: 'concluida',
+            completed_at: new Date().toISOString(),
+          }).eq('id', campaign_id)
 
-        await insertCompletionNotification(
-          supabase,
-          campaign,
-          finalCampaign?.sent_count ?? 0,
-          finalCampaign?.failed_count ?? 0,
-        )
+          await insertCompletionNotification(
+            supabase,
+            campaign,
+            finalCampaign?.sent_count ?? 0,
+            finalCampaign?.failed_count ?? 0,
+          )
+        }
       }
     }
 
@@ -400,12 +424,14 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Para steps de sequência: usa dados do step (body, media); variantes A/B não se aplicam a steps.
+  // Para campanhas regulares: usa dados da campanha como antes.
   // deno-lint-ignore no-explicit-any
-  const mediaUrl = (campaign as any).media_url as string | null ?? null
+  const mediaUrl = step_id ? (sequenceStep?.media_url ?? null) : ((campaign as any).media_url as string | null ?? null)
   // deno-lint-ignore no-explicit-any
-  const mediaType = (campaign as any).media_type as string | null ?? null
+  const mediaType = step_id ? (sequenceStep?.media_type ?? null) : ((campaign as any).media_type as string | null ?? null)
   // deno-lint-ignore no-explicit-any
-  const bodyVariants = (campaign as any).body_variants as { body: string }[] | null
+  const bodyVariants = step_id ? null : ((campaign as any).body_variants as { body: string }[] | null)
 
   const MIME_MAP: Record<string, string> = {
     pdf: 'application/pdf',
@@ -531,10 +557,11 @@ Deno.serve(async (req) => {
 
     try {
       const now = new Date()
-      // Select variant: use winner if elected, else random (anti-ban A/B/C)
+      // Select variant: use winner if elected, else random (anti-ban A/B/C).
+      // Steps de sequência não têm variantes — usam body_text direto do step.
       const winnerVariantIdx = (campaign as Record<string, unknown>).ab_winner_variant as number | null
       let variantIdx: number | null = null
-      let rawBody = campaign.body_text ?? ''
+      let rawBody = step_id ? (sequenceStep?.body_text ?? '') : (campaign.body_text ?? '')
       if (bodyVariants && bodyVariants.length > 0) {
         variantIdx = winnerVariantIdx !== null
           ? winnerVariantIdx
@@ -712,19 +739,21 @@ Deno.serve(async (req) => {
     }).eq('id', campaign_id)
   }
 
-  // Verificar se há mais pendentes para scheduling
-  const { count: pendingCount } = await supabase
+  // Verificar se há mais pendentes para scheduling.
+  // Para steps de sequência: filtrar apenas os destinatários deste step.
+  const pendingBaseQ = supabase
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', campaign_id)
     .eq('status', 'pendente')
+  const { count: pendingCount } = await (step_id ? pendingBaseQ.eq('step_id', step_id) : pendingBaseQ)
 
-  // Para decisão de conclusão: inclui 'processando' (outra invocação pode estar rodando)
-  const { count: remaining } = await supabase
+  const remainingBaseQ = supabase
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', campaign_id)
     .in('status', ['pendente', 'processando'])
+  const { count: remaining } = await (step_id ? remainingBaseQ.eq('step_id', step_id) : remainingBaseQ)
 
   // Verificar se atingiu limite diário neste lote
   const hitDailyLimit = (campaignDailyLimit !== null && (sentToday + sent) >= campaignDailyLimit)
@@ -732,8 +761,13 @@ Deno.serve(async (req) => {
 
   if (pendingCount && pendingCount > 0) {
     if (hitDailyLimit) {
-      // Pausar por limite diário — retoma automaticamente à meia-noite
-      await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
+      // Pausar por limite diário — retoma automaticamente à meia-noite.
+      // Salva step_id para que o auto-resume saiba qual step retomar.
+      await supabase.from('campaigns').update({
+        status: 'pausada',
+        pause_reason: 'daily_limit',
+        next_batch_step_id: step_id ?? null,
+      }).eq('id', campaign_id)
       await supabase.from('notifications').insert({
         org_id: campaign.org_id,
         title: limitIsWarmup
@@ -758,19 +792,24 @@ Deno.serve(async (req) => {
       // Delays curtos (≤ 90s): espera em-processo e chama scheduleNextBatch.
       if (speedCfg.baseMs > LONG_DELAY_THRESHOLD_MS) {
         const nextAt = calcNextBatchAt(speedCfg.baseMs, randomInterval)
-        await supabase.from('campaigns').update({ next_batch_at: nextAt.toISOString() }).eq('id', campaign_id)
+        // Salva step_id junto com next_batch_at para que auto-resume retome o step correto
+        await supabase.from('campaigns').update({
+          next_batch_at: nextAt.toISOString(),
+          next_batch_step_id: step_id ?? null,
+        }).eq('id', campaign_id)
         console.log(`[send-whatsapp] next_batch_at agendado para ${nextAt.toISOString()} (${Math.round(speedCfg.baseMs / 60000)} min)`)
       } else {
         await antibanDelay(speedCfg.baseMs, randomInterval)
-        await scheduleNextBatch(campaign_id)
+        await scheduleNextBatch(campaign_id, step_id)
       }
     }
   } else if (remaining && remaining > 0) {
     // Nenhum 'pendente' mas há 'processando' — outra invocação ainda está rodando.
     // Não marcar concluída: a outra invocação vai finalizar quando terminar.
     // (remaining aqui = contagem de 'pendente' + 'processando')
-  } else {
-    // Tudo enviado → finalizar campanha
+  } else if (!step_id) {
+    // Tudo enviado + campanha regular (não-sequência) → finalizar campanha.
+    // Para steps de sequência, o advance-sequence é quem marca steps/campanha concluídos.
     const { data: finalCampaign } = await supabase
       .from('campaigns')
       .select('sent_count, failed_count, total_recipients')
