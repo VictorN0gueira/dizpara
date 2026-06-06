@@ -507,6 +507,10 @@ export function CampaignCreateModal({
   const [showAiGenerator, setShowAiGenerator] = useState(false)
   const [showSectorTemplates, setShowSectorTemplates] = useState(false)
 
+  // Modais dos steps de sequência: qual step + qual tipo de modal está aberto
+  const [seqStepActiveModal, setSeqStepActiveModal] = useState<{ stepIdx: number; type: 'templates' | 'sector' | 'ai' } | null>(null)
+  const seqStepRefs = useRef<(HTMLTextAreaElement | null)[]>([])
+
   const isEditing = !!prefill?.id
 
   // Variantes de mensagem A/B/C
@@ -828,6 +832,20 @@ export function CampaignCreateModal({
     setTimeout(() => { el.focus(); el.setSelectionRange(start + tag.length, start + tag.length) }, 0)
   }
 
+  function insertVariableToStep(stepIdx: number, tag: string) {
+    const el = seqStepRefs.current[stepIdx]
+    const current = sequenceSteps[stepIdx]?.body_text ?? ''
+    if (!el) {
+      setSequenceSteps(prev => prev.map((s, i) => i === stepIdx ? { ...s, body_text: current + tag } : s))
+      return
+    }
+    const start = el.selectionStart ?? 0
+    const end = el.selectionEnd ?? 0
+    const newText = current.slice(0, start) + tag + current.slice(end)
+    setSequenceSteps(prev => prev.map((s, i) => i === stepIdx ? { ...s, body_text: newText } : s))
+    setTimeout(() => { el.focus(); el.setSelectionRange(start + tag.length, start + tag.length) }, 0)
+  }
+
   async function goNext() {
     setError(null)
     if (step === 0) {
@@ -1146,6 +1164,41 @@ export function CampaignCreateModal({
         onClose={() => setShowSectorTemplates(false)}
       />
     )}
+    {/* Modais para steps de sequência multicanal */}
+    {seqStepActiveModal?.type === 'templates' && (
+      <MessageTemplatesModal
+        channel={sequenceSteps[seqStepActiveModal.stepIdx]?.channel ?? 'email'}
+        onSelect={body => {
+          setSequenceSteps(prev => prev.map((s, i) => i === seqStepActiveModal!.stepIdx ? { ...s, body_text: body } : s))
+          setSeqStepActiveModal(null)
+        }}
+        onClose={() => setSeqStepActiveModal(null)}
+      />
+    )}
+    {seqStepActiveModal?.type === 'sector' && (
+      <SectorTemplatesModal
+        channel={sequenceSteps[seqStepActiveModal.stepIdx]?.channel ?? 'email'}
+        onSelect={(tpl) => {
+          const si = seqStepActiveModal!.stepIdx
+          setSequenceSteps(prev => prev.map((s, i) => {
+            if (i !== si) return s
+            return { ...s, body_text: tpl.body, ...(tpl.subject && s.channel === 'email' ? { subject: tpl.subject } : {}) }
+          }))
+          setSeqStepActiveModal(null)
+        }}
+        onClose={() => setSeqStepActiveModal(null)}
+      />
+    )}
+    {seqStepActiveModal?.type === 'ai' && (
+      <AiMessageGenerator
+        channel={sequenceSteps[seqStepActiveModal.stepIdx]?.channel ?? 'email'}
+        onUse={body => {
+          setSequenceSteps(prev => prev.map((s, i) => i === seqStepActiveModal!.stepIdx ? { ...s, body_text: body } : s))
+          setSeqStepActiveModal(null)
+        }}
+        onClose={() => setSeqStepActiveModal(null)}
+      />
+    )}
     {createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
@@ -1297,7 +1350,7 @@ export function CampaignCreateModal({
                               {isEmail ? 'Via SMTP — Gmail e outros provedores' : 'Via WhatsApp'}
                             </p>
                             {!available && (
-                              <p className="text-[11px] text-amber-600 mt-1 font-semibold">Plano Profissional+</p>
+                              <p className="text-[11px] text-amber-600 mt-1 font-semibold">Plano Starter+</p>
                             )}
                           </div>
                         </button>
@@ -1538,8 +1591,52 @@ export function CampaignCreateModal({
 
                           {/* Mensagem */}
                           <div className="space-y-1">
-                            <Label className="text-xs">Mensagem *</Label>
+                            <div className="flex items-center justify-between">
+                              <Label className="text-xs">Mensagem *</Label>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSeqStepActiveModal({ stepIdx: idx, type: 'templates' })}
+                                  className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:text-brand-blue/80 transition-colors"
+                                >
+                                  <Lightning size={11} weight="fill" /> Templates
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSeqStepActiveModal({ stepIdx: idx, type: 'sector' })}
+                                  className="flex items-center gap-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"
+                                >
+                                  <FunnelSimple size={11} weight="fill" /> Setor
+                                </button>
+                                {['pro', 'business'].includes(plan) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSeqStepActiveModal({ stepIdx: idx, type: 'ai' })}
+                                    className="flex items-center gap-1 text-[11px] font-semibold text-brand-cyan hover:text-brand-cyan/80 transition-colors"
+                                  >
+                                    ✦ IA
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1 p-2 bg-muted/40 rounded-lg border border-dashed">
+                              <span className="text-[10px] text-muted-foreground flex items-center gap-1 w-full mb-0.5">
+                                <Tag size={10} /> Variáveis:
+                              </span>
+                              {VARIABLES.map(v => (
+                                <button
+                                  key={v.tag}
+                                  type="button"
+                                  title={v.desc}
+                                  onClick={() => insertVariableToStep(idx, v.tag)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 text-[11px] font-mono font-medium hover:bg-purple-500/20 transition-colors border border-purple-300/30 dark:border-purple-700/30"
+                                >
+                                  {v.tag}
+                                </button>
+                              ))}
+                            </div>
                             <textarea
+                              ref={el => { seqStepRefs.current[idx] = el }}
                               value={seqStep.body_text}
                               onChange={e => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, body_text: e.target.value } : s))}
                               rows={3}
@@ -1550,11 +1647,9 @@ export function CampaignCreateModal({
 
                           {/* Delay e condição — somente do passo 2 em diante */}
                           {idx > 0 && (
-                            <div className="grid grid-cols-2 gap-3 pt-2 border-t">
-                              <div className="space-y-1">
-                                <Label className="text-xs flex items-center gap-1">
-                                  <Clock size={10} /> Aguardar (horas)
-                                </Label>
+                            <div className="flex gap-3 pt-2 border-t items-end">
+                              <div className="space-y-1 w-28 flex-shrink-0">
+                                <Label className="text-xs text-muted-foreground">Aguardar (horas)</Label>
                                 <Input
                                   type="number"
                                   min={0}
@@ -1564,8 +1659,8 @@ export function CampaignCreateModal({
                                   className="text-sm h-8"
                                 />
                               </div>
-                              <div className="space-y-1">
-                                <Label className="text-xs">Condição de avanço</Label>
+                              <div className="space-y-1 flex-1">
+                                <Label className="text-xs text-muted-foreground">Condição de avanço</Label>
                                 {/* Filtrar condições pelo canal do step ANTERIOR */}
                                 {(() => {
                                   const prevChannel = sequenceSteps[idx - 1]?.channel ?? 'email'
@@ -1717,7 +1812,7 @@ export function CampaignCreateModal({
                           <FunnelSimple size={11} weight="fill" /> Setor
                         </button>
                         {/* Gerar com IA — exclusivo dos planos Pro e Business */}
-                        {plan !== 'inicial' && (
+                        {['pro', 'business'].includes(plan) && (
                           <button
                             type="button"
                             onClick={() => setShowAiGenerator(true)}

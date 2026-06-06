@@ -71,9 +71,9 @@ export interface LeadTopup {
 }
 
 export const leadTopups: LeadTopup[] = [
-  { key: 'topup_1k',  amount: 1000,  price: 'R$ 69',  priceCents: 6900,  priceId: 'price_1TZDunDEIM6JilOtTDPzB72O' },
-  { key: 'topup_5k',  amount: 5000,  price: 'R$ 249', priceCents: 24900, priceId: 'price_1TZDusDEIM6JilOtGe3duk9K', highlight: true },
-  { key: 'topup_10k', amount: 10000, price: 'R$ 429', priceCents: 42900, priceId: 'price_1TZDuuDEIM6JilOtOkcUWUL0' },
+  { key: 'topup_200', amount: 200,  price: 'R$ 55',  priceCents: 5500,  priceId: 'price_1TfMqtDEIM6JilOtOvCzhNP6' },
+  { key: 'topup_500', amount: 500,  price: 'R$ 125', priceCents: 12500, priceId: 'price_1TfMqtDEIM6JilOtMRSOWeDc', highlight: true },
+  { key: 'topup_1k',  amount: 1000, price: 'R$ 240', priceCents: 24000, priceId: 'price_1TfMquDEIM6JilOtk0w9KTD5' },
 ]
 
 // Contato comercial pra plano Business (sob consulta)
@@ -84,20 +84,20 @@ const plans: Plan[] = [
   {
     key: 'basico',
     name: 'Básico',
-    price: 'R$52',
-    monthly: 52,
-    annualMonthly: 47,
-    annualTotal: 562,
+    price: 'R$55',
+    monthly: 55,
+    annualMonthly: 49,
+    annualTotal: 594,
     period: '/mês',
     description: 'Para quem quer testar a prospecção',
     icon: Star,
     accentColor: '#6B7280',
     highlight: false,
-    priceId: 'price_1TcGEuDEIM6JilOtaha8WM2h',
-    annualPriceId: 'price_1TcGEuDEIM6JilOtEPWeqHdf',
+    priceId: 'price_1TfMqGDEIM6JilOtU2yyXUSH',
+    annualPriceId: 'price_1TfMqHDEIM6JilOtr4uXlrSm',
     cta: 'Começar agora',
     features: [
-      { icon: MapPin, text: '500 leads/mês via Google Maps' },
+      { icon: MapPin, text: '200 leads/mês via Google Maps' },
       { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: FileText, text: '1 formulário de captura' },
@@ -112,20 +112,20 @@ const plans: Plan[] = [
   {
     key: 'inicial',
     name: 'Starter',
-    price: 'R$120',
-    monthly: 120,
-    annualMonthly: 108,
-    annualTotal: 1296,
+    price: 'R$125',
+    monthly: 125,
+    annualMonthly: 112,
+    annualTotal: 1350,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     icon: Star,
     accentColor: '#008BFE',
     highlight: false,
-    priceId: 'price_1TcFXuDEIM6JilOtl6mUUtJx',
-    annualPriceId: 'price_1TcFbuDEIM6JilOt1wbpjZvm',
+    priceId: 'price_1TfMqIDEIM6JilOtCLlJY8z2',
+    annualPriceId: 'price_1TfMqIDEIM6JilOtZ2paDik8',
     cta: 'Começar agora',
     features: [
-      { icon: MapPin, text: '1.500 leads/mês via Google Maps' },
+      { icon: MapPin, text: '450 leads/mês via Google Maps' },
       { icon: WhatsappLogo, text: '1 conexão WhatsApp' },
       { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
       { icon: Sparkle, text: '100 qualificações automáticas por semana' },
@@ -159,7 +159,7 @@ const plans: Plan[] = [
       { icon: Sparkle, text: '500 qualificações automáticas por semana' },
       { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
       { icon: Sparkle, text: 'Transcrição de áudio do WhatsApp' },
-      { icon: MapPin, text: '5.000 leads/mês via Google Maps' },
+      { icon: MapPin, text: '1.300 leads/mês via Google Maps' },
       { icon: WhatsappLogo, text: '3 conexões WhatsApp' },
       { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
@@ -203,7 +203,7 @@ const plans: Plan[] = [
 ]
 
 const tableRows = [
-  { label: 'Leads/mês via Google Maps', basico: '500', inicial: '1.500', pro: '5.000', business: 'Customizado' },
+  { label: 'Leads/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: 'Customizado' },
   { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
   { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
   { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },
@@ -223,10 +223,8 @@ const tableRows = [
 ]
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-// Checkout suporta dois modes:
-// - 'subscription' (default): plano recorrente Inicial/Pro
-// - 'payment'    : pacote one-time de leads (topup_1k, topup_5k, topup_10k)
-// O backend (create-checkout-session) usa o mode pra configurar o Stripe corretamente.
+// redirectToCheckout: usado APENAS para novos assinantes (sem assinatura ativa).
+// Para trocar de plano com assinatura já ativa, use changePlan().
 async function redirectToCheckout(
   priceId: string,
   mode: 'subscription' | 'payment' = 'subscription',
@@ -263,6 +261,48 @@ async function redirectToCheckout(
   } catch (err) {
     toast.dismiss(toastId)
     toast.error('Erro ao redirecionar', {
+      description: err instanceof Error ? err.message : 'Tente novamente.',
+    })
+  }
+}
+
+// changePlan: usado para trocar de plano quando já existe uma assinatura Stripe ativa.
+// Atualiza a subscription via subscriptions.update() — não cria nova assinatura.
+async function changePlan(priceId: string) {
+  if (!priceId || priceId.includes('PLACEHOLDER')) {
+    toast.warning('Plano ainda não configurado — preço Stripe pendente.')
+    return
+  }
+
+  const { data: { session } } = await (await import('@/lib/supabase')).supabase.auth.getSession()
+  if (!session) {
+    toast.error('Sessão expirada. Faça login novamente.')
+    return
+  }
+
+  const toastId = toast.loading('Alterando plano...')
+
+  try {
+    const res = await fetch(
+      `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/change-plan`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ priceId }),
+      },
+    )
+    const json = await res.json()
+    if (!res.ok) throw new Error(json.error ?? 'Erro ao alterar plano')
+    toast.dismiss(toastId)
+    toast.success('Plano atualizado com sucesso!', {
+      description: 'As mudanças entrarão em vigor em instantes.',
+    })
+  } catch (err) {
+    toast.dismiss(toastId)
+    toast.error('Erro ao alterar plano', {
       description: err instanceof Error ? err.message : 'Tente novamente.',
     })
   }
@@ -454,20 +494,29 @@ export default function BillingPage() {
   }, [isTopupSuccess])
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
-  // Precos atualizados em 2026 (planos 2026)
-  const planPriceMap: Record<string, number> = { basico: 52, inicial: 120, pro: 347, business: 0 /* sob consulta — sem refund estimado */ }
+  // Precos mensais e anuais 2026
+  const monthlyPriceMap: Record<string, number> = { basico: 55, inicial: 125, pro: 347, business: 0 }
+  const annualPriceMap: Record<string, number> = { basico: 594, inicial: 1350, pro: 3748, business: 0 }
   const estimatedRefund = (() => {
     if (!subscription?.current_period_end) return 0
     const periodEnd = new Date(subscription.current_period_end).getTime()
-    // Usa current_period_start se disponível; senão estima baseado no plano
-    const periodStart = (subscription as { current_period_start?: string }).current_period_start
-      ? new Date((subscription as { current_period_start?: string }).current_period_start!).getTime()
-      : periodEnd - 30 * 24 * 60 * 60 * 1000
     const now = Date.now()
-    const totalMs = periodEnd - periodStart
     const remainingMs = Math.max(0, periodEnd - now)
-    const proportion = totalMs > 0 ? remainingMs / totalMs : 0
-    return Math.round(planPriceMap[plan] * proportion * 100) / 100
+    const periodStartRaw = subscription.current_period_start
+    if (periodStartRaw) {
+      const periodStart = new Date(periodStartRaw).getTime()
+      const totalMs = periodEnd - periodStart
+      const proportion = totalMs > 0 ? remainingMs / totalMs : 0
+      const isAnnual = totalMs > 32 * 24 * 60 * 60 * 1000
+      const price = isAnnual ? annualPriceMap[plan] : monthlyPriceMap[plan]
+      return Math.round((price ?? 0) * proportion * 100) / 100
+    }
+    // Sem period_start: heurística — >32 dias restantes indica plano anual
+    const daysRemaining = remainingMs / (1000 * 60 * 60 * 24)
+    if (daysRemaining > 32) {
+      return Math.round((annualPriceMap[plan] ?? 0) * (daysRemaining / 365) * 100) / 100
+    }
+    return Math.round((monthlyPriceMap[plan] ?? 0) * (daysRemaining / 30) * 100) / 100
   })()
 
   const daysRemainingInPeriod = subscription?.current_period_end
@@ -504,7 +553,7 @@ export default function BillingPage() {
 
       refetch()
       setShowCancelModal(false)
-      navigate('/billing?overdue=true')
+      navigate('/billing', { replace: true })
     } catch (err) {
       toast.error('Erro ao cancelar', {
         description: err instanceof Error ? err.message : 'Tente novamente ou contate o suporte.',
@@ -521,8 +570,8 @@ export default function BillingPage() {
     business: 'Business',
   }
   const planPrices: Record<string, string> = {
-    basico: 'R$52',
-    inicial: 'R$120',
+    basico: 'R$55',
+    inicial: 'R$125',
     pro: 'R$347',
     business: 'Sob consulta',
   }
@@ -544,6 +593,13 @@ export default function BillingPage() {
   // (nao implementado hoje, mas preserva semantica caso habilitemos).
   const isAwaitingFirstSubscription =
     subscription?.status === 'trialing' && !subscription?.stripe_subscription_id
+
+  // Assinatura Stripe real e ativa — troca de plano via change-plan (subscriptions.update),
+  // NÃO via novo checkout. Criar novo checkout com assinatura ativa gera cobrança dupla.
+  const hasActiveSub =
+    !!subscription?.stripe_subscription_id &&
+    !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
+    ['active', 'past_due'].includes(subscription.status ?? '')
   const currentStatus = subscription?.status
     ? (isAwaitingFirstSubscription
         ? { label: 'Aguardando assinatura', dot: '#f59e0b', text: 'text-amber-400' }
@@ -664,7 +720,7 @@ export default function BillingPage() {
                   const next = plans.find(p => p.key === nextKey)
                   if (next) {
                     const pid = billingPeriod === 'annual' && next.annualPriceId ? next.annualPriceId : next.priceId
-                    redirectToCheckout(pid)
+                    hasActiveSub ? changePlan(pid) : redirectToCheckout(pid)
                   }
                 }}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90 active:scale-95"
@@ -772,7 +828,7 @@ export default function BillingPage() {
           <div>
             <h3 className="text-xl font-bold text-foreground">Escolha seu plano</h3>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Mude de plano a qualquer momento. Upgrade é imediato, downgrade no próximo ciclo.
+              Mude de plano a qualquer momento. Upgrade cobra a diferença proporcional; downgrade gera crédito na próxima fatura.
             </p>
           </div>
           {/* Toggle mensal / anual */}
@@ -807,6 +863,9 @@ export default function BillingPage() {
             const isCurrent = plan === p.key
             const Icon = p.icon
             const isDark = p.highlight
+            const planOrder: Record<string, number> = { basico: 0, inicial: 1, pro: 2, business: 3 }
+            const isUpgradeTo = planOrder[p.key] > planOrder[plan]
+            const ctaLabel = isUpgradeTo ? 'Fazer upgrade' : 'Fazer downgrade'
 
             return (
               <div
@@ -939,9 +998,10 @@ export default function BillingPage() {
                     </button>
                   ) : (
                     <button
-                      onClick={() => redirectToCheckout(
-                        billingPeriod === 'annual' && p.annualPriceId ? p.annualPriceId : p.priceId
-                      )}
+                      onClick={() => {
+                        const pid = billingPeriod === 'annual' && p.annualPriceId ? p.annualPriceId : p.priceId
+                        hasActiveSub ? changePlan(pid) : redirectToCheckout(pid)
+                      }}
                       className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all group"
                       style={
                         isDark
@@ -962,7 +1022,7 @@ export default function BillingPage() {
                             }
                       }
                     >
-                      {plan === 'inicial' && p.key !== 'inicial' ? 'Fazer upgrade' : p.cta}
+                      {ctaLabel}
                       <ArrowUpRight size={14} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                     </button>
                   )}
@@ -1139,7 +1199,7 @@ export default function BillingPage() {
           <div>
             <p className="font-bold text-foreground">Precisa de ajuda?</p>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Nossa equipe responde em até 24 horas úteis. Clientes Elite têm suporte dedicado 24/7.
+              Nossa equipe responde em até 24 horas úteis. Clientes Business têm suporte dedicado 24/7.
             </p>
           </div>
           <a
@@ -1156,7 +1216,9 @@ export default function BillingPage() {
       </div>
 
       {/* ── Zona de cancelamento ── */}
-      {subscription?.stripe_subscription_id && subscription.status === 'active' && (
+      {subscription?.stripe_subscription_id &&
+        !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
+        ['active', 'past_due'].includes(subscription.status ?? '') && (
         <div className="rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="flex items-start gap-3">

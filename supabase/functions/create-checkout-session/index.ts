@@ -8,13 +8,19 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 //
 // Mantido em sync com src/pages/Billing.tsx (plans + leadTopups)
 const SUBSCRIPTION_PRICES = new Set<string>([
-  // Básico 2026 (R$52 mensal / R$562 anual)
+  // Básico 2026 v4 (R$55 mensal / R$594 anual)
+  'price_1TfMqGDEIM6JilOtU2yyXUSH', // Básico mensal R$55
+  'price_1TfMqHDEIM6JilOtr4uXlrSm', // Básico anual R$594
+  // Starter 2026 v4 (R$125 mensal / R$1350 anual)
+  'price_1TfMqIDEIM6JilOtCLlJY8z2', // Starter mensal R$125
+  'price_1TfMqIDEIM6JilOtZ2paDik8', // Starter anual R$1350
+  // Básico 2026 v3 (R$52 mensal / R$562 anual) — retrocompat
   'price_1TcGEuDEIM6JilOtaha8WM2h', // Básico mensal R$52
   'price_1TcGEuDEIM6JilOtEPWeqHdf', // Básico anual R$562
-  // Starter 2026 v3 (R$120 mensal / R$1296 anual)
+  // Starter 2026 v3 (R$120 mensal / R$1296 anual) — retrocompat
   'price_1TcFXuDEIM6JilOtl6mUUtJx', // Starter mensal R$120
   'price_1TcFbuDEIM6JilOt1wbpjZvm', // Starter anual R$1296
-  // Pro 2026 v3 (R$347 mensal / R$3748 anual)
+  // Pro 2026 v3 (R$347 mensal / R$3748 anual) — preço não mudou
   'price_1TcFaDDEIM6JilOtGkTue6md', // Pro mensal R$347
   'price_1TcFbvDEIM6JilOt9xDHS7mP', // Pro anual R$3748
   // Prices 2026 v2 — retrocompat
@@ -28,7 +34,11 @@ const SUBSCRIPTION_PRICES = new Set<string>([
 ])
 
 const TOPUP_PRICES = new Set<string>([
-  // Top-ups v2 (R$69 / R$249 / R$429)
+  // Top-ups v3 (R$55/200 · R$125/500 · R$240/1k)
+  'price_1TfMqtDEIM6JilOtOvCzhNP6', // 200 leads R$55
+  'price_1TfMqtDEIM6JilOtMRSOWeDc', // 500 leads R$125
+  'price_1TfMquDEIM6JilOtk0w9KTD5', // 1.000 leads R$240
+  // Top-ups v2 (R$69 / R$249 / R$429) — retrocompat
   'price_1TZDunDEIM6JilOtTDPzB72O', // 1k leads R$69
   'price_1TZDusDEIM6JilOtGe3duk9K', // 5k leads R$249
   'price_1TZDuuDEIM6JilOtOkcUWUL0', // 10k leads R$429
@@ -38,24 +48,38 @@ const TOPUP_PRICES = new Set<string>([
   'price_1TYxmEDEIM6JilOtnf0rKuyO', // 10k leads R$199
 ])
 
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, content-type',
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, 'Content-Type': 'application/json' },
+  })
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, content-type',
-      },
-    })
+    return new Response(null, { headers: CORS })
   }
 
   const authHeader = req.headers.get('Authorization')
-  if (!authHeader) {
-    return new Response(JSON.stringify({ error: 'Não autorizado' }), { status: 401 })
+  if (!authHeader) return json({ error: 'Não autorizado' }, 401)
+
+  let priceId: string
+  let requestedMode: string | undefined
+  try {
+    const body = await req.json()
+    priceId = body?.priceId
+    requestedMode = body?.mode
+  } catch {
+    return json({ error: 'Body inválido — JSON malformado' }, 400)
   }
 
-  const { priceId, mode: requestedMode } = await req.json()
   if (!priceId || typeof priceId !== 'string') {
-    return new Response(JSON.stringify({ error: 'priceId obrigatório' }), { status: 400 })
+    return json({ error: 'priceId obrigatório' }, 400)
   }
 
   // mode: 'subscription' (default) ou 'payment' (one-time topup).
@@ -69,16 +93,10 @@ Deno.serve(async (req) => {
   // (R$85 vira "1k leads extras") ou vice-versa. Stripe API ate aceita
   // mas nosso webhook nao saberia processar — leak silencioso.
   if (mode === 'subscription' && !SUBSCRIPTION_PRICES.has(priceId)) {
-    return new Response(JSON.stringify({ error: 'priceId inválido para assinatura' }), {
-      status: 400,
-      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
-    })
+    return json({ error: 'priceId inválido para assinatura' }, 400)
   }
   if (mode === 'payment' && !TOPUP_PRICES.has(priceId)) {
-    return new Response(JSON.stringify({ error: 'priceId inválido para pacote extra' }), {
-      status: 400,
-      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
-    })
+    return json({ error: 'priceId inválido para pacote extra' }, 400)
   }
 
   // successUrl e cancelUrl NÃO são aceitos do cliente — URLs de retorno são definidas pelo servidor
@@ -91,9 +109,7 @@ Deno.serve(async (req) => {
     { global: { headers: { Authorization: authHeader } } },
   )
   const { data: { user }, error: authError } = await supabaseUser.auth.getUser()
-  if (authError || !user) {
-    return new Response(JSON.stringify({ error: 'Não autorizado' }), { status: 401 })
-  }
+  if (authError || !user) return json({ error: 'Não autorizado' }, 401)
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -105,16 +121,30 @@ Deno.serve(async (req) => {
     .select('org_id')
     .eq('id', user.id)
     .single()
-  if (!profile) {
-    return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), { status: 404 })
-  }
+  if (!profile) return json({ error: 'Perfil não encontrado' }, 404)
 
-  // Busca ou cria customer_id no Stripe
+  // Busca subscription atual (customer_id + status para guards abaixo)
   const { data: subscription } = await supabase
     .from('subscriptions')
-    .select('stripe_customer_id')
+    .select('stripe_customer_id, stripe_subscription_id, status')
     .eq('org_id', profile.org_id)
-    .single()
+    .maybeSingle()
+
+  // ── GUARD: previne cobrança dupla ───────────────────────────────────────────
+  // A UI já redireciona assinantes ativos para change-plan, mas esta verificação
+  // server-side é obrigatória como defesa em profundidade — qualquer chamada
+  // direta à API (DevTools, Postman, script) seria bloqueada aqui.
+  if (mode === 'subscription') {
+    const hasRealActiveSub = !!subscription?.stripe_subscription_id &&
+      !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
+      ['active', 'past_due'].includes(subscription.status ?? '')
+
+    if (hasRealActiveSub) {
+      return json({
+        error: 'Você já tem uma assinatura ativa. Use o recurso de troca de plano para mudar de plano.',
+      }, 400)
+    }
+  }
 
   const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
 
@@ -127,28 +157,23 @@ Deno.serve(async (req) => {
     })
     customerId = customer.id
 
-    await supabase.from('subscriptions').upsert({
-      org_id: profile.org_id,
-      stripe_customer_id: customerId,
-    }, { onConflict: 'org_id' })
+    // UPDATE condicional: só grava se stripe_customer_id ainda for null.
+    // Previne race condition onde duas requisições simultâneas criam dois customers.
+    await supabase.from('subscriptions')
+      .update({ stripe_customer_id: customerId })
+      .eq('org_id', profile.org_id)
+      .is('stripe_customer_id', null)
   }
 
   // Bloqueia topup para orgs sem assinatura ativa ou em trial.
   // Extra leads só fazem sentido com plano pago — evita estocar créditos
   // em trial e depois usá-los sem nunca assinar.
   if (mode === 'payment') {
-    const { data: sub } = await supabase
-      .from('subscriptions')
-      .select('status')
-      .eq('org_id', profile.org_id)
-      .single()
-
     const allowedStatuses = ['active', 'past_due']
-    if (!sub || !allowedStatuses.includes(sub.status ?? '')) {
-      return new Response(
-        JSON.stringify({ error: 'Pacotes extras requerem uma assinatura ativa. Assine um plano primeiro.' }),
-        { status: 403, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } },
-      )
+    if (!subscription || !allowedStatuses.includes(subscription.status ?? '')) {
+      return json({
+        error: 'Pacotes extras requerem uma assinatura ativa. Assine um plano primeiro.',
+      }, 403)
     }
   }
 
@@ -194,12 +219,7 @@ Deno.serve(async (req) => {
         billing_address_collection: 'auto',
       })
 
-  const session = stripeSession
-
-  return new Response(JSON.stringify({ url: session.url }), {
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-    },
+  return new Response(JSON.stringify({ url: stripeSession.url }), {
+    headers: { ...CORS, 'Content-Type': 'application/json' },
   })
 })

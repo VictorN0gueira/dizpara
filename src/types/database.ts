@@ -95,6 +95,7 @@ export interface DbSubscription {
   stripe_subscription_id: string | null
   status: SubscriptionStatus
   plan: Plan
+  current_period_start: string | null
   current_period_end: string | null
   grace_period_end: string | null
   cancel_at_period_end: boolean

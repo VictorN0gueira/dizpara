@@ -17,7 +17,7 @@ const faqs = [
       },
       {
         q: 'Qual a diferença entre os planos?',
-        a: 'Os planos diferem na quantidade de leads que você pode capturar por mês (500, 2.000 ou 10.000) e no acesso ao canal WhatsApp. O plano Profissional libera 1 instância WhatsApp; o Elite libera até 3 instâncias.',
+        a: 'Os planos diferem na quantidade de leads que você pode capturar por mês (200, 450 ou 1.300) e no acesso ao canal WhatsApp. O plano Starter libera 1 instância WhatsApp; o Pro libera até 3 instâncias.',
       },
     ],
   },
@@ -68,7 +68,7 @@ const faqs = [
       },
       {
         q: 'Quantas instâncias WhatsApp posso conectar?',
-        a: 'Plano Profissional: 1 instância. Plano Elite: até 3 instâncias simultâneas.',
+        a: 'Plano Starter: 1 instância. Plano Pro: até 3 instâncias simultâneas.',
       },
     ],
   },

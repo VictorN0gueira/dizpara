@@ -109,7 +109,7 @@ export default function CampaignDetailPage() {
     queryKey: ['campaign-recipients', id],
     queryFn: async () => {
       // Limita a 3000 para evitar travamento do browser em campanhas grandes.
-      // Para auditar uma campanha Pro (5000 leads), use a exportação CSV.
+      // Para auditar uma campanha Pro (1300 leads), use a exportação CSV.
       const { data, error } = await supabase
         .from('campaign_recipients')
         .select('*, leads(name, email, phone)')

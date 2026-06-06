@@ -6,9 +6,9 @@ import { Sentry } from '@/lib/sentry'
 import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
-  basico: 500,
-  inicial: 1500,
-  pro: 5000,
+  basico: 200,
+  inicial: 450,
+  pro: 1300,
   business: 15000,
 }
 

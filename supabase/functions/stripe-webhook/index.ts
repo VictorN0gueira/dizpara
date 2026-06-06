@@ -2,20 +2,26 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const PLAN_LIMITS: Record<string, number> = {
-  basico: 500,
-  inicial: 1500,
-  pro: 5000,
+  basico: 200,
+  inicial: 450,
+  pro: 1300,
   business: 15000,
 }
 
 const PRICE_TO_PLAN: Record<string, string> = {
-  // Básico 2026 (R$52 mensal / R$562 anual)
+  // Básico 2026 v4 (R$55 mensal / R$594 anual)
+  'price_1TfMqGDEIM6JilOtU2yyXUSH': 'basico',  // Básico mensal R$55
+  'price_1TfMqHDEIM6JilOtr4uXlrSm': 'basico',  // Básico anual R$594
+  // Starter 2026 v4 (R$125 mensal / R$1350 anual)
+  'price_1TfMqIDEIM6JilOtCLlJY8z2': 'inicial', // Starter mensal R$125
+  'price_1TfMqIDEIM6JilOtZ2paDik8': 'inicial', // Starter anual R$1350
+  // Básico 2026 v3 (R$52 mensal / R$562 anual) — retrocompat assinantes existentes
   'price_1TcGEuDEIM6JilOtaha8WM2h': 'basico',  // Básico mensal R$52
   'price_1TcGEuDEIM6JilOtEPWeqHdf': 'basico',  // Básico anual R$562
-  // Starter 2026 v3 (R$120 mensal / R$1296 anual)
+  // Starter 2026 v3 (R$120 mensal / R$1296 anual) — retrocompat assinantes existentes
   'price_1TcFXuDEIM6JilOtl6mUUtJx': 'inicial', // Starter mensal R$120
   'price_1TcFbuDEIM6JilOt1wbpjZvm': 'inicial', // Starter anual R$1296
-  // Pro 2026 v3 (R$347 mensal / R$3748 anual)
+  // Pro 2026 v3 (R$347 mensal / R$3748 anual) — preço não mudou, IDs permanecem
   'price_1TcFaDDEIM6JilOtGkTue6md': 'pro',     // Pro mensal R$347
   'price_1TcFbvDEIM6JilOt9xDHS7mP': 'pro',     // Pro anual R$3748
   // Prices 2026 v2 (R$87 mensal / R$780 anual — retrocompat)
@@ -36,7 +42,11 @@ const PRICE_TO_PLAN: Record<string, string> = {
 // para a quantidade de leads que o cliente recebe quando o pagamento
 // for confirmado. Valores precisam coincidir com src/pages/Billing.tsx.
 const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
-  // Top-ups v2 (R$69 / R$249 / R$429)
+  // Top-ups v3 (R$55/200 · R$125/500 · R$240/1k)
+  'price_1TfMqtDEIM6JilOtOvCzhNP6': 200,    // R$55 / 200 leads
+  'price_1TfMqtDEIM6JilOtMRSOWeDc': 500,    // R$125 / 500 leads
+  'price_1TfMquDEIM6JilOtk0w9KTD5': 1000,   // R$240 / 1.000 leads
+  // Top-ups v2 (R$69 / R$249 / R$429) — retrocompat
   'price_1TZDunDEIM6JilOtTDPzB72O': 1000,   // R$ 69
   'price_1TZDusDEIM6JilOtGe3duk9K': 5000,   // R$ 249
   'price_1TZDuuDEIM6JilOtOkcUWUL0': 10000,  // R$ 429
@@ -378,15 +388,18 @@ Deno.serve(async (req) => {
 
       const { data: existing } = await supabase
         .from('subscriptions')
-        .select('org_id')
+        .select('org_id, grace_period_end')
         .eq('stripe_subscription_id', subscriptionId)
         .single()
       if (!existing) break
 
-      // 3D Secure ou autenticação adicional necessária
+      // 3D Secure ou autenticação adicional necessária.
+      // Só define grace_period_end se ainda não estiver definido — evita que o atacante
+      // estenda o período de carência indefinidamente acionando 3DS repetidamente.
+      const alreadyInGrace = existing.grace_period_end != null
       await supabase.from('subscriptions').update({
         status: 'past_due',
-        grace_period_end: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+        ...(alreadyInGrace ? {} : { grace_period_end: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString() }),
       }).eq('stripe_subscription_id', subscriptionId)
 
       console.log(`[stripe-webhook] 3DS required for subscription ${subscriptionId}`)

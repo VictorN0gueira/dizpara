@@ -931,7 +931,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
             {result && (
               <Button
                 type="button"
-                onClick={onClose}
+                onClick={() => { onSuccess(); onClose() }}
                 className="flex-1 h-11 rounded-xl btn-shimmer"
               >
                 <CheckCircle size={16} />

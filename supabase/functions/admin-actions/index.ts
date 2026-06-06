@@ -11,9 +11,9 @@ const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br'
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 
 const PLAN_DEFAULT_LIMITS: Record<string, number> = {
-  basico:   500,
-  inicial:  1500,
-  pro:      5000,
+  basico:   200,
+  inicial:  450,
+  pro:      1300,
   business: 15000,
 }
 
@@ -821,7 +821,7 @@ async function grantTrial(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
   if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
 
   const periodEnd = new Date(Date.now() + days * 86_400_000).toISOString()
-  const newLeadsLimit = ({ basico: 500, inicial: 1500, pro: 5000, business: 15000 } as Record<string, number>)[plan] ?? 1500
+  const newLeadsLimit = ({ basico: 200, inicial: 450, pro: 1300, business: 15000 } as Record<string, number>)[plan] ?? 450
 
   const { data: prevSub } = await ctx.adminClient
     .from('subscriptions').select('status, plan, current_period_end, stripe_subscription_id').eq('org_id', orgId).maybeSingle()

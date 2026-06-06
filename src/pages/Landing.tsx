@@ -183,16 +183,16 @@ const features = [
 const plans = [
   {
     name: 'Básico',
-    price: 'R$52',
-    monthly: 52,
-    annualMonthly: 47,
-    annualTotal: 562,
+    price: 'R$55',
+    monthly: 55,
+    annualMonthly: 49,
+    annualTotal: 594,
     period: '/mês',
     description: 'Para quem quer testar a prospecção',
     highlight: false,
     badge: null,
     features: [
-      { text: '500 leads capturados/mês via Google Maps', included: true },
+      { text: '200 leads capturados/mês via Google Maps', included: true },
       { text: '1 conta de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
       { text: '1 formulário de captura', included: true },
@@ -208,16 +208,16 @@ const plans = [
   },
   {
     name: 'Starter',
-    price: 'R$120',
-    monthly: 120,
-    annualMonthly: 108,
-    annualTotal: 1296,
+    price: 'R$125',
+    monthly: 125,
+    annualMonthly: 112,
+    annualTotal: 1350,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     highlight: false,
     badge: null,
     features: [
-      { text: '1.500 leads capturados/mês via Google Maps', included: true },
+      { text: '450 leads capturados/mês via Google Maps', included: true },
       { text: '1 conexão WhatsApp', included: true },
       { text: '2 contas de e-mail SMTP', included: true },
       { text: '100 qualificações automáticas por semana', included: true },
@@ -249,7 +249,7 @@ const plans = [
       { text: '500 qualificações automáticas por semana', included: true },
       { text: 'IA qualifica leads no WhatsApp automaticamente', included: true },
       { text: 'Transcrição de áudio do WhatsApp', included: true },
-      { text: '5.000 leads capturados/mês via Google Maps', included: true },
+      { text: '1.300 leads capturados/mês via Google Maps', included: true },
       { text: '3 conexões WhatsApp', included: true },
       { text: '5 contas de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
@@ -266,7 +266,7 @@ const plans = [
 ]
 
 const tableFeatures = [
-  { label: 'Leads capturados/mês', basico: '500', inicial: '1.500', pro: '5.000', business: 'Customizado' },
+  { label: 'Leads capturados/mês', basico: '200', inicial: '450', pro: '1.300', business: 'Customizado' },
   { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
   { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
   { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },

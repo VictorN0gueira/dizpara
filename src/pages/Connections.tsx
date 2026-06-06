@@ -1013,7 +1013,7 @@ function WhatsAppSection() {
             <WhatsappLogo size={32} className="text-green-500 opacity-60" weight="fill" />
           </div>
           <div>
-            <p className="font-bold text-base">WhatsApp disponível no Plano Profissional</p>
+            <p className="font-bold text-base">WhatsApp disponível no Plano Starter</p>
             <p className="text-sm text-muted-foreground mt-1">
               Faça upgrade para conectar até 1 número e disparar campanhas via WhatsApp
             </p>

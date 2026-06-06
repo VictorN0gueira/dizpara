@@ -77,9 +77,9 @@ export default function AfiliadosPage() {
               </h3>
               <div className="space-y-3">
                 {[
-                  { plan: 'Básico', price: 'R$67/mês', pct: '20%', earn: 'R$13,40/mês' },
-                  { plan: 'Profissional', price: 'R$247/mês', pct: '25%', earn: 'R$61,75/mês' },
-                  { plan: 'Elite', price: 'R$497/mês', pct: '30%', earn: 'R$149,10/mês' },
+                  { plan: 'Básico', price: 'R$55/mês', pct: '20%', earn: 'R$11,00/mês' },
+                  { plan: 'Starter', price: 'R$125/mês', pct: '25%', earn: 'R$31,25/mês' },
+                  { plan: 'Pro', price: 'R$347/mês', pct: '30%', earn: 'R$104,10/mês' },
                 ].map(r => (
                   <div key={r.plan} className="flex items-center justify-between py-2 border-b border-border/40 last:border-0">
                     <div>

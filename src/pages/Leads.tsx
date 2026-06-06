@@ -625,7 +625,10 @@ export default function LeadsPage() {
     setUrlParams(np, { replace: true })
   }
 
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')  // valor exibido no input (imediato)
+  const [search, setSearch] = useState('')            // valor no queryKey (debounced 350ms)
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const rtInvalidateRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [showTagDropdown, setShowTagDropdown] = useState(false)
@@ -700,7 +703,8 @@ export default function LeadsPage() {
       if (favoriteFilter) countQ = countQ.eq('is_favorite', true)
       if (minScore > 0) countQ = countQ.gte('lead_score', minScore)
 
-      const { count } = await countQ
+      const { count, error: countErr } = await countQ
+      if (countErr) throw countErr
 
       // Query de dados com cursor keyset
       let q = supabase.from('leads').select('*')
@@ -874,12 +878,19 @@ export default function LeadsPage() {
         table: 'leads',
         filter: `org_id=eq.${org.id}`,
       }, () => {
-        qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
-        qc.invalidateQueries({ queryKey: ['leads-score-stats', org.id] })
-        qc.invalidateQueries({ queryKey: ['leads-favorites-count', org.id] })
+        // Debounce: a inserção de 23 leads dispara 23 eventos em rajada.
+        // Sem debounce, cada evento cancela o refetch anterior, criando uma
+        // cascata que pode deixar o cache em estado intermediário (0 leads).
+        if (rtInvalidateRef.current) clearTimeout(rtInvalidateRef.current)
+        rtInvalidateRef.current = setTimeout(() => {
+          qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
+          qc.invalidateQueries({ queryKey: ['leads-score-stats', org.id] })
+          qc.invalidateQueries({ queryKey: ['leads-favorites-count', org.id] })
+        }, 400)
       })
       .subscribe()
     return () => {
+      if (rtInvalidateRef.current) clearTimeout(rtInvalidateRef.current)
       channel.unsubscribe()
       supabase.removeChannel(channel)
     }
@@ -895,13 +906,32 @@ export default function LeadsPage() {
       const { error } = await db.from('leads').delete().in('id', ids)
       if (error) throw error
     },
-    onSuccess: (_, ids) => {
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: ['leads'] })
+      const snapshot = qc.getQueriesData<{ leads: DbLead[]; total: number; hasMore: boolean }>({ queryKey: ['leads'] })
+      const idSet = new Set(ids)
+      qc.setQueriesData<{ leads: DbLead[]; total: number; hasMore: boolean }>(
+        { queryKey: ['leads'] },
+        (old) => {
+          if (!old) return old
+          const filtered = old.leads.filter(l => !idSet.has(l.id))
+          return { ...old, leads: filtered, total: Math.max(0, old.total - (old.leads.length - filtered.length)) }
+        },
+      )
       setSelected(new Set())
-      invalidateLeads(qc)
+      return { snapshot }
+    },
+    onError: (_err, _ids, context) => {
+      if (context?.snapshot) {
+        for (const [key, data] of context.snapshot) qc.setQueryData(key, data)
+      }
+      toast.error('Erro ao excluir leads')
+    },
+    onSuccess: (_, ids) => {
       refetchOrg()
       toast.success(`${ids.length} lead${ids.length !== 1 ? 's' : ''} excluído${ids.length !== 1 ? 's' : ''}`)
     },
-    onError: () => toast.error('Erro ao excluir leads'),
+    onSettled: () => invalidateLeads(qc),
   })
 
   const updateStatusMutation = useMutation({
@@ -1149,8 +1179,19 @@ export default function LeadsPage() {
               <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Buscar por nome..."
-                value={search}
-                onChange={e => { setSearch(e.target.value); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
+                value={searchInput}
+                onChange={e => {
+                  const v = e.target.value
+                  setSearchInput(v)
+                  if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
+                  searchDebounceRef.current = setTimeout(() => {
+                    setSearch(v)
+                    setCursor(null)
+                    setPrevCursors([])
+                    setPageIndex(0)
+                    setSelected(new Set())
+                  }, 350)
+                }}
                 className="pl-9"
               />
             </div>

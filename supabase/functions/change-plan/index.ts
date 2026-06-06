@@ -1,0 +1,141 @@
+import Stripe from 'https://esm.sh/stripe@17?target=deno'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, content-type',
+}
+
+// Allowlist de Price IDs válidos para troca de plano.
+// Deve permanecer em sync com create-checkout-session e Billing.tsx.
+const SUBSCRIPTION_PRICES = new Set<string>([
+  // Básico 2026 v4 (R$55 mensal / R$594 anual)
+  'price_1TfMqGDEIM6JilOtU2yyXUSH',
+  'price_1TfMqHDEIM6JilOtr4uXlrSm',
+  // Starter 2026 v4 (R$125 mensal / R$1350 anual)
+  'price_1TfMqIDEIM6JilOtCLlJY8z2',
+  'price_1TfMqIDEIM6JilOtZ2paDik8',
+  // Pro v3 (R$347 mensal / R$3748 anual) — preço não mudou
+  'price_1TcFaDDEIM6JilOtGkTue6md',
+  'price_1TcFbvDEIM6JilOt9xDHS7mP',
+])
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { headers: CORS })
+  }
+
+  const authHeader = req.headers.get('Authorization')
+  if (!authHeader) {
+    return new Response(JSON.stringify({ error: 'Não autorizado' }), {
+      status: 401,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  let priceId: string
+  try {
+    const body = await req.json()
+    priceId = body?.priceId
+  } catch {
+    return new Response(JSON.stringify({ error: 'Body inválido' }), {
+      status: 400,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  if (!priceId || !SUBSCRIPTION_PRICES.has(priceId)) {
+    return new Response(JSON.stringify({ error: 'priceId inválido para troca de plano' }), {
+      status: 400,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Valida JWT
+  const supabaseUser = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_ANON_KEY')!,
+    { global: { headers: { Authorization: authHeader } } },
+  )
+  const { data: { user }, error: authError } = await supabaseUser.auth.getUser()
+  if (authError || !user) {
+    return new Response(JSON.stringify({ error: 'Não autorizado' }), {
+      status: 401,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  )
+
+  const { data: profile } = await supabase
+    .from('profiles').select('org_id').eq('id', user.id).single()
+  if (!profile) {
+    return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
+      status: 404,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const { data: subscription } = await supabase
+    .from('subscriptions')
+    .select('stripe_subscription_id, status')
+    .eq('org_id', profile.org_id)
+    .single()
+
+  // Exige assinatura Stripe real e ativa. Admin trials (sentinel admin_trial_*)
+  // e assinaturas canceladas não podem ser atualizadas — devem usar checkout.
+  const subId = subscription?.stripe_subscription_id
+  const isRealSub = !!subId && !subId.startsWith('admin_trial_')
+  const isActive = ['active', 'past_due'].includes(subscription?.status ?? '')
+
+  if (!isRealSub || !isActive) {
+    return new Response(
+      JSON.stringify({ error: 'Nenhuma assinatura ativa. Use o checkout para assinar um plano.' }),
+      { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } },
+    )
+  }
+
+  const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
+
+  try {
+    const stripeSub = await stripe.subscriptions.retrieve(subId)
+    const currentItemId = stripeSub.items.data[0]?.id
+    const currentPriceId = stripeSub.items.data[0]?.price.id
+
+    if (!currentItemId) {
+      return new Response(JSON.stringify({ error: 'Subscription inválida no Stripe' }), {
+        status: 400,
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Nada a fazer se o price já é o mesmo
+    if (currentPriceId === priceId) {
+      return new Response(JSON.stringify({ success: true, unchanged: true }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Atualiza o plano via subscriptions.update com proration:
+    // - Upgrade: cobra a diferença proporcional imediatamente
+    // - Downgrade: gera crédito negativo aplicado na próxima fatura
+    await stripe.subscriptions.update(subId, {
+      items: [{ id: currentItemId, price: priceId }],
+      proration_behavior: 'create_prorations',
+    })
+
+    return new Response(JSON.stringify({ success: true }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    console.error('[change-plan] Stripe error:', msg)
+    return new Response(JSON.stringify({ error: 'Erro ao alterar plano. Tente novamente.' }), {
+      status: 502,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+})

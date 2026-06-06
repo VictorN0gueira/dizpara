@@ -1,20 +1,33 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, content-type',
+}
+
+// Deve permanecer em sync com migration 134 / plan_leads_limit() SQL.
+const PLAN_LIMITS: Record<string, number> = {
+  basico:   200,
+  inicial:  450,
+  pro:      1300,
+  business: 15000,
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, 'Content-Type': 'application/json' },
+  })
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, content-type',
-      },
-    })
+    return new Response(null, { headers: CORS })
   }
 
   const authHeader = req.headers.get('Authorization')
-  if (!authHeader) {
-    return new Response(JSON.stringify({ error: 'Não autorizado' }), { status: 401 })
-  }
+  if (!authHeader) return json({ error: 'Não autorizado' }, 401)
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -28,18 +41,14 @@ Deno.serve(async (req) => {
     { global: { headers: { Authorization: authHeader } } },
   )
   const { data: { user }, error: authError } = await supabaseUser.auth.getUser()
-  if (authError || !user) {
-    return new Response(JSON.stringify({ error: 'Não autorizado' }), { status: 401 })
-  }
+  if (authError || !user) return json({ error: 'Não autorizado' }, 401)
 
   const { data: profile } = await supabase
     .from('profiles')
     .select('org_id')
     .eq('id', user.id)
     .single()
-  if (!profile) {
-    return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), { status: 404 })
-  }
+  if (!profile) return json({ error: 'Perfil não encontrado' }, 404)
 
   const { data: subscription } = await supabase
     .from('subscriptions')
@@ -48,11 +57,11 @@ Deno.serve(async (req) => {
     .single()
 
   if (!subscription?.stripe_subscription_id) {
-    return new Response(JSON.stringify({ error: 'Nenhuma assinatura ativa encontrada' }), { status: 400 })
+    return json({ error: 'Nenhuma assinatura ativa encontrada' }, 400)
   }
 
   if (subscription.status === 'canceled' || subscription.status === 'canceling') {
-    return new Response(JSON.stringify({ error: 'Assinatura já cancelada ou cancelamento em andamento' }), { status: 400 })
+    return json({ error: 'Assinatura já cancelada ou cancelamento em andamento' }, 400)
   }
 
   // Admin trials usam sentinela 'admin_trial_*' — não existem no Stripe.
@@ -66,19 +75,21 @@ Deno.serve(async (req) => {
 
     await supabase.from('organizations').update({
       plan: 'inicial',
-      leads_limit: 1500,
+      leads_limit: PLAN_LIMITS['inicial'],
     }).eq('id', profile.org_id)
 
-    return new Response(JSON.stringify({
+    return json({
       canceled: true,
       refund_amount_cents: 0,
       refund_amount_brl: 0,
       refund_id: null,
       days_remaining: 0,
-    }), {
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
     })
   }
+
+  // Salva o status original para restaurar em caso de erro (evita reverter para
+  // 'active' quando o status original era 'past_due', 'unpaid', etc.)
+  const originalStatus = subscription.status
 
   // Marcar como "canceling" atomicamente antes de chamar o Stripe
   // Previne que duas requisições simultâneas emitam dois reembolsos
@@ -90,7 +101,7 @@ Deno.serve(async (req) => {
     .select('*', { count: 'exact', head: true })
 
   if (!lockCount || lockCount === 0) {
-    return new Response(JSON.stringify({ error: 'Cancelamento já está em andamento. Aguarde.' }), { status: 409 })
+    return json({ error: 'Cancelamento já está em andamento. Aguarde.' }, 409)
   }
 
   const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
@@ -104,16 +115,13 @@ Deno.serve(async (req) => {
       expand: ['latest_invoice.payment_intent'],
     }) as typeof stripeSub
   } catch (retrieveErr) {
-    // Revert lock — subscription ainda está ativa no Stripe
+    // Revert lock — restaura status original (não necessariamente 'active')
     await supabase.from('subscriptions')
-      .update({ status: 'active' })
+      .update({ status: originalStatus })
       .eq('org_id', profile.org_id)
       .eq('status', 'canceling')
     console.error('[cancel-subscription] erro ao buscar subscription no Stripe — lock revertido:', retrieveErr)
-    return new Response(JSON.stringify({ error: 'Erro ao acessar dados de pagamento. Tente novamente.' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-    })
+    return json({ error: 'Erro ao acessar dados de pagamento. Tente novamente.' }, 500)
   }
 
   const periodStart = stripeSub.current_period_start * 1000
@@ -121,13 +129,11 @@ Deno.serve(async (req) => {
   const now = Date.now()
 
   const totalMs = periodEnd - periodStart
-  const usedMs = Math.max(0, now - periodStart)
   const remainingMs = Math.max(0, periodEnd - now)
   const proportion = totalMs > 0 ? remainingMs / totalMs : 0
 
   // Valor pago na última fatura
   const latestInvoice = stripeSub.latest_invoice
-
   const amountPaid = latestInvoice?.amount_paid ?? 0
   const paymentIntentId = latestInvoice?.payment_intent?.id ?? null
 
@@ -142,19 +148,16 @@ Deno.serve(async (req) => {
   } catch (cancelErr) {
     // Cancelamento falhou — subscription ainda ativa no Stripe, podemos reverter.
     await supabase.from('subscriptions')
-      .update({ status: 'active' })
+      .update({ status: originalStatus })
       .eq('org_id', profile.org_id)
       .eq('status', 'canceling')
     console.error('[cancel-subscription] erro ao cancelar no Stripe — lock revertido:', cancelErr)
-    return new Response(JSON.stringify({ error: 'Erro ao processar cancelamento. Tente novamente.' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-    })
+    return json({ error: 'Erro ao processar cancelamento. Tente novamente.' }, 500)
   }
 
   // ── Passo 2: emite reembolso proporcional (best-effort — não reverte o cancel) ──
   // IMPORTANTE: Se o reembolso falhar aqui, a subscription JÁ está cancelada no Stripe.
-  // NÃO revertemos o status para 'active' (o Stripe enviará customer.subscription.deleted
+  // NÃO revertemos o status para originalStatus (o Stripe enviará customer.subscription.deleted
   // que reconcilia o banco). O reembolso pode ser tentado novamente pelo admin via
   // painel Stripe. Logamos o erro para visibilidade operacional.
   if (refundAmountCents > 0 && paymentIntentId) {
@@ -185,22 +188,16 @@ Deno.serve(async (req) => {
     cancel_at_period_end: false,
   }).eq('org_id', profile.org_id)
 
-  // leads_limit: 1500 (plano inicial — igual ao PLAN_LIMITS no stripe-webhook)
   await supabase.from('organizations').update({
     plan: 'inicial',
-    leads_limit: 1500,
+    leads_limit: PLAN_LIMITS['inicial'],
   }).eq('id', profile.org_id)
 
-  return new Response(JSON.stringify({
+  return json({
     canceled: true,
     refund_amount_cents: refundAmountCents,
     refund_amount_brl: refundAmountCents / 100,
     refund_id: refundId,
     days_remaining: Math.ceil(remainingMs / (1000 * 60 * 60 * 24)),
-  }), {
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-    },
   })
 })
