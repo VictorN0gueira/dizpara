@@ -38,6 +38,7 @@ const schema = z.object({
   city: z.string().optional(),
   state: z.string().max(2, 'Use a sigla (ex: SP)').optional(),
   website: z.string().url('URL inválida').optional().or(z.literal('')),
+  cnpj: z.string().optional().nullable(),
   rating: z.coerce.number().min(0).max(5).optional().or(z.literal('')),
   status: z.enum(['novo', 'em_contato', 'qualificado', 'descartado']),
   tags: z.string().optional(),
@@ -106,7 +107,7 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
     resolver: zodResolver(schema),
     defaultValues: {
       name: '', email: '', phone: '', category: '',
-      address: '', city: '', state: '', website: '',
+      address: '', city: '', state: '', website: '', cnpj: '',
       rating: '', status: defaultStatus ?? 'novo', tags: '',
     },
   })
@@ -122,6 +123,7 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
         city: lead.city ?? '',
         state: lead.state ?? '',
         website: lead.website ?? '',
+        cnpj: lead.cnpj ?? '',
         rating: lead.rating ?? '',
         status: lead.status,
         tags: lead.tags?.join(', ') ?? '',
@@ -170,6 +172,7 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
       city: data.city || null,
       state: data.state ? data.state.toUpperCase() : null,
       website: data.website || null,
+      cnpj: data.cnpj || null,
       rating: data.rating !== '' && data.rating !== undefined ? Number(data.rating) : null,
       status: data.status,
       tags: data.tags ? data.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
@@ -352,6 +355,26 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
                     </div>
                     {errors.website && <p className="text-xs text-destructive">{errors.website.message}</p>}
                   </div>
+                </div>
+
+                {/* CNPJ */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="cnpj" className="text-xs font-medium text-muted-foreground">CNPJ</Label>
+                  <Input
+                    id="cnpj"
+                    placeholder="00.000.000/0001-00"
+                    {...register('cnpj')}
+                    onChange={e => {
+                      const raw = e.target.value.replace(/\D/g, '').slice(0, 14)
+                      let formatted = raw
+                      if (raw.length > 2) formatted = raw.slice(0,2) + '.' + raw.slice(2)
+                      if (raw.length > 5) formatted = formatted.slice(0,6) + '.' + raw.slice(5)
+                      if (raw.length > 8) formatted = formatted.slice(0,10) + '/' + raw.slice(8)
+                      if (raw.length > 12) formatted = formatted.slice(0,15) + '-' + raw.slice(12)
+                      e.target.value = formatted
+                      register('cnpj').onChange(e)
+                    }}
+                  />
                 </div>
               </>
             )}
