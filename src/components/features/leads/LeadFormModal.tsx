@@ -366,12 +366,12 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
                     {...register('cnpj')}
                     onChange={e => {
                       const raw = e.target.value.replace(/\D/g, '').slice(0, 14)
-                      let formatted = raw
-                      if (raw.length > 2) formatted = raw.slice(0,2) + '.' + raw.slice(2)
-                      if (raw.length > 5) formatted = formatted.slice(0,6) + '.' + raw.slice(5)
-                      if (raw.length > 8) formatted = formatted.slice(0,10) + '/' + raw.slice(8)
-                      if (raw.length > 12) formatted = formatted.slice(0,15) + '-' + raw.slice(12)
-                      e.target.value = formatted
+                      let f = raw
+                      if (raw.length > 2)  f = raw.slice(0,2) + '.' + raw.slice(2)
+                      if (raw.length > 5)  f = raw.slice(0,2) + '.' + raw.slice(2,5) + '.' + raw.slice(5)
+                      if (raw.length > 8)  f = raw.slice(0,2) + '.' + raw.slice(2,5) + '.' + raw.slice(5,8) + '/' + raw.slice(8)
+                      if (raw.length > 12) f = raw.slice(0,2) + '.' + raw.slice(2,5) + '.' + raw.slice(5,8) + '/' + raw.slice(8,12) + '-' + raw.slice(12)
+                      e.target.value = f
                       register('cnpj').onChange(e)
                     }}
                   />

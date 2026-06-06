@@ -93,6 +93,23 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Rate limit: máximo 10 consultas de CNPJ por org por minuto
+    // check_rate_limit é security definer; requer service_role para executar
+    const sbService = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+    )
+    const { data: rateOk } = await sbService.rpc('check_rate_limit', {
+      p_key: `enrich_cnpj:${profile.org_id}`,
+      p_max: 10,
+      p_window_seconds: 60,
+    })
+    if (rateOk === false) {
+      return new Response(JSON.stringify({ error: 'Limite de 10 consultas de CNPJ por minuto atingido.' }), {
+        status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
     // Consultar API pública da Receita Federal (via publica.cnpj.ws)
     const cnpjRes = await fetch(`https://publica.cnpj.ws/cnpj/${cnpjClean}`, {
       headers: { 'User-Agent': 'DizPara/1.0 (contato@dizpara.com)' },
