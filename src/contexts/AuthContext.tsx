@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { setSentryUser, clearSentryUser } from '@/lib/sentry'
 
 interface AuthContextValue {
   user: User | null
@@ -48,12 +49,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(session?.user ?? null)
       setLoading(false)
       clearTimeout(timeout)
+      if (session?.user) {
+        setSentryUser(session.user.id, 'loaded-from-org')
+      } else {
+        clearSentryUser()
+      }
     })
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session)
       setUser(session?.user ?? null)
       setLoading(false)
+      if (session?.user) {
+        setSentryUser(session.user.id, 'loaded-from-org')
+      } else {
+        clearSentryUser()
+      }
     })
 
     return () => {

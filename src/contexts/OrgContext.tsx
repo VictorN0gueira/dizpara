@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, ReactNode } from
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase, db } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
+import { Sentry } from '@/lib/sentry'
 import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
@@ -127,6 +128,11 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       setOrg(orgData ?? null)
       setSubscription(subData ?? null)
       setLoading(false)
+
+      if (orgData) {
+        Sentry.setTag('org_id', orgData.id)
+        Sentry.setTag('org_plan', orgData.plan)
+      }
 
       // Inicializa o ref com o plano atual para que mudanças futuras via Realtime
       // possam ser comparadas. Não dispara notificação no carregamento inicial.
