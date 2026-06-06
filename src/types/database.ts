@@ -12,8 +12,10 @@ export type LeadStatus = 'novo' | 'em_contato' | 'qualificado' | 'descartado'
 export type CampaignChannel = 'email' | 'whatsapp'
 export type CampaignStatus = 'rascunho' | 'agendada' | 'enviando' | 'concluida' | 'pausada' | 'erro'
 export type SendSpeed = 'lento' | 'medio' | 'rapido'
-export type CampaignType = 'prospecting' | 'marketing'
+export type CampaignType = 'prospecting' | 'marketing' | 'sequence'
 export type RecipientStatus = 'pendente' | 'processando' | 'enviado' | 'falhou' | 'abriu' | 'clicou'
+export type CampaignStepStatus = 'pending' | 'running' | 'completed' | 'skipped'
+export type StepDelayCondition = 'always' | 'if_not_opened' | 'if_not_clicked' | 'if_not_replied'
 export type LogLevel = 'info' | 'warn' | 'error'
 export type NotificationType = 'info' | 'success' | 'warning' | 'error'
 
@@ -266,6 +268,30 @@ export interface DbCampaignRecipient {
   error_kind: RecipientErrorKind | null
   variant_index: number | null
   created_at: string
+}
+
+export interface DbCampaignStep {
+  id: string
+  campaign_id: string
+  org_id: string
+  step_order: number
+  channel: CampaignChannel
+  subject: string | null
+  body_html: string | null
+  body_text: string | null
+  media_url: string | null
+  media_type: string | null
+  email_config_id: string | null
+  whatsapp_instance_id: string | null
+  delay_hours: number
+  delay_condition: StepDelayCondition
+  status: CampaignStepStatus
+  started_at: string | null
+  completed_at: string | null
+  total_sent: number
+  total_failed: number
+  created_at: string
+  updated_at: string
 }
 
 export interface DbLeadGroup {

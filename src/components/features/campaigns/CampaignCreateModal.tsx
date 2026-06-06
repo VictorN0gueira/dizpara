@@ -32,6 +32,8 @@ import {
   Shuffle,
   FunnelSimple,
   Warning,
+  ArrowsDownUp,
+  Trash,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
@@ -46,7 +48,19 @@ import { Label } from '@/components/ui/label'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed, CampaignType } from '@/types/database'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition } from '@/types/database'
+
+// ── Sequence step definition ──────────────────────────────────────────────────
+export interface SequenceStep {
+  id: string
+  channel: CampaignChannel
+  body_text: string
+  subject: string
+  email_config_id: string
+  whatsapp_instance_id: string
+  delay_hours: number
+  delay_condition: StepDelayCondition
+}
 
 const schema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
@@ -428,7 +442,32 @@ export function CampaignCreateModal({
 }) {
   const { org, canUseWhatsApp, plan } = useOrg()
   const [step, setStep] = useState(0)
-  const [channel, setChannel] = useState<CampaignChannel>(prefill?.channel ?? 'email')
+  const [channel, setChannel] = useState<CampaignChannel>(
+    prefill?.channel === 'whatsapp' ? 'whatsapp' : 'email'
+  )
+  const [isSequence, setIsSequence] = useState(prefill?.campaign_type === 'sequence')
+  const [sequenceSteps, setSequenceSteps] = useState<SequenceStep[]>([
+    {
+      id: crypto.randomUUID(),
+      channel: 'email',
+      body_text: '',
+      subject: '',
+      email_config_id: '',
+      whatsapp_instance_id: '',
+      delay_hours: 0,
+      delay_condition: 'always',
+    },
+    {
+      id: crypto.randomUUID(),
+      channel: 'whatsapp',
+      body_text: '',
+      subject: '',
+      email_config_id: '',
+      whatsapp_instance_id: '',
+      delay_hours: 24,
+      delay_condition: 'if_not_replied',
+    },
+  ])
   const [campaignType, setCampaignType] = useState<CampaignType>(prefill?.campaign_type ?? 'prospecting')
   const [selectedLeads, setSelectedLeads] = useState<Set<string>>(
     () => new Set(prefill?.initialLeadIds ?? [])
@@ -748,22 +787,35 @@ export function CampaignCreateModal({
     if (step === 0) {
       setStep(1)
     } else if (step === 1) {
-      const fields: (keyof FormData)[] = ['name', 'body_text']
-      if (channel === 'email') fields.push('email_config_id', 'subject')
-      else fields.push('whatsapp_instance_id')
-      const ok = await trigger(fields)
-      if (!ok) return
-      // Validação manual de campos obrigatórios por canal (z.string().optional() passa string vazia)
-      if (channel === 'whatsapp' && !watch('whatsapp_instance_id')) {
-        setFieldError('whatsapp_instance_id', { message: 'Selecione uma instância do WhatsApp' })
-        return
+      if (isSequence) {
+        // For sequences: only validate campaign name
+        const ok = await trigger(['name'])
+        if (!ok) return
+        // Validate each step has body_text
+        const emptyStep = sequenceSteps.findIndex(s => !s.body_text.trim())
+        if (emptyStep !== -1) {
+          setError(`Passo ${emptyStep + 1} está sem mensagem.`)
+          return
+        }
+        setStep(isEditing ? 3 : 2)
+      } else {
+        const fields: (keyof FormData)[] = ['name', 'body_text']
+        if (channel === 'email') fields.push('email_config_id', 'subject')
+        else fields.push('whatsapp_instance_id')
+        const ok = await trigger(fields)
+        if (!ok) return
+        // Validação manual de campos obrigatórios por canal (z.string().optional() passa string vazia)
+        if (channel === 'whatsapp' && !watch('whatsapp_instance_id')) {
+          setFieldError('whatsapp_instance_id', { message: 'Selecione uma instância do WhatsApp' })
+          return
+        }
+        if (channel === 'email' && !watch('email_config_id')) {
+          setFieldError('email_config_id', { message: 'Selecione uma configuração de email' })
+          return
+        }
+        // In edit mode skip recipient step (recipients are already saved)
+        setStep(isEditing ? 3 : 2)
       }
-      if (channel === 'email' && !watch('email_config_id')) {
-        setFieldError('email_config_id', { message: 'Selecione uma configuração de email' })
-        return
-      }
-      // In edit mode skip recipient step (recipients are already saved)
-      setStep(isEditing ? 3 : 2)
     } else if (step === 2) {
       if (selectedLeads.size === 0) { setError('Selecione pelo menos 1 lead'); return }
       setStep(3)
@@ -828,13 +880,13 @@ export function CampaignCreateModal({
         const updatePayload: Record<string, unknown> = {
           name: data.name,
           subject: data.subject || null,
-          body_text: variantBodies[0],
-          body_variants: variantBodies.length > 1 ? variantBodies.map(body => ({ body })) : null,
-          email_config_id: data.email_config_id || null,
-          whatsapp_instance_id: data.whatsapp_instance_id || null,
+          body_text: isSequence ? null : variantBodies[0],
+          body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
+          email_config_id: isSequence ? null : (data.email_config_id || null),
+          whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
           status,
           scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
-          campaign_type: campaignType,
+          campaign_type: isSequence ? 'sequence' : campaignType,
           ab_test_sample_pct: variantBodies.length >= 2 ? abTestSamplePct : 20,
           ab_test_eval_hours: variantBodies.length >= 2 ? abTestEvalHours : 24,
           ...antiBanPayload,
@@ -851,23 +903,24 @@ export function CampaignCreateModal({
         if (campErr) throw campErr
       } else {
         // INSERT new campaign
+        const firstStep = isSequence ? sequenceSteps[0] : null
         const { data: campaign, error: campErr } = await db
           .from('campaigns')
           .insert({
             org_id: org!.id,
             name: data.name,
-            channel: data.channel,
-            subject: data.subject || null,
-            body_text: variantBodies[0],
-            body_variants: variantBodies.length > 1 ? variantBodies.map(body => ({ body })) : null,
-            email_config_id: data.email_config_id || null,
-            whatsapp_instance_id: data.whatsapp_instance_id || null,
+            channel: isSequence ? (firstStep?.channel ?? 'email') : data.channel,
+            subject: isSequence ? null : (data.subject || null),
+            body_text: isSequence ? null : variantBodies[0],
+            body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
+            email_config_id: isSequence ? null : (data.email_config_id || null),
+            whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
             total_recipients: selectedLeads.size,
             status,
             scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
-            media_url: uploadedMediaUrl,
-            media_type: uploadedMediaType,
-            campaign_type: campaignType,
+            media_url: isSequence ? null : uploadedMediaUrl,
+            media_type: isSequence ? null : uploadedMediaType,
+            campaign_type: isSequence ? 'sequence' : campaignType,
             ab_test_sample_pct: variantBodies.length >= 2 ? abTestSamplePct : 20,
             ab_test_eval_hours: variantBodies.length >= 2 ? abTestEvalHours : 24,
             ...antiBanPayload,
@@ -877,6 +930,26 @@ export function CampaignCreateModal({
 
         if (campErr) throw campErr
         const campaignId = (campaign as { id: string }).id
+
+        // Insert campaign_steps for sequence campaigns
+        if (isSequence && sequenceSteps.length > 0) {
+          const stepsToInsert = sequenceSteps.map((s, idx) => ({
+            campaign_id: campaignId,
+            org_id: org!.id,
+            step_order: idx + 1,
+            channel: s.channel,
+            subject: s.subject || null,
+            body_text: s.body_text,
+            email_config_id: s.email_config_id || null,
+            whatsapp_instance_id: s.whatsapp_instance_id || null,
+            delay_hours: idx === 0 ? 0 : s.delay_hours,
+            delay_condition: idx === 0 ? 'always' : s.delay_condition,
+            status: idx === 0 ? 'running' : 'pending',
+          }))
+          const { error: stepsErr } = await db.from('campaign_steps').insert(stepsToInsert)
+          if (stepsErr) throw stepsErr
+        }
+
         const recipients = Array.from(selectedLeads).map((lead_id: string) => ({
           campaign_id: campaignId,
           lead_id,
@@ -1043,13 +1116,13 @@ export function CampaignCreateModal({
                     {(['email', 'whatsapp'] as const).map(ch => {
                       const isEmail = ch === 'email'
                       const available = isEmail || canUseWhatsApp
-                      const selected = channel === ch
+                      const selected = !isSequence && channel === ch
                       return (
                         <button
                           key={ch}
                           type="button"
                           disabled={!available}
-                          onClick={() => { setChannel(ch); setValue('channel', ch) }}
+                          onClick={() => { setChannel(ch); setValue('channel', ch); setIsSequence(false) }}
                           className={[
                             'p-5 rounded-2xl border-2 text-left transition-all flex flex-col gap-3 group relative',
                             selected
@@ -1089,6 +1162,31 @@ export function CampaignCreateModal({
                       )
                     })}
                   </div>
+
+                  {/* Sequência Multicanal */}
+                  <button
+                    type="button"
+                    onClick={() => { setIsSequence(true); setValue('channel', 'email') }}
+                    className={[
+                      'w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center gap-4 relative mt-0',
+                      isSequence
+                        ? 'border-purple-500 bg-purple-50 dark:bg-purple-950/20 shadow-lg shadow-purple-500/10'
+                        : 'border-border hover:border-muted-foreground/30 hover:bg-muted/20',
+                    ].join(' ')}
+                  >
+                    {isSequence && (
+                      <div className="absolute top-3 right-3 w-5 h-5 rounded-full bg-purple-500 flex items-center justify-center">
+                        <Check size={11} className="text-white" weight="bold" />
+                      </div>
+                    )}
+                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 transition-colors ${isSequence ? 'bg-purple-500' : 'bg-muted'}`}>
+                      <ArrowsDownUp size={22} className={isSequence ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-sm">Sequência Multicanal</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">Email → WhatsApp em cadência automática com condições de avanço</p>
+                    </div>
+                  </button>
 
                   {/* Campaign type selector */}
                   <div className="mt-5">
@@ -1151,11 +1249,177 @@ export function CampaignCreateModal({
                 <>
                   <div className="space-y-1.5">
                     <Label htmlFor="name">Nome da campanha *</Label>
-                    <Input id="name" {...register('name')} placeholder="Ex: Black Friday 2025" />
+                    <Input id="name" {...register('name')} placeholder="Ex: Sequência Prospecção B2B" />
                     {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
                   </div>
 
-                  {channel === 'email' && (
+                  {/* ── Sequence Builder ── */}
+                  {isSequence && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-semibold flex items-center gap-1.5">
+                          <ArrowsDownUp size={14} className="text-purple-500" />
+                          Passos da sequência
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSequenceSteps(prev => [
+                            ...prev,
+                            {
+                              id: crypto.randomUUID(),
+                              channel: 'email',
+                              body_text: '',
+                              subject: '',
+                              email_config_id: prev[0]?.email_config_id ?? '',
+                              whatsapp_instance_id: prev[0]?.whatsapp_instance_id ?? '',
+                              delay_hours: 24,
+                              delay_condition: 'always',
+                            },
+                          ])}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/30 border border-dashed border-purple-300 dark:border-purple-800 transition-all"
+                        >
+                          <Plus size={11} /> Adicionar passo
+                        </button>
+                      </div>
+
+                      {sequenceSteps.map((seqStep, idx) => (
+                        <div
+                          key={seqStep.id}
+                          className="rounded-2xl border-2 border-border p-4 space-y-3 relative"
+                        >
+                          {/* Step header */}
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-full bg-purple-500 text-white text-xs font-black flex items-center justify-center flex-shrink-0">
+                                {idx + 1}
+                              </div>
+                              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide">
+                                Passo {idx + 1}
+                              </p>
+                            </div>
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSequenceSteps(prev => prev.filter((_, i) => i !== idx))}
+                                className="p-1 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                              >
+                                <Trash size={13} />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Channel toggle */}
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, channel: 'email' } : s))}
+                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                seqStep.channel === 'email'
+                                  ? 'bg-brand-blue text-white shadow-sm'
+                                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                              }`}
+                            >
+                              <EnvelopeSimple size={12} weight="fill" /> Email
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, channel: 'whatsapp' } : s))}
+                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                seqStep.channel === 'whatsapp'
+                                  ? 'bg-green-500 text-white shadow-sm'
+                                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                              }`}
+                            >
+                              <WhatsappLogo size={12} weight="fill" /> WhatsApp
+                            </button>
+                          </div>
+
+                          {/* Config do canal */}
+                          {seqStep.channel === 'email' && (
+                            <>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Conta de email</Label>
+                                <CustomSelect
+                                  value={seqStep.email_config_id}
+                                  onValueChange={v => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, email_config_id: v } : s))}
+                                  placeholder="Selecione uma conta..."
+                                  options={(emailConfigs ?? []).map(c => ({ value: c.id, label: c.name, sublabel: c.from_email }))}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Assunto</Label>
+                                <Input
+                                  value={seqStep.subject}
+                                  onChange={e => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, subject: e.target.value } : s))}
+                                  placeholder="Assunto do email..."
+                                  className="text-sm h-8"
+                                />
+                              </div>
+                            </>
+                          )}
+
+                          {seqStep.channel === 'whatsapp' && (
+                            <div className="space-y-1">
+                              <Label className="text-xs">Instância WhatsApp</Label>
+                              <CustomSelect
+                                value={seqStep.whatsapp_instance_id}
+                                onValueChange={v => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, whatsapp_instance_id: v } : s))}
+                                placeholder="Selecione uma instância..."
+                                options={(whatsappInstances ?? []).map(inst => ({ value: inst.id, label: inst.instance_name, sublabel: inst.phone_number ?? undefined }))}
+                              />
+                            </div>
+                          )}
+
+                          {/* Mensagem */}
+                          <div className="space-y-1">
+                            <Label className="text-xs">Mensagem *</Label>
+                            <textarea
+                              value={seqStep.body_text}
+                              onChange={e => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, body_text: e.target.value } : s))}
+                              rows={3}
+                              placeholder={`Olá {nome},\n\nSua mensagem aqui...`}
+                              className="w-full border border-input rounded-xl px-3 py-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500 resize-none font-mono transition-colors"
+                            />
+                          </div>
+
+                          {/* Delay e condição — somente do passo 2 em diante */}
+                          {idx > 0 && (
+                            <div className="grid grid-cols-2 gap-3 pt-2 border-t">
+                              <div className="space-y-1">
+                                <Label className="text-xs flex items-center gap-1">
+                                  <Clock size={10} /> Aguardar (horas)
+                                </Label>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={8760}
+                                  value={seqStep.delay_hours}
+                                  onChange={e => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, delay_hours: Math.max(0, Number(e.target.value)) } : s))}
+                                  className="text-sm h-8"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Condição de avanço</Label>
+                                <CustomSelect
+                                  value={seqStep.delay_condition}
+                                  onValueChange={v => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, delay_condition: v as StepDelayCondition } : s))}
+                                  options={[
+                                    { value: 'always', label: 'Sempre' },
+                                    { value: 'if_not_opened', label: 'Não abriu o email' },
+                                    { value: 'if_not_clicked', label: 'Não clicou no email' },
+                                    { value: 'if_not_replied', label: 'Não respondeu no WhatsApp' },
+                                  ]}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* ── Single channel message (email or whatsapp) ── */}
+                  {!isSequence && channel === 'email' && (
                     <>
                       <div className="space-y-1.5">
                         <Label>Conta de email *</Label>
@@ -1183,7 +1447,7 @@ export function CampaignCreateModal({
                     </>
                   )}
 
-                  {channel === 'whatsapp' && (
+                  {!isSequence && channel === 'whatsapp' && (
                     <div className="space-y-1.5">
                       <Label>Instância WhatsApp *</Label>
                       <CustomSelect
@@ -1205,6 +1469,8 @@ export function CampaignCreateModal({
                     </div>
                   )}
 
+                  {!isSequence && (
+                  <>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <Label htmlFor="body_text">Mensagem *</Label>
@@ -1358,7 +1624,6 @@ export function CampaignCreateModal({
                     )}
                   </div>
 
-                  {/* Media upload */}
                   <MediaUploadSection
                     mediaFile={mediaFile}
                     mediaPreviewUrl={mediaPreviewUrl}
@@ -1367,6 +1632,8 @@ export function CampaignCreateModal({
                     onRemove={handleRemoveMedia}
                     fileInputRef={fileInputRef as React.RefObject<HTMLInputElement>}
                   />
+                  </>
+                  )}
                 </>
               )}
 
