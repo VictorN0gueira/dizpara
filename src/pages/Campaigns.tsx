@@ -143,7 +143,7 @@ export default function CampaignsPage() {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Não autenticado')
 
-      const isSequence = (campaign as Record<string, unknown>).campaign_type === 'sequence'
+      const isSequence = campaign.campaign_type === 'sequence'
       if (!isSequence) {
         if (campaign.channel === 'whatsapp' && !campaign.whatsapp_instance_id) {
           throw new Error('Nenhuma instância do WhatsApp selecionada. Edite a campanha e selecione uma instância.')
@@ -191,7 +191,7 @@ export default function CampaignsPage() {
     mutationFn: async (campaign: DbCampaign) => {
       const { error } = await db.rpc('resume_campaign', { p_id: campaign.id })
       if (error) throw error
-      const isSeq = (campaign as Record<string, unknown>).campaign_type === 'sequence'
+      const isSeq = campaign.campaign_type === 'sequence'
       // Sequências: o RPC já muda status para 'enviando' e o advance-sequence cron
       // vai processar o próximo step no próximo ciclo. Não precisamos chamar Edge Function.
       // Campanhas simples: chamar send-email/send-whatsapp para retomar imediatamente.
@@ -302,12 +302,18 @@ export default function CampaignsPage() {
     let existingSteps: CampaignPrefill['existingSteps'] = undefined
 
     if (c.campaign_type === 'sequence') {
-      const { data: steps } = await supabase
+      const { data: rawSteps } = await supabase
         .from('campaign_steps')
         .select('id, channel, body_text, subject, email_config_id, whatsapp_instance_id, delay_hours, delay_condition, media_url, media_type')
         .eq('campaign_id', c.id)
         .order('step_order', { ascending: true })
-      existingSteps = (steps ?? []).map(s => ({
+      const steps = (rawSteps ?? []) as Array<{
+        id: string; channel: string | null; body_text: string | null; subject: string | null
+        email_config_id: string | null; whatsapp_instance_id: string | null
+        delay_hours: number; delay_condition: string | null
+        media_url: string | null; media_type: string | null
+      }>
+      existingSteps = steps.map(s => ({
         id: s.id,
         channel: (s.channel ?? 'email') as 'email' | 'whatsapp',
         body_text: s.body_text ?? '',
