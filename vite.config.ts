@@ -1,13 +1,27 @@
 import path from 'path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react-swc'
+import { sentryVitePlugin } from '@sentry/vite-plugin'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    ...(process.env.SENTRY_AUTH_TOKEN
+      ? [
+          sentryVitePlugin({
+            org: process.env.SENTRY_ORG ?? 'dizpara',
+            project: process.env.SENTRY_PROJECT ?? 'dizpara-frontend',
+            authToken: process.env.SENTRY_AUTH_TOKEN,
+            telemetry: false,
+          }),
+        ]
+      : []),
+  ],
+  build: {
+    sourcemap: !!process.env.SENTRY_AUTH_TOKEN,
+  },
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
+    alias: { '@': path.resolve(__dirname, './src') },
   },
   // Sem manualChunks: o split automático do Vite mantém os vendors usados só em
   // rotas lazy (recharts→Dashboard, @dnd-kit→Pipeline) DENTRO dos chunks dessas
