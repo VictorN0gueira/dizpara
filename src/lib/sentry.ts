@@ -23,14 +23,14 @@ export function initSentry() {
   })
 }
 
-export function setSentryUser(userId: string, orgId: string) {
+export function setSentryUser(userId: string, orgId?: string) {
   Sentry.setUser({ id: userId })
-  Sentry.setTag('org_id', orgId)
+  if (orgId) Sentry.setTag('org_id', orgId)
 }
 
 export function clearSentryUser() {
   Sentry.setUser(null)
-  Sentry.setTag('org_id', undefined)
+  Sentry.setTag('org_id', '')
 }
 
 export { Sentry }

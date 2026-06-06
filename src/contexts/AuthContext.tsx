@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
       clearTimeout(timeout)
       if (session?.user) {
-        setSentryUser(session.user.id, 'loaded-from-org')
+        setSentryUser(session.user.id)
       } else {
         clearSentryUser()
       }
@@ -61,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(session?.user ?? null)
       setLoading(false)
       if (session?.user) {
-        setSentryUser(session.user.id, 'loaded-from-org')
+        setSentryUser(session.user.id)
       } else {
         clearSentryUser()
       }

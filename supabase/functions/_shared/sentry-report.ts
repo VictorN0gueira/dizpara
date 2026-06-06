@@ -35,9 +35,17 @@ export async function reportToSentry(error: unknown, ctx: SentryContext): Promis
             type: error instanceof Error ? error.name : 'Error',
             value: message,
             stacktrace: stack ? {
-              frames: stack.split('\n').slice(1).map(line => ({
-                filename: line.trim(), function: line.trim(), in_app: true,
-              })),
+              frames: stack.split('\n').slice(1).map(line => {
+                const trimmed = line.trim()
+                // Deno stack line: "at functionName (file:///path:row:col)" or "at file:///path:row:col"
+                const withParens = trimmed.match(/^at (.+?) \((.+)\)$/)
+                const withoutParens = trimmed.match(/^at (.+)$/)
+                return {
+                  function: withParens?.[1]?.trim() ?? withoutParens?.[1]?.trim() ?? trimmed,
+                  filename: withParens?.[2]?.trim() ?? withoutParens?.[1]?.trim() ?? trimmed,
+                  in_app: true,
+                }
+              }),
             } : undefined,
           }],
         },
