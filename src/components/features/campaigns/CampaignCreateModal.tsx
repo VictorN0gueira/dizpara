@@ -1001,7 +1001,8 @@ export function CampaignCreateModal({
             media_type: stepMediaUrls[idx]?.type ?? s.media_type ?? null,
           }))
 
-          // Delete steps antigos e re-insere — limpo e simples para rascunho/pausada
+          // Delete steps antigos e re-insere — limpo e simples para rascunho/pausada.
+          // Com ON DELETE CASCADE (migration 131), step recipients são deletados junto.
           const { error: delErr } = await db
             .from('campaign_steps')
             .delete()
@@ -1010,6 +1011,16 @@ export function CampaignCreateModal({
 
           const { error: stepsErr } = await db.from('campaign_steps').insert(stepsToUpsert)
           if (stepsErr) throw stepsErr
+
+          // Resetar contadores da campanha: step recipients foram excluídos em cascata
+          // e os contadores de progresso não refletem mais nenhum envio real.
+          await db.from('campaigns').update({
+            sent_count: 0,
+            failed_count: 0,
+            sent_today: 0,
+            started_at: null,
+            completed_at: null,
+          }).eq('id', prefill.id!)
         }
       } else {
         // INSERT new campaign
