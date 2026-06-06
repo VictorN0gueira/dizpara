@@ -43,7 +43,7 @@ const PERMANENT_ERRORS = new Set([
   'invalid_number', 'invalid_format', 'missing_phone',
   'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
 ])
-import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind } from '@/types/database'
+import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null } | null
@@ -122,6 +122,21 @@ export default function CampaignDetailPage() {
     enabled: !!id,
     // Polling de fallback a cada 30s caso o Realtime caia; desativa quando concluída
     refetchInterval: campaign?.status === 'enviando' ? 30_000 : false,
+  })
+
+  // ── Sequence steps (only for sequence campaigns) ──────────────────────────
+  const { data: sequenceSteps } = useQuery<DbCampaignStep[]>({
+    queryKey: ['campaign-steps', id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaign_steps')
+        .select('*')
+        .eq('campaign_id', id!)
+        .order('step_order', { ascending: true })
+      if (error) throw error
+      return (data ?? []) as DbCampaignStep[]
+    },
+    enabled: !!id && campaign?.campaign_type === 'sequence',
   })
 
   // ── Realtime: atualiza destinatários e contadores em tempo real ───────────
@@ -646,6 +661,133 @@ export default function CampaignDetailPage() {
               Vencedor selecionado em {new Date(campaign.ab_winner_selected_at).toLocaleString('pt-BR')}
             </p>
           )}
+        </div>
+      )}
+
+      {/* ── Sequence Steps Timeline ── */}
+      {campaign.campaign_type === 'sequence' && sequenceSteps && sequenceSteps.length > 0 && (
+        <div className="bg-card border rounded-xl p-4 space-y-4">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-950/40 flex items-center justify-center flex-shrink-0">
+              <ArrowClockwise size={14} className="text-purple-600 dark:text-purple-400" weight="fill" />
+            </div>
+            <h3 className="text-sm font-semibold">Timeline da Sequência</h3>
+            <span className="text-[11px] text-muted-foreground ml-auto">
+              {sequenceSteps.filter(s => s.status === 'completed').length} de {sequenceSteps.length} passos concluídos
+            </span>
+          </div>
+
+          <div className="relative">
+            {/* Vertical connector line */}
+            <div className="absolute left-3.5 top-4 bottom-4 w-px bg-border" />
+
+            <div className="space-y-3">
+              {sequenceSteps.map((seqStep, idx) => {
+                const isEmail = seqStep.channel === 'email'
+                const statusColors: Record<string, { bg: string; text: string; border: string }> = {
+                  pending:   { bg: 'bg-muted', text: 'text-muted-foreground', border: 'border-border' },
+                  running:   { bg: 'bg-brand-cyan/10', text: 'text-brand-cyan', border: 'border-brand-cyan/40' },
+                  completed: { bg: 'bg-green-50 dark:bg-green-950/30', text: 'text-green-600', border: 'border-green-200 dark:border-green-800' },
+                  skipped:   { bg: 'bg-muted/50', text: 'text-muted-foreground/60', border: 'border-border/50' },
+                }
+                const sc = statusColors[seqStep.status] ?? statusColors.pending
+                const statusLabels: Record<string, string> = {
+                  pending: 'Aguardando',
+                  running: 'Enviando',
+                  completed: 'Concluído',
+                  skipped: 'Pulado',
+                }
+                const conditionLabels: Record<string, string> = {
+                  always: 'Sempre',
+                  if_not_opened: 'Se não abriu',
+                  if_not_clicked: 'Se não clicou',
+                  if_not_replied: 'Se não respondeu',
+                }
+
+                return (
+                  <div key={seqStep.id} className="flex items-start gap-3 pl-0">
+                    {/* Step indicator dot */}
+                    <div className={`relative z-10 w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 border-2 transition-all ${
+                      seqStep.status === 'completed'
+                        ? 'bg-green-500 border-green-500'
+                        : seqStep.status === 'running'
+                          ? 'bg-brand-cyan border-brand-cyan animate-pulse'
+                          : seqStep.status === 'skipped'
+                            ? 'bg-muted border-border'
+                            : 'bg-background border-border'
+                    }`}>
+                      {seqStep.status === 'completed' ? (
+                        <CheckCircle size={14} className="text-white" weight="fill" />
+                      ) : seqStep.status === 'running' ? (
+                        <div className="w-2.5 h-2.5 rounded-full bg-white animate-spin" style={{ borderTop: '2px solid transparent' }} />
+                      ) : seqStep.status === 'skipped' ? (
+                        <span className="text-[9px] font-bold text-muted-foreground">—</span>
+                      ) : (
+                        <span className="text-[10px] font-bold text-muted-foreground">{idx + 1}</span>
+                      )}
+                    </div>
+
+                    {/* Step card */}
+                    <div className={`flex-1 rounded-xl border p-3 transition-all ${sc.bg} ${sc.border}`}>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <div className={`w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 ${isEmail ? 'bg-brand-blue/15' : 'bg-green-100 dark:bg-green-950/40'}`}>
+                            {isEmail
+                              ? <EnvelopeSimple size={11} className="text-brand-blue" weight="fill" />
+                              : <WhatsappLogo size={11} className="text-green-600" weight="fill" />
+                            }
+                          </div>
+                          <span className="text-xs font-semibold">
+                            Passo {seqStep.step_order} · {isEmail ? 'Email' : 'WhatsApp'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {idx > 0 && (
+                            <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-md">
+                              {conditionLabels[seqStep.delay_condition] ?? seqStep.delay_condition}
+                              {seqStep.delay_hours > 0 && ` · ${seqStep.delay_hours}h`}
+                            </span>
+                          )}
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${sc.text}`}>
+                            {statusLabels[seqStep.status] ?? seqStep.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      {seqStep.body_text && (
+                        <p className="text-[11px] text-muted-foreground mt-2 line-clamp-1 font-mono">
+                          {seqStep.body_text.slice(0, 80)}{seqStep.body_text.length > 80 ? '…' : ''}
+                        </p>
+                      )}
+
+                      {(seqStep.started_at || seqStep.completed_at) && (
+                        <div className="flex gap-3 mt-2 text-[10px] text-muted-foreground/70">
+                          {seqStep.started_at && (
+                            <span>Iniciado: {new Date(seqStep.started_at).toLocaleString('pt-BR')}</span>
+                          )}
+                          {seqStep.completed_at && (
+                            <span>Concluído: {new Date(seqStep.completed_at).toLocaleString('pt-BR')}</span>
+                          )}
+                        </div>
+                      )}
+
+                      {(seqStep.total_sent > 0 || seqStep.total_failed > 0) && (
+                        <div className="flex gap-3 mt-1.5 text-[10px]">
+                          {seqStep.total_sent > 0 && (
+                            <span className="text-green-600 font-semibold">{seqStep.total_sent} enviados</span>
+                          )}
+                          {seqStep.total_failed > 0 && (
+                            <span className="text-destructive font-semibold">{seqStep.total_failed} falhas</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         </div>
       )}
 
