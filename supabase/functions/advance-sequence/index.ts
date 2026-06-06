@@ -8,6 +8,14 @@ const CORS = {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
 
+  const INTERNAL_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+  const internalToken = req.headers.get('X-Internal-Token') ?? ''
+  if (!INTERNAL_TOKEN || internalToken !== INTERNAL_TOKEN) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -108,4 +116,12 @@ async function processStep(supabase: any, step: {
   await supabase.functions.invoke(fnName, {
     body: { campaign_id: step.campaign_id, step_id: step.id },
   })
+
+  await supabase.from('campaign_steps')
+    .update({
+      status: 'completed',
+      completed_at: new Date().toISOString(),
+      total_sent: eligibleLeadIds.length,
+    })
+    .eq('id', step.id)
 }

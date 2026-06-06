@@ -67,3 +67,8 @@ verify_jwt = false
 # a inscrição quebra. Segurança: validação de e-mail + rate limit por IP na função.
 [functions.subscribe-blog]
 verify_jwt = false
+
+# Cron interno que avança sequências de campanha multicanal: chamado pelo pg_cron via
+# X-Internal-Token (sem JWT de usuário). Com verify_jwt=true o cron é bloqueado com 401.
+[functions.advance-sequence]
+verify_jwt = false
