@@ -185,6 +185,36 @@ export default function CampaignDetailPage() {
           }
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'campaign_steps',
+          filter: `campaign_id=eq.${id}`,
+        },
+        (payload) => {
+          qc.setQueryData<DbCampaignStep[]>(['campaign-steps', id], (old) => {
+            if (!old) return old
+            return old.map(s =>
+              s.id === payload.new.id ? { ...s, ...(payload.new as DbCampaignStep) } : s
+            )
+          })
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'campaign_recipients',
+          filter: `campaign_id=eq.${id}`,
+        },
+        () => {
+          // Novos recipients inseridos pelo advance-sequence — recarrega lista
+          qc.invalidateQueries({ queryKey: ['campaign-recipients', id] })
+        }
+      )
       .subscribe()
 
     return () => { supabase.removeChannel(channel) }
@@ -689,6 +719,7 @@ export default function CampaignDetailPage() {
                   running:   { bg: 'bg-brand-cyan/10', text: 'text-brand-cyan', border: 'border-brand-cyan/40' },
                   completed: { bg: 'bg-green-50 dark:bg-green-950/30', text: 'text-green-600', border: 'border-green-200 dark:border-green-800' },
                   skipped:   { bg: 'bg-muted/50', text: 'text-muted-foreground/60', border: 'border-border/50' },
+                  error:     { bg: 'bg-red-50 dark:bg-red-950/20', text: 'text-destructive', border: 'border-destructive/30' },
                 }
                 const sc = statusColors[seqStep.status] ?? statusColors.pending
                 const statusLabels: Record<string, string> = {
@@ -696,6 +727,7 @@ export default function CampaignDetailPage() {
                   running: 'Enviando',
                   completed: 'Concluído',
                   skipped: 'Pulado',
+                  error: 'Erro',
                 }
                 const conditionLabels: Record<string, string> = {
                   always: 'Sempre',
@@ -714,7 +746,9 @@ export default function CampaignDetailPage() {
                           ? 'bg-brand-cyan border-brand-cyan animate-pulse'
                           : seqStep.status === 'skipped'
                             ? 'bg-muted border-border'
-                            : 'bg-background border-border'
+                            : seqStep.status === 'error'
+                              ? 'bg-destructive border-destructive'
+                              : 'bg-background border-border'
                     }`}>
                       {seqStep.status === 'completed' ? (
                         <CheckCircle size={14} className="text-white" weight="fill" />
@@ -722,6 +756,8 @@ export default function CampaignDetailPage() {
                         <div className="w-2.5 h-2.5 rounded-full bg-white animate-spin" style={{ borderTop: '2px solid transparent' }} />
                       ) : seqStep.status === 'skipped' ? (
                         <span className="text-[9px] font-bold text-muted-foreground">—</span>
+                      ) : seqStep.status === 'error' ? (
+                        <XCircle size={14} className="text-white" weight="fill" />
                       ) : (
                         <span className="text-[10px] font-bold text-muted-foreground">{idx + 1}</span>
                       )}

@@ -163,7 +163,17 @@ Deno.serve(async (req) => {
     callerOrgId = profile.org_id
   }
 
-  const { campaign_id, step_id } = await req.json() as { campaign_id: string; step_id?: string }
+  let campaign_id: string | undefined
+  let step_id: string | undefined
+  try {
+    const body = await req.json()
+    campaign_id = body?.campaign_id
+    step_id = body?.step_id
+  } catch {
+    return new Response(JSON.stringify({ error: 'JSON inválido' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
   if (!campaign_id) {
     return new Response(JSON.stringify({ error: 'campaign_id required' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -177,7 +187,7 @@ Deno.serve(async (req) => {
     .eq('id', campaign_id)
     .single()
 
-  if (!campaign || campaign.channel !== 'whatsapp') {
+  if (!campaign || (campaign.campaign_type !== 'sequence' && campaign.channel !== 'whatsapp')) {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada ou não é WhatsApp' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -192,6 +202,7 @@ Deno.serve(async (req) => {
       .from('campaign_steps')
       .select('body_text, media_url, media_type, whatsapp_instances(*)')
       .eq('id', step_id)
+      .eq('campaign_id', campaign_id)
       .single()
     if (!stepRow) {
       return new Response(JSON.stringify({ error: 'Step não encontrado' }), {
@@ -211,6 +222,15 @@ Deno.serve(async (req) => {
   if (callerOrgId !== null && campaign.org_id !== callerOrgId) {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Para sequências disparadas pelo frontend (sem step_id), apenas mudar status para 'enviando'
+  // e deixar o advance-sequence cron processar os steps via get_ready_sequence_steps().
+  if ((campaign as Record<string, unknown>).campaign_type === 'sequence' && !step_id) {
+    await supabase.from('campaigns').update({ status: 'enviando' }).eq('id', campaign_id)
+    return new Response(JSON.stringify({ ok: true, message: 'Sequência iniciada' }), {
+      status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
 
@@ -427,9 +447,32 @@ Deno.serve(async (req) => {
   // Para steps de sequência: usa dados do step (body, media); variantes A/B não se aplicam a steps.
   // Para campanhas regulares: usa dados da campanha como antes.
   // deno-lint-ignore no-explicit-any
-  const mediaUrl = step_id ? (sequenceStep?.media_url ?? null) : ((campaign as any).media_url as string | null ?? null)
+  const rawMediaUrl = step_id ? (sequenceStep?.media_url ?? null) : ((campaign as any).media_url as string | null ?? null)
   // deno-lint-ignore no-explicit-any
   const mediaType = step_id ? (sequenceStep?.media_type ?? null) : ((campaign as any).media_type as string | null ?? null)
+
+  // SSRF guard: rejeitar URLs internas para evitar que a Evolution API acesse recursos internos
+  let mediaUrl = rawMediaUrl
+  if (rawMediaUrl) {
+    try {
+      const u = new URL(rawMediaUrl)
+      const h = u.hostname.toLowerCase()
+      const isInternal =
+        h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
+        /^127\./.test(h) || /^10\./.test(h) ||
+        /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+        h === '169.254.169.254' ||
+        /^::1$/.test(h) || /^fe[89ab][0-9a-f]:/i.test(h) ||
+        /^f[cd][0-9a-f]{2}:/i.test(h) || /^::ffff:/i.test(h)
+      const validProtocol = ['http:', 'https:'].includes(u.protocol)
+      if (isInternal || !validProtocol) {
+        console.warn('[send-whatsapp] mediaUrl bloqueado (SSRF ou protocolo inválido):', rawMediaUrl)
+        mediaUrl = null
+      }
+    } catch {
+      mediaUrl = null
+    }
+  }
   // deno-lint-ignore no-explicit-any
   const bodyVariants = step_id ? null : ((campaign as any).body_variants as { body: string }[] | null)
 
@@ -808,8 +851,7 @@ Deno.serve(async (req) => {
     // Não marcar concluída: a outra invocação vai finalizar quando terminar.
     // (remaining aqui = contagem de 'pendente' + 'processando')
   } else if (!step_id) {
-    // Tudo enviado + campanha regular (não-sequência) → finalizar campanha.
-    // Para steps de sequência, o advance-sequence é quem marca steps/campanha concluídos.
+    // Campanha regular (não-sequência): finalizar aqui
     const { data: finalCampaign } = await supabase
       .from('campaigns')
       .select('sent_count, failed_count, total_recipients')
@@ -827,6 +869,43 @@ Deno.serve(async (req) => {
       finalCampaign?.sent_count ?? campaign.sent_count + sent,
       finalCampaign?.failed_count ?? campaign.failed_count + failed,
     )
+  } else if (step_id) {
+    // Step de sequência com múltiplos lotes: último lote termina aqui.
+    const { count: realSent } = await supabase
+      .from('campaign_recipients')
+      .select('*', { count: 'exact', head: true })
+      .eq('campaign_id', campaign_id)
+      .eq('step_id', step_id)
+      .eq('status', 'enviado')
+
+    await supabase.from('campaign_steps')
+      .update({ status: 'completed', completed_at: new Date().toISOString(), total_sent: realSent ?? 0 })
+      .eq('id', step_id)
+      .eq('status', 'running')
+
+    const { count: pendingOrRunning } = await supabase
+      .from('campaign_steps')
+      .select('*', { count: 'exact', head: true })
+      .eq('campaign_id', campaign_id)
+      .not('status', 'in', '("completed","skipped")')
+
+    if (pendingOrRunning === 0) {
+      await supabase.from('campaigns').update({
+        status: 'concluida',
+        completed_at: new Date().toISOString(),
+      }).eq('id', campaign_id).eq('status', 'enviando')
+      const { data: finalCampaign } = await supabase
+        .from('campaigns')
+        .select('sent_count, failed_count, total_recipients')
+        .eq('id', campaign_id)
+        .single()
+      await insertCompletionNotification(
+        supabase,
+        campaign,
+        finalCampaign?.sent_count ?? campaign.sent_count + sent,
+        finalCampaign?.failed_count ?? campaign.failed_count + failed,
+      )
+    }
   }
 
   return new Response(JSON.stringify({ sent, failed, remaining: pendingCount ?? 0 }), {

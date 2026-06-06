@@ -177,7 +177,7 @@ Deno.serve(async (req) => {
     .eq('id', campaign_id)
     .single()
 
-  if (!campaign || campaign.channel !== 'email') {
+  if (!campaign || (campaign.campaign_type !== 'sequence' && campaign.channel !== 'email')) {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -195,6 +195,15 @@ Deno.serve(async (req) => {
     if (subGuard) return subGuard
   }
 
+  // Para sequências disparadas pelo frontend (sem step_id), apenas mudar status para 'enviando'
+  // e deixar o advance-sequence cron processar os steps via get_ready_sequence_steps().
+  if ((campaign as Record<string, unknown>).campaign_type === 'sequence' && !step_id) {
+    await supabase.from('campaigns').update({ status: 'enviando' }).eq('id', campaign_id)
+    return new Response(JSON.stringify({ ok: true, message: 'Sequência iniciada' }), {
+      status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
   // Para campanhas de sequência: buscar dados do step (body_text, subject, email_config)
   type EmailConfigRow = typeof campaign.email_configs
   let sequenceStep: {
@@ -210,6 +219,7 @@ Deno.serve(async (req) => {
       .from('campaign_steps')
       .select('body_text, body_html, subject, email_config_id, email_configs(*)')
       .eq('id', step_id)
+      .eq('campaign_id', campaign_id)
       .single()
     if (stepErr || !stepRow) {
       return new Response(JSON.stringify({ error: 'Step não encontrado' }), {
@@ -722,9 +732,53 @@ Deno.serve(async (req) => {
       type: totalFailed > 0 ? 'warning' : 'success',
       link: `/campaigns/${campaign.id}`,
     })
+  } else if (step_id) {
+    // Step de sequência com múltiplos lotes: último lote termina aqui.
+    // Marcar step como 'completed' e verificar se toda a sequência acabou.
+    // (.eq('status', 'running') evita duplo-update se advance-sequence já marcou)
+    const { count: realSent } = await supabase
+      .from('campaign_recipients')
+      .select('*', { count: 'exact', head: true })
+      .eq('campaign_id', campaign_id)
+      .eq('step_id', step_id)
+      .eq('status', 'enviado')
+
+    await supabase.from('campaign_steps')
+      .update({ status: 'completed', completed_at: new Date().toISOString(), total_sent: realSent ?? 0 })
+      .eq('id', step_id)
+      .eq('status', 'running')
+
+    const { count: pendingOrRunning } = await supabase
+      .from('campaign_steps')
+      .select('*', { count: 'exact', head: true })
+      .eq('campaign_id', campaign_id)
+      .not('status', 'in', '("completed","skipped")')
+
+    if (pendingOrRunning === 0) {
+      const { data: finalCampaign } = await supabase
+        .from('campaigns')
+        .select('name, org_id, sent_count, failed_count, total_recipients')
+        .eq('id', campaign_id)
+        .single()
+      await supabase.from('campaigns').update({
+        status: 'concluida',
+        completed_at: new Date().toISOString(),
+      }).eq('id', campaign_id).eq('status', 'enviando')
+      if (finalCampaign) {
+        const totalSent = finalCampaign.sent_count ?? 0
+        const totalFailed = finalCampaign.failed_count ?? 0
+        const totalRecipients = finalCampaign.total_recipients ?? totalSent + totalFailed
+        const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+        await supabase.from('notifications').insert({
+          org_id: finalCampaign.org_id,
+          title: `Campanha "${finalCampaign.name}" finalizada`,
+          body: `Sequência concluída: ${totalSent} de ${totalRecipients} envios${failNote}.`,
+          type: totalFailed > 0 ? 'warning' : 'success',
+          link: `/campaigns/${campaign_id}`,
+        })
+      }
+    }
   }
-  // Para steps de sequência, a marcação de concluída é feita pelo advance-sequence
-  // após verificar que todos os steps terminaram
 
   return new Response(JSON.stringify({ sent, failed, remaining: count ?? 0 }), {
     headers: { ...CORS, 'Content-Type': 'application/json' },

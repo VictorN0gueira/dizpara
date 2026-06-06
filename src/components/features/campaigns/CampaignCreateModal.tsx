@@ -94,6 +94,7 @@ export interface CampaignPrefill {
   end_at?: string | null
   campaign_type?: CampaignType
   initialLeadIds?: string[]
+  existingSteps?: SequenceStep[]
 }
 
 const VARIABLES: { tag: string; label: string; desc: string }[] = [
@@ -448,28 +449,32 @@ export function CampaignCreateModal({
     prefill?.channel === 'whatsapp' ? 'whatsapp' : 'email'
   )
   const [isSequence, setIsSequence] = useState(prefill?.campaign_type === 'sequence')
-  const [sequenceSteps, setSequenceSteps] = useState<SequenceStep[]>([
-    {
-      id: crypto.randomUUID(),
-      channel: 'email',
-      body_text: '',
-      subject: '',
-      email_config_id: '',
-      whatsapp_instance_id: '',
-      delay_hours: 0,
-      delay_condition: 'always',
-    },
-    {
-      id: crypto.randomUUID(),
-      channel: 'whatsapp',
-      body_text: '',
-      subject: '',
-      email_config_id: '',
-      whatsapp_instance_id: '',
-      delay_hours: 24,
-      delay_condition: 'if_not_replied',
-    },
-  ])
+  const [sequenceSteps, setSequenceSteps] = useState<SequenceStep[]>(
+    prefill?.existingSteps && prefill.existingSteps.length > 0
+      ? prefill.existingSteps
+      : [
+          {
+            id: crypto.randomUUID(),
+            channel: 'email',
+            body_text: '',
+            subject: '',
+            email_config_id: '',
+            whatsapp_instance_id: '',
+            delay_hours: 0,
+            delay_condition: 'always',
+          },
+          {
+            id: crypto.randomUUID(),
+            channel: 'whatsapp',
+            body_text: '',
+            subject: '',
+            email_config_id: '',
+            whatsapp_instance_id: '',
+            delay_hours: 24,
+            delay_condition: 'if_not_replied',
+          },
+        ]
+  )
   const [campaignType, setCampaignType] = useState<CampaignType>(prefill?.campaign_type ?? 'prospecting')
   const [selectedLeads, setSelectedLeads] = useState<Set<string>>(
     () => new Set(prefill?.initialLeadIds ?? [])
@@ -618,6 +623,18 @@ export function CampaignCreateModal({
     if (!warmup?.isWarmup || !dailyLimitEnabled) return
     setDailyLimit(prev => Math.min(prev, warmup.maxPerDay))
   }, [warmup?.isWarmup, warmup?.maxPerDay, dailyLimitEnabled])
+
+  // Reseta condições de avanço inválidas quando o canal de um step anterior muda.
+  // Mantido fora do render para evitar setState dentro de IIFE (React warning + loop infinito).
+  useEffect(() => {
+    setSequenceSteps(prev => prev.map((s, idx) => {
+      if (idx === 0) return s
+      const prevChannel = prev[idx - 1]?.channel ?? 'email'
+      const valid = ['always', ...(prevChannel === 'email' ? ['if_not_opened', 'if_not_clicked'] : []), ...(prevChannel === 'whatsapp' ? ['if_not_replied'] : [])]
+      return valid.includes(s.delay_condition) ? s : { ...s, delay_condition: 'always' as const }
+    }))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sequenceSteps.map(s => s.channel).join(',')])
 
   const { data: leads } = useQuery<DbLead[]>({
     queryKey: ['leads-all', org?.id, leadSearch],
@@ -943,6 +960,55 @@ export function CampaignCreateModal({
           .update(updatePayload)
           .eq('id', prefill.id)
         if (campErr) throw campErr
+
+        // Para sequências em edição: substituir os steps existentes
+        if (isSequence && sequenceSteps.length > 0) {
+          // Upload de novas mídias de step
+          const stepMediaUrls: Record<number, { url: string; type: string }> = {}
+          for (const [idxStr, media] of Object.entries(seqStepMedia)) {
+            const idx = Number(idxStr)
+            if (!media?.file) continue
+            try {
+              const ext = media.file.name.split('.').pop() ?? 'bin'
+              const path = `${org!.id}/step-${idx}-${Date.now()}.${ext}`
+              const { error: uploadErr } = await supabase.storage
+                .from('campaign-media')
+                .upload(path, media.file, { contentType: media.file.type, upsert: false })
+              if (uploadErr) throw new Error(`Erro ao enviar mídia do step ${idx + 1}: ${uploadErr.message}`)
+              const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
+              stepMediaUrls[idx] = { url: publicUrl, type: media.type }
+            } catch (uploadErr) {
+              throw uploadErr
+            }
+          }
+
+          // Monta o novo conjunto de steps — preserva media_url existente se não houver novo upload
+          const stepsToUpsert = sequenceSteps.map((s, idx) => ({
+            campaign_id: prefill.id!,
+            org_id: org!.id,
+            step_order: idx + 1,
+            channel: s.channel,
+            subject: s.subject || null,
+            body_text: s.body_text,
+            email_config_id: s.email_config_id || null,
+            whatsapp_instance_id: s.whatsapp_instance_id || null,
+            delay_hours: idx === 0 ? 0 : s.delay_hours,
+            delay_condition: idx === 0 ? 'always' : s.delay_condition,
+            status: 'pending',
+            media_url: stepMediaUrls[idx]?.url ?? s.media_url ?? null,
+            media_type: stepMediaUrls[idx]?.type ?? s.media_type ?? null,
+          }))
+
+          // Delete steps antigos e re-insere — limpo e simples para rascunho/pausada
+          const { error: delErr } = await db
+            .from('campaign_steps')
+            .delete()
+            .eq('campaign_id', prefill.id!)
+          if (delErr) throw delErr
+
+          const { error: stepsErr } = await db.from('campaign_steps').insert(stepsToUpsert)
+          if (stepsErr) throw stepsErr
+        }
       } else {
         // INSERT new campaign
         const firstStep = isSequence ? sequenceSteps[0] : null
@@ -1500,13 +1566,9 @@ export function CampaignCreateModal({
                                       { value: 'if_not_replied', label: 'Não respondeu (WA)' },
                                     ] : []),
                                   ]
-                                  // Se condição atual não é válida para o canal, resetar para 'always'
+                                  // Se condição atual não é válida para o canal, exibir 'always' como fallback
+                                  // (o useEffect acima persiste o reset quando o canal muda)
                                   const currentValid = condOptions.some(o => o.value === seqStep.delay_condition)
-                                  if (!currentValid) {
-                                    setTimeout(() => setSequenceSteps(prev => prev.map((s, i) =>
-                                      i === idx ? { ...s, delay_condition: 'always' } : s
-                                    )), 0)
-                                  }
                                   return (
                                     <CustomSelect
                                       size="sm"
@@ -1525,7 +1587,7 @@ export function CampaignCreateModal({
                             <div className="pt-2 border-t">
                               <input
                                 type="file"
-                                accept="image/*,video/mp4,video/quicktime,application/pdf,.doc,.docx"
+                                accept={seqStep.channel === 'email' ? 'image/*,application/pdf,.doc,.docx' : 'image/*,video/mp4,video/quicktime,application/pdf,.doc,.docx'}
                                 className="hidden"
                                 id={`step-media-${idx}`}
                                 onChange={e => handleStepMediaSelect(idx, e)}

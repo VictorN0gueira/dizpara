@@ -75,12 +75,47 @@ async function processStep(supabase: any, step: {
   if (step.delay_condition === 'always') {
     eligibleLeadIds = allRecipients.map((r: { lead_id: string }) => r.lead_id)
   } else if (step.delay_condition === 'if_not_opened') {
+    // Buscar recipients do step ANTERIOR que já abriram ou clicaram.
+    // Os recipients raiz (step_id IS NULL) nunca recebem status 'abriu'/'clicou' —
+    // esses status são gravados apenas nos recipients de step pelo webhook de tracking.
+    const { data: prevStep } = await supabase
+      .from('campaign_steps')
+      .select('id')
+      .eq('campaign_id', step.campaign_id)
+      .eq('step_order', step.step_order - 1)
+      .single()
+    let openedOrClickedIds = new Set<string>()
+    if (prevStep?.id) {
+      const { data: engaged } = await supabase
+        .from('campaign_recipients')
+        .select('lead_id')
+        .eq('campaign_id', step.campaign_id)
+        .eq('step_id', prevStep.id)
+        .in('status', ['abriu', 'clicou'])
+      openedOrClickedIds = new Set((engaged ?? []).map((r: { lead_id: string }) => r.lead_id))
+    }
     eligibleLeadIds = allRecipients
-      .filter((r: { status: string }) => !['abriu', 'clicou'].includes(r.status))
+      .filter((r: { lead_id: string }) => !openedOrClickedIds.has(r.lead_id))
       .map((r: { lead_id: string }) => r.lead_id)
   } else if (step.delay_condition === 'if_not_clicked') {
+    const { data: prevStep } = await supabase
+      .from('campaign_steps')
+      .select('id')
+      .eq('campaign_id', step.campaign_id)
+      .eq('step_order', step.step_order - 1)
+      .single()
+    let clickedIds = new Set<string>()
+    if (prevStep?.id) {
+      const { data: clicked } = await supabase
+        .from('campaign_recipients')
+        .select('lead_id')
+        .eq('campaign_id', step.campaign_id)
+        .eq('step_id', prevStep.id)
+        .eq('status', 'clicou')
+      clickedIds = new Set((clicked ?? []).map((r: { lead_id: string }) => r.lead_id))
+    }
     eligibleLeadIds = allRecipients
-      .filter((r: { status: string }) => r.status !== 'clicou')
+      .filter((r: { lead_id: string }) => !clickedIds.has(r.lead_id))
       .map((r: { lead_id: string }) => r.lead_id)
   } else if (step.delay_condition === 'if_not_replied') {
     // Buscar data de conclusão do step anterior como corte temporal
@@ -153,43 +188,64 @@ async function processStep(supabase: any, step: {
     return
   }
 
-  await supabase.from('campaign_steps')
-    .update({
-      status: 'completed',
-      completed_at: new Date().toISOString(),
-      total_sent: eligibleLeadIds.length,
-    })
-    .eq('id', step.id)
-
-  // Verificar se todos os steps foram finalizados — se sim, marcar campanha como concluída
-  const { count: pendingOrRunning } = await supabase
-    .from('campaign_steps')
+  // Só marcar 'completed' se todos os recipients já foram processados no primeiro lote.
+  // Para campanhas com >BATCH_SIZE leads, o sender ainda está processando em background
+  // via scheduleNextBatch — nesse caso o próprio sender marcará o step quando terminar.
+  const { count: stillPending } = await supabase
+    .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', step.campaign_id)
-    .not('status', 'in', '("completed","skipped")')
+    .eq('step_id', step.id)
+    .in('status', ['pendente', 'processando'])
 
-  if (pendingOrRunning === 0) {
-    const { data: finalCampaign } = await supabase
-      .from('campaigns')
-      .select('name, org_id, sent_count, failed_count, total_recipients')
-      .eq('id', step.campaign_id)
-      .single()
-    await supabase.from('campaigns').update({
-      status: 'concluida',
-      completed_at: new Date().toISOString(),
-    }).eq('id', step.campaign_id)
-    if (finalCampaign) {
-      const totalSent = finalCampaign.sent_count ?? 0
-      const totalFailed = finalCampaign.failed_count ?? 0
-      const totalRecipients = finalCampaign.total_recipients ?? totalSent + totalFailed
-      const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
-      await supabase.from('notifications').insert({
-        org_id: finalCampaign.org_id,
-        title: `Campanha "${finalCampaign.name}" finalizada`,
-        body: `Sequência concluída: ${totalSent} de ${totalRecipients} envios${failNote}.`,
-        type: totalFailed > 0 ? 'warning' : 'success',
-        link: `/campaigns/${step.campaign_id}`,
+  if (!stillPending || stillPending === 0) {
+    const { count: realSent } = await supabase
+      .from('campaign_recipients')
+      .select('*', { count: 'exact', head: true })
+      .eq('campaign_id', step.campaign_id)
+      .eq('step_id', step.id)
+      .eq('status', 'enviado')
+
+    await supabase.from('campaign_steps')
+      .update({
+        status: 'completed',
+        completed_at: new Date().toISOString(),
+        total_sent: realSent ?? 0,
       })
+      .eq('id', step.id)
+      .eq('status', 'running')
+
+    // Verificar se todos os steps foram finalizados
+    const { count: pendingOrRunning } = await supabase
+      .from('campaign_steps')
+      .select('*', { count: 'exact', head: true })
+      .eq('campaign_id', step.campaign_id)
+      .not('status', 'in', '("completed","skipped")')
+
+    if (pendingOrRunning === 0) {
+      const { data: finalCampaign } = await supabase
+        .from('campaigns')
+        .select('name, org_id, sent_count, failed_count, total_recipients')
+        .eq('id', step.campaign_id)
+        .single()
+      await supabase.from('campaigns').update({
+        status: 'concluida',
+        completed_at: new Date().toISOString(),
+      }).eq('id', step.campaign_id).eq('status', 'enviando')
+      if (finalCampaign) {
+        const totalSent = finalCampaign.sent_count ?? 0
+        const totalFailed = finalCampaign.failed_count ?? 0
+        const totalRecipients = finalCampaign.total_recipients ?? totalSent + totalFailed
+        const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+        await supabase.from('notifications').insert({
+          org_id: finalCampaign.org_id,
+          title: `Campanha "${finalCampaign.name}" finalizada`,
+          body: `Sequência concluída: ${totalSent} de ${totalRecipients} envios${failNote}.`,
+          type: totalFailed > 0 ? 'warning' : 'success',
+          link: `/campaigns/${step.campaign_id}`,
+        })
+      }
     }
   }
+  // Se ainda há pendentes, o sender marcará o step como 'completed' ao terminar o último lote
 }

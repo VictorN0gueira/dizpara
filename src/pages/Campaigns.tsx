@@ -25,6 +25,7 @@ import {
   List,
   Play,
   Pause,
+  ArrowsClockwise,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -142,13 +143,18 @@ export default function CampaignsPage() {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Não autenticado')
 
-      if (campaign.channel === 'whatsapp' && !campaign.whatsapp_instance_id) {
-        throw new Error('Nenhuma instância do WhatsApp selecionada. Edite a campanha e selecione uma instância.')
-      }
-      if (campaign.channel === 'email' && !campaign.email_config_id) {
-        throw new Error('Nenhuma configuração de email selecionada. Edite a campanha e configure o remetente.')
+      const isSequence = (campaign as Record<string, unknown>).campaign_type === 'sequence'
+      if (!isSequence) {
+        if (campaign.channel === 'whatsapp' && !campaign.whatsapp_instance_id) {
+          throw new Error('Nenhuma instância do WhatsApp selecionada. Edite a campanha e selecione uma instância.')
+        }
+        if (campaign.channel === 'email' && !campaign.email_config_id) {
+          throw new Error('Nenhuma configuração de email selecionada. Edite a campanha e configure o remetente.')
+        }
       }
 
+      // Sequências: chamar send-email/send-whatsapp apenas muda status → 'enviando'
+      // e o advance-sequence cron processa os steps. Campanhas simples: comportamento normal.
       const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
       // Fire-and-forget — edge function pode demorar minutos (anti-ban lento).
@@ -185,15 +191,21 @@ export default function CampaignsPage() {
     mutationFn: async (campaign: DbCampaign) => {
       const { error } = await db.rpc('resume_campaign', { p_id: campaign.id })
       if (error) throw error
-      const { data: { session } } = await supabase.auth.getSession()
-      if (session) {
-        const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
-        const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-        fetch(`${supabaseUrl}/functions/v1/${fn}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
-          body: JSON.stringify({ campaign_id: campaign.id }),
-        }).catch(() => {})
+      const isSeq = (campaign as Record<string, unknown>).campaign_type === 'sequence'
+      // Sequências: o RPC já muda status para 'enviando' e o advance-sequence cron
+      // vai processar o próximo step no próximo ciclo. Não precisamos chamar Edge Function.
+      // Campanhas simples: chamar send-email/send-whatsapp para retomar imediatamente.
+      if (!isSeq) {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (session) {
+          const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+          const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+          fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+            body: JSON.stringify({ campaign_id: campaign.id }),
+          }).catch(() => {})
+        }
       }
     },
     onMutate: (campaign) => {
@@ -286,7 +298,29 @@ export default function CampaignsPage() {
     setShowCreate(true)
   }
 
-  function handleEdit(c: DbCampaign) {
+  async function handleEdit(c: DbCampaign) {
+    let existingSteps: CampaignPrefill['existingSteps'] = undefined
+
+    if (c.campaign_type === 'sequence') {
+      const { data: steps } = await supabase
+        .from('campaign_steps')
+        .select('id, channel, body_text, subject, email_config_id, whatsapp_instance_id, delay_hours, delay_condition, media_url, media_type')
+        .eq('campaign_id', c.id)
+        .order('step_order', { ascending: true })
+      existingSteps = (steps ?? []).map(s => ({
+        id: s.id,
+        channel: (s.channel ?? 'email') as 'email' | 'whatsapp',
+        body_text: s.body_text ?? '',
+        subject: s.subject ?? '',
+        email_config_id: s.email_config_id ?? '',
+        whatsapp_instance_id: s.whatsapp_instance_id ?? '',
+        delay_hours: s.delay_hours ?? 0,
+        delay_condition: (s.delay_condition ?? 'always') as 'always' | 'if_not_opened' | 'if_not_clicked' | 'if_not_replied',
+        media_url: s.media_url ?? undefined,
+        media_type: s.media_type ?? undefined,
+      }))
+    }
+
     setPrefill({
       id: c.id,
       name: c.name,
@@ -304,6 +338,7 @@ export default function CampaignsPage() {
       work_hours_end: c.work_hours_end,
       end_at: c.end_at ?? undefined,
       campaign_type: c.campaign_type,
+      existingSteps,
     })
     setShowCreate(true)
   }
@@ -519,7 +554,11 @@ export default function CampaignsPage() {
                         <span className={`text-xs font-medium flex-shrink-0 ${sc.text}`}>{sc.label}</span>
                       </div>
                       <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                        {c.channel === 'whatsapp' ? (
+                        {c.campaign_type === 'sequence' ? (
+                          <span className="flex items-center gap-1 text-purple-600 dark:text-purple-400">
+                            <ArrowsClockwise size={11} weight="bold" /> Sequência
+                          </span>
+                        ) : c.channel === 'whatsapp' ? (
                           <span className="flex items-center gap-1">
                             <WhatsappLogo size={11} className="text-green-500" /> WhatsApp
                           </span>
@@ -660,11 +699,15 @@ function CampaignRow({
     <div className="flex items-center gap-4 px-5 py-4 hover:bg-muted/20 transition-colors group">
       {/* Channel icon */}
       <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-        isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
+        c.campaign_type === 'sequence'
+          ? 'bg-purple-100 dark:bg-purple-950/40'
+          : isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
       }`}>
-        {isEmail
-          ? <EnvelopeSimple size={18} className="text-brand-blue" weight="fill" />
-          : <WhatsappLogo size={18} className="text-green-600" weight="fill" />
+        {c.campaign_type === 'sequence'
+          ? <ArrowsClockwise size={18} className="text-purple-600 dark:text-purple-400" weight="bold" />
+          : isEmail
+            ? <EnvelopeSimple size={18} className="text-brand-blue" weight="fill" />
+            : <WhatsappLogo size={18} className="text-green-600" weight="fill" />
         }
       </div>
 
@@ -679,7 +722,12 @@ function CampaignRow({
           <span className="text-[10px] text-muted-foreground/60 px-1.5 py-0.5 bg-muted/50 rounded-full">
             {isEmail ? 'Email' : 'WhatsApp'}
           </span>
-          {c.campaign_type === 'marketing' ? (
+          {c.campaign_type === 'sequence' ? (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400">
+              <ArrowsClockwise size={9} weight="bold" />
+              Sequência
+            </span>
+          ) : c.campaign_type === 'marketing' ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-brand-blue/10 text-brand-blue">
               <MegaphoneSimple size={9} weight="fill" />
               Marketing
