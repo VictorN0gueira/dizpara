@@ -574,12 +574,21 @@ export default function CampaignDetailPage() {
       {/* ── A/B Test variant breakdown ── */}
       {hasVariants && variantStats && Object.keys(variantStats).length > 0 && (
         <div className="bg-card border rounded-xl p-4 space-y-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Shuffle size={14} className="text-brand-blue" />
             <h3 className="text-sm font-semibold">Resultado do Teste A/B</h3>
             {abWinner != null && (
               <span className="flex items-center gap-1 text-[11px] font-bold text-amber-600 bg-amber-100 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
                 <Trophy size={10} weight="fill" /> Vencedor: {String.fromCharCode(65 + abWinner)}
+              </span>
+            )}
+            {campaign.ab_winner_selected_at ? (
+              <span className="text-[10px] bg-green-500/15 text-green-600 dark:text-green-400 font-bold px-2 py-0.5 rounded-full">
+                Selecionado automaticamente
+              </span>
+            ) : abWinner == null && (
+              <span className="text-[10px] bg-purple-500/15 text-purple-600 dark:text-purple-400 font-medium px-2 py-0.5 rounded-full">
+                Aguardando {campaign.ab_test_eval_hours ?? 24}h
               </span>
             )}
           </div>
@@ -629,7 +638,12 @@ export default function CampaignDetailPage() {
           {abWinner == null && (
             <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
               <Shuffle size={10} />
-              Envio distribuído entre as variantes. O vencedor é eleito automaticamente ao atingir 30% dos envios.
+              {`Enviando variantes para ${campaign.ab_test_sample_pct ?? 20}% do público. Vencedor selecionado automaticamente após ${campaign.ab_test_eval_hours ?? 24}h.`}
+            </p>
+          )}
+          {campaign.ab_winner_selected_at && (
+            <p className="text-xs text-muted-foreground">
+              Vencedor selecionado em {new Date(campaign.ab_winner_selected_at).toLocaleString('pt-BR')}
             </p>
           )}
         </div>

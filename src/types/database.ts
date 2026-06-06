@@ -223,6 +223,9 @@ export interface DbCampaign {
   pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | null
   body_variants: { body: string }[] | null
   ab_winner_variant: number | null
+  ab_test_sample_pct: number
+  ab_test_eval_hours: number
+  ab_winner_selected_at: string | null
   open_count: number
   click_count: number
   campaign_type: CampaignType
