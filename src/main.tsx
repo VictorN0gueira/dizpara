@@ -6,39 +6,60 @@ import { AuthProvider } from '@/contexts/AuthContext'
 import { OrgProvider } from '@/contexts/OrgContext'
 import { PlanChangeNotification } from '@/components/PlanChangeNotification'
 import { maybeLoadGA } from '@/lib/analytics'
+import { initSentry, Sentry } from '@/lib/sentry'
 import App from './App'
 import './index.css'
 
 // Google Analytics — carrega só se o usuário já consentiu (LGPD/opt-in).
 maybeLoadGA()
+initSentry()
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: {
-      staleTime: 30_000,          // 30 s — dados ficam frescos o suficiente sem re-fetch excessivo
-      retry: 1,
-      refetchOnWindowFocus: true, // re-fetch automático ao voltar para a aba
-    },
+    queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true },
   },
 })
 
+function FallbackComponent({ error }: { error: unknown }) {
+  const message = error instanceof Error ? error.message : String(error)
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="text-center max-w-md px-4">
+        <p className="text-2xl font-bold text-foreground mb-2">Algo deu errado</p>
+        <p className="text-sm text-muted-foreground mb-6">
+          O erro foi registrado automaticamente. Recarregue a página para continuar.
+        </p>
+        <button
+          onClick={() => window.location.reload()}
+          className="px-4 py-2 bg-brand-blue text-white rounded-lg text-sm font-semibold"
+        >
+          Recarregar
+        </button>
+        {import.meta.env.DEV && (
+          <pre className="mt-4 text-xs text-left bg-muted p-3 rounded overflow-auto max-h-40">
+            {message}
+          </pre>
+        )}
+      </div>
+    </div>
+  )
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <OrgProvider>
-          <App />
-          <PlanChangeNotification />
-          <Toaster
-            position="bottom-right"
-            toastOptions={{
-              style: {
-                fontFamily: 'Montserrat, sans-serif',
-              },
-            }}
-          />
-        </OrgProvider>
-      </AuthProvider>
-    </QueryClientProvider>
+    <Sentry.ErrorBoundary fallback={FallbackComponent} showDialog={false}>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <OrgProvider>
+            <App />
+            <PlanChangeNotification />
+            <Toaster
+              position="bottom-right"
+              toastOptions={{ style: { fontFamily: 'Montserrat, sans-serif' } }}
+            />
+          </OrgProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    </Sentry.ErrorBoundary>
   </StrictMode>,
 )
