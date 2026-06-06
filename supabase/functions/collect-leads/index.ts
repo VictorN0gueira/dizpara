@@ -208,17 +208,21 @@ async function getPlacesWithCache(
   locationText: string | undefined,
   orgId: string,
   // deno-lint-ignore no-explicit-any
-  sb: any,
+  svcClient: any,
   mapsKey: string,
 ): Promise<PlaceLookupResult> {
   const hash = await sha256hex(`${queryText.toLowerCase().trim()}|${(locationText ?? '').toLowerCase().trim()}`)
 
-  const { data: cached } = await sb
+  // Usa service role para bypassar RLS no cache — os dados são públicos (Google Maps)
+  // e o isolamento de org é garantido pelo filtro org_id na query.
+  const { data: cached, error: cacheReadErr } = await svcClient
     .from('lead_search_cache')
     .select('place_data, searched_at')
     .eq('org_id', orgId)
     .eq('query_hash', hash)
     .maybeSingle()
+
+  if (cacheReadErr) console.warn('[collect-leads] cache read error:', cacheReadErr.message)
 
   if (cached?.place_data?.length > 0) {
     const ageDays = (Date.now() - new Date(cached.searched_at).getTime()) / 86_400_000
@@ -234,10 +238,11 @@ async function getPlacesWithCache(
       place_id: p.place_id, name: p.name,
       formatted_address: p.formatted_address, rating: p.rating, types: p.types,
     }))
-    await sb.from('lead_search_cache').upsert(
+    const { error: cacheWriteErr } = await svcClient.from('lead_search_cache').upsert(
       { org_id: orgId, query_hash: hash, query_text: queryText, location_text: locationText ?? null, place_data: placeData, searched_at: new Date().toISOString() },
       { onConflict: 'org_id,query_hash' },
     )
+    if (cacheWriteErr) console.warn('[collect-leads] cache write error:', cacheWriteErr.message)
   }
 
   return { places, fromCache: false, apiCalled: true }
@@ -488,7 +493,7 @@ Deno.serve(async (req) => {
       const entry = allEntries[i]
       const lookup = await getPlacesWithCache(
         entry.searchQ, entry.queryText, entry.locText,
-        profile.org_id, supabase, mapsKey,
+        profile.org_id, serviceClient, mapsKey,
       )
 
       lookup.fromCache ? cacheHitsUsed++ : apiCallsUsed++
