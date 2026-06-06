@@ -494,6 +494,20 @@ function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () => void; 
 
 const PAGE_SIZE = 20
 
+// ── Cursor Pagination helpers ──────────────────────────────────────────────
+interface LeadCursor {
+  createdAt: string
+  id: string
+}
+
+function encodeCursor(c: LeadCursor): string {
+  return btoa(JSON.stringify(c))
+}
+
+function decodeCursor(s: string): LeadCursor | null {
+  try { return JSON.parse(atob(s)) } catch { return null }
+}
+
 const statusConfig: Record<LeadStatus, { label: string; variant: 'default' | 'cyan' | 'success' | 'destructive' | 'secondary'; dot: string; bg: string; text: string }> = {
   novo: { label: 'Novo', variant: 'cyan', dot: 'bg-brand-cyan', bg: 'bg-brand-cyan/10', text: 'text-brand-cyan' },
   em_contato: { label: 'Em contato', variant: 'default', dot: 'bg-brand-blue', bg: 'bg-brand-blue/10', text: 'text-brand-blue' },
@@ -622,7 +636,9 @@ export default function LeadsPage() {
   const [sortBy, setSortBy] = useState<'recent' | 'score' | 'favorites'>(
     favoriteFilter ? 'favorites' : 'recent'
   )
-  const [page, setPage] = useState(0)
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [prevCursors, setPrevCursors] = useState<string[]>([])
+  const [pageIndex, setPageIndex] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [showLegalBanner, setShowLegalBanner] = useState(
     () => localStorage.getItem('leads-legal-banner-closed') !== 'true'
@@ -642,7 +658,9 @@ export default function LeadsPage() {
   const prevFavFilter = useRef(favoriteFilter)
   useEffect(() => {
     if (prevFavFilter.current !== favoriteFilter) {
-      setPage(0)
+      setCursor(null)
+      setPrevCursors([])
+      setPageIndex(0)
       setSelected(new Set())
       prevFavFilter.current = favoriteFilter
     }
@@ -668,25 +686,51 @@ export default function LeadsPage() {
   })
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, page],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor],
     queryFn: async () => {
-      let q = supabase
+      // Query de total (separada, sem paginação)
+      let countQ = supabase
         .from('leads')
-        .select('*', { count: 'exact' })
+        .select('*', { count: 'exact', head: true })
+
+      if (search.trim()) countQ = countQ.ilike('name', `%${search.trim()}%`)
+      if (statusFilter !== 'all') countQ = countQ.eq('status', statusFilter)
+      if (tagFilter) countQ = countQ.contains('tags', [tagFilter])
+      if (formFilter) countQ = countQ.eq('source', 'form').like('source_id', `form_${formFilter}_%`)
+      if (favoriteFilter) countQ = countQ.eq('is_favorite', true)
+      if (minScore > 0) countQ = countQ.gte('lead_score', minScore)
+
+      const { count } = await countQ
+
+      // Query de dados com cursor keyset
+      let q = supabase.from('leads').select('*')
 
       // Ordenação: 'favorites' (favoritos primeiro, depois mais recentes),
       // 'score' (maior primeiro) ou 'recent' (default)
+      // Sempre termina com .order('id') como desempate determinístico
       if (sortBy === 'favorites') {
         q = q.order('is_favorite', { ascending: false })
              .order('favorited_at', { ascending: false, nullsFirst: false })
              .order('created_at', { ascending: false })
+             .order('id', { ascending: false })
       } else if (sortBy === 'score') {
         q = q.order('lead_score', { ascending: false, nullsFirst: false })
              .order('created_at', { ascending: false })
+             .order('id', { ascending: false })
       } else {
         q = q.order('created_at', { ascending: false })
+             .order('id', { ascending: false })
       }
-      q = q.range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
+
+      // Aplicar cursor keyset (baseado em created_at + id como desempate)
+      if (cursor) {
+        const c = decodeCursor(cursor)
+        if (c) {
+          q = q.or(
+            `created_at.lt.${c.createdAt},and(created_at.eq.${c.createdAt},id.lt.${c.id})`
+          )
+        }
+      }
 
       if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
       if (statusFilter !== 'all') q = q.eq('status', statusFilter)
@@ -695,8 +739,11 @@ export default function LeadsPage() {
       if (favoriteFilter) q = q.eq('is_favorite', true)
       if (minScore > 0) q = q.gte('lead_score', minScore)
 
-      const { data: leads, count, error } = await q
+      q = q.limit(PAGE_SIZE)
+
+      const { data: leads, error } = await q
       if (error) throw error
+
       return { leads: (leads ?? []) as DbLead[], total: count ?? 0 }
     },
     staleTime: 30_000,
@@ -803,7 +850,10 @@ export default function LeadsPage() {
 
   const leads = data?.leads ?? []
   const total = data?.total ?? 0
-  const totalPages = Math.ceil(total / PAGE_SIZE)
+  const hasNextPage = leads.length === PAGE_SIZE
+  const hasPrevPage = prevCursors.length > 0
+  const currentStart = pageIndex * PAGE_SIZE + 1
+  const currentEnd = pageIndex * PAGE_SIZE + leads.length
 
   // Realtime: invalida cache quando automações ou outros processos modificam leads
   // (tags adicionadas por gatilhos, score atualizado, status mudado, etc.)
@@ -974,7 +1024,9 @@ export default function LeadsPage() {
   }
 
   function handleSuccess() {
-    setPage(0)
+    setCursor(null)
+    setPrevCursors([])
+    setPageIndex(0)
     invalidateLeads(qc)
     invalidateSmartLists(qc)
     refetchOrg()
@@ -1091,7 +1143,7 @@ export default function LeadsPage() {
               <Input
                 placeholder="Buscar por nome..."
                 value={search}
-                onChange={e => { setSearch(e.target.value); setPage(0); setSelected(new Set()) }}
+                onChange={e => { setSearch(e.target.value); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
                 className="pl-9"
               />
             </div>
@@ -1100,7 +1152,7 @@ export default function LeadsPage() {
               {(['all', 'novo', 'em_contato', 'qualificado', 'descartado'] as const).map(s => (
                 <button
                   key={s}
-                  onClick={() => { setStatusFilter(s); setPage(0); setSelected(new Set()) }}
+                  onClick={() => { setStatusFilter(s); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
                   className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md font-medium transition-all duration-150 ${
                     statusFilter === s
                       ? 'bg-background shadow-sm text-foreground border border-border'
@@ -1117,7 +1169,7 @@ export default function LeadsPage() {
 
             {/* Toggle filtro Favoritos */}
             <button
-              onClick={() => { setFavoriteFilter(!favoriteFilter); setPage(0); setSelected(new Set()) }}
+              onClick={() => { setFavoriteFilter(!favoriteFilter); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
                 favoriteFilter
                   ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400'
@@ -1135,10 +1187,10 @@ export default function LeadsPage() {
             </button>
 
             {/* Score filter — custom dropdown */}
-            <ScoreFilterDropdown value={minScore} onChange={v => { setMinScore(v); setPage(0); setSelected(new Set()) }} />
+            <ScoreFilterDropdown value={minScore} onChange={v => { setMinScore(v); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }} />
 
             {/* Ordenação — custom dropdown */}
-            <SortDropdown value={sortBy} onChange={v => { setSortBy(v); setPage(0) }} />
+            <SortDropdown value={sortBy} onChange={v => { setSortBy(v); setCursor(null); setPrevCursors([]); setPageIndex(0) }} />
 
             {/* Tag filter */}
             {allTagsData && allTagsData.length > 0 && (
@@ -1170,7 +1222,7 @@ export default function LeadsPage() {
                       {allTagsData.map(tag => (
                         <button
                           key={tag}
-                          onClick={() => { setTagFilter(tag); setShowTagDropdown(false); setPage(0); setSelected(new Set()) }}
+                          onClick={() => { setTagFilter(tag); setShowTagDropdown(false); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
                           className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
                             tagFilter === tag
                               ? 'bg-brand-navy text-white font-semibold'
@@ -1220,7 +1272,7 @@ export default function LeadsPage() {
                       {captureFormsData.map(form => (
                         <button
                           key={form.id}
-                          onClick={() => { setFormFilter(form.id); setShowFormDropdown(false); setPage(0); setSelected(new Set()) }}
+                          onClick={() => { setFormFilter(form.id); setShowFormDropdown(false); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
                           className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
                             formFilter === form.id
                               ? 'bg-brand-navy text-white font-semibold'
@@ -1430,30 +1482,52 @@ export default function LeadsPage() {
               {/* Pagination */}
               <div className="flex items-center justify-between px-4 py-3 border-t bg-muted/10">
                 <span className="text-xs text-muted-foreground">
-                  Mostrando <span className="font-semibold text-foreground">{page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)}</span> de <span className="font-semibold text-foreground">{total.toLocaleString('pt-BR')}</span> leads
+                  Mostrando{' '}
+                  <span className="font-semibold text-foreground">
+                    {total === 0 ? '0' : `${currentStart}–${currentEnd}`}
+                  </span>{' '}
+                  de{' '}
+                  <span className="font-semibold text-foreground">
+                    {total.toLocaleString('pt-BR')}
+                  </span>{' '}
+                  leads
                 </span>
-                {totalPages > 1 && (
+                {(hasPrevPage || hasNextPage) && (
                   <div className="flex items-center gap-1">
-                    <Button variant="outline" size="sm" className="h-7 text-xs" disabled={page === 0} onClick={() => { setPage(p => p - 1); setSelected(new Set()) }}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs"
+                      disabled={!hasPrevPage}
+                      onClick={() => {
+                        const newPrev = [...prevCursors]
+                        const prevCursor = newPrev.pop() ?? null
+                        setPrevCursors(newPrev)
+                        setCursor(prevCursor)
+                        setPageIndex(p => p - 1)
+                        setSelected(new Set())
+                      }}
+                    >
                       ← Anterior
                     </Button>
-                    {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
-                      const pageNum = totalPages <= 5 ? i : Math.max(0, Math.min(page - 2, totalPages - 5)) + i
-                      return (
-                        <button
-                          key={pageNum}
-                          onClick={() => { setPage(pageNum); setSelected(new Set()) }}
-                          className={`w-7 h-7 text-xs rounded-md font-medium transition-colors ${
-                            pageNum === page
-                              ? 'bg-foreground text-background'
-                              : 'text-muted-foreground hover:bg-muted'
-                          }`}
-                        >
-                          {pageNum + 1}
-                        </button>
-                      )
-                    })}
-                    <Button variant="outline" size="sm" className="h-7 text-xs" disabled={page >= totalPages - 1} onClick={() => { setPage(p => p + 1); setSelected(new Set()) }}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs"
+                      disabled={!hasNextPage}
+                      onClick={() => {
+                        const lastLead = leads[leads.length - 1]
+                        if (!lastLead) return
+                        const nextCursor = encodeCursor({
+                          createdAt: lastLead.created_at,
+                          id: lastLead.id,
+                        })
+                        setPrevCursors(prev => [...prev, cursor ?? ''])
+                        setCursor(nextCursor)
+                        setPageIndex(p => p + 1)
+                        setSelected(new Set())
+                      }}
+                    >
                       Próxima →
                     </Button>
                   </div>
