@@ -637,7 +637,7 @@ export default function LeadsPage() {
     favoriteFilter ? 'favorites' : 'recent'
   )
   const [cursor, setCursor] = useState<string | null>(null)
-  const [prevCursors, setPrevCursors] = useState<string[]>([])
+  const [prevCursors, setPrevCursors] = useState<Array<string | null>>([])
   const [pageIndex, setPageIndex] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [showLegalBanner, setShowLegalBanner] = useState(
@@ -686,7 +686,7 @@ export default function LeadsPage() {
   })
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex],
     queryFn: async () => {
       // Query de total (separada, sem paginação)
       let countQ = supabase
@@ -722,14 +722,19 @@ export default function LeadsPage() {
              .order('id', { ascending: false })
       }
 
-      // Aplicar cursor keyset (baseado em created_at + id como desempate)
-      if (cursor) {
+      // Aplicar paginação: cursor keyset apenas para 'recent' (ordenação simples
+      // por created_at+id). Para 'favorites' e 'score' a ordenação é multi-coluna
+      // complexa — usar offset simples para evitar duplicação/pulo de registros.
+      if (cursor && (sortBy === 'recent' || sortBy === undefined)) {
         const c = decodeCursor(cursor)
         if (c) {
           q = q.or(
             `created_at.lt.${c.createdAt},and(created_at.eq.${c.createdAt},id.lt.${c.id})`
           )
         }
+      } else if (sortBy === 'favorites' || sortBy === 'score') {
+        // Ordenação multi-coluna: usar offset simples
+        q = q.range(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE - 1)
       }
 
       if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
@@ -1522,7 +1527,7 @@ export default function LeadsPage() {
                           createdAt: lastLead.created_at,
                           id: lastLead.id,
                         })
-                        setPrevCursors(prev => [...prev, cursor ?? ''])
+                        setPrevCursors(prev => [...prev, cursor])
                         setCursor(nextCursor)
                         setPageIndex(p => p + 1)
                         setSelected(new Set())
