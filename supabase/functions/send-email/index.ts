@@ -79,6 +79,27 @@ function todayBRT(): string {
   return brt.toISOString().slice(0, 10)
 }
 
+// Distribui variantes A/B por destinatário.
+// Os primeiros samplePct% recebem variantes round-robin (fase de teste).
+// Os demais recebem o winnerVariant se já eleito, ou continuam round-robin.
+function getVariantForRecipient(
+  recipientIndex: number,
+  totalRecipients: number,
+  variants: unknown[] | null,
+  samplePct: number,
+  winnerVariant: number | null,
+): number {
+  if (!variants || variants.length < 2) return 0
+  const sampleSize = Math.ceil(totalRecipients * (samplePct / 100))
+  if (winnerVariant !== null && recipientIndex >= sampleSize) {
+    return winnerVariant
+  }
+  if (recipientIndex < sampleSize) {
+    return recipientIndex % variants.length
+  }
+  return 0
+}
+
 // MUST be awaited before returning — Supabase tears down the isolate immediately
 // after the response is sent, so fire-and-forget fetch() calls are not guaranteed.
 async function scheduleNextBatch(campaign_id: string): Promise<void> {
@@ -367,6 +388,8 @@ Deno.serve(async (req) => {
   const winnerVariantIdx = (campaign as Record<string, unknown>).ab_winner_variant as number | null
   const variantCount = bodyVariants && bodyVariants.length > 1 ? bodyVariants.length : 1
   const baseSentCount = (campaign.sent_count as number) ?? 0
+  const abTestSamplePct = (campaign as Record<string, unknown>).ab_test_sample_pct as number ?? 20
+  const totalCampaignRecipients = (campaign.total_recipients as number) ?? 0
 
   let sent = 0
   let failed = 0
@@ -443,13 +466,18 @@ Deno.serve(async (req) => {
         .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
         .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
 
-      // ── Select variant: winner if elected, else round-robin ───────────────
+      // ── Select variant: sample-pct distribution with winner fallback ──────
       let variantIdx: number | null = null
       let rawBodyText = campaign.body_text ?? ''
       if (bodyVariants && bodyVariants.length > 1) {
-        variantIdx = winnerVariantIdx !== null
-          ? winnerVariantIdx
-          : (baseSentCount + sent + failed) % variantCount
+        const recipientIndex = baseSentCount + sent + failed
+        variantIdx = getVariantForRecipient(
+          recipientIndex,
+          totalCampaignRecipients,
+          bodyVariants,
+          abTestSamplePct,
+          winnerVariantIdx,
+        )
         rawBodyText = bodyVariants[variantIdx].body
       }
       const body = applyVars(rawBodyText)
@@ -546,50 +574,10 @@ Deno.serve(async (req) => {
     await new Promise(r => setTimeout(r, 200))
   }
 
-  // ── Auto-winner: elect variant after 30% of recipients sent ──────────────
-  if (bodyVariants && bodyVariants.length > 1 && winnerVariantIdx === null && sent > 0) {
-    const totalRecipients = (campaign.total_recipients as number) ?? 0
-    const threshold = Math.ceil(totalRecipients * 0.30)
-    if (baseSentCount + sent >= threshold) {
-      const { data: variantStats } = await supabase
-        .from('campaign_recipients')
-        .select('variant_index, status')
-        .eq('campaign_id', campaign_id)
-        .not('variant_index', 'is', null)
-        .in('status', ['enviado', 'abriu', 'clicou'])
-
-      if (variantStats && variantStats.length > 0) {
-        const stats: Record<number, { sent: number; opened: number }> = {}
-        for (const r of variantStats) {
-          const vi = r.variant_index as number
-          if (stats[vi] === undefined) stats[vi] = { sent: 0, opened: 0 }
-          stats[vi].sent++
-          if (r.status === 'abriu' || r.status === 'clicou') stats[vi].opened++
-        }
-        // Only elect if every variant has ≥5 recipients (avoids premature selection)
-        const allTested = Object.keys(stats).length >= variantCount
-          && Object.values(stats).every(s => s.sent >= 5)
-        if (allTested) {
-          let bestVariant = 0
-          let bestRate = -1
-          for (const [vi, s] of Object.entries(stats)) {
-            const rate = s.opened / s.sent
-            if (rate > bestRate) { bestRate = rate; bestVariant = parseInt(vi) }
-          }
-          await supabase.from('campaigns')
-            .update({ ab_winner_variant: bestVariant })
-            .eq('id', campaign_id)
-          supabase.from('notifications').insert({
-            org_id: campaign.org_id,
-            title: `Variante ${String.fromCharCode(65 + bestVariant)} vence o A/B test`,
-            body: `Na campanha "${campaign.name}", a variante ${String.fromCharCode(65 + bestVariant)} teve ${Math.round(bestRate * 100)}% de abertura. O restante dos envios usará esta variante automaticamente.`,
-            type: 'success',
-            link: `/campaigns/${campaign_id}`,
-          }).then().catch(() => {})
-        }
-      }
-    }
-  }
+  // Note: A/B winner is now selected automatically by pg_cron (evaluate-ab-winners)
+  // after ab_test_eval_hours have elapsed since the campaign started.
+  // The getVariantForRecipient helper above already directs post-sample recipients
+  // to the winner once ab_winner_variant is set.
 
   // Atualizar contador diário
   const newSentToday = sentToday + sent
