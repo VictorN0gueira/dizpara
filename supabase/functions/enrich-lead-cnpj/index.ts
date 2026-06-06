@@ -1,0 +1,147 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+function normalizeCnpj(cnpj: string): string {
+  return cnpj.replace(/\D/g, '')
+}
+
+function formatCnpj(cnpj: string): string {
+  const d = normalizeCnpj(cnpj)
+  return `${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-${d.slice(12,14)}`
+}
+
+function mapCompanySize(porte: string | undefined): string | null {
+  if (!porte) return null
+  const map: Record<string, string> = {
+    'ME':    'Microempresa (ME)',
+    'EPP':   'Pequeno Porte (EPP)',
+    'MEDIO': 'Médio Porte',
+    'DEMAIS': 'Grande Porte',
+  }
+  return map[porte] ?? porte
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Método não permitido' }), {
+      status: 405, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  try {
+    const supabase = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_ANON_KEY')!,
+      { global: { headers: { Authorization: req.headers.get('Authorization')! } } },
+    )
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      return new Response(JSON.stringify({ error: 'Não autenticado' }), {
+        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('org_id')
+      .eq('id', user.id)
+      .single()
+
+    if (!profile?.org_id) {
+      return new Response(JSON.stringify({ error: 'Organização não encontrada' }), {
+        status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const guard = await requireActiveSubscription(supabase, profile.org_id)
+    if (guard) return guard
+
+    const body = await req.json()
+    const { lead_id, cnpj } = body as { lead_id: string; cnpj: string }
+
+    if (!lead_id || !cnpj) {
+      return new Response(JSON.stringify({ error: 'lead_id e cnpj são obrigatórios' }), {
+        status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const cnpjClean = normalizeCnpj(cnpj)
+    if (cnpjClean.length !== 14) {
+      return new Response(JSON.stringify({ error: 'CNPJ inválido — deve ter 14 dígitos' }), {
+        status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Verificar que o lead pertence à org do usuário
+    const { data: lead } = await supabase
+      .from('leads')
+      .select('id, org_id')
+      .eq('id', lead_id)
+      .eq('org_id', profile.org_id)
+      .single()
+
+    if (!lead) {
+      return new Response(JSON.stringify({ error: 'Lead não encontrado' }), {
+        status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Consultar API pública da Receita Federal (via publica.cnpj.ws)
+    const cnpjRes = await fetch(`https://publica.cnpj.ws/cnpj/${cnpjClean}`, {
+      headers: { 'User-Agent': 'DizPara/1.0 (contato@dizpara.com)' },
+      signal: AbortSignal.timeout(10_000),
+    })
+
+    if (!cnpjRes.ok) {
+      if (cnpjRes.status === 404) {
+        return new Response(JSON.stringify({ error: 'CNPJ não encontrado na Receita Federal' }), {
+          status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+      if (cnpjRes.status === 429) {
+        return new Response(JSON.stringify({ error: 'Limite de consultas atingido. Aguarde alguns minutos.' }), {
+          status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+      throw new Error(`Erro na API de CNPJ: ${cnpjRes.status}`)
+    }
+
+    const cnpjData = await cnpjRes.json()
+
+    const cnaeCode = cnpjData.cnae_fiscal?.toString()
+    const cnaeDesc = cnpjData.cnae_fiscal_descricao ?? null
+
+    const updates = {
+      cnpj: formatCnpj(cnpjClean),
+      company_name: cnpjData.razao_social ?? cnpjData.nome_fantasia ?? null,
+      company_size: mapCompanySize(cnpjData.porte),
+      company_cnae: cnaeCode && cnaeDesc ? `${cnaeCode} - ${cnaeDesc}` : (cnaeCode ?? null),
+      company_state: cnpjData.uf ?? null,
+      company_status: cnpjData.descricao_situacao_cadastral ?? null,
+    }
+
+    const { error: updateError } = await supabase
+      .from('leads')
+      .update(updates)
+      .eq('id', lead_id)
+      .eq('org_id', profile.org_id)
+
+    if (updateError) throw updateError
+
+    return new Response(JSON.stringify({ success: true, data: updates }), {
+      status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  } catch (err) {
+    console.error('[enrich-lead-cnpj]', err)
+    return new Response(JSON.stringify({ error: 'Erro interno ao consultar CNPJ' }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+})
