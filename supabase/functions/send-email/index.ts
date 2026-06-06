@@ -102,15 +102,16 @@ function getVariantForRecipient(
 
 // MUST be awaited before returning — Supabase tears down the isolate immediately
 // after the response is sent, so fire-and-forget fetch() calls are not guaranteed.
-async function scheduleNextBatch(campaign_id: string): Promise<void> {
+async function scheduleNextBatch(campaign_id: string, step_id?: string): Promise<void> {
   try {
+    const batchBody = step_id ? { campaign_id, step_id } : { campaign_id }
     const res = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${SERVICE_KEY}`,
       },
-      body: JSON.stringify({ campaign_id }),
+      body: JSON.stringify(batchBody),
       signal: AbortSignal.timeout(10_000),
     })
     res.body?.cancel().catch(() => {})
@@ -154,9 +155,11 @@ Deno.serve(async (req) => {
   }
 
   let campaign_id: string | undefined
+  let step_id: string | undefined
   try {
     const body = await req.json()
     campaign_id = body?.campaign_id
+    step_id = body?.step_id    // Presente em campanhas de sequência (advance-sequence)
   } catch {
     return new Response(JSON.stringify({ error: 'JSON inválido' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -192,9 +195,36 @@ Deno.serve(async (req) => {
     if (subGuard) return subGuard
   }
 
-  const config = campaign.email_configs
+  // Para campanhas de sequência: buscar dados do step (body_text, subject, email_config)
+  type EmailConfigRow = typeof campaign.email_configs
+  let sequenceStep: {
+    body_text: string | null
+    body_html: string | null
+    subject: string | null
+    email_config_id: string | null
+    email_configs: EmailConfigRow
+  } | null = null
+
+  if (step_id) {
+    const { data: stepRow, error: stepErr } = await supabase
+      .from('campaign_steps')
+      .select('body_text, body_html, subject, email_config_id, email_configs(*)')
+      .eq('id', step_id)
+      .single()
+    if (stepErr || !stepRow) {
+      return new Response(JSON.stringify({ error: 'Step não encontrado' }), {
+        status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    sequenceStep = stepRow as typeof sequenceStep
+  }
+
+  // Resolve config de email: step tem precedência sobre campanha (para sequências)
+  const config = (step_id && sequenceStep?.email_configs)
+    ? sequenceStep.email_configs
+    : campaign.email_configs
   if (!config) {
-    return new Response(JSON.stringify({ error: 'No email config linked to campaign' }), {
+    return new Response(JSON.stringify({ error: 'No email config linked to campaign/step' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
@@ -278,9 +308,13 @@ Deno.serve(async (req) => {
     remainingToday === Infinity ? BATCH_SIZE : remainingToday,
   )
 
-  // Media fields
-  const mediaUrl = (campaign as Record<string, unknown>).media_url as string | null ?? null
-  const mediaType = (campaign as Record<string, unknown>).media_type as string | null ?? null
+  // Media fields — step tem precedência sobre campanha em sequências
+  const mediaUrl = step_id
+    ? ((sequenceStep as Record<string, unknown>)?.media_url as string | null ?? null)
+    : ((campaign as Record<string, unknown>).media_url as string | null ?? null)
+  const mediaType = step_id
+    ? ((sequenceStep as Record<string, unknown>)?.media_type as string | null ?? null)
+    : ((campaign as Record<string, unknown>).media_type as string | null ?? null)
 
   // Pre-fetch media for attachment (avoids re-fetching per recipient)
   let attachmentBuffer: Uint8Array | null = null
@@ -329,7 +363,11 @@ Deno.serve(async (req) => {
 
   // ── Claim atômico (FOR UPDATE SKIP LOCKED) — previne envios duplicados ──────
   const { data: claimedRows, error: claimErr } = await supabase
-    .rpc('claim_campaign_recipients', { p_campaign_id: campaign_id, p_batch_size: batchSize })
+    .rpc('claim_campaign_recipients', {
+      p_campaign_id: campaign_id,
+      p_batch_size: batchSize,
+      p_step_id: step_id ?? null,
+    })
 
   if (claimErr) {
     console.error('claim_campaign_recipients failed:', claimErr)
@@ -344,37 +382,40 @@ Deno.serve(async (req) => {
     : { data: [] }
 
   if (!recipients || recipients.length === 0) {
-    // Inclui 'processando' para não marcar concluída enquanto outra invocação está rodando
-    const { count: stillPending } = await supabase
-      .from('campaign_recipients')
-      .select('*', { count: 'exact', head: true })
-      .eq('campaign_id', campaign_id)
-      .in('status', ['pendente', 'processando'])
+    // Para steps de sequência, a finalização da campanha é responsabilidade do advance-sequence
+    if (!step_id) {
+      // Inclui 'processando' para não marcar concluída enquanto outra invocação está rodando
+      const { count: stillPending } = await supabase
+        .from('campaign_recipients')
+        .select('*', { count: 'exact', head: true })
+        .eq('campaign_id', campaign_id)
+        .in('status', ['pendente', 'processando'])
 
-    if (!stillPending || stillPending === 0) {
-      const { data: finalCampaign } = await supabase
-        .from('campaigns')
-        .select('sent_count, failed_count, total_recipients, status')
-        .eq('id', campaign_id)
-        .single()
+      if (!stillPending || stillPending === 0) {
+        const { data: finalCampaign } = await supabase
+          .from('campaigns')
+          .select('sent_count, failed_count, total_recipients, status')
+          .eq('id', campaign_id)
+          .single()
 
-      if (finalCampaign?.status !== 'concluida') {
-        await supabase.from('campaigns').update({
-          status: 'concluida',
-          completed_at: new Date().toISOString(),
-        }).eq('id', campaign_id)
+        if (finalCampaign?.status !== 'concluida') {
+          await supabase.from('campaigns').update({
+            status: 'concluida',
+            completed_at: new Date().toISOString(),
+          }).eq('id', campaign_id)
 
-        const totalSent = finalCampaign?.sent_count ?? 0
-        const totalFailed = finalCampaign?.failed_count ?? 0
-        const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
-        const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
-        await supabase.from('notifications').insert({
-          org_id: campaign.org_id,
-          title: `Campanha "${campaign.name}" finalizada`,
-          body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}.`,
-          type: totalFailed > 0 ? 'warning' : 'success',
-          link: `/campaigns/${campaign.id}`,
-        })
+          const totalSent = finalCampaign?.sent_count ?? 0
+          const totalFailed = finalCampaign?.failed_count ?? 0
+          const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
+          const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+          await supabase.from('notifications').insert({
+            org_id: campaign.org_id,
+            title: `Campanha "${campaign.name}" finalizada`,
+            body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}.`,
+            type: totalFailed > 0 ? 'warning' : 'success',
+            link: `/campaigns/${campaign.id}`,
+          })
+        }
       }
     }
 
@@ -468,8 +509,9 @@ Deno.serve(async (req) => {
 
       // ── Select variant: sample-pct distribution with winner fallback ──────
       let variantIdx: number | null = null
-      let rawBodyText = campaign.body_text ?? ''
-      if (bodyVariants && bodyVariants.length > 1) {
+      // Para sequências: body_text vem do step; para campanhas normais: da campanha (ou variante A/B)
+      let rawBodyText = step_id ? (sequenceStep?.body_text ?? '') : (campaign.body_text ?? '')
+      if (!step_id && bodyVariants && bodyVariants.length > 1) {
         const recipientIndex = baseSentCount + sent + failed
         variantIdx = getVariantForRecipient(
           recipientIndex,
@@ -483,7 +525,10 @@ Deno.serve(async (req) => {
       const body = applyVars(rawBodyText)
 
       // ── Corpo HTML + tracking ──────────────────────────────────────────────
-      const rawHtml = (campaign as Record<string, unknown>).body_html as string | null ?? null
+      // Para sequências: body_html vem do step; para campanhas normais: da campanha
+      const rawHtml = step_id
+        ? ((sequenceStep as Record<string, unknown>)?.body_html as string | null ?? null)
+        : ((campaign as Record<string, unknown>).body_html as string | null ?? null)
       let htmlBody: string | null = null
 
       if (rawHtml) {
@@ -524,7 +569,7 @@ Deno.serve(async (req) => {
         password: smtpPassword ?? '',
         from: `${config.from_name} <${config.from_email}>`,
         to: lead.email,
-        subject: campaign.subject ?? '(sem assunto)',
+        subject: (step_id ? sequenceStep?.subject : campaign.subject) ?? '(sem assunto)',
         text: body,
         html: htmlBody ?? undefined,
         attachment: attachmentBuffer
@@ -593,6 +638,7 @@ Deno.serve(async (req) => {
     await supabase.from('campaigns').update({
       status: 'pausada',
       pause_reason: 'rate_limit',
+      next_batch_step_id: step_id ?? null,
     }).eq('id', campaign_id)
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
@@ -610,18 +656,25 @@ Deno.serve(async (req) => {
   const hitDailyLimit = dailyLimit !== null && newSentToday >= dailyLimit
 
   // pendingCount: usado para decidir se há mais pra enviar (agendar próximo lote)
-  const { count: pendingCount } = await supabase
+  // Para sequências, filtra apenas pelo step atual para não confundir com outros steps
+  const pendingQ = supabase
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', campaign_id)
     .eq('status', 'pendente')
+  const { count: pendingCount } = step_id
+    ? await pendingQ.eq('step_id', step_id)
+    : await pendingQ
 
   // count: inclui 'processando' para não marcar concluída cedo demais
-  const { count } = await supabase
+  const remainQ = supabase
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', campaign_id)
     .in('status', ['pendente', 'processando'])
+  const { count } = step_id
+    ? await remainQ.eq('step_id', step_id)
+    : await remainQ
 
   if (pendingCount && pendingCount > 0) {
     if (hitDailyLimit) {
@@ -629,6 +682,7 @@ Deno.serve(async (req) => {
       await supabase.from('campaigns').update({
         status: 'pausada',
         pause_reason: 'daily_limit',
+        next_batch_step_id: step_id ?? null,
       }).eq('id', campaign_id)
       await supabase.from('notifications').insert({
         org_id: campaign.org_id,
@@ -639,12 +693,13 @@ Deno.serve(async (req) => {
       })
     } else {
       // Mais destinatários pendentes → encadear próxima invocação
-      await scheduleNextBatch(campaign_id)
+      await scheduleNextBatch(campaign_id, step_id)
     }
   } else if (count && count > 0) {
     // Nenhum 'pendente' mas há 'processando' — outra invocação ainda está rodando.
-    // A outra invocação vai finalizar a campanha quando terminar.
-  } else {
+    // A outra invocação vai finalizar quando terminar.
+  } else if (!step_id) {
+    // Campanha simples (não sequência): marca como concluída aqui
     const { data: finalCampaign } = await supabase
       .from('campaigns')
       .select('sent_count, failed_count, total_recipients')
@@ -668,6 +723,8 @@ Deno.serve(async (req) => {
       link: `/campaigns/${campaign.id}`,
     })
   }
+  // Para steps de sequência, a marcação de concluída é feita pelo advance-sequence
+  // após verificar que todos os steps terminaram
 
   return new Response(JSON.stringify({ sent, failed, remaining: count ?? 0 }), {
     headers: { ...CORS, 'Content-Type': 'application/json' },

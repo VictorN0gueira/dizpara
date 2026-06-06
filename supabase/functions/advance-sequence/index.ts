@@ -50,9 +50,14 @@ async function processStep(supabase: any, step: {
   id: string; campaign_id: string; org_id: string
   step_order: number; channel: string; delay_condition: string
 }) {
-  await supabase.from('campaign_steps')
+  // Marcar como running atomicamente — se falhar, abortar para evitar duplo-processamento
+  const { error: runningErr } = await supabase.from('campaign_steps')
     .update({ status: 'running', started_at: new Date().toISOString() })
     .eq('id', step.id)
+  if (runningErr) {
+    console.error('[advance-sequence] falha ao marcar step como running:', runningErr)
+    return
+  }
 
   const { data: allRecipients } = await supabase
     .from('campaign_recipients')
@@ -78,11 +83,24 @@ async function processStep(supabase: any, step: {
       .filter((r: { status: string }) => r.status !== 'clicou')
       .map((r: { lead_id: string }) => r.lead_id)
   } else if (step.delay_condition === 'if_not_replied') {
+    // Buscar data de conclusão do step anterior como corte temporal
+    // para não excluir leads que responderam antes desta campanha começar
+    let cutoffDate = new Date(0).toISOString()
+    if (step.step_order > 1) {
+      const { data: prevStep } = await supabase
+        .from('campaign_steps')
+        .select('completed_at')
+        .eq('campaign_id', step.campaign_id)
+        .eq('step_order', step.step_order - 1)
+        .single()
+      if (prevStep?.completed_at) cutoffDate = prevStep.completed_at
+    }
     const { data: replies } = await supabase
       .from('whatsapp_messages')
       .select('lead_id')
       .eq('org_id', step.org_id)
       .eq('direction', 'inbound')
+      .gte('sent_at', cutoffDate)
       .in('lead_id', allRecipients.map((r: { lead_id: string }) => r.lead_id))
     const repliedIds = new Set((replies ?? []).map((r: { lead_id: string }) => r.lead_id))
     eligibleLeadIds = allRecipients
@@ -104,11 +122,15 @@ async function processStep(supabase: any, step: {
     status: 'pendente',
   }))
 
-  const { error: insertError } = await supabase.from('campaign_recipients').insert(newRecipients)
+  // upsert com ignoreDuplicates evita erros se o step for reprocessado após um crash
+  const { error: insertError } = await supabase.from('campaign_recipients').upsert(newRecipients, {
+    onConflict: 'campaign_id,lead_id,step_id',
+    ignoreDuplicates: true,
+  })
 
   if (insertError) {
     console.error('[advance-sequence] erro ao inserir recipients:', insertError)
-    await supabase.from('campaign_steps').update({ status: 'pending' }).eq('id', step.id)
+    await supabase.from('campaign_steps').update({ status: 'pending', started_at: null }).eq('id', step.id)
     return
   }
 
@@ -119,8 +141,12 @@ async function processStep(supabase: any, step: {
 
   if (invokeError) {
     console.error(`[advance-sequence] invoke ${fnName} falhou:`, invokeError)
-    // Reverte para pending: os recipients já foram inseridos e podem ser
-    // reenviados na próxima execução do cron sem duplicação (step_id já existe).
+    // Limpa recipients inseridos para evitar orphans — upsert garantiu idempotência
+    await supabase.from('campaign_recipients')
+      .delete()
+      .eq('campaign_id', step.campaign_id)
+      .eq('step_id', step.id)
+      .eq('status', 'pendente')
     await supabase.from('campaign_steps')
       .update({ status: 'pending', started_at: null })
       .eq('id', step.id)
@@ -134,4 +160,36 @@ async function processStep(supabase: any, step: {
       total_sent: eligibleLeadIds.length,
     })
     .eq('id', step.id)
+
+  // Verificar se todos os steps foram finalizados — se sim, marcar campanha como concluída
+  const { count: pendingOrRunning } = await supabase
+    .from('campaign_steps')
+    .select('*', { count: 'exact', head: true })
+    .eq('campaign_id', step.campaign_id)
+    .not('status', 'in', '("completed","skipped")')
+
+  if (pendingOrRunning === 0) {
+    const { data: finalCampaign } = await supabase
+      .from('campaigns')
+      .select('name, org_id, sent_count, failed_count, total_recipients')
+      .eq('id', step.campaign_id)
+      .single()
+    await supabase.from('campaigns').update({
+      status: 'concluida',
+      completed_at: new Date().toISOString(),
+    }).eq('id', step.campaign_id)
+    if (finalCampaign) {
+      const totalSent = finalCampaign.sent_count ?? 0
+      const totalFailed = finalCampaign.failed_count ?? 0
+      const totalRecipients = finalCampaign.total_recipients ?? totalSent + totalFailed
+      const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+      await supabase.from('notifications').insert({
+        org_id: finalCampaign.org_id,
+        title: `Campanha "${finalCampaign.name}" finalizada`,
+        body: `Sequência concluída: ${totalSent} de ${totalRecipients} envios${failNote}.`,
+        type: totalFailed > 0 ? 'warning' : 'success',
+        link: `/campaigns/${step.campaign_id}`,
+      })
+    }
+  }
 }

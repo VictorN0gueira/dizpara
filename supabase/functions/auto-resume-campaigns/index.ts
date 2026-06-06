@@ -75,9 +75,16 @@ Deno.serve(async (req) => {
         continue
       }
 
-      const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
       // deno-lint-ignore no-explicit-any
       const stepId = (campaign as any).next_batch_step_id as string | null
+      // Para sequências: lookup do canal do step (pode diferir do campaign.channel)
+      let fnChannel = campaign.channel
+      if (stepId) {
+        const { data: stepRow } = await supabase
+          .from('campaign_steps').select('channel').eq('id', stepId).single()
+        if (stepRow?.channel) fnChannel = stepRow.channel
+      }
+      const fn = fnChannel === 'email' ? 'send-email' : 'send-whatsapp'
       const dispatchBody: Record<string, string> = { campaign_id: campaign.id }
       if (stepId) dispatchBody.step_id = stepId
       const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
@@ -128,9 +135,15 @@ Deno.serve(async (req) => {
       .select('id')
       .maybeSingle()
     if (!claimed) continue
-    const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
     // deno-lint-ignore no-explicit-any
     const rlStepId = (campaign as any).next_batch_step_id as string | null
+    let rlChannel = campaign.channel
+    if (rlStepId) {
+      const { data: rlStep } = await supabase
+        .from('campaign_steps').select('channel').eq('id', rlStepId).single()
+      if (rlStep?.channel) rlChannel = rlStep.channel
+    }
+    const fn = rlChannel === 'email' ? 'send-email' : 'send-whatsapp'
     const rlBody: Record<string, string> = { campaign_id: campaign.id }
     if (rlStepId) rlBody.step_id = rlStepId
     const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
@@ -199,10 +212,17 @@ Deno.serve(async (req) => {
       }
 
       // Despachar a edge function de envio correta.
-      // Para campanhas de sequência pausadas por limite diário, incluir step_id.
-      const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      // Para campanhas de sequência pausadas por limite diário, incluir step_id
+      // e rotear pelo canal do step (não da campanha — steps podem ter canais diferentes).
       // deno-lint-ignore no-explicit-any
       const dailyStepId = (campaign as any).next_batch_step_id as string | null
+      let dailyChannel = campaign.channel
+      if (dailyStepId) {
+        const { data: dStep } = await supabase
+          .from('campaign_steps').select('channel').eq('id', dailyStepId).single()
+        if (dStep?.channel) dailyChannel = dStep.channel
+      }
+      const fn = dailyChannel === 'email' ? 'send-email' : 'send-whatsapp'
       const dailyBody: Record<string, string> = { campaign_id: campaign.id }
       if (dailyStepId) dailyBody.step_id = dailyStepId
       const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {

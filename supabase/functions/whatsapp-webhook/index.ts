@@ -265,15 +265,40 @@ async function handleMessages(
     // Verifica se a última campanha enviada para este lead nesta instância é do tipo
     // 'marketing' — se sim, salva mensagem sem transcrição e sai sem disparar automações.
     // Feito ANTES da transcrição para não gastar créditos Whisper em respostas de marketing.
-    const { data: lastRecipient } = await supabase
+    //
+    // Para campanhas normais a instância fica em campaigns.whatsapp_instance_id.
+    // Para campanhas de sequência a instância fica em campaign_steps.whatsapp_instance_id
+    // (a campanha pai pode ter whatsapp_instance_id = null). Por isso buscamos ambos os casos:
+    // 1) recipient sem step_id (campanha simples): filtra pela instância da campanha pai
+    // 2) recipient com step_id (sequência): filtra pela instância do step
+    const { data: lastRecipientSimple } = await supabase
       .from('campaign_recipients')
       .select('campaigns!inner(campaign_type, whatsapp_instance_id)')
       .eq('lead_id', leadId)
       .eq('campaigns.whatsapp_instance_id', instanceId)
+      .is('step_id', null)
       .in('status', ['enviado', 'abriu', 'clicou'])
       .order('sent_at', { ascending: false })
       .limit(1)
       .maybeSingle()
+
+    const { data: lastRecipientStep } = await supabase
+      .from('campaign_recipients')
+      .select('campaigns!inner(campaign_type), campaign_steps!inner(whatsapp_instance_id)')
+      .eq('lead_id', leadId)
+      .eq('campaign_steps.whatsapp_instance_id', instanceId)
+      .not('step_id', 'is', null)
+      .in('status', ['enviado', 'abriu', 'clicou'])
+      .order('sent_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    // Determina qual recipient é mais recente entre os dois resultados
+    type RecipientSimple = { sent_at?: string; campaigns?: { campaign_type?: string } } | null
+    type RecipientStep   = { sent_at?: string; campaigns?: { campaign_type?: string } } | null
+    const sentAtSimple = (lastRecipientSimple as RecipientSimple)?.sent_at ?? ''
+    const sentAtStep   = (lastRecipientStep   as RecipientStep)?.sent_at   ?? ''
+    const lastRecipient = sentAtSimple >= sentAtStep ? lastRecipientSimple : lastRecipientStep
 
     const isMarketingCampaign =
       (lastRecipient as { campaigns?: { campaign_type?: string } } | null)?.campaigns?.campaign_type === 'marketing'
