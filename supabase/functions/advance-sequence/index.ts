@@ -113,9 +113,19 @@ async function processStep(supabase: any, step: {
   }
 
   const fnName = step.channel === 'email' ? 'send-email' : 'send-whatsapp'
-  await supabase.functions.invoke(fnName, {
+  const { error: invokeError } = await supabase.functions.invoke(fnName, {
     body: { campaign_id: step.campaign_id, step_id: step.id },
   })
+
+  if (invokeError) {
+    console.error(`[advance-sequence] invoke ${fnName} falhou:`, invokeError)
+    // Reverte para pending: os recipients já foram inseridos e podem ser
+    // reenviados na próxima execução do cron sem duplicação (step_id já existe).
+    await supabase.from('campaign_steps')
+      .update({ status: 'pending', started_at: null })
+      .eq('id', step.id)
+    return
+  }
 
   await supabase.from('campaign_steps')
     .update({

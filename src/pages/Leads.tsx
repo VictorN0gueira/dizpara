@@ -685,7 +685,7 @@ export default function LeadsPage() {
     enabled: !!org?.id,
   })
 
-  const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number }>({
+  const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
     queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex],
     queryFn: async () => {
       // Query de total (separada, sem paginação)
@@ -733,8 +733,8 @@ export default function LeadsPage() {
           )
         }
       } else if (sortBy === 'favorites' || sortBy === 'score') {
-        // Ordenação multi-coluna: usar offset simples
-        q = q.range(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE - 1)
+        // Ordenação multi-coluna: usar offset simples (+1 para detectar hasMore)
+        q = q.range(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE)
       }
 
       if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
@@ -744,12 +744,14 @@ export default function LeadsPage() {
       if (favoriteFilter) q = q.eq('is_favorite', true)
       if (minScore > 0) q = q.gte('lead_score', minScore)
 
-      q = q.limit(PAGE_SIZE)
+      // Busca PAGE_SIZE+1 para detectar se há próxima página sem query extra
+      q = q.limit(PAGE_SIZE + 1)
 
       const { data: leads, error } = await q
       if (error) throw error
 
-      return { leads: (leads ?? []) as DbLead[], total: count ?? 0 }
+      const raw = (leads ?? []) as DbLead[]
+      return { leads: raw.slice(0, PAGE_SIZE), total: count ?? 0, hasMore: raw.length > PAGE_SIZE }
     },
     staleTime: 30_000,
     enabled: !!org?.id,
@@ -794,12 +796,12 @@ export default function LeadsPage() {
       })
 
       // Snapshot pra rollback (uma entrada por query ativa)
-      const snapshot = qc.getQueriesData<{ leads: DbLead[]; total: number }>({
+      const snapshot = qc.getQueriesData<{ leads: DbLead[]; total: number; hasMore: boolean }>({
         predicate: q => isLeadsListQueryKey(q.queryKey),
       })
 
       // Otimismo: flip is_favorite no cache, com guarda runtime do shape
-      qc.setQueriesData<{ leads: DbLead[]; total: number }>(
+      qc.setQueriesData<{ leads: DbLead[]; total: number; hasMore: boolean }>(
         { predicate: q => isLeadsListQueryKey(q.queryKey) },
         (old) => {
           if (!old || !Array.isArray(old.leads)) return old
@@ -855,7 +857,7 @@ export default function LeadsPage() {
 
   const leads = data?.leads ?? []
   const total = data?.total ?? 0
-  const hasNextPage = leads.length === PAGE_SIZE
+  const hasNextPage = data?.hasMore ?? false
   const hasPrevPage = prevCursors.length > 0
   const currentStart = pageIndex * PAGE_SIZE + 1
   const currentEnd = pageIndex * PAGE_SIZE + leads.length

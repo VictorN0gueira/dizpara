@@ -15,6 +15,28 @@ function formatCnpj(cnpj: string): string {
   return `${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-${d.slice(12,14)}`
 }
 
+function isValidCnpj(cnpj: string): boolean {
+  if (cnpj.length !== 14) return false
+  // Rejeita sequências trivialmente inválidas (00000000000000, 11111111111111, etc.)
+  if (/^(\d)\1{13}$/.test(cnpj)) return false
+
+  const calcDigit = (digits: string, len: number): number => {
+    let sum = 0
+    let pos = len - 7
+    for (let i = len; i >= 1; i--) {
+      sum += parseInt(digits[len - i]) * pos--
+      if (pos < 2) pos = 9
+    }
+    const rem = sum % 11
+    return rem < 2 ? 0 : 11 - rem
+  }
+
+  return (
+    calcDigit(cnpj, 12) === parseInt(cnpj[12]) &&
+    calcDigit(cnpj, 13) === parseInt(cnpj[13])
+  )
+}
+
 function mapCompanySize(porte: string | undefined): string | null {
   if (!porte) return null
   const map: Record<string, string> = {
@@ -73,8 +95,8 @@ Deno.serve(async (req) => {
     }
 
     const cnpjClean = normalizeCnpj(cnpj)
-    if (cnpjClean.length !== 14) {
-      return new Response(JSON.stringify({ error: 'CNPJ inválido — deve ter 14 dígitos' }), {
+    if (!isValidCnpj(cnpjClean)) {
+      return new Response(JSON.stringify({ error: 'CNPJ inválido — verifique os dígitos' }), {
         status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
