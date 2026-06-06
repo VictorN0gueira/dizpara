@@ -84,23 +84,28 @@ END;
 $$;
 
 -- Cron para avaliar vencedores pendentes a cada hora
-SELECT cron.schedule(
-  'evaluate-ab-winners',
-  '0 * * * *',
-  $$
-    SELECT evaluate_ab_winner(id)
-    FROM campaigns
-    WHERE
-      body_variants IS NOT NULL
-      AND jsonb_array_length(body_variants) >= 2
-      AND ab_winner_selected_at IS NULL
-      AND ab_winner_variant IS NULL
-      AND started_at IS NOT NULL
-      AND started_at + (ab_test_eval_hours || ' hours')::interval <= now()
-      AND status IN ('enviando', 'pausada', 'concluida');
-  $$
-)
-ON CONFLICT (jobname) DO UPDATE SET schedule = EXCLUDED.schedule;
+DO $cron_ab$
+BEGIN
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'evaluate-ab-winners') THEN
+    PERFORM cron.unschedule('evaluate-ab-winners');
+  END IF;
+  PERFORM cron.schedule(
+    'evaluate-ab-winners',
+    '0 * * * *',
+    $cmd$
+      SELECT evaluate_ab_winner(id)
+      FROM campaigns
+      WHERE
+        body_variants IS NOT NULL
+        AND jsonb_array_length(body_variants) >= 2
+        AND ab_winner_selected_at IS NULL
+        AND ab_winner_variant IS NULL
+        AND started_at IS NOT NULL
+        AND started_at + (ab_test_eval_hours || ' hours')::interval <= now()
+        AND status IN ('enviando', 'pausada', 'concluida');
+    $cmd$
+  );
+END $cron_ab$;
 
 -- Revoke execute permission from public roles to prevent unauthorized RPC calls
 -- pg_cron (superuser) still executes via direct SQL, unaffected by this

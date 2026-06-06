@@ -5,4 +5,4 @@ SELECT cron.schedule(
   'dizpara-rate-limit-cleanup',
   '*/30 * * * *',
   $$ DELETE FROM public.rate_limit_counters WHERE window_start < NOW() - INTERVAL '1 hour'; $$
-) ON CONFLICT DO NOTHING;
+);
