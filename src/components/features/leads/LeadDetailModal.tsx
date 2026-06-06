@@ -10,7 +10,7 @@ import {
   UserPlus, UsersThree, CheckCircle,
   Eye, CursorClick, GoogleLogo, FileCsv,
   ProhibitInset, ArrowCounterClockwise,
-  FileText,
+  FileText, Buildings, IdentificationCard, Sparkle,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
@@ -201,6 +201,38 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     },
     onError: (e: Error) => toast.error(e.message),
   })
+
+  // ── CNPJ Enrichment ───────────────────────────────────────────────────────
+  const [enrichingCnpj, setEnrichingCnpj] = useState(false)
+
+  async function handleEnrichCnpj() {
+    if (!lead.cnpj) return
+    setEnrichingCnpj(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/enrich-lead-cnpj`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${session?.access_token ?? ''}`,
+            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+          },
+          body: JSON.stringify({ lead_id: lead.id, cnpj: lead.cnpj }),
+        },
+      )
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Erro ao consultar CNPJ')
+      toast.success('Dados da empresa atualizados!')
+      invalidateLeads(qc)
+      invalidateSmartLists(qc)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao consultar CNPJ')
+    } finally {
+      setEnrichingCnpj(false)
+    }
+  }
 
   const { data: campaigns = [], isLoading: loadingCampaigns } = useQuery<CampaignRow[]>({
     queryKey: ['lead-campaigns', lead.id],
@@ -543,6 +575,64 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     <Tag size={9} weight="fill" /> {tag}
                   </span>
                 ))}
+              </div>
+            </Section>
+          )}
+
+          {/* Dados da Empresa (CNPJ Enrichment) */}
+          {(lead.cnpj || lead.company_name) && (
+            <Section title="Empresa">
+              <div className="rounded-xl border bg-muted/20 p-3 space-y-2">
+                {lead.company_name && (
+                  <div className="flex items-start gap-2.5">
+                    <Buildings size={14} className="text-muted-foreground flex-shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-foreground leading-snug">{lead.company_name}</p>
+                      {lead.company_size && (
+                        <p className="text-[11px] text-muted-foreground">{lead.company_size}</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {lead.cnpj && (
+                  <div className="flex items-center gap-2.5">
+                    <IdentificationCard size={14} className="text-muted-foreground flex-shrink-0" />
+                    <span className="text-xs text-foreground font-mono">{lead.cnpj}</span>
+                  </div>
+                )}
+                {lead.company_cnae && (
+                  <div className="flex items-start gap-2.5">
+                    <span className="text-[10px] font-bold text-muted-foreground flex-shrink-0 mt-0.5 uppercase tracking-wide">CNAE</span>
+                    <span className="text-xs text-foreground">{lead.company_cnae}</span>
+                  </div>
+                )}
+                {(lead.company_state || lead.company_status) && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {lead.company_state && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-medium">{lead.company_state}</span>
+                    )}
+                    {lead.company_status && (
+                      <span className={`text-[11px] px-2 py-0.5 rounded-md font-medium ${
+                        lead.company_status.toLowerCase().includes('ativa')
+                          ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400'
+                          : 'bg-muted text-muted-foreground'
+                      }`}>
+                        {lead.company_status}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {lead.cnpj && (
+                  <button
+                    onClick={handleEnrichCnpj}
+                    disabled={enrichingCnpj}
+                    className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-blue hover:text-brand-blue/80 transition-colors disabled:opacity-50 mt-1"
+                  >
+                    {enrichingCnpj
+                      ? <><CircleNotch size={11} className="animate-spin" /> Consultando Receita Federal...</>
+                      : <><Sparkle size={11} weight="fill" /> Atualizar dados via CNPJ</>}
+                  </button>
+                )}
               </div>
             </Section>
           )}
