@@ -15,6 +15,7 @@ CREATE OR REPLACE FUNCTION evaluate_ab_winner(p_campaign_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public
 AS $$
 DECLARE
   v_campaign campaigns%ROWTYPE;
@@ -100,3 +101,9 @@ SELECT cron.schedule(
   $$
 )
 ON CONFLICT (jobname) DO UPDATE SET schedule = EXCLUDED.schedule;
+
+-- Revoke execute permission from public roles to prevent unauthorized RPC calls
+-- pg_cron (superuser) still executes via direct SQL, unaffected by this
+REVOKE EXECUTE ON FUNCTION evaluate_ab_winner(uuid) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION evaluate_ab_winner(uuid) FROM anon;
+REVOKE EXECUTE ON FUNCTION evaluate_ab_winner(uuid) FROM authenticated;
