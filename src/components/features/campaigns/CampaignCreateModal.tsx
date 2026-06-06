@@ -470,6 +470,8 @@ export function CampaignCreateModal({
       : [prefill?.body_text ?? '']
   )
   const [activeVariant, setActiveVariant] = useState(0)
+  const [abTestSamplePct, setAbTestSamplePct] = useState(20)
+  const [abTestEvalHours, setAbTestEvalHours] = useState(24)
   const variantRefs = useRef<(HTMLTextAreaElement | null)[]>([null, null, null])
 
   // Media state
@@ -833,6 +835,8 @@ export function CampaignCreateModal({
           status,
           scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
           campaign_type: campaignType,
+          ab_test_sample_pct: variantBodies.length >= 2 ? abTestSamplePct : 20,
+          ab_test_eval_hours: variantBodies.length >= 2 ? abTestEvalHours : 24,
           ...antiBanPayload,
         }
         // Only overwrite media if a new file was selected
@@ -864,6 +868,8 @@ export function CampaignCreateModal({
             media_url: uploadedMediaUrl,
             media_type: uploadedMediaType,
             campaign_type: campaignType,
+            ab_test_sample_pct: variantBodies.length >= 2 ? abTestSamplePct : 20,
+            ab_test_eval_hours: variantBodies.length >= 2 ? abTestEvalHours : 24,
             ...antiBanPayload,
           })
           .select()
@@ -1309,9 +1315,38 @@ export function CampaignCreateModal({
                       <p className="text-[10px] text-muted-foreground flex items-center gap-1">
                         <Shuffle size={9} />
                         {channel === 'email'
-                          ? `${variantBodies.length} variantes — distribuição round-robin. Após 30% dos envios, a variante com maior abertura é eleita vencedora automaticamente.`
+                          ? `${variantBodies.length} variantes — os primeiros ${abTestSamplePct}% recebem variantes; o restante recebe a vencedora após ${abTestEvalHours}h.`
                           : `${variantBodies.length} variantes — o sistema sorteia uma por destinatário automaticamente`}
                       </p>
+                    )}
+                    {variantBodies.length >= 2 && channel === 'email' && (
+                      <div className="mt-4 p-4 rounded-xl border border-dashed border-purple-500/30 bg-purple-500/5 space-y-3">
+                        <span className="text-xs font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wide">
+                          Configuração do Teste A/B
+                        </span>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <Label className="text-xs text-muted-foreground">Tamanho da amostra (%)</Label>
+                            <div className="flex items-center gap-2">
+                              <input type="range" min={10} max={50} step={5} value={abTestSamplePct}
+                                onChange={e => setAbTestSamplePct(Number(e.target.value))}
+                                className="flex-1 h-1.5 accent-purple-500" />
+                              <span className="text-sm font-semibold w-10 text-right">{abTestSamplePct}%</span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">{abTestSamplePct}% do público recebe variantes; o restante recebe o vencedor.</p>
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs text-muted-foreground">Avaliar vencedor após (horas)</Label>
+                            <div className="flex items-center gap-2">
+                              <input type="range" min={1} max={72} step={1} value={abTestEvalHours}
+                                onChange={e => setAbTestEvalHours(Number(e.target.value))}
+                                className="flex-1 h-1.5 accent-purple-500" />
+                              <span className="text-sm font-semibold w-10 text-right">{abTestEvalHours}h</span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">Após {abTestEvalHours}h, a variante com maior taxa de abertura vence.</p>
+                          </div>
+                        </div>
+                      </div>
                     )}
                     {channel === 'whatsapp' && variantBodies.length === 1 && (
                       <div className="flex items-start gap-2 rounded-xl border border-amber-300/70 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800/50 px-3 py-2.5 mt-1">
