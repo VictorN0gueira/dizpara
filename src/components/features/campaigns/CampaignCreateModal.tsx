@@ -879,6 +879,8 @@ export function CampaignCreateModal({
       if (selectedLeads.size === 0) { setError('Selecione pelo menos 1 lead'); return }
       setStep(3)
     } else {
+      // Sequences don't use the form's body_text — set a placeholder to pass Zod min(1)
+      if (isSequence) setValue('body_text', '_')
       handleSubmit(onSubmit)()
     }
   }

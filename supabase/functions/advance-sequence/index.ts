@@ -50,12 +50,19 @@ async function processStep(supabase: any, step: {
   id: string; campaign_id: string; org_id: string
   step_order: number; channel: string; delay_condition: string
 }) {
-  // Marcar como running atomicamente — se falhar, abortar para evitar duplo-processamento
-  const { error: runningErr } = await supabase.from('campaign_steps')
+  // Marcar como running atomicamente com guarda de status — se outra invocação
+  // concurrent já pegou o step, o UPDATE não retorna linhas e abortamos.
+  const { data: claimed, error: runningErr } = await supabase.from('campaign_steps')
     .update({ status: 'running', started_at: new Date().toISOString() })
     .eq('id', step.id)
+    .eq('status', 'pending')
+    .select('id')
   if (runningErr) {
     console.error('[advance-sequence] falha ao marcar step como running:', runningErr)
+    return
+  }
+  if (!claimed?.length) {
+    // Step já foi pego por invocação concorrente — ignorar
     return
   }
 
