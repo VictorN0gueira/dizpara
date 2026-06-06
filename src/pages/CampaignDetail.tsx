@@ -366,6 +366,7 @@ export default function CampaignDetailPage() {
   })
 
   const isEmail = campaign?.channel === 'email'
+  const isSequence = campaign?.campaign_type === 'sequence'
   const deliveryRate = campaign && campaign.sent_count + campaign.failed_count > 0
     ? Math.round((campaign.sent_count / (campaign.sent_count + campaign.failed_count)) * 100)
     : null
@@ -413,7 +414,13 @@ export default function CampaignDetailPage() {
       ? `~${etaMin}min`
       : `<1 min`
 
-  const filteredRecipients = (recipients ?? []).filter(r => {
+  // Para sequências, recipients raiz (step_id=null) são registros de controle,
+  // não representam envios reais. A tabela exibe apenas recipients de step.
+  const tableRecipients = isSequence
+    ? (recipients ?? []).filter(r => r.step_id !== null)
+    : (recipients ?? [])
+
+  const filteredRecipients = tableRecipients.filter(r => {
     // 'processando' é estado interno temporário — exibe na aba 'pendente'
     const displayStatus = r.status === 'processando' ? 'pendente' : r.status
     if (filter !== 'todos' && displayStatus !== filter) return false
@@ -476,7 +483,7 @@ export default function CampaignDetailPage() {
           <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-2xl font-bold">{campaign.name}</h2>
             <Badge variant={s.variant}>{s.label}</Badge>
-            <Badge variant="outline">{isEmail ? 'Email' : 'WhatsApp'}</Badge>
+            <Badge variant="outline">{isSequence ? 'Sequência' : isEmail ? 'Email' : 'WhatsApp'}</Badge>
           </div>
           {campaign.subject && (
             <p className="text-sm text-muted-foreground mt-1">Assunto: {campaign.subject}</p>
@@ -484,7 +491,7 @@ export default function CampaignDetailPage() {
         </div>
 
         <div className="flex gap-2 flex-shrink-0 flex-wrap">
-          {retryableFailedCount > 0 && (
+          {retryableFailedCount > 0 && !isSequence && (
             <Button
               variant="outline"
               size="sm"
@@ -1028,11 +1035,11 @@ export default function CampaignDetailPage() {
                 {tab === 'todos' ? 'Todos' : tab === 'enviado' ? 'Enviados' : tab === 'falhou' ? 'Falhas' : 'Pendentes'}
                 {tab !== 'todos' && (
                   <span className="ml-1 opacity-60">
-                    ({recipients?.filter(r =>
+                    ({tableRecipients.filter(r =>
                       tab === 'pendente'
                         ? r.status === 'pendente' || r.status === 'processando'
                         : r.status === tab
-                    ).length ?? 0})
+                    ).length})
                   </span>
                 )}
               </button>

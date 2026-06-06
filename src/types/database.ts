@@ -262,6 +262,7 @@ export interface DbCampaignRecipient {
   id: string
   campaign_id: string
   lead_id: string
+  step_id: string | null
   status: RecipientStatus
   sent_at: string | null
   error_msg: string | null
