@@ -1335,6 +1335,23 @@ function WhatsAppSection() {
 
 export default function ConnectionsPage() {
   const [tab, setTab] = useState<'email' | 'whatsapp'>('email')
+  const { isAdmin } = useOrg()
+
+  if (!isAdmin) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 text-center px-4">
+        <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center">
+          <ShieldCheck size={28} className="text-muted-foreground" weight="fill" />
+        </div>
+        <div>
+          <h2 className="text-xl font-semibold">Acesso restrito</h2>
+          <p className="text-sm text-muted-foreground mt-1 max-w-xs">
+            Apenas administradores podem gerenciar conexões de email e WhatsApp.
+          </p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">

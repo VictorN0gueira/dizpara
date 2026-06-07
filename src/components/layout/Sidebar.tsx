@@ -134,11 +134,12 @@ export default function Sidebar() {
     enabled: !!org?.id,
     staleTime: 30_000,
   })
-  // Members (vendedores) não veem Planos nem painel Admin
+  // Members (vendedores) não veem Planos, Conexões nem painel Admin
   const filteredNavGroups = navGroups.map(group => ({
     ...group,
     items: group.items.filter(item => {
       if (!isAdmin && item.href === '/billing') return false
+      if (!isAdmin && item.href === '/connections') return false
       return true
     }),
   }))
