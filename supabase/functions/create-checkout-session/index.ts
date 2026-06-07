@@ -118,10 +118,13 @@ Deno.serve(async (req) => {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('org_id')
+    .select('org_id, role')
     .eq('id', user.id)
     .single()
   if (!profile) return json({ error: 'Perfil não encontrado' }, 404)
+  if (!['owner', 'admin'].includes(profile.role)) {
+    return json({ error: 'Apenas administradores podem realizar compras' }, 403)
+  }
 
   // Busca subscription atual (customer_id + status para guards abaixo)
   const { data: subscription } = await supabase

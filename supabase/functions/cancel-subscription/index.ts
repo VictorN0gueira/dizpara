@@ -45,10 +45,13 @@ Deno.serve(async (req) => {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('org_id')
+    .select('org_id, role')
     .eq('id', user.id)
     .single()
   if (!profile) return json({ error: 'Perfil não encontrado' }, 404)
+  if (!['owner', 'admin'].includes(profile.role)) {
+    return json({ error: 'Apenas administradores podem cancelar a assinatura' }, 403)
+  }
 
   const { data: subscription } = await supabase
     .from('subscriptions')

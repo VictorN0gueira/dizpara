@@ -30,10 +30,15 @@ Deno.serve(async (req: Request) => {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
-  const { data: profile } = await supabase.from('profiles').select('org_id').eq('id', user.id).single()
+  const { data: profile } = await supabase.from('profiles').select('org_id, role').eq('id', user.id).single()
   if (!profile) {
     return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  if (!['owner', 'admin'].includes(profile.role)) {
+    return new Response(JSON.stringify({ error: 'Apenas administradores podem acessar diagnósticos do sistema' }), {
+      status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
   const { org_id } = profile
