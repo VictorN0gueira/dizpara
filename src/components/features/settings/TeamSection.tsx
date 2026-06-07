@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { toast } from 'sonner'
 import {
   UserPlus, Copy, Check, CircleNotch, Trash, Crown,
-  UserCircle, UsersThree, Warning, Link,
+  UserCircle, UsersThree, Warning, Link, LockKey, Eye, EyeSlash,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -34,6 +34,8 @@ const PLAN_MEMBER_LABELS: Record<string, string> = {
   business: 'Ilimitados',
 }
 
+type InviteMode = 'link' | 'manual'
+
 export function TeamSection() {
   const { org, isAdmin, currentRole, plan, memberLimit } = useOrg()
   const { user } = useAuth()
@@ -43,11 +45,22 @@ export function TeamSection() {
   const [invites, setInvites]     = useState<DbOrgInvite[]>([])
   const [loading, setLoading]     = useState(true)
   const [showForm, setShowForm]   = useState(false)
+  const [inviteMode, setInviteMode] = useState<InviteMode>('link')
+
+  // Campos modo link
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole]   = useState<'admin' | 'member'>('member')
   const [sending, setSending]     = useState(false)
   const [copiedId, setCopiedId]   = useState<string | null>(null)
   const [generatedLink, setGeneratedLink] = useState<{ id: string; url: string } | null>(null)
+
+  // Campos modo manual
+  const [manualName,  setManualName]  = useState('')
+  const [manualEmail, setManualEmail] = useState('')
+  const [manualPass,  setManualPass]  = useState('')
+  const [manualRole,  setManualRole]  = useState<'admin' | 'member'>('member')
+  const [showPass,    setShowPass]    = useState(false)
+  const [creating,    setCreating]    = useState(false)
 
   const loadTeam = useCallback(async () => {
     if (!org) return
@@ -68,7 +81,16 @@ export function TeamSection() {
 
   useEffect(() => { loadTeam() }, [loadTeam])
 
-  async function handleInvite() {
+  function resetForm() {
+    setInviteEmail('')
+    setManualName('')
+    setManualEmail('')
+    setManualPass('')
+    setShowPass(false)
+    setShowForm(false)
+  }
+
+  async function handleInviteLink() {
     if (!inviteEmail.trim()) { toast.error('Informe o email'); return }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail.trim())) {
       toast.error('Email inválido'); return
@@ -96,11 +118,9 @@ export function TeamSection() {
         return
       }
 
-      // Gera um id para controle de cópia individual
       const fakeId = crypto.randomUUID()
       setGeneratedLink({ id: fakeId, url: json.invite_url })
-      setInviteEmail('')
-      setShowForm(false)
+      resetForm()
       toast.success('Convite criado! Copie o link abaixo.')
       await loadTeam()
     } catch {
@@ -110,11 +130,78 @@ export function TeamSection() {
     }
   }
 
+  async function handleCreateManual() {
+    if (!manualName.trim() || manualName.trim().length < 2) { toast.error('Nome deve ter ao menos 2 caracteres'); return }
+    if (!manualEmail.trim()) { toast.error('Informe o email'); return }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(manualEmail.trim())) {
+      toast.error('Email inválido'); return
+    }
+    if (manualPass.length < 8) { toast.error('Senha deve ter ao menos 8 caracteres'); return }
+
+    setCreating(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) { toast.error('Sessão expirada'); return }
+
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-org-member`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+            apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          },
+          body: JSON.stringify({
+            email: manualEmail.trim().toLowerCase(),
+            name: manualName.trim(),
+            password: manualPass,
+            role: manualRole,
+          }),
+        },
+      )
+      const data = await res.json()
+      if (!res.ok) {
+        toast.error(data.error ?? 'Erro ao criar membro')
+        return
+      }
+
+      toast.success('Membro criado com sucesso! Ele já pode fazer login.')
+      resetForm()
+      await loadTeam()
+    } catch {
+      toast.error('Erro de conexão. Tente novamente.')
+    } finally {
+      setCreating(false)
+    }
+  }
+
   async function copyLink(id: string, url: string) {
     await navigator.clipboard.writeText(url)
     setCopiedId(id)
     toast.success('Link copiado!')
     setTimeout(() => setCopiedId(c => (c === id ? null : c)), 2000)
+  }
+
+  async function cancelInvite(inviteId: string, inviteEmail: string) {
+    confirm({
+      title: `Cancelar convite de ${inviteEmail}?`,
+      description: 'O link de convite será invalidado. Você pode criar um novo convite a qualquer momento.',
+      confirmLabel: 'Cancelar convite',
+      variant: 'destructive',
+      onConfirm: async () => {
+        const { error } = await supabase
+          .from('org_invites')
+          .delete()
+          .eq('id', inviteId)
+        if (error) {
+          toast.error('Erro ao cancelar convite')
+        } else {
+          toast.success('Convite cancelado')
+          await loadTeam()
+        }
+      },
+    })
   }
 
   async function removeMember(memberId: string, memberName: string) {
@@ -168,12 +255,12 @@ export function TeamSection() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setShowForm(v => !v)}
+            onClick={() => { setShowForm(v => !v); setInviteMode('link') }}
             disabled={atLimit}
-            title={atLimit ? `Limite do plano ${PLAN_MEMBER_LABELS[plan]} atingido` : 'Convidar membro'}
+            title={atLimit ? `Limite do plano ${PLAN_MEMBER_LABELS[plan]} atingido` : 'Adicionar membro'}
           >
             <UserPlus size={13} />
-            Convidar
+            Adicionar
           </Button>
         )}
       </div>
@@ -190,59 +277,126 @@ export function TeamSection() {
           </div>
         )}
 
-        {/* Formulário de convite */}
+        {/* Formulário de adição */}
         {showForm && isAdmin && (
           <div className="border rounded-xl p-4 bg-muted/30 space-y-3">
-            <p className="text-sm font-semibold">Novo convite</p>
+            {/* Tabs: Link vs Manual */}
+            <div className="flex gap-1 p-0.5 bg-muted rounded-lg">
+              <button
+                type="button"
+                onClick={() => setInviteMode('link')}
+                className={[
+                  'flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-semibold transition-colors',
+                  inviteMode === 'link'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                ].join(' ')}
+              >
+                <Link size={12} />
+                Convite por link
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteMode('manual')}
+                className={[
+                  'flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-semibold transition-colors',
+                  inviteMode === 'manual'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                ].join(' ')}
+              >
+                <LockKey size={12} />
+                Criar com senha
+              </button>
+            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Email</Label>
-                <Input
-                  type="email"
-                  placeholder="vendedor@empresa.com"
-                  value={inviteEmail}
-                  onChange={e => setInviteEmail(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleInvite()}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Papel</Label>
-                <div className="flex gap-2">
-                  {(['member', 'admin'] as const).map(r => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setInviteRole(r)}
-                      className={[
-                        'flex-1 py-1.5 rounded-lg text-xs font-medium border transition-colors',
-                        inviteRole === r
-                          ? 'bg-brand-navy text-white border-brand-navy'
-                          : 'bg-background text-muted-foreground border-border hover:border-brand-navy/30',
-                      ].join(' ')}
-                    >
-                      {r === 'member' ? 'Vendedor' : 'Admin'}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[10px] text-muted-foreground">
-                  {inviteRole === 'member'
-                    ? 'Acessa apenas leads atribuídos'
-                    : 'Acesso completo (exceto owner)'}
+            {inviteMode === 'link' ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  O membro recebe um link para criar a própria senha e entrar na equipe.
                 </p>
-              </div>
-            </div>
-
-            <div className="flex gap-2">
-              <Button size="sm" onClick={handleInvite} disabled={sending}>
-                {sending
-                  ? <><CircleNotch size={13} className="animate-spin" />Gerando link...</>
-                  : <><Link size={13} />Gerar link de convite</>}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => { setShowForm(false); setInviteEmail('') }}>
-                Cancelar
-              </Button>
-            </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Email</Label>
+                    <Input
+                      type="email"
+                      placeholder="vendedor@empresa.com"
+                      value={inviteEmail}
+                      onChange={e => setInviteEmail(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleInviteLink()}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Papel</Label>
+                    <RoleToggle value={inviteRole} onChange={setInviteRole} />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={handleInviteLink} disabled={sending}>
+                    {sending
+                      ? <><CircleNotch size={13} className="animate-spin" />Gerando link...</>
+                      : <><Link size={13} />Gerar link de convite</>}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={resetForm}>Cancelar</Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  O membro já entra com as credenciais definidas aqui. Ideal para criar contas rapidamente.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Nome completo</Label>
+                    <Input
+                      placeholder="Ana Silva"
+                      value={manualName}
+                      onChange={e => setManualName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Email</Label>
+                    <Input
+                      type="email"
+                      placeholder="vendedor@empresa.com"
+                      value={manualEmail}
+                      onChange={e => setManualEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Senha inicial</Label>
+                    <div className="relative">
+                      <Input
+                        type={showPass ? 'text' : 'password'}
+                        placeholder="Mín. 8 caracteres"
+                        value={manualPass}
+                        onChange={e => setManualPass(e.target.value)}
+                        className="pr-9"
+                      />
+                      <button
+                        type="button"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        onClick={() => setShowPass(p => !p)}
+                      >
+                        {showPass ? <EyeSlash size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Papel</Label>
+                    <RoleToggle value={manualRole} onChange={setManualRole} />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={handleCreateManual} disabled={creating}>
+                    {creating
+                      ? <><CircleNotch size={13} className="animate-spin" />Criando...</>
+                      : <><UserPlus size={13} />Criar membro</>}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={resetForm}>Cancelar</Button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -322,7 +476,6 @@ export function TeamSection() {
                   {/* Ações */}
                   {isAdmin && !isOwner && !isMe && (
                     <div className="flex items-center gap-1 flex-shrink-0">
-                      {/* Alterar papel — somente owner pode */}
                       {canModify && (
                         <select
                           value={m.role}
@@ -334,7 +487,6 @@ export function TeamSection() {
                           <option value="admin">Admin</option>
                         </select>
                       )}
-                      {/* Remover */}
                       {canRemoveAsAdmin && (
                         <button
                           onClick={() => removeMember(m.id, m.name || m.email)}
@@ -376,6 +528,15 @@ export function TeamSection() {
                   <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${ROLE_COLORS[inv.role]}`}>
                     {ROLE_LABELS[inv.role]}
                   </span>
+                  {isAdmin && (
+                    <button
+                      onClick={() => cancelInvite(inv.id, inv.email)}
+                      className="flex-shrink-0 p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
+                      title="Cancelar convite"
+                    >
+                      <Trash size={13} />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -391,6 +552,41 @@ export function TeamSection() {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+function RoleToggle({
+  value,
+  onChange,
+}: {
+  value: 'admin' | 'member'
+  onChange: (v: 'admin' | 'member') => void
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-2">
+        {(['member', 'admin'] as const).map(r => (
+          <button
+            key={r}
+            type="button"
+            onClick={() => onChange(r)}
+            className={[
+              'flex-1 py-1.5 rounded-lg text-xs font-medium border transition-colors',
+              value === r
+                ? 'bg-brand-navy text-white border-brand-navy'
+                : 'bg-background text-muted-foreground border-border hover:border-brand-navy/30',
+            ].join(' ')}
+          >
+            {r === 'member' ? 'Vendedor' : 'Admin'}
+          </button>
+        ))}
+      </div>
+      <p className="text-[10px] text-muted-foreground">
+        {value === 'member'
+          ? 'Acessa apenas leads atribuídos'
+          : 'Acesso completo (exceto owner)'}
+      </p>
     </div>
   )
 }
