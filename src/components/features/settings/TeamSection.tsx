@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getInitials } from '@/lib/utils'
-import type { DbOrgMember, DbOrgInvite, OrgRole } from '@/types/database'
+import type { DbOrgMember, DbOrgInvite } from '@/types/database'
 
 const ROLE_LABELS: Record<string, string> = {
   owner: 'Dono',
@@ -54,8 +54,10 @@ export function TeamSection() {
     setLoading(true)
     try {
       const [membersRes, invitesRes] = await Promise.all([
-        supabase.rpc('get_org_members', { p_org_id: org.id }),
-        supabase.rpc('get_org_invites', { p_org_id: org.id }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase.rpc as any)('get_org_members', { p_org_id: org.id }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase.rpc as any)('get_org_invites', { p_org_id: org.id }),
       ])
       setMembers((membersRes.data ?? []) as DbOrgMember[])
       setInvites((invitesRes.data ?? []) as DbOrgInvite[])
@@ -122,7 +124,8 @@ export function TeamSection() {
       confirmLabel: 'Remover membro',
       variant: 'destructive',
       onConfirm: async () => {
-        const { error } = await supabase.rpc('remove_org_member', { p_member_id: memberId })
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error } = await (supabase.rpc as any)('remove_org_member', { p_member_id: memberId })
         if (error) {
           toast.error(error.message ?? 'Erro ao remover membro')
         } else {
@@ -134,7 +137,8 @@ export function TeamSection() {
   }
 
   async function changeRole(memberId: string, newRole: string) {
-    const { error } = await supabase.rpc('update_member_role', {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase.rpc as any)('update_member_role', {
       p_member_id: memberId,
       p_new_role: newRole,
     })
@@ -146,7 +150,6 @@ export function TeamSection() {
     }
   }
 
-  const canInvite = isAdmin && members.length < memberLimit
   const atLimit = members.length >= memberLimit
 
   return (

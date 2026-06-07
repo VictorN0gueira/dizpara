@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase, db } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
 import { Sentry } from '@/lib/sentry'
-import type { DbOrganization, DbOrgMember, DbProfile, DbSubscription, OrgRole, Plan } from '@/types/database'
+import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan } from '@/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
   basico: 200,

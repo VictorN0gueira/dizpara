@@ -10,7 +10,8 @@ export function useTeamMembers() {
     queryKey: ['team-members', org?.id],
     queryFn: async () => {
       if (!org) return []
-      const { data, error } = await supabase.rpc('get_org_members', { p_org_id: org.id })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (supabase.rpc as any)('get_org_members', { p_org_id: org.id })
       if (error) throw error
       return (data ?? []) as DbOrgMember[]
     },

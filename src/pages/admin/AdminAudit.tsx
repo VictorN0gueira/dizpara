@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   reset_ai_quota:         { label: 'Resetou quota IA',    color: 'bg-violet-500/10 text-violet-500 border-violet-500/30' },
   disconnect_wa_instances:{ label: 'Desconectou WA',      color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
   grant_trial:            { label: 'Concedeu trial',      color: 'bg-purple-500/10 text-purple-500 border-purple-500/30' },
+  create_org_member:      { label: 'Criou membro',        color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
 }
 
 const PAGE_SIZE = 50

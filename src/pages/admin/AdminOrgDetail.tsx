@@ -723,7 +723,7 @@ export default function AdminOrgDetail() {
                         className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-50"
                         disabled={deleteUserMutation.isPending}
                         onClick={() => confirm({
-                          title: `Remover ${u.name || email || 'usuário'}?`,
+                          title: `Remover ${u.name || u.email || 'usuário'}?`,
                           description: 'O usuário perderá acesso imediatamente. Leads atribuídos ficam na org.',
                           confirmLabel: 'Remover',
                           variant: 'destructive',
@@ -772,7 +772,7 @@ export default function AdminOrgDetail() {
               <label className="text-xs font-medium text-muted-foreground mb-1 block">Papel</label>
               <CustomSelect
                 value={createRole}
-                onChange={setCreateRole}
+                onValueChange={setCreateRole}
                 options={[
                   { value: 'member', label: 'Vendedor' },
                   { value: 'admin', label: 'Admin' },
@@ -834,7 +834,7 @@ export default function AdminOrgDetail() {
               <label className="text-xs font-medium text-muted-foreground mb-1 block">Papel</label>
               <CustomSelect
                 value={editUserRole}
-                onChange={setEditUserRole}
+                onValueChange={setEditUserRole}
                 options={[
                   { value: 'member', label: 'Vendedor' },
                   { value: 'admin', label: 'Admin' },
@@ -1058,7 +1058,7 @@ export default function AdminOrgDetail() {
           </DialogHeader>
           <div className="space-y-3 text-sm">
             <p>
-              Isso vai apagar permanentemente: <strong>{users.length}</strong> usuário(s),
+              Isso vai apagar permanentemente: <strong>{usersWithEmail.length}</strong> usuário(s),
               todos os leads, campanhas, conexões SMTP/WhatsApp, automações, tags e a subscription.
             </p>
             <p className="text-red-500 font-semibold">Esta ação não pode ser desfeita.</p>
