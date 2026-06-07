@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import nodemailer from 'npm:nodemailer'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -12,6 +13,76 @@ function json(body: unknown, status = 200) {
   })
 }
 
+const SITE_URL  = Deno.env.get('SITE_URL') ?? 'https://dizpara.com'
+const SMTP_HOST = Deno.env.get('TRANSACTIONAL_SMTP_HOST') ?? Deno.env.get('SMTP_HOST') ?? 'smtp.hostinger.com'
+const SMTP_PORT = parseInt(Deno.env.get('TRANSACTIONAL_SMTP_PORT') ?? Deno.env.get('SMTP_PORT') ?? '465', 10)
+const SMTP_USER = Deno.env.get('TRANSACTIONAL_SMTP_USER') ?? Deno.env.get('SMTP_USER') ?? ''
+const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('SMTP_PASSWORD') ?? ''
+const FROM_NAME  = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
+const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
+
+function inviteEmailHtml(opts: { orgName: string; inviteUrl: string; role: string }) {
+  const roleLabel = opts.role === 'admin' ? 'Administrador' : 'Membro'
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f7;font-family:Arial,sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;padding:40px 0">
+<tr><td align="center">
+<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.08)">
+  <tr><td style="background:#0A0A93;padding:32px 40px;text-align:center">
+    <span style="color:#BCE34F;font-size:28px;font-weight:700;letter-spacing:-1px">DizPara</span>
+  </td></tr>
+  <tr><td style="padding:40px">
+    <h1 style="margin:0 0 16px;color:#111;font-size:22px;font-weight:700">Você foi convidado para a equipe</h1>
+    <p style="margin:0 0 24px;color:#555;font-size:15px;line-height:1.6">
+      Você recebeu um convite para ingressar na organização <strong>${opts.orgName}</strong>
+      como <strong>${roleLabel}</strong> no DizPara.
+    </p>
+    <p style="margin:0 0 32px;color:#555;font-size:15px;line-height:1.6">
+      Clique no botão abaixo para aceitar o convite e criar sua senha de acesso.
+      O link é válido por 48 horas.
+    </p>
+    <table cellpadding="0" cellspacing="0" style="margin:0 auto 32px">
+      <tr><td style="background:#008BFE;border-radius:6px">
+        <a href="${opts.inviteUrl}" style="display:block;padding:14px 32px;color:#fff;text-decoration:none;font-size:15px;font-weight:600">
+          Aceitar convite
+        </a>
+      </td></tr>
+    </table>
+    <p style="margin:0 0 8px;color:#999;font-size:12px">Ou copie e cole este link no navegador:</p>
+    <p style="margin:0 0 32px;word-break:break-all;color:#008BFE;font-size:12px">${opts.inviteUrl}</p>
+    <hr style="border:none;border-top:1px solid #eee;margin:0 0 24px">
+    <p style="margin:0;color:#bbb;font-size:12px;text-align:center">
+      Se você não esperava este convite, ignore este e-mail com segurança.
+    </p>
+  </td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`
+}
+
+async function sendInviteEmail(opts: { to: string; orgName: string; inviteUrl: string; role: string }) {
+  if (!SMTP_USER || !SMTP_PASS) {
+    console.warn('[invite-member] SMTP não configurado — email não enviado')
+    return
+  }
+  const transporter = nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: SMTP_PORT,
+    secure: SMTP_PORT === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+  })
+  await transporter.sendMail({
+    from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
+    to: opts.to,
+    subject: `Convite para a equipe ${opts.orgName} no DizPara`,
+    html: inviteEmailHtml(opts),
+  })
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'Método não permitido' }, 405)
@@ -20,8 +91,6 @@ Deno.serve(async (req) => {
   if (!authHeader) return json({ error: 'Não autorizado' }, 401)
 
   // ── Clientes Supabase ──────────────────────────────────────────────────────
-  // service_role: operações admin (sem RLS)
-  // supabaseUser: valida JWT do caller com ANON key
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -37,7 +106,6 @@ Deno.serve(async (req) => {
   if (authError || !user) return json({ error: 'Não autorizado' }, 401)
 
   // ── Valida papel do caller (deve ser owner ou admin) ──────────────────────
-  // Lê diretamente do banco via service_role — nunca aceita papel do client
   const { data: callerProfile } = await supabase
     .from('profiles')
     .select('org_id, role')
@@ -97,7 +165,6 @@ Deno.serve(async (req) => {
   }
 
   // ── Verifica se email já é membro desta org ────────────────────────────────
-  // Fix: substituiu listUsers() (que não escalava) por SQL via SECURITY DEFINER
   const { data: alreadyMember, error: memberCheckError } = await supabase
     .rpc('check_email_in_org', { p_email: email, p_org_id: orgId })
   if (memberCheckError) {
@@ -122,6 +189,13 @@ Deno.serve(async (req) => {
     return json({ error: 'Já existe um convite pendente para este email' }, 409)
   }
 
+  // ── Busca nome da org para o email ─────────────────────────────────────────
+  const { data: orgData } = await supabase
+    .from('organizations')
+    .select('name')
+    .eq('id', orgId)
+    .single()
+
   // ── Cria convite ──────────────────────────────────────────────────────────
   const { data: invite, error: insertError } = await supabase
     .from('org_invites')
@@ -139,7 +213,20 @@ Deno.serve(async (req) => {
     return json({ error: 'Erro ao criar convite' }, 500)
   }
 
-  const inviteUrl = `${Deno.env.get('SITE_URL') ?? 'https://app.dizpara.com'}/accept-invite?token=${invite.token}`
+  const inviteUrl = `${SITE_URL}/accept-invite?token=${invite.token}`
+
+  // ── Envia email de convite (best-effort) ──────────────────────────────────
+  try {
+    await sendInviteEmail({
+      to: email,
+      orgName: orgData?.name ?? 'sua organização',
+      inviteUrl,
+      role,
+    })
+  } catch (emailErr) {
+    console.error('[invite-member] falha ao enviar email:', emailErr)
+    // Não falha o request — o admin ainda pode copiar o link manualmente
+  }
 
   return json({ invite_url: inviteUrl, token: invite.token })
 })

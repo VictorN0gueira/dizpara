@@ -71,7 +71,7 @@ BEGIN
   SELECT
     p.id,
     p.name,
-    u.email,
+    u.email::text,
     p.role,
     p.avatar_url,
     p.created_at
