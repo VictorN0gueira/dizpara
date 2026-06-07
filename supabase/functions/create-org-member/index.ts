@@ -117,11 +117,15 @@ Deno.serve(async (req) => {
   }
 
   // Cria o usuário no Supabase Auth
+  // _direct_creation: true → sinaliza ao trigger handle_new_user para NÃO criar
+  // org nem profile automaticamente (este endpoint cria o profile diretamente
+  // via service_role logo abaixo). Sem essa flag, o trigger criaria uma org
+  // órfã e o insert de profile falharia por PK duplicada.
   const { data: newAuthUser, error: createError } = await supabase.auth.admin.createUser({
     email,
     password,
     email_confirm: true,  // confirma email automaticamente
-    user_metadata: { name },
+    user_metadata: { name, _direct_creation: true },
   })
 
   if (createError) {

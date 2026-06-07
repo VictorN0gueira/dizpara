@@ -284,7 +284,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     }).eq('id', user.id)
   }
 
-  const currentRole: OrgRole = (profile?.role ?? 'owner') as OrgRole
+  const currentRole: OrgRole = (profile?.role ?? 'member') as OrgRole
   const isAdmin = currentRole === 'owner' || currentRole === 'admin'
   const memberLimit = MEMBER_LIMITS[plan]
 
