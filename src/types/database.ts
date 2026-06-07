@@ -62,6 +62,7 @@ export type AdminAction =
   | 'reset_ai_quota'
   | 'disconnect_wa_instances'
   | 'grant_trial'
+  | 'create_org_member'
 
 export interface DbAdminAuditLog {
   id: string

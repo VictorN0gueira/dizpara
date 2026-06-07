@@ -280,6 +280,7 @@ const tableFeatures = [
   { label: 'Agendamento de campanhas', basico: false, inicial: false, pro: true, business: true },
   { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
   { label: 'Analytics avançados', basico: false, inicial: false, pro: true, business: true },
+  { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Suporte', basico: 'E-mail', inicial: 'E-mail', pro: 'Prioritário', business: 'Dedicado' },
 ]
 

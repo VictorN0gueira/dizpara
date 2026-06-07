@@ -6,7 +6,7 @@ import {
   ArrowLeft, Buildings, CircleNotch, Prohibit, CheckCircle, PencilSimple,
   CreditCard, Users, Lightning, Warning, Trash, ArrowsClockwise,
   WhatsappLogo, EnvelopeSimple, WifiHigh, WifiSlash, QrCode, SmileyXEyes,
-  GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain,
+  GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain, Plus, Eye, EyeSlash,
 } from '@phosphor-icons/react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { supabase } from '@/lib/supabase'
@@ -16,6 +16,13 @@ import { Input } from '@/components/ui/input'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { Plan } from '@/types/database'
+
+const ROLE_LABELS: Record<string, string> = { owner: 'Dono', admin: 'Admin', member: 'Vendedor' }
+const ROLE_COLORS: Record<string, string> = {
+  owner: 'bg-purple-100 text-purple-700',
+  admin: 'bg-blue-100 text-blue-700',
+  member: 'bg-zinc-100 text-zinc-600',
+}
 
 interface OrgDetail {
   id: string
@@ -257,6 +264,18 @@ export default function AdminOrgDetail() {
   const [trialReason, setTrialReason] = useState('')
   const [disconnectReason, setDisconnectReason] = useState('')
 
+  // ── Estado: CRUD de membros ────────────────────────────────────────────────
+  const [showCreateUser, setShowCreateUser] = useState(false)
+  const [createEmail, setCreateEmail] = useState('')
+  const [createName, setCreateName]   = useState('')
+  const [createRole, setCreateRole]   = useState('member')
+  const [createPass, setCreatePass]   = useState('')
+  const [showCreatePass, setShowCreatePass] = useState(false)
+
+  const [editingUser, setEditingUser] = useState<UserRow | null>(null)
+  const [editUserName, setEditUserName] = useState('')
+  const [editUserRole, setEditUserRole] = useState('')
+
   const extendGraceMutation = useMutation({
     mutationFn: () => adminCall('extend_grace_period', { org_id: orgId, days: graceDays }),
     onSuccess: () => { toast.success(`Grace period estendido por ${graceDays} dia(s)`); invalidate() },
@@ -298,6 +317,52 @@ export default function AdminOrgDetail() {
       qc.invalidateQueries({ queryKey: ['admin-profiles'] })
       qc.invalidateQueries({ queryKey: ['admin-dashboard-recent-audit'] })
       navigate('/admin/orgs')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  // ── Mutations: CRUD de membros ─────────────────────────────────────────────
+  const createUserMutation = useMutation({
+    mutationFn: () => adminCall('create_org_member', {
+      org_id: orgId,
+      email: createEmail.trim().toLowerCase(),
+      name: createName.trim(),
+      role: createRole,
+      password: createPass,
+    }),
+    onSuccess: () => {
+      toast.success('Usuário criado com sucesso')
+      qc.invalidateQueries({ queryKey: ['admin-org-users', orgId] })
+      qc.invalidateQueries({ queryKey: ['admin-org-users-email', orgId] })
+      qc.invalidateQueries({ queryKey: ['admin-org-audit', orgId] })
+      setShowCreateUser(false)
+      setCreateEmail(''); setCreateName(''); setCreatePass(''); setCreateRole('member')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const updateUserMutation = useMutation({
+    mutationFn: () => adminCall('update_user_profile', {
+      user_id: editingUser!.id,
+      name: editUserName.trim(),
+      role: editUserRole,
+    }),
+    onSuccess: () => {
+      toast.success('Usuário atualizado')
+      qc.invalidateQueries({ queryKey: ['admin-org-users', orgId] })
+      qc.invalidateQueries({ queryKey: ['admin-org-users-email', orgId] })
+      setEditingUser(null)
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const deleteUserMutation = useMutation({
+    mutationFn: (userId: string) => adminCall('delete_user', { user_id: userId }),
+    onSuccess: () => {
+      toast.success('Usuário removido da organização')
+      qc.invalidateQueries({ queryKey: ['admin-org-users', orgId] })
+      qc.invalidateQueries({ queryKey: ['admin-org-users-email', orgId] })
+      qc.invalidateQueries({ queryKey: ['admin-org-audit', orgId] })
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -629,11 +694,16 @@ export default function AdminOrgDetail() {
 
       {/* Usuários */}
       <div className="bg-card border rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b flex items-center gap-2">
-          <Users size={14} className="text-muted-foreground" />
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Usuários ({users.length})
-          </p>
+        <div className="px-6 py-4 border-b flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Users size={14} className="text-muted-foreground" />
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Usuários ({users.length})
+            </p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => setShowCreateUser(true)} className="h-7 text-xs gap-1">
+            <Plus size={12} /> Criar usuário
+          </Button>
         </div>
         {users.length === 0 ? (
           <div className="p-6 text-center text-sm text-muted-foreground">Nenhum usuário</div>
@@ -641,22 +711,168 @@ export default function AdminOrgDetail() {
           <div className="divide-y">
             {users.map(u => {
               const email = emailByUserId.get(u.id)
+              const isOwner = u.role === 'owner'
               return (
-                <div key={u.id} className="px-6 py-3 flex items-center justify-between text-sm">
+                <div key={u.id} className="px-6 py-3 flex items-center gap-3 text-sm">
+                  <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center text-xs font-semibold text-muted-foreground flex-shrink-0 uppercase">
+                    {(u.name || '?')[0]}
+                  </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-medium">{u.name}</p>
-                    {email && (
-                      <p className="text-[11px] text-muted-foreground font-mono truncate">{email}</p>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <p className="font-medium truncate">{u.name || '—'}</p>
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium flex-shrink-0 ${ROLE_COLORS[u.role] ?? 'bg-muted text-muted-foreground'}`}>
+                        {ROLE_LABELS[u.role] ?? u.role}
+                      </span>
+                    </div>
+                    {email && <p className="text-[11px] text-muted-foreground font-mono truncate">{email}</p>}
                     <p className="text-[11px] text-muted-foreground">criado em {new Date(u.created_at).toLocaleDateString('pt-BR')}</p>
                   </div>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize ml-3">{u.role}</span>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <Button
+                      size="sm" variant="ghost"
+                      className="h-7 w-7 p-0"
+                      onClick={() => { setEditingUser(u); setEditUserName(u.name || ''); setEditUserRole(u.role) }}
+                    >
+                      <PencilSimple size={13} />
+                    </Button>
+                    {!isOwner && (
+                      <Button
+                        size="sm" variant="ghost"
+                        className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-50"
+                        disabled={deleteUserMutation.isPending}
+                        onClick={() => confirm({
+                          title: `Remover ${u.name || email || 'usuário'}?`,
+                          description: 'O usuário perderá acesso imediatamente. Leads atribuídos ficam na org.',
+                          confirmLabel: 'Remover',
+                          variant: 'destructive',
+                          onConfirm: () => deleteUserMutation.mutate(u.id),
+                        })}
+                      >
+                        <Trash size={13} />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )
             })}
           </div>
         )}
       </div>
+
+      {/* Modal: Criar usuário na org */}
+      <Dialog open={showCreateUser} onOpenChange={setShowCreateUser}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Plus size={16} /> Criar usuário na organização
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Nome</label>
+              <Input
+                placeholder="Nome completo"
+                value={createName}
+                onChange={e => setCreateName(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Email</label>
+              <Input
+                type="email"
+                placeholder="email@empresa.com"
+                value={createEmail}
+                onChange={e => setCreateEmail(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Papel</label>
+              <CustomSelect
+                value={createRole}
+                onChange={setCreateRole}
+                options={[
+                  { value: 'member', label: 'Vendedor' },
+                  { value: 'admin', label: 'Admin' },
+                  { value: 'owner', label: 'Dono' },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Senha inicial</label>
+              <div className="relative">
+                <Input
+                  type={showCreatePass ? 'text' : 'password'}
+                  placeholder="Mínimo 8 caracteres"
+                  value={createPass}
+                  onChange={e => setCreatePass(e.target.value)}
+                  className="pr-9"
+                />
+                <button
+                  type="button"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  onClick={() => setShowCreatePass(p => !p)}
+                >
+                  {showCreatePass ? <EyeSlash size={14} /> : <Eye size={14} />}
+                </button>
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowCreateUser(false)}>Cancelar</Button>
+            <Button
+              onClick={() => createUserMutation.mutate()}
+              disabled={createUserMutation.isPending || !createEmail.trim() || !createName.trim() || createPass.length < 8}
+            >
+              {createUserMutation.isPending ? <CircleNotch size={14} className="animate-spin" /> : <Plus size={14} />}
+              Criar usuário
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Editar usuário */}
+      <Dialog open={!!editingUser} onOpenChange={open => { if (!open) setEditingUser(null) }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <PencilSimple size={16} /> Editar usuário
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Nome</label>
+              <Input
+                value={editUserName}
+                onChange={e => setEditUserName(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Papel</label>
+              <CustomSelect
+                value={editUserRole}
+                onChange={setEditUserRole}
+                options={[
+                  { value: 'member', label: 'Vendedor' },
+                  { value: 'admin', label: 'Admin' },
+                  { value: 'owner', label: 'Dono' },
+                ]}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingUser(null)}>Cancelar</Button>
+            <Button
+              onClick={() => updateUserMutation.mutate()}
+              disabled={updateUserMutation.isPending || !editUserName.trim()}
+            >
+              {updateUserMutation.isPending ? <CircleNotch size={14} className="animate-spin" /> : <CheckCircle size={14} />}
+              Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Zona de risco */}
       <div className="bg-card border border-red-500/30 rounded-2xl overflow-hidden">

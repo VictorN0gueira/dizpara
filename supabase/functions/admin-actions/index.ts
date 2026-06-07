@@ -66,6 +66,7 @@ Deno.serve(async (req) => {
       case 'update_user_profile':     return await updateUserProfile(ctx, payload)
       case 'reset_user_password':     return await resetUserPassword(ctx, payload)
       case 'delete_user':             return await deleteUser(ctx, payload)
+      case 'create_org_member':       return await createOrgMember(ctx, payload)
       // ── Novas ações admin ────────────────────────────────────────────────────
       case 'extend_grace_period':     return await extendGracePeriod(ctx, payload)
       case 'reset_ai_quota':          return await resetAiQuota(ctx, payload)
@@ -892,4 +893,77 @@ async function getOrgAiQuota(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     .limit(8)
   if (error) throw error
   return jsonResponse({ quota: data ?? [] })
+}
+
+// ─── CRIAR MEMBRO EM ORG EXISTENTE ───────────────────────────────────────────
+// Diferente de create_user_org (que cria org nova), esta action adiciona
+// um usuário a uma organização já existente — exclusivo do superadmin.
+async function createOrgMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId  = String(p.org_id)
+  const email  = String(p.email ?? '').trim().toLowerCase()
+  const name   = String(p.name ?? '').trim()
+  const role   = String(p.role ?? 'member')
+  const password = String(p.password ?? '')
+
+  if (!isValidEmail(email)) return jsonResponse({ error: 'Email inválido' }, 400)
+  if (email.length > 254) return jsonResponse({ error: 'Email muito longo' }, 400)
+  if (name.length < 2 || name.length > 80) return jsonResponse({ error: 'Nome deve ter 2-80 caracteres' }, 400)
+  if (!['owner', 'admin', 'member'].includes(role)) return jsonResponse({ error: 'Role inválido. Use owner, admin ou member' }, 400)
+  if (password.length < 8 || password.length > 72) return jsonResponse({ error: 'Senha deve ter 8-72 caracteres' }, 400)
+
+  // Verifica se org existe
+  const { data: org } = await ctx.adminClient
+    .from('organizations').select('id, name').eq('id', orgId).maybeSingle()
+  if (!org) return jsonResponse({ error: 'Organização não encontrada' }, 404)
+
+  // Verifica se email já tem conta
+  const { data: emailExists } = await ctx.adminClient.rpc('check_email_exists', { p_email: email })
+  if (emailExists) return jsonResponse({ error: 'Este email já possui uma conta no DizPara' }, 409)
+
+  // Cria usuário com user_metadata contendo org_id e role
+  // O trigger handle_new_user vai criar o profile com esses dados
+  const { data: created, error: createErr } = await ctx.adminClient.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { name, org_id: orgId, role },
+  })
+  if (createErr || !created.user) {
+    if (createErr?.message?.includes('already registered') || createErr?.message?.includes('already been registered')) {
+      return jsonResponse({ error: 'Este email já possui uma conta no DizPara' }, 409)
+    }
+    return jsonResponse({ error: createErr?.message ?? 'Falha ao criar usuário' }, 400)
+  }
+
+  const newUserId = created.user.id
+
+  // Aguarda o trigger criar o profile e verifica
+  let profile = null
+  for (let i = 0; i < 5; i++) {
+    await new Promise(r => setTimeout(r, 200))
+    const { data } = await ctx.adminClient
+      .from('profiles').select('id, org_id, role').eq('id', newUserId).maybeSingle()
+    if (data) { profile = data; break }
+  }
+
+  // Se o trigger não criou o profile com a org correta, corrige manualmente
+  if (!profile || profile.org_id !== orgId) {
+    const { error: updateErr } = await ctx.adminClient
+      .from('profiles')
+      .upsert({ id: newUserId, org_id: orgId, name, role })
+    if (updateErr) {
+      await ctx.adminClient.auth.admin.deleteUser(newUserId)
+      return jsonResponse({ error: 'Falha ao criar perfil do usuário — usuário removido' }, 500)
+    }
+  }
+
+  const auditId = await auditLog(ctx, {
+    action: 'create_org_member',
+    target_org_id: orgId,
+    target_user_id: newUserId,
+    after: { email, name, role, org_id: orgId },
+  })
+
+  return jsonResponse({ ok: true, audit_id: auditId, user_id: newUserId })
 }
