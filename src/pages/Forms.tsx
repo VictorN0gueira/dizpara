@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -13,11 +13,13 @@ import { QRCodeSVG } from 'qrcode.react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { invalidateCaptureForms } from '@/lib/invalidate'
+import { useTeamMembers } from '@/hooks/useTeamMembers'
+import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { Button } from '@/components/ui/button'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
-import type { DbCaptureForm, CaptureFormField } from '@/types/database'
+import type { DbCaptureForm, DbOrgMember, CaptureFormField } from '@/types/database'
 
 const DEFAULT_FIELDS: CaptureFormField[] = [
   { key: 'name',  label: 'Nome',      type: 'text',  required: true  },
@@ -83,6 +85,29 @@ export default function FormsPage() {
     enabled: !!org?.id,
   })
 
+  // Realtime cross-user — qualquer membro vê alterações de forms instantaneamente
+  const rtRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel(`forms-rt-${org.id}`)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'capture_forms',
+        filter: `org_id=eq.${org.id}`,
+      }, () => {
+        if (rtRef.current) clearTimeout(rtRef.current)
+        rtRef.current = setTimeout(() => invalidateCaptureForms(qc), 400)
+      })
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'form_submissions',
+      }, () => {
+        if (rtRef.current) clearTimeout(rtRef.current)
+        rtRef.current = setTimeout(() => invalidateCaptureForms(qc), 400)
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, qc])
+
   const toggleMutation = useMutation({
     mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
       const { error } = await db.from('capture_forms').update({ active }).eq('id', id)
@@ -101,6 +126,7 @@ export default function FormsPage() {
     onError: () => toast.error('Erro ao excluir'),
   })
 
+  const { data: teamMembers = [] } = useTeamMembers()
   const formLimit = FORM_LIMITS[plan] ?? 5
   const atLimit = formLimit !== -1 && forms.length >= formLimit
 
@@ -216,6 +242,7 @@ export default function FormsPage() {
               <FormCard
                 key={f.id}
                 form={f}
+                createdByMember={f.created_by ? (teamMembers.find(m => m.id === f.created_by) ?? null) : null}
                 onEdit={() => openEdit(f)}
                 onDelete={() => confirm({
                   title: `Excluir "${f.title}"?`,
@@ -283,8 +310,9 @@ export default function FormsPage() {
 
 // ── FormCard ─────────────────────────────────────────────────────────────────
 
-function FormCard({ form, onEdit, onDelete, onToggle, onQr, onResponses }: {
+function FormCard({ form, createdByMember, onEdit, onDelete, onToggle, onQr, onResponses }: {
   form: DbCaptureForm
+  createdByMember?: DbOrgMember | null
   onEdit: () => void
   onDelete: () => void
   onToggle: () => void
@@ -314,7 +342,18 @@ function FormCard({ form, onEdit, onDelete, onToggle, onQr, onResponses }: {
           <div className="min-w-0">
             <p className="font-semibold text-sm leading-tight truncate">{form.title}</p>
             {form.subtitle && <p className="text-[11px] text-muted-foreground truncate">{form.subtitle}</p>}
-            <p className="text-[10px] text-muted-foreground font-mono">/f/{form.slug}</p>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <p className="text-[10px] text-muted-foreground font-mono">/f/{form.slug}</p>
+              {createdByMember && (
+                <MemberAvatar
+                  name={createdByMember.name}
+                  avatarUrl={createdByMember.avatar_url}
+                  size="xs"
+                  showName
+                  className="opacity-60"
+                />
+              )}
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">

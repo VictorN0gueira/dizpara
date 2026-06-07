@@ -33,6 +33,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { AvatarCropModal } from '@/components/features/settings/AvatarCropModal'
 import { TagsSection } from '@/components/features/settings/TagsSection'
 import { LeadScoringSection } from '@/components/features/settings/LeadScoringSection'
+import { TeamSection } from '@/components/features/settings/TeamSection'
 import { getInitials } from '@/lib/utils'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/types/database'
@@ -439,7 +440,7 @@ function DataRetentionSection() {
 
 export default function SettingsPage() {
   const { user, signOut } = useAuth()
-  const { org, refetch } = useOrg()
+  const { org, refetch, isAdmin } = useOrg()
   const { confirm, dialog } = useAlertDialog()
 
   const [profileSaving, setProfileSaving] = useState(false)
@@ -691,8 +692,8 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Empresa */}
-      <div className="bg-card border rounded-2xl overflow-hidden">
+      {/* Empresa — apenas admins */}
+      {isAdmin && <div className="bg-card border rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b">
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Empresa</p>
         </div>
@@ -716,16 +717,19 @@ export default function SettingsPage() {
             </form>
           </SettingRow>
         </div>
-      </div>
+      </div>}
 
-      {/* Campos Personalizados */}
-      <CustomFieldsSection />
+      {/* Equipe */}
+      <TeamSection />
 
-      {/* Tags */}
-      <TagsSection />
+      {/* Campos Personalizados — apenas admins */}
+      {isAdmin && <CustomFieldsSection />}
 
-      {/* Lead Scoring */}
-      <LeadScoringSection />
+      {/* Tags — apenas admins */}
+      {isAdmin && <TagsSection />}
+
+      {/* Lead Scoring — apenas admins */}
+      {isAdmin && <LeadScoringSection />}
 
       {/* Segurança */}
       <div className="bg-card border rounded-2xl overflow-hidden">
@@ -748,11 +752,11 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Retenção de Dados */}
-      <DataRetentionSection />
+      {/* Retenção de Dados — apenas admins */}
+      {isAdmin && <DataRetentionSection />}
 
-      {/* Zona de risco */}
-      <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">
+      {/* Zona de risco — apenas admins */}
+      {isAdmin && <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b border-destructive/10 bg-destructive/5">
           <p className="text-xs font-semibold text-destructive uppercase tracking-wider">Zona de risco</p>
         </div>
@@ -780,7 +784,7 @@ export default function SettingsPage() {
             </div>
           </SettingRow>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

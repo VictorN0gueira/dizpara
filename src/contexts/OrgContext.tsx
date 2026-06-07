@@ -3,13 +3,20 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase, db } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
 import { Sentry } from '@/lib/sentry'
-import type { DbOrganization, DbProfile, DbSubscription, Plan } from '@/types/database'
+import type { DbOrganization, DbOrgMember, DbProfile, DbSubscription, OrgRole, Plan } from '@/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
   basico: 200,
   inicial: 450,
   pro: 1300,
   business: 15000,
+}
+
+const MEMBER_LIMITS: Record<Plan, number> = {
+  basico: 1,
+  inicial: 3,
+  pro: 10,
+  business: 9999,
 }
 
 const WHATSAPP_LIMITS: Record<Plan, number> = { basico: 0, inicial: 1, pro: 3, business: 5 }
@@ -20,6 +27,7 @@ const CYCLE_DAYS = 30
 interface OrgContextValue {
   org: DbOrganization | null
   subscription: DbSubscription | null
+  profile: DbProfile | null
   loading: boolean
   termsAccepted: boolean
   acceptTerms: () => Promise<void>
@@ -47,6 +55,10 @@ interface OrgContextValue {
   planChangeEvent: { from: Plan; to: Plan } | null
   dismissPlanChangeEvent: () => void
   refetch: () => void
+  // Multi-usuário
+  currentRole: OrgRole       // papel do usuário logado: 'owner' | 'admin' | 'member'
+  isAdmin: boolean           // owner ou admin — acesso total
+  memberLimit: number        // limite de membros para o plano atual
 }
 
 const OrgContext = createContext<OrgContextValue | null>(null)
@@ -272,10 +284,15 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     }).eq('id', user.id)
   }
 
+  const currentRole: OrgRole = (profile?.role ?? 'owner') as OrgRole
+  const isAdmin = currentRole === 'owner' || currentRole === 'admin'
+  const memberLimit = MEMBER_LIMITS[plan]
+
   return (
     <OrgContext.Provider value={{
       org,
       subscription,
+      profile,
       loading,
       termsAccepted,
       acceptTerms,
@@ -301,6 +318,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       planChangeEvent,
       dismissPlanChangeEvent,
       refetch: () => setTick(t => t + 1),
+      currentRole,
+      isAdmin,
+      memberLimit,
     }}>
       {children}
     </OrgContext.Provider>

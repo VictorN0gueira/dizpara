@@ -118,7 +118,7 @@ export default function Sidebar() {
     }
   })
   const location = useLocation()
-  const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan } = useOrg()
+  const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan, isAdmin } = useOrg()
   const { data: isPlatformAdmin } = usePlatformAdmin()
 
   // Contador de favoritos pra mostrar badge ao lado do item 'Favoritos'
@@ -134,7 +134,15 @@ export default function Sidebar() {
     enabled: !!org?.id,
     staleTime: 30_000,
   })
-  const groups = isPlatformAdmin ? [...navGroups, adminGroup] : navGroups
+  // Members (vendedores) não veem Planos nem painel Admin
+  const filteredNavGroups = navGroups.map(group => ({
+    ...group,
+    items: group.items.filter(item => {
+      if (!isAdmin && item.href === '/billing') return false
+      return true
+    }),
+  }))
+  const groups = isPlatformAdmin ? [...filteredNavGroups, adminGroup] : filteredNavGroups
 
   // Auto-expande o grupo que contém a rota ativa (e.g., ao navegar via BottomNav)
   useEffect(() => {
@@ -323,8 +331,9 @@ export default function Sidebar() {
       )}
 
       {/* CTA dinamico: "Assinar agora" se user nunca assinou (needsPlan),
-          "Fazer upgrade" se ja esta em plano inicial pago. */}
-      {!collapsed && (needsPlan || plan === 'inicial' || plan === 'basico') && (
+          "Fazer upgrade" se ja esta em plano inicial pago.
+          Apenas admins veem (members não gerenciam billing). */}
+      {!collapsed && isAdmin && (needsPlan || plan === 'inicial' || plan === 'basico') && (
         <NavLink
           to="/billing"
           className="mx-3 mb-3 flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors border"

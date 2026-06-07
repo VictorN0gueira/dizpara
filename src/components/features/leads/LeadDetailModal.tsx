@@ -17,7 +17,10 @@ import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
 import { LeadScoreBadge } from './LeadScoreBadge'
+import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { scoreTier, TIER_META, factorLabel, factorEmoji } from '@/lib/leadScoring'
+import { useOrg } from '@/contexts/OrgContext'
+import { useTeamMembers } from '@/hooks/useTeamMembers'
 import type { DbLead, LeadStatus } from '@/types/database'
 
 const STATUS: Record<LeadStatus, { label: string; dot: string; bg: string; text: string }> = {
@@ -73,6 +76,8 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const { isAdmin } = useOrg()
+  const { data: teamMembers = [] } = useTeamMembers()
   const [imgFailed, setImgFailed] = useState(false)
   const initial = lead.name.trim().charAt(0).toUpperCase()
   const st = STATUS[lead.status]
@@ -498,6 +503,54 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
               )
             })()}
           </Section>
+
+          {/* Atribuição */}
+          {(lead.assigned_to || lead.created_by || isAdmin) && (
+            <Section title="Atribuição">
+              <div className="rounded-xl border bg-muted/20 p-3 space-y-2">
+                {/* Criado por */}
+                {lead.created_by && (() => {
+                  const creator = teamMembers.find(m => m.id === lead.created_by)
+                  if (!creator) return null
+                  return (
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-muted-foreground w-24 flex-shrink-0">Adicionado por</span>
+                      <MemberAvatar name={creator.name} avatarUrl={creator.avatar_url} size="xs" showName />
+                    </div>
+                  )
+                })()}
+
+                {/* Atribuído a */}
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-muted-foreground w-24 flex-shrink-0">Atribuído a</span>
+                  {lead.assigned_to ? (() => {
+                    const assignee = teamMembers.find(m => m.id === lead.assigned_to)
+                    return assignee
+                      ? <MemberAvatar name={assignee.name} avatarUrl={assignee.avatar_url} size="xs" showName />
+                      : <span className="text-muted-foreground italic">Carregando...</span>
+                  })() : (
+                    <span className="text-muted-foreground italic">Não atribuído</span>
+                  )}
+                  {isAdmin && (
+                    <select
+                      value={lead.assigned_to ?? ''}
+                      onChange={async (e) => {
+                        const val = e.target.value || null
+                        await db.from('leads').update({ assigned_to: val }).eq('id', lead.id)
+                        invalidateLeads(qc)
+                      }}
+                      className="ml-auto text-[10px] border rounded-lg px-1.5 py-0.5 bg-background cursor-pointer focus:outline-none focus:ring-1 focus:ring-brand-navy/30 max-w-[110px]"
+                    >
+                      <option value="">Nenhum</option>
+                      {teamMembers.map(m => (
+                        <option key={m.id} value={m.id}>{m.name || m.email}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+            </Section>
+          )}
 
           {/* Contato */}
           <Section title="Contato">

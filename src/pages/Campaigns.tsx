@@ -30,11 +30,13 @@ import {
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
 import { useOrg } from '@/contexts/OrgContext'
+import { useTeamMembers } from '@/hooks/useTeamMembers'
+import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { Button } from '@/components/ui/button'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { CampaignCreateModal } from '@/components/features/campaigns/CampaignCreateModal'
 import type { CampaignPrefill } from '@/components/features/campaigns/CampaignCreateModal'
-import type { DbCampaign, CampaignStatus } from '@/types/database'
+import type { DbCampaign, DbOrgMember, CampaignStatus } from '@/types/database'
 import { formatNumber } from '@/lib/utils'
 import { toast } from 'sonner'
 
@@ -59,6 +61,7 @@ export default function CampaignsPage() {
   const [pausingIds, setPausingIds] = useState<Set<string>>(new Set())
   const { confirm, dialog } = useAlertDialog()
   const [searchParams, setSearchParams] = useSearchParams()
+  const { data: teamMembers = [] } = useTeamMembers()
 
   const [viewMode, setViewMode] = useState<'lista' | 'comparativo'>('lista')
 
@@ -589,6 +592,7 @@ export default function CampaignsPage() {
                 <CampaignRow
                   key={c.id}
                   campaign={c}
+                  createdByMember={c.created_by ? (teamMembers.find(m => m.id === c.created_by) ?? null) : null}
                   onDelete={() => confirm({
                     title: `Excluir "${c.name}"?`,
                     description: 'Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.',
@@ -669,6 +673,7 @@ export default function CampaignsPage() {
 
 function CampaignRow({
   campaign: c,
+  createdByMember,
   onDelete,
   onSend,
   onResume,
@@ -679,6 +684,7 @@ function CampaignRow({
   pausing,
 }: {
   campaign: DbCampaign
+  createdByMember?: DbOrgMember | null
   onDelete: () => void
   onSend: () => void
   onResume: () => void
@@ -747,6 +753,15 @@ function CampaignRow({
         </div>
 
         <div className="flex items-center gap-4 mt-1.5 flex-wrap">
+          {createdByMember && (
+            <MemberAvatar
+              name={createdByMember.name}
+              avatarUrl={createdByMember.avatar_url}
+              size="xs"
+              showName
+              className="opacity-60"
+            />
+          )}
           <span className="text-xs text-muted-foreground flex items-center gap-1">
             <Users size={11} />
             {c.total_recipients} dest.

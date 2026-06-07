@@ -140,6 +140,7 @@ const ParceirosPage  = lazy(() => import('@/pages/legal/Parceiros'))
 const AfiliadosPage  = lazy(() => import('@/pages/legal/Afiliados'))
 const ChangelogPage  = lazy(() => import('@/pages/legal/Changelog'))
 const DescadastroPage = lazy(() => import('@/pages/Descadastro'))
+const AcceptInvitePage = lazy(() => import('@/pages/AcceptInvite'))
 
 // Lazy — authenticated pages
 const AppLayout = lazy(() => import('@/components/layout/AppLayout'))
@@ -227,6 +228,7 @@ export default function App() {
         <Route path="/afiliados" element={<AfiliadosPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />
         <Route path="/descadastro" element={<DescadastroPage />} />
+        <Route path="/accept-invite" element={<Suspense fallback={<PageLoadingFallback />}><AcceptInvitePage /></Suspense>} />
 
         <Route
           path="/auth"

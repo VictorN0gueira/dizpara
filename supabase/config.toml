@@ -72,3 +72,8 @@ verify_jwt = false
 # X-Internal-Token (sem JWT de usuário). Com verify_jwt=true o cron é bloqueado com 401.
 [functions.advance-sequence]
 verify_jwt = false
+
+# Aceite de convite de equipe: chamado por usuário não autenticado (está criando a conta).
+# A segurança é feita via token de convite UUID validado internamente.
+[functions.accept-invite]
+verify_jwt = false

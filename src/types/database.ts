@@ -192,6 +192,9 @@ export interface DbLead {
   // LGPD consent (migration 093)
   consent_given: boolean
   consent_at: string | null
+  // Multi-usuário (migration 137)
+  assigned_to: string | null
+  created_by: string | null
   created_at: string
 }
 
@@ -232,6 +235,9 @@ export interface DbCampaign {
   open_count: number
   click_count: number
   campaign_type: CampaignType
+  // Multi-usuário (migration 138)
+  created_by: string | null
+  started_by: string | null
   created_at: string
   updated_at: string
 }
@@ -345,6 +351,8 @@ export interface DbTrigger {
   is_system: boolean
   last_run_at: string | null
   run_count: number
+  // Multi-usuário (migration 138)
+  created_by: string | null
   created_at: string
   updated_at: string
 }
@@ -427,6 +435,8 @@ export interface DbSmartList {
   name: string
   color: string
   filters: SmartListDefinition
+  // Multi-usuário (migration 138)
+  created_by: string | null
   created_at: string
   updated_at: string
 }
@@ -461,8 +471,31 @@ export interface DbCaptureForm {
   redirect_url: string | null
   submit_count: number
   layout: 'classic' | 'step'
+  // Multi-usuário (migration 138)
+  created_by: string | null
   created_at: string
   updated_at: string
+}
+
+// Retorno do RPC get_org_members
+export interface DbOrgMember {
+  id: string
+  name: string
+  email: string
+  role: OrgRole
+  avatar_url: string | null
+  created_at: string
+}
+
+// Convites de equipe (tabela org_invites)
+export interface DbOrgInvite {
+  id: string
+  email: string
+  role: 'admin' | 'member'
+  expires_at: string
+  accepted_at: string | null
+  invited_by_name: string | null
+  created_at: string
 }
 
 export interface DbEmailTrackingLink {

@@ -34,6 +34,7 @@ import { fetchAllOrgTags } from '@/lib/tags'
 import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
 import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
 import { useOrg } from '@/contexts/OrgContext'
+import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
@@ -45,7 +46,9 @@ import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
 import { ScheduledSearchesSection } from '@/components/features/leads/ScheduledSearchesSection'
 import { TagPicker } from '@/components/ui/tag-picker'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import type { DbLead, LeadStatus } from '@/types/database'
+import { useTeamMembers } from '@/hooks/useTeamMembers'
+import { MemberAvatar } from '@/components/ui/MemberAvatar'
+import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
 
 // ── CSV column aliases (case-insensitive) ──────────────────────────────────
 const COL_MAP: Record<string, keyof CsvRow> = {
@@ -605,7 +608,8 @@ function SortDropdown({ value, onChange }: { value: string; onChange: (v: 'recen
 }
 
 export default function LeadsPage() {
-  const { org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg } = useOrg()
+  const { org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg, isAdmin } = useOrg()
+  const { user } = useAuth()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
 
@@ -655,6 +659,8 @@ export default function LeadsPage() {
   const [bulkTagAction, setBulkTagAction] = useState<'add' | 'remove' | null>(null)
   const [bulkTags, setBulkTags] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
+  // Filtro "Meus leads" — só relevante para admins (members já só veem os deles via RLS)
+  const [myLeadsFilter, setMyLeadsFilter] = useState(false)
 
   // Quando o user navega entre /leads e /leads?fav=true (mesma rota — sem
   // remount), reseta paginacao + selecao pra evitar pagina vazia.
@@ -676,6 +682,8 @@ export default function LeadsPage() {
     enabled: !!org?.id,
   })
 
+  const { data: teamMembers = [] } = useTeamMembers()
+
   const { data: captureFormsData } = useQuery<{ id: string; title: string }[]>({
     queryKey: ['capture-forms', org?.id],
     queryFn: async () => {
@@ -689,7 +697,7 @@ export default function LeadsPage() {
   })
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter],
     queryFn: async () => {
       // Query de total (separada, sem paginação)
       let countQ = supabase
@@ -702,6 +710,7 @@ export default function LeadsPage() {
       if (formFilter) countQ = countQ.eq('source', 'form').like('source_id', `form_${formFilter}_%`)
       if (favoriteFilter) countQ = countQ.eq('is_favorite', true)
       if (minScore > 0) countQ = countQ.gte('lead_score', minScore)
+      if (isAdmin && myLeadsFilter && user?.id) countQ = countQ.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
 
       const { count, error: countErr } = await countQ
       if (countErr) throw countErr
@@ -747,6 +756,7 @@ export default function LeadsPage() {
       if (formFilter) q = q.eq('source', 'form').like('source_id', `form_${formFilter}_%`)
       if (favoriteFilter) q = q.eq('is_favorite', true)
       if (minScore > 0) q = q.gte('lead_score', minScore)
+      if (isAdmin && myLeadsFilter && user?.id) q = q.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
 
       // Busca PAGE_SIZE+1 para detectar se há próxima página sem query extra
       q = q.limit(PAGE_SIZE + 1)
@@ -1234,6 +1244,22 @@ export default function LeadsPage() {
               )}
             </button>
 
+            {/* Filtro "Meus leads" — apenas admins (members já têm isolamento via RLS) */}
+            {isAdmin && (
+              <button
+                onClick={() => { setMyLeadsFilter(v => !v); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                  myLeadsFilter
+                    ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
+                    : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+                }`}
+                title={myLeadsFilter ? 'Mostrar todos os leads' : 'Mostrar apenas meus leads'}
+              >
+                <Users size={13} weight={myLeadsFilter ? 'fill' : 'regular'} />
+                Meus leads
+              </button>
+            )}
+
             {/* Score filter — custom dropdown */}
             <ScoreFilterDropdown value={minScore} onChange={v => { setMinScore(v); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }} />
 
@@ -1513,6 +1539,7 @@ export default function LeadsPage() {
                     key={lead.id}
                     lead={lead}
                     selected={selected.has(lead.id)}
+                    assignedMember={lead.assigned_to ? (teamMembers.find(m => m.id === lead.assigned_to) ?? null) : null}
                     onToggle={() => toggleSelect(lead.id)}
                     onView={() => setViewingLead(lead)}
                     onEdit={() => setEditingLead(lead)}
@@ -1709,6 +1736,7 @@ function LeadAvatar({ lead, initial }: { lead: DbLead; initial: string }) {
 function LeadRow({
   lead,
   selected,
+  assignedMember,
   onToggle,
   onView,
   onEdit,
@@ -1717,6 +1745,7 @@ function LeadRow({
 }: {
   lead: DbLead
   selected: boolean
+  assignedMember?: DbOrgMember | null
   onToggle: () => void
   onView: () => void
   onEdit: () => void
@@ -1838,7 +1867,16 @@ function LeadRow({
         )}
       </div>
 
-      <div className="w-28 hidden lg:flex justify-end">
+      <div className="w-28 hidden lg:flex items-center justify-end gap-2">
+        {assignedMember && (
+          <MemberAvatar
+            name={assignedMember.name}
+            avatarUrl={assignedMember.avatar_url}
+            size="xs"
+            showName={false}
+            className="flex-shrink-0 opacity-70"
+          />
+        )}
         <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${s.bg} ${s.text}`}>
           <span className={`w-1.5 h-1.5 rounded-full ${s.dot} flex-shrink-0`} />
           {s.label}
