@@ -641,13 +641,23 @@ Deno.serve(async (req) => {
     const skippedSuffix = totalSkipped > 0
       ? ` ${totalSkipped} duplicado${totalSkipped > 1 ? 's' : ''} também consumi${totalSkipped > 1 ? 'ram' : 'u'} cota (a consulta foi feita).`
       : ''
-    await supabase.from('notifications').insert({
+
+    // Busca nome do usuário que disparou a captura (para atribuição na notificação)
+    let callerName: string | null = null
+    if (callerUserId) {
+      const { data: callerProf } = await serviceClient
+        .from('profiles').select('name').eq('id', callerUserId).single()
+      callerName = callerProf?.name ?? null
+    }
+    const byWho = callerName ? ` por ${callerName}` : ''
+
+    await serviceClient.from('notifications').insert({
       org_id: profile.org_id,
       title: insertedCount > 0
         ? `${insertedCount} lead${insertedCount > 1 ? 's' : ''} capturado${insertedCount > 1 ? 's' : ''}`
         : 'Busca finalizada — nenhum lead novo',
       body: insertedCount > 0
-        ? `Captura de "${body.query}"${locLabel} concluída.${skippedSuffix}`
+        ? `Captura de "${body.query}"${locLabel}${byWho} concluída.${skippedSuffix}`
         : `Nenhum lead novo encontrado para "${body.query}"${locLabel}.${skippedSuffix}`,
       type: insertedCount > 0 ? 'success' : 'info',
       link: '/leads',

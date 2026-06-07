@@ -27,6 +27,7 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import { useOrg } from '@/contexts/OrgContext'
+import { useAuth } from '@/contexts/AuthContext'
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
 import { Logo } from '@/components/ui/Logo'
 import { prefetchRoute } from '@/lib/prefetchRoutes'
@@ -119,21 +120,23 @@ export default function Sidebar() {
   })
   const location = useLocation()
   const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan, isAdmin } = useOrg()
+  const { user } = useAuth()
   const { data: isPlatformAdmin } = usePlatformAdmin()
 
-  // Contador de favoritos pra mostrar badge ao lado do item 'Favoritos'
-  const { data: favoriteCount = 0 } = useQuery<number>({
-    queryKey: ['leads-favorites-count', org?.id],
+  // Contador de favoritos per-user (compartilha cache com Leads.tsx)
+  const { data: userFavData } = useQuery<{ leadId: string; createdAt: string }[]>({
+    queryKey: ['user-lead-favorites', user?.id],
     queryFn: async () => {
-      const { count } = await supabase
-        .from('leads')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_favorite', true)
-      return count ?? 0
+      const { data } = await supabase
+        .from('lead_favorites')
+        .select('lead_id, created_at')
+        .order('created_at', { ascending: false })
+      return (data ?? []).map(r => ({ leadId: r.lead_id as string, createdAt: r.created_at as string }))
     },
-    enabled: !!org?.id,
     staleTime: 30_000,
+    enabled: !!user?.id,
   })
+  const favoriteCount = userFavData?.length ?? 0
   // Members (vendedores) não veem Planos, Conexões nem painel Admin
   const filteredNavGroups = navGroups.map(group => ({
     ...group,

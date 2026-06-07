@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -697,8 +697,13 @@ export default function LeadsPage() {
   })
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, userFavData?.length],
     queryFn: async () => {
+      // Favoritos: retorna vazio imediatamente sem chamada ao banco
+      if (favoriteFilter && userFavSet.size === 0) {
+        return { leads: [], total: 0, hasMore: false }
+      }
+
       // Query de total (separada, sem paginação)
       let countQ = supabase
         .from('leads')
@@ -708,7 +713,7 @@ export default function LeadsPage() {
       if (statusFilter !== 'all') countQ = countQ.eq('status', statusFilter)
       if (tagFilter) countQ = countQ.contains('tags', [tagFilter])
       if (formFilter) countQ = countQ.eq('source', 'form').like('source_id', `form_${formFilter}_%`)
-      if (favoriteFilter) countQ = countQ.eq('is_favorite', true)
+      if (favoriteFilter) countQ = countQ.in('id', [...userFavSet])
       if (minScore > 0) countQ = countQ.gte('lead_score', minScore)
       if (isAdmin && myLeadsFilter && user?.id) countQ = countQ.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
 
@@ -718,13 +723,11 @@ export default function LeadsPage() {
       // Query de dados com cursor keyset
       let q = supabase.from('leads').select('*')
 
-      // Ordenação: 'favorites' (favoritos primeiro, depois mais recentes),
+      // Ordenação: 'favorites' (mais recentes dentre os favoritos),
       // 'score' (maior primeiro) ou 'recent' (default)
       // Sempre termina com .order('id') como desempate determinístico
       if (sortBy === 'favorites') {
-        q = q.order('is_favorite', { ascending: false })
-             .order('favorited_at', { ascending: false, nullsFirst: false })
-             .order('created_at', { ascending: false })
+        q = q.order('created_at', { ascending: false })
              .order('id', { ascending: false })
       } else if (sortBy === 'score') {
         q = q.order('lead_score', { ascending: false, nullsFirst: false })
@@ -754,7 +757,7 @@ export default function LeadsPage() {
       if (statusFilter !== 'all') q = q.eq('status', statusFilter)
       if (tagFilter) q = q.contains('tags', [tagFilter])
       if (formFilter) q = q.eq('source', 'form').like('source_id', `form_${formFilter}_%`)
-      if (favoriteFilter) q = q.eq('is_favorite', true)
+      if (favoriteFilter) q = q.in('id', [...userFavSet])
       if (minScore > 0) q = q.gte('lead_score', minScore)
       if (isAdmin && myLeadsFilter && user?.id) q = q.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
 
@@ -768,23 +771,26 @@ export default function LeadsPage() {
       return { leads: raw.slice(0, PAGE_SIZE), total: count ?? 0, hasMore: raw.length > PAGE_SIZE }
     },
     staleTime: 30_000,
-    enabled: !!org?.id,
+    // Aguarda carregar favoritos antes de executar query em modo favoriteFilter
+    enabled: !!org?.id && (!favoriteFilter || userFavData !== undefined),
     placeholderData: prev => prev,
   })
 
-  // Contador de favoritos pra mostrar no badge do botao + sidebar
-  const { data: favoriteCount = 0 } = useQuery<number>({
-    queryKey: ['leads-favorites-count', org?.id],
+  // Favoritos do usuário atual (per-user, usa tabela lead_favorites)
+  const { data: userFavData } = useQuery<{ leadId: string; createdAt: string }[]>({
+    queryKey: ['user-lead-favorites', user?.id],
     queryFn: async () => {
-      const { count } = await supabase
-        .from('leads')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_favorite', true)
-      return count ?? 0
+      const { data } = await supabase
+        .from('lead_favorites')
+        .select('lead_id, created_at')
+        .order('created_at', { ascending: false })
+      return (data ?? []).map(r => ({ leadId: r.lead_id as string, createdAt: r.created_at as string }))
     },
     staleTime: 30_000,
-    enabled: !!org?.id,
+    enabled: !!user?.id,
   })
+  const userFavSet = useMemo(() => new Set(userFavData?.map(f => f.leadId) ?? []), [userFavData])
+  const favoriteCount = userFavData?.length ?? 0
 
   // Toggle estrela no card — otimista (atualiza UI antes da resposta).
   //
@@ -805,52 +811,29 @@ export default function LeadsPage() {
       return data as boolean
     },
     onMutate: async (leadId) => {
-      await qc.cancelQueries({
-        predicate: q => isLeadsListQueryKey(q.queryKey),
-      })
+      await qc.cancelQueries({ queryKey: ['user-lead-favorites', user?.id] })
 
-      // Snapshot pra rollback (uma entrada por query ativa)
-      const snapshot = qc.getQueriesData<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-        predicate: q => isLeadsListQueryKey(q.queryKey),
-      })
+      // Snapshot para rollback
+      const prevFavs = qc.getQueryData<{ leadId: string; createdAt: string }[]>(['user-lead-favorites', user?.id]) ?? []
+      const wasFav = prevFavs.some(f => f.leadId === leadId)
 
-      // Otimismo: flip is_favorite no cache, com guarda runtime do shape
-      qc.setQueriesData<{ leads: DbLead[]; total: number; hasMore: boolean }>(
-        { predicate: q => isLeadsListQueryKey(q.queryKey) },
-        (old) => {
-          if (!old || !Array.isArray(old.leads)) return old
-          return {
-            ...old,
-            leads: old.leads.map(l =>
-              l.id === leadId
-                ? { ...l, is_favorite: !l.is_favorite, favorited_at: !l.is_favorite ? new Date().toISOString() : null }
-                : l
-            ),
-          }
-        },
-      )
+      // Atualização otimista: adiciona/remove do cache de favoritos per-user
+      if (wasFav) {
+        qc.setQueryData(['user-lead-favorites', user?.id], prevFavs.filter(f => f.leadId !== leadId))
+      } else {
+        qc.setQueryData(['user-lead-favorites', user?.id], [{ leadId, createdAt: new Date().toISOString() }, ...prevFavs])
+      }
 
-      // Tambem atualiza o contador otimisticamente (sidebar + filtro)
-      qc.setQueryData<number>(['leads-favorites-count', org?.id], (old) => {
-        if (typeof old !== 'number') return old
-        // Le o estado real do lead que estavamos mudando — precisamos saber
-        // se ele JA era favorito antes do toggle pra calcular delta correto.
-        const wasFav = snapshot
-          .flatMap(([, d]) => d?.leads ?? [])
-          .find(l => l.id === leadId)?.is_favorite ?? false
-        return Math.max(0, wasFav ? old - 1 : old + 1)
-      })
-
-      return { snapshot }
+      return { prevFavs }
     },
     onError: (_err, _leadId, ctx) => {
-      if (ctx?.snapshot) {
-        ctx.snapshot.forEach(([key, data]) => qc.setQueryData(key, data))
+      if (ctx?.prevFavs !== undefined) {
+        qc.setQueryData(['user-lead-favorites', user?.id], ctx.prevFavs)
       }
       toast.error('Não foi possível atualizar o favorito')
     },
     onSettled: () => {
-      // SEMPRE refetch pra reconciliar com o servidor (success ou error)
+      qc.invalidateQueries({ queryKey: ['user-lead-favorites', user?.id] })
       qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
       qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
       qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
@@ -869,7 +852,8 @@ export default function LeadsPage() {
     enabled: !!org?.id,
   })
 
-  const leads = data?.leads ?? []
+  // is_favorite agora é virtual: baseado nos favoritos pessoais do usuário (lead_favorites)
+  const leads = (data?.leads ?? []).map(l => ({ ...l, is_favorite: userFavSet.has(l.id) }))
   const total = data?.total ?? 0
   const hasNextPage = data?.hasMore ?? false
   const hasPrevPage = prevCursors.length > 0
