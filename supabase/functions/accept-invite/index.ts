@@ -40,6 +40,8 @@ Deno.serve(async (req) => {
   const previewOnly = body.preview_only === true
 
   if (!token) return json({ error: 'Token obrigatório' }, 400)
+  // UUID format básico — impede payloads gigantes no campo token
+  if (token.length > 128) return json({ error: 'Token inválido' }, 400)
 
   // ── Busca e valida convite ─────────────────────────────────────────────────
   const { data: invite } = await supabase
@@ -67,18 +69,46 @@ Deno.serve(async (req) => {
     })
   }
 
+  // ── Valida campos de criação de conta ─────────────────────────────────────
   const name     = (body.name     ?? '').trim()
   const password = (body.password ?? '').trim()
 
-  if (!name)     return json({ error: 'Nome obrigatório' }, 400)
+  if (!name)              return json({ error: 'Nome obrigatório' }, 400)
+  if (name.length < 2)    return json({ error: 'Nome muito curto (mínimo 2 caracteres)' }, 400)
+  if (name.length > 100)  return json({ error: 'Nome muito longo (máximo 100 caracteres)' }, 400)
   if (!password || password.length < 8) {
     return json({ error: 'Senha deve ter pelo menos 8 caracteres' }, 400)
   }
+  if (password.length > 72) {
+    // bcrypt silently truncates at 72 bytes — be explicit
+    return json({ error: 'Senha muito longa (máximo 72 caracteres)' }, 400)
+  }
+
+  // ── Re-verifica limite de membros ANTES de criar o usuário ────────────────
+  // Fix: um admin poderia fazer downgrade do plano após criar convites.
+  // Os convites antigos ainda seriam válidos e excederiam o limite do novo plano.
+  const { data: canAdd, error: limitError } = await supabase.rpc('check_member_limit', {
+    p_org_id: invite.org_id,
+  })
+  if (limitError) {
+    console.error('[accept-invite] erro ao verificar limite de membros:', limitError)
+    return json({ error: 'Erro interno. Tente novamente.' }, 500)
+  }
+  if (!canAdd) {
+    return json({
+      error: 'Esta organização atingiu o limite de membros do plano atual. Entre em contato com o administrador.',
+    }, 403)
+  }
 
   // ── Verifica se email já tem conta no Supabase Auth ────────────────────────
-  const { data: usersRes } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 })
-  const existing = usersRes?.users?.find(u => u.email === invite.email)
-  if (existing) {
+  // Fix: substituiu listUsers() (que não escalava) por SQL via SECURITY DEFINER
+  const { data: emailExists, error: emailCheckError } = await supabase
+    .rpc('check_email_exists', { p_email: invite.email })
+  if (emailCheckError) {
+    console.error('[accept-invite] erro ao verificar email:', emailCheckError)
+    return json({ error: 'Erro interno. Tente novamente.' }, 500)
+  }
+  if (emailExists) {
     return json({
       error: 'Este email já possui uma conta no DizPara. Entre em contato com o suporte para associar sua conta à organização.',
     }, 409)
@@ -100,6 +130,12 @@ Deno.serve(async (req) => {
 
   if (createError || !createdUser?.user) {
     console.error('[accept-invite] erro ao criar usuário:', createError)
+    // Trata erro de email duplicado (race condition entre check e create)
+    if (createError?.message?.includes('already registered') || createError?.message?.includes('already been registered')) {
+      return json({
+        error: 'Este email já possui uma conta no DizPara. Entre em contato com o suporte.',
+      }, 409)
+    }
     return json({ error: 'Erro ao criar conta. Tente novamente.' }, 500)
   }
 

@@ -14,11 +14,14 @@ function json(body: unknown, status = 200) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
+  if (req.method !== 'POST') return json({ error: 'Método não permitido' }, 405)
 
   const authHeader = req.headers.get('Authorization')
   if (!authHeader) return json({ error: 'Não autorizado' }, 401)
 
   // ── Clientes Supabase ──────────────────────────────────────────────────────
+  // service_role: operações admin (sem RLS)
+  // supabaseUser: valida JWT do caller com ANON key
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -34,6 +37,7 @@ Deno.serve(async (req) => {
   if (authError || !user) return json({ error: 'Não autorizado' }, 401)
 
   // ── Valida papel do caller (deve ser owner ou admin) ──────────────────────
+  // Lê diretamente do banco via service_role — nunca aceita papel do client
   const { data: callerProfile } = await supabase
     .from('profiles')
     .select('org_id, role')
@@ -45,7 +49,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Apenas administradores podem convidar membros' }, 403)
   }
 
-  const orgId = callerProfile.org_id
+  const orgId = callerProfile.org_id  // org_id vem do banco, NÃO do client
 
   // ── Valida payload ─────────────────────────────────────────────────────────
   let body: { email?: string; role?: string }
@@ -56,10 +60,13 @@ Deno.serve(async (req) => {
   }
 
   const email = (body.email ?? '').trim().toLowerCase()
-  const role = body.role ?? 'member'
+  const role  = body.role ?? 'member'
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return json({ error: 'Email inválido' }, 400)
+  }
+  if (email.length > 254) {
+    return json({ error: 'Email muito longo' }, 400)
   }
   if (!['admin', 'member'].includes(role)) {
     return json({ error: 'Papel inválido. Use "admin" ou "member"' }, 400)
@@ -89,20 +96,15 @@ Deno.serve(async (req) => {
     }, 403)
   }
 
-  // ── Verifica se email já tem conta nesta org ───────────────────────────────
-  const { data: existingUser } = await supabase
-    .from('profiles')
-    .select('id, name, org_id')
-    .eq('org_id', orgId)
-    .then(async () => {
-      // Busca via auth.users para checar email
-      const { data } = await supabase.auth.admin.listUsers()
-      const found = data?.users?.find(u => u.email === email)
-      if (!found) return { data: null }
-      return supabase.from('profiles').select('id, name, org_id').eq('id', found.id).single()
-    })
-
-  if (existingUser && (existingUser as { org_id?: string }).org_id === orgId) {
+  // ── Verifica se email já é membro desta org ────────────────────────────────
+  // Fix: substituiu listUsers() (que não escalava) por SQL via SECURITY DEFINER
+  const { data: alreadyMember, error: memberCheckError } = await supabase
+    .rpc('check_email_in_org', { p_email: email, p_org_id: orgId })
+  if (memberCheckError) {
+    console.error('[invite-member] erro ao verificar membro:', memberCheckError)
+    return json({ error: 'Erro interno ao verificar email' }, 500)
+  }
+  if (alreadyMember) {
     return json({ error: 'Este usuário já é membro desta organização' }, 409)
   }
 
