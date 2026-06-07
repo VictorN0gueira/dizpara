@@ -52,7 +52,7 @@ const statusConfig: Record<CampaignStatus, { label: string; dot: string; bg: str
 }
 
 export default function CampaignsPage() {
-  const { org } = useOrg()
+  const { org, isAdmin } = useOrg()
   const qc = useQueryClient()
   const [showCreate, setShowCreate] = useState(false)
   const [prefill, setPrefill] = useState<CampaignPrefill | undefined>()
@@ -593,6 +593,7 @@ export default function CampaignsPage() {
                   key={c.id}
                   campaign={c}
                   createdByMember={c.created_by ? (teamMembers.find(m => m.id === c.created_by) ?? null) : null}
+                  isAdmin={isAdmin}
                   onDelete={() => confirm({
                     title: `Excluir "${c.name}"?`,
                     description: 'Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.',
@@ -674,6 +675,7 @@ export default function CampaignsPage() {
 function CampaignRow({
   campaign: c,
   createdByMember,
+  isAdmin,
   onDelete,
   onSend,
   onResume,
@@ -685,6 +687,7 @@ function CampaignRow({
 }: {
   campaign: DbCampaign
   createdByMember?: DbOrgMember | null
+  isAdmin?: boolean
   onDelete: () => void
   onSend: () => void
   onResume: () => void
@@ -809,7 +812,7 @@ function CampaignRow({
 
       {/* Hover actions */}
       <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        {c.status === 'enviando' && (
+        {isAdmin && c.status === 'enviando' && (
           <Button
             variant="outline"
             size="sm"
@@ -823,7 +826,7 @@ function CampaignRow({
             }
           </Button>
         )}
-        {c.status === 'pausada' && (
+        {isAdmin && c.status === 'pausada' && (
           <Button
             size="sm"
             className="h-8 text-xs gap-1 bg-green-600 hover:bg-green-700 text-white"
@@ -869,15 +872,17 @@ function CampaignRow({
         >
           <CopySimple size={14} />
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-          title="Excluir campanha"
-          onClick={onDelete}
-        >
-          <Trash size={14} />
-        </Button>
+        {isAdmin && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+            title="Excluir campanha"
+            onClick={onDelete}
+          >
+            <Trash size={14} />
+          </Button>
+        )}
       </div>
     </div>
   )

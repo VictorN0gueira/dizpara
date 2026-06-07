@@ -71,7 +71,7 @@ type FilterTab = 'todos' | 'falhou' | 'enviado' | 'pendente'
 
 export default function CampaignDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const { org } = useOrg()
+  const { org, isAdmin } = useOrg()
   const qc = useQueryClient()
   const [filter, setFilter] = useState<FilterTab>('todos')
   const [search, setSearch] = useState('')
@@ -509,8 +509,8 @@ export default function CampaignDetailPage() {
             </span>
           )}
 
-          {/* Pausar: visível enquanto envia */}
-          {campaign.status === 'enviando' && (
+          {/* Pausar: visível enquanto envia — apenas admin/owner */}
+          {isAdmin && campaign.status === 'enviando' && (
             <Button
               variant="outline"
               size="sm"
@@ -522,8 +522,8 @@ export default function CampaignDetailPage() {
             </Button>
           )}
 
-          {/* Retomar: visível quando pausada */}
-          {campaign.status === 'pausada' && (
+          {/* Retomar: visível quando pausada — apenas admin/owner */}
+          {isAdmin && campaign.status === 'pausada' && (
             <Button
               size="sm"
               onClick={() => resumeMutation.mutate()}
@@ -535,8 +535,8 @@ export default function CampaignDetailPage() {
             </Button>
           )}
 
-          {/* Reiniciar: visível em estados não-rodando, com confirmação */}
-          {['concluida', 'pausada', 'erro'].includes(campaign.status) && (
+          {/* Reiniciar: visível em estados não-rodando — apenas admin/owner */}
+          {isAdmin && ['concluida', 'pausada', 'erro'].includes(campaign.status) && (
             <Button
               variant="outline"
               size="sm"
