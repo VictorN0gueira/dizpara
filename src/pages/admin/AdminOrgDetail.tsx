@@ -125,18 +125,6 @@ export default function AdminOrgDetail() {
     enabled: !!orgId,
   })
 
-  const { data: users = [] } = useQuery<UserRow[]>({
-    queryKey: ['admin-org-users', orgId],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, name, role, created_at')
-        .eq('org_id', orgId)
-      return (data ?? []) as UserRow[]
-    },
-    enabled: !!orgId,
-  })
-
   const { data: orgStats } = useQuery<OrgCountStats>({
     queryKey: ['admin-org-counts', orgId],
     queryFn: () => adminRead<OrgCountStats>('get_org_stats', { org_id: orgId }),
@@ -153,8 +141,6 @@ export default function AdminOrgDetail() {
     enabled: !!orgId,
     staleTime: 60_000,
   })
-
-  const emailByUserId = new Map(usersWithEmail.map(u => [u.id, u.email]))
 
   const { data: waInstances = [] } = useQuery<WaInstance[]>({
     queryKey: ['admin-org-wa', orgId],
@@ -332,7 +318,6 @@ export default function AdminOrgDetail() {
     }),
     onSuccess: () => {
       toast.success('Usuário criado com sucesso')
-      qc.invalidateQueries({ queryKey: ['admin-org-users', orgId] })
       qc.invalidateQueries({ queryKey: ['admin-org-users-email', orgId] })
       qc.invalidateQueries({ queryKey: ['admin-org-audit', orgId] })
       setShowCreateUser(false)
@@ -349,7 +334,6 @@ export default function AdminOrgDetail() {
     }),
     onSuccess: () => {
       toast.success('Usuário atualizado')
-      qc.invalidateQueries({ queryKey: ['admin-org-users', orgId] })
       qc.invalidateQueries({ queryKey: ['admin-org-users-email', orgId] })
       setEditingUser(null)
     },
@@ -360,7 +344,6 @@ export default function AdminOrgDetail() {
     mutationFn: (userId: string) => adminCall('delete_user', { user_id: userId }),
     onSuccess: () => {
       toast.success('Usuário removido da organização')
-      qc.invalidateQueries({ queryKey: ['admin-org-users', orgId] })
       qc.invalidateQueries({ queryKey: ['admin-org-users-email', orgId] })
       qc.invalidateQueries({ queryKey: ['admin-org-audit', orgId] })
     },
@@ -698,19 +681,18 @@ export default function AdminOrgDetail() {
           <div className="flex items-center gap-2">
             <Users size={14} className="text-muted-foreground" />
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Usuários ({users.length})
+              Usuários ({usersWithEmail.length})
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => setShowCreateUser(true)} className="h-7 text-xs gap-1">
             <Plus size={12} /> Criar usuário
           </Button>
         </div>
-        {users.length === 0 ? (
+        {usersWithEmail.length === 0 ? (
           <div className="p-6 text-center text-sm text-muted-foreground">Nenhum usuário</div>
         ) : (
           <div className="divide-y">
-            {users.map(u => {
-              const email = emailByUserId.get(u.id)
+            {usersWithEmail.map(u => {
               const isOwner = u.role === 'owner'
               return (
                 <div key={u.id} className="px-6 py-3 flex items-center gap-3 text-sm">
@@ -724,7 +706,7 @@ export default function AdminOrgDetail() {
                         {ROLE_LABELS[u.role] ?? u.role}
                       </span>
                     </div>
-                    {email && <p className="text-[11px] text-muted-foreground font-mono truncate">{email}</p>}
+                    {u.email && <p className="text-[11px] text-muted-foreground font-mono truncate">{u.email}</p>}
                     <p className="text-[11px] text-muted-foreground">criado em {new Date(u.created_at).toLocaleDateString('pt-BR')}</p>
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">

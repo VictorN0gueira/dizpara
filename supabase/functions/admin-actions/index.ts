@@ -495,6 +495,7 @@ async function updateUserProfile(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
   if (typeof p.name === 'string') {
     const n = p.name.trim()
     if (n.length < 1 || n.length > 80) return jsonResponse({ error: 'Nome inválido (1-80 chars)' }, 400)
+    if (/[<>]/.test(n)) return jsonResponse({ error: 'Nome contém caracteres inválidos' }, 400)
     updates.name = n
   }
   if (typeof p.role === 'string') {
@@ -909,6 +910,7 @@ async function createOrgMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p:
   if (!isValidEmail(email)) return jsonResponse({ error: 'Email inválido' }, 400)
   if (email.length > 254) return jsonResponse({ error: 'Email muito longo' }, 400)
   if (name.length < 2 || name.length > 80) return jsonResponse({ error: 'Nome deve ter 2-80 caracteres' }, 400)
+  if (/[<>]/.test(name)) return jsonResponse({ error: 'Nome contém caracteres inválidos' }, 400)
   if (!['owner', 'admin', 'member'].includes(role)) return jsonResponse({ error: 'Role inválido. Use owner, admin ou member' }, 400)
   if (password.length < 8 || password.length > 72) return jsonResponse({ error: 'Senha deve ter 8-72 caracteres' }, 400)
 
