@@ -44,10 +44,16 @@ Deno.serve(async (req) => {
     const adminClient = createClient(supabaseUrl, serviceKey)
     const { data: profile } = await adminClient
       .from('profiles')
-      .select('org_id')
+      .select('org_id, role')
       .eq('id', user.id)
       .single()
     if (!profile) throw new Error('Perfil não encontrado')
+    if (!['owner', 'admin'].includes(profile.role)) {
+      return new Response(JSON.stringify({ error: 'Apenas administradores podem testar conexões SMTP' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     const { config_id } = await req.json()
     if (!config_id) throw new Error('config_id obrigatório')
