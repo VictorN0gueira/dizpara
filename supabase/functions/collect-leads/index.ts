@@ -326,6 +326,7 @@ Deno.serve(async (req) => {
 
     // Resolve a org_id da requisição
     let orgId: string
+    let callerUserId: string | null = null
     if (isInternalCall) {
       if (!body.org_id) {
         return new Response(JSON.stringify({ error: 'org_id required for internal call' }), {
@@ -340,14 +341,15 @@ Deno.serve(async (req) => {
           status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
         })
       }
-      const { data: profile } = await supabase
+      const { data: profileRow } = await supabase
         .from('profiles').select('org_id').eq('id', user.id).single()
-      if (!profile) {
+      if (!profileRow) {
         return new Response(JSON.stringify({ error: 'Profile not found' }), {
           status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
         })
       }
-      orgId = profile.org_id
+      orgId = profileRow.org_id
+      callerUserId = user.id
     }
     // Shim: o código abaixo usa profile.org_id em vários lugares — manter compat
     const profile = { org_id: orgId }
@@ -575,12 +577,14 @@ Deno.serve(async (req) => {
       photo_url: p.photo_url ?? null,
       city: p.city ?? null,
       state: p.state ?? null,
+      created_by: callerUserId,
     }))
 
     let insertedCount = 0
     let insertedIds: string[] = []
     if (toInsert.length > 0) {
-      const { data: inserted, error: insertError } = await supabase
+      // Usa serviceClient para bypassar RLS — qualquer membro autenticado pode capturar leads
+      const { data: inserted, error: insertError } = await serviceClient
         .from('leads').insert(toInsert).select('id')
       if (insertError) throw new Error(insertError.message ?? JSON.stringify(insertError))
       insertedCount = inserted?.length ?? 0

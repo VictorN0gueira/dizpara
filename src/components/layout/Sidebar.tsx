@@ -140,6 +140,8 @@ export default function Sidebar() {
     items: group.items.filter(item => {
       if (!isAdmin && item.href === '/billing') return false
       if (!isAdmin && item.href === '/connections') return false
+      if (!isAdmin && item.href === '/automations') return false
+      if (!isAdmin && item.href === '/settings') return false
       return true
     }),
   }))

@@ -117,6 +117,7 @@ if (typeof window !== 'undefined') {
   // ChunkErrorBoundary.
 }
 import { useAuth } from '@/contexts/AuthContext'
+import { useOrg } from '@/contexts/OrgContext'
 import { BrandLoader } from '@/components/ui/BrandLoader'
 import { CookieNotice } from '@/components/CookieNotice'
 import { ScrollToTop } from '@/components/ScrollToTop'
@@ -195,6 +196,13 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
+  const { isAdmin, loading } = useOrg()
+  if (loading) return <AppLoadingScreen />
+  if (!isAdmin) return <Navigate to="/dashboard" replace />
+  return <>{children}</>
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -259,8 +267,8 @@ export default function App() {
           <Route path="/calendar" element={<Suspense fallback={<PageLoadingFallback />}><CalendarPage /></Suspense>} />
           <Route path="/connections" element={<Suspense fallback={<PageLoadingFallback />}><ConnectionsPage /></Suspense>} />
           <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><BillingPage /></Suspense>} />
-          <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />
-          <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><AutomationsPage /></Suspense>} />
+          <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><AdminOnlyRoute><SettingsPage /></AdminOnlyRoute></Suspense>} />
+          <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><AdminOnlyRoute><AutomationsPage /></AdminOnlyRoute></Suspense>} />
           <Route path="/forms" element={<Suspense fallback={<PageLoadingFallback />}><FormsPage /></Suspense>} />
 
           {/* Admin (platform admins only — guard via RequireAdmin redireciona pra /dashboard) */}
