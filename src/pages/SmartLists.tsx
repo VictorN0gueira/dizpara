@@ -137,7 +137,7 @@ export async function resolveSmartList(orgId: string, filters: SmartListDefiniti
 const COLORS = ['#3B82F6', '#06B6D4', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#F97316']
 
 export default function SmartListsPage() {
-  const { org } = useOrg()
+  const { org, isAdmin } = useOrg()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
   const [showEditor, setShowEditor] = useState(false)
@@ -197,11 +197,11 @@ export default function SmartListsPage() {
               list={list}
               orgId={org!.id}
               onEdit={() => openEdit(list)}
-              onDelete={() => confirm({
+              onDelete={isAdmin ? () => confirm({
                 title: `Excluir "${list.name}"?`,
                 description: 'A lista será excluída permanentemente. Campanhas que usaram esta lista não são afetadas.',
                 onConfirm: () => deleteMutation.mutate(list.id),
-              })}
+              }) : undefined}
             />
           ))}
         </div>
@@ -224,7 +224,7 @@ function SmartListCard({ list, orgId, onEdit, onDelete }: {
   list: DbSmartList
   orgId: string
   onEdit: () => void
-  onDelete: () => void
+  onDelete?: () => void
 }) {
   const { data: count, isLoading } = useQuery<number>({
     queryKey: ['smart-list-count', list.id],
@@ -254,9 +254,11 @@ function SmartListCard({ list, orgId, onEdit, onDelete }: {
           <button onClick={onEdit} className="p-1.5 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground">
             <PencilSimple size={13} />
           </button>
-          <button onClick={onDelete} className="p-1.5 rounded-lg hover:bg-destructive/10 transition-colors text-muted-foreground hover:text-destructive">
-            <Trash size={13} />
-          </button>
+          {onDelete && (
+            <button onClick={onDelete} className="p-1.5 rounded-lg hover:bg-destructive/10 transition-colors text-muted-foreground hover:text-destructive">
+              <Trash size={13} />
+            </button>
+          )}
         </div>
       </div>
 

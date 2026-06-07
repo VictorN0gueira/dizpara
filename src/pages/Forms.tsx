@@ -66,7 +66,7 @@ const FORM_LIMITS: Record<string, number> = {
 }
 
 export default function FormsPage() {
-  const { org, plan } = useOrg()
+  const { org, plan, isAdmin } = useOrg()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
   const [showEditor, setShowEditor] = useState(false)
@@ -244,11 +244,11 @@ export default function FormsPage() {
                 form={f}
                 createdByMember={f.created_by ? (teamMembers.find(m => m.id === f.created_by) ?? null) : null}
                 onEdit={() => openEdit(f)}
-                onDelete={() => confirm({
+                onDelete={isAdmin ? () => confirm({
                   title: `Excluir "${f.title}"?`,
                   description: 'O formulário e seu link público serão excluídos permanentemente. Os leads já capturados continuam salvos na sua conta.',
                   onConfirm: () => deleteMutation.mutate(f.id),
-                })}
+                }) : undefined}
                 onToggle={() => toggleMutation.mutate({ id: f.id, active: !f.active })}
                 onQr={() => setQrTarget(publicUrl(f.slug))}
                 onResponses={() => setResponsesTarget(f)}
@@ -314,7 +314,7 @@ function FormCard({ form, createdByMember, onEdit, onDelete, onToggle, onQr, onR
   form: DbCaptureForm
   createdByMember?: DbOrgMember | null
   onEdit: () => void
-  onDelete: () => void
+  onDelete?: () => void
   onToggle: () => void
   onQr: () => void
   onResponses: () => void
@@ -365,9 +365,11 @@ function FormCard({ form, createdByMember, onEdit, onDelete, onToggle, onQr, onR
           <button onClick={onEdit} className="p-1.5 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground">
             <PencilSimple size={13} />
           </button>
-          <button onClick={onDelete} className="p-1.5 rounded-lg hover:bg-destructive/10 transition-colors text-muted-foreground hover:text-destructive">
-            <Trash size={13} />
-          </button>
+          {onDelete && (
+            <button onClick={onDelete} className="p-1.5 rounded-lg hover:bg-destructive/10 transition-colors text-muted-foreground hover:text-destructive">
+              <Trash size={13} />
+            </button>
+          )}
         </div>
       </div>
 

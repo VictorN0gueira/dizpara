@@ -294,7 +294,7 @@ function GroupCard({
 }: {
   group: GroupWithMembers
   onEdit: (g: DbLeadGroup) => void
-  onDelete: (g: DbLeadGroup) => void
+  onDelete?: (g: DbLeadGroup) => void
 }) {
   const count    = group.lead_group_members.length
   const previews = group.lead_group_members.slice(0, 4)
@@ -321,13 +321,15 @@ function GroupCard({
           >
             <PencilSimple size={13} />
           </button>
-          <button
-            onClick={() => onDelete(group)}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-            title="Excluir"
-          >
-            <Trash size={13} />
-          </button>
+          {onDelete && (
+            <button
+              onClick={() => onDelete(group)}
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+              title="Excluir"
+            >
+              <Trash size={13} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -389,7 +391,7 @@ function GroupCard({
 
 // ── Página principal ──────────────────────────────────────────────────────────
 export default function LeadGroupsPage() {
-  const { org } = useOrg()
+  const { org, isAdmin } = useOrg()
   const qc = useQueryClient()
   const [search, setSearch]             = useState('')
   const [createOpen, setCreateOpen]     = useState(false)
@@ -504,7 +506,7 @@ export default function LeadGroupsPage() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {filtered.map(g => (
-            <GroupCard key={g.id} group={g} onEdit={setEditTarget} onDelete={setDeleteTarget} />
+            <GroupCard key={g.id} group={g} onEdit={setEditTarget} onDelete={isAdmin ? setDeleteTarget : undefined} />
           ))}
         </div>
       )}
