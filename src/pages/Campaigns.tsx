@@ -550,6 +550,8 @@ export default function CampaignsPage() {
             <div className="md:hidden divide-y">
               {campaigns.map(c => {
                 const sc = statusConfig[c.status]
+                const mobileCreator = c.created_by ? (teamMembers.find(m => m.id === c.created_by) ?? null) : null
+                const mobileStarter = c.started_by ? (teamMembers.find(m => m.id === c.started_by) ?? null) : null
                 return (
                   <Link
                     key={c.id}
@@ -580,6 +582,19 @@ export default function CampaignsPage() {
                           <span>{formatNumber(c.sent_count)} enviados</span>
                         )}
                       </div>
+                      {(mobileCreator || mobileStarter) && (
+                        <div className="flex items-center gap-2 mt-1 flex-wrap">
+                          {mobileCreator && (
+                            <MemberAvatar name={mobileCreator.name} avatarUrl={mobileCreator.avatar_url} size="xs" showName />
+                          )}
+                          {mobileStarter && mobileStarter.id !== mobileCreator?.id && (
+                            <span className="flex items-center gap-1 text-[11px] text-muted-foreground/60">
+                              <span>· disparada por</span>
+                              <MemberAvatar name={mobileStarter.name} avatarUrl={mobileStarter.avatar_url} size="xs" showName />
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </Link>
                 )
@@ -593,6 +608,7 @@ export default function CampaignsPage() {
                   key={c.id}
                   campaign={c}
                   createdByMember={c.created_by ? (teamMembers.find(m => m.id === c.created_by) ?? null) : null}
+                  startedByMember={c.started_by ? (teamMembers.find(m => m.id === c.started_by) ?? null) : null}
                   isAdmin={isAdmin}
                   onDelete={() => confirm({
                     title: `Excluir "${c.name}"?`,
@@ -675,6 +691,7 @@ export default function CampaignsPage() {
 function CampaignRow({
   campaign: c,
   createdByMember,
+  startedByMember,
   isAdmin,
   onDelete,
   onSend,
@@ -687,6 +704,7 @@ function CampaignRow({
 }: {
   campaign: DbCampaign
   createdByMember?: DbOrgMember | null
+  startedByMember?: DbOrgMember | null
   isAdmin?: boolean
   onDelete: () => void
   onSend: () => void
@@ -756,14 +774,29 @@ function CampaignRow({
         </div>
 
         <div className="flex items-center gap-4 mt-1.5 flex-wrap">
+          {/* Criada por X */}
           {createdByMember && (
-            <MemberAvatar
-              name={createdByMember.name}
-              avatarUrl={createdByMember.avatar_url}
-              size="xs"
-              showName
-              className="opacity-60"
-            />
+            <span className="flex items-center gap-1 text-[11px] text-muted-foreground/70">
+              <MemberAvatar
+                name={createdByMember.name}
+                avatarUrl={createdByMember.avatar_url}
+                size="xs"
+                showName
+              />
+            </span>
+          )}
+          {/* Disparada por Y (só exibe se diferente de quem criou) */}
+          {startedByMember && startedByMember.id !== createdByMember?.id && (
+            <span className="flex items-center gap-1 text-[11px] text-muted-foreground/70">
+              <span className="text-muted-foreground/40">·</span>
+              <span>disparada por</span>
+              <MemberAvatar
+                name={startedByMember.name}
+                avatarUrl={startedByMember.avatar_url}
+                size="xs"
+                showName
+              />
+            </span>
           )}
           <span className="text-xs text-muted-foreground flex items-center gap-1">
             <Users size={11} />

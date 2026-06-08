@@ -146,10 +146,15 @@ Deno.serve(async (req) => {
       })
     }
     const { data: callerProfile } = await supabase
-      .from('profiles').select('org_id').eq('id', user.id).single()
+      .from('profiles').select('org_id, role').eq('id', user.id).single()
     if (!callerProfile) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    if (!['owner', 'admin'].includes(callerProfile.role)) {
+      return new Response(JSON.stringify({ error: 'Apenas administradores podem disparar campanhas' }), {
+        status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
     callerOrgId = callerProfile.org_id
