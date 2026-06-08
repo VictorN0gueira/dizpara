@@ -133,6 +133,7 @@ Deno.serve(async (req) => {
 
   const token = authHeader.replace('Bearer ', '')
   let callerOrgId: string | null = null
+  let callerUserId: string | null = null
 
   if (token !== SERVICE_KEY) {
     const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
@@ -144,14 +145,15 @@ Deno.serve(async (req) => {
         status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
-    const { data: profile } = await supabase
+    const { data: callerProfile } = await supabase
       .from('profiles').select('org_id').eq('id', user.id).single()
-    if (!profile) {
+    if (!callerProfile) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
-    callerOrgId = profile.org_id
+    callerOrgId = callerProfile.org_id
+    callerUserId = user.id
   }
 
   let campaign_id: string | undefined
@@ -195,10 +197,23 @@ Deno.serve(async (req) => {
     if (subGuard) return subGuard
   }
 
+  // Busca nome de quem disparou (started_by) ou criou (created_by) para atribuição em notificações.
+  // Executado uma vez aqui para reusar em todas as notificações de conclusão abaixo.
+  const campaignRec = campaign as Record<string, unknown>
+  const dispatcherId = (campaignRec.started_by ?? campaignRec.created_by) as string | null
+  let dispatcherName = ''
+  if (dispatcherId) {
+    const { data: dp } = await supabase.from('profiles').select('name').eq('id', dispatcherId).single()
+    if (dp?.name) dispatcherName = dp.name
+  }
+
   // Para sequências disparadas pelo frontend (sem step_id), apenas mudar status para 'enviando'
   // e deixar o advance-sequence cron processar os steps via get_ready_sequence_steps().
   if ((campaign as Record<string, unknown>).campaign_type === 'sequence' && !step_id) {
-    await supabase.from('campaigns').update({ status: 'enviando' }).eq('id', campaign_id)
+    await supabase.from('campaigns').update({
+      status: 'enviando',
+      ...(callerUserId ? { started_by: callerUserId } : {}),
+    }).eq('id', campaign_id)
     return new Response(JSON.stringify({ ok: true, message: 'Sequência iniciada' }), {
       status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -368,6 +383,7 @@ Deno.serve(async (req) => {
     await supabase.from('campaigns').update({
       status: 'enviando',
       started_at: campaign.started_at ?? new Date().toISOString(),
+      ...(callerUserId ? { started_by: callerUserId } : {}),
     }).eq('id', campaign_id)
   }
 
@@ -418,10 +434,12 @@ Deno.serve(async (req) => {
           const totalFailed = finalCampaign?.failed_count ?? 0
           const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
           const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+
+          const dispatcherNote = dispatcherName ? ` · disparada por ${dispatcherName}` : ''
           await supabase.from('notifications').insert({
             org_id: campaign.org_id,
             title: `Campanha "${campaign.name}" finalizada`,
-            body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}.`,
+            body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}${dispatcherNote}.`,
             type: totalFailed > 0 ? 'warning' : 'success',
             link: `/campaigns/${campaign.id}`,
           })
@@ -725,10 +743,11 @@ Deno.serve(async (req) => {
     const totalFailed = finalCampaign?.failed_count ?? failed
     const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
     const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+    const byNote = dispatcherName ? ` · disparada por ${dispatcherName}` : ''
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
       title: `Campanha "${campaign.name}" finalizada`,
-      body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}.`,
+      body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}${byNote}.`,
       type: totalFailed > 0 ? 'warning' : 'success',
       link: `/campaigns/${campaign.id}`,
     })
@@ -769,10 +788,11 @@ Deno.serve(async (req) => {
         const totalFailed = finalCampaign.failed_count ?? 0
         const totalRecipients = finalCampaign.total_recipients ?? totalSent + totalFailed
         const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
+        const byNote = dispatcherName ? ` · disparada por ${dispatcherName}` : ''
         await supabase.from('notifications').insert({
           org_id: finalCampaign.org_id,
           title: `Campanha "${finalCampaign.name}" finalizada`,
-          body: `Sequência concluída: ${totalSent} de ${totalRecipients} envios${failNote}.`,
+          body: `Sequência concluída: ${totalSent} de ${totalRecipients} envios${failNote}${byNote}.`,
           type: totalFailed > 0 ? 'warning' : 'success',
           link: `/campaigns/${campaign_id}`,
         })

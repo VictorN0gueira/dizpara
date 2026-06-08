@@ -90,15 +90,17 @@ async function insertCompletionNotification(
   campaign: { id: string; org_id: string; name: string; total_recipients: number },
   sent: number,
   failed: number,
+  dispatcherName = '',
 ) {
   const type = failed > 0 ? 'warning' : 'success'
   const total = campaign.total_recipients ?? sent + failed
   const failNote = failed > 0 ? ` · ${failed} falha${failed > 1 ? 's' : ''}` : ' com sucesso'
+  const byNote = dispatcherName ? ` · disparada por ${dispatcherName}` : ''
 
   await supabase.from('notifications').insert({
     org_id: campaign.org_id,
     title: `Campanha "${campaign.name}" finalizada`,
-    body: `${sent} de ${total} mensagens enviadas${failNote}.`,
+    body: `${sent} de ${total} mensagens enviadas${failNote}${byNote}.`,
     type,
     link: `/campaigns/${campaign.id}`,
   })
@@ -142,6 +144,7 @@ Deno.serve(async (req) => {
 
   const token = authHeader.replace('Bearer ', '')
   let callerOrgId: string | null = null
+  let callerUserId: string | null = null
 
   if (token !== SERVICE_KEY) {
     const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
@@ -153,14 +156,15 @@ Deno.serve(async (req) => {
         status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
-    const { data: profile } = await supabase
+    const { data: callerProfile } = await supabase
       .from('profiles').select('org_id').eq('id', user.id).single()
-    if (!profile) {
+    if (!callerProfile) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
-    callerOrgId = profile.org_id
+    callerOrgId = callerProfile.org_id
+    callerUserId = user.id
   }
 
   let campaign_id: string | undefined
@@ -225,10 +229,22 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Busca nome de quem disparou para atribuição nas notificações de conclusão.
+  const campaignRec = campaign as Record<string, unknown>
+  const dispatcherId = (campaignRec.started_by ?? campaignRec.created_by) as string | null
+  let dispatcherName = ''
+  if (dispatcherId) {
+    const { data: dp } = await supabase.from('profiles').select('name').eq('id', dispatcherId).single()
+    if (dp?.name) dispatcherName = dp.name
+  }
+
   // Para sequências disparadas pelo frontend (sem step_id), apenas mudar status para 'enviando'
   // e deixar o advance-sequence cron processar os steps via get_ready_sequence_steps().
   if ((campaign as Record<string, unknown>).campaign_type === 'sequence' && !step_id) {
-    await supabase.from('campaigns').update({ status: 'enviando' }).eq('id', campaign_id)
+    await supabase.from('campaigns').update({
+      status: 'enviando',
+      ...(callerUserId ? { started_by: callerUserId } : {}),
+    }).eq('id', campaign_id)
     return new Response(JSON.stringify({ ok: true, message: 'Sequência iniciada' }), {
       status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -332,7 +348,7 @@ Deno.serve(async (req) => {
       status: 'concluida',
       completed_at: new Date().toISOString(),
     }).eq('id', campaign_id)
-    await insertCompletionNotification(supabase, campaign, finalCampaign?.sent_count ?? 0, finalCampaign?.failed_count ?? 0)
+    await insertCompletionNotification(supabase, campaign, finalCampaign?.sent_count ?? 0, finalCampaign?.failed_count ?? 0, dispatcherName)
     return new Response(JSON.stringify({ sent: 0, message: 'Campaign expired (end_at reached)' }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -380,6 +396,7 @@ Deno.serve(async (req) => {
       started_at: new Date().toISOString(),
       next_batch_at: null,
       next_batch_step_id: null,
+      ...(callerUserId ? { started_by: callerUserId } : {}),
     }).eq('id', campaign_id)
   } else {
     // Já estava enviando: limpa next_batch_at/step para evitar re-trigger duplicado
@@ -434,6 +451,7 @@ Deno.serve(async (req) => {
             campaign,
             finalCampaign?.sent_count ?? 0,
             finalCampaign?.failed_count ?? 0,
+            dispatcherName,
           )
         }
       }
@@ -868,6 +886,7 @@ Deno.serve(async (req) => {
       campaign,
       finalCampaign?.sent_count ?? campaign.sent_count + sent,
       finalCampaign?.failed_count ?? campaign.failed_count + failed,
+      dispatcherName,
     )
   } else if (step_id) {
     // Step de sequência com múltiplos lotes: último lote termina aqui.
@@ -904,6 +923,7 @@ Deno.serve(async (req) => {
         campaign,
         finalCampaign?.sent_count ?? campaign.sent_count + sent,
         finalCampaign?.failed_count ?? campaign.failed_count + failed,
+        dispatcherName,
       )
     }
   }

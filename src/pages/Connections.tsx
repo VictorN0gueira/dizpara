@@ -93,7 +93,7 @@ function EmailSection() {
   const { data: configs } = useQuery<DbEmailConfig[]>({
     queryKey: ['email-configs', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from('email_configs').select('*').order('created_at')
+      const { data, error } = await supabase.from('email_configs').select('id, name, provider, smtp_host, smtp_port, smtp_user, from_name, from_email, is_verified, created_at, org_id').order('created_at')
       if (error) throw error
       return (data ?? []) as DbEmailConfig[]
     },

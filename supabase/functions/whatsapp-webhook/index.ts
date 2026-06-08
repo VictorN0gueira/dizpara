@@ -49,24 +49,25 @@ Deno.serve(async (req: Request) => {
   }
 
   // Validar segredo do webhook enviado pela Evolution API.
-  // Fail-closed: se o segredo não estiver configurado no servidor, recusa toda requisição
-  // em vez de aceitar tudo (proteção contra misconfiguration que abriria o webhook ao mundo).
-  // Auth: rejeita credenciais ERRADAS, mas aceita requests sem credencial.
-  // A Evolution API v2 não suporta envio de auth header/token no webhook por instância —
-  // a segurança real é o lookup de instanceName no banco (desconhecido = ignorado).
-  if (WEBHOOK_SECRET) {
-    const urlToken = new URL(req.url).searchParams.get('token') ?? ''
-    const incomingKey = req.headers.get('apikey') ?? req.headers.get('x-api-key') ?? ''
-    const hasCredential = incomingKey !== '' || urlToken !== ''
-    if (hasCredential) {
-      const isAuthorized = incomingKey === WEBHOOK_SECRET || urlToken === WEBHOOK_SECRET
-      if (!isAuthorized) {
-        console.error('[whatsapp-webhook] AUTH FAIL — credencial inválida recebida.')
-        return new Response('Unauthorized', { status: 401, headers: CORS })
-      }
-    }
-    // Sem credencial → Evolution API mode, segurança via instanceName lookup abaixo
+  // Fail-closed: se o segredo não estiver configurado, recusa TODA requisição.
+  // Configure EVOLUTION_WEBHOOK_SECRET no painel do Supabase → Edge Functions → Secrets.
+  // No painel da Evolution API, inclua o token na URL do webhook: ?token=<segredo>.
+  if (!WEBHOOK_SECRET) {
+    console.error('[whatsapp-webhook] EVOLUTION_WEBHOOK_SECRET não configurado — recusando requisição. Configure o segredo no painel do Supabase.')
+    return new Response('Service misconfigured', { status: 503, headers: CORS })
   }
+
+  const urlToken = new URL(req.url).searchParams.get('token') ?? ''
+  const incomingKey = req.headers.get('apikey') ?? req.headers.get('x-api-key') ?? ''
+  const hasCredential = incomingKey !== '' || urlToken !== ''
+  if (hasCredential) {
+    const isAuthorized = incomingKey === WEBHOOK_SECRET || urlToken === WEBHOOK_SECRET
+    if (!isAuthorized) {
+      console.error('[whatsapp-webhook] AUTH FAIL — credencial inválida recebida.')
+      return new Response('Unauthorized', { status: 401, headers: CORS })
+    }
+  }
+  // Sem credencial → Evolution API mode, segurança via instanceName lookup abaixo
 
   try {
     const payload = await req.json()

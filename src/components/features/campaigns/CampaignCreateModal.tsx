@@ -443,7 +443,7 @@ export function CampaignCreateModal({
   onSuccess: () => void
   prefill?: CampaignPrefill
 }) {
-  const { org, canUseWhatsApp, plan } = useOrg()
+  const { org, canUseWhatsApp, plan, profile } = useOrg()
   const [step, setStep] = useState(0)
   const [channel, setChannel] = useState<CampaignChannel>(
     prefill?.channel === 'whatsapp' ? 'whatsapp' : 'email'
@@ -582,7 +582,7 @@ export function CampaignCreateModal({
   const { data: emailConfigs } = useQuery<DbEmailConfig[]>({
     queryKey: ['email-configs', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from('email_configs').select('*').eq('is_verified', true)
+      const { data, error } = await supabase.from('email_configs').select('id, name, from_name, from_email, is_verified').eq('is_verified', true)
       if (error) throw error
       return (data ?? []) as DbEmailConfig[]
     },
@@ -1062,6 +1062,7 @@ export function CampaignCreateModal({
             campaign_type: isSequence ? 'sequence' : campaignType,
             ab_test_sample_pct: variantBodies.length >= 2 ? abTestSamplePct : 20,
             ab_test_eval_hours: variantBodies.length >= 2 ? abTestEvalHours : 24,
+            created_by: profile?.id ?? null,
             ...antiBanPayload,
           })
           .select()
