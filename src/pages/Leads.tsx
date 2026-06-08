@@ -28,6 +28,7 @@ import {
   FileText,
   DownloadSimple,
   Info,
+  UserPlus,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -1391,6 +1392,21 @@ export default function LeadsPage() {
                     {statusConfig[s].label}
                   </Button>
                 ))}
+                {isAdmin && user?.id && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={async () => {
+                      await db.from('leads').update({ assigned_to: user.id }).in('id', Array.from(selected))
+                      invalidateLeads(qc)
+                      setSelected(new Set())
+                    }}
+                  >
+                    <UserPlus size={13} />
+                    Atribuir a mim
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
