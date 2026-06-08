@@ -70,9 +70,9 @@ Deno.serve(async (req: Request) => {
     plan: org?.plan ?? 'desconhecido',
     leads_limit: org?.leads_limit,
     leads_used: org?.leads_used,
-    ai_qualify_autorizado: ['pro', 'business'].includes(org?.plan ?? ''),
-    diagnostico: !['pro', 'business'].includes(org?.plan ?? '')
-      ? `❌ BLOQUEADO: plano '${org?.plan}' não tem acesso à qualificação por IA. Necessário: 'pro' ou 'business'. FIX: executar migration 071.`
+    ai_qualify_autorizado: ['inicial', 'pro', 'business'].includes(org?.plan ?? ''),
+    diagnostico: !['inicial', 'pro', 'business'].includes(org?.plan ?? '')
+      ? `❌ BLOQUEADO: plano '${org?.plan}' não tem acesso à qualificação por IA. Necessário: 'inicial', 'pro' ou 'business'.`
       : '✅ plano autorizado',
   }
 
@@ -143,7 +143,7 @@ Deno.serve(async (req: Request) => {
   const issues: string[] = []
   if (!OPENAI_API_KEY) issues.push('❌ OPENAI_API_KEY ausente → qualificação IA bloqueada silenciosamente')
   if (!INTERNAL_FUNCTION_TOKEN) issues.push('❌ INTERNAL_FUNCTION_TOKEN ausente → trigger-processor rejeita tudo com 401')
-  if (!['pro', 'business'].includes(org?.plan ?? '')) {
+  if (!['inicial', 'pro', 'business'].includes(org?.plan ?? '')) {
     issues.push(`❌ Plano '${org?.plan}' bloqueia AI em actionAiQualifyLead — MESMO com trigger encontrado`)
   }
   if (!triggers?.length) issues.push('❌ Nenhum trigger ai_qualify_lead na org')
