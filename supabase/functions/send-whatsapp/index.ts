@@ -163,11 +163,6 @@ Deno.serve(async (req) => {
         status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
-    if (!['owner', 'admin'].includes(callerProfile.role)) {
-      return new Response(JSON.stringify({ error: 'Apenas administradores podem disparar campanhas' }), {
-        status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
-      })
-    }
     callerOrgId = callerProfile.org_id
     callerUserId = user.id
   }
