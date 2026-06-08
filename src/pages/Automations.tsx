@@ -925,7 +925,8 @@ export default function AutomationsPage() {
 
   const pauseSystemMutation = useMutation({
     mutationFn: async ({ id, paused }: { id: string; paused: boolean }) => {
-      const { error } = await supabase.rpc('set_system_trigger_paused', {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase.rpc as any)('set_system_trigger_paused', {
         p_trigger_id: id,
         p_paused: paused,
       })
