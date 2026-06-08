@@ -1122,6 +1122,9 @@ export default function AutomationsPage() {
           {triggers?.map(trigger => {
             const evtCfg = EVENT_CONFIG[trigger.event_type]
             if (!evtCfg) return null
+            // Sistema AI qualifier: ocultar completamente para plano basico
+            const isSystemAi = trigger.is_system && (trigger.action_type === 'ai_qualify_lead' || (trigger.actions as TriggerAction[])?.some(a => a.action_type === 'ai_qualify_lead'))
+            if (isSystemAi && !isAiAllowed) return null
             const EvtIcon = evtCfg.icon
 
             // Resolve ações para exibição: multi-action array ou ação única legada
@@ -1193,15 +1196,6 @@ export default function AutomationsPage() {
                         </span>
                       )}
 
-                      {!isAiAllowed && (
-                        <span
-                          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 text-[11px] font-semibold cursor-default"
-                          title="Disponível nos planos Inicial, Pro e Business"
-                        >
-                          <Lock size={11} weight="fill" /> Pro
-                        </span>
-                      )}
-
                       {/* Botão pausar/retomar — somente admin */}
                       {isAdmin && (
                         <button
@@ -1239,7 +1233,7 @@ export default function AutomationsPage() {
                           <button
                             onClick={() => {
                               if (isAiLocked) {
-                                toast.error('Qualificação por IA disponível apenas nos planos Pro e Business.')
+                                toast.error('Qualificação por IA disponível nos planos Inicial, Pro e Business.')
                                 return
                               }
                               toggleMutation.mutate({ id: trigger.id, enabled: !trigger.enabled })
