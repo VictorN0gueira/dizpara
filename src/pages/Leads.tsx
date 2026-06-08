@@ -696,6 +696,23 @@ export default function LeadsPage() {
     enabled: !!org?.id,
   })
 
+  // Favoritos do usuário atual — declarado ANTES da query de leads para evitar
+  // referência à variável antes da declaração (TDZ) e para que enabled seja estável.
+  const { data: userFavData, isPending: userFavIsPending } = useQuery<{ leadId: string; createdAt: string }[]>({
+    queryKey: ['user-lead-favorites', user?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('lead_favorites')
+        .select('lead_id, created_at')
+        .order('created_at', { ascending: false })
+      return (data ?? []).map(r => ({ leadId: r.lead_id as string, createdAt: r.created_at as string }))
+    },
+    staleTime: 30_000,
+    enabled: !!user?.id,
+  })
+  const userFavSet = useMemo(() => new Set(userFavData?.map(f => f.leadId) ?? []), [userFavData])
+  const favoriteCount = userFavData?.length ?? 0
+
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
     queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, userFavData?.length],
     queryFn: async () => {
@@ -771,26 +788,12 @@ export default function LeadsPage() {
       return { leads: raw.slice(0, PAGE_SIZE), total: count ?? 0, hasMore: raw.length > PAGE_SIZE }
     },
     staleTime: 30_000,
-    // Aguarda carregar favoritos antes de executar query em modo favoriteFilter
-    enabled: !!org?.id && (!favoriteFilter || userFavData !== undefined),
+    // Aguarda query de favoritos terminar (sucesso ou erro) antes de rodar.
+    // isPending=true só enquanto a query está realmente buscando dados — se errar,
+    // isPending volta a false e enabled vira true com userFavSet vazio (comportamento seguro).
+    enabled: !!org?.id && (!favoriteFilter || !userFavIsPending),
     placeholderData: prev => prev,
   })
-
-  // Favoritos do usuário atual (per-user, usa tabela lead_favorites)
-  const { data: userFavData } = useQuery<{ leadId: string; createdAt: string }[]>({
-    queryKey: ['user-lead-favorites', user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('lead_favorites')
-        .select('lead_id, created_at')
-        .order('created_at', { ascending: false })
-      return (data ?? []).map(r => ({ leadId: r.lead_id as string, createdAt: r.created_at as string }))
-    },
-    staleTime: 30_000,
-    enabled: !!user?.id,
-  })
-  const userFavSet = useMemo(() => new Set(userFavData?.map(f => f.leadId) ?? []), [userFavData])
-  const favoriteCount = userFavData?.length ?? 0
 
   // Toggle estrela no card — otimista (atualiza UI antes da resposta).
   //
