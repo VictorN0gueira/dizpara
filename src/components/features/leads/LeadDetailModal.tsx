@@ -85,8 +85,9 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const [imgFailed, setImgFailed] = useState(false)
   const initial = lead.name.trim().charAt(0).toUpperCase()
 
-  // Sincroniza localAssignedTo quando o lead muda (abre modal diferente)
-  useEffect(() => { setLocalAssignedTo(lead.assigned_to ?? null) }, [lead.id])
+  // Sincroniza localAssignedTo quando o lead muda (abre modal diferente) ou
+  // quando assigned_to é atualizado via realtime por outro usuário
+  useEffect(() => { setLocalAssignedTo(lead.assigned_to ?? null) }, [lead.id, lead.assigned_to])
   const st = STATUS[lead.status]
 
   // Notas (bonus migration 039): editavel inline, salva no blur ou via botao.

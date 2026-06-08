@@ -875,7 +875,15 @@ export default function LeadsPage() {
         schema: 'public',
         table: 'leads',
         filter: `org_id=eq.${org.id}`,
-      }, () => {
+      }, (payload) => {
+        // Atualiza modal aberto imediatamente sem esperar o debounce
+        if (payload.eventType === 'UPDATE' && payload.new && 'id' in payload.new) {
+          const updated = payload.new as Partial<DbLead> & { id: string }
+          setViewingLead(prev => {
+            if (!prev || prev.id !== updated.id) return prev
+            return { ...prev, ...updated }
+          })
+        }
         // Debounce: a inserção de 23 leads dispara 23 eventos em rajada.
         // Sem debounce, cada evento cancela o refetch anterior, criando uma
         // cascata que pode deixar o cache em estado intermediário (0 leads).
@@ -1398,8 +1406,30 @@ export default function LeadsPage() {
                     size="sm"
                     className="h-7 text-xs"
                     onClick={async () => {
-                      await db.from('leads').update({ assigned_to: user.id }).in('id', Array.from(selected))
-                      invalidateLeads(qc)
+                      const selectedIds = Array.from(selected)
+                      const selectedLeads = leads.filter(l => selectedIds.includes(l.id))
+
+                      // Membros (não-admin) não podem pegar leads que já têm dono
+                      const blocked = isAdmin
+                        ? []
+                        : selectedLeads.filter(l => l.assigned_to && l.assigned_to !== user.id)
+                      const toAssign = isAdmin
+                        ? selectedIds
+                        : selectedLeads.filter(l => !l.assigned_to || l.assigned_to === user.id).map(l => l.id)
+
+                      if (toAssign.length > 0) {
+                        await db.from('leads').update({ assigned_to: user.id }).in('id', toAssign)
+                        invalidateLeads(qc)
+                      }
+
+                      if (blocked.length > 0) {
+                        const nomes = blocked.map(l => l.name || 'Lead sem nome').join(', ')
+                        toast.warning(
+                          `${blocked.length === 1 ? '1 lead ignorado' : `${blocked.length} leads ignorados`} — já têm dono: ${nomes}`,
+                          { duration: 6000 }
+                        )
+                      }
+
                       setSelected(new Set())
                     }}
                   >
