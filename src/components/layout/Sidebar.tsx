@@ -144,7 +144,7 @@ export default function Sidebar() {
       if (!isAdmin && item.href === '/billing') return false
       if (!isAdmin && item.href === '/connections') return false
       if (!isAdmin && item.href === '/automations') return false
-      if (!isAdmin && item.href === '/settings') return false
+      // Settings é visível para todos — vendedor acessa perfil/avatar lá
       return true
     }),
   }))
