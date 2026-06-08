@@ -537,37 +537,39 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                   )}
                 </div>
 
-                {/* Dropdown de atribuição + botão "Atribuir a mim" — admin only */}
+                {/* Botão "Atribuir a mim" — todos os usuários */}
+                {user?.id && lead.assigned_to !== user.id && (
+                  <div className="pt-0.5">
+                    <button
+                      onClick={async () => {
+                        await db.from('leads').update({ assigned_to: user.id }).eq('id', lead.id)
+                        invalidateLeads(qc)
+                      }}
+                      className="text-[11px] font-medium text-brand-navy dark:text-brand-blue border border-brand-navy/30 dark:border-brand-blue/30 rounded-lg px-2.5 py-1 hover:bg-brand-navy/5 transition-colors"
+                    >
+                      Atribuir a mim
+                    </button>
+                  </div>
+                )}
+
+                {/* Dropdown para atribuir a qualquer membro — admin only */}
                 {isAdmin && teamMembers.length > 0 && (
-                  <div className="pt-0.5 space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <CustomSelect
-                        value={lead.assigned_to ?? 'none'}
-                        onValueChange={async (val) => {
-                          const newVal = val === 'none' ? null : val
-                          await db.from('leads').update({ assigned_to: newVal }).eq('id', lead.id)
-                          invalidateLeads(qc)
-                        }}
-                        size="sm"
-                        placeholder="Atribuir para..."
-                        options={[
-                          { value: 'none', label: 'Sem atribuição' },
-                          ...teamMembers.map(m => ({ value: m.id, label: m.name || m.email })),
-                        ]}
-                      />
-                      {lead.assigned_to !== user?.id && (
-                        <button
-                          onClick={async () => {
-                            if (!user?.id) return
-                            await db.from('leads').update({ assigned_to: user.id }).eq('id', lead.id)
-                            invalidateLeads(qc)
-                          }}
-                          className="shrink-0 text-[11px] font-medium text-brand-navy dark:text-brand-blue border border-brand-navy/30 dark:border-brand-blue/30 rounded-lg px-2.5 py-1 hover:bg-brand-navy/5 transition-colors whitespace-nowrap"
-                        >
-                          Atribuir a mim
-                        </button>
-                      )}
-                    </div>
+                  <div className="pt-0.5">
+                    <p className="text-[10px] text-muted-foreground mb-1">Atribuir para outro membro:</p>
+                    <CustomSelect
+                      value={lead.assigned_to ?? 'none'}
+                      onValueChange={async (val) => {
+                        const newVal = val === 'none' ? null : val
+                        await db.from('leads').update({ assigned_to: newVal }).eq('id', lead.id)
+                        invalidateLeads(qc)
+                      }}
+                      size="sm"
+                      placeholder="Selecionar membro..."
+                      options={[
+                        { value: 'none', label: 'Sem atribuição' },
+                        ...teamMembers.map(m => ({ value: m.id, label: m.name || m.email })),
+                      ]}
+                    />
                   </div>
                 )}
               </div>

@@ -1392,7 +1392,7 @@ export default function LeadsPage() {
                     {statusConfig[s].label}
                   </Button>
                 ))}
-                {isAdmin && user?.id && (
+                {user?.id && (
                   <Button
                     variant="outline"
                     size="sm"
