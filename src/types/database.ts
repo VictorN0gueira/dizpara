@@ -351,6 +351,7 @@ export interface DbTrigger {
   actions: TriggerAction[]
   enabled: boolean
   is_system: boolean
+  paused_by_admin: boolean
   last_run_at: string | null
   run_count: number
   // Multi-usuário (migration 138)

@@ -874,7 +874,7 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
 
 // ── Página principal ──────────────────────────────────────────────────────────
 export default function AutomationsPage() {
-  const { org } = useOrg()
+  const { org, isAdmin } = useOrg()
   // 'inicial' tem 100 qualificações IA/semana (migration 099)
   const isAiAllowed = ['inicial', 'pro', 'business'].includes(org?.plan ?? '')
   const qc = useQueryClient()
@@ -921,6 +921,31 @@ export default function AutomationsPage() {
       toast.success('Gatilho removido')
     },
     onError: () => toast.error('Erro ao remover gatilho'),
+  })
+
+  const pauseSystemMutation = useMutation({
+    mutationFn: async ({ id, paused }: { id: string; paused: boolean }) => {
+      const { error } = await supabase.rpc('set_system_trigger_paused', {
+        p_trigger_id: id,
+        p_paused: paused,
+      })
+      if (error) throw error
+    },
+    onSuccess: (_, { paused }) => {
+      qc.invalidateQueries({ queryKey: ['triggers'] })
+      toast.success(paused ? 'Qualificador pausado — tokens não serão consumidos.' : 'Qualificador reativado.')
+    },
+    onError: () => toast.error('Erro ao alterar estado do qualificador'),
+  })
+
+  const { data: aiQuota } = useQuery<{ count: number; limit: number; pct: number; resets_in: number } | null>({
+    queryKey: ['ai-quota', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.rpc('get_my_ai_quota')
+      return (data as { count: number; limit: number; pct: number; resets_in: number } | null) ?? null
+    },
+    enabled: !!org?.id && isAiAllowed,
+    staleTime: 60_000,
   })
 
   return (
@@ -1105,7 +1130,7 @@ export default function AutomationsPage() {
             const firstActCfg = displayActions[0] ? ACTION_CONFIG[displayActions[0].action_type] : null
 
             return (
-              <div key={trigger.id} className={`flex items-center gap-4 p-4 rounded-2xl border bg-card transition-all ${!trigger.enabled ? 'opacity-50' : ''}`}>
+              <div key={trigger.id} className={`flex items-center gap-4 p-4 rounded-2xl border bg-card transition-all ${(!trigger.enabled || trigger.paused_by_admin) ? 'opacity-50' : ''}`}>
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <div className="w-8 h-8 rounded-xl bg-muted flex items-center justify-center flex-shrink-0">
                     <EvtIcon size={16} className={evtCfg.color} weight="fill" />
@@ -1147,19 +1172,58 @@ export default function AutomationsPage() {
 
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                   {trigger.is_system ? (
-                    // Gatilho de sistema: gerenciado pela plataforma
+                    // Gatilho de sistema: apenas admin pode pausar/retomar
                     <>
+                      {/* Quota semanal — visível para admin no qualificador de IA */}
+                      {isAdmin && isAiAllowed && displayActions.some(a => a.action_type === 'ai_qualify_lead') && aiQuota && (
+                        <span
+                          className={[
+                            'hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold cursor-default',
+                            aiQuota.pct >= 100
+                              ? 'bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-400'
+                              : aiQuota.pct >= 80
+                                ? 'bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
+                                : 'bg-muted text-muted-foreground',
+                          ].join(' ')}
+                          title={`${aiQuota.count} de ${aiQuota.limit} qualificações usadas esta semana. Renova em ${aiQuota.resets_in} dia${aiQuota.resets_in !== 1 ? 's' : ''}.`}
+                        >
+                          <Sparkle size={11} weight="fill" />
+                          {aiQuota.count}/{aiQuota.limit}
+                        </span>
+                      )}
+
                       {!isAiAllowed && (
                         <span
                           className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 text-[11px] font-semibold cursor-default"
-                          title="Disponível nos planos Pro e Business"
+                          title="Disponível nos planos Inicial, Pro e Business"
                         >
                           <Lock size={11} weight="fill" /> Pro
                         </span>
                       )}
+
+                      {/* Botão pausar/retomar — somente admin */}
+                      {isAdmin && (
+                        <button
+                          onClick={() => pauseSystemMutation.mutate({ id: trigger.id, paused: !trigger.paused_by_admin })}
+                          disabled={pauseSystemMutation.isPending}
+                          className={[
+                            'p-2 rounded-xl transition-colors disabled:opacity-40',
+                            trigger.paused_by_admin
+                              ? 'text-amber-500 hover:bg-amber-100 dark:hover:bg-amber-950/40'
+                              : 'text-green-600 hover:bg-green-100 dark:hover:bg-green-950/40',
+                          ].join(' ')}
+                          title={trigger.paused_by_admin ? 'Retomar qualificador' : 'Pausar qualificador'}
+                        >
+                          {trigger.paused_by_admin
+                            ? <Play size={15} weight="fill" />
+                            : <Pause size={15} weight="fill" />
+                          }
+                        </button>
+                      )}
+
                       <span
                         className="flex items-center gap-1 px-2 py-1 rounded-lg bg-muted text-[11px] font-semibold text-muted-foreground cursor-default"
-                        title="Gatilho de sistema — gerenciado pela plataforma"
+                        title="Automação padrão do sistema — não pode ser editada ou excluída"
                       >
                         <ShieldCheck size={11} weight="fill" /> Sistema
                       </span>

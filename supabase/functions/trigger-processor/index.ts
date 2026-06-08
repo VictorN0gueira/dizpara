@@ -168,12 +168,14 @@ async function processEventTriggers(
   }
 
   // Inclui triggers normais habilitados E triggers de sistema independente de enabled.
+  // Triggers de sistema com paused_by_admin=true são excluídos (admin pausou o qualificador).
   // A defesa real de plano para is_system triggers está dentro da action (actionAiQualifyLead).
   const { data: triggers } = await supabase
     .from('triggers')
     .select('*')
     .eq('org_id', ctx.org_id)
     .eq('event_type', ctx.eventType)
+    .eq('paused_by_admin', false)
     .or('enabled.eq.true,is_system.eq.true')
 
   console.log(`[processEventTriggers] ${triggers?.length ?? 0} triggers encontrados para event=${ctx.eventType}`)
