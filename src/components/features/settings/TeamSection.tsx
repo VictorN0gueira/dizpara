@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getInitials } from '@/lib/utils'
@@ -477,15 +478,15 @@ export function TeamSection() {
                   {isAdmin && !isOwner && !isMe && (
                     <div className="flex items-center gap-1 flex-shrink-0">
                       {canModify && (
-                        <select
+                        <CustomSelect
                           value={m.role}
-                          onChange={e => changeRole(m.id, e.target.value)}
-                          className="text-xs border rounded-lg px-1.5 py-1 bg-background text-foreground cursor-pointer focus:outline-none focus:ring-1 focus:ring-brand-navy/30"
-                          title="Alterar papel"
-                        >
-                          <option value="member">Vendedor</option>
-                          <option value="admin">Admin</option>
-                        </select>
+                          onValueChange={val => changeRole(m.id, val)}
+                          size="sm"
+                          options={[
+                            { value: 'member', label: 'Vendedor' },
+                            { value: 'admin', label: 'Admin' },
+                          ]}
+                        />
                       )}
                       {canRemoveAsAdmin && (
                         <button

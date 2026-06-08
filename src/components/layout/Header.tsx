@@ -156,6 +156,8 @@ function NotificationBell() {
         (payload) => {
           const notif = payload.new as DbNotification
           qc.setQueryData<DbNotification[]>(['notifications', org.id], (old = []) => [notif, ...old])
+          // Som de notificação
+          try { new Audio('/sounds/notification.mp3').play() } catch { /* autoplay bloqueado */ }
           // Toast com link para a campanha
           const toastFn = notif.type === 'success' ? toast.success
             : notif.type === 'warning' ? toast.warning
