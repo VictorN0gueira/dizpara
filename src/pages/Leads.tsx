@@ -1171,8 +1171,8 @@ export default function LeadsPage() {
       {/* Filters + Table */}
       <div className="bg-card border rounded-2xl overflow-hidden">
         <div className="px-5 pt-4 pb-3 border-b">
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
+          <div className="flex flex-col gap-2">
+            <div className="relative">
               <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Buscar por nome..."
@@ -1193,6 +1193,7 @@ export default function LeadsPage() {
               />
             </div>
 
+            <div className="flex items-center gap-2 flex-wrap">
             <div className="flex gap-1 flex-wrap p-1 bg-muted/40 rounded-lg border">
               {(['all', 'novo', 'em_contato', 'qualificado', 'descartado'] as const).map(s => (
                 <button
@@ -1354,6 +1355,7 @@ export default function LeadsPage() {
               variant="outline"
               size="sm"
               onClick={exportCSV}
+              className="ml-auto"
               disabled={exporting || total === 0}
               title={
                 selected.size > 0
@@ -1370,6 +1372,7 @@ export default function LeadsPage() {
                 : `Exportar CSV${total > 0 ? ` (${total.toLocaleString('pt-BR')})` : ''}`
               }
             </Button>
+            </div>{/* end flex-wrap filters row */}
           </div>
 
           {/* Bulk actions bar */}

@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
 import { LeadScoreBadge } from './LeadScoreBadge'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { scoreTier, TIER_META, factorLabel, factorEmoji } from '@/lib/leadScoring'
 import { useOrg } from '@/contexts/OrgContext'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
@@ -507,18 +508,19 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
           {/* Atribuição */}
           {(lead.assigned_to || lead.created_by || isAdmin) && (
             <Section title="Atribuição">
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2">
-                {/* Criado por */}
-                {lead.created_by && (() => {
-                  const creator = teamMembers.find(m => m.id === lead.created_by)
-                  if (!creator) return null
-                  return (
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="text-muted-foreground w-24 flex-shrink-0">Adicionado por</span>
-                      <MemberAvatar name={creator.name} avatarUrl={creator.avatar_url} size="xs" showName />
-                    </div>
-                  )
-                })()}
+              <div className="rounded-xl border bg-muted/20 p-3 space-y-2.5">
+                {/* Adicionado por */}
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-muted-foreground w-24 flex-shrink-0">Adicionado por</span>
+                  {lead.created_by ? (() => {
+                    const creator = teamMembers.find(m => m.id === lead.created_by)
+                    return creator
+                      ? <MemberAvatar name={creator.name} avatarUrl={creator.avatar_url} size="xs" showName />
+                      : <span className="text-muted-foreground italic">Membro removido</span>
+                  })() : (
+                    <span className="text-muted-foreground italic">—</span>
+                  )}
+                </div>
 
                 {/* Atribuído a */}
                 <div className="flex items-center gap-2 text-xs">
@@ -527,27 +529,31 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     const assignee = teamMembers.find(m => m.id === lead.assigned_to)
                     return assignee
                       ? <MemberAvatar name={assignee.name} avatarUrl={assignee.avatar_url} size="xs" showName />
-                      : <span className="text-muted-foreground italic">Carregando...</span>
+                      : <span className="text-muted-foreground italic">Membro removido</span>
                   })() : (
                     <span className="text-muted-foreground italic">Não atribuído</span>
                   )}
-                  {isAdmin && (
-                    <select
-                      value={lead.assigned_to ?? ''}
-                      onChange={async (e) => {
-                        const val = e.target.value || null
-                        await db.from('leads').update({ assigned_to: val }).eq('id', lead.id)
+                </div>
+
+                {/* Dropdown de atribuição — admin only */}
+                {isAdmin && teamMembers.length > 0 && (
+                  <div className="pt-0.5">
+                    <p className="text-[10px] text-muted-foreground mb-1">Atribuir para:</p>
+                    <CustomSelect
+                      value={lead.assigned_to ?? 'none'}
+                      onValueChange={async (val) => {
+                        const newVal = val === 'none' ? null : val
+                        await db.from('leads').update({ assigned_to: newVal }).eq('id', lead.id)
                         invalidateLeads(qc)
                       }}
-                      className="ml-auto text-[10px] border rounded-lg px-1.5 py-0.5 bg-background cursor-pointer focus:outline-none focus:ring-1 focus:ring-brand-navy/30 max-w-[110px]"
-                    >
-                      <option value="">Nenhum</option>
-                      {teamMembers.map(m => (
-                        <option key={m.id} value={m.id}>{m.name || m.email}</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                      size="sm"
+                      options={[
+                        { value: 'none', label: 'Sem atribuição' },
+                        ...teamMembers.map(m => ({ value: m.id, label: m.name || m.email })),
+                      ]}
+                    />
+                  </div>
+                )}
               </div>
             </Section>
           )}

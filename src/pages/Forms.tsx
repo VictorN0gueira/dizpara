@@ -11,6 +11,7 @@ import {
 } from '@phosphor-icons/react'
 import { QRCodeSVG } from 'qrcode.react'
 import { supabase, db } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
 import { invalidateCaptureForms } from '@/lib/invalidate'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
@@ -841,6 +842,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
   onClose: () => void
   onSaved: () => void
 }) {
+  const { user } = useAuth()
   const { org } = useOrg()
   const [tab, setTab] = useState<'config' | 'campos' | 'preview'>('config')
   const [title, setTitle] = useState(initial?.title ?? '')
@@ -926,7 +928,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
         const { error } = await db.from('capture_forms').update(payload).eq('id', initial.id)
         if (error) throw error
       } else {
-        const { error } = await db.from('capture_forms').insert({ ...payload, active: true, submit_count: 0 })
+        const { error } = await db.from('capture_forms').insert({ ...payload, active: true, submit_count: 0, created_by: user?.id ?? null })
         if (error) throw error
       }
       toast.success(initial ? 'Formulário atualizado' : 'Formulário criado')
