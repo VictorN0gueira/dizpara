@@ -100,31 +100,37 @@ function timeAgo(iso: string): string {
 // ── Painel de Notificações ────────────────────────────────────────────────────
 function NotificationBell() {
   const { org } = useOrg()
+  const { user } = useAuth()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
 
   const markAllMutation = useMutation({
     mutationFn: async () => {
-      if (!org?.id) return
-      const { error } = await db.from('notifications').update({ read: true }).eq('org_id', org.id).eq('read', false)
+      if (!org?.id || !user?.id) return
+      const { error } = await db.from('notifications')
+        .update({ read: true })
+        .eq('org_id', org.id)
+        .eq('read', false)
+        .or(`user_id.is.null,user_id.eq.${user.id}`)
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications', org?.id] }),
   })
 
   const { data: notifications = [] } = useQuery<DbNotification[]>({
-    queryKey: ['notifications', org?.id],
+    queryKey: ['notifications', org?.id, user?.id],
     queryFn: async () => {
       const { data } = await supabase
         .from('notifications')
         .select('*')
         .eq('org_id', org!.id)
+        .or(`user_id.is.null,user_id.eq.${user!.id}`)
         .order('created_at', { ascending: false })
         .limit(20)
       return (data ?? []) as DbNotification[]
     },
-    enabled: !!org?.id,
+    enabled: !!org?.id && !!user?.id,
     refetchInterval: 60_000,
   })
 
@@ -264,10 +270,10 @@ function NotificationBell() {
             <button
               className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-destructive transition-colors"
               onClick={async () => {
-                if (!org?.id) return
-                const { error } = await db.from('notifications').delete().eq('org_id', org.id)
+                if (!org?.id || !user?.id) return
+                const { error } = await db.from('notifications').delete().eq('org_id', org.id).or(`user_id.is.null,user_id.eq.${user.id}`)
                 if (error) { toast.error('Erro ao limpar notificações'); return }
-                qc.setQueryData(['notifications', org.id], [])
+                qc.setQueryData(['notifications', org.id, user.id], [])
                 toast.success('Notificações limpas')
                 setOpen(false)
               }}

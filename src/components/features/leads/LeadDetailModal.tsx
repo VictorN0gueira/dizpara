@@ -81,8 +81,12 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const { isAdmin } = useOrg()
   const { user } = useAuth()
   const { data: teamMembers = [] } = useTeamMembers()
+  const [localAssignedTo, setLocalAssignedTo] = useState<string | null>(lead.assigned_to ?? null)
   const [imgFailed, setImgFailed] = useState(false)
   const initial = lead.name.trim().charAt(0).toUpperCase()
+
+  // Sincroniza localAssignedTo quando o lead muda (abre modal diferente)
+  useEffect(() => { setLocalAssignedTo(lead.assigned_to ?? null) }, [lead.id])
   const st = STATUS[lead.status]
 
   // Notas (bonus migration 039): editavel inline, salva no blur ou via botao.
@@ -508,7 +512,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
           </Section>
 
           {/* Atribuição */}
-          {(lead.assigned_to || lead.created_by || isAdmin) && (
+          {(localAssignedTo || lead.created_by || isAdmin || user?.id) && (
             <Section title="Atribuição">
               <div className="rounded-xl border bg-muted/20 p-3 space-y-2.5">
                 {/* Adicionado por */}
@@ -527,8 +531,8 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                 {/* Atribuído a */}
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-muted-foreground w-24 flex-shrink-0">Atribuído a</span>
-                  {lead.assigned_to ? (() => {
-                    const assignee = teamMembers.find(m => m.id === lead.assigned_to)
+                  {localAssignedTo ? (() => {
+                    const assignee = teamMembers.find(m => m.id === localAssignedTo)
                     return assignee
                       ? <MemberAvatar name={assignee.name} avatarUrl={assignee.avatar_url} size="xs" showName />
                       : <span className="text-muted-foreground italic">Membro removido</span>
@@ -537,12 +541,21 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                   )}
                 </div>
 
-                {/* Botão "Atribuir a mim" — todos os usuários */}
-                {user?.id && lead.assigned_to !== user.id && (
+                {/* Botão "Atribuir a mim":
+                    • Admin: mostra sempre que o lead não é seu
+                    • Membro: só mostra quando lead está sem dono (trigger bloqueia o resto) */}
+                {user?.id && localAssignedTo !== user.id && (isAdmin || localAssignedTo === null) && (
                   <div className="pt-0.5">
                     <button
                       onClick={async () => {
-                        await db.from('leads').update({ assigned_to: user.id }).eq('id', lead.id)
+                        if (!user?.id) return
+                        setLocalAssignedTo(user.id)
+                        const { error } = await db.from('leads').update({ assigned_to: user.id }).eq('id', lead.id)
+                        if (error) {
+                          setLocalAssignedTo(lead.assigned_to ?? null)
+                          toast.error('Não foi possível atribuir o lead.')
+                          return
+                        }
                         invalidateLeads(qc)
                       }}
                       className="text-[11px] font-medium text-brand-navy dark:text-brand-blue border border-brand-navy/30 dark:border-brand-blue/30 rounded-lg px-2.5 py-1 hover:bg-brand-navy/5 transition-colors"
@@ -555,12 +568,18 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                 {/* Dropdown para atribuir a qualquer membro — admin only */}
                 {isAdmin && teamMembers.length > 0 && (
                   <div className="pt-0.5">
-                    <p className="text-[10px] text-muted-foreground mb-1">Atribuir para outro membro:</p>
+                    <p className="text-[10px] text-muted-foreground mb-1">Atribuir para:</p>
                     <CustomSelect
-                      value={lead.assigned_to ?? 'none'}
+                      value={localAssignedTo ?? 'none'}
                       onValueChange={async (val) => {
                         const newVal = val === 'none' ? null : val
-                        await db.from('leads').update({ assigned_to: newVal }).eq('id', lead.id)
+                        setLocalAssignedTo(newVal)
+                        const { error } = await db.from('leads').update({ assigned_to: newVal }).eq('id', lead.id)
+                        if (error) {
+                          setLocalAssignedTo(lead.assigned_to ?? null)
+                          toast.error('Erro ao atribuir lead.')
+                          return
+                        }
                         invalidateLeads(qc)
                       }}
                       size="sm"

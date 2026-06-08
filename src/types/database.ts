@@ -325,6 +325,7 @@ export interface DbLeadGroupMember {
 export interface DbNotification {
   id: string
   org_id: string
+  user_id: string | null
   title: string
   body: string
   type: NotificationType
