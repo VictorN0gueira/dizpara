@@ -34,7 +34,10 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'URL inválida' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
   }
 
-  const csvUrl = sheetToCsvUrl(url) ?? url
+  const csvUrl = sheetToCsvUrl(url)
+  if (!csvUrl) {
+    return new Response(JSON.stringify({ error: 'URL de Google Sheets inválida. Use o link de compartilhamento da planilha (deve conter /spreadsheets/d/).' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  }
   try {
     const res = await fetch(csvUrl, { redirect: 'follow', signal: AbortSignal.timeout(30_000) })
     if (res.ok) {

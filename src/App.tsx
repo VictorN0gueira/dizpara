@@ -265,8 +265,8 @@ export default function App() {
           <Route path="/campaigns" element={<Suspense fallback={<PageLoadingFallback />}><CampaignsPage /></Suspense>} />
           <Route path="/campaigns/:id" element={<Suspense fallback={<PageLoadingFallback />}><CampaignDetailPage /></Suspense>} />
           <Route path="/calendar" element={<Suspense fallback={<PageLoadingFallback />}><CalendarPage /></Suspense>} />
-          <Route path="/connections" element={<Suspense fallback={<PageLoadingFallback />}><ConnectionsPage /></Suspense>} />
-          <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><BillingPage /></Suspense>} />
+          <Route path="/connections" element={<Suspense fallback={<PageLoadingFallback />}><AdminOnlyRoute><ConnectionsPage /></AdminOnlyRoute></Suspense>} />
+          <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><AdminOnlyRoute><BillingPage /></AdminOnlyRoute></Suspense>} />
           <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><AdminOnlyRoute><SettingsPage /></AdminOnlyRoute></Suspense>} />
           <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><AdminOnlyRoute><AutomationsPage /></AdminOnlyRoute></Suspense>} />
           <Route path="/forms" element={<Suspense fallback={<PageLoadingFallback />}><FormsPage /></Suspense>} />

@@ -999,7 +999,7 @@ export default function LeadsPage() {
         if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
         if (statusFilter !== 'all') q = q.eq('status', statusFilter)
         if (tagFilter) q = q.contains('tags', [tagFilter])
-        if (favoriteFilter) q = q.eq('is_favorite', true)
+        if (favoriteFilter) q = q.in('id', [...userFavSet])
         if (formFilter) q = q.eq('source', 'form').like('source_id', `form_${formFilter}_%`)
         if (minScore > 0) q = q.gte('lead_score', minScore)
         const { data: allLeads, error } = await q
