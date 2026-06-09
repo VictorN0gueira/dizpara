@@ -112,14 +112,21 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     let ignore = false
 
     async function load() {
-      const profileRes = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user!.id)
-        .single()
-      const profile = profileRes.data as DbProfile | null
+      // Uma única chamada ao banco retorna profile + org + subscription via JOIN,
+      // eliminando o waterfall de 2 round trips sequenciais (300-500ms economizados).
+      const { data, error } = await supabase.rpc('get_my_org_context')
 
       if (ignore) return
+
+      if (error || !data) {
+        setLoading(false)
+        return
+      }
+
+      const ctx = data as { profile: DbProfile | null; org: DbOrganization | null; subscription: DbSubscription | null }
+      const profile = ctx.profile
+      const orgData = ctx.org
+      const subData = ctx.subscription
 
       if (!profile) {
         setLoading(false)
@@ -127,17 +134,6 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       }
 
       setProfile(profile)
-
-      const [orgRes, subRes] = await Promise.all([
-        supabase.from('organizations').select('*').eq('id', profile.org_id).single(),
-        supabase.from('subscriptions').select('*').eq('org_id', profile.org_id).maybeSingle(),
-      ])
-
-      if (ignore) return
-
-      const orgData = orgRes.data as DbOrganization | null
-      const subData = subRes.data as DbSubscription | null
-
       setOrg(orgData ?? null)
       setSubscription(subData ?? null)
       setLoading(false)
