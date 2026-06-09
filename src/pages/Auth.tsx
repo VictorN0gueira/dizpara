@@ -22,7 +22,7 @@ import { Logo } from '@/components/ui/Logo'
 // ── Schemas ──────────────────────────────────────────────────────────────────
 const loginSchema = z.object({
   email: z.string().email('E-mail inválido'),
-  password: z.string().min(6, 'Mínimo 6 caracteres'),
+  password: z.string().min(8, 'Mínimo 8 caracteres'),
 })
 const signupSchema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
@@ -220,42 +220,91 @@ export default function AuthPage() {
   const signupForm = useForm<SignupForm>({ resolver: zodResolver(signupSchema) })
   const forgotForm = useForm<ForgotForm>({ resolver: zodResolver(forgotSchema) })
 
+  const FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`
+  const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
+
   async function handleLogin(data: LoginForm) {
     setLoading(true)
-    const { error } = await supabase.auth.signInWithPassword(data)
-    setLoading(false)
-    if (error) toast.error(error.message === 'Invalid login credentials' ? 'E-mail ou senha incorretos' : error.message)
+    try {
+      const res = await fetch(`${FUNCTIONS_URL}/auth-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
+        body: JSON.stringify({ email: data.email, password: data.password }),
+      })
+      const body = await res.json()
+      if (!res.ok) {
+        toast.error(body.error ?? 'Erro ao fazer login')
+        return
+      }
+      await supabase.auth.setSession({
+        access_token: body.access_token,
+        refresh_token: body.refresh_token,
+      })
+    } catch {
+      toast.error('Erro de conexão. Tente novamente.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   async function handleSignup(data: SignupForm) {
     setLoading(true)
-    const { data: signUpData, error } = await supabase.auth.signUp({
-      email: data.email, password: data.password,
-      options: { data: { name: data.name, company: data.company } },
-    })
-    if (!error && signUpData?.user?.id) {
-      await db.from('profiles').update({
-        accepted_terms_at: new Date().toISOString(),
-        terms_version: '2026-05-accept',
-      }).eq('id', signUpData.user.id)
+    try {
+      const res = await fetch(`${FUNCTIONS_URL}/auth-signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
+        body: JSON.stringify({
+          email: data.email,
+          password: data.password,
+          name: data.name,
+          company: data.company,
+        }),
+      })
+      const body = await res.json()
+      if (!res.ok) {
+        toast.error(body.error ?? 'Erro ao criar conta')
+        return
+      }
+      // Restaurar sessão se retornada (confirmação de email desabilitada)
+      if (body.access_token) {
+        await supabase.auth.setSession({
+          access_token: body.access_token,
+          refresh_token: body.refresh_token,
+        })
+      }
+      // Registrar aceite dos termos (profile criado pelo trigger no signup)
+      if (body.user?.id) {
+        await db.from('profiles').update({
+          accepted_terms_at: new Date().toISOString(),
+          terms_version: '2026-05-accept',
+        }).eq('id', body.user.id)
+      }
+      setEmailSent('signup')
+    } catch {
+      toast.error('Erro de conexão. Tente novamente.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
-    if (error) {
-      const msg = /already registered|already exists/i.test(error.message)
-        ? 'Este e-mail já possui uma conta. Faça login ou redefina sua senha.'
-        : error.message
-      toast.error(msg)
-    } else setEmailSent('signup')
   }
 
   async function handleForgot(data: ForgotForm) {
     setLoading(true)
-    const { error } = await supabase.auth.resetPasswordForEmail(data.email, {
-      redirectTo: `${window.location.origin}/auth/reset-password`,
-    })
-    setLoading(false)
-    if (error) toast.error(error.message)
-    else setEmailSent('forgot')
+    try {
+      await fetch(`${FUNCTIONS_URL}/auth-forgot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
+        body: JSON.stringify({
+          email: data.email,
+          redirectTo: `${window.location.origin}/auth/reset-password`,
+        }),
+      })
+      // Sempre mostrar sucesso — não revela se email existe ou está bloqueado
+      setEmailSent('forgot')
+    } catch {
+      toast.error('Erro de conexão. Tente novamente.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   if (emailSent === 'signup') {

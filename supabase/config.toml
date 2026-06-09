@@ -31,6 +31,7 @@ jwt_expiry = 3600
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
 enable_signup = true
+# password_min_length = 8  ← configurar via Dashboard: Authentication → Settings → Password strength
 
 [auth.email]
 enable_signup = true
@@ -76,4 +77,15 @@ verify_jwt = false
 # Aceite de convite de equipe: chamado por usuário não autenticado (está criando a conta).
 # A segurança é feita via token de convite UUID validado internamente.
 [functions.accept-invite]
+verify_jwt = false
+
+# Auth wrappers com rate limiting e lockout — recebem email+senha sem JWT de usuário.
+# Segurança feita internamente: lockout por email (5 falhas/15min) + rate limit por IP.
+[functions.auth-login]
+verify_jwt = false
+
+[functions.auth-signup]
+verify_jwt = false
+
+[functions.auth-forgot]
 verify_jwt = false
