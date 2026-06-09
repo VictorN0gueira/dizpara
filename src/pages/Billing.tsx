@@ -626,12 +626,9 @@ export default function BillingPage() {
   // Scroll para a seção de IA quando o email CTA redireciona com ?section=ai-quota
   useEffect(() => {
     if (!scrollToAiQuota) return
-    const target = aiQuotaRef.current
-    if (!target) return
-    const timer = setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
     navigate('/billing', { replace: true })
-    return () => clearTimeout(timer)
-  }, [scrollToAiQuota])
+    aiQuotaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [scrollToAiQuota, navigate])
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
   // Precos mensais e anuais 2026

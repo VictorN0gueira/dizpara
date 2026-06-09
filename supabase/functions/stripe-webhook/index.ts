@@ -224,6 +224,12 @@ Deno.serve(async (req) => {
             break
           }
 
+          // Rejeita cobranças com valor zero — previne uso de códigos promocionais 100% off
+          if ((session.amount_total ?? 0) <= 0) {
+            console.warn(`[stripe-webhook] ai_topup rejeitado: amount_total=${session.amount_total} org=${orgId}`)
+            break
+          }
+
           const { data: rpcResult, error: rpcErr } = await supabase.rpc('add_extra_ai_qualifications', {
             p_org_id: orgId,
             p_amount: qualificationsToAdd,

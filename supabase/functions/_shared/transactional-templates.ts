@@ -55,13 +55,14 @@ function wrap(opts: {
   bodyHtml: string
   ctaLabel?: string
   ctaUrl?: string
-  accent?: 'blue' | 'amber' | 'red' | 'lime'
+  accent?: 'blue' | 'amber' | 'red' | 'lime' | 'violet'
 }): string {
   const accents: Record<string, { color: string; bg: string }> = {
-    blue:  { color: '#008BFE', bg: 'linear-gradient(135deg,#0A0A93,#008BFE)' },
-    amber: { color: '#f59e0b', bg: 'linear-gradient(135deg,#b45309,#f59e0b)' },
-    red:   { color: '#ef4444', bg: 'linear-gradient(135deg,#991b1b,#ef4444)' },
-    lime:  { color: '#65a30d', bg: 'linear-gradient(135deg,#0A0A93,#BCE34F)' },
+    blue:   { color: '#008BFE', bg: 'linear-gradient(135deg,#0A0A93,#008BFE)' },
+    amber:  { color: '#f59e0b', bg: 'linear-gradient(135deg,#b45309,#f59e0b)' },
+    red:    { color: '#ef4444', bg: 'linear-gradient(135deg,#991b1b,#ef4444)' },
+    lime:   { color: '#65a30d', bg: 'linear-gradient(135deg,#0A0A93,#BCE34F)' },
+    violet: { color: '#7c3aed', bg: 'linear-gradient(135deg,#4c1d95,#7c3aed)' },
   }
   const accent = accents[opts.accent ?? 'blue']
   const cta = opts.ctaLabel && opts.ctaUrl ? `
@@ -459,7 +460,7 @@ export function aiQuotaExhaustedTemplate(opts: {
   plan: string
 }): { subject: string; html: string } {
   const limitLabel = opts.weeklyLimit.toLocaleString('pt-BR')
-  const planLabel  = opts.plan === 'inicial' ? 'Starter' : opts.plan.charAt(0).toUpperCase() + opts.plan.slice(1)
+  const planLabel  = escapeHtml(opts.plan === 'inicial' ? 'Starter' : opts.plan.charAt(0).toUpperCase() + opts.plan.slice(1))
 
   const body = `
     <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
