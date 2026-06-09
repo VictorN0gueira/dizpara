@@ -1,25 +1,40 @@
 // Edge Function: auth-signup
 // Rate limit de cadastro por IP: 5 contas por hora por IP.
+// X-App-Key: rejeita calls diretas ao Supabase que bypassam o Cloudflare.
 // Impede criação em massa de contas por bots.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
+const APP_SECRET = Deno.env.get('APP_AUTH_SECRET') ?? ''
+
+function corsHeaders(origin: string | null) {
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-app-key',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  }
 }
 
-function json(body: unknown, status = 200, extra?: Record<string, string>) {
+function json(body: unknown, status = 200, origin?: string | null) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, 'Content-Type': 'application/json', ...extra },
+    headers: { ...corsHeaders(origin ?? null), 'Content-Type': 'application/json' },
   })
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
-  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  const origin = req.headers.get('origin')
+  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(origin) })
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405, origin)
+
+  // Validar segredo compartilhado — bloqueia chamadas diretas ao Supabase
+  const appKey = req.headers.get('x-app-key') ?? ''
+  if (APP_SECRET && appKey !== APP_SECRET) {
+    return json({ error: 'Unauthorized' }, 401, origin)
+  }
 
   const clientIp =
     req.headers.get('cf-connecting-ip') ??
@@ -35,10 +50,10 @@ Deno.serve(async (req: Request) => {
     name     = (body.name     ?? '').trim()
     company  = (body.company  ?? '').trim()
   } catch {
-    return json({ error: 'Requisição inválida' }, 400)
+    return json({ error: 'Requisição inválida' }, 400, origin)
   }
 
-  if (!email || !password || !name) return json({ error: 'Campos obrigatórios ausentes' }, 400)
+  if (!email || !password || !name) return json({ error: 'Campos obrigatórios ausentes' }, 400, origin)
 
   const sbService = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -56,7 +71,7 @@ Deno.serve(async (req: Request) => {
     return json(
       { error: 'Muitas tentativas de cadastro. Tente novamente mais tarde.' },
       429,
-      { 'Retry-After': '3600' },
+      origin,
     )
   }
 
@@ -83,6 +98,7 @@ Deno.serve(async (req: Request) => {
           : 'Erro ao criar conta. Verifique os dados e tente novamente.',
       },
       authRes.status,
+      origin,
     )
   }
 
@@ -93,5 +109,5 @@ Deno.serve(async (req: Request) => {
     expires_in:    authData.expires_in    ?? null,
     expires_at:    authData.expires_at    ?? null,
     user:          authData.user          ?? null,
-  })
+  }, 200, origin)
 })

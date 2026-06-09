@@ -222,13 +222,14 @@ export default function AuthPage() {
 
   const FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`
   const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
+  const APP_KEY  = import.meta.env.VITE_APP_AUTH_SECRET ?? ''
 
   async function handleLogin(data: LoginForm) {
     setLoading(true)
     try {
       const res = await fetch(`${FUNCTIONS_URL}/auth-login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY, 'x-app-key': APP_KEY },
         body: JSON.stringify({ email: data.email, password: data.password }),
       })
       const body = await res.json()
@@ -252,7 +253,7 @@ export default function AuthPage() {
     try {
       const res = await fetch(`${FUNCTIONS_URL}/auth-signup`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY, 'x-app-key': APP_KEY },
         body: JSON.stringify({
           email: data.email,
           password: data.password,
@@ -292,7 +293,7 @@ export default function AuthPage() {
     try {
       await fetch(`${FUNCTIONS_URL}/auth-forgot`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY, 'x-app-key': APP_KEY },
         body: JSON.stringify({
           email: data.email,
           redirectTo: `${window.location.origin}/auth/reset-password`,

@@ -1,28 +1,43 @@
 // Edge Function: auth-forgot
 // Rate limit de reset de senha:
-//   - Por email: 3 resets em 15 min (evita flood de emails na vítima)
-//   - Por IP: 10 resets em 1 hora (evita varredura de emails)
-// Retorna sempre sucesso — não revela se o email existe ou foi bloqueado
-// (prevenção de enumeração de usuários + anti-timing attack).
+//   - Por email: 3 resets em 15 min
+//   - Por IP: 10 resets em 1 hora
+// X-App-Key: rejeita calls diretas ao Supabase que bypassam o Cloudflare.
+// Retorna sempre sucesso — não revela se email existe ou está bloqueado.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
+const APP_SECRET = Deno.env.get('APP_AUTH_SECRET') ?? ''
+
+function corsHeaders(origin: string | null) {
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-app-key',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  }
 }
 
-function json(body: unknown, status = 200) {
+function json(body: unknown, status = 200, origin?: string | null) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, 'Content-Type': 'application/json' },
+    headers: { ...corsHeaders(origin ?? null), 'Content-Type': 'application/json' },
   })
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
-  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  const origin = req.headers.get('origin')
+  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(origin) })
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405, origin)
+
+  // Validar segredo compartilhado — bloqueia chamadas diretas ao Supabase
+  const appKey = req.headers.get('x-app-key') ?? ''
+  if (APP_SECRET && appKey !== APP_SECRET) {
+    // Retorna sucesso silencioso para não revelar que o endpoint existe
+    return json({ ok: true }, 200, origin)
+  }
 
   const clientIp =
     req.headers.get('cf-connecting-ip') ??
@@ -36,10 +51,10 @@ Deno.serve(async (req: Request) => {
     email       = (body.email      ?? '').toLowerCase().trim()
     redirectTo  = body.redirectTo  ?? ''
   } catch {
-    return json({ error: 'Requisição inválida' }, 400)
+    return json({ error: 'Requisição inválida' }, 400, origin)
   }
 
-  if (!email) return json({ error: 'E-mail obrigatório' }, 400)
+  if (!email) return json({ error: 'E-mail obrigatório' }, 400, origin)
 
   const sbService = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -51,18 +66,18 @@ Deno.serve(async (req: Request) => {
     sbService.rpc('check_rate_limit', {
       p_key: `forgot:email:${email}`,
       p_max: 3,
-      p_window_seconds: 900,      // 3 por 15 minutos por email
+      p_window_seconds: 900,
     }),
     sbService.rpc('check_rate_limit', {
       p_key: `forgot:ip:${clientIp}`,
       p_max: 10,
-      p_window_seconds: 3600,     // 10 por hora por IP
+      p_window_seconds: 3600,
     }),
   ])
 
-  // Se limite atingido, retorna sucesso silencioso (não revela que está bloqueado)
+  // Retorno silencioso se bloqueado — não revela que está rate limited
   if (!emailRateRes.data || !ipRateRes.data) {
-    return json({ ok: true })
+    return json({ ok: true }, 200, origin)
   }
 
   // ── Chamar Supabase Auth recover ───────────────────────────────────────────
@@ -76,5 +91,5 @@ Deno.serve(async (req: Request) => {
   })
 
   // Sempre retorna sucesso — não revela se o email existe na plataforma
-  return json({ ok: true })
+  return json({ ok: true }, 200, origin)
 })

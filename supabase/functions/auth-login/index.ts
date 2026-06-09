@@ -2,26 +2,42 @@
 // Substitui o signInWithPassword direto com proteção de brute force:
 //   - Lockout por email: 5 falhas em 15 min → bloqueia por 15 min
 //   - Rate limit por IP: 15 falhas em 5 min → bloqueia por 5 min
+//   - X-App-Key: rejeita calls diretas ao Supabase que bypassam o Cloudflare
 // Usa a tabela auth_failed_attempts (migration 169).
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
+const APP_SECRET = Deno.env.get('APP_AUTH_SECRET') ?? ''
+
+function corsHeaders(origin: string | null) {
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-app-key',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  }
 }
 
-function json(body: unknown, status = 200, extra?: Record<string, string>) {
+function json(body: unknown, status = 200, origin?: string | null, extra?: Record<string, string>) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, 'Content-Type': 'application/json', ...extra },
+    headers: { ...corsHeaders(origin ?? null), 'Content-Type': 'application/json', ...extra },
   })
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
-  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  const origin = req.headers.get('origin')
+  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(origin) })
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405, origin)
+
+  // Validar segredo compartilhado — bloqueia chamadas diretas ao Supabase
+  // que bypassam o Cloudflare (bots que leram a URL do supabase.co diretamente)
+  const appKey = req.headers.get('x-app-key') ?? ''
+  if (APP_SECRET && appKey !== APP_SECRET) {
+    return json({ error: 'Unauthorized' }, 401, origin)
+  }
 
   const clientIp =
     req.headers.get('cf-connecting-ip') ??
@@ -58,6 +74,7 @@ Deno.serve(async (req: Request) => {
     return json(
       { error: 'Muitas tentativas de login. Aguarde 15 minutos e tente novamente.' },
       429,
+      origin,
       { 'Retry-After': '900' },
     )
   }
@@ -80,7 +97,7 @@ Deno.serve(async (req: Request) => {
   if (!authRes.ok || !authData.access_token) {
     // Registrar falha sem revelar detalhes ao cliente
     await sbService.rpc('record_failed_login', { p_email: email, p_ip: clientIp })
-    return json({ error: 'E-mail ou senha incorretos' }, 401)
+    return json({ error: 'E-mail ou senha incorretos' }, 401, origin)
   }
 
   // ── Login bem-sucedido — limpar tentativas falhadas ────────────────────────
@@ -93,5 +110,5 @@ Deno.serve(async (req: Request) => {
     expires_in: authData.expires_in,
     expires_at: authData.expires_at,
     user: authData.user,
-  })
+  }, 200, origin)
 })
