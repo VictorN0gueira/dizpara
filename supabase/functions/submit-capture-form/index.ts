@@ -137,7 +137,7 @@ Deno.serve(async (req) => {
   // ── Buscar formulário pelo slug ────────────────────────────────────────────
   const { data: form, error: formErr } = await sb
     .from('capture_forms')
-    .select('id, org_id, active, confirmation_message, redirect_url, fields')
+    .select('id, org_id, active, confirmation_message, redirect_url, fields, title')
     .eq('slug', slug)
     .single()
 
@@ -276,6 +276,13 @@ Deno.serve(async (req) => {
       console.error('[submit-capture-form] Erro ao criar lead:', leadErr.message)
     } else {
       createdLeadId = insertedLead?.id ?? null
+      await sb.rpc('log_org_event', {
+        p_org_id:      form.org_id,
+        p_actor_id:    null,
+        p_event_type:  'form_submitted',
+        p_entity_name: form.title ?? 'Formulário',
+        p_metadata:    { lead_name: name ?? '', form_id: form.id },
+      }).catch((e: unknown) => console.warn('[submit-capture-form] log_org_event falhou:', e))
     }
   } else {
     createdLeadId = existing.id

@@ -600,6 +600,16 @@ Deno.serve(async (req) => {
       insertedIds = (inserted ?? []).map((r: { id: string }) => r.id)
     }
 
+    if (insertedCount > 0) {
+      await serviceClient.rpc('log_org_event', {
+        p_org_id:      orgId,
+        p_actor_id:    callerUserId ?? null,
+        p_event_type:  'leads_imported',
+        p_entity_name: `${insertedCount} lead${insertedCount !== 1 ? 's' : ''} importado${insertedCount !== 1 ? 's' : ''}`,
+        p_metadata:    { count: insertedCount, source: 'google_maps' },
+      }).catch((e: unknown) => console.warn('[collect-leads] log_org_event falhou:', e))
+    }
+
     // Cota é consumida por insertedCount + totalSkipped — duplicatas também contam
     // porque a chamada ao Google Maps já foi feita (custo). Só libera slot quando o
     // Google retornou MENOS lugares do que o pedido (ex: cidade pequena com poucos

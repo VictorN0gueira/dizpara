@@ -213,6 +213,14 @@ Deno.serve(async (req) => {
     return json({ error: 'Erro ao criar convite' }, 500)
   }
 
+  await supabase.rpc('log_org_event', {
+    p_org_id:      orgId,
+    p_actor_id:    user.id,
+    p_event_type:  'member_invited',
+    p_entity_name: email,
+    p_metadata:    { role },
+  }).catch((e: unknown) => console.warn('[invite-member] log_org_event falhou:', e))
+
   const inviteUrl = `${SITE_URL}/accept-invite?token=${invite.token}`
 
   // ── Envia email de convite (best-effort) ──────────────────────────────────
