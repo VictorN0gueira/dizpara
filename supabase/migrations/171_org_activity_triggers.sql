@@ -80,13 +80,15 @@ DECLARE
   v_name  text;
   v_org   uuid;
 BEGIN
+  -- MIN(uuid) não existe no PostgreSQL; buscamos org_id via subquery separada
   SELECT COUNT(*),
-         MIN(COALESCE(name, email, 'Lead sem nome')),
-         MIN(org_id)
-  INTO v_count, v_name, v_org
+         MIN(COALESCE(name, email, 'Lead sem nome'))
+  INTO v_count, v_name
   FROM deleted;
 
   IF v_count = 0 THEN RETURN NULL; END IF;
+
+  SELECT org_id INTO v_org FROM deleted LIMIT 1;
 
   IF v_count = 1 THEN
     PERFORM public.log_org_event(
@@ -100,6 +102,9 @@ BEGIN
     );
   END IF;
 
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING '[_trg_log_leads_deleted] falhou: %', SQLERRM;
   RETURN NULL;
 END;
 $$;
