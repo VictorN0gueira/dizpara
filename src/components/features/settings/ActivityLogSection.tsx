@@ -8,6 +8,7 @@ import {
   User,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
+import { CustomSelect } from '@/components/ui/custom-select'
 import type { DbOrgMember } from '@/types/database'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
@@ -218,39 +219,31 @@ export function ActivityLogSection() {
 
       {/* Filters */}
       <div className="px-5 py-3 border-b flex flex-wrap items-center gap-2">
-        <select
-          value={filters.categoryPrefix}
-          onChange={e => setFilter('categoryPrefix', e.target.value)}
-          className="h-8 rounded-lg border bg-background px-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
-        >
-          {CATEGORIES.map(c => (
-            <option key={c.prefix} value={c.prefix}>{c.label}</option>
-          ))}
-        </select>
+        <CustomSelect
+          size="sm"
+          value={filters.categoryPrefix || '__all__'}
+          onValueChange={val => setFilter('categoryPrefix', val === '__all__' ? '' : val)}
+          options={CATEGORIES.map(c => ({ value: c.prefix || '__all__', label: c.label }))}
+        />
 
-        <select
+        <CustomSelect
+          size="sm"
           value={filters.period}
-          onChange={e => setFilter('period', e.target.value)}
-          className="h-8 rounded-lg border bg-background px-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
-        >
-          {PERIODS.map(p => (
-            <option key={p.value} value={p.value}>{p.label}</option>
-          ))}
-        </select>
+          onValueChange={val => setFilter('period', val)}
+          options={PERIODS.map(p => ({ value: p.value, label: p.label }))}
+        />
 
-        <select
-          value={filters.actorId}
-          onChange={e => setFilter('actorId', e.target.value)}
-          className="h-8 rounded-lg border bg-background px-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring"
-        >
-          <option value="">Todos os usuários</option>
-          <option value="__system__">⚙ Sistema</option>
-          {membersError ? (
-            <option disabled>Erro ao carregar membros</option>
-          ) : members.map((m) => (
-            <option key={m.id} value={m.id}>{m.name}</option>
-          ))}
-        </select>
+        <CustomSelect
+          size="sm"
+          value={filters.actorId || '__all__'}
+          onValueChange={val => setFilter('actorId', val === '__all__' ? '' : val)}
+          disabled={membersError}
+          options={[
+            { value: '__all__', label: 'Todos os usuários' },
+            { value: '__system__', label: '⚙ Sistema' },
+            ...members.map(m => ({ value: m.id, label: m.name })),
+          ]}
+        />
 
         {hasActiveFilters && (
           <Button
