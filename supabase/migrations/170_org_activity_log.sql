@@ -57,6 +57,7 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.log_org_event(uuid, uuid, text, text, jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.log_org_event(uuid, uuid, text, text, jsonb) FROM authenticated;
+REVOKE ALL ON FUNCTION public.log_org_event(uuid, uuid, text, text, jsonb) FROM anon;
 -- service_role já tem acesso por padrão
 
 -- ─── RPC de leitura: authenticated owner/admin ───────────────────────────────
