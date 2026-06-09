@@ -53,7 +53,7 @@ const EVENT_CONFIG: Record<string, EventConf> = {
 const CATEGORIES = [
   { label: 'Todos os tipos', prefix: '' },
   { label: 'Campanhas',      prefix: 'campaign' },
-  { label: 'Leads',          prefix: 'lead' },
+  { label: 'Leads',          prefix: 'leads|lead' },
   { label: 'Formulários',    prefix: 'form' },
   { label: 'Plano',          prefix: 'plan|extra' },
   { label: 'Equipe',         prefix: 'member' },
@@ -144,7 +144,7 @@ export function ActivityLogSection() {
   const fromDate = getFromDate(filters.period)
 
   // Load org members for the actor filter dropdown
-  const { data: members = [] } = useQuery<DbOrgMember[]>({
+  const { data: members = [], isError: membersError } = useQuery<DbOrgMember[]>({
     queryKey: ['org-members-list', org?.id],
     queryFn: async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -245,7 +245,9 @@ export function ActivityLogSection() {
         >
           <option value="">Todos os usuários</option>
           <option value="__system__">⚙ Sistema</option>
-          {members.map((m) => (
+          {membersError ? (
+            <option disabled>Erro ao carregar membros</option>
+          ) : members.map((m) => (
             <option key={m.id} value={m.id}>{m.name}</option>
           ))}
         </select>
