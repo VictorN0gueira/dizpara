@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import Stripe from 'https://esm.sh/stripe@17?target=deno'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -25,16 +26,17 @@ Deno.serve(async (req) => {
 
     const adminClient = createClient(supabaseUrl, serviceKey)
 
+    // Busca perfil antes de qualquer deleção — necessário para email e Stripe cancel
+    const { data: profile } = await adminClient
+      .from('profiles')
+      .select('name, org_id')
+      .eq('id', user.id)
+      .maybeSingle()
+
     // Email de confirmação de exclusão — enviado ANTES de deletar, enquanto perfil/email
-    // ainda existem. Passa to_email/user_name direto pra não depender de lookup pós-deleção.
-    // Falha no envio NÃO bloqueia a exclusão.
-    try {
-      const { data: profile } = await adminClient
-        .from('profiles')
-        .select('name, org_id')
-        .eq('id', user.id)
-        .maybeSingle()
-      if (profile?.org_id && user.email) {
+    // ainda existem. Falha no envio NÃO bloqueia a exclusão.
+    if (profile?.org_id && user.email) {
+      try {
         await fetch(`${supabaseUrl}/functions/v1/send-transactional-email`, {
           method: 'POST',
           headers: {
@@ -49,9 +51,34 @@ Deno.serve(async (req) => {
             user_name: profile.name ?? '',
           }),
         })
+      } catch (e) {
+        console.error('[delete-account] falha ao enviar email de exclusão (ignorado):', e)
       }
-    } catch (e) {
-      console.error('[delete-account] falha ao enviar email de exclusão (ignorado):', e)
+    }
+
+    // Cancela a assinatura Stripe ANTES de deletar os dados.
+    // Stripe é idempotente — se o cancel falhar e o Stripe webhook chegar depois, ok.
+    if (profile?.org_id) {
+      try {
+        const { data: sub } = await adminClient
+          .from('subscriptions')
+          .select('stripe_subscription_id, status')
+          .eq('org_id', profile.org_id)
+          .maybeSingle()
+
+        if (sub?.stripe_subscription_id &&
+            !sub.stripe_subscription_id.startsWith('admin_trial_') &&
+            sub.status !== 'canceled' && sub.status !== 'canceling') {
+          const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
+          if (stripeKey) {
+            const stripe = new Stripe(stripeKey, { apiVersion: '2024-06-20' })
+            await stripe.subscriptions.cancel(sub.stripe_subscription_id)
+            console.log(`[delete-account] subscription ${sub.stripe_subscription_id} cancelada no Stripe`)
+          }
+        }
+      } catch (stripeErr) {
+        console.error('[delete-account] falha ao cancelar subscription no Stripe (continua deleção):', stripeErr)
+      }
     }
 
     // Executa deleção em cascata via RPC (validação de ownership dentro da função)

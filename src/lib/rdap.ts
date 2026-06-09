@@ -46,7 +46,7 @@ export function extractDomain(input: string | null | undefined): string {
   s = s.split('?')[0]
   s = s.split('#')[0]
   s = s.split(':')[0]
-  if (!/^[a-z0-9.\-]+\.[a-z]{2,}/.test(s)) return ''
+  if (!/^[a-z0-9.\-]{1,255}\.[a-z]{2,}/.test(s)) return ''
   return s
 }
 

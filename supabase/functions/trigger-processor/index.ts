@@ -222,7 +222,7 @@ async function processEventTriggersSafe(
   ctx: Parameters<typeof processEventTriggers>[1],
 ) {
   if (ctx.depth !== 0) return processEventTriggers(supabase, ctx)
-  const lockExpiry = new Date(Date.now() + 20_000).toISOString()
+  const lockExpiry = new Date(Date.now() + 60_000).toISOString()
   const { data: acquired } = await supabase.rpc('acquire_lead_processing_lock', {
     p_lead_id: ctx.lead_id, p_org_id: ctx.org_id, p_expires_at: lockExpiry,
   })
@@ -259,10 +259,13 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
       if (!cond.repeat) continue
     }
 
+    // Limite de 100 leads por disparo agendado para evitar timeout da Edge Function.
+    // Gatilhos agendados com muitos leads devem usar a API de campanhas, não automações.
     const { data: leads } = await supabase
       .from('leads')
       .select('*')
       .eq('org_id', trigger.org_id)
+      .limit(100)
 
     const actionsToRun: TriggerAction[] = trigger.actions?.length > 0
       ? trigger.actions

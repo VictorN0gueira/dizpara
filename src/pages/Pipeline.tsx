@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect, useCallback } from 'react'
 import { useQueryClient, useQuery } from '@tanstack/react-query'
-import { MagnifyingGlass, Gear } from '@phosphor-icons/react'
+import { MagnifyingGlass, Gear, UserPlus } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -93,7 +93,7 @@ function MobilePipelineColumn({
           <div className="flex items-start justify-between gap-2 mb-1.5">
             <button
               onClick={() => onCardClick(lead)}
-              className="font-semibold text-sm text-left hover:text-brand-blue transition-colors"
+              className="font-semibold text-sm text-left hover:text-brand-blue transition-colors truncate max-w-[160px]"
             >
               {lead.name}
             </button>
@@ -135,9 +135,10 @@ function MobilePipelineColumn({
       ))}
 
       {leads.length === 0 && (
-        <p className="text-center text-muted-foreground text-sm py-8">
-          Nenhum lead nesta etapa
-        </p>
+        <div className="text-center py-8 px-4">
+          <UserPlus size={24} className="text-muted-foreground/40 mx-auto mb-2" />
+          <p className="text-sm text-muted-foreground">Nenhum lead nesta etapa</p>
+        </div>
       )}
 
       <button

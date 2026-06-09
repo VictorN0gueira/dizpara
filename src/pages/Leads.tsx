@@ -72,9 +72,15 @@ interface CsvRow {
   rating: string; status: string; tags: string
 }
 
+const MAX_CSV_ROWS = 5_000
+
 function parseCSV(text: string): CsvRow[] {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
   if (lines.length < 2) return []
+  // Limite de linhas para evitar DoS e esgotar cota do plano acidentalmente
+  if (lines.length - 1 > MAX_CSV_ROWS) {
+    throw new Error(`O arquivo tem mais de ${MAX_CSV_ROWS.toLocaleString('pt-BR')} linhas. Divida em arquivos menores.`)
+  }
 
   function splitLine(line: string): string[] {
     const result: string[] = []
@@ -140,9 +146,14 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
     const reader = new FileReader()
     reader.onload = e => {
       const text = e.target?.result as string
-      const parsed = parseCSV(text)
-      setRows(parsed)
-      setDone(null)
+      try {
+        const parsed = parseCSV(text)
+        setRows(parsed)
+        setDone(null)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Erro ao processar o arquivo CSV.')
+        setRows([])
+      }
     }
     reader.readAsText(file, 'UTF-8')
   }
@@ -1029,19 +1040,25 @@ export default function LeadsPage() {
         'Endereço', 'Cidade', 'Estado', 'Website',
         'Avaliação', 'Status', 'Tags', 'Fonte',
       ]
+      // Previne CSV injection: campos que começam com =, +, -, @ seriam interpretados
+      // como fórmulas pelo Excel/Google Sheets se não forem prefixados com tab.
+      const sanitizeForExport = (v: string) => {
+        const s = String(v)
+        return /^[=+\-@\t\r]/.test(s) ? `\t${s}` : s
+      }
       const rows = target.map(l => [
-        l.name,
-        l.email ?? '',
-        l.phone ?? '',
-        l.category ?? '',
-        l.address ?? '',
-        l.city ?? '',
-        l.state ?? '',
-        l.website ?? '',
+        sanitizeForExport(l.name),
+        sanitizeForExport(l.email ?? ''),
+        sanitizeForExport(l.phone ?? ''),
+        sanitizeForExport(l.category ?? ''),
+        sanitizeForExport(l.address ?? ''),
+        sanitizeForExport(l.city ?? ''),
+        sanitizeForExport(l.state ?? ''),
+        sanitizeForExport(l.website ?? ''),
         l.rating != null ? l.rating.toString() : '',
         l.status,
-        l.tags?.join('; ') ?? '',
-        l.source ?? '',
+        sanitizeForExport(l.tags?.join('; ') ?? ''),
+        sanitizeForExport(l.source ?? ''),
       ])
 
       const csvLines = [headers, ...rows].map(r =>

@@ -77,7 +77,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Limpar todos os canais Realtime antes de deslogar — evita
     // que updates de dados do usuário anterior cheguem ao próximo usuário
     supabase.removeAllChannels()
-    await supabase.auth.signOut()
+    // scope: 'global' revoga TODAS as sessões ativas do usuário (todas as abas/dispositivos)
+    await supabase.auth.signOut({ scope: 'global' })
   }
 
   return (
