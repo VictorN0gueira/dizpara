@@ -34,6 +34,7 @@ import { AvatarCropModal } from '@/components/features/settings/AvatarCropModal'
 import { TagsSection } from '@/components/features/settings/TagsSection'
 import { LeadScoringSection } from '@/components/features/settings/LeadScoringSection'
 import { TeamSection } from '@/components/features/settings/TeamSection'
+import { ActivityLogSection } from '@/components/features/settings/ActivityLogSection'
 import { getInitials } from '@/lib/utils'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/types/database'
@@ -754,6 +755,9 @@ export default function SettingsPage() {
 
       {/* Retenção de Dados — apenas admins */}
       {isAdmin && <DataRetentionSection />}
+
+      {/* Histórico de Atividades — apenas admins */}
+      {isAdmin && <ActivityLogSection />}
 
       {/* Zona de risco — apenas admins */}
       {isAdmin && <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">
