@@ -178,7 +178,7 @@ Deno.serve(async (req) => {
   // ── Verifica se já existe convite pendente para este email ─────────────────
   const { data: existingInvite } = await supabase
     .from('org_invites')
-    .select('id')
+    .select('id, token')
     .eq('org_id', orgId)
     .eq('email', email)
     .is('accepted_at', null)
@@ -186,7 +186,24 @@ Deno.serve(async (req) => {
     .maybeSingle()
 
   if (existingInvite) {
-    return json({ error: 'Já existe um convite pendente para este email' }, 409)
+    // Convite já existe: estende validade e reenvia email em vez de retornar erro
+    const newExpiry = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString()
+    await supabase
+      .from('org_invites')
+      .update({ expires_at: newExpiry, role })
+      .eq('id', existingInvite.id)
+
+    const inviteUrl = `${SITE_URL}/accept-invite?token=${existingInvite.token}`
+    const { data: orgData2 } = await supabase
+      .from('organizations').select('name').eq('id', orgId).single()
+
+    try {
+      await sendInviteEmail({ to: email, orgName: orgData2?.name ?? 'sua organização', inviteUrl, role })
+    } catch (e) {
+      console.warn('[invite-member] reenvio de email falhou:', e)
+    }
+
+    return json({ invite_url: inviteUrl, token: existingInvite.token, resent: true })
   }
 
   // ── Busca nome da org para o email ─────────────────────────────────────────
