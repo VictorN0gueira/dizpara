@@ -190,7 +190,8 @@ export default function DashboardPage() {
       }>
     },
     enabled: !!org?.id,
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
 
   const { data: aiQuota } = useQuery<{ count: number; limit: number; plan: string; pct: number; resets_in?: number }>({
