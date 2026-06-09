@@ -19,6 +19,8 @@ import {
   cleanupWarningTemplate,
   planChangeTemplate,
   accountDeletionTemplate,
+  aiTopupPurchaseTemplate,
+  aiQuotaExhaustedTemplate,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -39,7 +41,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'cleanup_warning' | 'plan_change' | 'account_deletion'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion'
 
 interface Payload {
   type: EmailType
@@ -49,9 +51,13 @@ interface Payload {
   current_period_end?: string
   grace_end_date?: string
   amount_paid_brl?: string
-  // Top-up specific
+  // Lead top-up specific
   leads_added?: number
   cycle_end_date?: string
+  // AI top-up specific
+  qualifications_added?: number
+  extra_total?: number
+  weekly_limit?: number
   // Cleanup warning specific
   cleanup_date?: string
   // Plan change specific
@@ -89,7 +95,7 @@ Deno.serve(async (req) => {
   if (!type || !org_id) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'cleanup_warning', 'plan_change', 'account_deletion'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
@@ -185,6 +191,24 @@ Deno.serve(async (req) => {
         toPlan: body.to_plan ?? plan ?? 'inicial',
         direction: body.direction ?? 'upgrade',
         currentPeriodEnd: currentPeriodEnd ?? new Date().toISOString(),
+      })
+      break
+    case 'ai_topup_purchase':
+      if (!body.qualifications_added || !body.amount_paid_brl) {
+        return jsonResponse({ error: 'ai_topup_purchase requer qualifications_added e amount_paid_brl' }, 400)
+      }
+      rendered = aiTopupPurchaseTemplate({
+        userName,
+        qualificationsAdded: body.qualifications_added,
+        amountPaidBrl: body.amount_paid_brl,
+        extraTotal: body.extra_total ?? 0,
+      })
+      break
+    case 'ai_quota_exhausted':
+      rendered = aiQuotaExhaustedTemplate({
+        userName,
+        weeklyLimit: body.weekly_limit ?? 100,
+        plan: plan ?? 'inicial',
       })
       break
     case 'account_deletion':

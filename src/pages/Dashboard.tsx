@@ -69,7 +69,7 @@ function StatCard({ title, value, subtitle, icon: Icon, iconBg, iconColor }: Sta
 
 export default function DashboardPage() {
   const { user } = useAuth()
-  const { org, leadsUsed, leadsLimit, plan } = useOrg()
+  const { org, leadsUsed, leadsLimit, plan, extraAiQualifications } = useOrg()
 
   const { data: campaigns } = useQuery<DbCampaign[]>({
     queryKey: ['campaigns-recent', org?.id],
@@ -356,14 +356,24 @@ export default function DashboardPage() {
               />
             </div>
 
-            {isExhausted && (
+            {isExhausted && extraAiQualifications === 0 && (
               <p className="text-xs text-red-600 dark:text-red-400 mt-2">
                 Limite semanal atingido. Novos leads continuam chegando, mas a qualificação automática retoma na próxima segunda-feira.
+              </p>
+            )}
+            {isExhausted && extraAiQualifications > 0 && (
+              <p className="text-xs text-violet-600 dark:text-violet-400 mt-2">
+                Cota do plano esgotada — usando seus {extraAiQualifications.toLocaleString('pt-BR')} extras.
               </p>
             )}
             {isWarning && !isExhausted && (
               <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">
                 Restam apenas {aiQuota.limit - aiQuota.count} qualificações hoje.
+              </p>
+            )}
+            {extraAiQualifications > 0 && !isExhausted && (
+              <p className="text-xs text-violet-600 dark:text-violet-400 mt-2">
+                + {extraAiQualifications.toLocaleString('pt-BR')} qualificações extras disponíveis
               </p>
             )}
           </div>

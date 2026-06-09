@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
 import { IntegrationHub } from '@/components/fx/IntegrationHub'
@@ -74,6 +75,13 @@ export const leadTopups: LeadTopup[] = [
   { key: 'topup_200', amount: 200,  price: 'R$ 55',  priceCents: 5500,  priceId: 'price_1TfMqtDEIM6JilOtOvCzhNP6' },
   { key: 'topup_500', amount: 500,  price: 'R$ 125', priceCents: 12500, priceId: 'price_1TfMqtDEIM6JilOtMRSOWeDc', highlight: true },
   { key: 'topup_1k',  amount: 1000, price: 'R$ 240', priceCents: 24000, priceId: 'price_1TfMquDEIM6JilOtk0w9KTD5' },
+]
+
+// Pacotes extras de qualificações por IA (one-time). Saldo nunca expira (migration 162).
+const aiTopups: { key: string; amount: number; price: string; priceCents: number; priceId: string; highlight?: boolean }[] = [
+  { key: 'ai_100',  amount: 100,  price: 'R$ 29',  priceCents: 2900,  priceId: 'price_1TgFLqDEIM6JilOtaxTDQUPl' },
+  { key: 'ai_500',  amount: 500,  price: 'R$ 99',  priceCents: 9900,  priceId: 'price_1TgFNsDEIM6JilOtPHB3he2c', highlight: true },
+  { key: 'ai_2k',  amount: 2000, price: 'R$ 279', priceCents: 27900, priceId: 'price_1TgFOnDEIM6JilOtz6PglWod' },
 ]
 
 // Contato comercial pra plano Business (sob consulta)
@@ -233,6 +241,7 @@ const tableRows = [
 async function redirectToCheckout(
   priceId: string,
   mode: 'subscription' | 'payment' = 'subscription',
+  purpose?: string,
 ) {
   if (!priceId || priceId.includes('PLACEHOLDER')) {
     toast.warning('Checkout ainda não configurado — preço Stripe pendente.')
@@ -256,7 +265,7 @@ async function redirectToCheckout(
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ priceId, mode }),
+        body: JSON.stringify({ priceId, mode, ...(purpose ? { purpose } : {}) }),
       },
     )
     const json = await res.json()
@@ -468,11 +477,110 @@ function TopUpSection({
   )
 }
 
+// ─── Seção de pacotes extras de qualificações IA ──────────────────────────────
+function AiTopUpSection({
+  extraAiQualifications, aiQuota, plan, isAwaitingFirstSubscription, sectionRef,
+}: {
+  extraAiQualifications: number
+  aiQuota: { count: number; limit: number } | null
+  plan: string
+  isAwaitingFirstSubscription: boolean
+  sectionRef?: React.RefObject<HTMLDivElement>
+}) {
+  if (isAwaitingFirstSubscription) return null
+  if (plan === 'basico') return null
+
+  const count = aiQuota?.count ?? 0
+  const limit = aiQuota?.limit ?? 0
+  const percent = limit > 0 ? (count / limit) * 100 : 0
+  const isNear = percent >= 80 && percent < 100
+  const isOver = percent >= 100 && limit > 0
+
+  return (
+    <div ref={sectionRef} className="space-y-4 scroll-mt-8">
+      <div className="flex items-end justify-between flex-wrap gap-2">
+        <div>
+          <h3 className="text-lg font-bold text-foreground">Pacotes extras de qualificações IA</h3>
+          <p className="text-sm text-muted-foreground">
+            Cota semanal esgotou? Compre qualificações avulsas — o saldo nunca expira e acumula automaticamente.
+          </p>
+          {extraAiQualifications > 0 && (
+            <p className="text-sm font-semibold mt-1" style={{ color: '#7C3AED' }}>
+              {extraAiQualifications.toLocaleString('pt-BR')} qualificações extras disponíveis
+            </p>
+          )}
+        </div>
+        {(isNear || isOver) && (
+          <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+            isOver
+              ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
+              : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400'
+          }`}>
+            <Warning size={12} weight="fill" />
+            {isOver
+              ? `Cota semanal esgotada${extraAiQualifications > 0 ? ' — usando pacotes extras' : ''}`
+              : `${Math.round(percent)}% da cota semanal usada`}
+          </div>
+        )}
+      </div>
+
+      {limit > 0 && (
+        <p className="text-xs text-muted-foreground -mt-2">
+          Esta semana: {count}/{limit} qualificações do plano usadas
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {aiTopups.map(tp => (
+          <div
+            key={tp.key}
+            className={`relative bg-card border rounded-2xl p-5 transition-all hover:shadow-md ${
+              tp.highlight ? 'border-violet-500/40 ring-1 ring-violet-500/20' : ''
+            }`}
+          >
+            {tp.highlight && (
+              <div className="absolute -top-2.5 right-4">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full" style={{ background: '#7C3AED', color: 'white' }}>
+                  Melhor custo
+                </span>
+              </div>
+            )}
+            <div className="flex items-center gap-2 mb-3">
+              <Sparkle size={16} weight="fill" className="text-violet-500" />
+              <p className="text-sm font-bold text-foreground">
+                {tp.amount.toLocaleString('pt-BR')} qualificações IA
+              </p>
+            </div>
+            <div className="flex items-baseline gap-1 mb-1">
+              <span className="text-3xl font-extrabold text-foreground tracking-tight">{tp.price}</span>
+              <span className="text-xs text-muted-foreground">à vista</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground mb-4">
+              R$ {(tp.priceCents / 100 / tp.amount).toFixed(3).replace('.', ',')} por qualificação
+            </p>
+            <button
+              onClick={() => redirectToCheckout(tp.priceId, 'payment', 'ai_topup')}
+              className="w-full h-10 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all hover:opacity-90 active:scale-[0.98]"
+              style={{ background: 'linear-gradient(135deg, #7C3AED, #A855F7)', color: 'white' }}
+            >
+              Comprar agora <ArrowRight size={14} weight="bold" />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[11px] text-muted-foreground text-center">
+        Qualificações extras são cobradas uma única vez. O saldo não expira — acumula até você usar.
+      </p>
+    </div>
+  )
+}
+
 // ─── Página principal ─────────────────────────────────────────────────────────
 export default function BillingPage() {
   const {
-    subscription, leadsUsed, leadsLimit, extraLeads, effectiveLeadsLimit,
-    leadsPercent, plan, graceDaysLeft, refetch,
+    org, subscription, leadsUsed, leadsLimit, extraLeads, effectiveLeadsLimit,
+    leadsPercent, plan, graceDaysLeft, refetch, extraAiQualifications,
   } = useOrg()
   const [showTable, setShowTable] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
@@ -481,22 +589,49 @@ export default function BillingPage() {
   const [portalLoading, setPortalLoading] = useState(false)
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+  const aiQuotaRef = useRef<HTMLDivElement>(null)
   const isWelcome = searchParams.get('welcome') === 'true'
   const isOverdue = searchParams.get('overdue') === 'true'
   const isTopupSuccess = searchParams.get('topup_success') === 'true'
+  const isAiTopupSuccess = searchParams.get('ai_topup_success') === 'true'
+  const scrollToAiQuota = searchParams.get('section') === 'ai-quota'
 
-  // Quando retorna de um topup bem-sucedido, refetch da org pra puxar
-  // o novo extra_leads ja creditado pelo stripe-webhook. Mostra toast
-  // e tira o param da URL pra nao re-disparar em refresh.
+  const { data: aiQuota, refetch: refetchAiQuota } = useQuery({
+    queryKey: ['ai-quota', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.rpc('get_my_ai_quota')
+      return (data as { count: number; limit: number; plan: string; pct: number; extra_ai_qualifications: number } | null) ?? null
+    },
+    enabled: !!org?.id && plan !== 'basico',
+  })
+
+  // Quando retorna de um topup de leads bem-sucedido, refetch da org.
   useEffect(() => {
     if (!isTopupSuccess) return
-    toast.success('Pacote extra ativado! Os leads ja estao disponiveis na sua conta.')
-    // Da uma pausa pro webhook processar antes de refetchar (Stripe webhook tem latência)
+    toast.success('Pacote extra ativado! Os leads já estão disponíveis na sua conta.')
     const t = setTimeout(() => refetch(), 5000)
-    // Limpa o param da URL (replace pra nao add no history)
     navigate('/billing', { replace: true })
     return () => clearTimeout(t)
   }, [isTopupSuccess])
+
+  // Quando retorna de um topup de IA bem-sucedido, refetch da org e da cota.
+  useEffect(() => {
+    if (!isAiTopupSuccess) return
+    toast.success('Pacote de qualificações IA ativado! O saldo já está disponível.')
+    const t = setTimeout(() => { refetch(); refetchAiQuota() }, 5000)
+    navigate('/billing', { replace: true })
+    return () => clearTimeout(t)
+  }, [isAiTopupSuccess])
+
+  // Scroll para a seção de IA quando o email CTA redireciona com ?section=ai-quota
+  useEffect(() => {
+    if (!scrollToAiQuota) return
+    const target = aiQuotaRef.current
+    if (!target) return
+    const timer = setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+    navigate('/billing', { replace: true })
+    return () => clearTimeout(timer)
+  }, [scrollToAiQuota])
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
   // Precos mensais e anuais 2026
@@ -1072,6 +1207,15 @@ export default function BillingPage() {
         effectiveLimit={effectiveLeadsLimit}
         plan={plan}
         isAwaitingFirstSubscription={isAwaitingFirstSubscription}
+      />
+
+      {/* ── Pacotes extras de qualificações IA ── */}
+      <AiTopUpSection
+        extraAiQualifications={extraAiQualifications}
+        aiQuota={aiQuota ?? null}
+        plan={plan}
+        isAwaitingFirstSubscription={isAwaitingFirstSubscription}
+        sectionRef={aiQuotaRef}
       />
 
       {/* ── Tabela comparativa (expansível) ── */}

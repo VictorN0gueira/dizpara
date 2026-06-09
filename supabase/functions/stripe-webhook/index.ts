@@ -56,6 +56,15 @@ const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
   'price_1TYxmEDEIM6JilOtnf0rKuyO': 10000,  // R$ 199
 }
 
+// Pacotes extras de qualificações por IA (one-time). Cada Price ID mapeia
+// para a quantidade de qualificações creditadas quando o pagamento for confirmado.
+// Valores precisam coincidir com src/pages/Billing.tsx (aiTopups).
+const AI_TOPUP_PRICE_TO_QUALIFICATIONS: Record<string, number> = {
+  'price_1TgFLqDEIM6JilOtaxTDQUPl': 100,    // R$29 / 100 qualificações
+  'price_1TgFNsDEIM6JilOtPHB3he2c': 500,    // R$99 / 500 qualificações
+  'price_1TgFOnDEIM6JilOtz6PglWod': 2000,   // R$279 / 2.000 qualificações
+}
+
 const GRACE_PERIOD_DAYS = 3
 
 // Ranking de planos pra detectar upgrade vs downgrade na troca de plano.
@@ -81,7 +90,7 @@ function gracePeriodEnd(): string {
 // 200 pro Stripe mesmo se o email falhar (Stripe nao deve retry por
 // falha de email).
 async function sendTransactionalEmail(
-  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase' | 'plan_change',
+  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'plan_change',
   payload: Record<string, unknown>,
 ): Promise<void> {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -191,11 +200,56 @@ Deno.serve(async (req) => {
         }
       }
 
-      // Bifurcacao: mode='payment' = topup avulso de leads (one-time),
-      // mode='subscription' = primeira compra/upgrade de plano recorrente.
+      // Bifurcacao: mode='payment' = topup avulso (leads ou IA), mode='subscription' = plano.
       if (session.mode === 'payment') {
-        // TOP-UP DE LEADS — credita extra_leads na organizacao
-        if (session.metadata?.purpose !== 'lead_topup') break
+        const purpose = session.metadata?.purpose
+
+        // ── TOP-UP DE QUALIFICAÇÕES IA ──────────────────────────────────────────
+        if (purpose === 'ai_topup') {
+          const { data: subAtWebhook } = await supabase
+            .from('subscriptions')
+            .select('status')
+            .eq('org_id', orgId)
+            .single()
+          const statusAtWebhook = subAtWebhook?.status ?? ''
+          if (!statusAtWebhook || !['active', 'past_due'].includes(statusAtWebhook)) {
+            console.warn(`[stripe-webhook] ai_topup rejeitado: status=${statusAtWebhook} org=${orgId}`)
+            break
+          }
+
+          const priceId = session.metadata?.price_id ?? ''
+          const qualificationsToAdd = AI_TOPUP_PRICE_TO_QUALIFICATIONS[priceId] ?? null
+          if (!qualificationsToAdd) {
+            console.error(`[stripe-webhook] ai_topup priceId desconhecido: ${priceId}`)
+            break
+          }
+
+          const { data: rpcResult, error: rpcErr } = await supabase.rpc('add_extra_ai_qualifications', {
+            p_org_id: orgId,
+            p_amount: qualificationsToAdd,
+            p_stripe_session_id: session.id,
+          })
+          if (rpcErr) {
+            console.error('[stripe-webhook] add_extra_ai_qualifications falhou:', rpcErr)
+            break
+          }
+          const newTotal = (rpcResult as { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0
+          console.log(`[stripe-webhook] ai_topup ${qualificationsToAdd} qualificações creditadas em ${orgId} (total extra: ${newTotal})`)
+
+          const amountTotal = (session.amount_total ?? 0) / 100
+          const amountPaidBrl = `R$ ${amountTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+
+          await sendTransactionalEmail('ai_topup_purchase', {
+            org_id: orgId,
+            qualifications_added: qualificationsToAdd,
+            amount_paid_brl: amountPaidBrl,
+            extra_total: newTotal,
+          })
+          break
+        }
+
+        // ── TOP-UP DE LEADS — credita extra_leads na organizacao ────────────────
+        if (purpose !== 'lead_topup') break
 
         // Re-valida status da assinatura no momento do webhook.
         // O status pode ter mudado entre o create-checkout-session (onde o check
@@ -597,7 +651,7 @@ Deno.serve(async (req) => {
         break
       }
 
-      // ── Caso 2: Topup de leads reembolsado ─────────────────────────────────
+      // ── Caso 2: Topup (leads ou IA) reembolsado ───────────────────────────
       // Localiza a checkout session original via payment_intent
       if (!charge.payment_intent) break
 
@@ -605,25 +659,45 @@ Deno.serve(async (req) => {
         payment_intent: charge.payment_intent as string,
         limit: 1,
       })
-      const session = sessions.data[0]
-      if (session?.metadata?.purpose !== 'lead_topup') break
+      const refundSession = sessions.data[0]
+      if (!refundSession) break
 
-      const orgId = session.metadata?.org_id
-      const priceId = session.metadata?.price_id ?? ''
-      const leadsToRemove = leadsFromTopupPriceId(priceId)
-      if (!orgId || !leadsToRemove) break
+      const refundOrgId  = refundSession.metadata?.org_id
+      const refundPrice  = refundSession.metadata?.price_id ?? ''
+      const refundPurpose = refundSession.metadata?.purpose
 
-      // RPC atômica: UPDATE com GREATEST(0, extra_leads - amount) no banco.
-      // Evita race condition de READ-THEN-WRITE em refunds simultâneos do mesmo org.
-      // (migration 112 cria esta função)
+      if (!refundOrgId) break
+
+      if (refundPurpose === 'ai_topup') {
+        // Reembolso de qualificações IA
+        const qualificationsToRemove = AI_TOPUP_PRICE_TO_QUALIFICATIONS[refundPrice] ?? null
+        if (!qualificationsToRemove) break
+
+        const { error: deductErr } = await supabase.rpc('deduct_extra_ai_qualifications', {
+          p_org_id: refundOrgId,
+          p_amount: qualificationsToRemove,
+        })
+        if (deductErr) {
+          console.error(`[stripe-webhook] charge.refunded (ai_topup): deduct_extra_ai_qualifications falhou para ${refundOrgId}:`, deductErr)
+        } else {
+          console.log(`[stripe-webhook] charge.refunded (ai_topup): ${qualificationsToRemove} qualificações deduzidas de ${refundOrgId}`)
+        }
+        break
+      }
+
+      if (refundPurpose !== 'lead_topup') break
+
+      const leadsToRemove = leadsFromTopupPriceId(refundPrice)
+      if (!leadsToRemove) break
+
       const { error: deductErr } = await supabase.rpc('deduct_extra_leads', {
-        p_org_id: orgId,
+        p_org_id: refundOrgId,
         p_amount: leadsToRemove,
       })
       if (deductErr) {
-        console.error(`[stripe-webhook] charge.refunded (topup): deduct_extra_leads falhou para ${orgId}:`, deductErr)
+        console.error(`[stripe-webhook] charge.refunded (lead_topup): deduct_extra_leads falhou para ${refundOrgId}:`, deductErr)
       } else {
-        console.log(`[stripe-webhook] charge.refunded (topup): ${leadsToRemove} leads deduzidos de ${orgId}`)
+        console.log(`[stripe-webhook] charge.refunded (lead_topup): ${leadsToRemove} leads deduzidos de ${refundOrgId}`)
       }
 
       break

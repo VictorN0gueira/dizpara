@@ -412,6 +412,87 @@ export function cleanupWarningTemplate(opts: {
   }
 }
 
+// ─── 5b. COMPRA DE QUALIFICAÇÕES IA ────────────────────────────────
+export function aiTopupPurchaseTemplate(opts: {
+  userName: string
+  qualificationsAdded: number
+  amountPaidBrl: string
+  extraTotal: number
+}): { subject: string; html: string } {
+  const qualLabel = opts.qualificationsAdded.toLocaleString('pt-BR')
+  const totalLabel = opts.extraTotal.toLocaleString('pt-BR')
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Seu pacote extra de qualificações por IA foi adicionado à sua conta. Já está disponível para uso.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f5f3ff;border:1px solid #c4b5fd;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#6d28d9;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Pacote adicionado</p>
+        <p style="margin:0;color:#4c1d95;font-size:22px;font-weight:800">+ ${qualLabel} qualificações IA</p>
+        <p style="margin:8px 0 0;color:#5b21b6;font-size:13px">Pago: ${escapeHtml(opts.amountPaidBrl)} (cobrança única)</p>
+        <p style="margin:6px 0 0;color:#7c3aed;font-size:12px">Saldo total de extras: ${totalLabel} qualificações · nunca expiram</p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
+      As qualificações extras são consumidas automaticamente quando sua cota semanal do plano se esgota. O saldo <strong>não expira</strong> e acumula entre semanas. Se precisar de mais, compre um novo pacote em <a href="${APP_URL}/billing?section=ai-quota" style="color:#008BFE">Planos & Faturamento</a>.
+    </p>
+  `
+
+  return {
+    subject: `+ ${qualLabel} qualificações IA adicionadas à sua conta DizPara`,
+    html: wrap({
+      preheader: `Pacote de ${qualLabel} qualificações IA ativado. Saldo nunca expira.`,
+      heading: `Pacote extra de IA ativado 🤖`,
+      bodyHtml: body,
+      ctaLabel: 'Ver qualificações no Pipeline',
+      ctaUrl: `${APP_URL}/pipeline`,
+      accent: 'violet',
+    }),
+  }
+}
+
+// ─── 5c. COTA SEMANAL DE IA ESGOTADA ───────────────────────────────
+export function aiQuotaExhaustedTemplate(opts: {
+  userName: string
+  weeklyLimit: number
+  plan: string
+}): { subject: string; html: string } {
+  const limitLabel = opts.weeklyLimit.toLocaleString('pt-BR')
+  const planLabel  = opts.plan === 'inicial' ? 'Starter' : opts.plan.charAt(0).toUpperCase() + opts.plan.slice(1)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Sua cota semanal de qualificações por IA chegou ao limite e novos leads não estão sendo qualificados automaticamente.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3c7;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#92400e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Cota esgotada</p>
+        <p style="margin:0;color:#78350f;font-size:18px;font-weight:800">${limitLabel}/${limitLabel} qualificações usadas</p>
+        <p style="margin:8px 0 0;color:#92400e;font-size:13px">Plano ${planLabel} · Reseta toda segunda-feira</p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0 0 16px;font-size:14px">
+      Os leads continuarão chegando normalmente — apenas a qualificação automática por IA está pausada até a próxima segunda-feira.
+    </p>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:14px">
+      Se precisar qualificar agora, compre um pacote de qualificações extras que <strong>nunca expiram</strong> e são consumidas automaticamente quando o limite do plano se esgota.
+    </p>
+  `
+
+  return {
+    subject: `🚫 Cota de IA esgotada — qualificação automática pausada`,
+    html: wrap({
+      preheader: `Você usou ${limitLabel} qualificações esta semana. Compre extras ou aguarde segunda-feira.`,
+      heading: `Cota semanal de IA esgotada`,
+      bodyHtml: body,
+      ctaLabel: 'Comprar qualificações extras',
+      ctaUrl: `${APP_URL}/billing?section=ai-quota`,
+      accent: 'amber',
+    }),
+  }
+}
+
 // ─── 6. ALERTA DE INADIMPLÊNCIA (1 dia pra suspensão) ──────────────
 export function gracePeriodWarningTemplate(opts: {
   userName: string

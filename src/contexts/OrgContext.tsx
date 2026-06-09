@@ -55,6 +55,7 @@ interface OrgContextValue {
   planChangeEvent: { from: Plan; to: Plan } | null
   dismissPlanChangeEvent: () => void
   refetch: () => void
+  extraAiQualifications: number // pacotes extras de qualificações IA comprados (nunca expiram)
   // Multi-usuário
   currentRole: OrgRole       // papel do usuário logado: 'owner' | 'admin' | 'member'
   isAdmin: boolean           // owner ou admin — acesso total
@@ -284,6 +285,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     }).eq('id', user.id)
   }
 
+  const extraAiQualifications = (org as DbOrganization & { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0
   const currentRole: OrgRole = (profile?.role ?? 'member') as OrgRole
   const isAdmin = currentRole === 'owner' || currentRole === 'admin'
   const memberLimit = MEMBER_LIMITS[plan]
@@ -318,6 +320,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       planChangeEvent,
       dismissPlanChangeEvent,
       refetch: () => setTick(t => t + 1),
+      extraAiQualifications,
       currentRole,
       isAdmin,
       memberLimit,

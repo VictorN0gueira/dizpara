@@ -48,6 +48,14 @@ const TOPUP_PRICES = new Set<string>([
   'price_1TYxmEDEIM6JilOtnf0rKuyO', // 10k leads R$199
 ])
 
+// Pacotes extras de qualificações por IA. Separados de TOPUP_PRICES para prevenir
+// que o price de IA seja usado no fluxo de leads e vice-versa.
+const AI_TOPUP_PRICES = new Set<string>([
+  'price_1TgFLqDEIM6JilOtaxTDQUPl', // 100 qualificações IA R$29
+  'price_1TgFNsDEIM6JilOtPHB3he2c', // 500 qualificações IA R$99
+  'price_1TgFOnDEIM6JilOtz6PglWod', // 2.000 qualificações IA R$279
+])
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, content-type',
@@ -70,10 +78,12 @@ Deno.serve(async (req) => {
 
   let priceId: string
   let requestedMode: string | undefined
+  let requestedPurpose: string | undefined
   try {
     const body = await req.json()
     priceId = body?.priceId
     requestedMode = body?.mode
+    requestedPurpose = body?.purpose
   } catch {
     return json({ error: 'Body inválido — JSON malformado' }, 400)
   }
@@ -86,16 +96,19 @@ Deno.serve(async (req) => {
   const mode: 'subscription' | 'payment' =
     requestedMode === 'payment' ? 'payment' : 'subscription'
 
+  // purpose: discrimina entre 'lead_topup' e 'ai_topup' em mode=payment.
+  const purpose: string | undefined = requestedPurpose
+
   // ── Validacao server-side estrita ────────────────────────────────────────────
-  // 1) priceId DEVE estar no allowlist correto pro mode escolhido
-  // 2) Nao aceitamos subscription price em mode=payment nem vice-versa
-  // Sem essa checagem, atacante poderia comprar topup pelo preco de assinatura
-  // (R$85 vira "1k leads extras") ou vice-versa. Stripe API ate aceita
-  // mas nosso webhook nao saberia processar — leak silencioso.
+  // priceId DEVE estar no allowlist correto para o mode + purpose.
+  // Sem essa checagem, atacante poderia usar price de IA no fluxo de leads, etc.
   if (mode === 'subscription' && !SUBSCRIPTION_PRICES.has(priceId)) {
     return json({ error: 'priceId inválido para assinatura' }, 400)
   }
-  if (mode === 'payment' && !TOPUP_PRICES.has(priceId)) {
+  if (mode === 'payment' && purpose === 'ai_topup' && !AI_TOPUP_PRICES.has(priceId)) {
+    return json({ error: 'priceId inválido para pacote extra de IA' }, 400)
+  }
+  if (mode === 'payment' && purpose !== 'ai_topup' && !TOPUP_PRICES.has(priceId)) {
     return json({ error: 'priceId inválido para pacote extra' }, 400)
   }
 
@@ -169,8 +182,7 @@ Deno.serve(async (req) => {
   }
 
   // Bloqueia topup para orgs sem assinatura ativa ou em trial.
-  // Extra leads só fazem sentido com plano pago — evita estocar créditos
-  // em trial e depois usá-los sem nunca assinar.
+  // Créditos extras só fazem sentido com plano pago.
   if (mode === 'payment') {
     const allowedStatuses = ['active', 'past_due']
     if (!subscription || !allowedStatuses.includes(subscription.status ?? '')) {
@@ -180,28 +192,45 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Guard adicional: AI topup só para planos com IA (inicial, pro, business).
+  // Básico não tem qualificação por IA — comprar extras seria inútil e confuso.
+  if (purpose === 'ai_topup') {
+    const { data: org } = await supabase
+      .from('organizations')
+      .select('plan')
+      .eq('id', profile.org_id)
+      .single()
+    if (!org || !['inicial', 'pro', 'business'].includes(org.plan ?? '')) {
+      return json({
+        error: 'Pacotes extras de IA disponíveis apenas nos planos Inicial, Pro e Business.',
+      }, 403)
+    }
+  }
+
   const appUrl = Deno.env.get('APP_URL') ?? 'http://localhost:5175'
 
-  // Pra topup (mode=payment), nao usamos subscription_data e setamos
-  // metadata.purpose='lead_topup' pro stripe-webhook saber que precisa
-  // creditar leads em vez de ativar plano. O priceId vai ser mapeado
-  // pra quantidade de leads no webhook via TOPUP_PRICE_TO_LEADS.
+  // Em mode=payment, metadata.purpose discrimina o tipo de topup para o webhook.
+  const resolvedPurpose = purpose === 'ai_topup' ? 'ai_topup' : 'lead_topup'
+  const successUrl = purpose === 'ai_topup'
+    ? `${appUrl}/billing?ai_topup_success=true`
+    : `${appUrl}/billing?topup_success=true`
+
   const stripeSession = mode === 'payment'
     ? await stripe.checkout.sessions.create({
         customer: customerId,
         mode: 'payment',
         line_items: [{ price: priceId, quantity: 1 }],
-        success_url: `${appUrl}/billing?topup_success=true`,
+        success_url: successUrl,
         cancel_url: `${appUrl}/billing`,
         metadata: {
           org_id: profile.org_id,
-          purpose: 'lead_topup',
+          purpose: resolvedPurpose,
           price_id: priceId,
         },
         payment_intent_data: {
           metadata: {
             org_id: profile.org_id,
-            purpose: 'lead_topup',
+            purpose: resolvedPurpose,
             price_id: priceId,
           },
         },

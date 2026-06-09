@@ -726,20 +726,39 @@ async function actionAiQualifyLead(
     console.error(`[ai_qualify_lead] quota RPC erro — abortando: ${quotaErr.message}`)
     return
   }
-  const quota = quotaData as { ok: boolean; count: number; limit: number; plan: string; reason?: string; notify_80?: boolean; notify_100?: boolean } | null
+  const quota = quotaData as { ok: boolean; count: number; limit: number; plan: string; reason?: string; notify_80?: boolean; notify_100?: boolean; from_extras?: boolean; extra_remaining?: number } | null
   if (!quota || !quota.ok) {
     const reason = quota?.reason ?? 'quota_exceeded'
     console.warn(`[ai_qualify_lead] quota bloqueou — org=${lead.org_id} reason=${reason} count=${quota?.count}/${quota?.limit}`)
 
-    // Notifica quando atinge 100% pela primeira vez na semana
+    // Notifica quando plano semanal esgota pela primeira vez (sem extras disponíveis)
     if (quota?.notify_100) {
       await supabase.from('notifications').insert({
         org_id: lead.org_id,
         title: '🚫 Cota de IA esgotada esta semana',
-        body: `Você atingiu o limite semanal de ${quota.limit} qualificações automáticas (plano ${quota.plan}). Os leads continuarão chegando, mas a qualificação automática retoma na próxima segunda-feira.`,
+        body: `Você atingiu o limite semanal de ${quota.limit} qualificações automáticas (plano ${quota.plan}). Compre qualificações extras ou aguarde a próxima segunda-feira.`,
         type: 'warning',
-        link: '/pipeline',
+        link: '/billing?section=ai-quota',
       }).catch(() => {})
+
+      // Email com CTA direto para comprar pack de qualificações — 1× por semana (flag notify_100 garante)
+      const supabaseUrl = Deno.env.get('SUPABASE_URL')!
+      const serviceKey  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+      const internalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+      fetch(`${supabaseUrl}/functions/v1/send-transactional-email`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${serviceKey}`,
+          'X-Internal-Token': internalToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          type: 'ai_quota_exhausted',
+          org_id: lead.org_id,
+          weekly_limit: quota.limit,
+          plan: quota.plan,
+        }),
+      }).catch((e: unknown) => console.error('[ai_qualify_lead] email ai_quota_exhausted erro:', e))
     }
     return
   }
