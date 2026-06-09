@@ -61,6 +61,9 @@ REVOKE ALL ON FUNCTION public.log_org_event(uuid, uuid, text, text, jsonb) FROM 
 -- service_role já tem acesso por padrão
 
 -- ─── RPC de leitura: authenticated owner/admin ───────────────────────────────
+-- NOTA: O RETURNS TABLE usa log_id (não id) para evitar ambiguidade de coluna no
+-- PL/pgSQL com PostgreSQL 17 (pg error 42702: column reference "id" is ambiguous).
+DROP FUNCTION IF EXISTS public.get_org_activity_log(int,int,text,uuid,timestamptz,timestamptz);
 CREATE OR REPLACE FUNCTION public.get_org_activity_log(
   p_limit       int         DEFAULT 50,
   p_offset      int         DEFAULT 0,
@@ -69,7 +72,7 @@ CREATE OR REPLACE FUNCTION public.get_org_activity_log(
   p_from        timestamptz DEFAULT NULL,
   p_to          timestamptz DEFAULT NULL
 ) RETURNS TABLE (
-  id           uuid,
+  log_id       uuid,
   event_type   text,
   entity_name  text,
   metadata     jsonb,
@@ -97,14 +100,14 @@ BEGIN
 
   RETURN QUERY
   SELECT
-    l.id,
+    l.id        AS log_id,
     l.event_type,
     l.entity_name,
     l.metadata,
     l.created_at,
     l.actor_id,
-    p.name             AS actor_name,
-    p.role             AS actor_role,
+    p.name      AS actor_name,
+    p.role      AS actor_role,
     COUNT(*) OVER ()::bigint AS total_count
   FROM public.org_activity_log l
   LEFT JOIN public.profiles p ON p.id = l.actor_id

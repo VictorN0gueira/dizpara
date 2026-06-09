@@ -13,7 +13,7 @@ import type { DbOrgMember } from '@/types/database'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 type LogEntry = {
-  id: string
+  log_id: string
   event_type: string
   entity_name: string | null
   metadata: Record<string, unknown>
@@ -303,7 +303,7 @@ export function ActivityLogSection() {
                 const detail = renderDetail(entry)
 
                 return (
-                  <tr key={entry.id} className="hover:bg-muted/20 transition-colors">
+                  <tr key={entry.log_id} className="hover:bg-muted/20 transition-colors">
                     <td className="px-5 py-3">
                       <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${conf.badge}`}>
                         {conf.icon}
