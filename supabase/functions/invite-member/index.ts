@@ -197,11 +197,9 @@ Deno.serve(async (req) => {
     const { data: orgData2 } = await supabase
       .from('organizations').select('name').eq('id', orgId).single()
 
-    try {
-      await sendInviteEmail({ to: email, orgName: orgData2?.name ?? 'sua organização', inviteUrl, role })
-    } catch (e) {
-      console.warn('[invite-member] reenvio de email falhou:', e)
-    }
+    // fire-and-forget: não bloqueia a resposta esperando o SMTP
+    sendInviteEmail({ to: email, orgName: orgData2?.name ?? 'sua organização', inviteUrl, role })
+      .catch((e: unknown) => console.warn('[invite-member] reenvio de email falhou:', e))
 
     return json({ invite_url: inviteUrl, token: existingInvite.token, resent: true })
   }
@@ -240,18 +238,13 @@ Deno.serve(async (req) => {
 
   const inviteUrl = `${SITE_URL}/accept-invite?token=${invite.token}`
 
-  // ── Envia email de convite (best-effort) ──────────────────────────────────
-  try {
-    await sendInviteEmail({
-      to: email,
-      orgName: orgData?.name ?? 'sua organização',
-      inviteUrl,
-      role,
-    })
-  } catch (emailErr) {
-    console.error('[invite-member] falha ao enviar email:', emailErr)
-    // Não falha o request — o admin ainda pode copiar o link manualmente
-  }
+  // fire-and-forget: retorna o link imediatamente sem aguardar o SMTP
+  sendInviteEmail({
+    to: email,
+    orgName: orgData?.name ?? 'sua organização',
+    inviteUrl,
+    role,
+  }).catch((e: unknown) => console.error('[invite-member] falha ao enviar email:', e))
 
   return json({ invite_url: inviteUrl, token: invite.token })
 })
