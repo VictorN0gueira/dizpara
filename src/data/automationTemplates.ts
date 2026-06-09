@@ -118,4 +118,19 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
     },
     suggested_name: 'Webhook: novo lead para CRM',
   },
+  {
+    id: 'followup-no-response',
+    name: 'Lembrete de follow-up',
+    description: 'Envia WhatsApp de acompanhamento quando lead fica "Em Contato" sem resposta.',
+    icon: '⏰',
+    color: 'text-violet-600 dark:text-violet-400',
+    bgColor: 'bg-violet-500/10',
+    event_type: 'lead_status_changed',
+    conditions: { to_status: 'em_contato' },
+    action_type: 'send_whatsapp',
+    action_payload: {
+      message: 'Oi, {nome}! 👋 Passando para saber se você teve a chance de analisar nossa proposta.\n\nPosso ajudar com alguma dúvida?',
+    },
+    suggested_name: 'Follow-up: lead em contato',
+  },
 ]

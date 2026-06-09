@@ -77,6 +77,7 @@ export default function DashboardPage() {
       const { data, error } = await supabase
         .from('campaigns')
         .select('*')
+        .eq('org_id', org!.id)
         .order('created_at', { ascending: false })
         .limit(5)
       if (error) throw error
@@ -92,6 +93,7 @@ export default function DashboardPage() {
       const { data, error } = await supabase
         .from('campaigns')
         .select('status, sent_count, failed_count')
+        .eq('org_id', org!.id)
       if (error) throw error
       const rows = (data ?? []) as { status: string; sent_count: number | null; failed_count: number | null }[]
       const sentTotal = rows.reduce((a, c) => a + (c.sent_count ?? 0), 0)

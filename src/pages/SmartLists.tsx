@@ -146,7 +146,7 @@ export default function SmartListsPage() {
   const { data: lists = [], isLoading } = useQuery<DbSmartList[]>({
     queryKey: ['smart-lists', org?.id],
     queryFn: async () => {
-      const { data } = await db.from('smart_lists').select('*').order('created_at', { ascending: false })
+      const { data } = await db.from('smart_lists').select('*').eq('org_id', org!.id).order('created_at', { ascending: false })
       return (data ?? []) as DbSmartList[]
     },
     enabled: !!org?.id,

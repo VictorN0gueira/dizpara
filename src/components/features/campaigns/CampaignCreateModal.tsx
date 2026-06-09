@@ -655,7 +655,7 @@ export function CampaignCreateModal({
   const { data: smartLists } = useQuery<{ id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]>({
     queryKey: ['smart-lists-modal', org?.id],
     queryFn: async () => {
-      const { data } = await supabase.from('smart_lists').select('id, name, color, filters').order('name')
+      const { data } = await supabase.from('smart_lists').select('id, name, color, filters').eq('org_id', org!.id).order('name')
       return (data ?? []) as { id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]
     },
     enabled: step === 2 && !!org?.id,
