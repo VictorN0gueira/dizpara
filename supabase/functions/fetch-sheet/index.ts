@@ -1,8 +1,13 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 }
+
+const SUPABASE_URL  = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+const SUPABASE_ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 
 function sheetToCsvUrl(input: string): string | null {
   // Aceita qualquer URL do Google Sheets e converte para export CSV
@@ -17,6 +22,24 @@ function sheetToCsvUrl(input: string): string | null {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: CORS })
+
+  // Requer JWT de usuário — impede que qualquer origem não autenticada use esta
+  // função como proxy para buscar URLs externas (SSRF via Google Sheets).
+  const authHeader = req.headers.get('Authorization') ?? ''
+  if (!authHeader.startsWith('Bearer ')) {
+    return new Response(JSON.stringify({ error: 'Não autenticado' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  const userClient = createClient(SUPABASE_URL, SUPABASE_ANON, {
+    global: { headers: { Authorization: authHeader } },
+  })
+  const { data: { user }, error: authErr } = await userClient.auth.getUser()
+  if (authErr || !user) {
+    return new Response(JSON.stringify({ error: 'Sessão inválida' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 
   let body: { url?: string }
   try { body = await req.json() } catch { return new Response(JSON.stringify({ error: 'JSON inválido' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } }) }

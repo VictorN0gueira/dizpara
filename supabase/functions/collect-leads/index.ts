@@ -308,6 +308,15 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Limite de payload: rejeita requests maiores que 10KB antes de fazer o parse.
+    // Sem isso um atacante pode enviar um JSON gigante para causar OOM ou lentidão.
+    const contentLength = Number(req.headers.get('content-length') ?? '0')
+    if (contentLength > 10_240) {
+      return new Response(JSON.stringify({ error: 'Payload muito grande (máx 10KB)' }), {
+        status: 413, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
     // ── Auth: usuário (JWT) ou chamada interna (service role + org_id no body) ──
     const token = authHeader.replace('Bearer ', '')
     const isInternalCall = token === SUPABASE_SERVICE_ROLE_KEY

@@ -107,18 +107,31 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   )
 
-  // ── Rate limiting por IP — endpoint público e descobrível. Sem isso, um atacante
-  // floodaria leads falsos (emails distintos driblam o dedup), poluindo a lista E
-  // disparando as automações da org (IA = custo, WhatsApp = risco de ban).
-  // 20 submissões/min por IP é folgado pra uso legítimo e barra flood automatizado.
+  // ── Rate limiting — duas camadas: por IP (defesa contra botnet) e por formulário
+  // (defesa contra flood concentrado num formulário específico de alta conversão).
+  // Um botnet distribui requisições entre IPs, então o limite por IP sozinho não basta;
+  // o limite por formulário cobre o caso em que cada bot manda apenas uma submissão.
   const clientIp = req.headers.get('cf-connecting-ip')
     ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
     ?? 'unknown'
-  const { data: rateOk } = await sb.rpc('check_rate_limit', {
-    p_key: `form:${clientIp}`, p_max: 20, p_window_seconds: 60,
+
+  // Camada 1: 20 submissões/min por IP (barra bots automáticos de um único IP)
+  const { data: rateIpOk } = await sb.rpc('check_rate_limit', {
+    p_key: `form:ip:${clientIp}`, p_max: 20, p_window_seconds: 60,
   })
-  if (rateOk === false) {
+  if (rateIpOk === false) {
     return json({ error: 'Muitas solicitações. Aguarde um minuto e tente novamente.' }, 429)
+  }
+
+  // Camada 2: 200 submissões/min por slug de formulário (barra botnet distribuída).
+  // O slug ainda não foi validado neste ponto (só formatação), portanto truncamos
+  // para não permitir chaves de rate-limit arbitrariamente longas.
+  const safeSlugForKey = slug.slice(0, 80)
+  const { data: rateFormOk } = await sb.rpc('check_rate_limit', {
+    p_key: `form:slug:${safeSlugForKey}`, p_max: 200, p_window_seconds: 60,
+  })
+  if (rateFormOk === false) {
+    return json({ error: 'Formulário temporariamente sobrecarregado. Tente novamente em breve.' }, 429)
   }
 
   // ── Buscar formulário pelo slug ────────────────────────────────────────────

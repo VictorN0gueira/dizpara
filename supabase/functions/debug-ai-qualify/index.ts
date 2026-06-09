@@ -15,6 +15,12 @@ const EVOLUTION_WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? ''
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
+  // Gate: este endpoint expõe env vars, números de telefone e corpos de mensagens WhatsApp.
+  // Em produção retorna 404 para não vazar PII nem facilitar reconhecimento de configuração.
+  if (Deno.env.get('ENVIRONMENT') !== 'development') {
+    return new Response('Not found', { status: 404 })
+  }
+
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
   // Auth via JWT de usuário

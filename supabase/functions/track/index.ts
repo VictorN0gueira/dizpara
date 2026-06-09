@@ -33,8 +33,21 @@ const PIXEL_HEADERS = {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204 })
 
-  const path = new URL(req.url).pathname
+  // Rate limit: 100 req/min per IP — prevents DoS flood on this public endpoint.
+  // UUIDs are random so IDOR risk is low, but without a rate limit an attacker
+  // can enumerate open/click events or hammer the scoring RPCs.
   const sb   = createClient(SUPABASE_URL, SERVICE_KEY)
+  const clientIp = req.headers.get('cf-connecting-ip')
+    ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? 'unknown'
+  const { data: rateOk } = await sb.rpc('check_rate_limit', {
+    p_key: `track:${clientIp}`, p_max: 100, p_window_seconds: 60,
+  })
+  if (rateOk === false) {
+    return new Response(PIXEL_GIF, { headers: PIXEL_HEADERS }) // silently return pixel — don't leak rate-limit info
+  }
+
+  const path = new URL(req.url).pathname
 
   // ── Pixel de abertura: /p/{recipient_id} ──────────────────────────────────
   const openMatch = path.match(/\/p\/([0-9a-f-]{36})/i)

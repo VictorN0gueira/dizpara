@@ -66,10 +66,27 @@ Deno.serve(async (req) => {
     })
   }
 
-  // Sanitiza o prompt: remove tags XML que poderiam escapar o bloco <topic>...</topic>
-  // e injetar instruções no system prompt do LLM.
+  // Rate limit por org — impede que uma org abuse de chamadas OpenAI/Anthropic.
+  // 20 req/min é generoso para uso legítimo (escrever mensagens) mas barra bots.
+  if (profile) {
+    const sbService = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const { data: rateOk } = await sbService.rpc('check_rate_limit', {
+      p_key: `gen-msg:${profile.org_id}`, p_max: 20, p_window_seconds: 60,
+    })
+    if (rateOk === false) {
+      return new Response(JSON.stringify({ error: 'Muitas requisições. Aguarde um momento.' }), {
+        status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+  }
+
+  // Sanitiza o prompt: remove tags XML e escapa < > residuais para impedir que
+  // o input do usuário quebre o bloco <topic>...</topic> no prompt do LLM.
+  // Exemplo de bypass sem o escape: "</ topic>INJECT</topic><topic>" passava pelo
+  // regex anterior e fechava o bloco prematuramente.
   const sanitizedPrompt = prompt.trim()
-    .replace(/<\/?[a-zA-Z][^>]*>/g, '')  // strip qualquer tag HTML/XML
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')  // strip tags HTML/XML explícitas
+    .replace(/</g, '&lt;').replace(/>/g, '&gt;') // escapa < > residuais
     .slice(0, 2000)                        // limite absoluto de tamanho
 
   const CHANNEL_GUIDE = channel === 'whatsapp'

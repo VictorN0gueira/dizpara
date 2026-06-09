@@ -1,8 +1,9 @@
 // Edge Function de leitura para o painel SuperAdmin.
-// Somente leitura — sem audit log. Usa service_role para bypassar RLS.
+// Auditada: leituras sensíveis (listagem de emails, dados de usuários) são registradas
+// no admin_audit_log para rastreabilidade de acesso a PII.
 
 import {
-  requireAdmin, jsonResponse, corsHeaders, AdminAuthError, isValidUuid,
+  requireAdmin, auditLog, jsonResponse, corsHeaders, AdminAuthError, isValidUuid,
 } from '../_shared/admin-auth.ts'
 
 type AdminCtx = Awaited<ReturnType<typeof requireAdmin>>
@@ -80,6 +81,9 @@ async function listOrgUsersWithEmail(ctx: AdminCtx, p: Record<string, unknown>) 
   if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
   const orgId = p.org_id as string
 
+  // Audit: listagem de emails de usuários de uma org é acesso a PII — registra trilha.
+  await auditLog(ctx, { action: 'list_org_users_with_email', target_org_id: orgId })
+
   const { data: profiles, error } = await ctx.adminClient
     .from('profiles')
     .select('id, name, role, created_at, org_id')
@@ -106,6 +110,8 @@ async function listOrgUsersWithEmail(ctx: AdminCtx, p: Record<string, unknown>) 
 }
 
 async function listAllUsersWithEmail(ctx: AdminCtx) {
+  // Audit: dump completo de todos os emails da plataforma — PII de alto impacto.
+  await auditLog(ctx, { action: 'list_all_users_with_email' })
   const { data: { users }, error } = await ctx.adminClient.auth.admin.listUsers({
     page: 1,
     perPage: 1000,

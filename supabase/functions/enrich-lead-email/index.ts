@@ -70,7 +70,20 @@ async function handleManual(jwt: string, body: { lead_id?: string; domain?: stri
   let leadId: string | null = null
 
   if (body.domain) {
-    domain = String(body.domain)
+    // Valida que o domínio pertence a pelo menos um lead da org do usuário.
+    // Sem isso, qualquer usuário autenticado poderia fazer RDAP lookup de
+    // qualquer domínio, usando esta função como proxy de reconhecimento.
+    const rawDomain = String(body.domain)
+    const { data: matchingLead } = await userClient
+      .from('leads')
+      .select('id, website')
+      .ilike('website', `%${rawDomain}%`)
+      .limit(1)
+      .maybeSingle()
+    if (!matchingLead) {
+      return json({ error: 'Domínio não associado a nenhum lead da sua organização' }, 403)
+    }
+    domain = rawDomain
   } else if (body.lead_id) {
     leadId = String(body.lead_id)
     // RLS garante que o usuário só lê leads da própria org

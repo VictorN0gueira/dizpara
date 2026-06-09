@@ -57,17 +57,16 @@ Deno.serve(async (req: Request) => {
     return new Response('Service misconfigured', { status: 503, headers: CORS })
   }
 
+  // Fail-closed: quando WEBHOOK_SECRET está configurado, TODA requisição deve
+  // apresentar a credencial correta. Sem essa correção, uma requisição sem token
+  // nenhum bypassa completamente a verificação (o if(hasCredential) era ignorado).
   const urlToken = new URL(req.url).searchParams.get('token') ?? ''
   const incomingKey = req.headers.get('apikey') ?? req.headers.get('x-api-key') ?? ''
-  const hasCredential = incomingKey !== '' || urlToken !== ''
-  if (hasCredential) {
-    const isAuthorized = incomingKey === WEBHOOK_SECRET || urlToken === WEBHOOK_SECRET
-    if (!isAuthorized) {
-      console.error('[whatsapp-webhook] AUTH FAIL — credencial inválida recebida.')
-      return new Response('Unauthorized', { status: 401, headers: CORS })
-    }
+  const isAuthorized = incomingKey === WEBHOOK_SECRET || urlToken === WEBHOOK_SECRET
+  if (!isAuthorized) {
+    console.error('[whatsapp-webhook] AUTH FAIL — credencial ausente ou inválida.')
+    return new Response('Unauthorized', { status: 401, headers: CORS })
   }
-  // Sem credencial → Evolution API mode, segurança via instanceName lookup abaixo
 
   try {
     const payload = await req.json()

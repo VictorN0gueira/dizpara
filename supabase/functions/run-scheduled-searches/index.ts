@@ -36,6 +36,15 @@ Deno.serve(async (req: Request) => {
   try {
     const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
 
+    // Cleanup de buscas travadas em 'running' há mais de 10 minutos.
+    // Se a invocação anterior do cron crashou antes de concluir, a linha fica
+    // presa em 'running' indefinidamente bloqueando re-tentativas futuras.
+    await supabase
+      .from('scheduled_searches')
+      .update({ status: 'failed', error_msg: 'Timeout — processo anterior não finalizou' })
+      .eq('status', 'running')
+      .lt('started_at', new Date(Date.now() - 10 * 60_000).toISOString())
+
     // Busca agendamentos vencidos
     const { data: due } = await supabase
       .from('scheduled_searches')
@@ -70,7 +79,9 @@ Deno.serve(async (req: Request) => {
       }
 
       try {
-        // Invoca collect-leads em modo interno (service role + org_id explícito)
+        // Invoca collect-leads em modo interno (service role + org_id explícito).
+        // AbortSignal.timeout garante que uma busca lenta não trava o worker inteiro
+        // (Edge Function tem timeout de 60s; 55s deixa margem para cleanup).
         const res = await fetch(`${SUPABASE_URL}/functions/v1/collect-leads`, {
           method: 'POST',
           headers: {
@@ -83,6 +94,7 @@ Deno.serve(async (req: Request) => {
             location: s.location,
             maxResults: s.max_results,
           }),
+          signal: AbortSignal.timeout(55_000),
         })
 
         const json = await res.json() as Record<string, unknown>

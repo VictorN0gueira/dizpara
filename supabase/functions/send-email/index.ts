@@ -3,10 +3,25 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import nodemailer from 'npm:nodemailer'
 import { classifyEmailError } from '../_shared/send-errors.ts'
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+// CORS: reflect origin only for known-good origins. Wildcard ('*') would allow
+// any site to call this function with the user's credentials via CSRF.
+function corsHeaders(origin: string | null) {
+  const allowed = origin && (
+    /^https?:\/\/localhost(:\d+)?$/.test(origin) ||
+    /^https:\/\/([\w-]+\.)?dizpara\.com$/.test(origin)
+  )
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Vary': 'Origin',
+  }
+  if (allowed) headers['Access-Control-Allow-Origin'] = origin!
+  return headers
 }
+
+const CORS_OPTIONS = (origin: string | null) => ({
+  ...corsHeaders(origin),
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+})
 
 const BATCH_SIZE = 50
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
@@ -119,7 +134,10 @@ async function scheduleNextBatch(campaign_id: string, step_id?: string): Promise
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  // Compute per-request CORS — shadows any outer CORS reference so all
+  // { ...CORS, ... } usages below get origin-scoped Allow-Origin headers.
+  const CORS = corsHeaders(req.headers.get('origin'))
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...CORS_OPTIONS(req.headers.get('origin')) } })
 
   // ─── Autenticação: aceita SERVICE_KEY (interno) ou JWT de usuário ─────────
   const authHeader = req.headers.get('Authorization')
@@ -652,13 +670,15 @@ Deno.serve(async (req) => {
   // The getVariantForRecipient helper above already directs post-sample recipients
   // to the winner once ab_winner_variant is set.
 
-  // Atualizar contador diário
-  const newSentToday = sentToday + sent
+  // Atualiza contador diário via RPC atômica — previne race condition onde duas
+  // invocações paralelas lêem o mesmo sentToday e ambas somam seu delta,
+  // resultando num contador subcontado e o limite diário sendo excedido.
   if (sent > 0) {
-    await supabase.from('campaigns').update({
-      sent_today: newSentToday,
-      sent_today_date: today,
-    }).eq('id', campaign_id)
+    await supabase.rpc('atomic_increment_sent_today', {
+      p_campaign_id: campaign_id,
+      p_delta: sent,
+      p_date: today,
+    })
   }
 
   // Limite de envio do provedor atingido → pausa com reason

@@ -184,12 +184,13 @@ Deno.serve(async (req) => {
     })
   }
 
-  // Buscar campanha + instância WhatsApp
-  const { data: campaign } = await supabase
-    .from('campaigns')
-    .select('*, whatsapp_instances(*)')
-    .eq('id', campaign_id)
-    .single()
+  // Buscar campanha + instância WhatsApp.
+  // Quando a chamada vem de um usuário (não service_role), filtramos por org_id
+  // para evitar IDOR: sem o filtro, um usuário poderia fornecer o campaign_id de
+  // outra org e descobrir se ele existe antes do check de ownership abaixo.
+  const { data: campaign } = callerOrgId !== null
+    ? await supabase.from('campaigns').select('*, whatsapp_instances(*)').eq('id', campaign_id).eq('org_id', callerOrgId).single()
+    : await supabase.from('campaigns').select('*, whatsapp_instances(*)').eq('id', campaign_id).single()
 
   if (!campaign || (campaign.campaign_type !== 'sequence' && campaign.channel !== 'whatsapp')) {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada ou não é WhatsApp' }), {

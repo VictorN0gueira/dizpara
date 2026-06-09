@@ -136,19 +136,22 @@ function isAllowedOrigin(origin: string): boolean {
 
 export function corsHeaders(req?: Request) {
   const origin = req?.headers.get('origin') ?? ''
-  // Sem origin/req (chamada server-to-server, curl, ou jsonResponse interna
-  // sem repassar req) → '*'. Cloudflare strip headers vazios, e header
-  // ausente causa "Failed to fetch" no browser mesmo em respostas de erro.
-  // A defesa real do endpoint é JWT + is_platform_admin, não CORS.
-  const allow = origin
-    ? (isAllowedOrigin(origin) ? origin : '*')
-    : '*'
-  return {
-    'Access-Control-Allow-Origin': allow,
+  // Para origens desconhecidas omitimos o header Access-Control-Allow-Origin.
+  // O browser bloqueará a resposta — que é o comportamento correto para requisições
+  // cross-origin de origens não autorizadas. Omitir é mais seguro que devolver '*'
+  // porque '*' permitiria CSRF de qualquer domínio (mesmo que a defesa real seja
+  // JWT + is_platform_admin, defense-in-depth requer que CORS não seja aberto).
+  // Server-to-server (sem origin header) → sem Allow-Origin também; não causa
+  // "Failed to fetch" porque o browser não faz preflight em chamadas não-navegador.
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Vary': 'Origin',
   }
+  if (origin && isAllowedOrigin(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+  }
+  return headers
 }
 
 // Helper: verifica se um user_id é platform admin (pra proteger lateral movement)

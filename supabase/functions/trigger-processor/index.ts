@@ -460,8 +460,10 @@ async function actionSendEmail(
     auth: { user: config.smtp_user, pass: smtpPassword as string },
   })
 
-  const subject = interpolateVars(payload.subject ?? '', lead)
-  const text = interpolateVars(payload.message ?? payload.body ?? '', lead)
+  // escapeHtml=true: dados do lead são interpolados em HTML — sem escape, um nome
+  // ou empresa com '<script>' poderia injetar código no email recebido pelo lead.
+  const subject = interpolateVars(payload.subject ?? '', lead, true)
+  const text    = interpolateVars(payload.message ?? payload.body ?? '', lead, true)
 
   await transporter.sendMail({
     from: `"${config.from_name}" <${config.from_email}>`,
@@ -1301,22 +1303,36 @@ function escapeReplacement(s: string | null | undefined): string {
   return (s ?? '').replace(/\$/g, '$$$$')
 }
 
-function interpolateVars(template: string, lead: Lead): string {
+// Escapa caracteres HTML em valores vindos dos dados do lead antes de interpolar
+// em templates de email. Sem isso, um lead com nome '<script>alert(1)</script>'
+// ou atributo como '" onmouseover="...' pode injetar HTML nos emails enviados.
+function htmlEscape(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+// escapeHtml=true para emails HTML; false (padrão) para WhatsApp/texto puro.
+function interpolateVars(template: string, lead: Lead, escapeHtml = false): string {
   // {cidade}, {empresa}, {data} e {hora} estavam ausentes — campanhas (send-whatsapp)
   // suportavam, mas automações não, deixando essas variáveis vazias nos disparos
   // automáticos. Agora ambos os caminhos cobrem o mesmo conjunto de variáveis.
   const now = new Date()
+  const esc = escapeHtml ? htmlEscape : (s: string) => s
   const vars: Record<string, string> = {
-    nome: lead.name ?? '',
-    email: lead.email ?? '',
-    telefone: lead.phone ?? '',
-    cidade: lead.city ?? '',
-    empresa: lead.category ?? '',
-    status: lead.status ?? '',
-    score: String(lead.lead_score ?? ''),
-    tags: lead.tags.join(', '),
-    data: now.toLocaleDateString('pt-BR'),
-    hora: now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+    nome:     esc(lead.name ?? ''),
+    email:    esc(lead.email ?? ''),
+    telefone: esc(lead.phone ?? ''),
+    cidade:   esc(lead.city ?? ''),
+    empresa:  esc(lead.category ?? ''),
+    status:   esc(lead.status ?? ''),
+    score:    String(lead.lead_score ?? ''),
+    tags:     esc(lead.tags.join(', ')),
+    data:     now.toLocaleDateString('pt-BR'),
+    hora:     now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
   }
   // Substitui placeholders conhecidos; desconhecidos viram string vazia (não ficam literais)
   return template.replace(/\{(\w+)\}/gi, (_match, key) =>
