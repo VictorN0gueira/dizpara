@@ -16,7 +16,12 @@ initSentry()
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true },
+    queries: {
+      staleTime: 60_000,
+      retry: 1,
+      // false evita refetch ao trocar de aba — dados ficam válidos pelo staleTime
+      refetchOnWindowFocus: false,
+    },
   },
 })
 

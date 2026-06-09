@@ -76,7 +76,7 @@ export default function DashboardPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('campaigns')
-        .select('*')
+        .select('id, name, status, sent_count, failed_count, created_at, completed_at')
         .eq('org_id', org!.id)
         .order('created_at', { ascending: false })
         .limit(5)
@@ -108,23 +108,17 @@ export default function DashboardPage() {
   const { data: leadsByDay } = useQuery({
     queryKey: ['leads-by-day', org?.id],
     queryFn: async () => {
-      const since = subDays(new Date(), 30).toISOString()
-      const { data, error } = await supabase
-        .from('leads')
-        .select('id, created_at')
-        .gte('created_at', since)
-        .order('created_at')
-        .limit(10000)
+      // RPC agrega no banco (30 rows) em vez de puxar 10k rows e processar no JS
+      const { data, error } = await db.rpc('get_leads_by_day_30')
       if (error) throw error
 
+      // Garante todos os 30 dias no array, mesmo os sem leads
       const map: Record<string, number> = {}
       for (let i = 29; i >= 0; i--) {
-        const d = format(subDays(new Date(), i), 'dd/MM')
-        map[d] = 0
+        map[format(subDays(new Date(), i), 'dd/MM')] = 0
       }
-      for (const row of (data ?? []) as { created_at: string }[]) {
-        const d = format(new Date(row.created_at), 'dd/MM')
-        if (d in map) map[d]++
+      for (const row of (data ?? []) as { date: string; leads: number }[]) {
+        if (row.date in map) map[row.date] = Number(row.leads)
       }
       return Object.entries(map).map(([date, leads]) => ({ date, leads }))
     },
@@ -135,20 +129,10 @@ export default function DashboardPage() {
   const { data: leadsByState } = useQuery({
     queryKey: ['leads-by-state', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('leads')
-        .select('state')
-        .not('state', 'is', null)
-        .limit(10000)
+      // RPC agrega no banco (10 rows) em vez de puxar 10k rows e processar no JS
+      const { data, error } = await db.rpc('get_leads_by_state_30')
       if (error) throw error
-      const map: Record<string, number> = {}
-      for (const row of (data ?? []) as { state: string | null }[]) {
-        if (row.state) map[row.state] = (map[row.state] ?? 0) + 1
-      }
-      return Object.entries(map)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 10)
-        .map(([state, count]) => ({ state, count }))
+      return (data ?? []) as { state: string; count: number }[]
     },
     enabled: !!org?.id,
     staleTime: 5 * 60_000,
