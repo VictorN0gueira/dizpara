@@ -103,7 +103,7 @@ BEGIN
     l.metadata,
     l.created_at,
     l.actor_id,
-    p.full_name        AS actor_name,
+    p.name             AS actor_name,
     p.role             AS actor_role,
     COUNT(*) OVER ()::bigint AS total_count
   FROM public.org_activity_log l

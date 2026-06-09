@@ -157,7 +157,7 @@ export function ActivityLogSection() {
   })
 
   const { data: rows = [], isLoading, isError } = useQuery<LogEntry[]>({
-    queryKey: ['org-activity-log', org?.id, page, filters.actorId, filters.period],
+    queryKey: ['org-activity-log', org?.id, page, filters.actorId, filters.period, filters.categoryPrefix],
     queryFn: async () => {
       const actorParam =
         filters.actorId === '' ? null
