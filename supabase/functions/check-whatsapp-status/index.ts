@@ -9,19 +9,24 @@ const CORS = {
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? ''
 
 async function registerWebhook(instanceName: string, evoUrl: string, apiKey: string): Promise<boolean> {
-  const webhookUrl = `${SUPABASE_URL}/functions/v1/whatsapp-webhook`
+  const webhookUrl = WEBHOOK_SECRET
+    ? `${SUPABASE_URL}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(WEBHOOK_SECRET)}`
+    : `${SUPABASE_URL}/functions/v1/whatsapp-webhook`
   try {
     const res = await fetch(`${evoUrl}/webhook/set/${encodeURIComponent(instanceName)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: apiKey },
       body: JSON.stringify({
-        url: webhookUrl,
-        enabled: true,
-        webhookByEvents: false,
-        webhookBase64: true,
-        events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'],
+        webhook: {
+          url: webhookUrl,
+          enabled: true,
+          webhookByEvents: false,
+          webhookBase64: true,
+          events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'],
+        },
       }),
     })
     // Lê body DEPOIS de checar res.ok para não deixar json() falhar mascarar sucesso
