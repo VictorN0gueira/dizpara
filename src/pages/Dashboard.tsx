@@ -1,3 +1,4 @@
+import { useState, lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
@@ -13,6 +14,8 @@ import {
   Phone,
   EnvelopeSimple,
   Brain,
+  ChartBar,
+  House,
 } from '@phosphor-icons/react'
 import {
   AreaChart,
@@ -33,6 +36,10 @@ import { Button } from '@/components/ui/button'
 import { formatNumber } from '@/lib/utils'
 import type { DbCampaign } from '@/types/database'
 import { useAuth } from '@/contexts/AuthContext'
+
+const AnalyticsTab = lazy(() =>
+  import('@/components/analytics/AnalyticsTab').then(m => ({ default: m.AnalyticsTab }))
+)
 
 const campaignStatusMap: Record<string, { label: string; color: string }> = {
   rascunho: { label: 'Rascunho', color: 'bg-muted-foreground/20 text-muted-foreground' },
@@ -67,9 +74,12 @@ function StatCard({ title, value, subtitle, icon: Icon, iconBg, iconColor }: Sta
   )
 }
 
+type DashTab = 'resumo' | 'analytics'
+
 export default function DashboardPage() {
   const { user } = useAuth()
   const { org, leadsUsed, leadsLimit, plan, extraAiQualifications } = useOrg()
+  const [activeTab, setActiveTab] = useState<DashTab>('resumo')
 
   const { data: campaigns } = useQuery<DbCampaign[]>({
     queryKey: ['campaigns-recent', org?.id],
@@ -219,6 +229,42 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+
+      {/* Tabs */}
+      <div className="flex items-center gap-1 border-b">
+        {([
+          { value: 'resumo',    label: 'Resumo',    icon: House    },
+          { value: 'analytics', label: 'Analytics', icon: ChartBar },
+        ] as { value: DashTab; label: string; icon: React.ElementType }[]).map(({ value, label, icon: Icon }) => (
+          <button
+            key={value}
+            onClick={() => setActiveTab(value)}
+            className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors
+              ${activeTab === value
+                ? 'border-brand-blue text-brand-blue'
+                : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+          >
+            <Icon size={15} weight={activeTab === value ? 'fill' : 'regular'} />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Aba Analytics */}
+      {activeTab === 'analytics' && (
+        <Suspense fallback={
+          <div className="space-y-6">
+            {[...Array(3)].map((_, i) => (
+              <div key={i} className="h-24 rounded-2xl bg-muted animate-pulse" />
+            ))}
+          </div>
+        }>
+          <AnalyticsTab />
+        </Suspense>
+      )}
+
+      {/* Aba Resumo — conteúdo original abaixo (oculto quando Analytics ativo) */}
+      {activeTab === 'resumo' && <>
 
       {/* Welcome */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -672,6 +718,8 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      </> /* fim aba Resumo */}
 
     </div>
   )
