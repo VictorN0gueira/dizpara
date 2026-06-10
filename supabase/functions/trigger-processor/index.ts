@@ -739,13 +739,14 @@ async function actionAiQualifyLead(
 
     // Notifica quando plano semanal esgota pela primeira vez (sem extras disponíveis)
     if (quota?.notify_100) {
-      await supabase.from('notifications').insert({
+      const { error: notif100Err } = await supabase.from('notifications').insert({
         org_id: lead.org_id,
         title: '🚫 Cota de IA esgotada esta semana',
         body: `Você atingiu o limite semanal de ${quota.limit} qualificações automáticas (plano ${quota.plan}). Compre qualificações extras ou aguarde a próxima segunda-feira.`,
         type: 'warning',
         link: '/billing?section=ai-quota',
-      }).catch(() => {})
+      })
+      if (notif100Err) console.warn('[ai_qualify_lead] notif cota 100% falhou:', notif100Err.message)
 
       // Email com CTA direto para comprar pack de qualificações — 1× por semana (flag notify_100 garante)
       const supabaseUrl = Deno.env.get('SUPABASE_URL')!
@@ -772,13 +773,14 @@ async function actionAiQualifyLead(
   // Notifica ao cruzar 80% (apenas uma vez por semana)
   if (quota.notify_80) {
     const remaining = quota.limit - quota.count
-    await supabase.from('notifications').insert({
+    const { error: notif80Err } = await supabase.from('notifications').insert({
       org_id: lead.org_id,
       title: '⚠️ Cota de IA em 80%',
       body: `Você usou ${quota.count} de ${quota.limit} qualificações desta semana (plano ${quota.plan}). Restam apenas ${remaining}. Considere fazer upgrade para aumentar o limite.`,
       type: 'info',
       link: '/pipeline',
-    }).catch(() => {})
+    })
+    if (notif80Err) console.warn('[ai_qualify_lead] notif cota 80% falhou:', notif80Err.message)
   }
 
   // Sem API key configurada: log silencioso, não quebra o fluxo
