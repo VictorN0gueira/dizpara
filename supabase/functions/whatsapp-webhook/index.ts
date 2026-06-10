@@ -243,22 +243,24 @@ async function handleMessages(
       .from('leads').select('unsubscribed_whatsapp').eq('id', leadId).single()
     if (freshLead?.unsubscribed_whatsapp) {
       console.log(`[whatsapp-webhook] lead ${leadId} opted-out (revalidado) — sem automação`)
-      await supabase.from('whatsapp_messages').insert({
+      const { error: optOutFreshErr } = await supabase.from('whatsapp_messages').insert({
         org_id, instance_id: instanceId, lead_id: leadId, phone,
         direction: 'inbound', body: rawBody || '[mídia]', external_id: externalId,
         status: 'delivered', sent_at: inboundSentAt,
-      }).catch(e => console.error('[whatsapp-webhook] erro ao salvar msg opted-out (fresh):', e))
+      })
+      if (optOutFreshErr) console.error('[whatsapp-webhook] erro ao salvar msg opted-out (fresh):', optOutFreshErr.message)
       continue
     }
 
     if (leadData.unsubscribed_whatsapp) {
       console.log(`[whatsapp-webhook] lead ${leadId} opted-out — mensagem registrada sem automação`)
       const auditBody = rawBody || (isAudioMessage(msg) ? '[áudio]' : '[mídia]')
-      await supabase.from('whatsapp_messages').insert({
+      const { error: optOutErr } = await supabase.from('whatsapp_messages').insert({
         org_id, instance_id: instanceId, lead_id: leadId, phone,
         direction: 'inbound', body: auditBody, external_id: externalId,
         status: 'delivered', sent_at: inboundSentAt,
-      }).catch(e => console.error('[whatsapp-webhook] erro ao salvar msg opted-out:', e))
+      })
+      if (optOutErr) console.error('[whatsapp-webhook] erro ao salvar msg opted-out:', optOutErr.message)
       continue
     }
 
@@ -273,7 +275,7 @@ async function handleMessages(
     // 2) recipient com step_id (sequência): filtra pela instância do step
     const { data: lastRecipientSimple } = await supabase
       .from('campaign_recipients')
-      .select('campaigns!inner(campaign_type, whatsapp_instance_id)')
+      .select('sent_at, campaigns!inner(campaign_type, whatsapp_instance_id)')
       .eq('lead_id', leadId)
       .eq('campaigns.whatsapp_instance_id', instanceId)
       .is('step_id', null)
@@ -284,7 +286,7 @@ async function handleMessages(
 
     const { data: lastRecipientStep } = await supabase
       .from('campaign_recipients')
-      .select('campaigns!inner(campaign_type), campaign_steps!inner(whatsapp_instance_id)')
+      .select('sent_at, campaigns!inner(campaign_type), campaign_steps!inner(whatsapp_instance_id)')
       .eq('lead_id', leadId)
       .eq('campaign_steps.whatsapp_instance_id', instanceId)
       .not('step_id', 'is', null)
@@ -306,11 +308,12 @@ async function handleMessages(
     if (isMarketingCampaign) {
       // Salva para auditoria/histórico sem transcrição (sem custo Whisper)
       const marketingBody = rawBody || (isAudioMessage(msg) ? '[áudio]' : '[mídia]')
-      await supabase.from('whatsapp_messages').insert({
+      const { error: mktErr } = await supabase.from('whatsapp_messages').insert({
         org_id, instance_id: instanceId, lead_id: leadId, phone,
         direction: 'inbound', body: marketingBody, external_id: externalId,
         status: 'delivered', sent_at: inboundSentAt,
-      }).catch(e => console.error('[whatsapp-webhook] erro ao salvar msg marketing:', e))
+      })
+      if (mktErr) console.error('[whatsapp-webhook] erro ao salvar msg marketing:', mktErr.message)
       console.log(`[whatsapp-webhook] campanha marketing — automações bloqueadas lead=${leadId} instance=${instanceId}`)
       continue
     }
