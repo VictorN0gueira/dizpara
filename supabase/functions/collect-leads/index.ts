@@ -569,9 +569,16 @@ Deno.serve(async (req) => {
       ? await fetchDetails(newPlacesToInsert, mapsKey)
       : []
 
+    // Resolve geocoding result (Promise already resolved — no extra HTTP call)
+    const geoResult = await geoPromise
+
     // ── Insert ────────────────────────────────────────────────────────────────
     const toInsert = detailedPlaces
       .filter(p => p.name && p.name.trim().length >= 2)
+      // Prevent cross-state contamination: "Vitória de Santo Antão - PE" vs "Vitória - ES".
+      // When geocoding resolved a definitive state, drop results from other states.
+      // Only applies to single-city searches (geoResult is null for multi-city).
+      .filter(p => !geoResult?.stateShort || !p.state || p.state === geoResult.stateShort)
       .map(p => ({
       org_id: profile.org_id,
       name: p.name.trim(),
