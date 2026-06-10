@@ -11,6 +11,7 @@ import { invalidateSmartLists } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { ColorPickerTrigger } from '@/components/ui/color-picker'
 import { toast } from 'sonner'
 import type { DbSmartList, SmartListRule, SmartListDefinition } from '@/types/database'
 
@@ -386,25 +387,11 @@ function SmartListEditor({ initial, onClose, onSaved }: {
                     style={{ background: c }}
                   />
                 ))}
-                {/* Cor personalizada */}
-                <div className="relative flex-shrink-0">
-                  <div
-                    className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center cursor-pointer transition-all ${!COLORS.includes(color) ? 'border-foreground scale-110' : 'border-dashed border-muted-foreground/40 hover:border-foreground'}`}
-                    style={{ background: !COLORS.includes(color) ? color : 'transparent' }}
-                    title="Cor personalizada"
-                  >
-                    {COLORS.includes(color) && (
-                      <span className="text-[9px] text-muted-foreground font-bold select-none">+</span>
-                    )}
-                  </div>
-                  <input
-                    type="color"
-                    value={color}
-                    onChange={e => setColor(e.target.value)}
-                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                    title="Cor personalizada"
-                  />
-                </div>
+                <ColorPickerTrigger
+                  value={color}
+                  onChange={setColor}
+                  presets={COLORS}
+                />
               </div>
             </div>
           </div>

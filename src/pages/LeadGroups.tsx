@@ -13,6 +13,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateGroups } from '@/lib/invalidate'
+import { ColorPickerTrigger } from '@/components/ui/color-picker'
 
 // Retorna '#ffffff' para cores escuras e '#1a1a2e' para cores claras
 function getContrastText(hex: string): '#ffffff' | '#1a1a2e' {
@@ -238,25 +239,11 @@ export function GroupFormDialog({
                       {color === c && <Check size={13} className="text-white" weight="bold" />}
                     </button>
                   ))}
-                  {/* Cor personalizada */}
-                  <div className="relative flex-shrink-0">
-                    <div
-                      className="w-7 h-7 rounded-lg border-2 border-dashed border-muted-foreground/40 flex items-center justify-center cursor-pointer hover:border-foreground transition-colors"
-                      style={{ background: GROUP_COLORS.includes(color) ? 'transparent' : color }}
-                    >
-                      {!GROUP_COLORS.includes(color)
-                        ? <Check size={13} className="text-white" weight="bold" />
-                        : <span className="text-[9px] text-muted-foreground font-bold select-none">+</span>
-                      }
-                    </div>
-                    <input
-                      type="color"
-                      value={color}
-                      onChange={e => setValue('color', e.target.value)}
-                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                      title="Cor personalizada"
-                    />
-                  </div>
+                  <ColorPickerTrigger
+                    value={color}
+                    onChange={c => setValue('color', c)}
+                    presets={GROUP_COLORS}
+                  />
                 </div>
               </div>
 

@@ -19,6 +19,7 @@ import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { Button } from '@/components/ui/button'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { ColorPickerTrigger } from '@/components/ui/color-picker'
 import { toast } from 'sonner'
 import type { DbCaptureForm, DbOrgMember, CaptureFormField } from '@/types/database'
 
@@ -1043,12 +1044,11 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                       style={{ background: c }}
                     />
                   ))}
-                  <div className="relative flex-shrink-0">
-                    <div className="w-7 h-7 rounded-lg border-2 border-dashed border-muted-foreground/40 flex items-center justify-center cursor-pointer hover:border-foreground transition-colors" style={{ background: THEME_COLORS.includes(themeColor) ? 'transparent' : themeColor }}>
-                      <span className="text-[9px] text-muted-foreground font-bold select-none">+</span>
-                    </div>
-                    <input type="color" value={themeColor} onChange={e => setThemeColor(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" title="Cor personalizada" />
-                  </div>
+                  <ColorPickerTrigger
+                    value={themeColor}
+                    onChange={setThemeColor}
+                    presets={THEME_COLORS}
+                  />
                 </div>
               </div>
 
@@ -1062,12 +1062,11 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                       style={{ background: c }}
                     />
                   ))}
-                  <div className="relative flex-shrink-0">
-                    <div className="w-7 h-7 rounded-lg border-2 border-dashed border-muted-foreground/40 flex items-center justify-center cursor-pointer hover:border-foreground transition-colors" style={{ background: BG_COLORS.includes(bgColor) ? 'transparent' : bgColor }}>
-                      <span className="text-[9px] text-muted-foreground font-bold select-none">+</span>
-                    </div>
-                    <input type="color" value={bgColor} onChange={e => setBgColor(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" title="Cor personalizada de fundo" />
-                  </div>
+                  <ColorPickerTrigger
+                    value={bgColor}
+                    onChange={setBgColor}
+                    presets={BG_COLORS}
+                  />
                 </div>
               </div>
 
