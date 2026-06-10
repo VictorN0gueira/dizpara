@@ -230,7 +230,8 @@ async function processEventTriggersSafe(
   try {
     await processEventTriggers(supabase, { ...ctx })
   } finally {
-    await supabase.rpc('release_lead_processing_lock', { p_lead_id: ctx.lead_id }).catch(() => {})
+    const { error: lockErr } = await supabase.rpc('release_lead_processing_lock', { p_lead_id: ctx.lead_id })
+    if (lockErr) console.warn('[trigger-processor] release_lock falhou:', lockErr.message)
   }
 }
 

@@ -276,13 +276,14 @@ Deno.serve(async (req) => {
       console.error('[submit-capture-form] Erro ao criar lead:', leadErr.message)
     } else {
       createdLeadId = insertedLead?.id ?? null
-      await sb.rpc('log_org_event', {
+      const { error: logErr } = await sb.rpc('log_org_event', {
         p_org_id:      form.org_id,
         p_actor_id:    null,
         p_event_type:  'form_submitted',
         p_entity_name: form.title ?? 'Formulário',
         p_metadata:    { lead_name: name ?? '', form_id: form.id },
-      }).catch((e: unknown) => console.warn('[submit-capture-form] log_org_event falhou:', e))
+      })
+      if (logErr) console.warn('[submit-capture-form] log_org_event falhou:', logErr.message)
     }
   } else {
     createdLeadId = existing.id

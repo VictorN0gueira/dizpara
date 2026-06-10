@@ -242,13 +242,14 @@ Deno.serve(async (req) => {
           const newTotal = (rpcResult as { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0
           console.log(`[stripe-webhook] ai_topup ${qualificationsToAdd} qualificações creditadas em ${orgId} (total extra: ${newTotal})`)
 
-          await supabase.rpc('log_org_event', {
+          const { error: logAiErr } = await supabase.rpc('log_org_event', {
             p_org_id:      orgId,
             p_actor_id:    null,
             p_event_type:  'extra_ai_purchased',
             p_entity_name: `${qualificationsToAdd} qualificações IA`,
             p_metadata:    { count: qualificationsToAdd, amount_cents: session.amount_total ?? 0 },
-          }).catch((e: unknown) => console.warn('[stripe-webhook] log extra_ai falhou:', e))
+          })
+          if (logAiErr) console.warn('[stripe-webhook] log extra_ai falhou:', logAiErr.message)
 
           const amountTotal = (session.amount_total ?? 0) / 100
           const amountPaidBrl = `R$ ${amountTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
@@ -299,13 +300,14 @@ Deno.serve(async (req) => {
         }
         console.log(`[stripe-webhook] topup ${leadsToAdd} leads creditados em ${orgId} (total extra: ${newTotal})`)
 
-        await supabase.rpc('log_org_event', {
+        const { error: logLeadsErr } = await supabase.rpc('log_org_event', {
           p_org_id:      orgId,
           p_actor_id:    null,
           p_event_type:  'extra_leads_purchased',
           p_entity_name: `${leadsToAdd} leads extras`,
           p_metadata:    { count: leadsToAdd, amount_cents: session.amount_total ?? 0 },
-        }).catch((e: unknown) => console.warn('[stripe-webhook] log extra_leads falhou:', e))
+        })
+        if (logLeadsErr) console.warn('[stripe-webhook] log extra_leads falhou:', logLeadsErr.message)
 
         // Email de confirmacao
         const amountTotal = (session.amount_total ?? 0) / 100
@@ -356,13 +358,14 @@ Deno.serve(async (req) => {
         cancel_at_period_end: sub.cancel_at_period_end,
       }, { onConflict: 'org_id' })
 
-      await supabase.rpc('log_org_event', {
+      const { error: logPlanErr } = await supabase.rpc('log_org_event', {
         p_org_id:      orgId,
         p_actor_id:    null,
         p_event_type:  'plan_purchased',
         p_entity_name: `Plano ${plan}`,
         p_metadata:    { plan, amount_cents: session.amount_total ?? 0 },
-      }).catch((e: unknown) => console.warn('[stripe-webhook] log plan_purchased falhou:', e))
+      })
+      if (logPlanErr) console.warn('[stripe-webhook] log plan_purchased falhou:', logPlanErr.message)
 
       await supabase.from('organizations').update({
         plan,

@@ -601,13 +601,14 @@ Deno.serve(async (req) => {
     }
 
     if (insertedCount > 0) {
-      await serviceClient.rpc('log_org_event', {
+      const { error: logErr } = await serviceClient.rpc('log_org_event', {
         p_org_id:      orgId,
         p_actor_id:    callerUserId ?? null,
         p_event_type:  'leads_imported',
         p_entity_name: `${insertedCount} lead${insertedCount !== 1 ? 's' : ''} importado${insertedCount !== 1 ? 's' : ''}`,
         p_metadata:    { count: insertedCount, source: 'google_maps' },
-      }).catch((e: unknown) => console.warn('[collect-leads] log_org_event falhou:', e))
+      })
+      if (logErr) console.warn('[collect-leads] log_org_event falhou:', logErr.message)
     }
 
     // Cota é consumida por insertedCount + totalSkipped — duplicatas também contam
