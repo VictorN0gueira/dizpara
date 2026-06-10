@@ -1,10 +1,12 @@
 import { Crown } from '@phosphor-icons/react'
+import { MemberAvatar } from '@/components/ui/MemberAvatar'
 
 interface TeamRow {
   user_id: string
   member_name: string
   leads_assigned: number
   campaigns_created: number
+  avatar_url: string | null
 }
 
 interface TeamActivityProps {
@@ -22,7 +24,7 @@ export function TeamActivity({ data, loading }: TeamActivityProps) {
         </div>
         {[0, 1, 2].map(i => (
           <div key={i} className="flex items-center gap-4 px-5 py-3 border-b last:border-0 animate-pulse">
-            <div className="w-8 h-8 rounded-lg bg-muted flex-shrink-0" />
+            <div className="w-8 h-8 rounded-full bg-muted flex-shrink-0" />
             <div className="flex-1 h-4 bg-muted rounded" />
             <div className="w-16 h-4 bg-muted rounded" />
             <div className="w-16 h-4 bg-muted rounded" />
@@ -48,11 +50,11 @@ export function TeamActivity({ data, loading }: TeamActivityProps) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-sm min-w-[320px]">
           <thead>
             <tr className="border-b bg-muted/30">
               <th className="text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-5 py-2.5">Membro</th>
-              <th className="text-right text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-3 py-2.5">Leads atrib.</th>
+              <th className="text-right text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-3 py-2.5 whitespace-nowrap">Leads atrib.</th>
               <th className="text-right text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-5 py-2.5">Campanhas</th>
             </tr>
           </thead>
@@ -61,10 +63,11 @@ export function TeamActivity({ data, loading }: TeamActivityProps) {
               <tr key={row.user_id} className="hover:bg-muted/20 transition-colors">
                 <td className="px-5 py-3">
                   <div className="flex items-center gap-2.5">
-                    <div className={`w-8 h-8 rounded-lg text-white text-xs font-black flex items-center justify-center flex-shrink-0
-                      ${idx === 0 ? 'bg-gradient-to-br from-amber-400 to-amber-600' : 'bg-gradient-to-br from-zinc-400 to-zinc-600'}`}>
-                      {row.member_name.trim().charAt(0).toUpperCase()}
-                    </div>
+                    <MemberAvatar
+                      name={row.member_name}
+                      avatarUrl={row.avatar_url}
+                      size="md"
+                    />
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="font-medium truncate">{row.member_name}</span>
                       {idx === 0 && <Crown size={12} weight="fill" className="text-amber-500 flex-shrink-0" />}

@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { startOfMonth, subMonths, endOfMonth, subDays, format } from 'date-fns'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
+import { CustomSelect } from '@/components/ui/custom-select'
+import type { SelectOption } from '@/components/ui/custom-select'
 import { KPICards } from './KPICards'
 import { ConversionFunnel } from './ConversionFunnel'
 import { LeadsBySource } from './LeadsBySource'
@@ -56,48 +58,52 @@ function getPeriodDates(period: Period): { start: string; end: string } {
 interface MemberProfile {
   id: string
   name: string
+  avatar_url: string | null
 }
 
 export function AnalyticsTab() {
   const { org, isAdmin } = useOrg()
   const qc = useQueryClient()
-  const [period, setPeriod]               = useState<Period>('30d')
-  const [selectedMember, setSelectedMember] = useState<string | null>(null)
+  const [period, setPeriod]                 = useState<Period>('30d')
+  const [selectedMember, setSelectedMember] = useState<string>('__geral__')
 
-  const orgId = org?.id
-
-  // Dates derived from period selection
+  const orgId   = org?.id
   const { start, end } = getPeriodDates(period)
-  const userId = isAdmin ? selectedMember : null  // members always see own data via RPC
 
-  // ── Supabase Realtime — invalida todos os analytics quando dados mudam ──────
+  const isGeral = selectedMember === '__geral__'
+  // Members see their own data; admin pode filtrar por membro
+  const userId = isAdmin ? (isGeral ? null : selectedMember) : null
+
+  // ── Supabase Realtime ─────────────────────────────────────────────────────
   useEffect(() => {
     if (!orgId) return
 
     const channel = supabase
       .channel(`analytics-${orgId}`)
-      .on(
-        'postgres_changes',
+      .on('postgres_changes',
         { event: '*', schema: 'public', table: 'leads',     filter: `org_id=eq.${orgId}` },
         () => qc.invalidateQueries({ queryKey: ['analytics', orgId] }),
       )
-      .on(
-        'postgres_changes',
+      .on('postgres_changes',
         { event: '*', schema: 'public', table: 'campaigns', filter: `org_id=eq.${orgId}` },
         () => qc.invalidateQueries({ queryKey: ['analytics', orgId] }),
       )
-      .subscribe()
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          console.debug('[Analytics] Realtime conectado')
+        }
+      })
 
     return () => { supabase.removeChannel(channel) }
   }, [orgId, qc])
 
-  // ── Membros (admin: para o dropdown de filtro) ───────────────────────────────
-  const { data: members } = useQuery<MemberProfile[]>({
-    queryKey: ['org-members', orgId],
+  // ── Membros ───────────────────────────────────────────────────────────────
+  const { data: members = [] } = useQuery<MemberProfile[]>({
+    queryKey: ['org-members-avatar', orgId],
     queryFn: async () => {
       const { data } = await supabase
         .from('profiles')
-        .select('id, name')
+        .select('id, name, avatar_url')
         .eq('org_id', orgId!)
         .order('name')
       return (data ?? []) as MemberProfile[]
@@ -106,7 +112,15 @@ export function AnalyticsTab() {
     staleTime: 60_000,
   })
 
-  // ── KPIs ────────────────────────────────────────────────────────────────────
+  const memberOptions: SelectOption[] = [
+    { value: '__geral__', label: 'Geral' },
+    ...members.map(m => ({ value: m.id, label: m.name })),
+  ]
+
+  // Mapa id → avatar_url para enriquecer TeamActivity
+  const avatarMap = Object.fromEntries(members.map(m => [m.id, m.avatar_url]))
+
+  // ── KPIs ──────────────────────────────────────────────────────────────────
   const kpiQuery = useQuery({
     queryKey: ['analytics', orgId, 'kpis', period, userId],
     queryFn: async () => {
@@ -114,13 +128,17 @@ export function AnalyticsTab() {
         p_start: start, p_end: end, p_user_id: userId,
       })
       if (error) throw error
-      return data as { leads_count: number; conversion_rate: number; best_campaign_name: string | null; best_campaign_delivery: number | null; ai_quals_used: number }
+      return data as {
+        leads_count: number; conversion_rate: number
+        best_campaign_name: string | null; best_campaign_delivery: number | null
+        ai_quals_used: number
+      }
     },
     enabled: !!orgId,
     staleTime: 30_000,
   })
 
-  // ── Funil ───────────────────────────────────────────────────────────────────
+  // ── Funil ─────────────────────────────────────────────────────────────────
   const funnelQuery = useQuery({
     queryKey: ['analytics', orgId, 'funnel', period, userId],
     queryFn: async () => {
@@ -134,7 +152,7 @@ export function AnalyticsTab() {
     staleTime: 30_000,
   })
 
-  // ── Origens ─────────────────────────────────────────────────────────────────
+  // ── Origens ───────────────────────────────────────────────────────────────
   const sourcesQuery = useQuery({
     queryKey: ['analytics', orgId, 'sources', period, userId],
     queryFn: async () => {
@@ -148,7 +166,7 @@ export function AnalyticsTab() {
     staleTime: 30_000,
   })
 
-  // ── Campanhas ────────────────────────────────────────────────────────────────
+  // ── Top campanhas ─────────────────────────────────────────────────────────
   const campaignsQuery = useQuery({
     queryKey: ['analytics', orgId, 'campaigns', period, userId],
     queryFn: async () => {
@@ -156,13 +174,16 @@ export function AnalyticsTab() {
         p_start: start, p_end: end, p_user_id: userId, p_limit: 5,
       })
       if (error) throw error
-      return (data ?? []) as { id: string; name: string; channel: string; sent_count: number; delivery_pct: number; open_pct: number }[]
+      return (data ?? []) as {
+        id: string; name: string; channel: string
+        sent_count: number; delivery_pct: number; open_pct: number
+      }[]
     },
     enabled: !!orgId,
     staleTime: 30_000,
   })
 
-  // ── Time (só admin quando nenhum membro específico selecionado) ──────────────
+  // ── Time (admin, visão geral) ─────────────────────────────────────────────
   const teamQuery = useQuery({
     queryKey: ['analytics', orgId, 'team', period],
     queryFn: async () => {
@@ -170,13 +191,16 @@ export function AnalyticsTab() {
         p_start: start, p_end: end,
       })
       if (error) throw error
-      return (data ?? []) as { user_id: string; member_name: string; leads_assigned: number; campaigns_created: number }[]
+      return (data ?? []) as {
+        user_id: string; member_name: string
+        leads_assigned: number; campaigns_created: number
+      }[]
     },
-    enabled: !!orgId && isAdmin && selectedMember === null,
+    enabled: !!orgId && isAdmin && isGeral,
     staleTime: 30_000,
   })
 
-  // ── IA Qualify ───────────────────────────────────────────────────────────────
+  // ── IA Qualify ────────────────────────────────────────────────────────────
   const aiQuery = useQuery({
     queryKey: ['analytics', orgId, 'ai', period, userId],
     queryFn: async () => {
@@ -190,20 +214,26 @@ export function AnalyticsTab() {
     staleTime: 30_000,
   })
 
+  // Enriquecer team rows com avatar_url
+  const teamWithAvatars = (teamQuery.data ?? []).map(row => ({
+    ...row,
+    avatar_url: avatarMap[row.user_id] ?? null,
+  }))
+
   const anyLoading = kpiQuery.isLoading || funnelQuery.isLoading || sourcesQuery.isLoading
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
 
-      {/* Toolbar: período + filtro de membro */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Período */}
-        <div className="flex items-center gap-1 bg-muted/50 rounded-xl p-1">
+      {/* Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        {/* Seletor de período */}
+        <div className="flex items-center gap-1 bg-muted/50 rounded-xl p-1 overflow-x-auto scrollbar-hide flex-shrink-0">
           {PERIODS.map(p => (
             <button
               key={p.value}
               onClick={() => setPeriod(p.value)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap flex-shrink-0
                 ${period === p.value
                   ? 'bg-white dark:bg-zinc-800 text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'}`}
@@ -215,25 +245,22 @@ export function AnalyticsTab() {
 
         {/* Filtro de vendedor (admin only) */}
         {isAdmin && (
-          <select
-            value={selectedMember ?? ''}
-            onChange={e => setSelectedMember(e.target.value || null)}
-            className="text-xs font-medium border rounded-lg px-3 py-2 bg-card text-foreground
-              focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
-          >
-            <option value="">Todos os vendedores</option>
-            {(members ?? []).map(m => (
-              <option key={m.id} value={m.id}>{m.name}</option>
-            ))}
-          </select>
+          <div className="w-full sm:w-52">
+            <CustomSelect
+              value={selectedMember}
+              onValueChange={setSelectedMember}
+              options={memberOptions}
+              size="sm"
+            />
+          </div>
         )}
       </div>
 
       {/* KPI cards */}
       <KPICards data={kpiQuery.data ?? null} loading={anyLoading} />
 
-      {/* Funil + Origens (lado a lado em telas grandes) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Funil + Origens */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <ConversionFunnel data={funnelQuery.data ?? null} loading={funnelQuery.isLoading} />
         <LeadsBySource    data={sourcesQuery.data ?? null} loading={sourcesQuery.isLoading} />
       </div>
@@ -241,9 +268,9 @@ export function AnalyticsTab() {
       {/* Top campanhas */}
       <TopCampaigns data={campaignsQuery.data ?? null} loading={campaignsQuery.isLoading} />
 
-      {/* Atividade do time (admin, visão geral) */}
-      {isAdmin && selectedMember === null && (
-        <TeamActivity data={teamQuery.data ?? null} loading={teamQuery.isLoading} />
+      {/* Atividade do time */}
+      {isAdmin && isGeral && (
+        <TeamActivity data={teamWithAvatars} loading={teamQuery.isLoading} />
       )}
 
       {/* IA Qualify */}
