@@ -226,7 +226,22 @@ async function processEventTriggersSafe(
   const { data: acquired } = await supabase.rpc('acquire_lead_processing_lock', {
     p_lead_id: ctx.lead_id, p_org_id: ctx.org_id, p_expires_at: lockExpiry,
   })
-  if (!acquired) { console.warn(`[processEventTriggers] lead=${ctx.lead_id} já em processamento`); return }
+  if (!acquired) {
+    // Mensagens em rajada (ex: "Oi" + "tenho interesse" com 2s de diferença):
+    // a primeira call ainda está processando (OpenAI call ativa). Aguarda 12s e
+    // tenta uma vez mais — ao reprocessar, o histórico já inclui todas as mensagens
+    // recentes, dando contexto completo para a IA classificar corretamente.
+    console.warn(`[processEventTriggers] lead=${ctx.lead_id} já em processamento — aguardando 12s para retry`)
+    await new Promise(r => setTimeout(r, 12_000))
+    const lockExpiry2 = new Date(Date.now() + 60_000).toISOString()
+    const { data: acquired2 } = await supabase.rpc('acquire_lead_processing_lock', {
+      p_lead_id: ctx.lead_id, p_org_id: ctx.org_id, p_expires_at: lockExpiry2,
+    })
+    if (!acquired2) {
+      console.warn(`[processEventTriggers] lead=${ctx.lead_id} ainda em processamento após retry — abortando`)
+      return
+    }
+  }
   try {
     await processEventTriggers(supabase, { ...ctx })
   } finally {
