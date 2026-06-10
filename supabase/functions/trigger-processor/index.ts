@@ -216,37 +216,66 @@ async function processEventTriggers(
   // Lock é liberado pelo wrapper processEventTriggersSafe via finally.
 }
 
-// Wrapper que garante release do lock mesmo em caso de exceção
+// Wrapper que garante release do lock mesmo em caso de exceção.
+// Suporta reprocessamento automático: após liberar o lock, verifica se chegaram
+// novas mensagens inbound durante o processamento (rajadas de WhatsApp). Se sim,
+// reprocessa até MAX_REPROCESS vezes — cada ciclo lê o histórico fresco do banco,
+// garantindo que o contexto completo seja avaliado independente da velocidade do lead.
 async function processEventTriggersSafe(
   supabase: ReturnType<typeof createClient>,
   ctx: Parameters<typeof processEventTriggers>[1],
 ) {
   if (ctx.depth !== 0) return processEventTriggers(supabase, ctx)
-  const lockExpiry = new Date(Date.now() + 60_000).toISOString()
-  const { data: acquired } = await supabase.rpc('acquire_lead_processing_lock', {
-    p_lead_id: ctx.lead_id, p_org_id: ctx.org_id, p_expires_at: lockExpiry,
-  })
-  if (!acquired) {
-    // Mensagens em rajada (ex: "Oi" + "tenho interesse" com 2s de diferença):
-    // a primeira call ainda está processando (OpenAI call ativa). Aguarda 12s e
-    // tenta uma vez mais — ao reprocessar, o histórico já inclui todas as mensagens
-    // recentes, dando contexto completo para a IA classificar corretamente.
-    console.warn(`[processEventTriggers] lead=${ctx.lead_id} já em processamento — aguardando 12s para retry`)
-    await new Promise(r => setTimeout(r, 12_000))
-    const lockExpiry2 = new Date(Date.now() + 60_000).toISOString()
-    const { data: acquired2 } = await supabase.rpc('acquire_lead_processing_lock', {
-      p_lead_id: ctx.lead_id, p_org_id: ctx.org_id, p_expires_at: lockExpiry2,
+
+  const MAX_REPROCESS = 3
+
+  for (let cycle = 0; cycle < MAX_REPROCESS; cycle++) {
+    const lockAcquiredAt = new Date().toISOString()
+    const lockExpiry = new Date(Date.now() + 60_000).toISOString()
+
+    const { data: acquired } = await supabase.rpc('acquire_lead_processing_lock', {
+      p_lead_id: ctx.lead_id, p_org_id: ctx.org_id, p_expires_at: lockExpiry,
     })
-    if (!acquired2) {
-      console.warn(`[processEventTriggers] lead=${ctx.lead_id} ainda em processamento após retry — abortando`)
+
+    if (!acquired) {
+      // Já em processamento — o processador ativo detectará as mensagens novas
+      // após liberar o lock e reprocessará automaticamente. Sem espera.
+      console.log(`[processEventTriggers] lead=${ctx.lead_id} lock ocupado (cycle=${cycle}) — processador ativo irá reprocessar`)
       return
     }
-  }
-  try {
-    await processEventTriggers(supabase, { ...ctx })
-  } finally {
-    const { error: lockErr } = await supabase.rpc('release_lead_processing_lock', { p_lead_id: ctx.lead_id })
-    if (lockErr) console.warn('[trigger-processor] release_lock falhou:', lockErr.message)
+
+    try {
+      // Primeiro ciclo: usa histórico injetado pelo webhook (sem query extra ao banco).
+      // Ciclos seguintes: força leitura do banco para capturar mensagens que chegaram
+      // durante o processamento anterior.
+      const ctxForCycle = cycle === 0 ? ctx : { ...ctx, message_history: undefined }
+      await processEventTriggers(supabase, ctxForCycle)
+    } finally {
+      const { error: lockErr } = await supabase.rpc('release_lead_processing_lock', { p_lead_id: ctx.lead_id })
+      if (lockErr) console.warn('[trigger-processor] release_lock falhou:', lockErr.message)
+    }
+
+    // Reprocessamento só é relevante para eventos de mensagem recebida
+    if (ctx.eventType !== 'message_received') break
+
+    // Verifica se chegaram novas mensagens inbound enquanto processávamos
+    let newMsgsQuery = supabase
+      .from('whatsapp_messages')
+      .select('id')
+      .eq('lead_id', ctx.lead_id)
+      .eq('direction', 'inbound')
+      .gt('sent_at', lockAcquiredAt)
+      .limit(1)
+    if (ctx.instance_id) newMsgsQuery = newMsgsQuery.eq('instance_id', ctx.instance_id)
+
+    const { data: newMsgs } = await newMsgsQuery
+
+    if (!newMsgs?.length) {
+      console.log(`[processEventTriggers] lead=${ctx.lead_id} sem mensagens novas após cycle=${cycle} — encerrando`)
+      break
+    }
+
+    console.log(`[processEventTriggers] lead=${ctx.lead_id} mensagens novas detectadas após cycle=${cycle} — reprocessando (${cycle + 1}/${MAX_REPROCESS})`)
   }
 }
 
