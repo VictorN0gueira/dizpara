@@ -749,9 +749,9 @@ async function actionAiQualifyLead(
       if (notif100Err) console.warn('[ai_qualify_lead] notif cota 100% falhou:', notif100Err.message)
 
       // Email com CTA direto para comprar pack de qualificações — 1× por semana (flag notify_100 garante)
-      const supabaseUrl = Deno.env.get('SUPABASE_URL')!
-      const serviceKey  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-      const internalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+      const supabaseUrl = SUPABASE_URL
+      const serviceKey  = SUPABASE_SERVICE_ROLE_KEY
+      const internalToken = INTERNAL_FUNCTION_TOKEN
       fetch(`${supabaseUrl}/functions/v1/send-transactional-email`, {
         method: 'POST',
         headers: {
@@ -1175,7 +1175,8 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   // Lead suspeito (IA corporativa no lado do cliente) — tag sem qualificar
   if (classification === 'suspeito' && confidence >= 0.90) {
     const newTags = lead.tags.includes('lead-suspeito-ia') ? lead.tags : [...lead.tags, 'lead-suspeito-ia']
-    await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
+    const { error: suspErr } = await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
+    if (suspErr) console.error(`[ai_qualify_lead] erro ao taggear suspeito ${lead.id}:`, suspErr.message)
     return
   }
 
@@ -1196,20 +1197,22 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     const oldStatus = lead.status
     const newTags = lead.tags.includes('descartado-ia') ? lead.tags : [...lead.tags, 'descartado-ia']
 
-    const { data: discarded } = await supabase.from('leads').update({
+    const { data: discarded, error: discardErr } = await supabase.from('leads').update({
       status: 'descartado',
       tags: newTags,
       notes: updatedNotes,
     }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
+    if (discardErr) console.error(`[ai_qualify_lead] erro ao descartar lead ${lead.id}:`, discardErr.message)
 
     if (discarded) {
-      await supabase.from('notifications').insert({
+      const { error: notifDiscardErr } = await supabase.from('notifications').insert({
         org_id: lead.org_id,
         title: `🚫 ${lead.name} foi descartado via WhatsApp`,
         body: reason,
         type: 'info',
         link: '/pipeline',
       })
+      if (notifDiscardErr) console.warn('[ai_qualify_lead] notif descarte falhou:', notifDiscardErr.message)
       fireEventAsync({
         event: 'lead_status_changed',
         lead_id: lead.id,
@@ -1227,9 +1230,10 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   // automaticamente eliminaria leads reais. Deixamos para o usuário decidir.
   if (classification === 'bot' && confidence >= 0.90) {
     if (!lead.tags.includes('bot-detectado')) {
-      await supabase.from('leads').update({
+      const { error: botErr } = await supabase.from('leads').update({
         tags: [...lead.tags, 'bot-detectado'],
       }).eq('id', lead.id).eq('org_id', lead.org_id)
+      if (botErr) console.error(`[ai_qualify_lead] erro ao taggear bot ${lead.id}:`, botErr.message)
     }
     console.log(`[ai_qualify_lead] lead ${lead.id} — bot/IVR detectado, tag adicionada (sem descarte)`)
     return
@@ -1253,24 +1257,26 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   const newTags = lead.tags.includes('qualificado-ia') ? lead.tags : [...lead.tags, 'qualificado-ia']
 
   // Atualização atômica: apenas se status ainda não for 'qualificado' (previne race condition)
-  const { data: qualified } = await supabase.from('leads').update({
+  const { data: qualified, error: qualifyErr } = await supabase.from('leads').update({
     status: 'qualificado',
     tags: newTags,
     notes: updatedNotes,
   }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'qualificado').select('id').maybeSingle()
+  if (qualifyErr) console.error(`[ai_qualify_lead] erro ao qualificar lead ${lead.id}:`, qualifyErr.message)
 
   if (!qualified) {
     console.log(`[ai_qualify_lead] lead ${lead.id} já estava qualificado — request concorrente ignorado`)
     return
   }
 
-  await supabase.from('notifications').insert({
+  const { error: notifQualErr } = await supabase.from('notifications').insert({
     org_id: lead.org_id,
     title: `🔥 ${lead.name} se qualificou via WhatsApp`,
     body: 'Resposta detectada como interesse genuíno. Acesse o pipeline.',
     type: 'success',
     link: '/pipeline',
   })
+  if (notifQualErr) console.warn('[ai_qualify_lead] notif qualificação falhou:', notifQualErr.message)
 
   // Cascateia lead_status_changed para outros gatilhos encadeados (passa depth real, não 0)
   fireEventAsync({
