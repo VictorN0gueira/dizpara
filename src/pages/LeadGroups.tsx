@@ -13,6 +13,14 @@ import {
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateGroups } from '@/lib/invalidate'
+
+// Retorna '#ffffff' para cores escuras e '#1a1a2e' para cores claras
+function getContrastText(hex: string): '#ffffff' | '#1a1a2e' {
+  const r = parseInt(hex.slice(1, 3), 16) || 0
+  const g = parseInt(hex.slice(3, 5), 16) || 0
+  const b = parseInt(hex.slice(5, 7), 16) || 0
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? '#1a1a2e' : '#ffffff'
+}
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -97,6 +105,8 @@ export function GroupFormDialog({
   const icon  = watch('icon')
   const nameValue = watch('name')
   const descValue = watch('description')
+  const contrastText = getContrastText(color)
+  const isLight = contrastText === '#1a1a2e'
 
   useEffect(() => {
     if (open) {
@@ -138,33 +148,36 @@ export function GroupFormDialog({
 
       <div className="relative flex w-full max-w-[720px] max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
 
-        {/* ── Painel esquerdo (navy) ── */}
+        {/* ── Painel esquerdo (preview dinâmico) ── */}
         <div
-          className="hidden sm:flex w-52 flex-shrink-0 flex-col p-6"
-          style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}
+          className="hidden sm:flex w-52 flex-shrink-0 flex-col p-6 transition-colors duration-300"
+          style={{ background: color }}
         >
           {/* Preview animado */}
           <div className="flex flex-col items-center gap-2 mb-8 pt-2">
             <div
               className="w-16 h-16 rounded-2xl flex items-center justify-center transition-all duration-300"
-              style={{ background: `${color}30`, border: `2px solid ${color}60` }}
+              style={{
+                background: isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.18)',
+                border: `2px solid ${isLight ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.35)'}`,
+              }}
             >
-              <GroupIcon name={icon} size={30} style={{ color }} />
+              <GroupIcon name={icon} size={30} style={{ color: contrastText }} />
             </div>
-            <p className="text-white font-bold text-sm text-center mt-1 leading-snug">
+            <p className="font-bold text-sm text-center mt-1 leading-snug transition-colors duration-300" style={{ color: contrastText }}>
               {nameValue?.trim() || (initial ? 'Editar grupo' : 'Novo grupo')}
             </p>
-            <p className="text-white/70 text-[11px] text-center">
+            <p className="text-[11px] text-center transition-colors duration-300" style={{ color: isLight ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.7)' }}>
               {descValue?.trim() || 'Grupo de leads'}
             </p>
           </div>
 
           {/* Cor selecionada */}
           <div className="mt-auto flex flex-col gap-2">
-            <p className="text-[9px] font-black text-white/60 uppercase tracking-widest">Cor selecionada</p>
+            <p className="text-[9px] font-black uppercase tracking-widest transition-colors duration-300" style={{ color: isLight ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.55)' }}>Cor selecionada</p>
             <div className="flex items-center gap-2">
-              <div className="w-5 h-5 rounded-md transition-colors duration-300" style={{ background: color }} />
-              <span className="text-white/80 text-[11px] font-mono">{color}</span>
+              <div className="w-5 h-5 rounded-md border transition-all duration-300" style={{ background: isLight ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.25)', borderColor: isLight ? 'rgba(0,0,0,0.2)' : 'rgba(255,255,255,0.3)' }} />
+              <span className="text-[11px] font-mono transition-colors duration-300" style={{ color: isLight ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.8)' }}>{color}</span>
             </div>
           </div>
         </div>
