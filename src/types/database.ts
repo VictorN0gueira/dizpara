@@ -241,6 +241,7 @@ export interface DbCampaign {
   started_by: string | null
   created_at: string
   updated_at: string
+  next_batch_at: string | null
 }
 
 export type RecipientErrorKind =

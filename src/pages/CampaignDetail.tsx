@@ -469,6 +469,10 @@ export default function CampaignDetailPage() {
   }
 
   const s = statusConfig[campaign.status]
+  const isWaitingForWorkHours =
+    campaign.status === 'enviando' &&
+    !!campaign.next_batch_at &&
+    new Date(campaign.next_batch_at).getTime() - Date.now() > 45 * 60 * 1000
 
   return (
     <div className="space-y-6">
@@ -595,6 +599,31 @@ export default function CampaignDetailPage() {
             </p>
             <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1 leading-relaxed">
               O provedor de {isEmail ? 'e-mail (SMTP)' : 'WhatsApp'} recusou novos envios. Aguarde a renovação do limite do provedor e use <strong>"Retomar"</strong>. A campanha continua de onde parou.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isWaitingForWorkHours && (
+        <div className="rounded-xl border border-blue-200 dark:border-blue-800/50 bg-blue-50 dark:bg-blue-950/30 p-4 flex items-start gap-3">
+          <Hourglass size={20} className="text-blue-500 dark:text-blue-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">
+              Aguardando horário comercial
+            </p>
+            <p className="text-xs text-blue-700/80 dark:text-blue-400/80 mt-1 leading-relaxed">
+              A campanha está na fila e vai disparar automaticamente em{' '}
+              <strong>
+                {new Date(campaign.next_batch_at!).toLocaleString('pt-BR', {
+                  timeZone: 'America/Sao_Paulo',
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </strong>
+              . Nenhuma ação necessária — os envios começam automaticamente no horário configurado.
             </p>
           </div>
         </div>

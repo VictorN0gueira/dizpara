@@ -820,6 +820,20 @@ function CampaignRow({
               {new Date(c.scheduled_at).toLocaleString('pt-BR')}
             </span>
           )}
+          {c.status === 'enviando' && c.next_batch_at && (new Date(c.next_batch_at).getTime() - Date.now()) > 45 * 60 * 1000 && (
+            <span className="text-xs text-blue-500 dark:text-blue-400 flex items-center gap-1">
+              <Clock size={11} />
+              Dispara{' '}
+              {new Date(c.next_batch_at).toLocaleString('pt-BR', {
+                timeZone: 'America/Sao_Paulo',
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </span>
+          )}
         </div>
 
         {/* Progress / delivery bar */}
