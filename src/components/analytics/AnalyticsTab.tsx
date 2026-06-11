@@ -126,7 +126,7 @@ export function AnalyticsTab() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_analytics_kpis', {
         p_start: start, p_end: end, p_user_id: userId,
-      })
+      } as never)
       if (error) throw error
       return data as {
         leads_count: number; conversion_rate: number
@@ -144,7 +144,7 @@ export function AnalyticsTab() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_analytics_funnel', {
         p_start: start, p_end: end, p_user_id: userId,
-      })
+      } as never)
       if (error) throw error
       return (data ?? []) as { stage: string; count: number }[]
     },
@@ -158,7 +158,7 @@ export function AnalyticsTab() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_analytics_sources', {
         p_start: start, p_end: end, p_user_id: userId,
-      })
+      } as never)
       if (error) throw error
       return (data ?? []) as { source: string; count: number; pct: number }[]
     },
@@ -172,7 +172,7 @@ export function AnalyticsTab() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_analytics_top_campaigns', {
         p_start: start, p_end: end, p_user_id: userId, p_limit: 5,
-      })
+      } as never)
       if (error) throw error
       return (data ?? []) as {
         id: string; name: string; channel: string
@@ -189,7 +189,7 @@ export function AnalyticsTab() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_analytics_team', {
         p_start: start, p_end: end,
-      })
+      } as never)
       if (error) throw error
       return (data ?? []) as {
         user_id: string; member_name: string
@@ -206,7 +206,7 @@ export function AnalyticsTab() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_analytics_ai_qualify', {
         p_start: start, p_end: end, p_user_id: userId,
-      })
+      } as never)
       if (error) throw error
       return data as { hot: number; warm: number; cold: number; total: number; avg: number }
     },
