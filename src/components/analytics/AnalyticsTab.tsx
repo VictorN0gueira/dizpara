@@ -6,6 +6,7 @@ import { useOrg } from '@/contexts/OrgContext'
 import { CustomSelect } from '@/components/ui/custom-select'
 import type { SelectOption } from '@/components/ui/custom-select'
 import { KPICards } from './KPICards'
+import { LeadsOverTime } from './LeadsOverTime'
 import { ConversionFunnel } from './ConversionFunnel'
 import { LeadsBySource } from './LeadsBySource'
 import { TopCampaigns } from './TopCampaigns'
@@ -21,6 +22,41 @@ const PERIODS: { value: Period; label: string }[] = [
   { value: 'mes',     label: 'Este mês' },
   { value: 'mes_ant', label: 'Mês passado' },
 ]
+
+function getPrevPeriodDates(period: Period): { prevStart: string; prevEnd: string } {
+  const now = new Date()
+  switch (period) {
+    case '7d':
+      return {
+        prevStart: format(subDays(now, 13), "yyyy-MM-dd'T'00:00:00xxx"),
+        prevEnd:   format(subDays(now, 7),  "yyyy-MM-dd'T'23:59:59xxx"),
+      }
+    case '30d':
+      return {
+        prevStart: format(subDays(now, 59), "yyyy-MM-dd'T'00:00:00xxx"),
+        prevEnd:   format(subDays(now, 30), "yyyy-MM-dd'T'23:59:59xxx"),
+      }
+    case '90d':
+      return {
+        prevStart: format(subDays(now, 179), "yyyy-MM-dd'T'00:00:00xxx"),
+        prevEnd:   format(subDays(now, 90),  "yyyy-MM-dd'T'23:59:59xxx"),
+      }
+    case 'mes': {
+      const prev = subMonths(now, 1)
+      return {
+        prevStart: format(startOfMonth(prev), "yyyy-MM-dd'T'00:00:00xxx"),
+        prevEnd:   format(endOfMonth(prev),   "yyyy-MM-dd'T'23:59:59xxx"),
+      }
+    }
+    case 'mes_ant': {
+      const prev = subMonths(now, 2)
+      return {
+        prevStart: format(startOfMonth(prev), "yyyy-MM-dd'T'00:00:00xxx"),
+        prevEnd:   format(endOfMonth(prev),   "yyyy-MM-dd'T'23:59:59xxx"),
+      }
+    }
+  }
+}
 
 function getPeriodDates(period: Period): { start: string; end: string } {
   const now = new Date()
@@ -74,6 +110,8 @@ export function AnalyticsTab() {
   // Members see their own data; admin pode filtrar por membro
   const userId = isAdmin ? (isGeral ? null : selectedMember) : null
 
+  const { prevStart, prevEnd } = getPrevPeriodDates(period)
+
   // ── Supabase Realtime ─────────────────────────────────────────────────────
   useEffect(() => {
     if (!orgId) return
@@ -126,12 +164,14 @@ export function AnalyticsTab() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_analytics_kpis', {
         p_start: start, p_end: end, p_user_id: userId,
+        p_prev_start: prevStart, p_prev_end: prevEnd,
       } as never)
       if (error) throw error
       return data as {
         leads_count: number; conversion_rate: number
         best_campaign_name: string | null; best_campaign_delivery: number | null
         ai_quals_used: number
+        prev_leads_count: number; prev_conversion_rate: number; prev_ai_quals_used: number
       }
     },
     enabled: !!orgId,
@@ -214,6 +254,20 @@ export function AnalyticsTab() {
     staleTime: 30_000,
   })
 
+  // ── Leads no tempo ───────────────────────────────────────────────────────
+  const leadsOTQuery = useQuery({
+    queryKey: ['analytics', orgId, 'leads-ot', period, userId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_analytics_leads_over_time', {
+        p_start: start, p_end: end, p_user_id: userId,
+      } as never)
+      if (error) throw error
+      return (data ?? []) as { day: string; count: number }[]
+    },
+    enabled: !!orgId,
+    staleTime: 30_000,
+  })
+
   // Enriquecer team rows com avatar_url
   const teamWithAvatars = (teamQuery.data ?? []).map(row => ({
     ...row,
@@ -255,6 +309,14 @@ export function AnalyticsTab() {
           </div>
         )}
       </div>
+
+      {/* Gráfico de evolução de leads no tempo */}
+      <LeadsOverTime
+        data={leadsOTQuery.data ?? null}
+        loading={leadsOTQuery.isLoading}
+        startDate={start.slice(0, 10)}
+        endDate={end.slice(0, 10)}
+      />
 
       {/* KPI cards */}
       <KPICards data={kpiQuery.data ?? null} loading={anyLoading} />

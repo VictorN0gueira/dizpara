@@ -14,7 +14,7 @@
 // Espelho de MATURE_DAILY_CAP do backend (_shared/warmup.ts).
 export const MATURE_DAILY_CAP = 1000
 
-export type SpeedTier = 'lento' | 'medio' | 'rapido'
+export type SpeedTier = 'muito_lento' | 'lento' | 'medio' | 'rapido'
 
 export interface WarmupState {
   dayNumber: number

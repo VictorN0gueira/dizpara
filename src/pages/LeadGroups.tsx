@@ -449,7 +449,7 @@ export default function LeadGroupsPage() {
       </div>
 
       {groups.length > 0 && (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {[
             { label: 'Grupos criados',    value: groups.length,                                                     icon: UsersThree, color: 'text-brand-blue',  bg: 'bg-brand-blue/10' },
             { label: 'Leads organizados', value: totalLeads,                                                        icon: ChartBar,   color: 'text-brand-cyan',  bg: 'bg-brand-cyan/10' },

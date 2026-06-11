@@ -1230,8 +1230,8 @@ export default function BillingPage() {
         </button>
 
         {showTable && (
-          <div className="mt-4 border border-border/60 rounded-2xl overflow-hidden">
-            <table className="w-full">
+          <div className="mt-4 border border-border/60 rounded-2xl overflow-hidden overflow-x-auto">
+            <table className="w-full min-w-[520px]">
               <thead>
                 <tr className="border-b border-border/60">
                   <th className="text-left px-5 py-4 text-xs font-black uppercase tracking-widest text-muted-foreground w-2/5">

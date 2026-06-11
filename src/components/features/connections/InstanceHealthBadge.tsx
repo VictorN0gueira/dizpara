@@ -10,6 +10,8 @@ interface HealthData {
   max_consecutive_failures: number
   has_error_campaign: boolean
   utilization_pct: number
+  active_days_7d: number        // dias com disparo nos últimos 7 dias
+  recently_reconnected: boolean // reconectada há < 2h (possível ban/restrição)
 }
 
 interface Props {
@@ -62,28 +64,44 @@ export function InstanceHealthBadge({ instanceId, className = '' }: Props) {
   if (!health || health.score === 0) return null
 
   const cfg = getHealthConfig(health.score)
+  const activeDays = health.active_days_7d ?? 0
+  const recentReconnect = health.recently_reconnected ?? false
 
   const tooltipLines = [
     health.warmup_day != null ? `Dia ${health.warmup_day} de aquecimento` : null,
     `${health.daily_sent}/${health.daily_max} enviadas hoje`,
+    activeDays > 0
+      ? `${activeDays} dia${activeDays !== 1 ? 's' : ''} com disparo nos últimos 7`
+      : null,
     health.max_consecutive_failures > 0
       ? `${health.max_consecutive_failures} falha${health.max_consecutive_failures !== 1 ? 's' : ''} consecutiva${health.max_consecutive_failures !== 1 ? 's' : ''}`
       : 'Sem falhas consecutivas',
     health.has_error_campaign ? 'Circuit-breaker ativo em uma campanha' : null,
+    recentReconnect ? '⚠️ Reconectado recentemente (<2h)' : null,
     '—',
     'Score se recupera automaticamente:',
     '• Enviadas resetam à meia-noite',
     '• Falhas resetam após envio bem-sucedido',
     '• Warmup melhora a cada dia',
+    activeDays >= 4 ? '• Considere pausar 1 dia de descanso' : null,
   ].filter(Boolean).join('\n')
+
+  // Badge base: score color. Se reconectado recentemente, adiciona anel de aviso
+  const reconnectRing = recentReconnect
+    ? 'ring-1 ring-offset-1 ring-amber-400 dark:ring-amber-600'
+    : ''
 
   return (
     <div className={`relative group ${className}`}>
       <span
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-help select-none ${cfg.color}`}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-help select-none ${cfg.color} ${reconnectRing}`}
       >
         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${cfg.dot}`} />
         {health.score}% · {cfg.label}
+        {/* Indicador de reconexão recente */}
+        {recentReconnect && (
+          <span className="text-amber-500 text-[9px] leading-none">⚠</span>
+        )}
       </span>
 
       {/* Tooltip — visível ao hover, puramente informativo */}
@@ -92,7 +110,7 @@ export function InstanceHealthBadge({ instanceId, className = '' }: Props) {
           pointer-events-none absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2
           bg-popover border border-border rounded-lg shadow-lg px-3 py-2.5
           opacity-0 group-hover:opacity-100 transition-opacity duration-150
-          w-56 text-left
+          w-60 text-left
         "
         role="tooltip"
       >
@@ -107,7 +125,9 @@ export function InstanceHealthBadge({ instanceId, className = '' }: Props) {
                   ? 'text-muted-foreground pl-1'
                   : line.startsWith('Score')
                     ? 'text-muted-foreground mt-1.5 font-medium'
-                    : 'text-foreground'
+                    : line.startsWith('⚠️')
+                      ? 'text-amber-600 dark:text-amber-400 font-medium'
+                      : 'text-foreground'
             }`}
           >
             {line === '—' ? '' : line}

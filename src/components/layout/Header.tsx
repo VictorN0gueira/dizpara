@@ -195,7 +195,7 @@ function NotificationBell() {
         </Button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="w-80 rounded-xl shadow-xl p-0 overflow-hidden">
+      <DropdownMenuContent align="end" className="w-[min(320px,90vw)] rounded-xl shadow-xl p-0 overflow-hidden">
         {/* Cabeçalho */}
         <div className="px-4 py-3 border-b border-border/60 flex items-center justify-between">
           <div>

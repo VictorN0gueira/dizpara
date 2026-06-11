@@ -116,62 +116,102 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Deduplica telefones antes de enviar — a Evolution rejeita duplicatas (HTTP 400)
+  const uniquePhones = [...new Set(normalizedLeads.map(l => l.phone))]
+
   // ── Chamada à Evolution API ───────────────────────────────────────────────
-  const evoUrl  = (inst.evolution_url ?? EVO_URL).replace(/\/$/, '')
-  const evoKey  = inst.evolution_key  ?? EVO_KEY
-  const numbers = normalizedLeads.map(l => l.phone)
+  // Usa || (não ??) para que string vazia também caia no fallback global
+  const evoUrl  = (inst.evolution_url || EVO_URL).replace(/\/$/, '')
+  const evoKey  = inst.evolution_key  || EVO_KEY
   const instanceName = inst.instance_name
 
-  let evoResult: { exists?: boolean; numberExists?: boolean }[] = []
+  let evoResult: { exists?: boolean; numberExists?: boolean; number?: string }[] = []
   let validationAvailable = true
+  let debugError = ''
 
   try {
-    const evoRes = await fetch(
-      `${evoUrl}/chat/whatsappNumbers/${encodeURIComponent(instanceName)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', apikey: evoKey },
-        body: JSON.stringify({ numbers }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    )
+    const endpoint = `${evoUrl}/chat/whatsappNumbers/${instanceName}`
+    console.log(`[validate-whatsapp-numbers] POST ${endpoint} unique=${uniquePhones.length} total=${normalizedLeads.length}`)
+
+    const evoRes = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: evoKey },
+      body: JSON.stringify({ numbers: uniquePhones }),
+      signal: AbortSignal.timeout(30_000),
+    })
+
+    const rawText = await evoRes.text()
+    console.log(`[validate-whatsapp-numbers] status=${evoRes.status} body=${rawText.slice(0, 500)}`)
+
     if (!evoRes.ok) {
-      console.warn(`[validate-whatsapp-numbers] Evolution API retornou ${evoRes.status} — validação indisponível`)
+      debugError = `HTTP ${evoRes.status}: ${rawText.slice(0, 200)}`
       validationAvailable = false
     } else {
-      const raw = await evoRes.json()
-      evoResult = Array.isArray(raw) ? raw : []
+      try {
+        const raw = JSON.parse(rawText)
+        evoResult = Array.isArray(raw) ? raw : []
+        if (!Array.isArray(raw)) {
+          console.warn('[validate-whatsapp-numbers] Resposta não é array:', rawText.slice(0, 200))
+        }
+      } catch {
+        console.warn('[validate-whatsapp-numbers] JSON inválido:', rawText.slice(0, 200))
+        validationAvailable = false
+      }
     }
   } catch (e) {
-    console.warn('[validate-whatsapp-numbers] Erro ao chamar Evolution API:', e)
+    const msg = e instanceof Error ? e.message : String(e)
+    console.warn('[validate-whatsapp-numbers] Exceção ao chamar Evolution API:', msg)
+    debugError = msg
     validationAvailable = false
   }
 
   // Graceful degradation: endpoint não disponível nesta versão da Evolution API
   if (!validationAvailable) {
     return new Response(
-      JSON.stringify({ checked: 0, valid: 0, invalid: 0, error: 'validation_unavailable' }),
+      JSON.stringify({ checked: 0, valid: 0, invalid: 0, error: 'validation_unavailable', debug: debugError }),
       { headers: { ...CORS, 'Content-Type': 'application/json' } },
     )
   }
 
-  // ── Atualizar leads ───────────────────────────────────────────────────────
+  // Monta mapa phone → isValid a partir dos resultados da API.
+  // A API retorna o campo `number` correspondendo ao número enviado.
+  // Fallback posicional para versões que não retornam `number`.
+  const phoneValidMap = new Map<string, boolean>()
+  for (let i = 0; i < evoResult.length; i++) {
+    const item = evoResult[i]
+    const isValid = item?.exists === true || item?.numberExists === true
+    const phone = item?.number ?? uniquePhones[i]
+    if (phone) phoneValidMap.set(phone, isValid)
+  }
+
+  // ── Atualizar leads (batch por resultado) ────────────────────────────────
+  // Agrupa IDs por resultado e faz 2 UPDATEs em vez de N individuais
   const now = new Date().toISOString()
-  let validCount = 0, invalidCount = 0
+  const validIds: string[]   = []
+  const invalidIds: string[] = []
 
-  for (let i = 0; i < normalizedLeads.length; i++) {
-    const lead    = normalizedLeads[i]
-    const evoData = evoResult[i]
-    const isValid = evoData?.exists === true || evoData?.numberExists === true
+  for (const lead of normalizedLeads) {
+    const isValid = phoneValidMap.get(lead.phone) ?? false
+    if (isValid) validIds.push(lead.id); else invalidIds.push(lead.id)
+  }
 
-    if (isValid) validCount++; else invalidCount++
-
+  if (validIds.length > 0) {
     await supabase
       .from('leads')
-      .update({ whatsapp_valid: isValid, whatsapp_validated_at: now })
-      .eq('id', lead.id)
+      .update({ whatsapp_valid: true, whatsapp_validated_at: now })
+      .in('id', validIds)
       .eq('org_id', profile.org_id)
   }
+  if (invalidIds.length > 0) {
+    await supabase
+      .from('leads')
+      .update({ whatsapp_valid: false, whatsapp_validated_at: now })
+      .in('id', invalidIds)
+      .eq('org_id', profile.org_id)
+  }
+
+  const validCount   = validIds.length
+  const invalidCount = invalidIds.length
 
   console.log(
     `[validate-whatsapp-numbers] org=${profile.org_id} instance=${instanceName} ` +

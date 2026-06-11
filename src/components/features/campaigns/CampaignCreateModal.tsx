@@ -34,6 +34,7 @@ import {
   Warning,
   ArrowsDownUp,
   Trash,
+  ShieldCheck,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
@@ -500,9 +501,11 @@ export function CampaignCreateModal({
   const [randomInterval, setRandomInterval] = useState(prefill?.random_interval ?? false)
   const [workHoursEnabled, setWorkHoursEnabled] = useState(prefill?.work_hours_start != null)
   const [workHoursStart, setWorkHoursStart] = useState(prefill?.work_hours_start ?? '08:00')
-  const [workHoursEnd, setWorkHoursEnd] = useState(prefill?.work_hours_end ?? '20:00')
+  const [workHoursEnd, setWorkHoursEnd] = useState(prefill?.work_hours_end ?? '18:00')
   const [endAtEnabled, setEndAtEnabled] = useState(prefill?.end_at != null)
   const [endAt, setEndAt] = useState(prefill?.end_at ? new Date(prefill.end_at).toISOString().slice(0, 16) : '')
+
+  const [antiBanApplied, setAntiBanApplied] = useState(false)
 
   const [showTemplates, setShowTemplates] = useState(false)
   const [showAiGenerator, setShowAiGenerator] = useState(false)
@@ -1276,7 +1279,7 @@ export function CampaignCreateModal({
         {/* ── Right Panel ── */}
         <div className="flex-1 flex flex-col bg-card min-w-0">
           {/* Header */}
-          <div className="flex items-center justify-between px-7 pt-6 pb-5 border-b flex-shrink-0">
+          <div className="flex items-center justify-between px-4 sm:px-7 pt-5 sm:pt-6 pb-4 sm:pb-5 border-b flex-shrink-0">
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <div className={`w-5 h-5 rounded-md flex items-center justify-center ${
@@ -1301,7 +1304,7 @@ export function CampaignCreateModal({
           {/* Content area — flex-row when whatsapp preview is active */}
           <div className="flex-1 flex min-h-0">
             {/* Scrollable form content */}
-            <div className="flex-1 overflow-y-auto px-7 py-5 space-y-4 scrollbar-thin">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-7 py-5 space-y-4 scrollbar-thin">
 
               {/* ── Step 0: Canal ── */}
               {step === 0 && (
@@ -2253,14 +2256,50 @@ export function CampaignCreateModal({
                       </div>
                     </>
                   )}
-                  {/* Validação de números WhatsApp — apenas para campanhas WhatsApp */}
-                  {channel === 'whatsapp' && selectedLeads.size > 0 && (
+                  {/* Validação de números WhatsApp — apenas para campanhas WhatsApp simples (sequências não têm instância no nível da campanha) */}
+                  {channel === 'whatsapp' && !isSequence && selectedLeads.size > 0 && (
                     <CampaignContactHealth
                       leadIds={[...selectedLeads]}
                       instanceId={_selectedInstanceId || null}
                       orgId={org?.id ?? ''}
                     />
                   )}
+
+                  {/* Estimativa de duração do disparo */}
+                  {channel === 'whatsapp' && !isSequence && selectedLeads.size > 0 && (() => {
+                    const baseMin: Record<SendSpeed, number> = {
+                      muito_lento: 30,
+                      lento: 20,
+                      medio: 10,
+                      rapido: 3,
+                    }
+                    const totalMin = selectedLeads.size * (baseMin[sendSpeed] ?? 10)
+                    // Janela comercial padrão: 08h-18h = 600 min/dia
+                    const dailyWindowMin = 600
+                    const speedLabel: Record<SendSpeed, string> = {
+                      muito_lento: 'Máx. Seguro',
+                      lento: 'Lento',
+                      medio: 'Médio',
+                      rapido: 'Rápido',
+                    }
+                    let label: string
+                    let suffix = ''
+                    if (totalMin <= dailyWindowMin) {
+                      const h = Math.floor(totalMin / 60)
+                      const m = totalMin % 60
+                      label = h > 0 ? `${h}h${m > 0 ? ` ${m}min` : ''}` : `${m}min`
+                    } else {
+                      const days = Math.ceil(totalMin / dailyWindowMin)
+                      label = `${days} dia${days !== 1 ? 's úteis' : ' útil'}`
+                      suffix = ' (janela 08h-20h)'
+                    }
+                    return (
+                      <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
+                        <span className="text-muted-foreground/60">⏱</span>
+                        Estimativa de envio: <strong className="text-foreground">~{label}</strong> para {selectedLeads.size} contatos na velocidade <strong className="text-foreground">{speedLabel[sendSpeed]}</strong>{suffix}
+                      </p>
+                    )
+                  })()}
                 </>
               )}
 
@@ -2466,7 +2505,32 @@ export function CampaignCreateModal({
                       <div className="flex items-center gap-2 px-4 py-3 bg-green-50 dark:bg-green-950/20 border-b border-green-100 dark:border-green-900/30">
                         <Gauge size={14} className="text-green-600" weight="fill" />
                         <p className="text-xs font-bold text-green-700 dark:text-green-400">Configurações anti-ban</p>
-                        <span className="ml-auto text-[10px] text-green-600/70 font-medium">Protege seu número</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // Aplica a configuração mais conservadora para reduzir risco de ban
+                            setSendSpeed('muito_lento')
+                            setRandomInterval(true)
+                            setDailyLimitEnabled(true)
+                            setDailyLimit(warmup?.isWarmup ? warmup.maxPerDay : 50)
+                            setWorkHoursEnabled(true)
+                            setWorkHoursStart('08:00')
+                            setWorkHoursEnd('18:00')
+                            // Feedback visual temporário
+                            setAntiBanApplied(true)
+                            setTimeout(() => setAntiBanApplied(false), 2500)
+                          }}
+                          className={`ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                            antiBanApplied
+                              ? 'bg-green-500 text-white'
+                              : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-800/60 border border-green-200 dark:border-green-800'
+                          }`}
+                        >
+                          {antiBanApplied
+                            ? <><Check size={9} weight="bold" /> Aplicado!</>
+                            : <><ShieldCheck size={10} weight="fill" /> Aplicar recomendação</>
+                          }
+                        </button>
                       </div>
                       <div className="p-4 space-y-4">
 
@@ -2540,21 +2604,22 @@ export function CampaignCreateModal({
                               <span className="ml-1 text-[10px] text-amber-600 dark:text-amber-400 font-normal">(limitado pelo aquecimento)</span>
                             )}
                           </p>
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             {([
+                              { key: 'muito_lento' as SendSpeed, label: 'Máx. Seguro', desc: '~30 min/msg', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-950/30', border: 'border-blue-300 dark:border-blue-800' },
                               { key: 'lento' as SendSpeed, label: 'Lento', desc: '~20 min/msg', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-950/30', border: 'border-green-300 dark:border-green-800' },
                               { key: 'medio' as SendSpeed, label: 'Médio', desc: '~10 min/msg', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800' },
                               { key: 'rapido' as SendSpeed, label: 'Rápido', desc: '~4 min/msg', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-300 dark:border-red-800' },
                             ] as const).map(({ key, label, desc, color, bg, border }) => {
-                              const speedOrder: SendSpeed[] = ['lento', 'medio', 'rapido']
-                              const blocked = !!(warmup?.isWarmup && speedOrder.indexOf(key) > speedOrder.indexOf(warmup.maxSpeed))
+                              const speedOrder: SendSpeed[] = ['muito_lento', 'lento', 'medio', 'rapido']
+                              const blocked = !!(warmup?.isWarmup && speedOrder.indexOf(key) > speedOrder.indexOf(warmup.maxSpeed as SendSpeed))
                               return (
                                 <button
                                   key={key}
                                   type="button"
                                   disabled={blocked}
                                   onClick={() => setSendSpeed(key)}
-                                  className={`relative flex flex-col items-center gap-1 p-3 rounded-xl border-2 text-center transition-all ${
+                                  className={`relative flex flex-col items-center gap-1 pt-4 pb-3 px-2 rounded-xl border-2 text-center transition-all ${
                                     blocked
                                       ? 'border-border opacity-30 cursor-not-allowed'
                                       : sendSpeed === key
@@ -2770,9 +2835,9 @@ export function CampaignCreateModal({
               )}
             </div>
 
-            {/* ── Phone preview panel (step 1 + whatsapp only) ── */}
+            {/* ── Phone preview panel (step 1 + whatsapp only) — hidden on mobile, shown md+ ── */}
             {showPhonePreview && (
-              <div className="w-60 flex-shrink-0 border-l overflow-y-auto scrollbar-thin" style={{ background: 'rgba(0,0,0,0.02)' }}>
+              <div className="hidden md:flex w-60 flex-shrink-0 border-l overflow-y-auto scrollbar-thin flex-col" style={{ background: 'rgba(0,0,0,0.02)' }}>
                 <WhatsAppPhonePreview
                   body={activeBody}
                   mediaPreviewUrl={mediaPreviewUrl}
@@ -2783,7 +2848,7 @@ export function CampaignCreateModal({
           </div>
 
           {/* Footer */}
-          <div className="border-t px-7 py-4 flex items-center justify-between flex-shrink-0 bg-muted/5">
+          <div className="border-t px-4 sm:px-7 py-3 sm:py-4 flex items-center justify-between flex-shrink-0 bg-muted/5">
             <Button type="button" variant="ghost" onClick={onClose} className="text-muted-foreground">
               Cancelar
             </Button>

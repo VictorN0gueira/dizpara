@@ -13,14 +13,16 @@ const CORS = {
 // no banco e retorna imediatamente. O cron 'dizpara-resume-next-batch' (1/min)
 // chama auto-resume-campaigns que retoma o lote quando next_batch_at chegar.
 //
-// rapido (~4 min/msg):  base 3 min + jitter → 3-5 min
-// medio  (~10 min/msg): base 10 min
-// lento  (~20 min/msg): base 20 min
+// muito_lento (~30 min/msg): máxima proteção anti-ban (recomendado para números novos ou após restrição)
+// lento       (~20 min/msg): base 20 min
+// medio       (~10 min/msg): base 10 min
+// rapido      (~4 min/msg):  base 3 min + jitter → 3-5 min
 // Warmup (10 dias): dia1=15,dia2=25,dia3-4=50,dia5-6=80,dia7-8=150,dia9-10=250,dia11+=livre
 const SPEED_CONFIG = {
-  lento:  { baseMs: 20 * 60_000, batchSize: 1 },  // 20 min
-  medio:  { baseMs: 10 * 60_000, batchSize: 1 },  // 10 min
-  rapido: { baseMs:  3 * 60_000, batchSize: 1 },  // 3 min base (3-5 min c/ jitter)
+  muito_lento: { baseMs: 30 * 60_000, batchSize: 1 },  // 30 min
+  lento:       { baseMs: 20 * 60_000, batchSize: 1 },  // 20 min
+  medio:       { baseMs: 10 * 60_000, batchSize: 1 },  // 10 min
+  rapido:      { baseMs:  3 * 60_000, batchSize: 1 },  // 3 min base (3-5 min c/ jitter)
 } as const
 type SendSpeed = keyof typeof SPEED_CONFIG
 
@@ -56,7 +58,7 @@ function calcNextBatchAt(baseMs: number, addRandom: boolean): Date {
 // ─── Horário de funcionamento (UTC-3, Brasília) ───────────────────────────────
 // Horário comercial padrão quando a campanha não define janela.
 const DEFAULT_WORK_START = '08:00'
-const DEFAULT_WORK_END = '20:00'
+const DEFAULT_WORK_END = '18:00'
 
 function isWithinWorkHours(start: string | null, end: string | null): boolean {
   // Sem horário configurado → padrão comercial 08h-20h BRT. Disparo de madrugada

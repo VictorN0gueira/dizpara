@@ -22,10 +22,10 @@
 // precisa de mais volume deveria usar a WhatsApp Business API oficial.
 export const MATURE_DAILY_CAP = 1000
 
-export type SpeedTier = 'lento' | 'medio' | 'rapido'
+export type SpeedTier = 'muito_lento' | 'lento' | 'medio' | 'rapido'
 
-// Ordem de "agressividade": lento (mais seguro) → rapido (mais arriscado)
-const SPEED_ORDER: SpeedTier[] = ['lento', 'medio', 'rapido']
+// Ordem de "agressividade": muito_lento (mais seguro) → rapido (mais arriscado)
+const SPEED_ORDER: SpeedTier[] = ['muito_lento', 'lento', 'medio', 'rapido']
 
 export interface WarmupState {
   dayNumber: number          // dia desde a conexão (1 = primeiro dia)

@@ -784,16 +784,30 @@ function WhatsAppSection() {
     enabled: !!org?.id,
   })
 
-  // Alerta de saúde: verifica se alguma instância conectada está com score < 50
+  // Alerta de saúde: verifica score crítico, dias consecutivos de disparo e reconexão recente
   const connectedIds = (instances ?? []).filter(i => i.status === 'connected').map(i => i.id)
-  const { data: hasRiskInstance } = useQuery<boolean>({
+  const { data: healthAlerts } = useQuery<{
+    hasCritical: boolean       // score < 50 — risco alto
+    hasConsecutive: boolean    // active_days_7d >= 5 — padrão de dias seguidos
+    hasRecentReconnect: boolean // reconnected < 2h — possível ban/restrição
+    maxActiveDays: number
+  }>({
     queryKey: ['instances-health-alert', ...connectedIds],
     queryFn: async () => {
+      let hasCritical = false
+      let hasConsecutive = false
+      let hasRecentReconnect = false
+      let maxActiveDays = 0
       for (const id of connectedIds) {
         const { data } = await supabase.rpc('get_instance_health' as never, { p_instance_id: id } as never)
-        if (data && (data as { score?: number }).score != null && (data as { score: number }).score < 50) return true
+        if (!data) continue
+        const h = data as { score?: number; active_days_7d?: number; recently_reconnected?: boolean }
+        if (h.score != null && h.score < 50) hasCritical = true
+        if ((h.active_days_7d ?? 0) >= 5) hasConsecutive = true
+        if (h.recently_reconnected) hasRecentReconnect = true
+        if ((h.active_days_7d ?? 0) > maxActiveDays) maxActiveDays = h.active_days_7d ?? 0
       }
-      return false
+      return { hasCritical, hasConsecutive, hasRecentReconnect, maxActiveDays }
     },
     enabled: connectedIds.length > 0,
     staleTime: 60_000,
@@ -1145,8 +1159,10 @@ function WhatsAppSection() {
           </div>
         )}
 
-        {/* Banner de alerta — aparece quando alguma instância tem saúde < 50%; nunca bloqueia ações */}
-        {hasRiskInstance && (
+        {/* Banners de alerta de saúde — apenas informativos, nunca bloqueiam ações */}
+
+        {/* Alerta crítico: score < 50 */}
+        {healthAlerts?.hasCritical && (
           <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5">
             <span className="text-amber-600 text-base leading-none mt-0.5">⚠️</span>
             <div>
@@ -1155,6 +1171,37 @@ function WhatsAppSection() {
               </p>
               <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5 leading-snug">
                 Verifique o badge de saúde abaixo. Você pode continuar enviando — o score se recupera com o tempo e automaticamente.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Aviso de dias consecutivos: >= 5 dias seguidos de disparo */}
+        {!healthAlerts?.hasCritical && healthAlerts?.hasConsecutive && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/30 px-3.5 py-2.5">
+            <span className="text-orange-600 text-base leading-none mt-0.5">📅</span>
+            <div>
+              <p className="text-xs font-semibold text-orange-800 dark:text-orange-300">
+                {healthAlerts.maxActiveDays} dias seguidos de disparo detectados
+              </p>
+              <p className="text-[11px] text-orange-700 dark:text-orange-400 mt-0.5 leading-snug">
+                Disparar muitos dias seguidos sem pausa é um dos principais padrões que a Meta detecta como spam.
+                Considere dar um dia de descanso ao número amanhã — você pode continuar hoje.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Aviso de reconexão recente */}
+        {healthAlerts?.hasRecentReconnect && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 px-3.5 py-2.5">
+            <span className="text-sky-600 text-base leading-none mt-0.5">🔄</span>
+            <div>
+              <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
+                Instância reconectada recentemente
+              </p>
+              <p className="text-[11px] text-sky-700 dark:text-sky-400 mt-0.5 leading-snug">
+                Reconexões frequentes podem indicar restrição temporária da Meta. Aguarde alguns minutos antes de disparar e verifique o WhatsApp no celular.
               </p>
             </div>
           </div>

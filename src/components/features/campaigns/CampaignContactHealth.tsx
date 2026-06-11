@@ -78,6 +78,7 @@ export function CampaignContactHealth({ leadIds, instanceId, orgId }: Props) {
         )
         const json = await res.json()
         if (json?.error === 'validation_unavailable') {
+          if (json?.debug) console.error('[CampaignContactHealth] Evolution API error:', json.debug)
           anyUnavailable = true
           break
         }
