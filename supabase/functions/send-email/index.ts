@@ -703,12 +703,14 @@ Deno.serve(async (req) => {
   // Atualiza contador diário via RPC atômica — previne race condition onde duas
   // invocações paralelas lêem o mesmo sentToday e ambas somam seu delta,
   // resultando num contador subcontado e o limite diário sendo excedido.
+  let newSentToday = sentToday + sent
   if (sent > 0) {
-    await supabase.rpc('atomic_increment_sent_today', {
+    const { data: rpcResult } = await supabase.rpc('atomic_increment_sent_today', {
       p_campaign_id: campaign_id,
       p_delta: sent,
       p_date: today,
     })
+    if (typeof rpcResult === 'number') newSentToday = rpcResult
   }
 
   // Limite de envio do provedor atingido → pausa com reason
