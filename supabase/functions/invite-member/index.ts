@@ -212,18 +212,22 @@ Deno.serve(async (req) => {
     .single()
 
   // ── Cria convite ──────────────────────────────────────────────────────────
-  const { data: invite, error: insertError } = await supabase
+  // Token gerado aqui (não via DEFAULT do banco) para evitar dependência do
+  // .select().single() pós-insert, que pode retornar PGRST116 mesmo quando
+  // o INSERT foi bem-sucedido, causando falso 500 na primeira chamada.
+  const token = crypto.randomUUID()
+
+  const { error: insertError } = await supabase
     .from('org_invites')
     .insert({
-      org_id: orgId,
+      org_id:     orgId,
       email,
       role,
       invited_by: user.id,
+      token,
     })
-    .select('token')
-    .single()
 
-  if (insertError || !invite) {
+  if (insertError) {
     console.error('[invite-member] erro ao criar convite:', insertError)
     return json({ error: 'Erro ao criar convite' }, 500)
   }
@@ -236,7 +240,7 @@ Deno.serve(async (req) => {
     p_metadata:    { role },
   }).catch((e: unknown) => console.warn('[invite-member] log_org_event falhou:', e))
 
-  const inviteUrl = `${SITE_URL}/accept-invite?token=${invite.token}`
+  const inviteUrl = `${SITE_URL}/accept-invite?token=${token}`
 
   // fire-and-forget: retorna o link imediatamente sem aguardar o SMTP
   sendInviteEmail({
@@ -246,5 +250,5 @@ Deno.serve(async (req) => {
     role,
   }).catch((e: unknown) => console.error('[invite-member] falha ao enviar email:', e))
 
-  return json({ invite_url: inviteUrl, token: invite.token })
+  return json({ invite_url: inviteUrl, token })
 })
