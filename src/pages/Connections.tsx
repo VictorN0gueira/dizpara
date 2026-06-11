@@ -35,6 +35,7 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { DbEmailConfig, DbWhatsAppInstance } from '@/types/database'
+import { InstanceHealthBadge } from '@/components/features/connections/InstanceHealthBadge'
 
 // Traduz erro do trigger SQL de limite (migration 031) em mensagem amigavel.
 // O trigger usa hint='plan_limit_exceeded:<resource>' e mensagem em portugues.
@@ -783,6 +784,22 @@ function WhatsAppSection() {
     enabled: !!org?.id,
   })
 
+  // Alerta de saúde: verifica se alguma instância conectada está com score < 50
+  const connectedIds = (instances ?? []).filter(i => i.status === 'connected').map(i => i.id)
+  const { data: hasRiskInstance } = useQuery<boolean>({
+    queryKey: ['instances-health-alert', ...connectedIds],
+    queryFn: async () => {
+      for (const id of connectedIds) {
+        const { data } = await supabase.rpc('get_instance_health' as never, { p_instance_id: id } as never)
+        if (data && (data as { score?: number }).score != null && (data as { score: number }).score < 50) return true
+      }
+      return false
+    },
+    enabled: connectedIds.length > 0,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+  })
+
   // Reconciliação automática: ao carregar a página, pra cada instância
   // marcada como 'connected' ou 'qr_pending' no banco, perguntamos pra
   // Evolution o estado REAL. Se ela diz que caiu (ou foi excluída lá),
@@ -1128,6 +1145,21 @@ function WhatsAppSection() {
           </div>
         )}
 
+        {/* Banner de alerta — aparece quando alguma instância tem saúde < 50%; nunca bloqueia ações */}
+        {hasRiskInstance && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5">
+            <span className="text-amber-600 text-base leading-none mt-0.5">⚠️</span>
+            <div>
+              <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                Uma instância está com sinais de risco de banimento
+              </p>
+              <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5 leading-snug">
+                Verifique o badge de saúde abaixo. Você pode continuar enviando — o score se recupera com o tempo e automaticamente.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Instance list */}
         {instances?.map(inst => {
           const sc = statusConfig[inst.status]
@@ -1158,6 +1190,11 @@ function WhatsAppSection() {
                 {sc.icon}
                 {sc.label}
               </span>
+
+              {/* Badge de saúde — informativo, não bloqueia disparos */}
+              {inst.status === 'connected' && (
+                <InstanceHealthBadge instanceId={inst.id} />
+              )}
 
               {/* Badge de webhook — sempre visível para instâncias conectadas */}
               {inst.status === 'connected' && (

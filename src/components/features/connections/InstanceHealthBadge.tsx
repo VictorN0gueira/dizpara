@@ -1,0 +1,122 @@
+import { useQuery } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase'
+
+interface HealthData {
+  score: number
+  status: string
+  warmup_day: number | null
+  daily_sent: number
+  daily_max: number
+  max_consecutive_failures: number
+  has_error_campaign: boolean
+  utilization_pct: number
+}
+
+interface Props {
+  instanceId: string
+  className?: string
+}
+
+function getHealthConfig(score: number) {
+  if (score >= 80) return {
+    label: 'Saudável',
+    color: 'text-green-700 bg-green-50 dark:bg-green-950/30 border-green-200 dark:border-green-800',
+    dot: 'bg-green-500',
+  }
+  if (score >= 50) return {
+    label: 'Atenção',
+    color: 'text-amber-700 bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800',
+    dot: 'bg-amber-500',
+  }
+  return {
+    label: 'Em risco',
+    color: 'text-red-700 bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800',
+    dot: 'bg-red-500',
+  }
+}
+
+export function InstanceHealthBadge({ instanceId, className = '' }: Props) {
+  const { data: health, isLoading } = useQuery<HealthData | null>({
+    queryKey: ['instance-health', instanceId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc(
+        'get_instance_health' as never,
+        { p_instance_id: instanceId } as never,
+      )
+      if (error) {
+        console.warn('[InstanceHealthBadge] RPC error:', error.message)
+        return null
+      }
+      return data as HealthData | null
+    },
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+  })
+
+  if (isLoading) {
+    return (
+      <span className={`inline-flex h-6 w-16 rounded-full bg-muted animate-pulse ${className}`} />
+    )
+  }
+
+  if (!health || health.score === 0) return null
+
+  const cfg = getHealthConfig(health.score)
+
+  const tooltipLines = [
+    health.warmup_day != null ? `Dia ${health.warmup_day} de aquecimento` : null,
+    `${health.daily_sent}/${health.daily_max} enviadas hoje`,
+    health.max_consecutive_failures > 0
+      ? `${health.max_consecutive_failures} falha${health.max_consecutive_failures !== 1 ? 's' : ''} consecutiva${health.max_consecutive_failures !== 1 ? 's' : ''}`
+      : 'Sem falhas consecutivas',
+    health.has_error_campaign ? 'Circuit-breaker ativo em uma campanha' : null,
+    '—',
+    'Score se recupera automaticamente:',
+    '• Enviadas resetam à meia-noite',
+    '• Falhas resetam após envio bem-sucedido',
+    '• Warmup melhora a cada dia',
+  ].filter(Boolean).join('\n')
+
+  return (
+    <div className={`relative group ${className}`}>
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-help select-none ${cfg.color}`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${cfg.dot}`} />
+        {health.score}% · {cfg.label}
+      </span>
+
+      {/* Tooltip — visível ao hover, puramente informativo */}
+      <div
+        className="
+          pointer-events-none absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2
+          bg-popover border border-border rounded-lg shadow-lg px-3 py-2.5
+          opacity-0 group-hover:opacity-100 transition-opacity duration-150
+          w-56 text-left
+        "
+        role="tooltip"
+      >
+        <p className="text-[10px] font-bold text-foreground mb-1.5">Saúde do número</p>
+        {tooltipLines.split('\n').map((line, i) => (
+          <p
+            key={i}
+            className={`text-[10px] leading-snug ${
+              line === '—'
+                ? 'border-t border-border/60 mt-1.5 pt-1.5 hidden'
+                : line.startsWith('•')
+                  ? 'text-muted-foreground pl-1'
+                  : line.startsWith('Score')
+                    ? 'text-muted-foreground mt-1.5 font-medium'
+                    : 'text-foreground'
+            }`}
+          >
+            {line === '—' ? '' : line}
+          </p>
+        ))}
+        <p className="text-[9px] text-muted-foreground/70 mt-2 italic leading-snug">
+          Apenas informativo — não bloqueia disparos
+        </p>
+      </div>
+    </div>
+  )
+}

@@ -38,6 +38,7 @@ import {
 import { supabase, db } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
 import { AiMessageGenerator } from './AiMessageGenerator'
+import { CampaignContactHealth } from './CampaignContactHealth'
 import { CAMPAIGN_TEMPLATES, TEMPLATE_CATEGORIES } from '@/data/campaignTemplates'
 import type { CampaignTemplate } from '@/data/campaignTemplates'
 import { useOrg } from '@/contexts/OrgContext'
@@ -2251,6 +2252,14 @@ export function CampaignCreateModal({
                         })}
                       </div>
                     </>
+                  )}
+                  {/* Validação de números WhatsApp — apenas para campanhas WhatsApp */}
+                  {channel === 'whatsapp' && selectedLeads.size > 0 && (
+                    <CampaignContactHealth
+                      leadIds={[...selectedLeads]}
+                      instanceId={_selectedInstanceId || null}
+                      orgId={org?.id ?? ''}
+                    />
                   )}
                 </>
               )}

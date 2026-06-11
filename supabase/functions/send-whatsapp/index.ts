@@ -419,7 +419,7 @@ Deno.serve(async (req) => {
   const { data: recipients } = claimedIds.length > 0
     ? await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp, status)')
+        .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
         .in('id', claimedIds)
     : { data: [] }
 
@@ -597,6 +597,20 @@ Deno.serve(async (req) => {
         status: 'falhou',
         error_msg: 'Lead não tem telefone cadastrado.',
         error_kind: 'missing_phone',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
+
+    // Pular leads com número confirmado inválido no WhatsApp (cache 30 dias)
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+    if (lead.whatsapp_valid === false &&
+        lead.whatsapp_validated_at &&
+        lead.whatsapp_validated_at > thirtyDaysAgo) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: 'Número não encontrado no WhatsApp (verificado recentemente).',
+        error_kind: 'invalid_number',
       }).eq('id', recipient.id)
       failed++
       continue
