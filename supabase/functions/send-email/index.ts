@@ -88,6 +88,20 @@ function isWithinWorkHours(start: string | null, end: string | null): boolean {
   return currentMinutes >= sh * 60 + (sm || 0) && currentMinutes < eh * 60 + (em || 0)
 }
 
+// Calcula o próximo início de horário comercial em UTC para agendamento via next_batch_at.
+function calcNextWorkStart(start: string): Date {
+  const [sh, sm] = start.split(':').map(Number)
+  const brtMs = Date.now() - 3 * 60 * 60 * 1000
+  const brt = new Date(brtMs)
+  const currentMinutes = brt.getUTCHours() * 60 + brt.getUTCMinutes()
+  const startMinutes = sh * 60 + (sm || 0)
+  const dayOffset = currentMinutes < startMinutes ? 0 : 1
+  return new Date(Date.UTC(
+    brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate() + dayOffset,
+    sh + 3, sm || 0, 0, 0,
+  ))
+}
+
 // Retorna a data atual no fuso BRT (UTC-3) como string 'YYYY-MM-DD'
 function todayBRT(): string {
   const brt = new Date(Date.now() - 3 * 60 * 60 * 1000)
@@ -305,7 +319,23 @@ Deno.serve(async (req) => {
   const workStart: string | null = (campaign as Record<string, unknown>).work_hours_start as string | null ?? null
   const workEnd: string | null = (campaign as Record<string, unknown>).work_hours_end as string | null ?? null
   if (!isWithinWorkHours(workStart, workEnd)) {
-    return new Response(JSON.stringify({ sent: 0, message: 'Outside working hours' }), {
+    // Agenda next_batch_at para o início do próximo período comercial.
+    // Sem isso, campanha disparada fora do horário ficaria presa em 'rascunho':
+    // o cron next_batch só retoma status='enviando' com next_batch_at definido.
+    const nextWorkAt = calcNextWorkStart(workStart ?? '08:00')
+    if (currentStatus !== 'enviando') {
+      await supabase.from('campaigns').update({
+        status: 'enviando',
+        started_at: new Date().toISOString(),
+        next_batch_at: nextWorkAt.toISOString(),
+        ...(callerUserId ? { started_by: callerUserId } : {}),
+      }).eq('id', campaign_id)
+    } else {
+      await supabase.from('campaigns').update({
+        next_batch_at: nextWorkAt.toISOString(),
+      }).eq('id', campaign_id)
+    }
+    return new Response(JSON.stringify({ sent: 0, message: 'Outside working hours', next_batch_at: nextWorkAt.toISOString() }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
