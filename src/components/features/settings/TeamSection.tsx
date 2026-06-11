@@ -443,8 +443,14 @@ export function TeamSection() {
             {members.map(m => {
               const isMe = m.id === user?.id
               const isOwner = m.role === 'owner'
-              const canModify = isAdmin && !isOwner && !isMe && currentRole === 'owner'
-              const canRemoveAsAdmin = isAdmin && !isOwner && !isMe && (currentRole === 'owner' || (currentRole === 'admin' && m.role === 'member'))
+              // Admins podem alterar papel de qualquer não-owner (select só oferece member/admin, nunca owner)
+              const canChangeRole = isAdmin && !isOwner && !isMe && (
+                currentRole === 'owner' || currentRole === 'admin'
+              )
+              // Admins podem remover qualquer não-owner (inclusive outros admins)
+              const canRemove = isAdmin && !isOwner && !isMe && (
+                currentRole === 'owner' || currentRole === 'admin'
+              )
 
               return (
                 <div
@@ -475,9 +481,9 @@ export function TeamSection() {
                   </span>
 
                   {/* Ações */}
-                  {isAdmin && !isOwner && !isMe && (
+                  {(canChangeRole || canRemove) && (
                     <div className="flex items-center gap-1 flex-shrink-0">
-                      {canModify && (
+                      {canChangeRole && (
                         <CustomSelect
                           value={m.role}
                           onValueChange={val => changeRole(m.id, val)}
@@ -488,7 +494,7 @@ export function TeamSection() {
                           ]}
                         />
                       )}
-                      {canRemoveAsAdmin && (
+                      {canRemove && (
                         <button
                           onClick={() => removeMember(m.id, m.name || m.email)}
                           className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
