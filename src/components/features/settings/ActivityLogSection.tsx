@@ -68,7 +68,7 @@ const PERIODS = [
   { label: 'Últimos 90 dias', value: '90d' },
 ]
 
-const PAGE_SIZE = 50
+const PAGE_SIZE = 20
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 function getFromDate(period: string): string | null {
@@ -99,6 +99,17 @@ function formatExact(iso: string): string {
   })
 }
 
+// Sobrescreve entity_name para eventos onde o banco pode ter encoding ruim.
+// Para leads_bulk_deleted, o trigger novo armazena apenas o número; o texto
+// legível é montado aqui no frontend para garantir encoding correto.
+function renderEntityName(entry: LogEntry): string | null {
+  if (entry.event_type === 'leads_bulk_deleted') {
+    const count = (entry.metadata.count as number | undefined) ?? Number(entry.entity_name) ?? 0
+    return `${count} leads excluídos`
+  }
+  return entry.entity_name
+}
+
 function renderDetail(entry: LogEntry): string {
   const m = entry.metadata
   switch (entry.event_type) {
@@ -122,7 +133,8 @@ function matchesCategory(eventType: string, prefix: string): boolean {
 }
 
 function oldestVisibleDate(): string {
-  return new Date(Date.now() - 90 * 86_400_000).toLocaleDateString('pt-BR', {
+  // Eventos operacionais vivem 60 dias; essa é a data de corte que os usuários enxergam
+  return new Date(Date.now() - 60 * 86_400_000).toLocaleDateString('pt-BR', {
     day: '2-digit', month: 'long', year: 'numeric',
   })
 }
@@ -210,11 +222,13 @@ export function ActivityLogSection() {
       </div>
 
       {/* Retention banner */}
-      <div className="px-5 py-2.5 bg-muted/40 border-b flex items-center gap-2 text-[11px] text-muted-foreground">
+      <div className="px-5 py-2.5 bg-muted/40 border-b flex flex-wrap items-center gap-x-1 gap-y-1 text-[11px] text-muted-foreground">
         <Warning size={13} className="shrink-0 text-amber-500" weight="fill" />
-        Eventos são mantidos por 90 dias. Registros anteriores a{' '}
-        <span className="font-medium text-foreground">{oldestVisibleDate()}</span>{' '}
-        são removidos automaticamente.
+        <span>
+          Eventos operacionais ficam por <span className="font-medium text-foreground">60 dias</span>.
+          Pagamentos e alterações de equipe ficam por <span className="font-medium text-foreground">1 ano</span>.
+          Registros anteriores a <span className="font-medium text-foreground">{oldestVisibleDate()}</span> são removidos automaticamente.
+        </span>
       </div>
 
       {/* Filters */}
@@ -283,14 +297,15 @@ export function ActivityLogSection() {
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        // Scroll interno: max 420px de altura, thead fixo com sticky top-0
+        <div className="overflow-x-auto overflow-y-auto max-h-[420px] scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
           <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted/30">
-                <th className="text-left px-5 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Evento</th>
-                <th className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Quem</th>
-                <th className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Detalhes</th>
-                <th className="text-right px-5 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Data</th>
+            <thead className="sticky top-0 z-10">
+              <tr className="border-b bg-card">
+                <th className="text-left px-5 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground bg-muted/30">Evento</th>
+                <th className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground bg-muted/30">Quem</th>
+                <th className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground bg-muted/30">Detalhes</th>
+                <th className="text-right px-5 py-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground bg-muted/30">Data</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -300,7 +315,8 @@ export function ActivityLogSection() {
                   badge:  'bg-muted text-muted-foreground border-border',
                   icon:   <Gear size={13} />,
                 }
-                const detail = renderDetail(entry)
+                const displayName = renderEntityName(entry)
+                const detail      = renderDetail(entry)
 
                 return (
                   <tr key={entry.log_id} className="hover:bg-muted/20 transition-colors">
@@ -331,9 +347,9 @@ export function ActivityLogSection() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-0.5">
-                        {entry.entity_name && (
-                          <span className="text-xs font-medium truncate max-w-[200px]" title={entry.entity_name}>
-                            {entry.entity_name}
+                        {displayName && (
+                          <span className="text-xs font-medium truncate max-w-[200px]" title={displayName}>
+                            {displayName}
                           </span>
                         )}
                         {detail && (
