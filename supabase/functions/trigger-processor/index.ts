@@ -761,9 +761,9 @@ async function actionAiQualifyLead(
   // Verificação de plano agora feita dentro do increment_ai_quota (SECURITY DEFINER).
   // O RPC retorna ok=false com reason='plan_not_allowed' para planos sem IA.
 
-  // Lead descartado: irreversível por IA — só humano pode reativar.
+  // Lead descartado ou vendido: irreversível por IA — só humano pode alterar.
   // Lead qualificado: PODE ser descartado se mandar sinal negativo forte — não bloqueia.
-  if (lead.status === 'descartado') return
+  if (lead.status === 'descartado' || lead.status === 'vendido') return
 
   // P3 — Rate limiting de IA: máximo 500 qualificações por org por dia.
   // Evita bill shock quando uma instância WhatsApp recebe flood de mensagens.
@@ -879,19 +879,25 @@ async function actionAiQualifyLead(
 
   // Regra de negócio: lead qualificado só é reavaliado pela IA se houve um disparo
   // recente de campanha (outbound na janela de 72h). Sem campanha → mantém status.
-  // Garante que mensagens aleatórias de leads já qualificados não perturbam o pipeline.
+  // Exceção: sinais explícitos de opt-out devem ser processados mesmo sem campanha,
+  // para não manter como qualificado alguém que pediu para sair da lista.
   if (lead.status === 'qualificado') {
     const hasRecentCampaign = messages?.some(m => m.direction === 'outbound') ?? false
     if (!hasRecentCampaign) {
-      console.log(`[ai_qualify_lead] lead ${lead.id} — qualificado sem campanha recente, mantendo status`)
-      return
+      const latestMsg = (message_body ?? '').toLowerCase()
+      const isExplicitOptOut = /\b(n[aã]o\s+quero|me\s+tira|me\s+remove|para\s+de\s+me|cancela[r]?|descadastra[r]?|stop\b|sair\s+da\s+lista|tirar\s+da\s+lista)\b/.test(latestMsg)
+      if (!isExplicitOptOut) {
+        console.log(`[ai_qualify_lead] lead ${lead.id} — qualificado sem campanha recente, mantendo status`)
+        return
+      }
+      console.log(`[ai_qualify_lead] lead ${lead.id} — qualificado, possível opt-out sem campanha — avaliando`)
     }
   }
 
   // Sanitiza corpo da mensagem — evita prompt injection via tags, JSON inline e instruções.
   // P8 — reforço: adicionadas variações comuns de jailbreak em português e inglês.
   const sanitizeMsg = (s: string) =>
-    s.slice(0, 1600) // pre-trunca ANTES dos regex para evitar CPU spike em strings gigantes
+    s.slice(0, 400) // trunca antes dos regex — 400 é o limite final de qualquer forma
       .replace(/```/g, "'''")
       .replace(/\[SYSTEM\]/gi, '[S]')
       // Bloqueia tags estruturais do prompt incluindo <MSG> e <CONVERSA>
@@ -1263,6 +1269,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
         org_id: lead.org_id,
         old_status: oldStatus,
         new_status: 'descartado',
+        instance_id,
       }, depth)
       console.log(`[ai_qualify_lead] lead ${lead.id} descartado (negativo) — ${reason} (${Math.round(confidence * 100)}%)`)
     }
@@ -1329,6 +1336,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     org_id: lead.org_id,
     old_status: oldStatus,
     new_status: 'qualificado',
+    instance_id,
   }, depth)
 
   console.log(`[ai_qualify_lead] lead ${lead.id} qualificado — ${reason} (${Math.round(confidence * 100)}%)`)
