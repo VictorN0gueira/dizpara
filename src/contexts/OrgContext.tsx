@@ -21,6 +21,9 @@ const MEMBER_LIMITS: Record<Plan, number> = {
 
 const WHATSAPP_LIMITS: Record<Plan, number> = { basico: 0, inicial: 1, pro: 3, business: 5 }
 const EMAIL_LIMITS: Record<Plan, number> = { basico: 1, inicial: 2, pro: 5, business: 10 }
+// Radar de Oportunidades — monitores ativos por plano.
+// Mantido em sync com plan_resource_limit('radar_monitors') na migration 191.
+const MONITOR_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 9999 }
 
 const CYCLE_DAYS = 30
 
@@ -43,6 +46,7 @@ interface OrgContextValue {
   canUseWhatsApp: boolean
   whatsappLimit: number
   emailLimit: number
+  monitorLimit: number        // limite de monitores ativos do Radar para o plano atual
   // Cycle info
   cycleStart: Date | null
   cycleResetDate: Date | null
@@ -237,6 +241,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const canUseWhatsApp = WHATSAPP_LIMITS[plan] > 0
   const whatsappLimit = WHATSAPP_LIMITS[plan]
   const emailLimit = EMAIL_LIMITS[plan]
+  const monitorLimit = MONITOR_LIMITS[plan]
 
   // Cycle calculations
   const cycleStart = org?.leads_cycle_start ? new Date(org.leads_cycle_start) : null
@@ -327,6 +332,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       canUseWhatsApp,
       whatsappLimit,
       emailLimit,
+      monitorLimit,
       cycleStart,
       cycleResetDate,
       daysUntilReset,

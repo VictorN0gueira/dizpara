@@ -1,0 +1,414 @@
+import { useState, useEffect } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  MagnifyingGlass, MapPin, Plus, Trash, CircleNotch, X, Check, CheckCircle,
+  Pause, Play, Storefront, Star, Clock, Warning, Phone, Globe, Broadcast,
+} from '@phosphor-icons/react'
+import { supabase, db } from '@/lib/supabase'
+import { useOrg } from '@/contexts/OrgContext'
+import { useAuth } from '@/contexts/AuthContext'
+import { Button } from '@/components/ui/button'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { toast } from 'sonner'
+
+interface Monitor {
+  id: string
+  query: string
+  location: string
+  max_per_scan: number
+  active: boolean
+  last_scan_at: string | null
+  created_at: string
+}
+
+interface Opportunity {
+  id: string
+  name: string
+  phone: string | null
+  website: string | null
+  rating: number | null
+  category: string | null
+  city: string | null
+  state: string | null
+  radar_monitor_id: string | null
+  created_at: string
+}
+
+const PLAN_LABELS: Record<string, string> = {
+  basico: 'Básico', inicial: 'Starter', pro: 'Pro', business: 'Business',
+}
+
+function timeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime()
+  const d = Math.floor(diff / 86_400_000)
+  if (d > 0) return `há ${d} dia${d > 1 ? 's' : ''}`
+  const h = Math.floor(diff / 3_600_000)
+  if (h > 0) return `há ${h}h`
+  const m = Math.floor(diff / 60_000)
+  return m > 0 ? `há ${m}min` : 'agora'
+}
+
+export default function RadarPage() {
+  const { org, plan, monitorLimit } = useOrg()
+  const { user } = useAuth()
+  const qc = useQueryClient()
+  const { confirm, dialog } = useAlertDialog()
+  const orgId = org?.id
+
+  const [showForm, setShowForm] = useState(false)
+  const [query, setQuery] = useState('')
+  const [location, setLocation] = useState('')
+  const [maxPerScan, setMaxPerScan] = useState(15)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+
+  // ── Queries ───────────────────────────────────────────────────────────────
+  const { data: monitors, isLoading: loadingMonitors } = useQuery({
+    queryKey: ['radar-monitors', orgId],
+    enabled: !!orgId,
+    queryFn: async (): Promise<Monitor[]> => {
+      const { data, error } = await db.from('radar_monitors')
+        .select('id, query, location, max_per_scan, active, last_scan_at, created_at')
+        .eq('org_id', orgId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return data ?? []
+    },
+  })
+
+  const { data: opportunities, isLoading: loadingOpps } = useQuery({
+    queryKey: ['radar-opportunities', orgId],
+    enabled: !!orgId,
+    queryFn: async (): Promise<Opportunity[]> => {
+      const { data, error } = await db.from('leads')
+        .select('id, name, phone, website, rating, category, city, state, radar_monitor_id, created_at')
+        .eq('org_id', orgId)
+        .eq('radar_status', 'pendente')
+        .order('created_at', { ascending: false })
+        .limit(200)
+      if (error) throw error
+      return data ?? []
+    },
+  })
+
+  // Realtime: novos achados / mudanças → atualiza a Caixa e os monitores
+  useEffect(() => {
+    if (!orgId) return
+    const channel = supabase
+      .channel(`radar:${orgId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leads', filter: `org_id=eq.${orgId}` },
+        () => qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] }))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'radar_monitors', filter: `org_id=eq.${orgId}` },
+        () => qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] }))
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [orgId, qc])
+
+  const activeCount = (monitors ?? []).filter(m => m.active).length
+  const atLimit = activeCount >= monitorLimit
+  const monitorById = new Map((monitors ?? []).map(m => [m.id, m]))
+
+  // ── Mutations ───────────────────────────────────────────────────────────────
+  const createMonitor = useMutation({
+    mutationFn: async () => {
+      const q = query.trim(), loc = location.trim()
+      if (!q || !loc) throw new Error('Preencha o nicho e a cidade.')
+      const { error } = await db.from('radar_monitors').insert({
+        org_id: orgId, created_by: user?.id ?? null,
+        query: q, location: loc, max_per_scan: maxPerScan, active: true,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      toast.success('Monitor criado! O Radar vai buscar negócios novos automaticamente.')
+      setShowForm(false); setQuery(''); setLocation(''); setMaxPerScan(15)
+      qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] })
+    },
+    onError: (e: unknown) => {
+      const msg = e instanceof Error ? e.message : 'Erro ao criar monitor'
+      // Mensagem amigável quando o trigger de limite barra
+      toast.error(/plan_limit_exceeded|Limite de/.test(msg)
+        ? `Limite de ${monitorLimit} monitor(es) do plano ${PLAN_LABELS[plan] ?? plan} atingido. Pause um ou faça upgrade.`
+        : msg)
+    },
+  })
+
+  const toggleMonitor = useMutation({
+    mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
+      const { error } = await db.from('radar_monitors').update({ active }).eq('id', id).eq('org_id', orgId)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] }),
+    onError: (e: unknown) => {
+      const msg = e instanceof Error ? e.message : 'Erro'
+      toast.error(/plan_limit_exceeded|Limite de/.test(msg)
+        ? `Limite de ${monitorLimit} monitor(es) ativo(s) atingido. Pause outro antes de ativar este.`
+        : msg)
+    },
+  })
+
+  const deleteMonitor = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await db.from('radar_monitors').delete().eq('id', id).eq('org_id', orgId)
+      if (error) throw error
+    },
+    onSuccess: () => { toast.success('Monitor removido'); qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] }) },
+  })
+
+  const acceptOpps = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { data, error } = await db.rpc('radar_accept_opportunity', { p_lead_ids: ids })
+      if (error) throw error
+      return Number(data ?? 0)
+    },
+    onSuccess: (n) => {
+      toast.success(`${n} lead${n !== 1 ? 's' : ''} aceito${n !== 1 ? 's' : ''} — já estão na sua base de leads.`)
+      setSelected(new Set())
+      qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao aceitar'),
+  })
+
+  const archiveOpps = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await db.rpc('radar_archive_opportunity', { p_lead_ids: ids })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      setSelected(new Set())
+      qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao arquivar'),
+  })
+
+  const opps = opportunities ?? []
+  const allSelected = opps.length > 0 && selected.size === opps.length
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4 mb-2">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(9,192,224,0.12)' }}>
+            <Broadcast size={22} weight="fill" style={{ color: '#09C0E0' }} />
+          </div>
+          <div>
+            <h1 className="text-xl font-extrabold text-foreground">Radar de Oportunidades</h1>
+            <p className="text-sm text-muted-foreground">Negócios novos chegam até você, no automático.</p>
+          </div>
+        </div>
+        <Button
+          onClick={() => setShowForm(v => !v)}
+          disabled={atLimit && !showForm}
+          title={atLimit ? `Limite de ${monitorLimit} monitor(es) atingido` : undefined}
+        >
+          <Plus size={16} weight="bold" /> Novo monitor
+        </Button>
+      </div>
+
+      {/* Como funciona / cota */}
+      <div className="flex gap-2 p-3 rounded-xl bg-blue-50 border border-blue-200 my-4 text-xs text-blue-800 leading-relaxed">
+        <MagnifyingGlass size={15} weight="fill" className="flex-shrink-0 mt-0.5 text-blue-500" />
+        <span>
+          O Radar varre o Google Maps toda semana e traz os negócios novos do seu nicho.
+          Ele usa a sua <strong>cota mensal de leads</strong> — os achados já entram contados na cota e ficam aqui na
+          Caixa de Oportunidades para você <strong>aceitar</strong> (vão para seus Leads) ou <strong>recusar</strong> (arquivar).
+        </span>
+      </div>
+
+      {/* Aviso de limite atingido */}
+      {atLimit && !showForm && (
+        <div className="flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-xs text-amber-700 mb-4">
+          <Warning size={14} weight="fill" />
+          Limite de {monitorLimit} monitor{monitorLimit !== 1 ? 'es' : ''} ativo{monitorLimit !== 1 ? 's' : ''} do plano {PLAN_LABELS[plan] ?? plan}. Pause um existente ou faça upgrade para monitorar mais nichos.
+        </div>
+      )}
+
+      {/* Form novo monitor */}
+      {showForm && (
+        <div className="rounded-2xl border border-border/60 bg-white p-5 mb-6 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-bold text-sm text-foreground">Novo monitor</h2>
+            <button onClick={() => setShowForm(false)} aria-label="Fechar" className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground mb-1 block">Nicho / categoria</label>
+              <input
+                value={query} onChange={e => setQuery(e.target.value)}
+                placeholder="Ex.: clínica odontológica"
+                className="w-full h-10 px-3 rounded-lg border border-border/60 text-sm outline-none focus:border-cyan-400"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground mb-1 block">Cidade / região</label>
+              <input
+                value={location} onChange={e => setLocation(e.target.value)}
+                placeholder="Ex.: Recife PE"
+                className="w-full h-10 px-3 rounded-lg border border-border/60 text-sm outline-none focus:border-cyan-400"
+              />
+            </div>
+          </div>
+          <div className="mt-3">
+            <label className="text-xs font-semibold text-muted-foreground mb-1 block">
+              Máximo de leads novos por varredura: <span className="text-foreground font-bold">{maxPerScan}</span>
+            </label>
+            <input type="range" min={5} max={50} step={5} value={maxPerScan}
+              onChange={e => setMaxPerScan(Number(e.target.value))} className="w-full accent-cyan-500" />
+            <p className="text-[11px] text-muted-foreground mt-1">Controla quanto da sua cota cada varredura pode consumir.</p>
+          </div>
+          <div className="flex justify-end gap-2 mt-4">
+            <Button variant="ghost" onClick={() => setShowForm(false)}>Cancelar</Button>
+            <Button onClick={() => createMonitor.mutate()} disabled={createMonitor.isPending}>
+              {createMonitor.isPending ? <CircleNotch size={16} className="animate-spin" /> : <Check size={16} weight="bold" />}
+              Criar monitor
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Monitores ativos */}
+      <section className="mb-8">
+        <h2 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-3">
+          Seus monitores {monitors ? `(${activeCount} ativo${activeCount !== 1 ? 's' : ''} de ${monitorLimit === 9999 ? '∞' : monitorLimit})` : ''}
+        </h2>
+        {loadingMonitors ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center"><CircleNotch size={18} className="animate-spin" /> Carregando…</div>
+        ) : (monitors ?? []).length === 0 ? (
+          <div className="text-center py-10 rounded-2xl border border-dashed border-border/60 bg-muted/20">
+            <Broadcast size={32} className="mx-auto mb-2 text-muted-foreground/50" />
+            <p className="text-sm font-medium text-foreground">Nenhum monitor ainda</p>
+            <p className="text-xs text-muted-foreground mt-1">Crie um monitor e receba negócios novos toda semana, sem buscar.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(monitors ?? []).map(m => (
+              <div key={m.id} className={`p-4 rounded-xl border bg-white ${m.active ? 'border-border/60' : 'border-border/40 opacity-70'}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-foreground truncate" title={m.query}>{m.query}</p>
+                    <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5"><MapPin size={11} /> {m.location}</p>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${m.active ? 'bg-green-100 text-green-700' : 'bg-zinc-100 text-zinc-500'}`}>
+                    {m.active ? 'Ativo' : 'Pausado'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between mt-3 pt-3 border-t border-border/30">
+                  <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                    <Clock size={11} /> {m.last_scan_at ? `varrido ${timeAgo(m.last_scan_at)}` : 'aguardando 1ª varredura'}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => toggleMonitor.mutate({ id: m.id, active: !m.active })}
+                      disabled={toggleMonitor.isPending}
+                      aria-label={m.active ? 'Pausar monitor' : 'Ativar monitor'}
+                      title={m.active ? 'Pausar' : 'Ativar'}
+                      className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground"
+                    >
+                      {m.active ? <Pause size={15} /> : <Play size={15} />}
+                    </button>
+                    <button
+                      onClick={() => confirm({
+                        title: 'Remover monitor?',
+                        description: `O monitor "${m.query}" deixará de buscar novos negócios. As oportunidades já encontradas não são afetadas.`,
+                        confirmLabel: 'Remover', variant: 'destructive',
+                        onConfirm: () => deleteMonitor.mutate(m.id),
+                      })}
+                      aria-label="Remover monitor"
+                      title="Remover"
+                      className="p-1.5 rounded-md hover:bg-red-50 text-muted-foreground hover:text-red-500"
+                    >
+                      <Trash size={15} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Caixa de Oportunidades */}
+      <section>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xs font-black uppercase tracking-widest text-muted-foreground">
+            Caixa de Oportunidades {opps.length > 0 ? `(${opps.length})` : ''}
+          </h2>
+          {opps.length > 0 && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setSelected(allSelected ? new Set() : new Set(opps.map(o => o.id)))}
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                {allSelected ? 'Limpar seleção' : 'Selecionar todos'}
+              </button>
+              <Button
+                size="sm"
+                onClick={() => acceptOpps.mutate(selected.size > 0 ? [...selected] : opps.map(o => o.id))}
+                disabled={acceptOpps.isPending}
+              >
+                {acceptOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <CheckCircle size={14} weight="fill" />}
+                Aceitar {selected.size > 0 ? `(${selected.size})` : 'todos'}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {loadingOpps ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center"><CircleNotch size={18} className="animate-spin" /> Carregando…</div>
+        ) : opps.length === 0 ? (
+          <div className="text-center py-10 rounded-2xl border border-dashed border-border/60 bg-muted/20">
+            <Storefront size={32} className="mx-auto mb-2 text-muted-foreground/50" />
+            <p className="text-sm font-medium text-foreground">Nenhuma oportunidade nova</p>
+            <p className="text-xs text-muted-foreground mt-1">Quando o Radar encontrar negócios novos, eles aparecem aqui para você revisar.</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {opps.map(o => {
+              const mon = o.radar_monitor_id ? monitorById.get(o.radar_monitor_id) : null
+              const isSel = selected.has(o.id)
+              return (
+                <div key={o.id} className={`flex items-center gap-3 p-3 rounded-xl border bg-white transition-colors ${isSel ? 'border-cyan-300 bg-cyan-50/40' : 'border-border/60'}`}>
+                  <input
+                    type="checkbox" checked={isSel}
+                    onChange={() => setSelected(prev => { const n = new Set(prev); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n })}
+                    className="accent-cyan-500 w-4 h-4 flex-shrink-0"
+                    aria-label={`Selecionar ${o.name}`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="font-semibold text-sm text-foreground truncate" title={o.name}>{o.name}</p>
+                      {o.rating != null && (
+                        <span className="text-[11px] text-amber-600 flex items-center gap-0.5 flex-shrink-0"><Star size={11} weight="fill" />{o.rating}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-0.5 flex-wrap">
+                      {o.category && <span className="truncate">{o.category}</span>}
+                      {(o.city || o.state) && <span className="flex items-center gap-0.5"><MapPin size={10} />{[o.city, o.state].filter(Boolean).join(' - ')}</span>}
+                      {o.phone && <span className="flex items-center gap-0.5"><Phone size={10} />{o.phone}</span>}
+                      {o.website && <span className="flex items-center gap-0.5"><Globe size={10} />site</span>}
+                      {mon && <span className="opacity-70">· {mon.query}</span>}
+                      <span className="opacity-70">· {timeAgo(o.created_at)}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <button
+                      onClick={() => acceptOpps.mutate([o.id])} disabled={acceptOpps.isPending}
+                      aria-label="Aceitar oportunidade" title="Aceitar"
+                      className="p-1.5 rounded-md hover:bg-green-50 text-muted-foreground hover:text-green-600"
+                    ><Check size={16} weight="bold" /></button>
+                    <button
+                      onClick={() => archiveOpps.mutate([o.id])} disabled={archiveOpps.isPending}
+                      aria-label="Recusar oportunidade" title="Recusar (arquivar)"
+                      className="p-1.5 rounded-md hover:bg-red-50 text-muted-foreground hover:text-red-500"
+                    ><X size={16} weight="bold" /></button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+      {dialog}
+    </div>
+  )
+}

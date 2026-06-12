@@ -1,0 +1,163 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? ''
+
+interface RadarMonitor {
+  id: string
+  org_id: string
+  query: string
+  location: string
+  max_per_scan: number
+}
+
+// Poucos monitores por chamada para não estourar o timeout da Edge Function.
+// Como cada monitor só fica "due" 1x/semana (next_scan_at), o cron pode rodar
+// com frequência e ir drenando a fila aos poucos.
+const MAX_BATCH = 3
+const SCAN_INTERVAL_DAYS = 7
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  // Apenas chamadas internas — pg_cron usa CRON_SECRET; chamadas EF→EF usam service role.
+  const auth = req.headers.get('Authorization')
+  const valid = [SERVICE_KEY, CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
+  if (!auth || !valid.includes(auth)) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  try {
+    const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+    const nowIso = new Date().toISOString()
+
+    // Reset de locks órfãos: monitor preso em scanning=true há mais de 1h
+    // (invocação anterior crashou antes de liberar).
+    await supabase
+      .from('radar_monitors')
+      .update({ scanning: false })
+      .eq('scanning', true)
+      .lt('last_scan_at', new Date(Date.now() - 60 * 60_000).toISOString())
+
+    // Monitores ativos e vencidos
+    const { data: due } = await supabase
+      .from('radar_monitors')
+      .select('id, org_id, query, location, max_per_scan')
+      .eq('active', true)
+      .eq('scanning', false)
+      .lte('next_scan_at', nowIso)
+      .order('next_scan_at', { ascending: true })
+      .limit(MAX_BATCH)
+
+    if (!due?.length) {
+      return new Response(JSON.stringify({ processed: 0 }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const results: { id: string; status: string; inserted?: number; reason?: string }[] = []
+
+    for (const m of due as RadarMonitor[]) {
+      // Claim atômico — só prossegue se ninguém pegou (scanning continua false)
+      const { data: locked } = await supabase
+        .from('radar_monitors')
+        .update({ scanning: true, last_scan_at: nowIso })
+        .eq('id', m.id)
+        .eq('scanning', false)
+        .select('id')
+        .maybeSingle()
+
+      if (!locked) {
+        results.push({ id: m.id, status: 'skipped', reason: 'claimed_by_other' })
+        continue
+      }
+
+      // next_scan_at sempre avança +7d (mesmo se pular), evitando varrer em loop.
+      const nextScan = new Date(Date.now() + SCAN_INTERVAL_DAYS * 86_400_000).toISOString()
+
+      try {
+        // Freio 1: assinatura precisa estar ativa
+        const { data: subStatus } = await supabase.rpc('check_subscription_active', { p_org_id: m.org_id })
+        if (subStatus !== 'ok') {
+          results.push({ id: m.id, status: 'paused', reason: `subscription:${subStatus}` })
+          continue
+        }
+
+        // Freio 2: precisa ter cota de leads (sem cota → não chama o Google)
+        const { data: org } = await supabase
+          .from('organizations')
+          .select('leads_used, leads_limit, extra_leads')
+          .eq('id', m.org_id)
+          .maybeSingle()
+
+        const remaining = org
+          ? Math.max(0, (org.leads_limit ?? 0) - (org.leads_used ?? 0)) + (org.extra_leads ?? 0)
+          : 0
+        if (remaining <= 0) {
+          results.push({ id: m.id, status: 'paused', reason: 'no_quota' })
+          continue
+        }
+
+        // Varredura: chama collect-leads em modo Radar (desconta cota, marca pendente,
+        // dedup por place_id contra busca manual e outros monitores, suprime lead_created).
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/collect-leads`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SERVICE_KEY}` },
+          body: JSON.stringify({
+            org_id: m.org_id,
+            query: m.query,
+            location: m.location,
+            maxResults: Math.min(m.max_per_scan, remaining),
+            radar_monitor_id: m.id,
+          }),
+          signal: AbortSignal.timeout(55_000),
+        })
+
+        const json = await res.json() as Record<string, unknown>
+        if (!res.ok) throw new Error(String(json.error ?? `Erro ${res.status}`))
+
+        const inserted = Number(json.inserted ?? 0)
+
+        // Notifica só quando há achados (evita spam de "nada novo").
+        if (inserted > 0) {
+          await supabase.from('notifications').insert({
+            org_id: m.org_id,
+            title: `🎯 ${inserted} novo${inserted > 1 ? 's' : ''} negócio${inserted > 1 ? 's' : ''} no Radar`,
+            body: `O monitor "${m.query}${m.location ? ` em ${m.location}` : ''}" encontrou ${inserted} oportunidade${inserted > 1 ? 's' : ''} nova${inserted > 1 ? 's' : ''}. Revise na Caixa de Oportunidades.`,
+            type: 'success',
+            link: '/radar',
+          })
+        }
+
+        results.push({ id: m.id, status: 'completed', inserted })
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err)
+        console.error(`[run-radar-scans] monitor ${m.id} falhou:`, errMsg)
+        results.push({ id: m.id, status: 'failed', reason: errMsg })
+      } finally {
+        // Sempre libera o lock e reagenda — falha não trava o monitor para sempre.
+        await supabase
+          .from('radar_monitors')
+          .update({ scanning: false, next_scan_at: nextScan })
+          .eq('id', m.id)
+      }
+    }
+
+    return new Response(JSON.stringify({ processed: results.length, results }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  } catch (err) {
+    console.error('run-radar-scans error:', err)
+    return new Response(JSON.stringify({ error: 'Erro interno' }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+})

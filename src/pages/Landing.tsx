@@ -64,6 +64,7 @@ import {
   Phone,
   Database,
   Export,
+  Broadcast,
   Crown,
   FileText,
   Funnel,
@@ -93,6 +94,13 @@ const LOTTIE_WORKFLOW = '/animations/workflow.json' // fallback
 // ─── Static data ──────────────────────────────────────────────────────────────
 const features = [
   // ── Hero (4 principais — exibidas com card completo) ──────────────
+  {
+    icon: Broadcast,
+    title: 'Radar de Oportunidades',
+    description: 'Pare de caçar leads manualmente. Crie um monitor do seu nicho e o DizPara varre o Google Maps toda semana, trazendo negócios novos até você — é só revisar e aceitar.',
+    color: 'text-brand-cyan',
+    bg: 'bg-brand-cyan/10',
+  },
   {
     icon: MapPin,
     title: 'Captura via Google Maps',
@@ -193,6 +201,7 @@ const plans = [
     badge: null,
     features: [
       { text: '200 leads capturados/mês via Google Maps', included: true },
+      { text: 'Radar de Oportunidades: 1 monitor', included: true },
       { text: '1 conta de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
       { text: '1 formulário de captura', included: true },
@@ -219,6 +228,7 @@ const plans = [
     badge: null,
     features: [
       { text: '450 leads capturados/mês via Google Maps', included: true },
+      { text: 'Radar de Oportunidades: 3 monitores', included: true },
       { text: '1 conexão WhatsApp', included: true },
       { text: '2 contas de e-mail SMTP', included: true },
       { text: '100 qualificações automáticas por semana', included: true },
@@ -252,6 +262,7 @@ const plans = [
       { text: 'IA qualifica leads no WhatsApp automaticamente', included: true },
       { text: 'Transcrição de áudio do WhatsApp', included: true },
       { text: '1.300 leads capturados/mês via Google Maps', included: true },
+      { text: 'Radar de Oportunidades: 10 monitores', included: true },
       { text: '3 conexões WhatsApp', included: true },
       { text: '5 contas de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
@@ -270,6 +281,7 @@ const plans = [
 
 const tableFeatures = [
   { label: 'Leads capturados/mês', basico: '200', inicial: '450', pro: '1.300', business: 'Customizado' },
+  { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
   { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
   { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },

@@ -752,6 +752,11 @@ export default function LeadsPage() {
       // Query de dados com cursor keyset
       let q = supabase.from('leads').select('*')
 
+      // Radar de Oportunidades: oculta da lista principal os leads em triagem
+      // (radar_status 'pendente') e os recusados ('arquivado'). Leads normais
+      // (radar_status null) e os aceitos continuam aparecendo normalmente.
+      q = q.or('radar_status.is.null,radar_status.eq.aceito')
+
       // Ordenação: 'favorites' (mais recentes dentre os favoritos),
       // 'score' (maior primeiro) ou 'recent' (default)
       // Sempre termina com .order('id') como desempate determinístico

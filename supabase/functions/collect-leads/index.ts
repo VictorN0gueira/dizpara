@@ -37,6 +37,11 @@ interface CollectRequest {
   location?: string
   radius?: number
   maxResults?: number
+  // Quando presente (chamada interna do Radar de Oportunidades): os leads
+  // inseridos entram em triagem (radar_status='pendente') e NÃO disparam
+  // lead_created — as automações só rodam quando o cliente aceitar na Caixa.
+  // Ausente (busca manual / scheduled-searches): comportamento idêntico ao de sempre.
+  radar_monitor_id?: string
 }
 interface QueryEntry {
   searchQ: string
@@ -587,6 +592,9 @@ Deno.serve(async (req) => {
       website: p.website ?? null,
       rating: p.rating ?? null,
       category: p.types?.[0]?.replace(/_/g, ' ') ?? null,
+      // source permanece 'google_maps' mesmo no modo Radar — assim o índice de
+      // dedup (org_id, source, source_id) impede recapturar um negócio já trazido
+      // manualmente ou por outro monitor. O que distingue o Radar é radar_status.
       source: 'google_maps',
       source_id: p.place_id,
       status: 'novo' as const,
@@ -594,6 +602,9 @@ Deno.serve(async (req) => {
       city: p.city ?? null,
       state: p.state ?? null,
       created_by: callerUserId,
+      // Modo Radar: entra em triagem (Caixa de Oportunidades). Busca manual: null.
+      radar_status: body.radar_monitor_id ? 'pendente' as const : null,
+      radar_monitor_id: body.radar_monitor_id ?? null,
     }))
 
     let insertedCount = 0
@@ -642,7 +653,9 @@ Deno.serve(async (req) => {
 
     // Dispara lead_created para cada lead novo — await garantido para não perder triggers
     // quando o isolate Supabase encerrar após a resposta HTTP.
-    if (insertedIds.length > 0) {
+    // Modo Radar: NÃO dispara aqui — leads ficam 'pendente' na Caixa e o evento
+    // lead_created é disparado pela RPC radar_accept_opportunity quando o cliente aceita.
+    if (insertedIds.length > 0 && !body.radar_monitor_id) {
       await Promise.allSettled(
         insertedIds.map(leadId =>
           fetch(`${SUPABASE_URL_ENV}/functions/v1/trigger-processor`, {
@@ -678,17 +691,22 @@ Deno.serve(async (req) => {
     }
     const byWho = callerName ? ` por ${callerName}` : ''
 
-    await serviceClient.from('notifications').insert({
-      org_id: profile.org_id,
-      title: insertedCount > 0
-        ? `${insertedCount} lead${insertedCount > 1 ? 's' : ''} capturado${insertedCount > 1 ? 's' : ''}`
-        : 'Busca finalizada — nenhum lead novo',
-      body: insertedCount > 0
-        ? `Captura de "${body.query}"${locLabel}${byWho} concluída.${skippedSuffix}`
-        : `Nenhum lead novo encontrado para "${body.query}"${locLabel}.${skippedSuffix}`,
-      type: insertedCount > 0 ? 'success' : 'info',
-      link: '/leads',
-    })
+    // Modo Radar: NÃO emite a notificação padrão de "leads capturados" — o
+    // run-radar-scans envia a sua própria ("N novos negócios no monitor") e
+    // aponta para a Caixa de Oportunidades, não para /leads.
+    if (!body.radar_monitor_id) {
+      await serviceClient.from('notifications').insert({
+        org_id: profile.org_id,
+        title: insertedCount > 0
+          ? `${insertedCount} lead${insertedCount > 1 ? 's' : ''} capturado${insertedCount > 1 ? 's' : ''}`
+          : 'Busca finalizada — nenhum lead novo',
+        body: insertedCount > 0
+          ? `Captura de "${body.query}"${locLabel}${byWho} concluída.${skippedSuffix}`
+          : `Nenhum lead novo encontrado para "${body.query}"${locLabel}.${skippedSuffix}`,
+        type: insertedCount > 0 ? 'success' : 'info',
+        link: '/leads',
+      })
+    }
 
     return new Response(JSON.stringify({
       inserted: insertedCount,

@@ -15,6 +15,7 @@ import {
   Headset,
   ArrowUpRight,
   MapPin,
+  Broadcast,
   DownloadSimple,
   CalendarBlank,
   ShieldCheck,
@@ -106,6 +107,7 @@ const plans: Plan[] = [
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '200 leads/mês via Google Maps' },
+      { icon: Broadcast, text: 'Radar de Oportunidades: 1 monitor' },
       { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: FileText, text: '1 formulário de captura' },
@@ -135,6 +137,7 @@ const plans: Plan[] = [
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '450 leads/mês via Google Maps' },
+      { icon: Broadcast, text: 'Radar de Oportunidades: 3 monitores' },
       { icon: WhatsappLogo, text: '1 conexão WhatsApp' },
       { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
       { icon: Sparkle, text: '100 qualificações automáticas por semana' },
@@ -170,6 +173,7 @@ const plans: Plan[] = [
       { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
       { icon: Sparkle, text: 'Transcrição de áudio do WhatsApp' },
       { icon: MapPin, text: '1.300 leads/mês via Google Maps' },
+      { icon: Broadcast, text: 'Radar de Oportunidades: 10 monitores' },
       { icon: WhatsappLogo, text: '3 conexões WhatsApp' },
       { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
@@ -196,6 +200,7 @@ const plans: Plan[] = [
     cta: 'Falar com vendas',
     features: [
       { icon: MapPin, text: 'Volume customizado de leads' },
+      { icon: Broadcast, text: 'Radar de Oportunidades ilimitado' },
       { icon: EnvelopeSimple, text: 'Contas de e-mail conforme demanda' },
       { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
@@ -216,6 +221,7 @@ const plans: Plan[] = [
 
 const tableRows = [
   { label: 'Leads/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: 'Customizado' },
+  { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
   { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
   { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },
