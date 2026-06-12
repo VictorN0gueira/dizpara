@@ -190,9 +190,9 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
       .eq('user_id', user.id)
       .order('searched_at', { ascending: false })
       .limit(8)
-      .then(({ data }) => {
+      .then(({ data }: { data: { query: string; location: string; max_results: number; searched_at: string }[] | null }) => {
         if (data) {
-          setSearchHistory(data.map(r => ({
+          setSearchHistory(data.map((r: { query: string; location: string; max_results: number; searched_at: string }) => ({
             query: r.query,
             location: r.location,
             maxResults: r.max_results,
@@ -304,7 +304,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
             .order('searched_at', { ascending: false })
             .limit(8)
           if (hist) {
-            setSearchHistory(hist.map(r => ({
+            setSearchHistory(hist.map((r: { query: string; location: string; max_results: number; searched_at: string }) => ({
               query: r.query,
               location: r.location,
               maxResults: r.max_results,

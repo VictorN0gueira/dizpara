@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import {
   MagnifyingGlass, ChatCircleDots, Envelope, WhatsappLogo,
-  House, Users, Kanban, Megaphone, Robot, Folders, ListChecks,
+  House, Users, Kanban, Megaphone, Robot, Folders,
   ClipboardText, CalendarBlank, PlugsConnected, CreditCard, Gear,
   CaretRight, CaretDown, ArrowLeft, List, X, Lightbulb, Warning,
   CheckCircle, Star, ArrowRight, Info,
