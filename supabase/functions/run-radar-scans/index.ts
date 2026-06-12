@@ -2,12 +2,13 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-internal-token',
 }
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? ''
+const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 
 interface RadarMonitor {
   id: string
@@ -26,10 +27,14 @@ const SCAN_INTERVAL_DAYS = 7
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
-  // Apenas chamadas internas — pg_cron usa CRON_SECRET; chamadas EF→EF usam service role.
-  const auth = req.headers.get('Authorization')
-  const valid = [SERVICE_KEY, CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
-  if (!auth || !valid.includes(auth)) {
+  // Apenas chamadas internas. O cron (pg_net) envia X-Internal-Token do Vault;
+  // aceitamos também Authorization: Bearer <service_role|CRON_SECRET> para chamadas EF→EF.
+  const internalToken = req.headers.get('x-internal-token') ?? ''
+  const auth = req.headers.get('Authorization') ?? ''
+  const validBearer = [SERVICE_KEY, CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
+  const okInternal = INTERNAL_FUNCTION_TOKEN !== '' && internalToken === INTERNAL_FUNCTION_TOKEN
+  const okBearer = auth !== '' && validBearer.includes(auth)
+  if (!okInternal && !okBearer) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
     })

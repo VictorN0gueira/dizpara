@@ -74,6 +74,12 @@ verify_jwt = false
 [functions.advance-sequence]
 verify_jwt = false
 
+# Cron do Radar de Oportunidades: chamado pelo pg_cron via CRON_SECRET (não-JWT).
+# Com verify_jwt=true o gateway bloqueia o secret com 401. Segurança: a função valida
+# o Authorization contra SERVICE_KEY/CRON_SECRET internamente (fail-closed).
+[functions.run-radar-scans]
+verify_jwt = false
+
 # Aceite de convite de equipe: chamado por usuário não autenticado (está criando a conta).
 # A segurança é feita via token de convite UUID validado internamente.
 [functions.accept-invite]

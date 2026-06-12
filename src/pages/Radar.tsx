@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   MagnifyingGlass, MapPin, Plus, Trash, CircleNotch, X, Check, CheckCircle,
   Pause, Play, Storefront, Star, Clock, Warning, Phone, Globe, Broadcast,
+  CaretLeft, CaretRight,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -48,6 +49,28 @@ function timeAgo(iso: string): string {
   return m > 0 ? `há ${m}min` : 'agora'
 }
 
+// Classifica a "temperatura" da oportunidade combinando a avaliação do Google
+// (proxy de quão sólido/popular é o negócio) com a completude do contato.
+// Quanto melhor avaliado e mais contactável, mais "quente" o lead.
+type Temp = { label: string; emoji: string; chip: string; ring: string; avatar: string }
+function classifyLead(o: { rating: number | null; phone: string | null; website: string | null }): Temp {
+  let score = 0
+  if (o.rating != null) score += o.rating >= 4.5 ? 3 : o.rating >= 4.0 ? 2 : o.rating >= 3.5 ? 1 : 0
+  if (o.phone) score += 1
+  if (o.website) score += 1
+  if (score >= 4) return { label: 'Quente', emoji: '🔥', chip: 'bg-red-50 text-red-600 border-red-200', ring: 'border-l-red-400', avatar: 'bg-red-100 text-red-500' }
+  if (score >= 2) return { label: 'Morno', emoji: '🌤️', chip: 'bg-amber-50 text-amber-600 border-amber-200', ring: 'border-l-amber-400', avatar: 'bg-amber-100 text-amber-500' }
+  return { label: 'Frio', emoji: '❄️', chip: 'bg-sky-50 text-sky-600 border-sky-200', ring: 'border-l-sky-400', avatar: 'bg-sky-100 text-sky-500' }
+}
+
+// Categoria do Google às vezes vem genérica ('establishment'); deixa apresentável.
+function prettyCategory(c: string | null): string | null {
+  if (!c) return null
+  const generic = ['establishment', 'point of interest', 'point_of_interest', 'food']
+  if (generic.includes(c.toLowerCase())) return null
+  return c.charAt(0).toUpperCase() + c.slice(1)
+}
+
 export default function RadarPage() {
   const { org, plan, monitorLimit } = useOrg()
   const { user } = useAuth()
@@ -60,6 +83,9 @@ export default function RadarPage() {
   const [location, setLocation] = useState('')
   const [maxPerScan, setMaxPerScan] = useState(15)
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState(0)
+
+  const PAGE_SIZE = 8
 
   // ── Queries ───────────────────────────────────────────────────────────────
   const { data: monitors, isLoading: loadingMonitors } = useQuery({
@@ -182,6 +208,21 @@ export default function RadarPage() {
 
   const opps = opportunities ?? []
   const allSelected = opps.length > 0 && selected.size === opps.length
+
+  // Paginação da Caixa — evita estourar a tela quando há muitas oportunidades.
+  const totalPages = Math.max(1, Math.ceil(opps.length / PAGE_SIZE))
+  const safePage = Math.min(page, totalPages - 1)
+  const pagedOpps = opps.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE)
+  // Reajusta a página se ela sair do intervalo (ex.: após aceitar/recusar em lote)
+  useEffect(() => {
+    if (page > totalPages - 1) setPage(Math.max(0, totalPages - 1))
+  }, [page, totalPages])
+
+  // Resumo por temperatura (para priorização visual no topo da Caixa)
+  const tempSummary = opps.reduce(
+    (acc, o) => { acc[classifyLead(o).label]++; return acc },
+    { Quente: 0, Morno: 0, Frio: 0 } as Record<string, number>,
+  )
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
@@ -353,6 +394,15 @@ export default function RadarPage() {
           )}
         </div>
 
+        {/* Resumo por temperatura */}
+        {opps.length > 0 && (
+          <div className="flex items-center gap-2 mb-3 flex-wrap">
+            {tempSummary.Quente > 0 && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 text-red-600 border border-red-200">🔥 {tempSummary.Quente} quente{tempSummary.Quente > 1 ? 's' : ''}</span>}
+            {tempSummary.Morno > 0 && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-600 border border-amber-200">🌤️ {tempSummary.Morno} morno{tempSummary.Morno > 1 ? 's' : ''}</span>}
+            {tempSummary.Frio > 0 && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-600 border border-sky-200">❄️ {tempSummary.Frio} frio{tempSummary.Frio > 1 ? 's' : ''}</span>}
+          </div>
+        )}
+
         {loadingOpps ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center"><CircleNotch size={18} className="animate-spin" /> Carregando…</div>
         ) : opps.length === 0 ? (
@@ -363,48 +413,93 @@ export default function RadarPage() {
           </div>
         ) : (
           <div className="space-y-2">
-            {opps.map(o => {
+            {pagedOpps.map(o => {
               const mon = o.radar_monitor_id ? monitorById.get(o.radar_monitor_id) : null
               const isSel = selected.has(o.id)
+              const temp = classifyLead(o)
+              const cat = prettyCategory(o.category)
               return (
-                <div key={o.id} className={`flex items-center gap-3 p-3 rounded-xl border bg-white transition-colors ${isSel ? 'border-cyan-300 bg-cyan-50/40' : 'border-border/60'}`}>
+                <div
+                  key={o.id}
+                  className={`flex items-center gap-3 p-3 pl-4 rounded-xl border border-l-[3px] bg-white transition-all hover:shadow-sm ${isSel ? 'border-cyan-300 bg-cyan-50/40 border-l-cyan-400' : `border-border/60 ${temp.ring}`}`}
+                >
                   <input
                     type="checkbox" checked={isSel}
                     onChange={() => setSelected(prev => { const n = new Set(prev); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n })}
                     className="accent-cyan-500 w-4 h-4 flex-shrink-0"
                     aria-label={`Selecionar ${o.name}`}
                   />
+                  {/* Avatar com a cor da temperatura */}
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${temp.avatar}`}>
+                    <Storefront size={18} weight="fill" />
+                  </div>
+
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="font-semibold text-sm text-foreground truncate" title={o.name}>{o.name}</p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-semibold text-sm text-foreground truncate max-w-[260px]" title={o.name}>{o.name}</p>
+                      {/* Badge de temperatura */}
+                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${temp.chip}`}>
+                        <span>{temp.emoji}</span>{temp.label}
+                      </span>
                       {o.rating != null && (
-                        <span className="text-[11px] text-amber-600 flex items-center gap-0.5 flex-shrink-0"><Star size={11} weight="fill" />{o.rating}</span>
+                        <span className="text-[11px] text-amber-600 flex items-center gap-0.5 flex-shrink-0 font-medium"><Star size={11} weight="fill" />{o.rating}</span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-0.5 flex-wrap">
-                      {o.category && <span className="truncate">{o.category}</span>}
+                    <div className="flex items-center gap-2.5 text-[11px] text-muted-foreground mt-1 flex-wrap">
+                      {cat && <span className="truncate">{cat}</span>}
                       {(o.city || o.state) && <span className="flex items-center gap-0.5"><MapPin size={10} />{[o.city, o.state].filter(Boolean).join(' - ')}</span>}
                       {o.phone && <span className="flex items-center gap-0.5"><Phone size={10} />{o.phone}</span>}
-                      {o.website && <span className="flex items-center gap-0.5"><Globe size={10} />site</span>}
-                      {mon && <span className="opacity-70">· {mon.query}</span>}
-                      <span className="opacity-70">· {timeAgo(o.created_at)}</span>
+                      {o.website && <a href={o.website.startsWith('http') ? o.website : `https://${o.website}`} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 text-brand-blue hover:underline"><Globe size={10} />site</a>}
+                      <span className="opacity-60">{timeAgo(o.created_at)}</span>
                     </div>
+                    {mon && (
+                      <div className="mt-1.5">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-100">
+                          <Broadcast size={10} weight="fill" /> {mon.query}{mon.location ? ` · ${mon.location}` : ''}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-1 flex-shrink-0">
+
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
                     <button
                       onClick={() => acceptOpps.mutate([o.id])} disabled={acceptOpps.isPending}
-                      aria-label="Aceitar oportunidade" title="Aceitar"
-                      className="p-1.5 rounded-md hover:bg-green-50 text-muted-foreground hover:text-green-600"
+                      aria-label="Aceitar oportunidade" title="Aceitar — vira lead na sua base"
+                      className="flex items-center justify-center w-8 h-8 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors disabled:opacity-50"
                     ><Check size={16} weight="bold" /></button>
                     <button
                       onClick={() => archiveOpps.mutate([o.id])} disabled={archiveOpps.isPending}
                       aria-label="Recusar oportunidade" title="Recusar (arquivar)"
-                      className="p-1.5 rounded-md hover:bg-red-50 text-muted-foreground hover:text-red-500"
+                      className="flex items-center justify-center w-8 h-8 rounded-lg bg-zinc-50 text-zinc-400 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-50"
                     ><X size={16} weight="bold" /></button>
                   </div>
                 </div>
               )
             })}
+
+            {/* Controles de paginação */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between pt-3 mt-1 border-t border-border/40">
+                <span className="text-xs text-muted-foreground">
+                  {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, opps.length)} de {opps.length}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setPage(p => Math.max(0, p - 1))}
+                    disabled={safePage === 0}
+                    aria-label="Página anterior"
+                    className="p-1.5 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none"
+                  ><CaretLeft size={15} weight="bold" /></button>
+                  <span className="text-xs text-muted-foreground px-2 tabular-nums">{safePage + 1} / {totalPages}</span>
+                  <button
+                    onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
+                    disabled={safePage >= totalPages - 1}
+                    aria-label="Próxima página"
+                    className="p-1.5 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none"
+                  ><CaretRight size={15} weight="bold" /></button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
