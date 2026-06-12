@@ -283,7 +283,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
       setLastSearch({ query: data.query, location: data.location })
 
       if (org?.id && user?.id) {
-        db.from('lead_search_history').upsert(
+        const { error: upsertErr } = await db.from('lead_search_history').upsert(
           {
             org_id: org.id,
             user_id: user.id,
@@ -293,24 +293,25 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
             searched_at: new Date().toISOString(),
           },
           { onConflict: 'org_id,user_id,query,location' }
-        ).then(() => {
-          db.from('lead_search_history')
+        )
+        if (upsertErr) {
+          console.error('[lead-search-history] upsert failed:', upsertErr.message)
+        } else {
+          const { data: hist } = await db.from('lead_search_history')
             .select('query, location, max_results, searched_at')
             .eq('org_id', org.id)
             .eq('user_id', user.id)
             .order('searched_at', { ascending: false })
             .limit(8)
-            .then(({ data: hist }) => {
-              if (hist) {
-                setSearchHistory(hist.map(r => ({
-                  query: r.query,
-                  location: r.location,
-                  maxResults: r.max_results,
-                  searchedAt: r.searched_at,
-                })))
-              }
-            })
-        })
+          if (hist) {
+            setSearchHistory(hist.map(r => ({
+              query: r.query,
+              location: r.location,
+              maxResults: r.max_results,
+              searchedAt: r.searched_at,
+            })))
+          }
+        }
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : JSON.stringify(err)
