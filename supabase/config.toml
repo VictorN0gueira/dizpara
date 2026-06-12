@@ -79,6 +79,13 @@ verify_jwt = false
 [functions.accept-invite]
 verify_jwt = false
 
+# E-mails transacionais disparados por crons (pg_cron via pg_net) e por outras edge
+# functions. Os crons chamam com apenas X-Internal-Token (sem Authorization), então com
+# verify_jwt=true o gateway bloqueia com 401 e os e-mails (avisos de grace/cleanup, etc.)
+# nunca são enviados. Segurança: validação do X-Internal-Token internamente (fail-closed).
+[functions.send-transactional-email]
+verify_jwt = false
+
 # Auth wrappers com rate limiting e lockout — recebem email+senha sem JWT de usuário.
 # Segurança feita internamente: lockout por email (5 falhas/15min) + rate limit por IP.
 [functions.auth-login]

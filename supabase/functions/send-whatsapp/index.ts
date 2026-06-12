@@ -840,12 +840,19 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Atualizar contador diário (inclui data para detecção de day-reset)
+  // Atualizar contador diário via RPC atômica — previne race condition onde duas
+  // invocações paralelas lêem o mesmo sentToday e ambas somam seu delta, resultando
+  // num contador subcontado e o limite diário/aquecimento sendo excedido (risco de ban).
+  // Mesmo padrão usado pelo send-email. A race é real aqui porque "Retomar" + cron
+  // next_batch podem disparar dois envios concorrentes na mesma campanha.
+  let newSentToday = sentToday + sent
   if (sent > 0) {
-    await supabase.from('campaigns').update({
-      sent_today: sentToday + sent,
-      sent_today_date: today,
-    }).eq('id', campaign_id)
+    const { data: rpcResult } = await supabase.rpc('atomic_increment_sent_today', {
+      p_campaign_id: campaign_id,
+      p_delta: sent,
+      p_date: today,
+    })
+    if (typeof rpcResult === 'number') newSentToday = rpcResult
   }
 
   // Verificar se há mais pendentes para scheduling.
@@ -865,7 +872,7 @@ Deno.serve(async (req) => {
   const { count: remaining } = await (step_id ? remainingBaseQ.eq('step_id', step_id) : remainingBaseQ)
 
   // Verificar se atingiu limite diário neste lote
-  const hitDailyLimit = (campaignDailyLimit !== null && (sentToday + sent) >= campaignDailyLimit)
+  const hitDailyLimit = (campaignDailyLimit !== null && newSentToday >= campaignDailyLimit)
     || (Number.isFinite(warmup.maxPerDay) && (instanceSentToday + sent) >= warmup.maxPerDay)
 
   if (pendingCount && pendingCount > 0) {
@@ -883,7 +890,7 @@ Deno.serve(async (req) => {
           ? `Campanha "${campaign.name}" pausada — limite de aquecimento do dia`
           : `Campanha "${campaign.name}" pausada — limite diário do dia`,
         body: limitIsWarmup
-          ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/14, ${sentToday + sent}/${warmup.maxPerDay} msgs hoje. Retoma amanhã ou use "Retomar".`
+          ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/14, ${instanceSentToday + sent}/${warmup.maxPerDay} msgs hoje. Retoma amanhã ou use "Retomar".`
           : `Limite de ${dailyLimit} msgs/dia atingido. ${remaining} destinatário(s) ficam pra amanhã — ou use "Retomar".`,
         type: 'info',
         link: `/campaigns/${campaign_id}`,

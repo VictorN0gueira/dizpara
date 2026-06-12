@@ -1,0 +1,39 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Allowlist ÚNICA de Price IDs de assinatura aceitos pelo sistema.
+//
+// Fonte da verdade compartilhada entre create-checkout-session (compra inicial) e
+// change-plan (troca de plano). Antes, cada função mantinha sua própria lista e
+// elas divergiam: o checkout aceitava prices legados (v1–v3) que o change-plan
+// rejeitava, bloqueando assinantes legados de fazer upgrade/downgrade.
+//
+// O plano efetivo de cada price é resolvido server-side pelo PRICE_TO_PLAN em
+// stripe-webhook quando o evento customer.subscription.updated chega — por isso
+// é seguro que change-plan aceite os mesmos prices que o checkout reconhece.
+//
+// Mantido em sync com PRICE_TO_PLAN (stripe-webhook) e plans (src/pages/Billing.tsx).
+// ─────────────────────────────────────────────────────────────────────────────
+export const SUBSCRIPTION_PRICES = new Set<string>([
+  // Básico 2026 v4 (R$55 mensal / R$594 anual)
+  'price_1TfMqGDEIM6JilOtU2yyXUSH', // Básico mensal R$55
+  'price_1TfMqHDEIM6JilOtr4uXlrSm', // Básico anual R$594
+  // Starter 2026 v4 (R$125 mensal / R$1350 anual)
+  'price_1TfMqIDEIM6JilOtCLlJY8z2', // Starter mensal R$125
+  'price_1TfMqIDEIM6JilOtZ2paDik8', // Starter anual R$1350
+  // Básico 2026 v3 (R$52 mensal / R$562 anual) — retrocompat
+  'price_1TcGEuDEIM6JilOtaha8WM2h', // Básico mensal R$52
+  'price_1TcGEuDEIM6JilOtEPWeqHdf', // Básico anual R$562
+  // Starter 2026 v3 (R$120 mensal / R$1296 anual) — retrocompat
+  'price_1TcFXuDEIM6JilOtl6mUUtJx', // Starter mensal R$120
+  'price_1TcFbuDEIM6JilOt1wbpjZvm', // Starter anual R$1296
+  // Pro 2026 v3 (R$347 mensal / R$3748 anual)
+  'price_1TcFaDDEIM6JilOtGkTue6md', // Pro mensal R$347
+  'price_1TcFbvDEIM6JilOt9xDHS7mP', // Pro anual R$3748
+  // Prices 2026 v2 — retrocompat
+  'price_1TZDtsDEIM6JilOt59WiBkxB', // Starter mensal R$87
+  'price_1TZDuODEIM6JilOtpGL4MZcE', // Starter anual R$780
+  'price_1TZDuEDEIM6JilOtpOyxhWPC', // Pro mensal R$297
+  'price_1TZDudDEIM6JilOt5yz2WmZ4', // Pro anual R$2664
+  // Prices 2026 v1 — retrocompat
+  'price_1TYxlhDEIM6JilOt94SFUW8A',
+  'price_1TYxlhDEIM6JilOt9nVgXq5H',
+])

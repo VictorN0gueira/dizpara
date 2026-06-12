@@ -1,24 +1,11 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, content-type',
 }
-
-// Allowlist de Price IDs válidos para troca de plano.
-// Deve permanecer em sync com create-checkout-session e Billing.tsx.
-const SUBSCRIPTION_PRICES = new Set<string>([
-  // Básico 2026 v4 (R$55 mensal / R$594 anual)
-  'price_1TfMqGDEIM6JilOtU2yyXUSH',
-  'price_1TfMqHDEIM6JilOtr4uXlrSm',
-  // Starter 2026 v4 (R$125 mensal / R$1350 anual)
-  'price_1TfMqIDEIM6JilOtCLlJY8z2',
-  'price_1TfMqIDEIM6JilOtZ2paDik8',
-  // Pro v3 (R$347 mensal / R$3748 anual) — preço não mudou
-  'price_1TcFaDDEIM6JilOtGkTue6md',
-  'price_1TcFbvDEIM6JilOt9xDHS7mP',
-])
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
