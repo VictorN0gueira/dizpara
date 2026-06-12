@@ -24,6 +24,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
+import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -60,33 +61,12 @@ const TIPS = [
 
 const QUANTITY_PRESETS = [5, 15, 50, 100, 250, 500]
 
-// ── Histórico de buscas (localStorage por org) ────────────────────────────────
+// ── Histórico de buscas (Supabase — tabela lead_search_history) ───────────────
 interface HistoryEntry {
   query: string
   location: string
   maxResults: number
   searchedAt: string
-}
-
-const HISTORY_MAX = 8
-
-function loadHistory(orgId: string): HistoryEntry[] {
-  try {
-    const raw = localStorage.getItem(`lead-search-history-${orgId}`)
-    return raw ? (JSON.parse(raw) as HistoryEntry[]) : []
-  } catch { return [] }
-}
-
-function saveToHistory(orgId: string, entry: Omit<HistoryEntry, 'searchedAt'>) {
-  try {
-    const history = loadHistory(orgId)
-    const filtered = history.filter(
-      h => !(h.query.toLowerCase() === entry.query.toLowerCase() &&
-             h.location.toLowerCase() === entry.location.toLowerCase())
-    )
-    const updated = [{ ...entry, searchedAt: new Date().toISOString() }, ...filtered].slice(0, HISTORY_MAX)
-    localStorage.setItem(`lead-search-history-${orgId}`, JSON.stringify(updated))
-  } catch { /* ignore */ }
 }
 
 function historyTimeAgo(iso: string): string {
@@ -164,6 +144,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     leadsRemaining, isOverLeadsLimit, isNearLeadsLimit,
     daysUntilReset, cycleResetDate,
   } = useOrg()
+  const { user } = useAuth()
   const remaining = leadsRemaining
   const usedPercent = effectiveLeadsLimit > 0 ? Math.min(100, Math.round((leadsUsed / effectiveLeadsLimit) * 100)) : 0
 
@@ -201,8 +182,24 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   }, [])
 
   useEffect(() => {
-    if (org?.id) setSearchHistory(loadHistory(org.id))
-  }, [org?.id])
+    if (!org?.id || !user?.id) return
+    db.from('lead_search_history')
+      .select('query, location, max_results, searched_at')
+      .eq('org_id', org.id)
+      .eq('user_id', user.id)
+      .order('searched_at', { ascending: false })
+      .limit(8)
+      .then(({ data }) => {
+        if (data) {
+          setSearchHistory(data.map(r => ({
+            query: r.query,
+            location: r.location,
+            maxResults: r.max_results,
+            searchedAt: r.searched_at,
+          })))
+        }
+      })
+  }, [org?.id, user?.id])
 
   function startProgressAnimation() {
     setStage(0)
@@ -283,9 +280,35 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
       setResult(json as unknown as Result)
       setLastSearch({ query: data.query, location: data.location })
 
-      if (org?.id) {
-        saveToHistory(org.id, { query: data.query, location: data.location, maxResults: data.maxResults })
-        setSearchHistory(loadHistory(org.id))
+      if (org?.id && user?.id) {
+        db.from('lead_search_history').upsert(
+          {
+            org_id: org.id,
+            user_id: user.id,
+            query: data.query,
+            location: data.location,
+            max_results: data.maxResults,
+            searched_at: new Date().toISOString(),
+          },
+          { onConflict: 'org_id,user_id,query,location' }
+        ).then(() => {
+          db.from('lead_search_history')
+            .select('query, location, max_results, searched_at')
+            .eq('org_id', org.id)
+            .eq('user_id', user.id)
+            .order('searched_at', { ascending: false })
+            .limit(8)
+            .then(({ data: hist }) => {
+              if (hist) {
+                setSearchHistory(hist.map(r => ({
+                  query: r.query,
+                  location: r.location,
+                  maxResults: r.max_results,
+                  searchedAt: r.searched_at,
+                })))
+              }
+            })
+        })
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : JSON.stringify(err)
