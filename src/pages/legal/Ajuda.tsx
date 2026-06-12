@@ -1,229 +1,1274 @@
-import { useState } from 'react'
-import { CaretDown, MagnifyingGlass, Envelope, WhatsappLogo, ChatCircleDots } from '@phosphor-icons/react'
+import { useState, useMemo, useRef, useEffect } from 'react'
+import {
+  MagnifyingGlass, ChatCircleDots, Envelope, WhatsappLogo,
+  House, Users, Kanban, Megaphone, Robot, Folders, ListChecks,
+  ClipboardText, CalendarBlank, PlugsConnected, CreditCard, Gear,
+  CaretRight, CaretDown, ArrowLeft, List, X, Lightbulb, Warning,
+  CheckCircle, Star, ArrowRight, Info,
+} from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
 import { useMeta } from '@/hooks/useMeta'
 
-const faqs = [
+/* ─── helpers ─────────────────────────────────────────────────────────── */
+
+function Screenshot({ src, alt, caption }: { src: string; alt: string; caption?: string }) {
+  return (
+    <figure className="my-6 rounded-2xl overflow-hidden border border-border/60 shadow-md">
+      <img src={src} alt={alt} className="w-full" loading="lazy" />
+      {caption && (
+        <figcaption className="text-xs text-muted-foreground text-center py-2 px-4 bg-muted/30 border-t border-border/40">
+          {caption}
+        </figcaption>
+      )}
+    </figure>
+  )
+}
+
+function Callout({ type = 'info', children }: { type?: 'info' | 'tip' | 'warning' | 'success'; children: React.ReactNode }) {
+  const styles = {
+    info: { bg: 'bg-blue-50 border-blue-200', icon: <Info size={16} className="text-blue-500 flex-shrink-0 mt-0.5" weight="fill" />, text: 'text-blue-800' },
+    tip: { bg: 'bg-cyan-50 border-cyan-200', icon: <Lightbulb size={16} className="text-cyan-600 flex-shrink-0 mt-0.5" weight="fill" />, text: 'text-cyan-900' },
+    warning: { bg: 'bg-amber-50 border-amber-200', icon: <Warning size={16} className="text-amber-600 flex-shrink-0 mt-0.5" weight="fill" />, text: 'text-amber-900' },
+    success: { bg: 'bg-green-50 border-green-200', icon: <CheckCircle size={16} className="text-green-600 flex-shrink-0 mt-0.5" weight="fill" />, text: 'text-green-900' },
+  }
+  const s = styles[type]
+  return (
+    <div className={`flex gap-3 p-4 rounded-xl border my-4 ${s.bg}`}>
+      {s.icon}
+      <div className={`text-sm leading-relaxed ${s.text}`}>{children}</div>
+    </div>
+  )
+}
+
+function Steps({ items }: { items: string[] }) {
+  return (
+    <ol className="space-y-3 my-4">
+      {items.map((item, i) => (
+        <li key={i} className="flex gap-3 text-sm text-foreground">
+          <span className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white" style={{ background: '#09C0E0' }}>
+            {i + 1}
+          </span>
+          <span className="pt-0.5 leading-relaxed">{item}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function H2({ children }: { children: React.ReactNode }) {
+  return <h2 className="text-xl font-bold text-foreground mt-8 mb-3 pb-2 border-b border-border/40">{children}</h2>
+}
+
+function H3({ children }: { children: React.ReactNode }) {
+  return <h3 className="text-base font-semibold text-foreground mt-6 mb-2">{children}</h3>
+}
+
+function P({ children }: { children: React.ReactNode }) {
+  return <p className="text-sm text-muted-foreground leading-relaxed mb-3">{children}</p>
+}
+
+/* ─── content ──────────────────────────────────────────────────────────── */
+
+type Article = { id: string; title: string; keywords: string[]; body: React.ReactNode }
+type Section = { id: string; label: string; icon: React.ElementType; articles: Article[] }
+
+const SECTIONS: Section[] = [
   {
-    category: 'Primeiros passos',
-    items: [
+    id: 'primeiros-passos',
+    label: 'Primeiros Passos',
+    icon: House,
+    articles: [
       {
-        q: 'Como começo a usar o DizPara?',
-        a: 'Crie sua conta em dizpara.com/auth. Após confirmar o e-mail, escolha um plano e você já pode buscar leads via Google Maps, configurar seu SMTP e disparar campanhas.',
+        id: 'criando-conta',
+        title: 'Criando sua conta',
+        keywords: ['conta', 'cadastro', 'registro', 'começar', 'login', 'auth'],
+        body: (
+          <>
+            <P>Criar sua conta no DizPara é rápido e gratuito. Você pode começar com o plano de teste antes de escolher uma assinatura paga.</P>
+
+            <Screenshot src="/help/00-login.png" alt="Tela de login e cadastro do DizPara" caption="Tela de autenticação — utilize 'Criar conta' para se registrar" />
+
+            <H2>Como criar sua conta</H2>
+            <Steps items={[
+              'Acesse dizpara.com e clique em "Comece grátis" ou vá direto para dizpara.com/auth.',
+              'Clique na aba "Criar conta" e preencha seu nome, e-mail e senha (mínimo 8 caracteres).',
+              'Confirme o e-mail clicando no link que enviamos para a sua caixa de entrada.',
+              'Após a confirmação, você será redirecionado para a tela de escolha de plano.',
+              'Escolha o plano que melhor atende à sua necessidade e finalize o pagamento.',
+              'Pronto! Você já pode acessar o painel e começar a capturar leads.',
+            ]} />
+
+            <Callout type="tip">
+              Caso não receba o e-mail de confirmação em até 5 minutos, verifique a pasta de spam. Se ainda não chegou, acesse a tela de login e clique em "Reenviar e-mail de confirmação".
+            </Callout>
+
+            <H2>Primeiro acesso</H2>
+            <P>No primeiro acesso, o DizPara exibirá um guia de boas-vindas com as principais etapas: conectar seu e-mail SMTP, adicionar uma instância WhatsApp e fazer sua primeira busca de leads. Siga o guia ou explore o painel livremente.</P>
+          </>
+        ),
       },
       {
-        q: 'Preciso de conhecimento técnico?',
-        a: 'Não. A plataforma foi desenhada para times de vendas e marketing. Basta preencher categoria + cidade no buscador de leads, escrever o e-mail e clicar em disparar.',
+        id: 'visao-geral',
+        title: 'Visão geral da plataforma',
+        keywords: ['visão geral', 'plataforma', 'menu', 'navegação', 'funcionalidades'],
+        body: (
+          <>
+            <P>O DizPara é uma plataforma de prospecção B2B que reúne captura de leads, disparo de campanhas por e-mail e WhatsApp, automações e pipeline de vendas em um único lugar.</P>
+
+            <H2>Módulos disponíveis</H2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 my-4">
+              {[
+                { icon: '📊', name: 'Dashboard', desc: 'Visão geral de desempenho e KPIs' },
+                { icon: '👥', name: 'Leads', desc: 'Base de contatos capturados e importados' },
+                { icon: '📋', name: 'Pipeline', desc: 'Kanban para gestão do funil de vendas' },
+                { icon: '📢', name: 'Campanhas', desc: 'Disparos em massa por e-mail e WhatsApp' },
+                { icon: '🤖', name: 'Automações', desc: 'Gatilhos automáticos por evento' },
+                { icon: '📁', name: 'Grupos', desc: 'Organização manual de leads' },
+                { icon: '✅', name: 'Smart Lists', desc: 'Listas dinâmicas com filtros automáticos' },
+                { icon: '📝', name: 'Formulários', desc: 'Formulários de captura para seu site' },
+                { icon: '📅', name: 'Calendário', desc: 'Agendamentos e lembretes de follow-up' },
+                { icon: '🔌', name: 'Conexões', desc: 'Integrações com e-mail SMTP e WhatsApp' },
+                { icon: '💳', name: 'Faturamento', desc: 'Planos, assinatura e histórico de cobranças' },
+                { icon: '⚙️', name: 'Configurações', desc: 'Perfil, equipe e preferências da conta' },
+              ].map(m => (
+                <div key={m.name} className="flex gap-3 p-3 rounded-xl bg-muted/30 border border-border/40">
+                  <span className="text-2xl">{m.icon}</span>
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">{m.name}</p>
+                    <p className="text-xs text-muted-foreground">{m.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <Callout type="info">
+              Todas as funcionalidades são acessíveis pelo menu lateral à esquerda. Em dispositivos móveis, toque no ícone de hamburguer no canto superior esquerdo para abrir o menu.
+            </Callout>
+          </>
+        ),
       },
       {
-        q: 'Qual a diferença entre os planos?',
-        a: 'Os planos diferem na quantidade de leads que você pode capturar por mês (200, 450 ou 1.300) e no acesso ao canal WhatsApp. O plano Starter libera 1 instância WhatsApp; o Pro libera até 3 instâncias.',
+        id: 'planos',
+        title: 'Planos e limites',
+        keywords: ['planos', 'limites', 'preço', 'assinatura', 'starter', 'pro', 'upgrade'],
+        body: (
+          <>
+            <P>O DizPara oferece planos mensais com diferentes cotas de leads e acesso a canais de disparo. Você pode fazer upgrade ou downgrade a qualquer momento.</P>
+
+            <H2>Comparativo de planos</H2>
+            <div className="overflow-x-auto my-4">
+              <table className="w-full text-sm border border-border/60 rounded-xl overflow-hidden">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="text-left px-4 py-3 font-semibold text-foreground">Recurso</th>
+                    <th className="text-center px-4 py-3 font-semibold text-foreground">Starter</th>
+                    <th className="text-center px-4 py-3 font-semibold text-foreground">Pro</th>
+                    <th className="text-center px-4 py-3 font-semibold text-foreground">Ultra</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40">
+                  {[
+                    ['Leads/mês', '200', '450', '1.300'],
+                    ['Campanhas de e-mail', '✓', '✓', '✓'],
+                    ['Campanhas WhatsApp', '✓', '✓', '✓'],
+                    ['Instâncias WhatsApp', '1', '2', '3'],
+                    ['Qualificação com IA', '✓', '✓', '✓'],
+                    ['Membros da equipe', '1', '3', '5'],
+                    ['Pipeline Kanban', '✓', '✓', '✓'],
+                    ['Automações', '✓', '✓', '✓'],
+                    ['Formulários', '✓', '✓', '✓'],
+                  ].map(([feat, s, p, u]) => (
+                    <tr key={feat} className="hover:bg-muted/20">
+                      <td className="px-4 py-3 text-foreground">{feat}</td>
+                      <td className="px-4 py-3 text-center text-muted-foreground">{s}</td>
+                      <td className="px-4 py-3 text-center text-muted-foreground">{p}</td>
+                      <td className="px-4 py-3 text-center text-muted-foreground">{u}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <Callout type="tip">
+              A cota de leads renova todo mês na data de aniversário da sua assinatura. Leads que você já capturou não somem — apenas a capacidade de buscar novos é limitada pela cota.
+            </Callout>
+          </>
+        ),
       },
     ],
   },
+
   {
-    category: 'Captura de Leads',
-    items: [
+    id: 'dashboard',
+    label: 'Dashboard',
+    icon: House,
+    articles: [
       {
-        q: 'De onde vêm os leads?',
-        a: 'Os leads são extraídos diretamente do Google Maps (Places API). Você busca por categoria e cidade e o DizPara retorna nome, e-mail, telefone, endereço, site e avaliação do estabelecimento.',
-      },
-      {
-        q: 'Os leads ficam duplicados?',
-        a: 'Não. Cada lead tem um Place ID único do Google. O sistema ignora automaticamente empresas que você já capturou.',
-      },
-      {
-        q: 'O que acontece quando minha cota de leads acaba?',
-        a: 'O sistema informa quando você está próximo do limite. Ao atingir o limite mensal, a busca é bloqueada até o próximo ciclo (início do mês). Você pode fazer upgrade para um plano maior a qualquer momento.',
+        id: 'dashboard-visao',
+        title: 'Visão geral do Dashboard',
+        keywords: ['dashboard', 'métricas', 'kpi', 'estatísticas', 'resumo'],
+        body: (
+          <>
+            <P>O Dashboard é a tela inicial do DizPara e apresenta um resumo do desempenho da sua conta: leads capturados, campanhas enviadas, taxa de entrega e atividade recente.</P>
+
+            <Screenshot src="/help/01-dashboard.png" alt="Dashboard principal do DizPara" caption="Dashboard — visão geral de métricas e atividade recente" />
+
+            <H2>O que você encontra no Dashboard</H2>
+
+            <H3>Cards de métricas</H3>
+            <P>Na parte superior ficam os KPIs principais: total de leads na base, cota de leads consumida no mês, campanhas ativas e taxa de entrega das últimas campanhas.</P>
+
+            <H3>Atividade recente</H3>
+            <P>A lista de atividade mostra as últimas ações da conta: leads capturados, campanhas disparadas, automações executadas e conexões adicionadas. Cada item tem data e horário preciso.</P>
+
+            <H3>Uso da cota</H3>
+            <P>A barra de progresso exibe quantos leads você já capturou em relação ao limite do seu plano. Ao atingir o limite, o botão de busca é bloqueado até o próximo ciclo mensal.</P>
+
+            <Callout type="tip">
+              Clique em qualquer métrica do Dashboard para ir diretamente para o módulo correspondente e ver os detalhes completos.
+            </Callout>
+          </>
+        ),
       },
     ],
   },
+
   {
-    category: 'Campanhas de E-mail',
-    items: [
+    id: 'leads',
+    label: 'Leads',
+    icon: Users,
+    articles: [
       {
-        q: 'Como configuro meu servidor de e-mail?',
-        a: 'Acesse Conexões → E-mail → Adicionar configuração. Preencha os dados SMTP (host, porta, usuário, senha). O sistema valida a conexão antes de salvar.',
+        id: 'leads-visao',
+        title: 'Gerenciando sua base de leads',
+        keywords: ['leads', 'contatos', 'base', 'lista', 'filtro', 'busca'],
+        body: (
+          <>
+            <P>A página de Leads é o coração do DizPara. Aqui ficam todos os contatos capturados via Google Maps, formulários ou importação manual. Você pode filtrar, segmentar e organizar conforme a necessidade.</P>
+
+            <Screenshot src="/help/02-leads.png" alt="Página de leads do DizPara" caption="Lista de leads com filtros, tags e ações em lote" />
+
+            <H2>Navegando na lista de leads</H2>
+            <P>A lista exibe nome da empresa, nicho, cidade, e-mail, telefone, site e data de captura. Você pode:</P>
+            <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li>Filtrar por status (Novo, Em contato, Qualificado, Vendido)</li>
+              <li>Filtrar por canal preferido (e-mail, WhatsApp)</li>
+              <li>Buscar por nome, nicho, cidade ou tag</li>
+              <li>Ordenar por data, nome ou avaliação</li>
+              <li>Marcar leads como favoritos (⭐)</li>
+              <li>Selecionar múltiplos para ações em lote</li>
+            </ul>
+
+            <H2>Detalhes de um lead</H2>
+            <P>Clique em qualquer lead para abrir o painel lateral com informações completas: dados do Google Maps, histórico de campanhas recebidas, notas e status no pipeline.</P>
+
+            <Callout type="info">
+              O DizPara identifica leads automaticamente por Place ID do Google Maps, evitando duplicatas. Dois usuários na mesma organização nunca verão o mesmo lead duplicado.
+            </Callout>
+          </>
+        ),
       },
       {
-        q: 'Posso enviar para quantos leads de uma vez?',
-        a: 'Não há limite por campanha além da sua cota mensal. O disparo é feito em lotes de 50 e-mails por vez para respeitar limites de servidores SMTP.',
+        id: 'buscar-leads',
+        title: 'Buscando leads no Google Maps',
+        keywords: ['buscar', 'google maps', 'capturar', 'nicho', 'cidade', 'pesquisa'],
+        body: (
+          <>
+            <P>A busca de leads usa a API do Google Maps para encontrar empresas por categoria e localidade. Em segundos você obtém nome, e-mail, telefone, site e avaliação dos estabelecimentos.</P>
+
+            <Screenshot src="/help/02b-leads-buscar-modal.png" alt="Modal de busca de leads" caption="Modal 'Buscar Leads' — preencha o nicho e a cidade para iniciar a captura" />
+
+            <H2>Como fazer uma busca</H2>
+            <Steps items={[
+              'Na página de Leads, clique no botão "Buscar Leads" (ícone de lupa) no canto superior direito.',
+              'No campo "Nicho/Categoria", escreva o tipo de negócio que deseja encontrar (ex: "clínica odontológica", "academia de ginástica", "restaurante japonês").',
+              'No campo "Cidade/Região", informe a cidade ou bairro (ex: "Recife PE", "Vila Madalena São Paulo").',
+              'Defina a quantidade máxima de leads que deseja capturar (padrão: 50, máximo varia pelo plano).',
+              'Clique em "Buscar". O processo leva de 10 a 60 segundos dependendo do volume.',
+              'Os leads são adicionados automaticamente à sua base. Leads já existentes são ignorados.',
+            ]} />
+
+            <H2>Histórico de buscas</H2>
+            <P>Abaixo do formulário há um painel "Buscas Recentes" com suas últimas pesquisas. Clique em qualquer entrada para preencher todos os campos automaticamente — útil quando você quer repetir uma busca mudando apenas um elemento.</P>
+
+            <Callout type="tip">
+              Use termos em português e inclua a UF na cidade para resultados mais precisos: "fisioterapia" + "Fortaleza CE" é mais eficaz do que "physiotherapy" + "Fortaleza".
+            </Callout>
+
+            <Callout type="warning">
+              Cada busca consome parte da sua cota mensal de leads. A cota exibida no Dashboard é atualizada em tempo real.
+            </Callout>
+          </>
+        ),
       },
       {
-        q: 'O HTML do e-mail é suportado?',
-        a: 'Sim. O editor aceita HTML completo. Você pode colar templates responsivos ou usar o editor de texto simples.',
+        id: 'qualificacao-ia',
+        title: 'Qualificação com Inteligência Artificial',
+        keywords: ['ia', 'qualificação', 'ai qualify', 'score', 'classificar'],
+        body: (
+          <>
+            <P>O DizPara usa IA para analisar cada lead e atribuir um score de qualidade com base no perfil da empresa, avaliações, nicho e dados disponíveis. Isso ajuda você a priorizar os melhores contatos.</P>
+
+            <H2>Como funciona</H2>
+            <P>Ao abrir um lead, você verá um botão "Qualificar com IA" no painel lateral. A IA analisa:</P>
+            <ul className="space-y-1 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li>Tipo de negócio e nicho de mercado</li>
+              <li>Avaliação média no Google (1–5 estrelas)</li>
+              <li>Presença de site e redes sociais</li>
+              <li>Quantidade de avaliações (indicador de maturidade)</li>
+              <li>Correspondência com o ICP (perfil ideal de cliente) da sua conta</li>
+            </ul>
+
+            <H2>Resultado da qualificação</H2>
+            <P>A IA retorna um score de 0 a 100 e uma classificação: Hot (70–100), Warm (40–69) ou Cold (0–39). Leads Hot têm maior probabilidade de conversão e são destacados na lista.</P>
+
+            <Callout type="info">
+              Você tem uma cota semanal de qualificações de IA. O uso é exibido no Dashboard. Para mais qualificações, você pode fazer upgrade do plano.
+            </Callout>
+          </>
+        ),
+      },
+      {
+        id: 'importar-leads',
+        title: 'Importando leads via CSV',
+        keywords: ['importar', 'csv', 'upload', 'planilha', 'excel'],
+        body: (
+          <>
+            <P>Além do Google Maps, você pode importar leads existentes a partir de um arquivo CSV — útil para trazer contatos de outra plataforma ou de uma lista própria.</P>
+
+            <H2>Formato do CSV</H2>
+            <P>O arquivo deve ter as seguintes colunas (em qualquer ordem):</P>
+            <div className="bg-muted/40 rounded-xl p-4 my-3 font-mono text-xs overflow-x-auto">
+              name,email,phone,website,address,city,state,category,rating
+            </div>
+            <P>Somente <strong>name</strong> é obrigatório. Os demais campos são opcionais mas enriquecem o perfil do lead.</P>
+
+            <H2>Como importar</H2>
+            <Steps items={[
+              'Na página de Leads, clique no menu de opções (⋮) e selecione "Importar CSV".',
+              'Faça o upload do arquivo. O sistema valida o formato antes de importar.',
+              'Confirme o mapeamento de colunas (o sistema sugere automaticamente).',
+              'Clique em "Importar". Os leads são adicionados à sua base imediatamente.',
+            ]} />
+
+            <Callout type="warning">
+              Leads importados via CSV consomem sua cota mensal da mesma forma que os capturados pelo Google Maps. Planeje com antecedência.
+            </Callout>
+          </>
+        ),
       },
     ],
   },
+
   {
-    category: 'WhatsApp',
-    items: [
+    id: 'pipeline',
+    label: 'Pipeline',
+    icon: Kanban,
+    articles: [
       {
-        q: 'Como conecto meu WhatsApp?',
-        a: 'Acesse Conexões → WhatsApp → Adicionar instância. Um QR Code será exibido. Escaneie com o WhatsApp do celular que deseja usar.',
-      },
-      {
-        q: 'Meu número pode ser banido?',
-        a: 'O risco existe em qualquer disparo em massa pelo WhatsApp. Recomendamos mensagens personalizadas, volume gradual e sempre ter opt-out disponível. Use números de negócio (WhatsApp Business) para maior tolerância.',
-      },
-      {
-        q: 'Quantas instâncias WhatsApp posso conectar?',
-        a: 'Plano Starter: 1 instância. Plano Pro: até 3 instâncias simultâneas.',
+        id: 'pipeline-visao',
+        title: 'Gerenciando o funil de vendas',
+        keywords: ['pipeline', 'kanban', 'funil', 'vendas', 'etapas', 'stage'],
+        body: (
+          <>
+            <P>O Pipeline é um quadro Kanban visual que organiza seus leads pelas etapas do processo de vendas: Novo, Em Contato, Qualificado e Vendido. Arraste e solte cards entre as colunas conforme o lead avança.</P>
+
+            <Screenshot src="/help/03-pipeline.png" alt="Pipeline Kanban do DizPara" caption="Pipeline — organize os leads por etapa do funil de vendas" />
+
+            <H2>Etapas do pipeline</H2>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4">
+              {[
+                { label: 'Novo', color: 'bg-zinc-100 border-zinc-300', dot: 'bg-zinc-400', desc: 'Lead recém-capturado, sem contato inicial.' },
+                { label: 'Em Contato', color: 'bg-blue-50 border-blue-200', dot: 'bg-blue-400', desc: 'Campanha enviada ou primeiro contato feito.' },
+                { label: 'Qualificado', color: 'bg-amber-50 border-amber-200', dot: 'bg-amber-400', desc: 'Lead demonstrou interesse real.' },
+                { label: 'Vendido', color: 'bg-green-50 border-green-200', dot: 'bg-green-500', desc: 'Negócio fechado com sucesso.' },
+              ].map(s => (
+                <div key={s.label} className={`p-3 rounded-xl border ${s.color}`}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className={`w-2.5 h-2.5 rounded-full ${s.dot}`} />
+                    <span className="text-sm font-semibold text-foreground">{s.label}</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{s.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            <H2>Como usar o Pipeline</H2>
+            <Steps items={[
+              'Acesse a página "Pipeline" no menu lateral.',
+              'Você verá todos os seus leads distribuídos nas colunas por status.',
+              'Arraste um card de uma coluna para outra para atualizar o status do lead.',
+              'Clique em qualquer card para abrir os detalhes do lead e adicionar notas.',
+              'Use o filtro no topo para ver leads de um membro específico da equipe.',
+            ]} />
+
+            <H2>Adicionando leads ao pipeline</H2>
+            <P>Todo lead capturado entra automaticamente na coluna "Novo". Para mover, basta arrastar o card ou alterar o status pelo painel lateral na página de Leads.</P>
+
+            <Callout type="tip">
+              Combine o Pipeline com as Automações para mover leads automaticamente quando uma campanha for respondida ou quando o status for atualizado.
+            </Callout>
+          </>
+        ),
       },
     ],
   },
+
   {
-    category: 'Faturamento',
-    items: [
+    id: 'campanhas',
+    label: 'Campanhas',
+    icon: Megaphone,
+    articles: [
       {
-        q: 'Posso cancelar quando quiser?',
-        a: 'Sim. Cancele a qualquer momento sem multa. O acesso continua até o fim do período já pago.',
+        id: 'campanhas-visao',
+        title: 'Visão geral das Campanhas',
+        keywords: ['campanhas', 'disparo', 'email', 'whatsapp', 'massa', 'envio'],
+        body: (
+          <>
+            <P>A página de Campanhas lista todos os disparos realizados e programados. Você pode criar campanhas de e-mail e WhatsApp, acompanhar métricas de entrega em tempo real e ver o histórico completo.</P>
+
+            <Screenshot src="/help/04-campanhas.png" alt="Lista de campanhas do DizPara" caption="Campanhas — histórico de disparos com status e métricas de entrega" />
+
+            <H2>Status das campanhas</H2>
+            <div className="space-y-2 my-3">
+              {[
+                { status: 'Rascunho', color: 'bg-zinc-100 text-zinc-600', desc: 'Campanha criada mas ainda não disparada.' },
+                { status: 'Em andamento', color: 'bg-blue-100 text-blue-700', desc: 'Envios acontecendo em tempo real.' },
+                { status: 'Concluída', color: 'bg-green-100 text-green-700', desc: 'Todos os envios foram concluídos.' },
+                { status: 'Pausada', color: 'bg-amber-100 text-amber-700', desc: 'Disparo pausado manualmente.' },
+                { status: 'Erro', color: 'bg-red-100 text-red-700', desc: 'Falha na conexão SMTP ou WhatsApp.' },
+              ].map(s => (
+                <div key={s.status} className="flex items-center gap-3">
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${s.color}`}>{s.status}</span>
+                  <span className="text-sm text-muted-foreground">{s.desc}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        ),
       },
       {
-        q: 'Como funciona o pagamento?',
-        a: 'O pagamento é processado via Stripe (cartão de crédito). Assinaturas são renovadas automaticamente todo mês.',
+        id: 'campanhas-email',
+        title: 'Criando campanha de e-mail',
+        keywords: ['e-mail', 'smtp', 'campanha email', 'disparo email', 'template'],
+        body: (
+          <>
+            <P>Campanhas de e-mail permitem enviar mensagens personalizadas para sua lista de leads usando o seu próprio servidor SMTP. O envio é feito em lotes para respeitar os limites do seu provedor.</P>
+
+            <Screenshot src="/help/04b-campanhas-criar.png" alt="Modal de criação de campanha" caption="Formulário de nova campanha — defina nome, canal, leads e mensagem" />
+
+            <H2>Pré-requisito: conexão SMTP</H2>
+            <P>Antes de criar sua primeira campanha de e-mail, você precisa adicionar uma conexão SMTP em <strong>Conexões → E-mail</strong>. Sem isso, o disparo não é possível.</P>
+
+            <H2>Como criar uma campanha de e-mail</H2>
+            <Steps items={[
+              'Na página de Campanhas, clique em "Nova Campanha".',
+              'Selecione o canal "E-mail".',
+              'Dê um nome interno para a campanha (ex: "Prospecção Dentistas SP - Jun/24").',
+              'Escolha a conexão SMTP que deseja usar.',
+              'Selecione os leads que receberão o e-mail: por grupo, smart list ou seleção manual.',
+              'Preencha o assunto do e-mail.',
+              'Escreva o corpo da mensagem. Você pode usar HTML completo ou o editor de texto.',
+              'Use as variáveis de personalização: {{nome}}, {{empresa}}, {{cidade}} para personalizar cada envio.',
+              'Clique em "Disparar" para iniciar ou em "Salvar rascunho" para continuar depois.',
+            ]} />
+
+            <H2>Variáveis de personalização</H2>
+            <div className="bg-muted/40 rounded-xl p-4 my-3 font-mono text-sm">
+              <p>{'Olá, {{nome}}!'}</p>
+              <p>{'Sou da empresa X e vi que a {{empresa}} está localizada em {{cidade}}...'}</p>
+            </div>
+            <P>O sistema substitui automaticamente as variáveis pelo valor real de cada lead antes de enviar.</P>
+
+            <Callout type="tip">
+              {'Campanhas com assunto e conteúdo personalizados têm taxas de abertura até 3x maiores. Sempre use {{nome}} no início do e-mail.'}
+            </Callout>
+
+            <H2>Monitorando o disparo</H2>
+            <P>Durante o envio, a campanha exibe em tempo real: enviados, falhas e taxa de entrega. Ao final, você vê o relatório completo com os leads que receberam com sucesso e os que falharam (com motivo do erro).</P>
+          </>
+        ),
       },
       {
-        q: 'Emitem nota fiscal?',
-        a: 'Sim. Notas fiscais eletrônicas são emitidas automaticamente após cada cobrança e enviadas para o e-mail cadastrado.',
+        id: 'campanhas-whatsapp',
+        title: 'Criando campanha de WhatsApp',
+        keywords: ['whatsapp', 'campanha whatsapp', 'disparo whatsapp', 'mensagem', 'qr code'],
+        body: (
+          <>
+            <P>Campanhas de WhatsApp enviam mensagens personalizadas para os telefones dos seus leads usando uma instância WhatsApp conectada. O envio respeita intervalos automáticos para evitar banimentos.</P>
+
+            <H2>Pré-requisito: instância WhatsApp conectada</H2>
+            <P>Antes de criar uma campanha de WhatsApp, conecte pelo menos uma instância em <strong>Conexões → WhatsApp</strong>. A instância deve estar com status "Conectado" (ícone verde).</P>
+
+            <H2>Como criar uma campanha de WhatsApp</H2>
+            <Steps items={[
+              'Na página de Campanhas, clique em "Nova Campanha".',
+              'Selecione o canal "WhatsApp".',
+              'Dê um nome interno para a campanha.',
+              'Escolha a instância WhatsApp que deseja usar para o disparo.',
+              'Selecione os leads destinatários.',
+              'Escreva a mensagem. Use {{nome}} e {{empresa}} para personalizar.',
+              'Defina o intervalo entre mensagens (padrão: 8–15s aleatório, reduz risco de bloqueio).',
+              'Clique em "Disparar".',
+            ]} />
+
+            <Callout type="warning">
+              O WhatsApp monitora comportamento de disparo em massa. Recomendamos: mensagens curtas e naturais, volume gradual (máx. 200/dia por número), sempre incluir opt-out ("Responda SAIR para não receber mais").
+            </Callout>
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'automacoes',
+    label: 'Automações',
+    icon: Robot,
+    articles: [
+      {
+        id: 'automacoes-visao',
+        title: 'Entendendo as Automações',
+        keywords: ['automações', 'gatilho', 'trigger', 'automático', 'fluxo', 'workflow'],
+        body: (
+          <>
+            <P>As Automações permitem que o DizPara execute ações automaticamente baseado em eventos: quando um lead chega, quando uma campanha é concluída, quando um status muda, e muito mais.</P>
+
+            <Screenshot src="/help/05-automacoes.png" alt="Página de automações do DizPara" caption="Automações — configure gatilhos para executar ações automaticamente" />
+
+            <H2>Como funcionam as automações</H2>
+            <P>Cada automação tem dois elementos:</P>
+            <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li><strong>Gatilho (Trigger)</strong>: o evento que dispara a automação (ex: "novo lead capturado", "campanha concluída").</li>
+              <li><strong>Ação</strong>: o que acontece quando o gatilho é ativado (ex: "adicionar ao grupo X", "mover para etapa Y no pipeline").</li>
+            </ul>
+
+            <H2>Gatilhos disponíveis</H2>
+            <div className="space-y-2 my-3">
+              {[
+                { trigger: 'Novo lead capturado', desc: 'Dispara quando um lead é adicionado à base' },
+                { trigger: 'Campanha enviada', desc: 'Dispara após o envio de uma campanha específica' },
+                { trigger: 'Status do lead alterado', desc: 'Dispara quando o status muda no Pipeline' },
+                { trigger: 'Lead qualificado pela IA', desc: 'Dispara após a qualificação de IA' },
+                { trigger: 'Formulário preenchido', desc: 'Dispara quando um lead preenche um formulário' },
+              ].map(t => (
+                <div key={t.trigger} className="flex gap-3 p-3 rounded-xl bg-muted/30 border border-border/40 text-sm">
+                  <CheckCircle size={16} className="text-green-500 flex-shrink-0 mt-0.5" weight="fill" />
+                  <div>
+                    <p className="font-medium text-foreground">{t.trigger}</p>
+                    <p className="text-muted-foreground text-xs">{t.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <H2>Criando uma automação</H2>
+            <Steps items={[
+              'Na página de Automações, clique em "Nova Automação".',
+              'Escolha o gatilho que irá disparar a automação.',
+              'Configure as condições adicionais (ex: "somente se o lead for da cidade X").',
+              'Defina a ação que será executada.',
+              'Ative a automação com o toggle.',
+            ]} />
+
+            <Callout type="tip">
+              Combine automações: "Quando novo lead for capturado → adicionar ao grupo Novos → disparar campanha de boas-vindas → mover para Em Contato no Pipeline."
+            </Callout>
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'grupos-listas',
+    label: 'Grupos & Smart Lists',
+    icon: Folders,
+    articles: [
+      {
+        id: 'grupos',
+        title: 'Organizando leads em Grupos',
+        keywords: ['grupos', 'organizar', 'pasta', 'segmentar', 'categoria'],
+        body: (
+          <>
+            <P>Grupos são coleções manuais de leads. Você decide quais leads entram em cada grupo. São úteis para organizar por região, nicho ou etapa de prospecção.</P>
+
+            <Screenshot src="/help/06-grupos.png" alt="Página de grupos do DizPara" caption="Grupos — organize seus leads em coleções manuais" />
+
+            <H2>Criando um grupo</H2>
+            <Steps items={[
+              'Acesse "Grupos" no menu lateral.',
+              'Clique em "Novo Grupo" e dê um nome descritivo (ex: "Dentistas - São Paulo").',
+              'Opcionalmente, adicione uma cor e descrição para facilitar a identificação.',
+              'Clique em "Criar".',
+              'Agora, na página de Leads, selecione os leads desejados e clique em "Adicionar ao Grupo".',
+            ]} />
+
+            <H2>Usando grupos em campanhas</H2>
+            <P>Ao criar uma campanha, você pode selecionar um grupo inteiro como destinatário. Todos os leads do grupo receberão a campanha, inclusive os adicionados depois da criação (se a campanha ainda estiver em rascunho).</P>
+          </>
+        ),
+      },
+      {
+        id: 'smart-lists',
+        title: 'Smart Lists — Listas dinâmicas',
+        keywords: ['smart lists', 'listas dinâmicas', 'filtros', 'automático', 'segmentar'],
+        body: (
+          <>
+            <P>Smart Lists são listas que se atualizam automaticamente com base em filtros definidos por você. Diferente dos Grupos (manuais), as Smart Lists adicionam e removem leads automaticamente conforme eles atendem ou deixam de atender aos critérios.</P>
+
+            <Screenshot src="/help/07-smart-lists.png" alt="Página de Smart Lists do DizPara" caption="Smart Lists — listas dinâmicas que se atualizam automaticamente" />
+
+            <H2>Exemplos de Smart Lists úteis</H2>
+            <div className="space-y-2 my-3">
+              {[
+                { name: 'Hot Leads', rule: 'Score de IA ≥ 70 + Status = Novo' },
+                { name: 'Leads sem e-mail', rule: 'Campo e-mail = vazio' },
+                { name: 'Aguardando follow-up', rule: 'Status = Em Contato + Última campanha > 7 dias' },
+                { name: 'Clientes fechados - SP', rule: 'Status = Vendido + Cidade = São Paulo' },
+              ].map(l => (
+                <div key={l.name} className="flex justify-between items-center p-3 rounded-xl bg-muted/30 border border-border/40 text-sm">
+                  <div className="flex items-center gap-2">
+                    <Star size={14} className="text-amber-500" weight="fill" />
+                    <span className="font-medium text-foreground">{l.name}</span>
+                  </div>
+                  <span className="text-xs text-muted-foreground">{l.rule}</span>
+                </div>
+              ))}
+            </div>
+
+            <H2>Criando uma Smart List</H2>
+            <Steps items={[
+              'Acesse "Smart Lists" no menu lateral.',
+              'Clique em "Nova Smart List".',
+              'Dê um nome e escolha os critérios de filtro.',
+              'Clique em "Criar". A lista é populada instantaneamente.',
+              'A lista se atualiza a cada vez que você a abre ou quando os dados dos leads mudam.',
+            ]} />
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'formularios',
+    label: 'Formulários',
+    icon: ClipboardText,
+    articles: [
+      {
+        id: 'formularios-visao',
+        title: 'Formulários de captura',
+        keywords: ['formulário', 'captura', 'landing page', 'site', 'embed', 'widget'],
+        body: (
+          <>
+            <P>Formulários de captura permitem que visitantes do seu site ou landing page se cadastrem como leads diretamente na sua conta DizPara. Cada submissão cria um lead automaticamente.</P>
+
+            <Screenshot src="/help/08-formularios.png" alt="Página de formulários do DizPara" caption="Formulários — crie formulários de captura para incorporar no seu site" />
+
+            <H2>Criando um formulário</H2>
+            <Steps items={[
+              'Acesse "Formulários" no menu lateral.',
+              'Clique em "Novo Formulário".',
+              'Dê um nome e selecione quais campos deseja exibir (nome, e-mail, telefone, empresa, etc.).',
+              'Defina quais campos são obrigatórios.',
+              'Personalize a mensagem de confirmação após o envio.',
+              'Clique em "Salvar".',
+              'Copie o código de incorporação (embed) e cole no HTML do seu site.',
+            ]} />
+
+            <H2>Incorporando no site</H2>
+            <P>O código gerado é um iframe ou snippet JavaScript que você pode colar em qualquer página web. O formulário é responsivo e se adapta à largura do contêiner.</P>
+
+            <Callout type="tip">
+              Configure uma Automação para que, quando um lead preencher o formulário, ele seja automaticamente adicionado a um grupo ou receba uma campanha de boas-vindas.
+            </Callout>
+
+            <H2>Link direto do formulário</H2>
+            <P>Além do embed, cada formulário tem uma URL pública que você pode compartilhar por WhatsApp, e-mail ou redes sociais. O link leva para uma página de captura standalone.</P>
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'calendario',
+    label: 'Calendário',
+    icon: CalendarBlank,
+    articles: [
+      {
+        id: 'calendario-visao',
+        title: 'Usando o Calendário',
+        keywords: ['calendário', 'agendamento', 'follow-up', 'lembrete', 'compromisso'],
+        body: (
+          <>
+            <P>O Calendário centraliza seus agendamentos, follow-ups e lembretes de prospecção. Visualize compromissos por dia, semana ou mês e nunca perca um contato importante.</P>
+
+            <Screenshot src="/help/09-calendario.png" alt="Calendário do DizPara" caption="Calendário — gerencie follow-ups e compromissos de prospecção" />
+
+            <H2>Criando um evento</H2>
+            <Steps items={[
+              'Acesse "Calendário" no menu lateral.',
+              'Clique em qualquer data ou no botão "+ Novo evento".',
+              'Preencha o título, data, horário e descrição.',
+              'Associe o evento a um lead (opcional) para vincular ao histórico do contato.',
+              'Ative o lembrete por e-mail se desejar ser notificado antes do evento.',
+              'Salve o evento.',
+            ]} />
+
+            <H2>Visualizações disponíveis</H2>
+            <ul className="space-y-1 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li><strong>Mês</strong>: visão geral com todos os eventos do mês</li>
+              <li><strong>Semana</strong>: horários organizados por dia da semana</li>
+              <li><strong>Dia</strong>: agenda detalhada do dia selecionado</li>
+            </ul>
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'conexoes',
+    label: 'Conexões',
+    icon: PlugsConnected,
+    articles: [
+      {
+        id: 'conexoes-visao',
+        title: 'Visão geral das Conexões',
+        keywords: ['conexões', 'integrações', 'smtp', 'whatsapp', 'instância', 'configurar'],
+        body: (
+          <>
+            <P>Conexões é onde você configura os canais de disparo: servidores de e-mail SMTP e instâncias WhatsApp. Sem essas conexões, não é possível disparar campanhas.</P>
+
+            <Screenshot src="/help/10-conexoes.png" alt="Página de conexões do DizPara" caption="Conexões — configure canais de e-mail e WhatsApp" />
+          </>
+        ),
+      },
+      {
+        id: 'conexoes-smtp',
+        title: 'Configurando e-mail SMTP',
+        keywords: ['smtp', 'e-mail', 'servidor', 'gmail', 'outlook', 'sendgrid', 'porta'],
+        body: (
+          <>
+            <P>Para disparar campanhas de e-mail, você precisa de uma conta de e-mail com acesso SMTP habilitado. O DizPara é compatível com qualquer provedor que suporte SMTP.</P>
+
+            <H2>Provedores testados e configurações</H2>
+            <div className="overflow-x-auto my-4">
+              <table className="w-full text-sm border border-border/60 rounded-xl overflow-hidden">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="text-left px-4 py-3 font-semibold">Provedor</th>
+                    <th className="text-left px-4 py-3 font-semibold">Host SMTP</th>
+                    <th className="text-center px-4 py-3 font-semibold">Porta</th>
+                    <th className="text-left px-4 py-3 font-semibold">Segurança</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40 text-muted-foreground">
+                  <tr><td className="px-4 py-3">Gmail</td><td className="px-4 py-3">smtp.gmail.com</td><td className="px-4 py-3 text-center">587</td><td className="px-4 py-3">TLS/STARTTLS</td></tr>
+                  <tr><td className="px-4 py-3">Outlook / Hotmail</td><td className="px-4 py-3">smtp.office365.com</td><td className="px-4 py-3 text-center">587</td><td className="px-4 py-3">STARTTLS</td></tr>
+                  <tr><td className="px-4 py-3">SendGrid</td><td className="px-4 py-3">smtp.sendgrid.net</td><td className="px-4 py-3 text-center">587</td><td className="px-4 py-3">TLS</td></tr>
+                  <tr><td className="px-4 py-3">Mailgun</td><td className="px-4 py-3">smtp.mailgun.org</td><td className="px-4 py-3 text-center">587</td><td className="px-4 py-3">TLS</td></tr>
+                  <tr><td className="px-4 py-3">Brevo (Sendinblue)</td><td className="px-4 py-3">smtp-relay.brevo.com</td><td className="px-4 py-3 text-center">587</td><td className="px-4 py-3">TLS</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <H2>Configurando o Gmail</H2>
+            <Steps items={[
+              'No Gmail, vá em Configurações → Ver todas as configurações → Encaminhamento e POP/IMAP.',
+              'Habilite o IMAP e salve as alterações.',
+              'Em sua conta Google, acesse Segurança → Verificação em duas etapas (ative se ainda não ativou).',
+              'Em Segurança → Senhas de app, gere uma senha específica para o DizPara.',
+              'No DizPara, vá em Conexões → E-mail → Adicionar configuração.',
+              'Preencha: host = smtp.gmail.com, porta = 587, usuário = seu@gmail.com, senha = a senha de app gerada.',
+              'Clique em "Testar conexão". Se aparecer "Conexão bem-sucedida", salve.',
+            ]} />
+
+            <Callout type="warning">
+              Nunca use a senha principal da sua conta Google no SMTP. Sempre gere uma "senha de app" específica para maior segurança.
+            </Callout>
+          </>
+        ),
+      },
+      {
+        id: 'conexoes-whatsapp',
+        title: 'Conectando WhatsApp',
+        keywords: ['whatsapp', 'qr code', 'instância', 'conectar', 'celular', 'número'],
+        body: (
+          <>
+            <P>Para disparar campanhas de WhatsApp, você precisa conectar um número ao DizPara via QR Code. O número pode ser pessoal ou WhatsApp Business.</P>
+
+            <H2>Como conectar uma instância WhatsApp</H2>
+            <Steps items={[
+              'Acesse Conexões → WhatsApp no menu lateral.',
+              'Clique em "Adicionar Instância" e dê um nome para identificar o número (ex: "WhatsApp Vendas").',
+              'Um QR Code será exibido na tela.',
+              'No celular que deseja conectar, abra o WhatsApp → Menu (⋮) → Dispositivos vinculados → Vincular dispositivo.',
+              'Aponte a câmera para o QR Code exibido no DizPara.',
+              'Aguarde alguns segundos. Quando o status mudar para "Conectado" (ícone verde), está pronto.',
+            ]} />
+
+            <Callout type="warning">
+              O celular precisa ter conexão com a internet para manter o WhatsApp ativo. Se o celular ficar sem bateria ou internet por muito tempo, a sessão pode se desconectar e você precisará reconectar via QR Code.
+            </Callout>
+
+            <H2>Mantendo a conexão ativa</H2>
+            <P>Para evitar desconexões:</P>
+            <ul className="space-y-1 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li>Mantenha o celular sempre carregado e com Wi-Fi ou dados móveis.</li>
+              <li>Não use o modo avião por períodos longos.</li>
+              <li>Prefira usar um celular dedicado para o WhatsApp de negócios.</li>
+              <li>WhatsApp Business tem maior tolerância a volume de mensagens.</li>
+            </ul>
+
+            <H2>Limites por plano</H2>
+            <P>O número de instâncias simultâneas varia por plano: Starter (1 instância), Pro (2 instâncias), Ultra (3 instâncias).</P>
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'faturamento',
+    label: 'Faturamento',
+    icon: CreditCard,
+    articles: [
+      {
+        id: 'faturamento-visao',
+        title: 'Planos e Assinatura',
+        keywords: ['faturamento', 'plano', 'pagamento', 'cartão', 'assinatura', 'cancelar', 'nota fiscal'],
+        body: (
+          <>
+            <P>A página de Faturamento exibe seu plano atual, próxima data de cobrança, histórico de pagamentos e permite fazer upgrade, downgrade ou cancelamento.</P>
+
+            <Screenshot src="/help/11-faturamento.png" alt="Página de faturamento do DizPara" caption="Faturamento — gerencie sua assinatura e histórico de pagamentos" />
+
+            <H2>Gerenciando sua assinatura</H2>
+            <div className="space-y-3 my-4">
+              {[
+                { title: 'Upgrade de plano', desc: 'Clique em "Alterar plano" e selecione o plano desejado. O novo plano entra em vigor imediatamente e o valor é prorateado.' },
+                { title: 'Downgrade de plano', desc: 'O downgrade entra em vigor no próximo ciclo de faturamento. Você mantém os benefícios do plano atual até o fim do período pago.' },
+                { title: 'Cancelamento', desc: 'Cancele a qualquer momento sem multa. O acesso continua até o fim do período já pago.' },
+                { title: 'Histórico de cobranças', desc: 'Todas as faturas ficam disponíveis para download em PDF na seção de histórico.' },
+              ].map(i => (
+                <div key={i.title} className="p-4 rounded-xl bg-muted/30 border border-border/40">
+                  <p className="text-sm font-semibold text-foreground mb-1">{i.title}</p>
+                  <p className="text-xs text-muted-foreground">{i.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            <H2>Pagamento</H2>
+            <P>O pagamento é processado via Stripe (cartão de crédito ou débito). Assinaturas são renovadas automaticamente todo mês. Não aceitamos boleto bancário no momento.</P>
+
+            <H2>Nota fiscal</H2>
+            <P>Notas fiscais eletrônicas são emitidas automaticamente após cada cobrança e enviadas para o e-mail cadastrado na conta.</P>
+
+            <Callout type="info">
+              Caso precise de NF para CNPJ específico, entre em contato com o suporte antes do faturamento. Uma vez emitida, a NF não pode ser alterada.
+            </Callout>
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'configuracoes',
+    label: 'Configurações',
+    icon: Gear,
+    articles: [
+      {
+        id: 'configuracoes-conta',
+        title: 'Configurações da conta',
+        keywords: ['configurações', 'conta', 'perfil', 'senha', 'nome', 'equipe', 'membro'],
+        body: (
+          <>
+            <P>Em Configurações você gerencia o perfil da conta, preferências de notificação, membros da equipe e dados da organização.</P>
+
+            <Screenshot src="/help/12-configuracoes.png" alt="Configurações do DizPara" caption="Configurações — perfil, equipe e preferências da conta" />
+
+            <H2>Perfil e dados pessoais</H2>
+            <P>Atualize seu nome, foto de perfil e e-mail de contato. Para trocar a senha, clique em "Alterar senha" e confirme com a senha atual.</P>
+
+            <H2>Gerenciando equipe</H2>
+            <P>Dependendo do seu plano, você pode convidar membros para colaborar na conta. Cada membro tem uma das seguintes permissões:</P>
+            <div className="space-y-2 my-3">
+              {[
+                { role: 'Owner', desc: 'Acesso total. Pode gerenciar membros, faturamento e configurações da conta.' },
+                { role: 'Admin', desc: 'Acesso total às funcionalidades, exceto cancelamento de assinatura.' },
+                { role: 'Member', desc: 'Acesso às funcionalidades de leads, campanhas e pipeline. Não vê dados de outros membros.' },
+              ].map(r => (
+                <div key={r.role} className="flex gap-3 p-3 rounded-xl bg-muted/30 border border-border/40">
+                  <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-white border border-border text-foreground h-fit">{r.role}</span>
+                  <p className="text-sm text-muted-foreground">{r.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            <H2>Convidando um membro</H2>
+            <Steps items={[
+              'Em Configurações → Equipe, clique em "Convidar membro".',
+              'Informe o e-mail e selecione a permissão.',
+              'Clique em "Enviar convite". O convidado receberá um e-mail com link de acesso.',
+              'Após aceitar o convite, o membro aparecerá na lista com status "Ativo".',
+            ]} />
+
+            <H2>Dados da organização</H2>
+            <P>Atualize o nome da empresa, CNPJ e endereço para que esses dados apareçam nas notas fiscais emitidas automaticamente.</P>
+
+            <Callout type="tip">
+              Mantenha o e-mail da conta sempre atualizado — é para ele que enviamos alertas de limite de cota, confirmações de pagamento e notas fiscais.
+            </Callout>
+          </>
+        ),
       },
     ],
   },
 ]
 
-function Accordion({ q, a }: { q: string; a: string }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="border border-border/60 rounded-2xl overflow-hidden">
-      <button
-        onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between gap-4 px-6 py-4 text-left bg-white hover:bg-muted/40 transition-colors"
-      >
-        <span className="font-semibold text-sm text-foreground">{q}</span>
-        <CaretDown
-          size={16}
-          weight="bold"
-          className="flex-shrink-0 text-muted-foreground transition-transform duration-200"
-          style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)' }}
-        />
-      </button>
-      {open && (
-        <div className="px-6 pb-5 pt-0 bg-white border-t border-border/40">
-          <p className="text-sm text-muted-foreground leading-relaxed">{a}</p>
-        </div>
-      )}
-    </div>
-  )
+/* ─── search helpers ───────────────────────────────────────────────────── */
+
+function flatArticles() {
+  return SECTIONS.flatMap(s => s.articles.map(a => ({ ...a, sectionId: s.id, sectionLabel: s.label })))
 }
 
-// Schema FAQPage gerado a partir do array de FAQs para rich results no Google
-const faqSchema = {
-  '@type': 'FAQPage',
-  mainEntity: faqs.flatMap(cat =>
-    cat.items.map(item => ({
-      '@type': 'Question',
-      name: item.q,
-      acceptedAnswer: { '@type': 'Answer', text: item.a },
-    }))
-  ),
-}
+/* ─── main component ───────────────────────────────────────────────────── */
 
 export default function AjudaPage() {
   useMeta({
-    title: 'Central de Ajuda — Perguntas Frequentes',
-    description: 'Tire suas dúvidas sobre o DizPara. Perguntas frequentes sobre captura de leads do Google Maps, disparos por WhatsApp e e-mail, automações de prospecção B2B e planos.',
+    title: 'Central de Ajuda — DizPara',
+    description: 'Documentação completa do DizPara: captua de leads, campanhas, pipeline, automações, WhatsApp, formulários, calendário e muito mais.',
     canonical: 'https://dizpara.com/ajuda',
-    structuredData: faqSchema,
   })
-  const [search, setSearch] = useState('')
 
-  const filtered = faqs.map(cat => ({
-    ...cat,
-    items: cat.items.filter(
-      item =>
-        item.q.toLowerCase().includes(search.toLowerCase()) ||
-        item.a.toLowerCase().includes(search.toLowerCase())
-    ),
-  })).filter(cat => cat.items.length > 0)
+  const [activeSectionId, setActiveSectionId] = useState(SECTIONS[0].id)
+  const [activeArticleId, setActiveArticleId] = useState(SECTIONS[0].articles[0].id)
+  const [search, setSearch] = useState('')
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [openSections, setOpenSections] = useState<Set<string>>(new Set(SECTIONS.map(s => s.id)))
+  const contentRef = useRef<HTMLDivElement>(null)
+
+  const searchResults = useMemo(() => {
+    if (!search.trim()) return []
+    const q = search.toLowerCase()
+    return flatArticles().filter(a =>
+      a.title.toLowerCase().includes(q) ||
+      a.keywords.some(k => k.includes(q))
+    )
+  }, [search])
+
+  function navigate(sectionId: string, articleId: string) {
+    setActiveSectionId(sectionId)
+    setActiveArticleId(articleId)
+    setSearch('')
+    setSidebarOpen(false)
+    contentRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const activeSection = SECTIONS.find(s => s.id === activeSectionId)!
+  const activeArticle = activeSection?.articles.find(a => a.id === activeArticleId) ?? activeSection?.articles[0]
+
+  function toggleSection(id: string) {
+    setOpenSections(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  // close sidebar on outside click (mobile)
+  useEffect(() => {
+    if (!sidebarOpen) return
+    const handler = (e: MouseEvent) => {
+      const sidebar = document.getElementById('help-sidebar')
+      if (sidebar && !sidebar.contains(e.target as Node)) setSidebarOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [sidebarOpen])
+
+  const Sidebar = () => (
+    <nav id="help-sidebar" className="flex flex-col h-full overflow-y-auto">
+      {/* search */}
+      <div className="p-4 border-b border-border/40">
+        <div className="relative">
+          <MagnifyingGlass size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Buscar na ajuda..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-full h-9 pl-8 pr-3 rounded-lg bg-muted/50 border border-border/60 text-sm outline-none focus:border-cyan-400 transition-colors placeholder:text-muted-foreground"
+          />
+          {search && (
+            <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* search results */}
+      {search.trim() ? (
+        <div className="p-3 flex-1 overflow-y-auto">
+          {searchResults.length === 0 ? (
+            <p className="text-xs text-muted-foreground text-center py-6">Nenhum resultado para "{search}"</p>
+          ) : (
+            <ul className="space-y-1">
+              {searchResults.map(a => (
+                <li key={a.id}>
+                  <button
+                    onClick={() => navigate(a.sectionId, a.id)}
+                    className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-muted/60 transition-colors"
+                  >
+                    <p className="text-sm font-medium text-foreground truncate">{a.title}</p>
+                    <p className="text-xs text-muted-foreground">{a.sectionLabel}</p>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto p-3 space-y-1">
+          {SECTIONS.map(section => {
+            const Icon = section.icon
+            const isOpen = openSections.has(section.id)
+            return (
+              <div key={section.id}>
+                <button
+                  onClick={() => toggleSection(section.id)}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-muted/50 transition-colors text-left"
+                >
+                  <Icon size={15} className="flex-shrink-0 text-muted-foreground" />
+                  <span className="text-sm font-semibold text-foreground flex-1">{section.label}</span>
+                  <CaretDown size={12} className={`text-muted-foreground transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {isOpen && (
+                  <ul className="ml-4 mt-0.5 space-y-0.5 border-l border-border/40 pl-3">
+                    {section.articles.map(article => {
+                      const isActive = article.id === activeArticleId
+                      return (
+                        <li key={article.id}>
+                          <button
+                            onClick={() => navigate(section.id, article.id)}
+                            className={`w-full text-left px-2 py-1.5 rounded-md text-sm transition-colors ${
+                              isActive
+                                ? 'font-semibold text-cyan-600 bg-cyan-50'
+                                : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
+                            }`}
+                          >
+                            {article.title}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* contact footer */}
+      <div className="p-4 border-t border-border/40 space-y-2">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Precisa de mais ajuda?</p>
+        <a
+          href="mailto:contato@vnone.com.br"
+          className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <Envelope size={13} /> contato@vnone.com.br
+        </a>
+        <a
+          href="https://wa.me/5581987348633"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 text-xs text-green-600 hover:text-green-700 transition-colors"
+        >
+          <WhatsappLogo size={13} weight="fill" /> WhatsApp de suporte
+        </a>
+      </div>
+    </nav>
+  )
 
   return (
     <PublicLayout>
       {/* Hero */}
-      <section className="py-20 relative overflow-hidden" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>
+      <section className="py-14 relative overflow-hidden" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>
         <div className="absolute inset-0 opacity-10 pointer-events-none" style={{
           backgroundImage: 'linear-gradient(rgba(9,192,224,0.2) 1px, transparent 1px), linear-gradient(90deg, rgba(9,192,224,0.2) 1px, transparent 1px)',
           backgroundSize: '40px 40px',
         }} />
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
-          <div className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-6" style={{ background: 'rgba(9,192,224,0.15)', border: '1px solid rgba(9,192,224,0.3)' }}>
-            <ChatCircleDots size={28} weight="fill" className="text-cyan-400" />
-          </div>
-          <h1 className="text-3xl sm:text-5xl font-extrabold text-white mb-4">Central de Ajuda</h1>
-          <p className="text-white/60 text-lg mb-8">Encontre respostas para as dúvidas mais frequentes sobre o DizPara.</p>
-
-          {/* Search */}
-          <div className="relative max-w-xl mx-auto">
-            <MagnifyingGlass size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Buscar na central de ajuda..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full h-12 pl-11 pr-4 rounded-2xl bg-white text-sm text-foreground outline-none border-2 border-transparent focus:border-cyan-400 transition-colors"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* FAQ */}
-      <section className="py-16 bg-muted/30">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6">
-          {filtered.length === 0 ? (
-            <div className="text-center py-12">
-              <p className="text-muted-foreground">Nenhum resultado para "{search}".</p>
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 relative z-10">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: 'rgba(9,192,224,0.15)', border: '1px solid rgba(9,192,224,0.3)' }}>
+              <ChatCircleDots size={22} weight="fill" className="text-cyan-400" />
             </div>
-          ) : (
-            filtered.map(cat => (
-              <div key={cat.category} className="mb-10">
-                <h2 className="text-xs font-black uppercase tracking-widest mb-4" style={{ color: '#09C0E0' }}>{cat.category}</h2>
-                <div className="space-y-2">
-                  {cat.items.map(item => (
-                    <Accordion key={item.q} q={item.q} a={item.a} />
-                  ))}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Central de Ajuda</h1>
+          </div>
+          <p className="text-white/60 text-base max-w-xl">
+            Guias detalhados, passo a passo e dicas para aproveitar ao máximo o DizPara.
+          </p>
 
-      {/* Contact CTA */}
-      <section className="py-16 bg-white border-t border-border">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 text-center">
-          <h2 className="text-2xl font-bold text-foreground mb-2">Não encontrou o que procurava?</h2>
-          <p className="text-muted-foreground mb-8">Nossa equipe responde em até 24 horas úteis.</p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <a
-              href="mailto:contato@vnone.com.br"
-              className="inline-flex items-center gap-2 h-12 px-6 rounded-xl font-bold text-sm text-white transition-all"
-              style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
-            >
-              <Envelope size={16} weight="fill" />
-              Enviar e-mail
-            </a>
-            <a
-              href="https://wa.me/5581987348633"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 h-12 px-6 rounded-xl font-bold text-sm border-2 transition-all"
-              style={{ borderColor: '#25d366', color: '#25d366' }}
-            >
-              <WhatsappLogo size={16} weight="fill" />
-              WhatsApp
-            </a>
+          {/* Quick nav pills */}
+          <div className="flex flex-wrap gap-2 mt-6">
+            {SECTIONS.slice(0, 6).map(s => {
+              const Icon = s.icon
+              return (
+                <button
+                  key={s.id}
+                  onClick={() => navigate(s.id, s.articles[0].id)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white/80 hover:text-white transition-colors"
+                  style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)' }}
+                >
+                  <Icon size={12} />
+                  {s.label}
+                </button>
+              )
+            })}
           </div>
         </div>
       </section>
+
+      {/* Main layout */}
+      <div className="flex max-w-7xl mx-auto min-h-[calc(100vh-300px)]">
+
+        {/* Mobile sidebar overlay */}
+        {sidebarOpen && (
+          <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setSidebarOpen(false)} />
+        )}
+
+        {/* Sidebar */}
+        <aside
+          className={`
+            fixed top-0 left-0 h-full w-72 bg-white border-r border-border z-50 flex flex-col
+            lg:static lg:z-auto lg:h-auto lg:flex lg:w-64 xl:w-72
+            transition-transform duration-300
+            ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+          `}
+          style={{ maxHeight: '100vh' }}
+        >
+          <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 lg:hidden">
+            <span className="font-bold text-sm text-foreground">Navegação</span>
+            <button onClick={() => setSidebarOpen(false)} className="text-muted-foreground hover:text-foreground">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="hidden lg:flex items-center gap-2 px-4 py-3 border-b border-border/40">
+            <ChatCircleDots size={16} weight="fill" className="text-cyan-500" />
+            <span className="font-bold text-sm text-foreground">Central de Ajuda</span>
+          </div>
+          <Sidebar />
+        </aside>
+
+        {/* Content area */}
+        <main ref={contentRef} className="flex-1 overflow-y-auto">
+          {/* Mobile top bar */}
+          <div className="flex items-center gap-3 px-4 py-3 border-b border-border/40 lg:hidden bg-white sticky top-0 z-10">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="p-2 rounded-lg hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+            >
+              <List size={20} />
+            </button>
+            <div className="text-sm">
+              <span className="text-muted-foreground">{activeSection?.label}</span>
+              <span className="text-muted-foreground mx-1">›</span>
+              <span className="font-medium text-foreground">{activeArticle?.title}</span>
+            </div>
+          </div>
+
+          <div className="max-w-3xl mx-auto px-6 py-8">
+            {/* Breadcrumb */}
+            <div className="hidden lg:flex items-center gap-1.5 text-xs text-muted-foreground mb-6">
+              <span>Ajuda</span>
+              <CaretRight size={10} />
+              <span>{activeSection?.label}</span>
+              <CaretRight size={10} />
+              <span className="text-foreground font-medium">{activeArticle?.title}</span>
+            </div>
+
+            {/* Article header */}
+            <div className="mb-6">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground mb-2">{activeArticle?.title}</h1>
+              <div className="flex items-center gap-2">
+                <span className="text-xs px-2 py-0.5 rounded-full font-medium text-cyan-700 bg-cyan-50 border border-cyan-200">
+                  {activeSection?.label}
+                </span>
+              </div>
+            </div>
+
+            {/* Article content */}
+            <div className="prose-sm max-w-none">
+              {activeArticle?.body}
+            </div>
+
+            {/* Article navigation */}
+            <div className="mt-12 pt-6 border-t border-border/40 grid grid-cols-2 gap-4">
+              {(() => {
+                const all = flatArticles()
+                const idx = all.findIndex(a => a.id === activeArticleId)
+                const prev = idx > 0 ? all[idx - 1] : null
+                const next = idx < all.length - 1 ? all[idx + 1] : null
+                return (
+                  <>
+                    {prev ? (
+                      <button onClick={() => navigate(prev.sectionId, prev.id)} className="flex items-center gap-2 p-3 rounded-xl border border-border/60 hover:border-cyan-300 hover:bg-cyan-50/50 transition-all text-left group">
+                        <ArrowLeft size={16} className="text-muted-foreground group-hover:text-cyan-600 flex-shrink-0" />
+                        <div>
+                          <p className="text-xs text-muted-foreground">Anterior</p>
+                          <p className="text-sm font-medium text-foreground group-hover:text-cyan-700 line-clamp-1">{prev.title}</p>
+                        </div>
+                      </button>
+                    ) : <div />}
+                    {next ? (
+                      <button onClick={() => navigate(next.sectionId, next.id)} className="flex items-center gap-2 p-3 rounded-xl border border-border/60 hover:border-cyan-300 hover:bg-cyan-50/50 transition-all text-right justify-end group">
+                        <div>
+                          <p className="text-xs text-muted-foreground">Próximo</p>
+                          <p className="text-sm font-medium text-foreground group-hover:text-cyan-700 line-clamp-1">{next.title}</p>
+                        </div>
+                        <ArrowRight size={16} className="text-muted-foreground group-hover:text-cyan-600 flex-shrink-0" />
+                      </button>
+                    ) : <div />}
+                  </>
+                )
+              })()}
+            </div>
+
+            {/* Contact CTA */}
+            <div className="mt-10 p-6 rounded-2xl bg-gradient-to-br from-slate-50 to-cyan-50 border border-border/60 text-center">
+              <p className="text-sm font-semibold text-foreground mb-1">Ainda tem dúvidas?</p>
+              <p className="text-xs text-muted-foreground mb-4">Nossa equipe responde em até 24 horas úteis.</p>
+              <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                <a
+                  href="mailto:contato@vnone.com.br"
+                  className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg font-semibold text-xs text-white transition-all"
+                  style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                >
+                  <Envelope size={13} weight="fill" />
+                  Enviar e-mail
+                </a>
+                <a
+                  href="https://wa.me/5581987348633"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg font-semibold text-xs border-2 transition-all"
+                  style={{ borderColor: '#25d366', color: '#25d366' }}
+                >
+                  <WhatsappLogo size={13} weight="fill" />
+                  WhatsApp
+                </a>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
     </PublicLayout>
   )
 }
