@@ -132,6 +132,7 @@ function NotificationBell() {
     },
     enabled: !!org?.id && !!user?.id,
     refetchInterval: 60_000,
+    networkMode: 'always',
   })
 
   const unreadCount = notifications.filter(n => !n.read).length

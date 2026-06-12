@@ -112,41 +112,62 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     let ignore = false
 
     async function load() {
-      // Uma única chamada ao banco retorna profile + org + subscription via JOIN,
-      // eliminando o waterfall de 2 round trips sequenciais (300-500ms economizados).
-      const { data, error } = await supabase.rpc('get_my_org_context')
+      // Garante que setLoading(false) sempre é chamado mesmo se a RPC travar na rede.
+      // Sem isso, uma conexão instável deixa loading=true para sempre, bloqueando o app.
+      let resolved = false
 
-      if (ignore) return
+      const timeoutId = setTimeout(() => {
+        if (!resolved && !ignore) {
+          resolved = true
+          setLoading(false)
+        }
+      }, 8000)
 
-      if (error || !data) {
+      try {
+        // Uma única chamada ao banco retorna profile + org + subscription via JOIN,
+        // eliminando o waterfall de 2 round trips sequenciais (300-500ms economizados).
+        const { data, error } = await supabase.rpc('get_my_org_context')
+        clearTimeout(timeoutId)
+
+        if (resolved || ignore) return
+        resolved = true
+
+        if (error || !data) {
+          setLoading(false)
+          return
+        }
+
+        const ctx = data as { profile: DbProfile | null; org: DbOrganization | null; subscription: DbSubscription | null }
+        const profile = ctx.profile
+        const orgData = ctx.org
+        const subData = ctx.subscription
+
+        if (!profile) {
+          setLoading(false)
+          return
+        }
+
+        setProfile(profile)
+        setOrg(orgData ?? null)
+        setSubscription(subData ?? null)
         setLoading(false)
-        return
-      }
 
-      const ctx = data as { profile: DbProfile | null; org: DbOrganization | null; subscription: DbSubscription | null }
-      const profile = ctx.profile
-      const orgData = ctx.org
-      const subData = ctx.subscription
+        if (orgData) {
+          Sentry.setTag('org_id', orgData.id)
+          Sentry.setTag('org_plan', orgData.plan)
+        }
 
-      if (!profile) {
-        setLoading(false)
-        return
-      }
-
-      setProfile(profile)
-      setOrg(orgData ?? null)
-      setSubscription(subData ?? null)
-      setLoading(false)
-
-      if (orgData) {
-        Sentry.setTag('org_id', orgData.id)
-        Sentry.setTag('org_plan', orgData.plan)
-      }
-
-      // Inicializa o ref com o plano atual para que mudanças futuras via Realtime
-      // possam ser comparadas. Não dispara notificação no carregamento inicial.
-      if (orgData?.plan && prevPlanRef.current === undefined) {
-        prevPlanRef.current = orgData.plan as Plan
+        // Inicializa o ref com o plano atual para que mudanças futuras via Realtime
+        // possam ser comparadas. Não dispara notificação no carregamento inicial.
+        if (orgData?.plan && prevPlanRef.current === undefined) {
+          prevPlanRef.current = orgData.plan as Plan
+        }
+      } catch {
+        clearTimeout(timeoutId)
+        if (!resolved && !ignore) {
+          resolved = true
+          setLoading(false)
+        }
       }
     }
 

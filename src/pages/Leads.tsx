@@ -726,7 +726,7 @@ export default function LeadsPage() {
   const favoriteCount = userFavData?.length ?? 0
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, userFavData?.length],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favoriteFilter ? (userFavData?.map(f => f.leadId).sort().join(',') ?? '') : null],
     queryFn: async () => {
       // Favoritos: retorna vazio imediatamente sem chamada ao banco
       if (favoriteFilter && userFavSet.size === 0) {
