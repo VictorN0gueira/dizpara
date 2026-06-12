@@ -46,6 +46,11 @@ const FREQ_DAYS: Record<Frequency, number> = { diaria: 1, semanal: 7, quinzenal:
 function frequencyLabel(f: Frequency): string {
   return f === 'diaria' ? 'Diária' : f === 'quinzenal' ? 'Quinzenal' : 'Semanal'
 }
+function frequencyDescription(f: Frequency): string {
+  return f === 'diaria' ? 'Todo dia às 8h da manhã'
+    : f === 'quinzenal' ? 'A cada 15 dias, às 8h da manhã'
+    : 'Toda semana, às 8h da manhã'
+}
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
@@ -293,7 +298,7 @@ export default function RadarPage() {
                 <p className="text-[9px] font-black uppercase tracking-widest text-white/45">Varredura</p>
                 <div className="flex items-center gap-2 text-white/80">
                   <Clock size={13} />
-                  <span className="text-[11px]">{frequencyLabel(frequency)}, automática</span>
+                  <span className="text-[11px]">{frequencyDescription(frequency)}</span>
                 </div>
               </div>
             </div>
@@ -343,7 +348,7 @@ export default function RadarPage() {
                       </button>
                     ))}
                   </div>
-                  <p className="text-[11px] text-muted-foreground">Com que frequência o Radar busca negócios novos para este monitor.</p>
+                  <p className="text-[11px] text-muted-foreground">{frequencyDescription(frequency)} — as oportunidades já estarão na Caixa quando você começar o dia.</p>
                 </div>
 
                 <div className="space-y-2">

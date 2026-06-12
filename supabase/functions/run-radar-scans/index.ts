@@ -85,9 +85,13 @@ Deno.serve(async (req: Request) => {
         continue
       }
 
-      // next_scan_at avança pelo intervalo do monitor (mesmo se pular), evitando loop.
+      // Agenda a próxima varredura para as 08:00 BRT (11:00 UTC) do dia-alvo
+      // (now + intervalo). Ancorar num horário fixo dá previsibilidade ("toda
+      // manhã / toda semana de manhã") em vez de depender da hora em que rodou.
       const intervalDays = m.scan_interval_days > 0 ? m.scan_interval_days : 7
-      const nextScan = new Date(Date.now() + intervalDays * 86_400_000).toISOString()
+      const target = new Date(Date.now() + intervalDays * 86_400_000)
+      target.setUTCHours(11, 0, 0, 0) // 08:00 America/Sao_Paulo (UTC-3)
+      const nextScan = target.toISOString()
 
       try {
         // Freio 1: assinatura precisa estar ativa
