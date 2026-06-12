@@ -55,6 +55,16 @@ Deno.serve(async (req: Request) => {
 
   if (!email || !password || !name) return json({ error: 'Campos obrigatórios ausentes' }, 400, origin)
 
+  // Validação de senha no SERVIDOR (não confiar apenas no zod do frontend, que é
+  // burlável chamando o endpoint direto). 72 = limite do bcrypt usado pelo Supabase.
+  if (password.length < 8) return json({ error: 'A senha deve ter ao menos 8 caracteres.' }, 400, origin)
+  if (password.length > 72) return json({ error: 'A senha é muito longa (máximo 72 caracteres).' }, 400, origin)
+
+  // Validação básica de e-mail (formato + bloqueia CRLF/header injection)
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return json({ error: 'E-mail inválido.' }, 400, origin)
+  }
+
   const sbService = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -88,16 +98,14 @@ Deno.serve(async (req: Request) => {
   const authData = await authRes.json()
 
   if (!authRes.ok) {
-    const isAlreadyRegistered = /already registered|already exists/i.test(
-      authData.msg ?? authData.message ?? '',
-    )
+    // Anti-enumeração: resposta IDÊNTICA (mesma mensagem e mesmo status 400) quer o
+    // e-mail já exista ou os dados sejam inválidos. Antes, a mensagem específica
+    // "este e-mail já possui conta" + o status distinto permitiam a um atacante
+    // enumerar quais e-mails têm conta no DizPara. A mensagem orienta o usuário a
+    // logar/recuperar sem CONFIRMAR a existência da conta.
     return json(
-      {
-        error: isAlreadyRegistered
-          ? 'Este e-mail já possui uma conta. Faça login ou redefina sua senha.'
-          : 'Erro ao criar conta. Verifique os dados e tente novamente.',
-      },
-      authRes.status,
+      { error: 'Não foi possível concluir o cadastro. Se você já tem uma conta, faça login ou redefina sua senha.' },
+      400,
       origin,
     )
   }

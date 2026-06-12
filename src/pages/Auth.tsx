@@ -266,13 +266,6 @@ export default function AuthPage() {
         toast.error(body.error ?? 'Erro ao criar conta')
         return
       }
-      // Restaurar sessão se retornada (confirmação de email desabilitada)
-      if (body.access_token) {
-        await supabase.auth.setSession({
-          access_token: body.access_token,
-          refresh_token: body.refresh_token,
-        })
-      }
       // Registrar aceite dos termos (profile criado pelo trigger no signup)
       if (body.user?.id) {
         await db.from('profiles').update({
@@ -280,6 +273,19 @@ export default function AuthPage() {
           terms_version: '2026-05-accept',
         }).eq('id', body.user.id)
       }
+      // Confirmação de e-mail está desabilitada (enable_confirmations=false): o
+      // signup já retorna a sessão. Fazemos login imediato — setar a sessão dispara
+      // o redirect automático para o dashboard (mesmo fluxo do handleLogin). NÃO
+      // mostramos a tela "Confirme seu e-mail" pois nenhum e-mail de confirmação é
+      // enviado — ela só faria sentido se confirmations fosse reativado no futuro.
+      if (body.access_token) {
+        await supabase.auth.setSession({
+          access_token: body.access_token,
+          refresh_token: body.refresh_token,
+        })
+        return
+      }
+      // Fallback: sem token = confirmação de e-mail exigida (fluxo futuro).
       setEmailSent('signup')
     } catch {
       toast.error('Erro de conexão. Tente novamente.')
