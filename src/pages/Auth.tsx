@@ -539,9 +539,10 @@ export default function AuthPage() {
                             rightSlot={
                               <button
                                 type="button"
+                                aria-label={showPassword ? 'Esconder senha' : 'Mostrar senha'}
                                 onClick={() => setShowPassword(!showPassword)}
                                 className="transition-colors"
-                                style={{ color: 'rgba(255,255,255,0.4)' }}
+                                style={{ color: 'rgba(255,255,255,0.55)' }}
                               >
                                 {showPassword ? <EyeSlash size={16} /> : <Eye size={16} />}
                               </button>

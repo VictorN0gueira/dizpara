@@ -1230,11 +1230,11 @@ export default function LandingPage() {
           {/* Comparison table (Trocô-style) */}
           <div className="max-w-4xl mx-auto">
             <h3 className="text-lg font-bold text-center mb-6 text-foreground">Comparativo detalhado de planos</h3>
-            <div className="rounded-2xl border border-border/60 overflow-hidden">
-              <table className="w-full text-sm">
+            <div className="rounded-2xl border border-border/60 overflow-x-auto">
+              <table className="w-full text-sm min-w-[640px]">
                 <thead>
                   <tr style={{ background: 'linear-gradient(90deg, #0A0A93, #050550)' }}>
-                    <th className="text-left px-6 py-4 text-white/60 font-medium text-xs uppercase tracking-wide w-2/5">Funcionalidade</th>
+                    <th className="text-left px-6 py-4 text-white/75 font-medium text-xs uppercase tracking-wide w-2/5">Funcionalidade</th>
                     <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Básico</th>
                     <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Starter</th>
                     <th className="text-center px-4 py-4 font-bold text-xs uppercase tracking-wide" style={{ color: '#BCE34F' }}>Pro</th>

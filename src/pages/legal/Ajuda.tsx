@@ -940,8 +940,8 @@ function flatArticles() {
 
 export default function AjudaPage() {
   useMeta({
-    title: 'Central de Ajuda — DizPara',
-    description: 'Documentação completa do DizPara: captua de leads, campanhas, pipeline, automações, WhatsApp, formulários, calendário e muito mais.',
+    title: 'Central de Ajuda',
+    description: 'Documentação completa do DizPara: captura de leads, campanhas, pipeline, automações, WhatsApp, formulários, calendário e muito mais.',
     canonical: 'https://dizpara.com/ajuda',
   })
 
