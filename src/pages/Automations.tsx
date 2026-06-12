@@ -895,7 +895,7 @@ export default function AutomationsPage() {
   const { data: triggers, isLoading } = useQuery<DbTrigger[]>({
     queryKey: ['triggers', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from('triggers').select('*').order('created_at', { ascending: false })
+      const { data, error } = await supabase.from('triggers').select('*').eq('org_id', org!.id).order('created_at', { ascending: false })
       if (error) throw error
       return (data ?? []) as DbTrigger[]
     },
