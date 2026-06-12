@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   MagnifyingGlass, MapPin, Plus, Trash, CircleNotch, X, Check, CheckCircle,
@@ -17,6 +18,7 @@ interface Monitor {
   query: string
   location: string
   max_per_scan: number
+  scan_interval_days: number
   active: boolean
   last_scan_at: string | null
   created_at: string
@@ -37,6 +39,12 @@ interface Opportunity {
 
 const PLAN_LABELS: Record<string, string> = {
   basico: 'Básico', inicial: 'Starter', pro: 'Pro', business: 'Business',
+}
+
+type Frequency = 'diaria' | 'semanal' | 'quinzenal'
+const FREQ_DAYS: Record<Frequency, number> = { diaria: 1, semanal: 7, quinzenal: 14 }
+function frequencyLabel(f: Frequency): string {
+  return f === 'diaria' ? 'Diária' : f === 'quinzenal' ? 'Quinzenal' : 'Semanal'
 }
 
 function timeAgo(iso: string): string {
@@ -82,6 +90,7 @@ export default function RadarPage() {
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState('')
   const [maxPerScan, setMaxPerScan] = useState(15)
+  const [frequency, setFrequency] = useState<Frequency>('semanal')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [page, setPage] = useState(0)
 
@@ -93,7 +102,7 @@ export default function RadarPage() {
     enabled: !!orgId,
     queryFn: async (): Promise<Monitor[]> => {
       const { data, error } = await db.from('radar_monitors')
-        .select('id, query, location, max_per_scan, active, last_scan_at, created_at')
+        .select('id, query, location, max_per_scan, scan_interval_days, active, last_scan_at, created_at')
         .eq('org_id', orgId)
         .order('created_at', { ascending: false })
       if (error) throw error
@@ -141,12 +150,13 @@ export default function RadarPage() {
       const { error } = await db.from('radar_monitors').insert({
         org_id: orgId, created_by: user?.id ?? null,
         query: q, location: loc, max_per_scan: maxPerScan, active: true,
+        scan_interval_days: FREQ_DAYS[frequency],
       })
       if (error) throw error
     },
     onSuccess: () => {
       toast.success('Monitor criado! O Radar vai buscar negócios novos automaticamente.')
-      setShowForm(false); setQuery(''); setLocation(''); setMaxPerScan(15)
+      setShowForm(false); setQuery(''); setLocation(''); setMaxPerScan(15); setFrequency('semanal')
       qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] })
     },
     onError: (e: unknown) => {
@@ -264,47 +274,99 @@ export default function RadarPage() {
         </div>
       )}
 
-      {/* Form novo monitor */}
-      {showForm && (
-        <div className="rounded-2xl border border-border/60 bg-white p-5 mb-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-bold text-sm text-foreground">Novo monitor</h2>
-            <button onClick={() => setShowForm(false)} aria-label="Fechar" className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-muted-foreground mb-1 block">Nicho / categoria</label>
-              <input
-                value={query} onChange={e => setQuery(e.target.value)}
-                placeholder="Ex.: clínica odontológica"
-                className="w-full h-10 px-3 rounded-lg border border-border/60 text-sm outline-none focus:border-cyan-400"
-              />
+      {/* Modal novo monitor (estilo card — painel azul + formulário) */}
+      {showForm && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowForm(false)} />
+          <div className="relative flex w-full max-w-[720px] max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+
+            {/* Painel esquerdo (preview) */}
+            <div className="hidden sm:flex w-52 flex-shrink-0 flex-col p-6" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>
+              <div className="flex flex-col items-center gap-2 mb-8 pt-2">
+                <div className="w-16 h-16 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(9,192,224,0.18)', border: '2px solid rgba(9,192,224,0.35)' }}>
+                  <Broadcast size={30} weight="fill" className="text-cyan-300" />
+                </div>
+                <p className="font-bold text-sm text-center mt-1 leading-snug text-white">{query.trim() || 'Novo monitor'}</p>
+                <p className="text-[11px] text-center text-white/60">{location.trim() || 'Radar de Oportunidades'}</p>
+              </div>
+              <div className="mt-auto flex flex-col gap-1.5">
+                <p className="text-[9px] font-black uppercase tracking-widest text-white/45">Varredura</p>
+                <div className="flex items-center gap-2 text-white/80">
+                  <Clock size={13} />
+                  <span className="text-[11px]">{frequencyLabel(frequency)}, automática</span>
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="text-xs font-semibold text-muted-foreground mb-1 block">Cidade / região</label>
-              <input
-                value={location} onChange={e => setLocation(e.target.value)}
-                placeholder="Ex.: Recife PE"
-                className="w-full h-10 px-3 rounded-lg border border-border/60 text-sm outline-none focus:border-cyan-400"
-              />
+
+            {/* Painel direito (formulário) */}
+            <div className="flex-1 flex flex-col bg-card min-w-0">
+              <div className="flex items-center justify-between px-7 pt-6 pb-5 border-b flex-shrink-0">
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="w-5 h-5 rounded-md flex items-center justify-center" style={{ background: 'rgba(9,192,224,0.15)' }}>
+                      <Broadcast size={12} className="text-cyan-500" />
+                    </div>
+                    <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Novo monitor do Radar</span>
+                  </div>
+                  <h3 className="text-lg font-bold">Criar monitor</h3>
+                </div>
+                <button onClick={() => setShowForm(false)} aria-label="Fechar" className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"><X size={17} /></button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin space-y-5">
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Nicho / categoria *</label>
+                  <input
+                    value={query} onChange={e => setQuery(e.target.value)}
+                    placeholder="Ex.: clínica odontológica"
+                    className="w-full h-10 px-3 rounded-lg border border-border/60 text-sm outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Cidade / região *</label>
+                  <input
+                    value={location} onChange={e => setLocation(e.target.value)}
+                    placeholder="Ex.: Recife PE"
+                    className="w-full h-10 px-3 rounded-lg border border-border/60 text-sm outline-none focus:border-cyan-400"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Frequência da varredura</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['diaria', 'semanal', 'quinzenal'] as const).map(f => (
+                      <button
+                        key={f} type="button" onClick={() => setFrequency(f)}
+                        className={`h-9 rounded-lg text-xs font-semibold border transition-all ${frequency === f ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : 'border-border/60 text-muted-foreground hover:bg-muted'}`}
+                      >
+                        {frequencyLabel(f)}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">Com que frequência o Radar busca negócios novos para este monitor.</p>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">
+                    Máximo de leads por varredura: <span className="text-foreground font-bold">{maxPerScan}</span>
+                  </label>
+                  <input type="range" min={5} max={50} step={5} value={maxPerScan}
+                    onChange={e => setMaxPerScan(Number(e.target.value))} className="w-full accent-cyan-500" />
+                  <p className="text-[11px] text-muted-foreground">Controla quanto da sua cota mensal cada varredura pode consumir.</p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between px-7 py-4 border-t flex-shrink-0">
+                <button type="button" onClick={() => setShowForm(false)} className="text-sm text-muted-foreground hover:text-foreground transition-colors">Cancelar</button>
+                <Button onClick={() => createMonitor.mutate()} disabled={createMonitor.isPending}>
+                  {createMonitor.isPending ? <CircleNotch size={16} className="animate-spin" /> : <Check size={16} weight="bold" />}
+                  Criar monitor
+                </Button>
+              </div>
             </div>
           </div>
-          <div className="mt-3">
-            <label className="text-xs font-semibold text-muted-foreground mb-1 block">
-              Máximo de leads novos por varredura: <span className="text-foreground font-bold">{maxPerScan}</span>
-            </label>
-            <input type="range" min={5} max={50} step={5} value={maxPerScan}
-              onChange={e => setMaxPerScan(Number(e.target.value))} className="w-full accent-cyan-500" />
-            <p className="text-[11px] text-muted-foreground mt-1">Controla quanto da sua cota cada varredura pode consumir.</p>
-          </div>
-          <div className="flex justify-end gap-2 mt-4">
-            <Button variant="ghost" onClick={() => setShowForm(false)}>Cancelar</Button>
-            <Button onClick={() => createMonitor.mutate()} disabled={createMonitor.isPending}>
-              {createMonitor.isPending ? <CircleNotch size={16} className="animate-spin" /> : <Check size={16} weight="bold" />}
-              Criar monitor
-            </Button>
-          </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Monitores ativos */}
@@ -328,6 +390,9 @@ export default function RadarPage() {
                   <div className="min-w-0">
                     <p className="font-semibold text-sm text-foreground truncate" title={m.query}>{m.query}</p>
                     <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5"><MapPin size={11} /> {m.location}</p>
+                    <span className="inline-flex items-center gap-1 mt-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-100">
+                      <Clock size={10} weight="fill" /> {frequencyLabel((m.scan_interval_days === 1 ? 'diaria' : m.scan_interval_days === 14 ? 'quinzenal' : 'semanal'))}
+                    </span>
                   </div>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${m.active ? 'bg-green-100 text-green-700' : 'bg-zinc-100 text-zinc-500'}`}>
                     {m.active ? 'Ativo' : 'Pausado'}

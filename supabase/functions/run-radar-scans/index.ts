@@ -16,13 +16,13 @@ interface RadarMonitor {
   query: string
   location: string
   max_per_scan: number
+  scan_interval_days: number
 }
 
 // Poucos monitores por chamada para não estourar o timeout da Edge Function.
-// Como cada monitor só fica "due" 1x/semana (next_scan_at), o cron pode rodar
-// com frequência e ir drenando a fila aos poucos.
+// Cada monitor só fica "due" conforme seu scan_interval_days, então o cron pode
+// rodar com frequência e ir drenando a fila aos poucos.
 const MAX_BATCH = 3
-const SCAN_INTERVAL_DAYS = 7
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
@@ -55,7 +55,7 @@ Deno.serve(async (req: Request) => {
     // Monitores ativos e vencidos
     const { data: due } = await supabase
       .from('radar_monitors')
-      .select('id, org_id, query, location, max_per_scan')
+      .select('id, org_id, query, location, max_per_scan, scan_interval_days')
       .eq('active', true)
       .eq('scanning', false)
       .lte('next_scan_at', nowIso)
@@ -85,8 +85,9 @@ Deno.serve(async (req: Request) => {
         continue
       }
 
-      // next_scan_at sempre avança +7d (mesmo se pular), evitando varrer em loop.
-      const nextScan = new Date(Date.now() + SCAN_INTERVAL_DAYS * 86_400_000).toISOString()
+      // next_scan_at avança pelo intervalo do monitor (mesmo se pular), evitando loop.
+      const intervalDays = m.scan_interval_days > 0 ? m.scan_interval_days : 7
+      const nextScan = new Date(Date.now() + intervalDays * 86_400_000).toISOString()
 
       try {
         // Freio 1: assinatura precisa estar ativa
