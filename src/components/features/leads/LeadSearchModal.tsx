@@ -806,50 +806,57 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
                   {/* ── Histórico de buscas ── */}
                   {historyLoaded && (
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-1.5">
-                        <ClockCounterClockwise size={12} className="text-muted-foreground" weight="fill" />
+                    <div className="rounded-xl border border-border/50 overflow-hidden">
+                      {/* Cabeçalho fixo */}
+                      <div className="flex items-center gap-1.5 px-3 py-2 bg-muted/40 border-b border-border/40">
+                        <ClockCounterClockwise size={11} className="text-muted-foreground" weight="fill" />
                         <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
                           Buscas recentes
                         </span>
+                        {searchHistory.length > 0 && (
+                          <span className="ml-auto text-[9px] text-muted-foreground/60">
+                            {searchHistory.length} {searchHistory.length === 1 ? 'busca' : 'buscas'}
+                          </span>
+                        )}
                       </div>
 
-                      {searchHistory.length === 0 ? (
-                        <div className="flex items-center gap-2.5 px-3 py-3 rounded-xl border border-dashed border-border/60 text-muted-foreground/70">
-                          <ClockCounterClockwise size={15} weight="duotone" className="flex-shrink-0" />
-                          <span className="text-[11px] leading-snug">
-                            Suas buscas anteriores aparecem aqui — clique para reutilizar sem redigitar.
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col gap-1">
-                          {searchHistory.slice(0, 5).map((h, i) => (
-                            <button
-                              key={i}
-                              type="button"
-                              onClick={() => applyHistoryEntry(h)}
-                              className="flex items-center justify-between gap-3 w-full text-left px-3 py-2.5 rounded-xl border border-border/50 hover:border-brand-cyan/50 hover:bg-brand-cyan/4 transition-all group"
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="w-6 h-6 rounded-lg bg-muted flex items-center justify-center flex-shrink-0 group-hover:bg-brand-cyan/15 transition-colors">
-                                  <MagnifyingGlass size={11} className="text-muted-foreground group-hover:text-brand-cyan transition-colors" />
+                      {/* Corpo com scroll — mostra ~3 entradas, rola o restante */}
+                      <div className="max-h-[156px] overflow-y-auto scrollbar-thin">
+                        {searchHistory.length === 0 ? (
+                          <div className="flex items-center gap-2.5 px-3 py-3.5 text-muted-foreground/60">
+                            <ClockCounterClockwise size={14} weight="duotone" className="flex-shrink-0" />
+                            <span className="text-[11px] leading-snug">
+                              Suas buscas anteriores aparecem aqui — clique para reutilizar sem redigitar.
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col divide-y divide-border/30">
+                            {searchHistory.map((h, i) => (
+                              <button
+                                key={i}
+                                type="button"
+                                onClick={() => applyHistoryEntry(h)}
+                                className="flex items-center justify-between gap-3 w-full text-left px-3 py-2.5 hover:bg-brand-cyan/5 transition-colors group"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <MagnifyingGlass size={11} className="text-muted-foreground/50 group-hover:text-brand-cyan transition-colors flex-shrink-0" />
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-semibold text-foreground truncate leading-tight group-hover:text-brand-cyan transition-colors">{h.query}</p>
+                                    <p className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                                      <MapPin size={9} className="flex-shrink-0" />
+                                      <span className="truncate">{h.location}</span>
+                                      <span className="flex-shrink-0 text-muted-foreground/60">· {h.maxResults} leads</span>
+                                    </p>
+                                  </div>
                                 </div>
-                                <div className="min-w-0">
-                                  <p className="text-xs font-semibold text-foreground truncate leading-tight">{h.query}</p>
-                                  <p className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                                    <MapPin size={9} />
-                                    <span className="truncate">{h.location}</span>
-                                    <span className="flex-shrink-0">· {h.maxResults} leads</span>
-                                  </p>
-                                </div>
-                              </div>
-                              <span className="text-[10px] text-muted-foreground flex-shrink-0 ml-1">
-                                {historyTimeAgo(h.searchedAt)}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                                <span className="text-[10px] text-muted-foreground/50 flex-shrink-0 ml-1 group-hover:text-muted-foreground transition-colors">
+                                  {historyTimeAgo(h.searchedAt)}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
 
