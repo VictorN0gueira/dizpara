@@ -705,15 +705,6 @@ export default function LandingPage() {
                 </a>
               </div>
 
-              {/* Trust row */}
-              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-6 text-sm text-muted-foreground animate-fade-in [animation-delay:400ms]">
-                {['Sem cartão de crédito', 'Cancele quando quiser', 'Dados 100% seus'].map(t => (
-                  <span key={t} className="flex items-center gap-1.5">
-                    <Check size={15} weight="bold" className="text-green-500 flex-shrink-0" />
-                    {t}
-                  </span>
-                ))}
-              </div>
             </div>
 
             {/* RIGHT: Lottie animation */}
