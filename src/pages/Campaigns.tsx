@@ -131,14 +131,17 @@ export default function CampaignsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('campaigns').delete().eq('id', id)
+      const { error } = await db.rpc('delete_campaign', { p_campaign_id: id })
       if (error) throw error
     },
     onSuccess: () => {
       invalidateCampaigns(qc)
       toast.success('Campanha excluída')
     },
-    onError: () => toast.error('Erro ao excluir campanha'),
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : 'Erro ao excluir campanha'
+      toast.error(msg)
+    },
   })
 
   const sendMutation = useMutation({
