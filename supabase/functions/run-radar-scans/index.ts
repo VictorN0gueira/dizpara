@@ -126,7 +126,7 @@ Deno.serve(async (req: Request) => {
 
         const inserted = Number(json.inserted ?? 0)
 
-        // Notifica só quando há achados (evita spam de "nada novo").
+        // Notifica + registra no log da org só quando há achados (evita ruído).
         if (inserted > 0) {
           await supabase.from('notifications').insert({
             org_id: m.org_id,
@@ -134,6 +134,14 @@ Deno.serve(async (req: Request) => {
             body: `O monitor "${m.query}${m.location ? ` em ${m.location}` : ''}" encontrou ${inserted} oportunidade${inserted > 1 ? 's' : ''} nova${inserted > 1 ? 's' : ''}. Revise na Caixa de Oportunidades.`,
             type: 'success',
             link: '/radar',
+          })
+          // Log de atividade da org (varredura executada com achados)
+          await supabase.rpc('log_org_event', {
+            p_org_id: m.org_id,
+            p_actor_id: null,
+            p_event_type: 'radar_scan_completed',
+            p_entity_name: m.query,
+            p_metadata: { found: inserted, location: m.location },
           })
         }
 

@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 import {
   MegaphoneSimple, UsersThree, CreditCard, ClipboardText,
   Funnel, Gear, Clock, ArrowLeft, ArrowRight, Warning,
-  User,
+  User, Broadcast,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { CustomSelect } from '@/components/ui/custom-select'
@@ -49,6 +49,10 @@ const EVENT_CONFIG: Record<string, EventConf> = {
   member_invited:        { label: 'Membro convidado',       badge: 'bg-orange-500/10 text-orange-700 border-orange-500/20',   icon: <UsersThree size={13} weight="bold" /> },
   member_removed:        { label: 'Membro removido',        badge: 'bg-orange-500/10 text-orange-700 border-orange-500/20',   icon: <UsersThree size={13} weight="bold" /> },
   member_role_changed:   { label: 'Papel alterado',         badge: 'bg-orange-500/10 text-orange-700 border-orange-500/20',   icon: <UsersThree size={13} weight="bold" /> },
+  radar_monitor_created: { label: 'Monitor do Radar criado',   badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
+  radar_monitor_deleted: { label: 'Monitor do Radar removido', badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
+  radar_scan_completed:  { label: 'Radar varreu',             badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
+  radar_leads_accepted:  { label: 'Oportunidades aceitas',     badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
 }
 
 const CATEGORIES = [
@@ -56,6 +60,7 @@ const CATEGORIES = [
   { label: 'Campanhas',      prefix: 'campaign' },
   { label: 'Leads',          prefix: 'leads|lead' },
   { label: 'Formulários',    prefix: 'form' },
+  { label: 'Radar',          prefix: 'radar' },
   { label: 'Plano',          prefix: 'plan|extra' },
   { label: 'Equipe',         prefix: 'member' },
 ]
@@ -117,6 +122,10 @@ function renderDetail(entry: LogEntry): string {
     case 'campaign_created':
     case 'campaign_deleted':      return (m.channel as string) ?? ''
     case 'leads_imported':        return `${m.count} leads · ${m.source}`
+    case 'radar_monitor_created':
+    case 'radar_monitor_deleted': return (m.location as string) ?? ''
+    case 'radar_scan_completed':  return `${m.found ?? 0} novo(s) · ${m.location ?? ''}`
+    case 'radar_leads_accepted':  return `${m.count ?? 0} aceito(s)`
     case 'form_submitted':        return (m.lead_name as string) ?? ''
     case 'plan_purchased':        return `Plano ${m.plan}`
     case 'extra_leads_purchased': return `+${m.count} leads extras`
