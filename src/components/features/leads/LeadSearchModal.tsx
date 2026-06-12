@@ -60,6 +60,44 @@ const TIPS = [
 
 const QUANTITY_PRESETS = [5, 15, 50, 100, 250, 500]
 
+// ── Histórico de buscas (localStorage por org) ────────────────────────────────
+interface HistoryEntry {
+  query: string
+  location: string
+  maxResults: number
+  searchedAt: string
+}
+
+const HISTORY_MAX = 8
+
+function loadHistory(orgId: string): HistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(`lead-search-history-${orgId}`)
+    return raw ? (JSON.parse(raw) as HistoryEntry[]) : []
+  } catch { return [] }
+}
+
+function saveToHistory(orgId: string, entry: Omit<HistoryEntry, 'searchedAt'>) {
+  try {
+    const history = loadHistory(orgId)
+    const filtered = history.filter(
+      h => !(h.query.toLowerCase() === entry.query.toLowerCase() &&
+             h.location.toLowerCase() === entry.location.toLowerCase())
+    )
+    const updated = [{ ...entry, searchedAt: new Date().toISOString() }, ...filtered].slice(0, HISTORY_MAX)
+    localStorage.setItem(`lead-search-history-${orgId}`, JSON.stringify(updated))
+  } catch { /* ignore */ }
+}
+
+function historyTimeAgo(iso: string): string {
+  const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  if (diff < 60) return 'agora'
+  if (diff < 3600) return `${Math.floor(diff / 60)}min`
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h`
+  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)}d`
+  return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+}
+
 // ── Sugestões de regiões por cidade ──────────────────────────────────────────
 const ZONE_KEYWORDS = ['centro', 'zona sul', 'zona norte', 'zona leste', 'zona oeste']
 
@@ -139,6 +177,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const [scheduleMode, setScheduleMode] = useState(false)
   const [scheduledAt, setScheduledAt] = useState('')
   const [scheduling, setScheduling] = useState(false)
+  const [searchHistory, setSearchHistory] = useState<HistoryEntry[]>([])
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const backgroundedRef = useRef(false)
 
@@ -160,6 +199,10 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   useEffect(() => {
     return () => { if (stageTimerRef.current) clearInterval(stageTimerRef.current) }
   }, [])
+
+  useEffect(() => {
+    if (org?.id) setSearchHistory(loadHistory(org.id))
+  }, [org?.id])
 
   function startProgressAnimation() {
     setStage(0)
@@ -239,6 +282,11 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
       setProgress(100)
       setResult(json as unknown as Result)
       setLastSearch({ query: data.query, location: data.location })
+
+      if (org?.id) {
+        saveToHistory(org.id, { query: data.query, location: data.location, maxResults: data.maxResults })
+        setSearchHistory(loadHistory(org.id))
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : JSON.stringify(err)
       if (backgroundedRef.current) {
@@ -259,6 +307,13 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     if (location !== undefined) setValue('location', location)
     setResult(null)
     setError(null)
+  }
+
+  function applyHistoryEntry(entry: HistoryEntry) {
+    setValue('query', entry.query, { shouldValidate: true })
+    setValue('location', entry.location, { shouldValidate: true })
+    setValue('maxResults', remaining > 0 ? Math.min(entry.maxResults, remaining) : entry.maxResults)
+    setCustomMode(!QUANTITY_PRESETS.includes(Math.min(entry.maxResults, remaining > 0 ? remaining : entry.maxResults)))
   }
 
   async function handleSchedule(data: FormData) {
@@ -723,6 +778,46 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
               {/* ── Form ── */}
               {!loading && !result && (
                 <div className="space-y-5">
+
+                  {/* ── Histórico de buscas ── */}
+                  {searchHistory.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <ClockCounterClockwise size={12} className="text-muted-foreground" weight="fill" />
+                        <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+                          Buscas recentes
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        {searchHistory.slice(0, 5).map((h, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => applyHistoryEntry(h)}
+                            className="flex items-center justify-between gap-3 w-full text-left px-3 py-2.5 rounded-xl border border-border/50 hover:border-brand-cyan/50 hover:bg-brand-cyan/4 transition-all group"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-6 h-6 rounded-lg bg-muted flex items-center justify-center flex-shrink-0 group-hover:bg-brand-cyan/15 transition-colors">
+                                <MagnifyingGlass size={11} className="text-muted-foreground group-hover:text-brand-cyan transition-colors" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-foreground truncate leading-tight">{h.query}</p>
+                                <p className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                                  <MapPin size={9} />
+                                  <span className="truncate">{h.location}</span>
+                                  <span className="flex-shrink-0">· {h.maxResults} leads</span>
+                                </p>
+                              </div>
+                            </div>
+                            <span className="text-[10px] text-muted-foreground flex-shrink-0 ml-1">
+                              {historyTimeAgo(h.searchedAt)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Aviso de limites */}
                   <div className="flex items-start gap-2 p-2.5 rounded-xl bg-brand-blue/5 border border-brand-blue/15">
                     <Info size={13} className="text-brand-blue flex-shrink-0 mt-0.5" weight="fill" />
