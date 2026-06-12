@@ -19,12 +19,7 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import {
-  Lightning,
-  Target,
-  Bell,
-  Robot,
-} from '@phosphor-icons/react'
+import { Lightning, Target, Bell, Robot } from '@phosphor-icons/react'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type ColumnId = 'novo' | 'em_contato' | 'qualificado' | 'descartado'
@@ -43,40 +38,35 @@ interface Column {
   id: ColumnId
   label: string
   dot: string
-  headerColor: string
   bg: string
   border: string
 }
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 const COLUMNS: Column[] = [
-  { id: 'novo',        label: 'Novo',        dot: '#09C0E0', headerColor: '#09C0E0', bg: '#f0feff', border: '#09C0E020' },
-  { id: 'em_contato',  label: 'Em Contato',  dot: '#008BFE', headerColor: '#008BFE', bg: '#eff6ff', border: '#008BFE20' },
-  { id: 'qualificado', label: 'Qualificado', dot: '#22c55e', headerColor: '#22c55e', bg: '#f0fdf4', border: '#22c55e20' },
-  { id: 'descartado',  label: 'Descartado',  dot: '#a1a1aa', headerColor: '#a1a1aa', bg: '#fafafa', border: '#a1a1aa20' },
+  { id: 'novo',        label: 'Novo',        dot: '#09C0E0', bg: '#f0feff', border: '#09C0E020' },
+  { id: 'em_contato',  label: 'Em Contato',  dot: '#008BFE', bg: '#eff6ff', border: '#008BFE20' },
+  { id: 'qualificado', label: 'Qualificado', dot: '#22c55e', bg: '#f0fdf4', border: '#22c55e20' },
+  { id: 'descartado',  label: 'Descartado',  dot: '#a1a1aa', bg: '#fafafa', border: '#a1a1aa20' },
 ]
 
 const COL_COLORS: Record<ColumnId, string> = {
-  novo: '#09C0E0',
-  em_contato: '#008BFE',
-  qualificado: '#22c55e',
-  descartado: '#a1a1aa',
+  novo: '#09C0E0', em_contato: '#008BFE', qualificado: '#22c55e', descartado: '#a1a1aa',
 }
 
 const INITIAL_CARDS: LeadCard[] = [
-  { id: 'c1',  name: 'Clínica Saúde+',    score: 87, tags: ['saúde', 'SP'],   column: 'novo',        borderColor: '#09C0E0', scoreColor: '#09C0E0' },
-  { id: 'c2',  name: 'Academia FitLife',   score: 72, tags: ['fitness', 'RJ'], column: 'novo',        borderColor: '#09C0E0', scoreColor: '#09C0E0' },
-  { id: 'c3',  name: 'Pet Shop Amigo',     score: 65, tags: ['pet', 'BH'],     column: 'novo',        borderColor: '#09C0E0', scoreColor: '#09C0E0' },
-  { id: 'c4',  name: 'Studio Hair Art',    score: 91, tags: ['beleza', 'RJ'],  column: 'em_contato',  borderColor: '#008BFE', scoreColor: '#008BFE' },
-  { id: 'c5',  name: 'Dental Prime',       score: 78, tags: ['odonto', 'SP'],  column: 'em_contato',  borderColor: '#008BFE', scoreColor: '#008BFE' },
-  { id: 'c6',  name: 'Tech Repair NOW',    score: 55, tags: ['tech', 'PE'],    column: 'em_contato',  borderColor: '#008BFE', scoreColor: '#008BFE' },
-  { id: 'c7',  name: 'Loja Moda Viva',     score: 95, tags: ['moda', 'CE'],    column: 'qualificado', borderColor: '#22c55e', scoreColor: '#22c55e' },
-  { id: 'c8',  name: 'Café Central',       score: 83, tags: ['food', 'MG'],    column: 'qualificado', borderColor: '#22c55e', scoreColor: '#22c55e' },
-  { id: 'c9',  name: 'Auto Mecânica JN',   score: 34, tags: ['auto', 'RS'],    column: 'descartado',  borderColor: '#a1a1aa', scoreColor: '#a1a1aa' },
-  { id: 'c10', name: 'Farmácia Popular',   score: 28, tags: ['farma', 'BA'],   column: 'descartado',  borderColor: '#a1a1aa', scoreColor: '#a1a1aa' },
+  { id: 'c1',  name: 'Clínica Saúde+',  score: 87, tags: ['saúde', 'SP'],   column: 'novo',        borderColor: '#09C0E0', scoreColor: '#09C0E0' },
+  { id: 'c2',  name: 'Academia FitLife', score: 72, tags: ['fitness', 'RJ'], column: 'novo',        borderColor: '#09C0E0', scoreColor: '#09C0E0' },
+  { id: 'c3',  name: 'Pet Shop Amigo',   score: 65, tags: ['pet', 'BH'],     column: 'novo',        borderColor: '#09C0E0', scoreColor: '#09C0E0' },
+  { id: 'c4',  name: 'Studio Hair Art',  score: 91, tags: ['beleza', 'RJ'],  column: 'em_contato',  borderColor: '#008BFE', scoreColor: '#008BFE' },
+  { id: 'c5',  name: 'Dental Prime',     score: 78, tags: ['odonto', 'SP'],  column: 'em_contato',  borderColor: '#008BFE', scoreColor: '#008BFE' },
+  { id: 'c6',  name: 'Tech Repair NOW',  score: 55, tags: ['tech', 'PE'],    column: 'em_contato',  borderColor: '#008BFE', scoreColor: '#008BFE' },
+  { id: 'c7',  name: 'Loja Moda Viva',   score: 95, tags: ['moda', 'CE'],    column: 'qualificado', borderColor: '#22c55e', scoreColor: '#22c55e' },
+  { id: 'c8',  name: 'Café Central',     score: 83, tags: ['food', 'MG'],    column: 'qualificado', borderColor: '#22c55e', scoreColor: '#22c55e' },
+  { id: 'c9',  name: 'Auto Mecânica JN', score: 34, tags: ['auto', 'RS'],    column: 'descartado',  borderColor: '#a1a1aa', scoreColor: '#a1a1aa' },
+  { id: 'c10', name: 'Farmácia Popular', score: 28, tags: ['farma', 'BA'],   column: 'descartado',  borderColor: '#a1a1aa', scoreColor: '#a1a1aa' },
 ]
 
-// Sequência de movimentos automáticos (delay em ms desde o início do ciclo)
 const MOVES: Array<{ delay: number; cardId: string; to: ColumnId; msg: string }> = [
   { delay:  3000, cardId: 'c2', to: 'em_contato',  msg: 'Academia FitLife movida para Em Contato' },
   { delay:  6500, cardId: 'c1', to: 'em_contato',  msg: 'Clínica Saúde+ respondeu à campanha' },
@@ -86,60 +76,24 @@ const MOVES: Array<{ delay: number; cardId: string; to: ColumnId; msg: string }>
   { delay: 21000, cardId: 'c5', to: 'qualificado', msg: 'Dental Prime qualificado pela IA' },
   { delay: 24500, cardId: 'c1', to: 'qualificado', msg: 'Clínica Saúde+ pronto para fechar' },
 ]
-const CYCLE_MS = 29000 // reset e reinicia após 29s
+const CYCLE_MS = 29000
 
 const FEATURE_CALLOUTS = [
-  {
-    icon: Lightning,
-    color: '#008BFE',
-    bg: 'rgba(0,139,254,0.1)',
-    title: 'Automação inteligente',
-    desc: 'Leads mudam de coluna automaticamente quando você dispara campanhas.',
-  },
-  {
-    icon: Target,
-    color: '#09C0E0',
-    bg: 'rgba(9,192,224,0.1)',
-    title: 'Arraste e solte',
-    desc: 'Mova leads manualmente quando quiser. O pipeline se adapta ao seu ritmo.',
-  },
-  {
-    icon: Bell,
-    color: '#BCE34F',
-    bg: 'rgba(188,227,79,0.15)',
-    title: 'Gatilhos em tempo real',
-    desc: 'Configure regras e o DizPara age na hora certa.',
-  },
+  { icon: Lightning, color: '#008BFE', bg: 'rgba(0,139,254,0.1)',   title: 'Automação inteligente', desc: 'Leads mudam de coluna automaticamente quando você dispara campanhas.' },
+  { icon: Target,    color: '#09C0E0', bg: 'rgba(9,192,224,0.1)',   title: 'Arraste e solte',       desc: 'Mova leads manualmente quando quiser. O pipeline se adapta ao seu ritmo.' },
+  { icon: Bell,      color: '#BCE34F', bg: 'rgba(188,227,79,0.15)', title: 'Gatilhos em tempo real', desc: 'Configure regras e o DizPara age na hora certa.' },
 ]
 
-// ─── Draggable Card ───────────────────────────────────────────────────────────
-function DraggableCard({ card, isDragging = false }: { card: LeadCard; isDragging?: boolean }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging: isSortableDragging } = useSortable({ id: card.id })
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isSortableDragging ? 0.4 : 1,
-  }
-
-  return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
-      <CardContent card={card} isDragging={isDragging} />
-    </div>
-  )
-}
-
+// ─── Card visual ──────────────────────────────────────────────────────────────
 function CardContent({ card, isDragging = false }: { card: LeadCard; isDragging?: boolean }) {
   return (
     <div
-      className="bg-white rounded-xl p-3 cursor-grab active:cursor-grabbing select-none"
+      className="bg-white rounded-xl p-3 select-none"
       style={{
         border: '1px solid #e5e7eb',
         borderLeft: `3px solid ${card.borderColor}`,
-        boxShadow: isDragging
-          ? '0 12px 32px rgba(0,0,0,0.2)'
-          : '0 1px 4px rgba(0,0,0,0.06)',
-        transition: isDragging ? 'none' : 'box-shadow 0.2s',
+        boxShadow: isDragging ? '0 16px 40px rgba(0,0,0,0.22)' : '0 1px 4px rgba(0,0,0,0.06)',
+        cursor: isDragging ? 'grabbing' : 'grab',
       }}
     >
       <div className="flex items-center justify-between mb-2">
@@ -152,7 +106,7 @@ function CardContent({ card, isDragging = false }: { card: LeadCard; isDragging?
         </span>
       </div>
       <div className="flex flex-wrap gap-1">
-        {card.tags.map((tag) => (
+        {card.tags.map(tag => (
           <span
             key={tag}
             className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full"
@@ -166,15 +120,27 @@ function CardContent({ card, isDragging = false }: { card: LeadCard; isDragging?
   )
 }
 
-// ─── Droppable Column ─────────────────────────────────────────────────────────
+// ─── Draggable card (dnd-kit) — transform aplicado no inner div ───────────────
+// O motion.div com layoutId fica FORA do useSortable transform para evitar conflito.
+function DraggableCard({ card }: { card: LeadCard }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: card.id })
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.35 : 1 }}
+      {...attributes}
+      {...listeners}
+    >
+      <CardContent card={card} />
+    </div>
+  )
+}
+
+// ─── Droppable column ─────────────────────────────────────────────────────────
 function DroppableColumn({
-  column,
-  cards,
-  isOver,
+  column, cards, isOver, animating,
 }: {
-  column: Column
-  cards: LeadCard[]
-  isOver: boolean
+  column: Column; cards: LeadCard[]; isOver: boolean; animating: boolean
 }) {
   const { setNodeRef } = useDroppable({ id: column.id })
 
@@ -193,36 +159,34 @@ function DroppableColumn({
       <div className="flex items-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: column.border }}>
         <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: column.dot }} />
         <span className="text-[11px] font-bold text-gray-700 flex-1">{column.label}</span>
-        <span
-          className="text-[10px] font-black px-1.5 py-0.5 rounded-full text-white"
-          style={{ background: column.dot }}
-        >
+        <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full text-white" style={{ background: column.dot }}>
           {cards.length}
         </span>
       </div>
 
       <div className="flex flex-col gap-2 p-2 flex-1">
-        <SortableContext items={cards.map((c) => c.id)} strategy={verticalListSortingStrategy}>
-          <AnimatePresence>
-            {cards.map((card) => (
-              <motion.div
-                key={card.id}
-                layout
-                initial={{ opacity: 0, y: -8, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.28, ease: 'easeOut' }}
-              >
-                <DraggableCard card={card} />
-              </motion.div>
-            ))}
-          </AnimatePresence>
+        <SortableContext items={cards.map(c => c.id)} strategy={verticalListSortingStrategy}>
+          {cards.map(card => (
+            /*
+             * layoutId rastreia este card pelo ID em toda a árvore React.
+             * Quando o card muda de coluna, framer-motion captura a posição
+             * antiga e anima o elemento até a nova posição — efeito de "voo".
+             * Desativado durante reset (animating=true) para evitar caos visual
+             * e durante drag manual (card fica transparente, overlay cuida do visual).
+             */
+            <motion.div
+              key={card.id}
+              layoutId={animating ? undefined : `lead-card-${card.id}`}
+              layout
+              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            >
+              <DraggableCard card={card} />
+            </motion.div>
+          ))}
         </SortableContext>
         {cards.length === 0 && (
           <div className="flex-1 flex items-center justify-center">
-            <p className="text-[10px] text-gray-400 text-center leading-relaxed">
-              Arraste um lead aqui
-            </p>
+            <p className="text-[10px] text-gray-400 text-center leading-relaxed">Arraste um lead aqui</p>
           </div>
         )}
       </div>
@@ -230,12 +194,14 @@ function DroppableColumn({
   )
 }
 
-// ─── Main Component ───────────────────────────────────────────────────────────
+// ─── Main ─────────────────────────────────────────────────────────────────────
 export function KanbanDemo() {
-  const [cards, setCards]           = useState<LeadCard[]>(INITIAL_CARDS)
+  const [cards, setCards]       = useState<LeadCard[]>(INITIAL_CARDS)
   const [activeCard, setActiveCard] = useState<LeadCard | null>(null)
-  const [overId, setOverId]         = useState<string | null>(null)
-  const [toast, setToast]           = useState<string | null>(null)
+  const [overId, setOverId]     = useState<string | null>(null)
+  const [toast, setToast]       = useState<string | null>(null)
+  // true durante o flash de reset para desligar layoutId e evitar animações caóticas
+  const [resetting, setResetting] = useState(false)
 
   const isDraggingRef = useRef(false)
   const timersRef     = useRef<ReturnType<typeof setTimeout>[]>([])
@@ -260,27 +226,26 @@ export function KanbanDemo() {
   }, [showToast])
 
   const startCycle = useCallback(() => {
-    // Cancela timers anteriores
     timersRef.current.forEach(clearTimeout)
     timersRef.current = []
 
-    // Reseta para estado inicial
+    // Flash reset: desativa layoutId por 2 frames para o reset ser instantâneo
+    setResetting(true)
     setCards(INITIAL_CARDS)
+    const resumeAnim = setTimeout(() => setResetting(false), 60)
+    timersRef.current.push(resumeAnim)
 
-    // Agenda cada movimento do ciclo
     MOVES.forEach(({ delay, cardId, to, msg }) => {
       const t = setTimeout(() => moveCard(cardId, to, msg), delay)
       timersRef.current.push(t)
     })
 
-    // Agenda próximo ciclo
     const loop = setTimeout(() => startCycle(), CYCLE_MS)
     timersRef.current.push(loop)
   }, [moveCard])
 
-  // Inicia o loop na montagem
   useEffect(() => {
-    const t = setTimeout(() => startCycle(), 500)
+    const t = setTimeout(() => startCycle(), 600)
     return () => {
       clearTimeout(t)
       timersRef.current.forEach(clearTimeout)
@@ -288,65 +253,49 @@ export function KanbanDemo() {
     }
   }, [startCycle])
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
-  )
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
 
   const handleDragStart = (event: DragStartEvent) => {
     isDraggingRef.current = true
-    const card = cards.find((c) => c.id === event.active.id)
-    setActiveCard(card ?? null)
+    setActiveCard(cards.find(c => c.id === event.active.id) ?? null)
   }
-
   const handleDragOver = (event: DragOverEvent) => {
     setOverId(event.over ? String(event.over.id) : null)
   }
-
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event
     setActiveCard(null)
     setOverId(null)
     isDraggingRef.current = false
-
     if (!over) return
 
-    const overIdStr  = String(over.id)
+    const overIdStr   = String(over.id)
     const activeIdStr = String(active.id)
+    const targetCol   = COLUMNS.find(col => col.id === overIdStr)
 
-    const targetColumn = COLUMNS.find((col) => col.id === overIdStr)
-    if (targetColumn) {
-      setCards((prev) =>
-        prev.map((c) => {
-          if (c.id !== activeIdStr) return c
-          return { ...c, column: targetColumn.id, borderColor: targetColumn.dot, scoreColor: targetColumn.dot }
-        })
-      )
+    if (targetCol) {
+      setCards(prev => prev.map(c =>
+        c.id === activeIdStr
+          ? { ...c, column: targetCol.id, borderColor: targetCol.dot, scoreColor: targetCol.dot }
+          : c
+      ))
       return
     }
 
-    const overCard   = cards.find((c) => c.id === overIdStr)
-    const activeCardObj = cards.find((c) => c.id === activeIdStr)
+    const overCard   = cards.find(c => c.id === overIdStr)
+    const activeCardObj = cards.find(c => c.id === activeIdStr)
     if (!overCard || !activeCardObj) return
 
     if (activeCardObj.column !== overCard.column) {
-      const col = COLUMNS.find((c) => c.id === overCard.column)
+      const col = COLUMNS.find(c => c.id === overCard.column)
       const newBorder = col?.dot ?? activeCardObj.borderColor
-      setCards((prev) =>
-        prev.map((c) =>
-          c.id === activeIdStr
-            ? { ...c, column: overCard.column, borderColor: newBorder, scoreColor: newBorder }
-            : c
-        )
-      )
+      setCards(prev => prev.map(c =>
+        c.id === activeIdStr ? { ...c, column: overCard.column, borderColor: newBorder, scoreColor: newBorder } : c
+      ))
     } else {
-      const colCards = cards.filter((c) => c.column === activeCardObj.column)
-      const oldIdx   = colCards.findIndex((c) => c.id === activeIdStr)
-      const newIdx   = colCards.findIndex((c) => c.id === overIdStr)
-      const reordered = arrayMove(colCards, oldIdx, newIdx)
-      setCards((prev) => {
-        const others = prev.filter((c) => c.column !== activeCardObj.column)
-        return [...others, ...reordered]
-      })
+      const colCards  = cards.filter(c => c.column === activeCardObj.column)
+      const reordered = arrayMove(colCards, colCards.findIndex(c => c.id === activeIdStr), colCards.findIndex(c => c.id === overIdStr))
+      setCards(prev => [...prev.filter(c => c.column !== activeCardObj.column), ...reordered])
     }
   }
 
@@ -358,7 +307,6 @@ export function KanbanDemo() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
-        {/* Header */}
         <div className="text-center mb-12">
           <span
             className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
@@ -368,13 +316,7 @@ export function KanbanDemo() {
           </span>
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Seu funil de vendas{' '}
-            <span
-              style={{
-                background: 'linear-gradient(90deg, #008BFE, #09C0E0)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-              }}
-            >
+            <span style={{ background: 'linear-gradient(90deg, #008BFE, #09C0E0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
               se organiza sozinho.
             </span>
           </h2>
@@ -384,9 +326,7 @@ export function KanbanDemo() {
           </p>
         </div>
 
-        {/* Kanban board */}
         <div className="relative">
-          {/* Toast de automação */}
           <AnimatePresence>
             {toast && (
               <motion.div
@@ -412,12 +352,17 @@ export function KanbanDemo() {
             onDragEnd={handleDragEnd}
           >
             <div className="flex gap-3 overflow-x-auto pb-4" style={{ scrollbarWidth: 'thin' }}>
-              {COLUMNS.map((col) => {
-                const colCards = cards.filter((c) => c.column === col.id)
-                const isOver = overId === col.id || colCards.some((c) => c.id === overId)
+              {COLUMNS.map(col => {
+                const colCards = cards.filter(c => c.column === col.id)
+                const isOver   = overId === col.id || colCards.some(c => c.id === overId)
                 return (
                   <div key={col.id} className="flex-1 min-w-[200px] max-w-[280px]">
-                    <DroppableColumn column={col} cards={colCards} isOver={isOver} />
+                    <DroppableColumn
+                      column={col}
+                      cards={colCards}
+                      isOver={isOver}
+                      animating={resetting || !!activeCard}
+                    />
                   </div>
                 )
               })}
@@ -429,7 +374,6 @@ export function KanbanDemo() {
           </DndContext>
         </div>
 
-        {/* Feature callouts */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-10">
           {FEATURE_CALLOUTS.map(({ icon: Icon, color, bg, title, desc }) => (
             <div
@@ -437,10 +381,7 @@ export function KanbanDemo() {
               className="flex items-start gap-4 p-5 rounded-2xl"
               style={{ background: bg, border: `1px solid ${color}20` }}
             >
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                style={{ background: `${color}20` }}
-              >
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: `${color}20` }}>
                 <Icon size={20} weight="fill" style={{ color }} />
               </div>
               <div>
