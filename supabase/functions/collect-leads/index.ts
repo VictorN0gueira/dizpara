@@ -291,6 +291,42 @@ function ufOf(location: string): string | null {
   return m ? UF_TO_STATE[m[1].toLowerCase()] ?? null : null
 }
 
+// Variações/sinônimos do nicho. Uma mesma busca ("agências de marketing") satura em
+// ~50-60 no Google; termos relacionados revelam negócios DIFERENTES e quebram esse teto.
+// Cobre os nichos mais comuns; nichos fora da lista usam só a expansão geográfica.
+// Sempre remove o próprio termo digitado (não re-buscar o mesmo).
+function getNicheVariations(query: string): string[] {
+  const q = query.toLowerCase()
+  const has = (...ks: string[]) => ks.some(k => q.includes(k))
+  let v: string[] = []
+  if (has('marketing', 'publicidade', 'propaganda', 'comunicação', 'comunicacao'))
+    v = ['agência de publicidade', 'marketing digital', 'agência de comunicação', 'assessoria de marketing']
+  else if (has('academia', 'gym', 'fitness', 'musculação', 'musculacao'))
+    v = ['academia', 'crossfit', 'estúdio de pilates', 'personal trainer']
+  else if (has('restaurante', 'lanchonete', 'comida'))
+    v = ['restaurante', 'lanchonete', 'pizzaria', 'hamburgueria', 'churrascaria']
+  else if (has('dentista', 'odonto'))
+    v = ['clínica odontológica', 'consultório odontológico', 'ortodontia']
+  else if (has('médico', 'medico', 'clínica', 'clinica', 'consultório', 'consultorio'))
+    v = ['clínica médica', 'consultório médico', 'laboratório de análises', 'pronto atendimento']
+  else if (has('advogad', 'advocacia', 'jurídic', 'juridic'))
+    v = ['escritório de advocacia', 'consultoria jurídica']
+  else if (has('imobiliária', 'imobiliaria', 'imóvel', 'imovel', 'corretor'))
+    v = ['imobiliária', 'corretor de imóveis', 'administradora de imóveis']
+  else if (has('salão', 'salao', 'cabeleire', 'barbear', 'beleza', 'estética', 'estetica'))
+    v = ['salão de beleza', 'barbearia', 'studio de beleza', 'clínica de estética']
+  else if (has('contábil', 'contabil', 'contador', 'contabilidade'))
+    v = ['escritório de contabilidade', 'contador', 'assessoria contábil']
+  else if (has('pet', 'veterin'))
+    v = ['pet shop', 'clínica veterinária', 'banho e tosa']
+  else if (has('construtora', 'construção', 'construcao', 'engenharia', 'reforma'))
+    v = ['construtora', 'empresa de engenharia', 'empreiteira', 'incorporadora']
+  else if (has('loja de roupa', 'moda', 'boutique', 'confecção', 'confeccao'))
+    v = ['loja de roupas', 'boutique', 'confecção', 'loja de calçados']
+  const qn = q.trim()
+  return v.filter(s => s.toLowerCase().trim() !== qn)
+}
+
 // ── Smart expansion builder ───────────────────────────────────────────────────
 //
 // Strategy (in order of priority):
@@ -317,6 +353,17 @@ function buildExpansionPool(
     queryText: query,
     locText: `${location} e região`,
   })
+
+  // Step 2.5 — Variações de NICHO (sinônimos) na cidade-base. Vêm antes das zonas
+  // porque revelam negócios diferentes (alta taxa de novos), enquanto as zonas tendem
+  // a repetir os centrais. É o que efetivamente passa do teto de ~50-60.
+  for (const variation of getNicheVariations(query)) {
+    pool.push({
+      searchQ: `${variation} em ${cityBase}`,
+      queryText: variation,
+      locText: cityBase,
+    })
+  }
 
   // Step 3 — Zone variants ONLY for large cities (usa a cidade-base, sem o sufixo de UF)
   if (isLargeCity) {
@@ -571,12 +618,13 @@ Deno.serve(async (req) => {
     // Medido em produção: o Google Places Text Search devolve ~20 por consulta (a
     // paginação raramente entrega páginas 2-3 para essas queries). Logo, para entregar
     // muitos leads em modo single (1 nicho + 1 cidade) é preciso LARGURA: rodar o pool
-    // de expansão (capital → principal + região + 5 zonas + estado ≈ 8 consultas).
-    // O /25 assumia 25/consulta e estrangulava pedidos grandes (100 → só 4 consultas →
-    // travava em ~25). Usa /12 em single. Não há risco de custo descontrolado: o pool
-    // de expansão já limita o nº de entradas (~8), e o TETO absoluto de 30 permanece.
+    // de expansão (capital → principal + região + variações de nicho + 5 zonas + estado
+    // ≈ 12 consultas). O /25 assumia 25/consulta e estrangulava pedidos grandes. Usa /8
+    // em single para alvos altos esgotarem o pool inteiro (incl. as variações de nicho,
+    // que são o que passa do teto de ~50). Sem custo descontrolado: o pool já limita o
+    // nº de entradas (~12), o loop para ao atingir o alvo, e o TETO absoluto de 30 fica.
     const apiCap = Math.min(
-      Math.max(isMulti ? initialEntries.length + 2 : 4, Math.ceil(maxResults / (isMulti ? 25 : 12))),
+      Math.max(isMulti ? initialEntries.length + 2 : 4, Math.ceil(maxResults / (isMulti ? 25 : 8))),
       30,
     )
 
