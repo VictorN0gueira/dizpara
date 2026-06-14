@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import {
   MagnifyingGlass, ChatCircleDots, Envelope, WhatsappLogo,
-  House, Users, Kanban, Megaphone, Robot, Folders,
+  House, Users, Kanban, Megaphone, Robot, Folders, Broadcast,
   ClipboardText, CalendarBlank, PlugsConnected, CreditCard, Gear,
   CaretRight, CaretDown, ArrowLeft, List, X, Lightbulb, Warning,
   CheckCircle, Star, ArrowRight, Info,
@@ -354,6 +354,94 @@ const SECTIONS: Section[] = [
             <Callout type="warning">
               Leads importados via CSV consomem sua cota mensal da mesma forma que os capturados pelo Google Maps. Planeje com antecedência.
             </Callout>
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'radar',
+    label: 'Radar de Oportunidades',
+    icon: Broadcast,
+    articles: [
+      {
+        id: 'radar-visao',
+        title: 'O que é o Radar de Oportunidades',
+        keywords: ['radar', 'oportunidades', 'monitor', 'automático', 'leads novos', 'captação'],
+        body: (
+          <>
+            <P>O Radar de Oportunidades inverte a forma de prospectar: em vez de você buscar leads manualmente, ele <strong>varre o Google Maps automaticamente</strong> e traz os negócios novos do seu nicho até você — é só revisar e aceitar.</P>
+
+            <Screenshot src="/help/13-radar.png" alt="Tela do Radar de Oportunidades" caption="Radar — seus monitores no topo e a Caixa de Oportunidades com os negócios encontrados" />
+
+            <H2>Como funciona</H2>
+            <Steps items={[
+              'Você cria um "monitor": um nicho + uma cidade (ex.: "restaurante" em "Recife PE").',
+              'O DizPara varre o Google Maps automaticamente na frequência que você escolher (diária, semanal ou quinzenal), sempre de manhã (8h).',
+              'Os negócios NOVOS encontrados entram na Caixa de Oportunidades — sem repetir nada que você já tem na base.',
+              'Você recebe uma notificação e revisa cada oportunidade: Aceitar (vira um lead na sua base) ou Recusar (arquiva).',
+            ]} />
+
+            <Callout type="tip">
+              Cada oportunidade vem classificada por "temperatura" — 🔥 Quente, 🌤️ Morno ou ❄️ Frio — com base na avaliação do Google e na completude do contato, ajudando você a priorizar quem abordar primeiro.
+            </Callout>
+
+            <Callout type="info">
+              O Radar usa a sua cota mensal de leads: os negócios encontrados já entram contados na cota. Por isso você revisa e decide quais valem a pena trabalhar. Os leads recusados são apenas arquivados.
+            </Callout>
+          </>
+        ),
+      },
+      {
+        id: 'radar-monitor',
+        title: 'Criando um monitor',
+        keywords: ['criar monitor', 'monitor', 'nicho', 'frequência', 'diária', 'semanal', 'quinzenal'],
+        body: (
+          <>
+            <P>O monitor é a "busca salva" que o Radar executa sozinho de tempos em tempos. Você define o que procurar uma vez e o sistema cuida do resto.</P>
+
+            <Screenshot src="/help/13b-radar-modal.png" alt="Modal de criação de monitor do Radar" caption="Criação do monitor — nicho, cidade, frequência e limite de leads por varredura" />
+
+            <H2>Passo a passo</H2>
+            <Steps items={[
+              'Na página Radar, clique em "Novo monitor".',
+              'Informe o nicho/categoria (ex.: "clínica odontológica") e a cidade/região (ex.: "São Paulo SP").',
+              'Escolha a frequência da varredura: Diária (todo dia), Semanal (a cada 7 dias) ou Quinzenal (a cada 15 dias) — sempre às 8h da manhã.',
+              'Defina o máximo de leads por varredura (controla quanto da sua cota cada rodada pode consumir).',
+              'Clique em "Criar monitor". Pronto — o Radar passa a trabalhar sozinho.',
+            ]} />
+
+            <H2>Limite de monitores por plano</H2>
+            <P>A quantidade de monitores ativos depende do seu plano: Básico (1), Starter (3), Pro (10) e Business (ilimitado). Você pode pausar ou excluir um monitor a qualquer momento.</P>
+
+            <Callout type="tip">
+              Quanto mais específico o nicho e a região, melhores os resultados. "Pet shop" + "Niterói RJ" traz negócios mais relevantes do que termos genéricos.
+            </Callout>
+          </>
+        ),
+      },
+      {
+        id: 'radar-caixa',
+        title: 'Caixa de Oportunidades: aceitar e recusar',
+        keywords: ['caixa de oportunidades', 'aceitar', 'recusar', 'arquivar', 'triagem'],
+        body: (
+          <>
+            <P>A Caixa de Oportunidades é onde você revisa os negócios que o Radar encontrou. Cada card mostra nome, telefone, site, avaliação, a temperatura do lead e de qual monitor ele veio.</P>
+
+            <H2>O que fazer com cada oportunidade</H2>
+            <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li><strong>Aceitar</strong>: o negócio vira um lead na sua base e entra no fluxo normal (pipeline, campanhas, automações).</li>
+              <li><strong>Recusar</strong>: o negócio é arquivado e some da caixa — ele não volta a aparecer em varreduras futuras.</li>
+              <li><strong>Aceitar todos</strong>: aceita de uma vez todos os da lista (ou só os selecionados).</li>
+            </ul>
+
+            <Callout type="info">
+              O Radar nunca traz o mesmo negócio duas vezes — nem o que já está na sua base, nem o que você já aceitou ou recusou. A deduplicação é automática pelo identificador único do Google Maps.
+            </Callout>
+
+            <H2>Acompanhe no log de atividades</H2>
+            <P>Todas as ações do Radar (monitor criado, varredura executada, oportunidades aceitas) ficam registradas em Configurações → Atividade, na categoria "Radar".</P>
           </>
         ),
       },

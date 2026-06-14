@@ -65,6 +65,9 @@ import {
   Database,
   Export,
   Broadcast,
+  Buildings,
+  ArrowsLeftRight,
+  CalendarCheck,
   Crown,
   FileText,
   Funnel,
@@ -185,6 +188,27 @@ const features = [
     description: 'Exporte seus leads a qualquer momento no formato CSV para usar em outras ferramentas do seu stack.',
     color: 'text-rose-500',
     bg: 'bg-rose-500/10',
+  },
+  {
+    icon: Buildings,
+    title: 'Enriquecimento de empresas',
+    description: 'Complete o cadastro do lead com dados oficiais do CNPJ: razão social, porte, CNAE e situação cadastral.',
+    color: 'text-indigo-500',
+    bg: 'bg-indigo-500/10',
+  },
+  {
+    icon: ArrowsLeftRight,
+    title: 'Sequências multicanal',
+    description: 'Crie cadências automáticas que combinam E-mail e WhatsApp, com condições de avanço entre as etapas.',
+    color: 'text-fuchsia-500',
+    bg: 'bg-fuchsia-500/10',
+  },
+  {
+    icon: CalendarCheck,
+    title: 'Agendamento de campanhas',
+    description: 'Programe seus disparos para o melhor horário e deixe o DizPara enviar no momento certo, sem você acompanhar.',
+    color: 'text-emerald-500',
+    bg: 'bg-emerald-500/10',
   },
 ]
 
