@@ -171,7 +171,13 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
   const maxResults = watch('maxResults')
   const queryValue = watch('query') ?? ''
+  const locationValue = watch('location') ?? ''
   const selectedNiches = queryValue.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+  // Busca "estreita" = 1 nicho + 1 cidade. Nela o Google entrega ~50-60 no máximo
+  // (limite de 20/consulta dele). Volume alto (100+) só faz sentido em busca ampla
+  // (vários nichos/cidades por vírgula). Usado para avisar o cliente antes da busca.
+  const isNarrowSearch = selectedNiches.length <= 1 && !locationValue.includes(',')
+  const showVolumeHint = isNarrowSearch && (maxResults ?? 0) >= 100
 
   function addNiche(niche: string) {
     if (selectedNiches.includes(niche.toLowerCase())) return
@@ -921,8 +927,8 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <Label htmlFor="maxResults">Quantidade de leads</Label>
-                      <span className="text-sm font-bold text-brand-cyan tabular-nums">{maxResults || 50}</span>
+                      <Label htmlFor="maxResults">Buscar até</Label>
+                      <span className="text-sm font-bold text-brand-cyan tabular-nums">{maxResults || 50} leads</span>
                     </div>
 
                     {/* Presets rápidos */}
@@ -976,6 +982,20 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                           <span>1 lead</span>
                           <span>máx. {Math.min(500, Math.max(1, remaining))} leads</span>
                         </div>
+                      </div>
+                    )}
+
+                    {/* Aviso de expectativa: numa busca estreita (1 nicho + 1 cidade) o Google
+                        entrega ~50-60 no máximo. Para volume, orienta a busca ampla. */}
+                    {showVolumeHint && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] leading-snug text-amber-800">
+                        <Info size={14} weight="fill" className="flex-shrink-0 mt-0.5 text-amber-500" />
+                        <span>
+                          Numa busca de <strong>1 nicho + 1 cidade</strong>, o Google costuma
+                          entregar até <strong>~50-60 leads</strong> — buscamos o máximo disponível.
+                          Para chegar a {maxResults}, busque <strong>vários nichos ou cidades</strong> de
+                          uma vez (separados por vírgula).
+                        </span>
                       </div>
                     )}
                   </div>
