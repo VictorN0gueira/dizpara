@@ -715,6 +715,12 @@ Deno.serve(async (req) => {
       }
     }
     // Conta acertada: o release final correto já rodou; o catch não deve refundar.
+    // Belt-and-suspenders: marca tudo como "consumido" para o refund de emergência.
+    // Assim, mesmo que algo lance entre aqui e o fim, o catch calcularia
+    // refundTotal = reservado − maxResults = 0 → impossível devolver cota em dobro.
+    // (Se o release ACIMA tivesse lançado, refundConsumed ainda seria consumedSlots
+    // e o catch devolveria unusedSlots corretamente — a retry de falha é preservada.)
+    refundConsumed = maxResults
     refundSettled = true
 
     // Dispara lead_created para cada lead novo — await garantido para não perder triggers

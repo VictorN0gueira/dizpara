@@ -131,7 +131,12 @@ Deno.serve(async (req: Request) => {
             maxResults: Math.min(m.max_per_scan, remaining),
             radar_monitor_id: m.id,
           }),
-          signal: AbortSignal.timeout(55_000),
+          // 90s: o collect-leads em modo radar faz poucas chamadas ao Google
+          // (max_per_scan ≤ 50 → ~1-4 buscas), mas com paginação (2s entre páginas)
+          // + Place Details pode passar de 55s. Abortar cedo descolaria a contagem:
+          // o collect-leads continuaria inserindo e consumindo cota do lado dele,
+          // enquanto aqui marcaríamos 'failed' sem notificar nem logar. 90s cobre o pior caso.
+          signal: AbortSignal.timeout(90_000),
         })
 
         const json = await res.json() as Record<string, unknown>

@@ -144,7 +144,16 @@ export default function RadarPage() {
     const channel = supabase
       .channel(`radar:${orgId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'leads', filter: `org_id=eq.${orgId}` },
-        () => qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] }))
+        (payload) => {
+          // A Caixa só lista radar_status='pendente'. Só invalida quando a mudança
+          // toca uma oportunidade pendente (entrou na Caixa, ou saiu por aceite/recusa).
+          // Evita re-fetch a cada edição de lead da busca manual em orgs movimentadas.
+          const nv = payload.new as { radar_status?: string } | null
+          const ov = payload.old as { radar_status?: string } | null
+          if (nv?.radar_status === 'pendente' || ov?.radar_status === 'pendente') {
+            qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
+          }
+        })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'radar_monitors', filter: `org_id=eq.${orgId}` },
         () => qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] }))
       .subscribe()
@@ -160,6 +169,11 @@ export default function RadarPage() {
     mutationFn: async () => {
       const q = query.trim(), loc = location.trim()
       if (!q || !loc) throw new Error('Preencha o nicho e a cidade.')
+      // Vírgula vira múltiplas buscas (produto cartesiano) na varredura, consumindo
+      // mais cota do que o cliente espera de um único monitor. Um monitor = um nicho
+      // em uma cidade. Para vários, crie monitores separados.
+      if (q.includes(',') || loc.includes(','))
+        throw new Error('Use um nicho e uma cidade por monitor (sem vírgulas). Crie monitores separados para mais.')
       const { error } = await db.from('radar_monitors').insert({
         org_id: orgId, created_by: user?.id ?? null,
         query: q, location: loc, max_per_scan: maxPerScan, active: true,
