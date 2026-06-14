@@ -485,8 +485,26 @@ export default function RadarPage() {
               </button>
               <Button
                 size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const targets = selected.size > 0 ? [...selected] : opps.map(o => o.id)
+                  confirm({
+                    title: `Recusar ${targets.length} oportunidade${targets.length > 1 ? 's' : ''}?`,
+                    description: 'As recusadas vão para o arquivo e não voltam à Caixa. A cota já consumida na varredura não é devolvida.',
+                    confirmLabel: 'Recusar', variant: 'destructive',
+                    onConfirm: () => archiveOpps.mutate(targets),
+                  })
+                }}
+                disabled={archiveOpps.isPending || acceptOpps.isPending}
+                className="text-red-600 hover:text-red-700 hover:bg-red-50"
+              >
+                {archiveOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <X size={14} weight="bold" />}
+                Recusar {selected.size > 0 ? `(${selected.size})` : `todas (${opps.length})`}
+              </Button>
+              <Button
+                size="sm"
                 onClick={() => acceptOpps.mutate(selected.size > 0 ? [...selected] : opps.map(o => o.id))}
-                disabled={acceptOpps.isPending}
+                disabled={acceptOpps.isPending || archiveOpps.isPending}
               >
                 {acceptOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <CheckCircle size={14} weight="fill" />}
                 Aceitar {selected.size > 0 ? `(${selected.size})` : `todos (${opps.length})`}
