@@ -80,8 +80,10 @@ Deno.serve(async (req: Request) => {
 
       try {
         // Invoca collect-leads em modo interno (service role + org_id explícito).
-        // AbortSignal.timeout garante que uma busca lenta não trava o worker inteiro
-        // (Edge Function tem timeout de 60s; 55s deixa margem para cleanup).
+        // 90s: a expansão automática (região + variações de nicho + zonas + estado ≈ 12
+        // consultas com paginação) pode passar de 55s em alvos grandes. Abortar cedo
+        // descolaria a contagem (collect-leads seguiria inserindo + consumindo cota do
+        // lado dele enquanto aqui marcaríamos falha). Alinhado ao run-radar-scans.
         const res = await fetch(`${SUPABASE_URL}/functions/v1/collect-leads`, {
           method: 'POST',
           headers: {
@@ -94,7 +96,7 @@ Deno.serve(async (req: Request) => {
             location: s.location,
             maxResults: s.max_results,
           }),
-          signal: AbortSignal.timeout(55_000),
+          signal: AbortSignal.timeout(90_000),
         })
 
         const json = await res.json() as Record<string, unknown>

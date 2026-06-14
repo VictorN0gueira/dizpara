@@ -80,6 +80,12 @@ verify_jwt = false
 [functions.run-radar-scans]
 verify_jwt = false
 
+# Cron das buscas agendadas: chamado pelo pg_cron via cron secret (não-JWT). Com
+# verify_jwt=true o gateway bloqueia com 401 e as buscas agendadas nunca rodam. A
+# função valida o Authorization internamente (fail-closed).
+[functions.run-scheduled-searches]
+verify_jwt = false
+
 # Aceite de convite de equipe: chamado por usuário não autenticado (está criando a conta).
 # A segurança é feita via token de convite UUID validado internamente.
 [functions.accept-invite]
