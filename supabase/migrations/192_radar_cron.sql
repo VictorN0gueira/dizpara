@@ -19,19 +19,21 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_url    text;
+  -- A URL do projeto Supabase é PÚBLICA (aparece no frontend) — não é segredo,
+  -- por isso fica hardcoded. Antes era lida do Vault ('storage_supabase_url'),
+  -- mas esse valor vive em _system_config (não no Vault) → vinha NULL e o cron
+  -- fazia RETURN silencioso sem nunca chamar a varredura.
+  v_url    text := 'https://ekexwfgkvimblauzuybn.supabase.co';
   v_secret text;
 BEGIN
-  SELECT decrypted_secret INTO v_url
-    FROM vault.decrypted_secrets WHERE name = 'storage_supabase_url' LIMIT 1;
   -- CRON_SECRET do projeto guardado no Vault (mesmo segredo do env CRON_SECRET
   -- que run-radar-scans valida). Enviado no Authorization; o gateway aceita por
   -- run-radar-scans estar com verify_jwt=false.
   SELECT decrypted_secret INTO v_secret
     FROM vault.decrypted_secrets WHERE name = 'radar_cron_secret' LIMIT 1;
 
-  IF v_url IS NULL OR v_secret IS NULL THEN
-    RAISE WARNING '[trigger_radar_scans] Vault sem storage_supabase_url ou radar_cron_secret';
+  IF v_secret IS NULL THEN
+    RAISE WARNING '[trigger_radar_scans] Vault sem radar_cron_secret';
     RETURN;
   END IF;
 
