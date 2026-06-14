@@ -610,9 +610,40 @@ Deno.serve(async (req) => {
     let insertedCount = 0
     let insertedIds: string[] = []
     if (toInsert.length > 0) {
-      // Usa serviceClient para bypassar RLS — qualquer membro autenticado pode capturar leads
-      const { data: inserted, error: insertError } = await serviceClient
+      // Usa serviceClient para bypassar RLS — qualquer membro autenticado pode capturar leads.
+      // O dedup-check acima já removeu os place_ids existentes. Como segunda camada
+      // (cobre RACE entre o check e o insert — ex.: varredura do Radar + busca manual
+      // simultâneas no mesmo place_id), se o INSERT bater no índice único
+      // leads_org_source_dedup, re-filtramos contra a base e reinserimos só os que
+      // faltam — em vez de duplicar OU derrubar a varredura inteira.
+      // NÃO usamos upsert/onConflict porque o índice é PARCIAL (WHERE source_id IS NOT
+      // NULL) e o ON CONFLICT do PostgREST não consegue inferir índice parcial.
+      const isUniqueViolation = (e: { code?: string; message?: string } | null) =>
+        !!e && (e.code === '23505' || /duplicate key|unique constraint/i.test(e.message ?? ''))
+
+      let { data: inserted, error: insertError } = await serviceClient
         .from('leads').insert(toInsert).select('id')
+
+      if (insertError && isUniqueViolation(insertError)) {
+        // Race: algum place_id passou a existir entre o check e o insert.
+        // Descobre quais já existem agora e reinsere apenas os restantes.
+        const placeIds = toInsert.map(r => r.source_id).filter(Boolean) as string[]
+        const { data: nowExisting } = await serviceClient
+          .from('leads').select('source_id')
+          .eq('org_id', profile.org_id).eq('source', 'google_maps')
+          .in('source_id', placeIds)
+        const existsNow = new Set((nowExisting ?? []).map((r: { source_id: string }) => r.source_id))
+        const retryRows = toInsert.filter(r => !existsNow.has(r.source_id as string))
+        if (retryRows.length > 0) {
+          const retry = await serviceClient.from('leads').insert(retryRows).select('id')
+          inserted = retry.data
+          insertError = retry.error
+        } else {
+          inserted = []
+          insertError = null
+        }
+      }
+
       if (insertError) throw new Error(insertError.message ?? JSON.stringify(insertError))
       insertedCount = inserted?.length ?? 0
       insertedIds = (inserted ?? []).map((r: { id: string }) => r.id)

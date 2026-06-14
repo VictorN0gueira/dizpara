@@ -51,6 +51,10 @@ function frequencyDescription(f: Frequency): string {
     : f === 'quinzenal' ? 'A cada 15 dias, às 8h da manhã'
     : 'Toda semana, às 8h da manhã'
 }
+// Subtexto mostrado dentro de cada opção do seletor (cadência + horário)
+function frequencySub(f: Frequency): string {
+  return f === 'diaria' ? 'Todo dia · 8h' : f === 'quinzenal' ? 'A cada 15 dias · 8h' : 'A cada 7 dias · 8h'
+}
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
@@ -342,13 +346,16 @@ export default function RadarPage() {
                     {(['diaria', 'semanal', 'quinzenal'] as const).map(f => (
                       <button
                         key={f} type="button" onClick={() => setFrequency(f)}
-                        className={`h-9 rounded-lg text-xs font-semibold border transition-all ${frequency === f ? 'bg-cyan-50 border-cyan-300 text-cyan-700' : 'border-border/60 text-muted-foreground hover:bg-muted'}`}
+                        className={`flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-lg border transition-all ${frequency === f ? 'bg-cyan-50 border-cyan-300 ring-1 ring-cyan-300' : 'border-border/60 hover:bg-muted'}`}
                       >
-                        {frequencyLabel(f)}
+                        <span className={`text-xs font-bold ${frequency === f ? 'text-cyan-700' : 'text-foreground'}`}>{frequencyLabel(f)}</span>
+                        <span className={`flex items-center gap-0.5 text-[10px] ${frequency === f ? 'text-cyan-600' : 'text-muted-foreground'}`}>
+                          <Clock size={9} weight="fill" /> {frequencySub(f)}
+                        </span>
                       </button>
                     ))}
                   </div>
-                  <p className="text-[11px] text-muted-foreground">{frequencyDescription(frequency)} — as oportunidades já estarão na Caixa quando você começar o dia.</p>
+                  <p className="text-[11px] text-muted-foreground">As oportunidades já estarão na Caixa quando você começar o dia.</p>
                 </div>
 
                 <div className="space-y-2">
