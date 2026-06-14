@@ -45,12 +45,15 @@ Deno.serve(async (req: Request) => {
     const nowIso = new Date().toISOString()
 
     // Reset de locks órfãos: monitor preso em scanning=true há mais de 1h
-    // (invocação anterior crashou antes de liberar).
+    // (invocação anterior crashou antes de liberar). Inclui last_scan_at NULL —
+    // em SQL, "NULL < x" é NULL (falso), então sem o is.null um monitor travado
+    // sem nunca ter varrido ficaria preso para sempre.
+    const orphanCutoff = new Date(Date.now() - 60 * 60_000).toISOString()
     await supabase
       .from('radar_monitors')
       .update({ scanning: false })
       .eq('scanning', true)
-      .lt('last_scan_at', new Date(Date.now() - 60 * 60_000).toISOString())
+      .or(`last_scan_at.lt.${orphanCutoff},last_scan_at.is.null`)
 
     // Monitores ativos e vencidos
     const { data: due } = await supabase

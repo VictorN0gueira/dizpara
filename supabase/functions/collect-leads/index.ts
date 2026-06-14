@@ -305,6 +305,18 @@ function buildExpansionPool(
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
+  // Guard de cota: se a varredura falhar DEPOIS de reservar a cota mas antes de
+  // liberar o saldo não usado, devolvemos no catch o que foi reservado e ainda não
+  // consumido — evita "cota presa para sempre". A regra do dono é preservada:
+  // o que foi de fato consumido (inseridos + duplicados, pois a API foi chamada)
+  // NÃO é devolvido; só o saldo nunca usado volta.
+  let refundClient: ReturnType<typeof createClient> | null = null
+  let refundOrgId: string | null = null
+  let refundFromPlan = 0
+  let refundFromExtras = 0
+  let refundConsumed = 0
+  let refundSettled = false
+
   try {
     const authHeader = req.headers.get('Authorization')
     if (!authHeader) {
@@ -367,6 +379,19 @@ Deno.serve(async (req) => {
     }
     // Shim: o código abaixo usa profile.org_id em vários lugares — manter compat
     const profile = { org_id: orgId }
+
+    // Defesa em profundidade: se vier radar_monitor_id, ele DEVE pertencer à mesma org
+    // (evita gravar leads de uma org apontando para monitor de outra por bug/chamada futura).
+    if (body.radar_monitor_id) {
+      const svc = createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
+      const { data: mon } = await svc.from('radar_monitors')
+        .select('id').eq('id', body.radar_monitor_id).eq('org_id', orgId).maybeSingle()
+      if (!mon) {
+        return new Response(JSON.stringify({ error: 'radar_monitor_id não pertence à organização' }), {
+          status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+    }
 
     // Gate: verificar assinatura ativa antes de qualquer busca (chamadas de usuário)
     if (!isInternalCall) {
@@ -437,6 +462,11 @@ Deno.serve(async (req) => {
     // Guarda quanto reservamos de cada bucket pra release simetrico depois
     const reservedFromPlan = reserved.from_plan ?? 0
     const reservedFromExtras = reserved.from_extras ?? 0
+    // Arma o guard de refund (devolução de emergência no catch se algo lançar)
+    refundClient = serviceClient
+    refundOrgId = profile.org_id
+    refundFromPlan = reservedFromPlan
+    refundFromExtras = reservedFromExtras
     const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')
     if (!mapsKey) {
       return new Response(JSON.stringify({ error: 'GOOGLE_MAPS_API_KEY não configurada' }), {
@@ -649,7 +679,9 @@ Deno.serve(async (req) => {
       insertedIds = (inserted ?? []).map((r: { id: string }) => r.id)
     }
 
-    if (insertedCount > 0) {
+    // Modo Radar NÃO loga 'leads_imported' — o run-radar-scans registra
+    // 'radar_scan_completed', evitando dois eventos para a mesma varredura.
+    if (insertedCount > 0 && !body.radar_monitor_id) {
       const { error: logErr } = await serviceClient.rpc('log_org_event', {
         p_org_id:      orgId,
         p_actor_id:    callerUserId ?? null,
@@ -665,6 +697,7 @@ Deno.serve(async (req) => {
     // Google retornou MENOS lugares do que o pedido (ex: cidade pequena com poucos
     // resultados). Cap em maxResults para não consumir mais do que foi reservado.
     const consumedSlots = Math.min(insertedCount + totalSkipped, maxResults)
+    refundConsumed = consumedSlots // o catch usa isto se algo lançar daqui pra frente
     const unusedSlots = maxResults - consumedSlots
     if (unusedSlots > 0) {
       // Devolve em ORDEM INVERSA: primeiro extras (foram consumidos por ultimo),
@@ -681,6 +714,8 @@ Deno.serve(async (req) => {
         })
       }
     }
+    // Conta acertada: o release final correto já rodou; o catch não deve refundar.
+    refundSettled = true
 
     // Dispara lead_created para cada lead novo — await garantido para não perder triggers
     // quando o isolate Supabase encerrar após a resposta HTTP.
@@ -752,6 +787,20 @@ Deno.serve(async (req) => {
 
   } catch (err) {
     console.error(err)
+    // Refund de emergência: a varredura reservou cota mas falhou antes de liberar o
+    // saldo não usado. Devolve (reservado − consumido) para não prender cota do cliente.
+    if (!refundSettled && refundClient && refundOrgId) {
+      const refundTotal = Math.max(0, (refundFromPlan + refundFromExtras) - refundConsumed)
+      if (refundTotal > 0) {
+        const backExtras = Math.min(refundTotal, refundFromExtras)
+        const backPlan = Math.min(refundTotal - backExtras, refundFromPlan)
+        if (backExtras > 0 || backPlan > 0) {
+          await refundClient.rpc('release_leads', {
+            p_org_id: refundOrgId, p_from_plan: backPlan, p_from_extras: backExtras,
+          }).catch((e: unknown) => console.error('[collect-leads] refund de emergência falhou:', e))
+        }
+      }
+    }
     const message = err instanceof Error ? err.message
       : (err && typeof err === 'object' && 'message' in err) ? String((err as { message: unknown }).message)
       : JSON.stringify(err)

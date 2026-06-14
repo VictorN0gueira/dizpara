@@ -53,6 +53,8 @@ const EVENT_CONFIG: Record<string, EventConf> = {
   radar_monitor_deleted: { label: 'Monitor do Radar removido', badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
   radar_scan_completed:  { label: 'Radar varreu',             badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
   radar_leads_accepted:  { label: 'Oportunidades aceitas',     badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
+  radar_leads_archived:  { label: 'Oportunidades recusadas',   badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
+  radar_monitors_paused_downgrade: { label: 'Monitores pausados (downgrade)', badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20', icon: <Broadcast size={13} weight="bold" /> },
 }
 
 const CATEGORIES = [
@@ -126,6 +128,8 @@ function renderDetail(entry: LogEntry): string {
     case 'radar_monitor_deleted': return (m.location as string) ?? ''
     case 'radar_scan_completed':  return `${m.found ?? 0} novo(s) · ${m.location ?? ''}`
     case 'radar_leads_accepted':  return `${m.count ?? 0} aceito(s)`
+    case 'radar_leads_archived':  return `${m.count ?? 0} recusado(s)`
+    case 'radar_monitors_paused_downgrade': return `${m.paused ?? 0} pausado(s) · plano ${m.plan ?? ''}`
     case 'form_submitted':        return (m.lead_name as string) ?? ''
     case 'plan_purchased':        return `Plano ${m.plan}`
     case 'extra_leads_purchased': return `+${m.count} leads extras`

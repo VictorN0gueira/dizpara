@@ -10,6 +10,8 @@ import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 
@@ -102,11 +104,12 @@ export default function RadarPage() {
   const [frequency, setFrequency] = useState<Frequency>('semanal')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [page, setPage] = useState(0)
+  const [processingId, setProcessingId] = useState<string | null>(null) // item em aceitar/recusar individual
 
   const PAGE_SIZE = 8
 
   // ── Queries ───────────────────────────────────────────────────────────────
-  const { data: monitors, isLoading: loadingMonitors } = useQuery({
+  const { data: monitors, isLoading: loadingMonitors, isError: errorMonitors, refetch: refetchMonitors } = useQuery({
     queryKey: ['radar-monitors', orgId],
     enabled: !!orgId,
     queryFn: async (): Promise<Monitor[]> => {
@@ -119,7 +122,7 @@ export default function RadarPage() {
     },
   })
 
-  const { data: opportunities, isLoading: loadingOpps } = useQuery({
+  const { data: opportunities, isLoading: loadingOpps, isError: errorOpps, refetch: refetchOpps } = useQuery({
     queryKey: ['radar-opportunities', orgId],
     enabled: !!orgId,
     queryFn: async (): Promise<Opportunity[]> => {
@@ -215,10 +218,12 @@ export default function RadarPage() {
 
   const archiveOpps = useMutation({
     mutationFn: async (ids: string[]) => {
-      const { error } = await db.rpc('radar_archive_opportunity', { p_lead_ids: ids })
+      const { data, error } = await db.rpc('radar_archive_opportunity', { p_lead_ids: ids })
       if (error) throw error
+      return Number(data ?? 0)
     },
-    onSuccess: () => {
+    onSuccess: (n) => {
+      toast.success(`${n} oportunidade${n !== 1 ? 's' : ''} recusada${n !== 1 ? 's' : ''}.`)
       setSelected(new Set())
       qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
     },
@@ -324,24 +329,16 @@ export default function RadarPage() {
 
               <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin space-y-5">
                 <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Nicho / categoria *</label>
-                  <input
-                    value={query} onChange={e => setQuery(e.target.value)}
-                    placeholder="Ex.: clínica odontológica"
-                    className="w-full h-10 px-3 rounded-lg border border-border/60 text-sm outline-none focus:border-cyan-400"
-                  />
+                  <Label htmlFor="radar-query">Nicho / categoria *</Label>
+                  <Input id="radar-query" value={query} onChange={e => setQuery(e.target.value)} placeholder="Ex.: clínica odontológica" autoFocus />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Cidade / região *</label>
-                  <input
-                    value={location} onChange={e => setLocation(e.target.value)}
-                    placeholder="Ex.: Recife PE"
-                    className="w-full h-10 px-3 rounded-lg border border-border/60 text-sm outline-none focus:border-cyan-400"
-                  />
+                  <Label htmlFor="radar-location">Cidade / região *</Label>
+                  <Input id="radar-location" value={location} onChange={e => setLocation(e.target.value)} placeholder="Ex.: Recife PE" />
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Frequência da varredura</label>
+                  <Label>Frequência da varredura</Label>
                   <div className="grid grid-cols-3 gap-2">
                     {(['diaria', 'semanal', 'quinzenal'] as const).map(f => (
                       <button
@@ -359,11 +356,16 @@ export default function RadarPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">
+                  <Label htmlFor="radar-max">
                     Máximo de leads por varredura: <span className="text-foreground font-bold">{maxPerScan}</span>
-                  </label>
-                  <input type="range" min={5} max={50} step={5} value={maxPerScan}
-                    onChange={e => setMaxPerScan(Number(e.target.value))} className="w-full accent-cyan-500" />
+                  </Label>
+                  <input
+                    id="radar-max" type="range" min={5} max={50} step={5} value={maxPerScan}
+                    onChange={e => setMaxPerScan(Number(e.target.value))} className="w-full accent-cyan-500"
+                    aria-label="Máximo de leads por varredura"
+                    aria-valuetext={`${maxPerScan} leads`}
+                  />
+                  <div className="flex justify-between text-[10px] text-muted-foreground"><span>5</span><span>50</span></div>
                   <p className="text-[11px] text-muted-foreground">Controla quanto da sua cota mensal cada varredura pode consumir.</p>
                 </div>
               </div>
@@ -388,6 +390,12 @@ export default function RadarPage() {
         </h2>
         {loadingMonitors ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center"><CircleNotch size={18} className="animate-spin" /> Carregando…</div>
+        ) : errorMonitors ? (
+          <div className="text-center py-8 rounded-2xl border border-red-200 bg-red-50/50">
+            <Warning size={28} className="mx-auto mb-2 text-red-400" weight="fill" />
+            <p className="text-sm font-medium text-foreground">Não foi possível carregar os monitores</p>
+            <button onClick={() => refetchMonitors()} className="text-xs text-cyan-600 hover:underline mt-1">Tentar novamente</button>
+          </div>
         ) : (monitors ?? []).length === 0 ? (
           <div className="text-center py-10 rounded-2xl border border-dashed border-border/60 bg-muted/20">
             <Broadcast size={32} className="mx-auto mb-2 text-muted-foreground/50" />
@@ -465,11 +473,19 @@ export default function RadarPage() {
                 disabled={acceptOpps.isPending}
               >
                 {acceptOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <CheckCircle size={14} weight="fill" />}
-                Aceitar {selected.size > 0 ? `(${selected.size})` : 'todos'}
+                Aceitar {selected.size > 0 ? `(${selected.size})` : `todos (${opps.length})`}
               </Button>
             </div>
           )}
         </div>
+
+        {/* Aviso quando a Caixa atinge o teto de carregamento (200) */}
+        {opps.length >= 200 && (
+          <div className="flex items-center gap-2 p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-lg text-[11px] text-amber-700 mb-3">
+            <Warning size={13} weight="fill" className="flex-shrink-0" />
+            Mostrando as 200 oportunidades mais recentes. Aceite ou recuse algumas para ver as demais.
+          </div>
+        )}
 
         {/* Resumo por temperatura */}
         {opps.length > 0 && (
@@ -482,6 +498,12 @@ export default function RadarPage() {
 
         {loadingOpps ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center"><CircleNotch size={18} className="animate-spin" /> Carregando…</div>
+        ) : errorOpps ? (
+          <div className="text-center py-8 rounded-2xl border border-red-200 bg-red-50/50">
+            <Warning size={28} className="mx-auto mb-2 text-red-400" weight="fill" />
+            <p className="text-sm font-medium text-foreground">Não foi possível carregar a Caixa</p>
+            <button onClick={() => refetchOpps()} className="text-xs text-cyan-600 hover:underline mt-1">Tentar novamente</button>
+          </div>
         ) : opps.length === 0 ? (
           <div className="text-center py-10 rounded-2xl border border-dashed border-border/60 bg-muted/20">
             <Storefront size={32} className="mx-auto mb-2 text-muted-foreground/50" />
@@ -498,12 +520,12 @@ export default function RadarPage() {
               return (
                 <div
                   key={o.id}
-                  className={`flex items-center gap-3 p-3 pl-4 rounded-xl border border-l-[3px] bg-white transition-all hover:shadow-sm ${isSel ? 'border-cyan-300 bg-cyan-50/40 border-l-cyan-400' : `border-border/60 ${temp.ring}`}`}
+                  className={`flex items-start sm:items-center gap-3 p-3 pl-4 rounded-xl border border-l-[3px] bg-white transition-all hover:shadow-sm ${isSel ? 'border-cyan-300 bg-cyan-50/40 border-l-cyan-400' : `border-border/60 ${temp.ring}`}`}
                 >
                   <input
                     type="checkbox" checked={isSel}
                     onChange={() => setSelected(prev => { const n = new Set(prev); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n })}
-                    className="accent-cyan-500 w-4 h-4 flex-shrink-0"
+                    className="accent-cyan-500 w-4 h-4 flex-shrink-0 mt-1 sm:mt-0"
                     aria-label={`Selecionar ${o.name}`}
                   />
                   {/* Avatar com a cor da temperatura */}
@@ -513,26 +535,26 @@ export default function RadarPage() {
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-semibold text-sm text-foreground truncate max-w-[260px]" title={o.name}>{o.name}</p>
+                      <p className="font-semibold text-sm text-foreground truncate max-w-full sm:max-w-[240px]" title={o.name}>{o.name}</p>
                       {/* Badge de temperatura */}
                       <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${temp.chip}`}>
-                        <span>{temp.emoji}</span>{temp.label}
+                        <span aria-hidden="true">{temp.emoji}</span>{temp.label}
                       </span>
                       {o.rating != null && (
                         <span className="text-[11px] text-amber-600 flex items-center gap-0.5 flex-shrink-0 font-medium"><Star size={11} weight="fill" />{o.rating}</span>
                       )}
                     </div>
                     <div className="flex items-center gap-2.5 text-[11px] text-muted-foreground mt-1 flex-wrap">
-                      {cat && <span className="truncate">{cat}</span>}
-                      {(o.city || o.state) && <span className="flex items-center gap-0.5"><MapPin size={10} />{[o.city, o.state].filter(Boolean).join(' - ')}</span>}
-                      {o.phone && <span className="flex items-center gap-0.5"><Phone size={10} />{o.phone}</span>}
+                      {cat && <span className="truncate max-w-[120px]" title={cat}>{cat}</span>}
+                      {(o.city || o.state) && <span className="flex items-center gap-0.5 truncate max-w-[160px]" title={[o.city, o.state].filter(Boolean).join(' - ')}><MapPin size={10} className="flex-shrink-0" />{[o.city, o.state].filter(Boolean).join(' - ')}</span>}
+                      {o.phone && <span className="flex items-center gap-0.5" title={o.phone}><Phone size={10} className="flex-shrink-0" />{o.phone}</span>}
                       {o.website && <a href={o.website.startsWith('http') ? o.website : `https://${o.website}`} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 text-brand-blue hover:underline"><Globe size={10} />site</a>}
                       <span className="opacity-60">{timeAgo(o.created_at)}</span>
                     </div>
                     {mon && (
                       <div className="mt-1.5">
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-100">
-                          <Broadcast size={10} weight="fill" /> {mon.query}{mon.location ? ` · ${mon.location}` : ''}
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-100 max-w-full truncate" title={`${mon.query}${mon.location ? ` · ${mon.location}` : ''}`}>
+                          <Broadcast size={10} weight="fill" className="flex-shrink-0" /> {mon.query}{mon.location ? ` · ${mon.location}` : ''}
                         </span>
                       </div>
                     )}
@@ -540,12 +562,14 @@ export default function RadarPage() {
 
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     <button
-                      onClick={() => acceptOpps.mutate([o.id])} disabled={acceptOpps.isPending}
+                      onClick={() => { setProcessingId(o.id); acceptOpps.mutate([o.id], { onSettled: () => setProcessingId(null) }) }}
+                      disabled={processingId === o.id}
                       aria-label="Aceitar oportunidade" title="Aceitar — vira lead na sua base"
                       className="flex items-center justify-center w-8 h-8 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors disabled:opacity-50"
-                    ><Check size={16} weight="bold" /></button>
+                    >{processingId === o.id ? <CircleNotch size={15} className="animate-spin" /> : <Check size={16} weight="bold" />}</button>
                     <button
-                      onClick={() => archiveOpps.mutate([o.id])} disabled={archiveOpps.isPending}
+                      onClick={() => { setProcessingId(o.id); archiveOpps.mutate([o.id], { onSettled: () => setProcessingId(null) }) }}
+                      disabled={processingId === o.id}
                       aria-label="Recusar oportunidade" title="Recusar (arquivar)"
                       className="flex items-center justify-center w-8 h-8 rounded-lg bg-zinc-50 text-zinc-400 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-50"
                     ><X size={16} weight="bold" /></button>
