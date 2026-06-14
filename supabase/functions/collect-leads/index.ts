@@ -110,22 +110,34 @@ async function textSearch(searchQuery: string, mapsKey: string): Promise<PlaceBa
   let nextPageToken: string | undefined
 
   for (let page = 0; page < 3; page++) {
-    const url = new URL('https://maps.googleapis.com/maps/api/place/textsearch/json')
-    url.searchParams.set('query', searchQuery)
-    url.searchParams.set('key', mapsKey)
-    url.searchParams.set('language', 'pt-BR')
-    if (nextPageToken) url.searchParams.set('pagetoken', nextPageToken)
+    // O next_page_token do Google fica válido só após alguns segundos. Antes, a página
+    // seguinte era pedida com espera fixa de 2s e, se o token ainda não estivesse pronto,
+    // o Google respondia INVALID_REQUEST → caía no break e PERDÍAMOS as páginas 2 e 3
+    // (por isso buscas em capitais voltavam ~20-25 em vez de até 60). Agora reintenta a
+    // MESMA página com backoff curto enquanto o token não amadurece — extrai as 3 páginas
+    // das chamadas que já fazemos, sem multiplicar consultas (custo praticamente igual).
+    let json: { status?: string; results?: unknown[]; next_page_token?: string } | undefined
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (nextPageToken) await new Promise(r => setTimeout(r, attempt === 0 ? 2000 : 1800))
+      const url = new URL('https://maps.googleapis.com/maps/api/place/textsearch/json')
+      url.searchParams.set('query', searchQuery)
+      url.searchParams.set('key', mapsKey)
+      url.searchParams.set('language', 'pt-BR')
+      if (nextPageToken) url.searchParams.set('pagetoken', nextPageToken)
 
-    const res = await fetch(url)
-    const json = await res.json()
-    if (json.status !== 'OK' && json.status !== 'ZERO_RESULTS') break
-    places.push(...(json.results ?? []).map((r: PlaceBasic & { photos?: { photo_reference: string }[] }) => ({
+      const res = await fetch(url)
+      json = await res.json()
+      // Token ainda não maduro → espera mais e tenta de novo (só faz sentido em páginas >0)
+      if (json?.status === 'INVALID_REQUEST' && nextPageToken) continue
+      break
+    }
+    if (!json || (json.status !== 'OK' && json.status !== 'ZERO_RESULTS')) break
+    places.push(...((json.results ?? []) as (PlaceBasic & { photos?: { photo_reference: string }[] })[]).map((r) => ({
       ...r,
       photo_reference: r.photos?.[0]?.photo_reference,
     })))
     nextPageToken = json.next_page_token
     if (!nextPageToken) break
-    await new Promise(r => setTimeout(r, 2000))
   }
   return places
 }
@@ -193,7 +205,11 @@ async function geocodeLocation(location: string, mapsKey: string): Promise<GeoIn
     const city = cityComp?.long_name ?? location
     const state = stateComp?.long_name ?? ''
     const stateShort = stateComp?.short_name ?? ''
-    const isLargeCity = LARGE_CITIES.has(location.toLowerCase().trim())
+    // Detecta capital pela cidade GEOCODIFICADA (city), não pela string crua: o usuário
+    // digita "Recife PE", "Recife - PE" etc., que não casariam com "recife" no set.
+    // O geocode normaliza para a locality ("Recife"), garantindo a expansão por zonas.
+    const isLargeCity = LARGE_CITIES.has(city.toLowerCase().trim()) ||
+                        LARGE_CITIES.has(location.toLowerCase().trim())
 
     return { city, state, stateShort, isLargeCity }
   } catch {
@@ -253,6 +269,28 @@ async function getPlacesWithCache(
   return { places, fromCache: false, apiCalled: true }
 }
 
+// UF → nome do estado, para o fallback estadual funcionar mesmo sem geocode.
+const UF_TO_STATE: Record<string, string> = {
+  ac: 'Acre', al: 'Alagoas', ap: 'Amapá', am: 'Amazonas', ba: 'Bahia', ce: 'Ceará',
+  df: 'Distrito Federal', es: 'Espírito Santo', go: 'Goiás', ma: 'Maranhão', mt: 'Mato Grosso',
+  ms: 'Mato Grosso do Sul', mg: 'Minas Gerais', pa: 'Pará', pb: 'Paraíba', pr: 'Paraná',
+  pe: 'Pernambuco', pi: 'Piauí', rj: 'Rio de Janeiro', rn: 'Rio Grande do Norte',
+  rs: 'Rio Grande do Sul', ro: 'Rondônia', rr: 'Roraima', sc: 'Santa Catarina',
+  sp: 'São Paulo', se: 'Sergipe', to: 'Tocantins',
+}
+const UF_SUFFIX_RE = /\s*[-/,]?\s*\b(ac|al|ap|am|ba|ce|df|es|go|ma|mt|ms|mg|pa|pb|pr|pe|pi|rj|rn|rs|ro|rr|sc|sp|se|to)\b\.?\s*$/i
+
+// Remove o sufixo de UF do nome da cidade: "Recife PE" → "Recife", "Vitória - PE" → "Vitória".
+// Crucial: a detecção de capital e as zonas NÃO podem depender do geocode (que pode falhar/
+// não estar habilitado). Derivamos a cidade-base e a UF direto da string digitada.
+function stripUF(location: string): string {
+  return location.replace(UF_SUFFIX_RE, '').trim() || location
+}
+function ufOf(location: string): string | null {
+  const m = location.match(UF_SUFFIX_RE)
+  return m ? UF_TO_STATE[m[1].toLowerCase()] ?? null : null
+}
+
 // ── Smart expansion builder ───────────────────────────────────────────────────
 //
 // Strategy (in order of priority):
@@ -269,6 +307,9 @@ function buildExpansionPool(
   geo: GeoInfo | null,
 ): QueryEntry[] {
   const pool: QueryEntry[] = []
+  const cityBase = (geo?.city || stripUF(location)).trim() // cidade sem sufixo de UF
+  // Detecta capital por geocode OU pela string normalizada (resiliente a geocode nulo)
+  const isLargeCity = geo?.isLargeCity || LARGE_CITIES.has(stripUF(location).toLowerCase())
 
   // Step 2 — "e região": micro-região around the city (works for ALL cities)
   pool.push({
@@ -277,23 +318,24 @@ function buildExpansionPool(
     locText: `${location} e região`,
   })
 
-  // Step 3 — Zone variants ONLY for large cities
-  if (geo?.isLargeCity) {
+  // Step 3 — Zone variants ONLY for large cities (usa a cidade-base, sem o sufixo de UF)
+  if (isLargeCity) {
     for (const zone of ['Zona Norte', 'Zona Sul', 'Zona Leste', 'Zona Oeste', 'Centro']) {
       pool.push({
-        searchQ: `${query} em ${location} ${zone}`,
+        searchQ: `${query} em ${cityBase} ${zone}`,
         queryText: query,
-        locText: `${location} ${zone}`,
+        locText: `${cityBase} ${zone}`,
       })
     }
   }
 
-  // Step 4 — State fallback (Geocoding gave us the state name)
-  if (geo?.state) {
+  // Step 4 — State fallback: usa o estado do geocode OU deriva da UF na string digitada
+  const stateName = geo?.state || ufOf(location)
+  if (stateName) {
     pool.push({
-      searchQ: `${query} em ${geo.state}`,
+      searchQ: `${query} em ${stateName}`,
       queryText: query,
-      locText: geo.state,
+      locText: stateName,
     })
   }
 
@@ -525,8 +567,16 @@ Deno.serve(async (req) => {
     // Cap de chamadas: respeita single/multi e cresce com maxResults, mas com TETO
     // absoluto de 30 pra evitar custo descontrolado (10 nichos x 10 cidades = 100
     // combinações geraria 100 chamadas no Google Maps Places sem este teto).
+    //
+    // Medido em produção: o Google Places Text Search devolve ~20 por consulta (a
+    // paginação raramente entrega páginas 2-3 para essas queries). Logo, para entregar
+    // muitos leads em modo single (1 nicho + 1 cidade) é preciso LARGURA: rodar o pool
+    // de expansão (capital → principal + região + 5 zonas + estado ≈ 8 consultas).
+    // O /25 assumia 25/consulta e estrangulava pedidos grandes (100 → só 4 consultas →
+    // travava em ~25). Usa /12 em single. Não há risco de custo descontrolado: o pool
+    // de expansão já limita o nº de entradas (~8), e o TETO absoluto de 30 permanece.
     const apiCap = Math.min(
-      Math.max(isMulti ? initialEntries.length + 2 : 4, Math.ceil(maxResults / 25)),
+      Math.max(isMulti ? initialEntries.length + 2 : 4, Math.ceil(maxResults / (isMulti ? 25 : 12))),
       30,
     )
 
