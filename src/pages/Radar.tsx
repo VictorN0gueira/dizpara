@@ -332,8 +332,7 @@ export default function RadarPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor="radar-query">Nicho / categoria *</Label>
                   <Input id="radar-query" value={query} onChange={e => setQuery(e.target.value)} placeholder="Ex.: clínica odontológica" autoFocus />
-                  <p className="text-[11px] text-muted-foreground">Não sabe o que buscar? Escolha pelo tipo de cliente:</p>
-                  <NicheSuggestions selected={query.trim() ? [query.trim().toLowerCase()] : []} onPick={setQuery} />
+                  <NicheSuggestions selected={query.trim() ? [query.trim().toLowerCase()] : []} closeOnPick onPick={setQuery} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="radar-location">Cidade / região *</Label>
