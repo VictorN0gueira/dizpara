@@ -179,6 +179,18 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const isNarrowSearch = selectedNiches.length <= 1 && !locationValue.includes(',')
   const showVolumeHint = isNarrowSearch && (maxResults ?? 0) >= 100
 
+  // Busca repetida: se o cliente já buscou este mesmo nicho+cidade, o Google tende a
+  // devolver os mesmos negócios (que ele já tem). Re-buscar consome cota e quase não
+  // traz novos. Avisamos ANTES para ele decidir — evita "queimar" cota à toa.
+  // Comparação tolerante: ignora acento, caixa e separadores ("Recife - PE" == "recife pe").
+  const norm = (s: string) =>
+    s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const repeatSearch = queryValue.trim().length >= 2 && locationValue.trim().length >= 2
+    ? searchHistory.find(h =>
+        norm(h.query) === norm(queryValue) && norm(h.location ?? '') === norm(locationValue))
+    : undefined
+  const showRepeatWarning = !!repeatSearch
+
   function addNiche(niche: string) {
     if (selectedNiches.includes(niche.toLowerCase())) return
     const current = queryValue.trim().replace(/,\s*$/, '')
@@ -1026,6 +1038,21 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                         </p>
                       </div>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {/* Aviso de busca repetida: já buscou este nicho+cidade antes */}
+              {!loading && !result && showRepeatWarning && repeatSearch && (
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12px] leading-snug mt-4">
+                  <Warning size={16} weight="fill" className="mt-0.5 flex-shrink-0 text-amber-500" />
+                  <div>
+                    <p className="font-semibold">Você já buscou isso {historyTimeAgo(repeatSearch.searchedAt)} atrás.</p>
+                    <p className="mt-0.5 opacity-90">
+                      O Google costuma devolver os mesmos negócios — que você provavelmente já tem.
+                      Re-buscar <strong>consome cota</strong> e tende a trazer poucos (ou nenhum) leads novos.
+                      Para achar diferentes, mude o nicho ou a cidade.
+                    </p>
                   </div>
                 </div>
               )}
