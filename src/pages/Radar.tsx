@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { NicheSuggestions } from '@/components/features/leads/NicheSuggestions'
 import { toast } from 'sonner'
 
 interface Monitor {
@@ -331,6 +332,8 @@ export default function RadarPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor="radar-query">Nicho / categoria *</Label>
                   <Input id="radar-query" value={query} onChange={e => setQuery(e.target.value)} placeholder="Ex.: clínica odontológica" autoFocus />
+                  <p className="text-[11px] text-muted-foreground">Não sabe o que buscar? Escolha pelo tipo de cliente:</p>
+                  <NicheSuggestions selected={query.trim() ? [query.trim().toLowerCase()] : []} onPick={setQuery} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="radar-location">Cidade / região *</Label>

@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
+import { NicheSuggestions } from '@/components/features/leads/NicheSuggestions'
 
 const schema = z.object({
   query: z.string().trim().min(2, 'Mínimo 2 caracteres'),
@@ -377,11 +378,6 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   function onFormSubmit(data: FormData) {
     return scheduleMode ? handleSchedule(data) : onSubmit(data)
   }
-
-  const suggestions = [
-    'Restaurante', 'Academia', 'Clínica médica', 'Salão de beleza',
-    'Advogado', 'Dentista', 'Imobiliária', 'Loja de roupas',
-  ]
 
   const StageIcon = STAGES[stage].icon
 
@@ -893,20 +889,8 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                         Separe por vírgula para buscar em vários nichos (até 10).
                       </p>
                     )}
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {suggestions
-                        .filter(s => !selectedNiches.includes(s.toLowerCase()))
-                        .map(s => (
-                          <button
-                            key={s}
-                            type="button"
-                            disabled={remaining <= 0}
-                            onClick={() => addNiche(s)}
-                            className="text-[11px] px-2.5 py-1 rounded-full bg-muted hover:bg-brand-cyan/10 hover:text-brand-cyan hover:border-brand-cyan/30 border border-transparent text-muted-foreground transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            + {s}
-                          </button>
-                        ))}
+                    <div className="pt-1">
+                      <NicheSuggestions selected={selectedNiches} disabled={remaining <= 0} onPick={addNiche} />
                     </div>
                   </div>
 
