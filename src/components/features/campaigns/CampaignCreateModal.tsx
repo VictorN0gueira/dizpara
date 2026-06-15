@@ -887,12 +887,12 @@ export function CampaignCreateModal({
           if (s.channel === 'whatsapp' && (s.instance_split_entries?.length ?? 0) >= 2) {
             const hasEmpty = (s.instance_split_entries ?? []).some(e => !e.instance_id)
             if (hasEmpty) {
-              setError(`Step "${s.name || 'WhatsApp'}": selecione conexão em todas as entradas.`)
+              setError(`Passo ${i + 1} (WhatsApp): selecione conexão em todas as entradas de split.`)
               return
             }
             const total = (s.instance_split_entries ?? []).reduce((a, e) => a + e.split_pct, 0)
             if (total !== 100) {
-              setError(`Step "${s.name || 'WhatsApp'}": soma dos % deve ser 100%. Atual: ${total}%`)
+              setError(`Passo ${i + 1} (WhatsApp): soma dos % deve ser 100%. Atual: ${total}%`)
               return
             }
           }
@@ -1266,14 +1266,6 @@ export function CampaignCreateModal({
 
           // Em modo multi-instância, limpar whatsapp_instance_id da campanha
           await db.from('campaigns').update({ whatsapp_instance_id: null }).eq('id', campaign.id)
-
-          // Se campanha for ativada agora, distribuir leads entre instâncias
-          if ((campaign as { status: string }).status === 'enviando') {
-            await db.rpc('assign_recipients_to_instances', {
-              p_campaign_id: campaign.id,
-              p_step_id: null,
-            })
-          }
         }
       }
       onSuccess()
