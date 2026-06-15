@@ -35,6 +35,18 @@ const LONG_DELAY_THRESHOLD_MS = 90_000
 // continuar disparando só piora. Reseta a cada envio bem-sucedido.
 const CIRCUIT_BREAKER_THRESHOLD = 5
 
+// Simula o tempo de "digitando..." (composing) proporcional ao tamanho da mensagem.
+// A Evolution API mostra a presença "digitando" durante o `delay` antes de enviar
+// (o delay é "presence time before sending message"). Um delay fixo curto (1s) parece
+// robô; escalar por caractere + jitter imita uma pessoa digitando — humanização anti-ban.
+// ~55ms/caractere (≈ digitação humana casual), piso 1,5s, teto 8s, jitter ±20%.
+function composingDelayMs(text: string | null | undefined): number {
+  const len = (text ?? '').length
+  const base = Math.min(8000, Math.max(1500, Math.round(len * 55)))
+  const jitter = Math.round(base * (Math.random() * 0.4 - 0.2)) // ±20%
+  return Math.max(1000, base + jitter)
+}
+
 function antibanDelay(baseMs: number, addRandom: boolean): Promise<void> {
   // Intervalo aleatório ativo: +0 a 33% do base (parece mais humano).
   // Caso contrário: jitter ±15% do base.
@@ -701,7 +713,8 @@ Deno.serve(async (req) => {
           number: phone,
           mediatype: mediaType,
           media: mediaUrl,
-          delay: 1000,
+          // "digitando..." proporcional à legenda antes de enviar a mídia
+          delay: composingDelayMs(body),
         }
         if (mediaType === 'document') {
           payload.fileName = fileName
@@ -715,7 +728,9 @@ Deno.serve(async (req) => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(15_000),
+          // 25s: a Evolution segura a resposta durante o delay de "digitando" (até 8s)
+          // + tempo de baixar/processar a mídia.
+          signal: AbortSignal.timeout(25_000),
         })
         if (!res.ok) throw new Error(await res.text())
       } else {
@@ -725,10 +740,12 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             number: phone,
             text: body,
-            delay: 1000,
+            // "digitando..." proporcional ao tamanho do texto antes de enviar
+            delay: composingDelayMs(body),
             linkPreview: true,
           }),
-          signal: AbortSignal.timeout(15_000),
+          // 20s: a Evolution segura a resposta durante o delay de "digitando" (até 8s)
+          signal: AbortSignal.timeout(20_000),
         })
         if (!res.ok) throw new Error(await res.text())
       }
