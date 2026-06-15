@@ -884,6 +884,18 @@ export function CampaignCreateModal({
             setError(`Passo ${i + 1} (WhatsApp): selecione uma instância WhatsApp.`)
             return
           }
+          if (s.channel === 'whatsapp' && (s.instance_split_entries?.length ?? 0) >= 2) {
+            const hasEmpty = (s.instance_split_entries ?? []).some(e => !e.instance_id)
+            if (hasEmpty) {
+              setError(`Step "${s.name || 'WhatsApp'}": selecione conexão em todas as entradas.`)
+              return
+            }
+            const total = (s.instance_split_entries ?? []).reduce((a, e) => a + e.split_pct, 0)
+            if (total !== 100) {
+              setError(`Step "${s.name || 'WhatsApp'}": soma dos % deve ser 100%. Atual: ${total}%`)
+              return
+            }
+          }
         }
         setStep(isEditing ? 3 : 2)
       } else {
@@ -900,6 +912,18 @@ export function CampaignCreateModal({
         if (channel === 'email' && !watch('email_config_id')) {
           setFieldError('email_config_id', { message: 'Selecione uma configuração de email' })
           return
+        }
+        if (channel === 'whatsapp' && instanceSplitEntries.length >= 2) {
+          const hasEmpty = instanceSplitEntries.some(e => !e.instance_id)
+          if (hasEmpty) {
+            setError('Selecione uma conexão WhatsApp para todas as entradas de split.')
+            return
+          }
+          const total = instanceSplitEntries.reduce((a, e) => a + e.split_pct, 0)
+          if (total !== 100) {
+            setError(`A soma dos percentuais deve ser 100%. Atual: ${total}%`)
+            return
+          }
         }
         // In edit mode skip recipient step (recipients are already saved)
         setStep(isEditing ? 3 : 2)
@@ -991,6 +1015,30 @@ export function CampaignCreateModal({
           .update(updatePayload)
           .eq('id', prefill.id)
         if (campErr) throw campErr
+
+        // Sincronizar campaign_instance_configs: deletar antigas e recriar se multi-instância
+        await db.from('campaign_instance_configs')
+          .delete()
+          .eq('campaign_id', prefill!.id)
+          .is('step_id', null)
+
+        if (instanceSplitEntries.length >= 2) {
+          const total = instanceSplitEntries.reduce((a, e) => a + e.split_pct, 0)
+          if (total !== 100) {
+            setError('A soma dos percentuais deve ser 100%.')
+            setLoading(false)
+            return
+          }
+          await db.from('campaign_instance_configs').insert(
+            instanceSplitEntries.map((entry, sortIdx) => ({
+              campaign_id: prefill!.id,
+              instance_id: entry.instance_id,
+              split_pct: entry.split_pct,
+              sort_order: sortIdx,
+              on_limit_action: instanceLimitAction,
+            }))
+          )
+        }
 
         // Para sequências em edição: substituir os steps existentes
         if (isSequence && sequenceSteps.length > 0) {
@@ -1713,7 +1761,7 @@ export function CampaignCreateModal({
                                   value={
                                     seqStep.instance_split_entries && seqStep.instance_split_entries.length > 0
                                       ? seqStep.instance_split_entries
-                                      : [{ instance_id: seqStep.whatsapp_instance_id, split_pct: 100 }]
+                                      : [{ id: crypto.randomUUID(), instance_id: seqStep.whatsapp_instance_id, split_pct: 100 }]
                                   }
                                   onChange={entries =>
                                     setSequenceSteps(prev =>
@@ -1934,7 +1982,7 @@ export function CampaignCreateModal({
                             value={watch('whatsapp_instance_id') ?? ''}
                             onValueChange={v => {
                               setValue('whatsapp_instance_id', v, { shouldValidate: true })
-                              setInstanceSplitEntries([{ instance_id: v, split_pct: 100 }])
+                              setInstanceSplitEntries([{ id: crypto.randomUUID(), instance_id: v, split_pct: 100 }])
                             }}
                             placeholder="Selecione uma instância..."
                             options={(whatsappInstances ?? []).map(i => ({
@@ -1956,7 +2004,7 @@ export function CampaignCreateModal({
                           value={
                             instanceSplitEntries.length > 0
                               ? instanceSplitEntries
-                              : [{ instance_id: whatsappInstances?.[0]?.id ?? '', split_pct: 100 }]
+                              : [{ id: crypto.randomUUID(), instance_id: whatsappInstances?.[0]?.id ?? '', split_pct: 100 }]
                           }
                           onChange={entries => {
                             setInstanceSplitEntries(entries)

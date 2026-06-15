@@ -3,6 +3,7 @@ import { Label } from '@/components/ui/label'
 import { CustomSelect } from '@/components/ui/custom-select'
 
 export interface InstanceSplitEntry {
+  id: string
   instance_id: string
   split_pct: number
 }
@@ -35,7 +36,7 @@ export function InstanceSplitConfig({
 
   function addInstance() {
     const remaining = Math.max(0, 100 - totalPct)
-    onChange([...value, { instance_id: '', split_pct: remaining }])
+    onChange([...value, { id: crypto.randomUUID(), instance_id: '', split_pct: Math.max(1, remaining) }])
   }
 
   function removeInstance(idx: number) {
@@ -49,7 +50,7 @@ export function InstanceSplitConfig({
   function updatePct(idx: number, raw: string) {
     const num = parseInt(raw, 10)
     if (isNaN(num)) return
-    const clamped = Math.max(0, Math.min(100, num))
+    const clamped = Math.max(1, Math.min(100, num))
     onChange(value.map((e, i) => (i === idx ? { ...e, split_pct: clamped } : e)))
   }
 
@@ -63,7 +64,7 @@ export function InstanceSplitConfig({
   return (
     <div className="space-y-3">
       {value.map((entry, idx) => (
-        <div key={idx} className="flex items-center gap-2">
+        <div key={entry.id} className="flex items-center gap-2">
           <div className="flex-1">
             <CustomSelect
               value={entry.instance_id}
