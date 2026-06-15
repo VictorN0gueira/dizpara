@@ -26,6 +26,7 @@ import {
   CursorClick,
   Shuffle,
   Trophy,
+  SimCard,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -43,7 +44,7 @@ const PERMANENT_ERRORS = new Set([
   'invalid_number', 'invalid_format', 'missing_phone',
   'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
 ])
-import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep } from '@/types/database'
+import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null } | null
@@ -103,6 +104,22 @@ export default function CampaignDetailPage() {
       return data as { connected_at: string | null } | null
     },
     enabled: !!campaign?.whatsapp_instance_id && campaign?.channel === 'whatsapp',
+  })
+
+  const { data: instanceConfigs } = useQuery<DbCampaignInstanceConfig[]>({
+    queryKey: ['campaign-instance-configs', id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaign_instance_configs')
+        .select('*, whatsapp_instances(id, instance_name, phone_number)')
+        .eq('campaign_id', id!)
+        .is('step_id', null)
+        .order('sort_order', { ascending: true })
+      if (error) throw error
+      return (data ?? []) as DbCampaignInstanceConfig[]
+    },
+    enabled: !!id && !!campaign && campaign.channel === 'whatsapp' && campaign.campaign_type !== 'sequence',
+    refetchInterval: campaign?.status === 'enviando' ? 15_000 : false,
   })
 
   const { data: recipients, isLoading: loadingRecipients } = useQuery<RecipientWithLead[]>({
@@ -376,6 +393,8 @@ export default function CampaignDetailPage() {
   const clickedCount = isEmail ? (recipients?.filter(r => r.status === 'clicou').length ?? 0) : 0
   const openRate  = isEmail && campaign.sent_count > 0 ? Math.round((openedCount  / campaign.sent_count) * 100) : null
   const clickRate = isEmail && campaign.sent_count > 0 ? Math.round((clickedCount / campaign.sent_count) * 100) : null
+
+  const isMultiInstance = (instanceConfigs?.length ?? 0) > 0
 
   // ── A/B variant stats ─────────────────────────────────────────────────────
   const hasVariants = (campaign?.body_variants?.length ?? 0) > 1
@@ -653,6 +672,73 @@ export default function CampaignDetailPage() {
           </div>
         ))}
       </div>
+
+      {/* Conexões ativas — exibido apenas quando multi-instância está configurado */}
+      {isMultiInstance && instanceConfigs && instanceConfigs.length > 0 && (
+        <div className="bg-card border rounded-xl p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <SimCard size={14} className="text-brand-blue" />
+            <h3 className="text-sm font-semibold">Conexões ativas</h3>
+            <span className="text-[11px] text-muted-foreground ml-1">
+              {instanceConfigs.length} chip{instanceConfigs.length !== 1 ? 's' : ''}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {instanceConfigs.map(cfg => {
+              const instName = cfg.whatsapp_instances?.instance_name ?? cfg.instance_id.slice(0, 8)
+              const instPhone = cfg.whatsapp_instances?.phone_number
+              const instRecipients = (recipients ?? []).filter(r => r.whatsapp_instance_id === cfg.instance_id)
+              const instPending = instRecipients.filter(r => r.status === 'pendente' || r.status === 'processando').length
+              const instSent = instRecipients.filter(r => r.status === 'enviado').length
+              const instFailed = instRecipients.filter(r => r.status === 'falhou').length
+
+              const statusLabel: Record<InstanceConfigStatus, string> = {
+                active: 'Ativa',
+                paused_limit: 'Limite diário',
+                paused_user: 'Pausada',
+              }
+              const statusColor: Record<InstanceConfigStatus, string> = {
+                active: 'text-green-600 dark:text-green-400 bg-green-100 dark:bg-green-950/40',
+                paused_limit: 'text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-950/40',
+                paused_user: 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/40',
+              }
+
+              return (
+                <div key={cfg.id} className="rounded-xl border bg-muted/30 p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">{instName}</p>
+                      {instPhone && (
+                        <p className="text-[11px] text-muted-foreground">{instPhone}</p>
+                      )}
+                    </div>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${statusColor[cfg.status]}`}>
+                      {statusLabel[cfg.status]}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div>
+                      <p className="text-sm font-bold text-muted-foreground">{instPending}</p>
+                      <p className="text-[10px] text-muted-foreground">Pendentes</p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-green-600 dark:text-green-400">{instSent}</p>
+                      <p className="text-[10px] text-muted-foreground">Enviados</p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold">{cfg.split_pct}%</p>
+                      <p className="text-[10px] text-muted-foreground">Split</p>
+                    </div>
+                  </div>
+                  {instFailed > 0 && (
+                    <p className="text-[10px] text-destructive">{instFailed} falha{instFailed !== 1 ? 's' : ''}</p>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* ── A/B Test variant breakdown ── */}
       {hasVariants && variantStats && Object.keys(variantStats).length > 0 && (
