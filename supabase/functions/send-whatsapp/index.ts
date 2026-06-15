@@ -563,18 +563,21 @@ Deno.serve(async (req) => {
         .select('id', { count: 'exact', head: true })
         .eq('campaign_id', campaign_id)
         .eq('whatsapp_instance_id', config.instance_id)
-        .eq('status', 'enviado')
+        .in('status', ['enviado', 'abriu', 'clicou'])
         .gte('sent_at', brtMidnightUtc)
       const instTotalToday = (instSentThisCampaign ?? 0) + (typeof instSentOthers === 'number' ? instSentOthers : 0)
       const instCapHit = Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= warmupInst.maxPerDay
 
       if (instCapHit) {
         if (config.on_limit_action === 'redistribute') {
-          await supabase.rpc('redistribute_instance_recipients', {
+          const { error: redistErr } = await supabase.rpc('redistribute_instance_recipients', {
             p_campaign_id: campaign_id,
             p_from_instance_id: config.instance_id,
             p_step_id: step_id ?? null,
           })
+          if (redistErr) {
+            console.error('[multi-instance] redistribute_instance_recipients falhou:', redistErr.message)
+          }
         }
 
         await supabase
@@ -860,6 +863,60 @@ Deno.serve(async (req) => {
         type: 'info',
         link: `/campaigns/${campaign_id}`,
       })
+    }
+
+    // Verificar conclusão e agendar próximo lote para o modo multi-instância
+    let multiPending: number | null = null
+    if (step_id) {
+      const { count } = await supabase
+        .from('campaign_recipients')
+        .select('id', { count: 'exact', head: true })
+        .eq('campaign_id', campaign_id)
+        .eq('step_id', step_id)
+        .in('status', ['pendente', 'processando'])
+      multiPending = count
+    } else {
+      const { count } = await supabase
+        .from('campaign_recipients')
+        .select('id', { count: 'exact', head: true })
+        .eq('campaign_id', campaign_id)
+        .in('status', ['pendente', 'processando'])
+      multiPending = count
+    }
+
+    if (!multiPending || multiPending === 0) {
+      // Nenhum recipient pendente/processando — campanha concluída
+      const { data: finalCampaign } = await supabase
+        .from('campaigns')
+        .select('sent_count, failed_count, total_recipients, status')
+        .eq('id', campaign_id)
+        .single()
+      if (finalCampaign?.status !== 'concluida') {
+        await supabase.from('campaigns').update({
+          status: 'concluida',
+          completed_at: new Date().toISOString(),
+        }).eq('id', campaign_id)
+        await insertCompletionNotification(
+          supabase,
+          campaign,
+          finalCampaign?.sent_count ?? totalSentMulti,
+          finalCampaign?.failed_count ?? 0,
+          dispatcherName,
+        )
+      }
+    } else if ((activeConfigCount ?? 0) > 0) {
+      // Ainda há instâncias ativas e leads pendentes — agendar próximo lote
+      if (speedCfg.baseMs > LONG_DELAY_THRESHOLD_MS) {
+        const nextAt = calcNextBatchAt(speedCfg.baseMs, randomInterval)
+        await supabase.from('campaigns').update({
+          next_batch_at: nextAt.toISOString(),
+          next_batch_step_id: step_id ?? null,
+        }).eq('id', campaign_id)
+        console.log(`[send-whatsapp/multi] next_batch_at agendado para ${nextAt.toISOString()}`)
+      } else {
+        await antibanDelay(speedCfg.baseMs, randomInterval)
+        await scheduleNextBatch(campaign_id, step_id)
+      }
     }
 
     return new Response(JSON.stringify({ sent: totalSentMulti, multi_instance: true }), {

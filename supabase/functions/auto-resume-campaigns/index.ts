@@ -306,6 +306,19 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Reset global: configs paused_limit sem next_batch_at são pausas de limite diário.
+  // Cobre campanhas em 'enviando' com on_limit_action='wait' (a campanha pai nunca vira 'pausada',
+  // então seus chips nunca entram no loop acima). O next_batch_at preenchido indica pausa por
+  // rate_limit com agendamento — NÃO resetar.
+  const { error: globalConfigResetError } = await supabase
+    .from('campaign_instance_configs')
+    .update({ status: 'active', next_batch_at: null })
+    .eq('status', 'paused_limit')
+    .is('next_batch_at', null)
+  if (globalConfigResetError) {
+    console.warn(`[auto-resume] Falha no reset global de configs paused_limit: ${globalConfigResetError.message}`)
+  }
+
   const resumedCount = results.filter(r => r.dispatched).length
   console.log(`[auto-resume] Total: ${campaigns.length} candidatas, ${resumedCount} retomadas.`)
 

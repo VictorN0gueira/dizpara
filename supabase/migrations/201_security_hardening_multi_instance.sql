@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Migration 201: Security hardening — Multi-Connection Campaign Split
 -- Corrige 4 achados de auditoria de segurança (2026-06-15):
 --
@@ -14,6 +16,14 @@ REVOKE EXECUTE ON FUNCTION public.claim_campaign_recipients(uuid, int, uuid, uui
   FROM anon, authenticated, public;
 
 GRANT EXECUTE ON FUNCTION public.claim_campaign_recipients(uuid, int, uuid, uuid)
+  TO service_role;
+
+-- A migration 123 criou claim_campaign_recipients(uuid,int,uuid) (3 parâmetros).
+-- Em PG, overloads distintos têm REVOKE/GRANT separados — garantir que ambos estejam protegidos.
+REVOKE EXECUTE ON FUNCTION public.claim_campaign_recipients(uuid, int, uuid)
+  FROM anon, authenticated, public;
+
+GRANT EXECUTE ON FUNCTION public.claim_campaign_recipients(uuid, int, uuid)
   TO service_role;
 
 -- ─── 2+3. Recriar funções com guard de ownership ──────────────────────────────
@@ -44,6 +54,7 @@ BEGIN
   SET status = 'pendente', claimed_at = NULL
   WHERE campaign_id = p_campaign_id
     AND status = 'processando'
+    AND (p_step_id IS NULL OR step_id = p_step_id)
     AND claimed_at < NOW() - INTERVAL '10 minutes';
 
   RETURN QUERY
@@ -138,3 +149,5 @@ CREATE POLICY "org members can manage instance configs"
         AND wi.org_id = public.my_org_id()
     )
   );
+
+COMMIT;

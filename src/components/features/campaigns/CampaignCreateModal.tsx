@@ -524,6 +524,30 @@ export function CampaignCreateModal({
 
   const isEditing = !!prefill?.id
 
+  // Carregar configuração de instâncias existente ao abrir modal em modo edição
+  useEffect(() => {
+    if (!isEditing || !prefill?.id) return
+    supabase
+      .from('campaign_instance_configs')
+      .select('id, instance_id, split_pct, on_limit_action')
+      .eq('campaign_id', prefill.id)
+      .is('step_id', null)
+      .order('sort_order', { ascending: true })
+      .then(({ data }) => {
+        const rows = data as Array<{ instance_id: string; split_pct: number; on_limit_action: string }> | null
+        if (rows && rows.length >= 2) {
+          setInstanceSplitEntries(
+            rows.map(cfg => ({
+              id: crypto.randomUUID(),
+              instance_id: cfg.instance_id,
+              split_pct: cfg.split_pct,
+            }))
+          )
+          setInstanceLimitAction((rows[0].on_limit_action as InstanceLimitAction) ?? 'wait')
+        }
+      })
+  }, [isEditing, prefill?.id])
+
   // Variantes de mensagem A/B/C
   const [variantBodies, setVariantBodies] = useState<string[]>(
     prefill?.body_variants && prefill.body_variants.length > 0
@@ -1218,7 +1242,8 @@ export function CampaignCreateModal({
               }
 
               // Limpar whatsapp_instance_id do step em modo multi-instância
-              await db.from('campaign_steps').update({ whatsapp_instance_id: null }).eq('id', stepRow.id)
+              const { error: clearStepErr } = await db.from('campaign_steps').update({ whatsapp_instance_id: null }).eq('id', stepRow.id)
+              if (clearStepErr) throw clearStepErr
             }
           }
         }
@@ -1270,7 +1295,8 @@ export function CampaignCreateModal({
           }
 
           // Em modo multi-instância, limpar whatsapp_instance_id da campanha
-          await db.from('campaigns').update({ whatsapp_instance_id: null }).eq('id', campaign.id)
+          const { error: clearCampaignErr } = await db.from('campaigns').update({ whatsapp_instance_id: null }).eq('id', campaign.id)
+          if (clearCampaignErr) throw clearCampaignErr
         }
       }
       onSuccess()
