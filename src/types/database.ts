@@ -277,7 +277,30 @@ export interface DbCampaignRecipient {
   error_msg: string | null
   error_kind: RecipientErrorKind | null
   variant_index: number | null
+  whatsapp_instance_id: string | null
   created_at: string
+}
+
+export type InstanceLimitAction = 'wait' | 'redistribute'
+export type InstanceConfigStatus = 'active' | 'paused_limit' | 'paused_user'
+
+export interface DbCampaignInstanceConfig {
+  id: string
+  campaign_id: string
+  step_id: string | null
+  instance_id: string
+  split_pct: number
+  sort_order: number
+  on_limit_action: InstanceLimitAction
+  next_batch_at: string | null
+  status: InstanceConfigStatus
+  created_at: string
+  // Join: disponível quando select inclui whatsapp_instances(*)
+  whatsapp_instances?: {
+    id: string
+    instance_name: string
+    phone_number: string | null
+  }
 }
 
 export interface DbCampaignStep {
