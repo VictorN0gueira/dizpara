@@ -120,7 +120,11 @@ export function InstanceSplitConfig({
         <div className="flex items-center justify-between text-xs">
           <span className="text-muted-foreground">Total distribuído:</span>
           <span className={isValid ? 'text-green-500 font-semibold' : 'text-destructive font-semibold'}>
-            {totalPct}% {isValid ? '✓' : `(faltam ${100 - totalPct}%)`}
+            {totalPct}% {isValid
+              ? '✓'
+              : totalPct > 100
+                ? `(excedendo em ${totalPct - 100}%)`
+                : `(faltam ${100 - totalPct}%)`}
           </span>
         </div>
       )}
