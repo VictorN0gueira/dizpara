@@ -241,6 +241,20 @@ Deno.serve(async (req) => {
     console.warn(`[auto-resume] Falha no reset global de configs paused_limit: ${globalConfigResetError.message}`)
   }
 
+  // Reset global de chips paused_error com cooldown de 30 min.
+  // send-whatsapp marca paused_error ao acionar o circuit-breaker.
+  // Sem este reset, os chips ficam paused_error indefinidamente e os leads
+  // ficam presos (claim_campaign_recipients não consegue reatribuí-los).
+  const thirtyMinAgo = new Date(Date.now() - 30 * 60_000).toISOString()
+  const { error: errorChipResetErr } = await supabase
+    .from('campaign_instance_configs')
+    .update({ status: 'active', next_batch_at: null })
+    .eq('status', 'paused_error')
+    .lte('updated_at', thirtyMinAgo)
+  if (errorChipResetErr) {
+    console.warn(`[auto-resume] Falha no reset de chips paused_error: ${errorChipResetErr.message}`)
+  }
+
   if (!campaigns || campaigns.length === 0) {
     return new Response(JSON.stringify({ resumed: 0 }), {
       headers: { 'Content-Type': 'application/json' },
@@ -318,6 +332,9 @@ Deno.serve(async (req) => {
       if (!res.ok) {
         const body = await res.text().catch(() => '(no body)')
         console.warn(`[auto-resume] Dispatch falhou para ${campaign.id}: ${res.status} ${body}`)
+        // Reagendar para 5 min — evita campanha travada em 'enviando' sem próximo dispatch.
+        const retryAt = new Date(Date.now() + 5 * 60_000).toISOString()
+        await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id)
         results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: `HTTP ${res.status}` })
       } else {
         results.push({ id: campaign.id, channel: campaign.channel, dispatched: true })
@@ -326,6 +343,9 @@ Deno.serve(async (req) => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       console.error(`[auto-resume] Erro ao processar campanha ${campaign.id}:`, msg)
+      // Reagendar para 5 min ao invés de deixar a campanha travada em 'enviando'.
+      const retryAt = new Date(Date.now() + 5 * 60_000).toISOString()
+      await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id).catch(() => null)
       results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: msg })
     }
   }

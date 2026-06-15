@@ -724,14 +724,18 @@ export function CampaignCreateModal({
     if (file.type.startsWith('image/')) setMediaType('image')
     else if (file.type.startsWith('video/')) setMediaType('video')
     else setMediaType('document')
-    const url = URL.createObjectURL(file)
-    setMediaPreviewUrl(url)
+    setMediaPreviewUrl(prev => {
+      if (prev) URL.revokeObjectURL(prev)
+      return URL.createObjectURL(file)
+    })
   }
 
   function handleRemoveMedia() {
-    // URL is revoked by the useEffect cleanup when mediaPreviewUrl changes to null
+    setMediaPreviewUrl(prev => {
+      if (prev) URL.revokeObjectURL(prev)
+      return null
+    })
     setMediaFile(null)
-    setMediaPreviewUrl(null)
     setMediaType(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }

@@ -146,6 +146,7 @@ export default function CampaignDetailPage() {
       const { data, error } = await supabase
         .from('whatsapp_instances')
         .select('id, instance_name, phone_number')
+        .eq('org_id', org!.id)
         .eq('status', 'connected')
         .order('instance_name', { ascending: true })
       if (error) throw error
