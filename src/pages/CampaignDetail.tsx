@@ -27,6 +27,9 @@ import {
   Shuffle,
   Trophy,
   SimCard,
+  PencilSimple,
+  Plus,
+  Trash,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -44,7 +47,7 @@ const PERMANENT_ERRORS = new Set([
   'invalid_number', 'invalid_format', 'missing_phone',
   'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
 ])
-import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus } from '@/types/database'
+import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null } | null
@@ -92,6 +95,12 @@ export default function CampaignDetailPage() {
   })
 
   // Instância de WhatsApp da campanha — pra exibir aviso de aquecimento (warm-up)
+  // ── Estado de edição de distribuição multi-instância ──────────────────────
+  const [editingSplit, setEditingSplit] = useState(false)
+  const [editEntries, setEditEntries] = useState<Array<{ id: string; instance_id: string; split_pct: number }>>([])
+  const [editLimitAction, setEditLimitAction] = useState<InstanceLimitAction>('wait')
+  const [savingSplit, setSavingSplit] = useState(false)
+
   const { data: waInstance } = useQuery<{ connected_at: string | null } | null>({
     queryKey: ['campaign-wa-instance', id],
     queryFn: async () => {
@@ -120,6 +129,21 @@ export default function CampaignDetailPage() {
     },
     enabled: !!id && !!campaign && campaign.channel === 'whatsapp' && campaign.campaign_type !== 'sequence',
     refetchInterval: campaign?.status === 'enviando' ? 15_000 : false,
+  })
+
+  // Instâncias disponíveis para o seletor de edição de split — só carrega quando abrindo o editor
+  const { data: availableInstances } = useQuery<Array<{ id: string; instance_name: string; phone_number: string | null }>>({
+    queryKey: ['available-instances-for-split'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_instances')
+        .select('id, instance_name, phone_number')
+        .eq('status', 'connected')
+        .order('instance_name', { ascending: true })
+      if (error) throw error
+      return (data ?? []) as Array<{ id: string; instance_name: string; phone_number: string | null }>
+    },
+    enabled: editingSplit,
   })
 
   const { data: recipients, isLoading: loadingRecipients } = useQuery<RecipientWithLead[]>({
@@ -468,6 +492,79 @@ export default function CampaignDetailPage() {
   }, {})
   const failedKindsSorted = Object.entries(failedByKind).sort((a, b) => b[1] - a[1])
 
+  // ── Funções de edição de distribuição multi-instância ────────────────────
+
+  const openEditSplit = () => {
+    if (!instanceConfigs) return
+    setEditEntries(instanceConfigs.map(cfg => ({
+      id: cfg.id,
+      instance_id: cfg.instance_id,
+      split_pct: cfg.split_pct,
+    })))
+    // Usa o on_limit_action do primeiro chip como valor atual do toggle
+    const firstAction = instanceConfigs[0]?.on_limit_action as InstanceLimitAction | undefined
+    setEditLimitAction(firstAction ?? 'wait')
+    setEditingSplit(true)
+  }
+
+  const saveSplit = async () => {
+    if (!id) return
+    const total = editEntries.reduce((sum, e) => sum + e.split_pct, 0)
+    if (total !== 100) {
+      toast.error(`A soma dos splits deve ser 100% (atual: ${total}%)`)
+      return
+    }
+    if (editEntries.length < 2) {
+      toast.error('São necessários pelo menos 2 chips para distribuição multi-instância')
+      return
+    }
+    const hasDup = new Set(editEntries.map(e => e.instance_id)).size < editEntries.length
+    if (hasDup) {
+      toast.error('Não é possível selecionar a mesma conexão duas vezes')
+      return
+    }
+
+    setSavingSplit(true)
+    try {
+      // 1. Remove configs antigas
+      const { error: delErr } = await db
+        .from('campaign_instance_configs')
+        .delete()
+        .eq('campaign_id', id)
+        .is('step_id', null)
+      if (delErr) throw new Error(delErr.message)
+
+      // 2. Insere novas configs
+      const rows = editEntries.map((entry, idx) => ({
+        campaign_id: id,
+        step_id: null,
+        instance_id: entry.instance_id,
+        split_pct: entry.split_pct,
+        sort_order: idx,
+        on_limit_action: editLimitAction,
+        status: 'active' as InstanceConfigStatus,
+      }))
+      const { error: insErr } = await db.from('campaign_instance_configs').insert(rows)
+      if (insErr) throw new Error(insErr.message)
+
+      // 3. Redistribui recipients pendentes com a nova distribuição
+      const { error: rpcErr } = await db.rpc('assign_recipients_to_instances', {
+        p_campaign_id: id,
+        p_step_id: null,
+      })
+      if (rpcErr) throw new Error(rpcErr.message)
+
+      await qc.invalidateQueries({ queryKey: ['campaign-instance-configs', id] })
+      await qc.invalidateQueries({ queryKey: ['campaign-recipients', id] })
+      setEditingSplit(false)
+      toast.success('Distribuição atualizada — leads pendentes redistribuídos')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar distribuição')
+    } finally {
+      setSavingSplit(false)
+    }
+  }
+
   if (loadingCampaign) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -623,6 +720,20 @@ export default function CampaignDetailPage() {
         </div>
       )}
 
+      {campaign.status === 'pausada' && campaign.pause_reason === 'error' && (
+        <div className="rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-950/30 p-4 flex items-start gap-3">
+          <XCircle size={20} className="text-red-500 dark:text-red-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-red-800 dark:text-red-300">
+              Campanha pausada por erros de envio
+            </p>
+            <p className="text-xs text-red-700/80 dark:text-red-400/80 mt-1 leading-relaxed">
+              Um número elevado de falhas foi detectado e a campanha foi pausada automaticamente para evitar mais tentativas. Verifique os destinatários com falha, corrija o problema e use <strong>"Retomar"</strong> quando estiver pronto.
+            </p>
+          </div>
+        </div>
+      )}
+
       {isWaitingForWorkHours && (
         <div className="rounded-xl border border-blue-200 dark:border-blue-800/50 bg-blue-50 dark:bg-blue-950/30 p-4 flex items-start gap-3">
           <Hourglass size={20} className="text-blue-500 dark:text-blue-400 flex-shrink-0 mt-0.5" weight="fill" />
@@ -676,71 +787,226 @@ export default function CampaignDetailPage() {
       {/* Conexões ativas — exibido apenas quando multi-instância está configurado */}
       {isMultiInstance && instanceConfigs && instanceConfigs.length > 0 && (
         <div className="bg-card border rounded-xl p-4 space-y-3">
+          {/* Cabeçalho com botão de edição */}
           <div className="flex items-center gap-2">
             <SimCard size={14} className="text-brand-blue" />
             <h3 className="text-sm font-semibold">Conexões ativas</h3>
             <span className="text-[11px] text-muted-foreground ml-1">
               {instanceConfigs.length} chip{instanceConfigs.length !== 1 ? 's' : ''}
             </span>
+            {/* Botão de editar distribuição — só disponível quando pausada e como admin */}
+            {isAdmin && campaign.status === 'pausada' && !editingSplit && (
+              <button
+                onClick={openEditSplit}
+                className="ml-auto flex items-center gap-1 text-[11px] font-medium text-brand-blue hover:text-brand-blue/80 transition-colors"
+              >
+                <PencilSimple size={12} />
+                Editar distribuição
+              </button>
+            )}
+            {isAdmin && campaign.status === 'pausada' && editingSplit && (
+              <span className="ml-auto text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                Modo edição
+              </span>
+            )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {instanceConfigs.map(cfg => {
-              const instName = cfg.whatsapp_instances?.instance_name ?? cfg.instance_id.slice(0, 8)
-              const instPhone = cfg.whatsapp_instances?.phone_number
-              const instRecipients = (recipients ?? []).filter(r => r.whatsapp_instance_id === cfg.instance_id)
-              const instPending = instRecipients.filter(r => r.status === 'pendente' || r.status === 'processando').length
-              const instSent = instRecipients.filter(r =>
-                r.status === 'enviado' || r.status === 'abriu' || r.status === 'clicou'
-              ).length
-              const instFailed = instRecipients.filter(r => r.status === 'falhou').length
 
-              const statusLabel: Record<InstanceConfigStatus, string> = {
-                active: 'Ativa',
-                paused_limit: 'Limite diário',
-                paused_user: 'Pausada',
-                paused_error: 'Erro',
-              }
-              const statusColor: Record<InstanceConfigStatus, string> = {
-                active: 'text-green-600 dark:text-green-400 bg-green-100 dark:bg-green-950/40',
-                paused_limit: 'text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-950/40',
-                paused_user: 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/40',
-                paused_error: 'text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-950/40',
-              }
+          {/* ── MODO DE EDIÇÃO ─────────────────────────────────────────────── */}
+          {editingSplit ? (
+            <div className="space-y-4">
+              <p className="text-xs text-muted-foreground">
+                Ajuste a distribuição de leads entre os chips. A soma deve ser exatamente 100%.
+                Os leads ainda <strong>pendentes</strong> serão redistribuídos automaticamente.
+              </p>
 
-              return (
-                <div key={cfg.id} className="rounded-xl border bg-muted/30 p-3.5 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold truncate">{instName}</p>
-                      {instPhone && (
-                        <p className="text-[11px] text-muted-foreground">{instPhone}</p>
+              {/* Lista de chips editáveis */}
+              <div className="space-y-2">
+                {editEntries.map((entry, idx) => {
+                  const inst = availableInstances?.find(i => i.id === entry.instance_id)
+                  return (
+                    <div key={idx} className="flex items-center gap-2 rounded-lg border bg-muted/30 p-2.5">
+                      {/* Seletor de instância */}
+                      <select
+                        value={entry.instance_id}
+                        onChange={e => setEditEntries(prev => prev.map((en, i) => i === idx ? { ...en, instance_id: e.target.value } : en))}
+                        className="flex-1 min-w-0 text-xs bg-transparent border border-input rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-brand-blue"
+                      >
+                        {inst && (
+                          <option value={entry.instance_id}>
+                            {inst.instance_name}{inst.phone_number ? ` (${inst.phone_number})` : ''}
+                          </option>
+                        )}
+                        {(availableInstances ?? [])
+                          .filter(i => i.id !== entry.instance_id && !editEntries.some((en, j) => j !== idx && en.instance_id === i.id))
+                          .map(i => (
+                            <option key={i.id} value={i.id}>
+                              {i.instance_name}{i.phone_number ? ` (${i.phone_number})` : ''}
+                            </option>
+                          ))}
+                      </select>
+
+                      {/* Input numérico de % */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="number"
+                          min={1}
+                          max={99}
+                          value={entry.split_pct}
+                          onChange={e => setEditEntries(prev => prev.map((en, i) => i === idx ? { ...en, split_pct: Math.max(1, Math.min(99, Number(e.target.value) || 1)) } : en))}
+                          className="w-14 text-xs text-center bg-transparent border border-input rounded-md px-1.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-brand-blue"
+                        />
+                        <span className="text-xs text-muted-foreground">%</span>
+                      </div>
+
+                      {/* Remover chip (mín. 2) */}
+                      {editEntries.length > 2 && (
+                        <button
+                          onClick={() => setEditEntries(prev => prev.filter((_, i) => i !== idx))}
+                          className="text-muted-foreground hover:text-destructive transition-colors p-1 shrink-0"
+                        >
+                          <Trash size={13} />
+                        </button>
                       )}
                     </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${statusColor[cfg.status]}`}>
-                      {statusLabel[cfg.status]}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div>
-                      <p className="text-sm font-bold text-muted-foreground">{instPending}</p>
-                      <p className="text-[10px] text-muted-foreground">Pendentes</p>
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-green-600 dark:text-green-400">{instSent}</p>
-                      <p className="text-[10px] text-muted-foreground">Enviados</p>
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold">{cfg.split_pct}%</p>
-                      <p className="text-[10px] text-muted-foreground">Split</p>
-                    </div>
-                  </div>
-                  {instFailed > 0 && (
-                    <p className="text-[10px] text-destructive">{instFailed} falha{instFailed !== 1 ? 's' : ''}</p>
-                  )}
+                  )
+                })}
+              </div>
+
+              {/* Adicionar chip */}
+              {(availableInstances ?? []).some(i => !editEntries.some(en => en.instance_id === i.id)) && (
+                <button
+                  onClick={() => {
+                    const next = (availableInstances ?? []).find(i => !editEntries.some(en => en.instance_id === i.id))
+                    if (!next) return
+                    setEditEntries(prev => [...prev, { id: '', instance_id: next.id, split_pct: 0 }])
+                  }}
+                  className="flex items-center gap-1 text-[11px] text-brand-blue hover:text-brand-blue/80 transition-colors"
+                >
+                  <Plus size={12} />
+                  Adicionar conexão
+                </button>
+              )}
+
+              {/* Toggle on_limit_action */}
+              <div className="flex items-center gap-3 pt-1 border-t">
+                <span className="text-[11px] text-muted-foreground font-medium">Ao atingir limite diário:</span>
+                <div className="flex rounded-md border overflow-hidden text-[11px] font-medium">
+                  <button
+                    onClick={() => setEditLimitAction('wait')}
+                    className={`px-3 py-1.5 transition-colors ${editLimitAction === 'wait' ? 'bg-brand-blue text-white' : 'text-muted-foreground hover:bg-muted'}`}
+                  >
+                    Aguardar
+                  </button>
+                  <button
+                    onClick={() => setEditLimitAction('redistribute')}
+                    className={`px-3 py-1.5 transition-colors ${editLimitAction === 'redistribute' ? 'bg-brand-blue text-white' : 'text-muted-foreground hover:bg-muted'}`}
+                  >
+                    Redistribuir
+                  </button>
                 </div>
-              )
-            })}
-          </div>
+              </div>
+
+              {/* Indicador de soma + botões */}
+              <div className="flex items-center justify-between pt-1">
+                <span className={`text-[11px] font-bold ${editEntries.reduce((s, e) => s + e.split_pct, 0) === 100 ? 'text-green-600 dark:text-green-400' : 'text-destructive'}`}>
+                  Soma: {editEntries.reduce((s, e) => s + e.split_pct, 0)}%{editEntries.reduce((s, e) => s + e.split_pct, 0) !== 100 ? ' (deve ser 100%)' : ' ✓'}
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEditingSplit(false)}
+                    disabled={savingSplit}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={saveSplit}
+                    disabled={savingSplit || editEntries.reduce((s, e) => s + e.split_pct, 0) !== 100}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  >
+                    {savingSplit ? <ArrowClockwise size={12} className="animate-spin" /> : null}
+                    Salvar e redistribuir
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* ── MODO DE VISUALIZAÇÃO ──────────────────────────────────────── */
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {instanceConfigs.map(cfg => {
+                const instName = cfg.whatsapp_instances?.instance_name ?? cfg.instance_id.slice(0, 8)
+                const instPhone = cfg.whatsapp_instances?.phone_number
+                const instRecipients = (recipients ?? []).filter(r => r.whatsapp_instance_id === cfg.instance_id)
+                const instPending = instRecipients.filter(r => r.status === 'pendente' || r.status === 'processando').length
+                const instSent = instRecipients.filter(r =>
+                  r.status === 'enviado' || r.status === 'abriu' || r.status === 'clicou'
+                ).length
+                const instFailed = instRecipients.filter(r => r.status === 'falhou').length
+                const instTotal = instPending + instSent + instFailed
+                const sentPct = instTotal > 0 ? Math.round((instSent / instTotal) * 100) : 0
+
+                const statusLabel: Record<InstanceConfigStatus, string> = {
+                  active: 'Ativa',
+                  paused_limit: 'Limite diário',
+                  paused_user: 'Pausada',
+                  paused_error: 'Erro',
+                }
+                const statusColor: Record<InstanceConfigStatus, string> = {
+                  active: 'text-green-600 dark:text-green-400 bg-green-100 dark:bg-green-950/40',
+                  paused_limit: 'text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-950/40',
+                  paused_user: 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/40',
+                  paused_error: 'text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-950/40',
+                }
+
+                return (
+                  <div key={cfg.id} className="rounded-xl border bg-muted/30 p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold truncate">{instName}</p>
+                        {instPhone && (
+                          <p className="text-[11px] text-muted-foreground">{instPhone}</p>
+                        )}
+                      </div>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${statusColor[cfg.status]}`}>
+                        {statusLabel[cfg.status]}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div>
+                        <p className="text-sm font-bold text-muted-foreground">{instPending}</p>
+                        <p className="text-[10px] text-muted-foreground">Pendentes</p>
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-green-600 dark:text-green-400">{instSent}</p>
+                        <p className="text-[10px] text-muted-foreground">Enviados</p>
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold">{cfg.split_pct}%</p>
+                        <p className="text-[10px] text-muted-foreground">Split</p>
+                      </div>
+                    </div>
+                    {/* Barra de progresso da instância */}
+                    {instTotal > 0 && (
+                      <div className="space-y-1">
+                        <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-green-500 rounded-full transition-all"
+                            style={{ width: `${sentPct}%` }}
+                          />
+                        </div>
+                        <p className="text-[10px] text-muted-foreground text-right">{sentPct}% enviado</p>
+                      </div>
+                    )}
+                    {instFailed > 0 && (
+                      <p className="text-[10px] text-destructive">{instFailed} falha{instFailed !== 1 ? 's' : ''}</p>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
 

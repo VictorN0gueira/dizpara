@@ -12,6 +12,7 @@ import { LeadsBySource } from './LeadsBySource'
 import { TopCampaigns } from './TopCampaigns'
 import { TeamActivity } from './TeamActivity'
 import { AIQualifyStats } from './AIQualifyStats'
+import { InstanceStats } from './InstanceStats'
 
 type Period = '7d' | '30d' | '90d' | 'mes' | 'mes_ant'
 
@@ -254,6 +255,24 @@ export function AnalyticsTab() {
     staleTime: 30_000,
   })
 
+  // ── Instâncias WhatsApp ───────────────────────────────────────────────────
+  const instanceStatsQuery = useQuery({
+    queryKey: ['analytics', orgId, 'instances', period],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_instance_campaign_stats', {
+        p_start: start,
+        p_end: end,
+      } as never)
+      if (error) throw error
+      return (data ?? []) as {
+        instance_id: string; instance_name: string; phone_number: string
+        sent_count: number; failed_count: number; campaign_count: number
+      }[]
+    },
+    enabled: !!orgId,
+    staleTime: 30_000,
+  })
+
   // ── Leads no tempo ───────────────────────────────────────────────────────
   const leadsOTQuery = useQuery({
     queryKey: ['analytics', orgId, 'leads-ot', period, userId],
@@ -329,6 +348,9 @@ export function AnalyticsTab() {
 
       {/* Top campanhas */}
       <TopCampaigns data={campaignsQuery.data ?? null} loading={campaignsQuery.isLoading} />
+
+      {/* Estatísticas por conexão WhatsApp */}
+      <InstanceStats data={instanceStatsQuery.data ?? null} loading={instanceStatsQuery.isLoading} />
 
       {/* Atividade do time */}
       {isAdmin && isGeral && (
