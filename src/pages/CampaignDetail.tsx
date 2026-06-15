@@ -689,7 +689,9 @@ export default function CampaignDetailPage() {
               const instPhone = cfg.whatsapp_instances?.phone_number
               const instRecipients = (recipients ?? []).filter(r => r.whatsapp_instance_id === cfg.instance_id)
               const instPending = instRecipients.filter(r => r.status === 'pendente' || r.status === 'processando').length
-              const instSent = instRecipients.filter(r => r.status === 'enviado').length
+              const instSent = instRecipients.filter(r =>
+                r.status === 'enviado' || r.status === 'abriu' || r.status === 'clicou'
+              ).length
               const instFailed = instRecipients.filter(r => r.status === 'falhou').length
 
               const statusLabel: Record<InstanceConfigStatus, string> = {
