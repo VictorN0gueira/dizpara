@@ -449,11 +449,388 @@ Deno.serve(async (req) => {
     await supabase.from('campaigns').update({ next_batch_at: null, next_batch_step_id: null }).eq('id', campaign_id)
   }
 
+  // Para steps de sequência: usa dados do step (body, media); variantes A/B não se aplicam a steps.
+  // Para campanhas regulares: usa dados da campanha como antes.
+  // deno-lint-ignore no-explicit-any
+  const rawMediaUrl = step_id ? (sequenceStep?.media_url ?? null) : ((campaign as any).media_url as string | null ?? null)
+  // deno-lint-ignore no-explicit-any
+  const mediaType = step_id ? (sequenceStep?.media_type ?? null) : ((campaign as any).media_type as string | null ?? null)
+
+  // SSRF guard: rejeitar URLs internas para evitar que a Evolution API acesse recursos internos
+  let mediaUrl = rawMediaUrl
+  if (rawMediaUrl) {
+    try {
+      const u = new URL(rawMediaUrl)
+      const h = u.hostname.toLowerCase()
+      const isInternal =
+        h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
+        /^127\./.test(h) || /^10\./.test(h) ||
+        /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+        h === '169.254.169.254' ||
+        /^::1$/.test(h) || /^fe[89ab][0-9a-f]:/i.test(h) ||
+        /^f[cd][0-9a-f]{2}:/i.test(h) || /^::ffff:/i.test(h)
+      const validProtocol = ['http:', 'https:'].includes(u.protocol)
+      if (isInternal || !validProtocol) {
+        console.warn('[send-whatsapp] mediaUrl bloqueado (SSRF ou protocolo inválido):', rawMediaUrl)
+        mediaUrl = null
+      }
+    } catch {
+      mediaUrl = null
+    }
+  }
+  // deno-lint-ignore no-explicit-any
+  const bodyVariants = step_id ? null : ((campaign as any).body_variants as { body: string }[] | null)
+
+  const MIME_MAP: Record<string, string> = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
+    gif: 'image/gif', webp: 'image/webp',
+    mp4: 'video/mp4', mov: 'video/quicktime',
+  }
+
+  // ── Detecção de modo multi-instância ──────────────────────────────────────────
+  // Se a campanha tem campaign_instance_configs, cada chip é processado de forma
+  // independente com seu próprio claim, limite de warmup e on_limit_action.
+  const instanceConfigsQuery = supabase
+    .from('campaign_instance_configs')
+    .select('id, instance_id, split_pct, on_limit_action, status, next_batch_at')
+    .eq('campaign_id', campaign_id)
+
+  if (step_id) {
+    instanceConfigsQuery.eq('step_id', step_id)
+  } else {
+    instanceConfigsQuery.is('step_id', null)
+  }
+
+  const { data: instanceConfigs } = await instanceConfigsQuery
+  const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
+
+  if (isMultiInstanceMode) {
+    let totalSentMulti = 0
+
+    for (const config of instanceConfigs!) {
+      if (config.status !== 'active') continue
+      if (config.next_batch_at && new Date(config.next_batch_at) > new Date()) continue
+
+      // Buscar dados desta instância específica
+      const { data: instData } = await supabase
+        .from('whatsapp_instances')
+        .select('*')
+        .eq('id', config.instance_id)
+        .single()
+
+      if (!instData) continue
+
+      // Verificar warmup desta instância (mesmo contrato que modo legado)
+      const warmupInst = getWarmupState(instData.connected_at)
+
+      // Verificar sent_today desta instância em outras campanhas
+      const { data: instSentOthers } = await supabase.rpc('get_instance_sent_today', {
+        p_instance_id: config.instance_id,
+        p_exclude_campaign: campaign_id,
+        p_today: today,
+      })
+      const instTotalToday = (sentToday ?? 0) + (typeof instSentOthers === 'number' ? instSentOthers : 0)
+      const instCapHit = Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= warmupInst.maxPerDay
+
+      if (instCapHit) {
+        if (config.on_limit_action === 'redistribute') {
+          await supabase.rpc('redistribute_instance_recipients', {
+            p_campaign_id: campaign_id,
+            p_from_instance_id: config.instance_id,
+            p_step_id: step_id ?? null,
+          })
+        }
+
+        await supabase
+          .from('campaign_instance_configs')
+          .update({ status: 'paused_limit' })
+          .eq('id', config.id)
+
+        await supabase.from('notifications').insert({
+          org_id: campaign.org_id,
+          title: `Instância "${instData.instance_name}" atingiu o limite diário`,
+          body: config.on_limit_action === 'redistribute'
+            ? `Os leads pendentes foram redistribuídos para outras conexões.`
+            : `A instância pausou. As outras conexões continuam enviando.`,
+          type: 'info',
+          link: `/campaigns/${campaign_id}`,
+        })
+
+        continue
+      }
+
+      // Claim de recipients para esta instância específica
+      const { data: claimedRowsMulti } = await supabase.rpc('claim_campaign_recipients', {
+        p_campaign_id: campaign_id,
+        p_batch_size: batchSize,
+        p_step_id: step_id ?? null,
+        p_instance_id: config.instance_id,
+      })
+
+      if (!claimedRowsMulti || claimedRowsMulti.length === 0) continue
+
+      const claimedIdsMulti = (claimedRowsMulti as { id: string }[]).map(r => r.id)
+      const { data: recipientsMulti } = await supabase
+        .from('campaign_recipients')
+        .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
+        .in('id', claimedIdsMulti)
+
+      if (!recipientsMulti || recipientsMulti.length === 0) continue
+
+      // Pré-check de conexão desta instância antes de enviar
+      const instName = instData.instance_name as string
+      try {
+        const ctrl = new AbortController()
+        const tid = setTimeout(() => ctrl.abort(), 8000)
+        const stateRes = await fetch(`${EVO_URL}/instance/connectionState/${instName}`, {
+          headers: { 'apikey': EVO_KEY },
+          signal: ctrl.signal,
+        })
+        clearTimeout(tid)
+        if (stateRes.ok) {
+          const stateJson = await stateRes.json().catch(() => null)
+          const state = stateJson?.instance?.state ?? stateJson?.state ?? null
+          if (state && state !== 'open') {
+            await supabase.from('whatsapp_instances').update({ status: 'disconnected' }).eq('id', config.instance_id)
+            await supabase.from('campaign_instance_configs').update({ status: 'paused_error' }).eq('id', config.id)
+            await supabase.from('notifications').insert({
+              org_id: campaign.org_id,
+              title: `WhatsApp "${instName}" não está conectado — chip ignorado neste lote`,
+              body: `A instância "${instName}" está com sessão "${state}". Reconecte em "Conexões".`,
+              type: 'error',
+              link: `/campaigns/${campaign_id}`,
+            })
+            continue
+          }
+        }
+      } catch {
+        // Pré-check falhou (timeout/rede) — segue, o catch do envio pega se precisar
+      }
+
+      // Loop de envio para esta instância (mesmo código do modo legado, com instData)
+      let instConsecFailures = 0
+      for (let i = 0; i < recipientsMulti.length; i++) {
+        const recipient = recipientsMulti[i]
+        const lead = recipient.leads as {
+          name: string; phone: string | null; email?: string | null
+          city?: string | null; category?: string | null
+          unsubscribed_whatsapp?: boolean; status?: string
+          whatsapp_valid?: boolean | null; whatsapp_validated_at?: string | null
+        } | null
+
+        if (!lead) {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: 'Lead foi removido do sistema antes do envio.',
+            error_kind: 'lead_deleted',
+          }).eq('id', recipient.id)
+          continue
+        }
+        if (lead.status === 'descartado') {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: 'Lead descartado — não receberá envios.',
+            error_kind: 'lead_discarded',
+          }).eq('id', recipient.id)
+          continue
+        }
+        if (lead.unsubscribed_whatsapp) {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
+            error_kind: 'recipient_blocked',
+          }).eq('id', recipient.id)
+          continue
+        }
+        if (!lead.phone) {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: 'Lead não tem telefone cadastrado.',
+            error_kind: 'missing_phone',
+          }).eq('id', recipient.id)
+          continue
+        }
+        const thirtyDaysAgoMulti = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+        if (lead.whatsapp_valid === false &&
+            lead.whatsapp_validated_at &&
+            lead.whatsapp_validated_at > thirtyDaysAgoMulti) {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: 'Número não encontrado no WhatsApp (verificado recentemente).',
+            error_kind: 'invalid_number',
+          }).eq('id', recipient.id)
+          continue
+        }
+        let phone = lead.phone.replace(/\D/g, '')
+        if (!phone.startsWith('55')) phone = `55${phone}`
+        if (!/^\d{12,13}$/.test(phone)) {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
+            error_kind: 'invalid_phone',
+          }).eq('id', recipient.id)
+          continue
+        }
+
+        try {
+          const now = new Date()
+          // deno-lint-ignore no-explicit-any
+          const winnerVariantIdx = (campaign as Record<string, unknown>).ab_winner_variant as number | null
+          let variantIdx: number | null = null
+          let rawBody = step_id ? (sequenceStep?.body_text ?? '') : (campaign.body_text ?? '')
+          if (bodyVariants && bodyVariants.length > 0) {
+            variantIdx = winnerVariantIdx !== null
+              ? winnerVariantIdx
+              : Math.floor(Math.random() * bodyVariants.length)
+            rawBody = bodyVariants[variantIdx].body
+          }
+          const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
+          const bodyRaw = rawBody
+            .replace(/\{nome\}/g, esc(lead.name))
+            .replace(/\{email\}/g, esc(lead.email))
+            .replace(/\{telefone\}/g, esc(lead.phone))
+            .replace(/\{cidade\}/g, esc(lead.city))
+            .replace(/\{empresa\}/g, esc(lead.category))
+            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
+            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+          const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
+
+          if (mediaUrl && mediaType) {
+            const fileName = decodeURIComponent(
+              mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
+            )
+            const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
+            const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+            const payload: Record<string, unknown> = {
+              number: phone, mediatype: mediaType, media: mediaUrl,
+              delay: composingDelayMs(body),
+            }
+            if (mediaType === 'document') {
+              payload.fileName = fileName
+              payload.mimetype = mimetype
+              if (body.trim()) payload.caption = body
+            } else {
+              payload.caption = body
+            }
+            const res = await fetch(`${EVO_URL}/message/sendMedia/${instName}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(25_000),
+            })
+            if (!res.ok) throw new Error(await res.text())
+          } else {
+            const res = await fetch(`${EVO_URL}/message/sendText/${instName}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+              body: JSON.stringify({
+                number: phone, text: body,
+                delay: composingDelayMs(body), linkPreview: true,
+              }),
+              signal: AbortSignal.timeout(20_000),
+            })
+            if (!res.ok) throw new Error(await res.text())
+          }
+
+          await supabase.from('campaign_recipients').update({
+            status: 'enviado',
+            sent_at: new Date().toISOString(),
+            variant_index: variantIdx,
+          }).eq('id', recipient.id)
+          supabase.from('leads').update({ status: 'em_contato' })
+            .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
+          totalSentMulti++
+          instConsecFailures = 0
+        } catch (err) {
+          const rawMsg = err instanceof Error ? err.message : String(err)
+          const classified = classifyWhatsAppError(rawMsg)
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: classified.message,
+            error_kind: classified.kind,
+          }).eq('id', recipient.id)
+
+          if (classified.kind === 'instance_disconnected' || classified.kind === 'instance_unauthorized') {
+            await supabase.from('whatsapp_instances').update({ status: 'disconnected' }).eq('id', instData.id)
+            await supabase.from('campaign_instance_configs').update({ status: 'paused_error' }).eq('id', config.id)
+            await supabase.from('notifications').insert({
+              org_id: campaign.org_id,
+              title: `WhatsApp "${instName}" desconectado — chip pausado`,
+              body: `A instância "${instName}" foi pausada na campanha "${campaign.name}". Reconecte em "Conexões".`,
+              type: 'error',
+              link: `/campaigns/${campaign_id}`,
+            })
+            break
+          }
+          if (classified.kind === 'rate_limited') {
+            const autoResumeAt = new Date(Date.now() + 30 * 60_000).toISOString()
+            await supabase.from('campaign_instance_configs')
+              .update({ status: 'paused_limit', next_batch_at: autoResumeAt })
+              .eq('id', config.id)
+            break
+          }
+          instConsecFailures++
+          if (instConsecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+            await supabase.from('campaign_instance_configs').update({ status: 'paused_error' }).eq('id', config.id)
+            await supabase.from('notifications').insert({
+              org_id: campaign.org_id,
+              title: `Instância "${instName}" pausada — ${instConsecFailures} falhas seguidas`,
+              body: `Detectamos ${instConsecFailures} envios falhos consecutivos pelo chip "${instName}". Verifique o WhatsApp em Conexões.`,
+              type: 'warning',
+              link: `/campaigns/${campaign_id}`,
+            })
+            break
+          }
+        }
+
+        if (i < recipientsMulti.length - 1) {
+          await antibanDelay(speedCfg.baseMs, randomInterval)
+        }
+      }
+    }
+
+    // Verificar se todas as instâncias ativas pausaram
+    const activeConfigQuery = supabase
+      .from('campaign_instance_configs')
+      .select('id', { count: 'exact', head: true })
+      .eq('campaign_id', campaign_id)
+      .eq('status', 'active')
+    if (step_id) {
+      activeConfigQuery.eq('step_id', step_id)
+    } else {
+      activeConfigQuery.is('step_id', null)
+    }
+    const { count: activeConfigCount } = await activeConfigQuery
+
+    if ((activeConfigCount ?? 0) === 0) {
+      await supabase.from('campaigns').update({
+        status: 'pausada',
+        pause_reason: 'daily_limit',
+      }).eq('id', campaign_id)
+
+      await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: `Campanha "${campaign.name}" pausada — todas as conexões atingiram o limite diário`,
+        body: `Retoma automaticamente amanhã às 00:05.`,
+        type: 'info',
+        link: `/campaigns/${campaign_id}`,
+      })
+    }
+
+    return new Response(JSON.stringify({ sent: totalSentMulti, multi_instance: true }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  // Modo legado: continua abaixo (código atual inalterado)
+
   // ── Claim atômico de destinatários (FOR UPDATE SKIP LOCKED) ─────────────────
   // Previne envios duplicados se duas invocações rodarem em paralelo
   // (ex: usuário clica "Retomar" enquanto a auto-chain ainda está rodando).
   const { data: claimedRows, error: claimErr } = await supabase
-    .rpc('claim_campaign_recipients', { p_campaign_id: campaign_id, p_batch_size: batchSize, p_step_id: step_id ?? null })
+    .rpc('claim_campaign_recipients', { p_campaign_id: campaign_id, p_batch_size: batchSize, p_step_id: step_id ?? null, p_instance_id: null })
 
   if (claimErr) {
     console.error('claim_campaign_recipients failed:', claimErr)
@@ -506,47 +883,6 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ sent: 0, message: 'No pending recipients' }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
-  }
-
-  // Para steps de sequência: usa dados do step (body, media); variantes A/B não se aplicam a steps.
-  // Para campanhas regulares: usa dados da campanha como antes.
-  // deno-lint-ignore no-explicit-any
-  const rawMediaUrl = step_id ? (sequenceStep?.media_url ?? null) : ((campaign as any).media_url as string | null ?? null)
-  // deno-lint-ignore no-explicit-any
-  const mediaType = step_id ? (sequenceStep?.media_type ?? null) : ((campaign as any).media_type as string | null ?? null)
-
-  // SSRF guard: rejeitar URLs internas para evitar que a Evolution API acesse recursos internos
-  let mediaUrl = rawMediaUrl
-  if (rawMediaUrl) {
-    try {
-      const u = new URL(rawMediaUrl)
-      const h = u.hostname.toLowerCase()
-      const isInternal =
-        h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
-        /^127\./.test(h) || /^10\./.test(h) ||
-        /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-        h === '169.254.169.254' ||
-        /^::1$/.test(h) || /^fe[89ab][0-9a-f]:/i.test(h) ||
-        /^f[cd][0-9a-f]{2}:/i.test(h) || /^::ffff:/i.test(h)
-      const validProtocol = ['http:', 'https:'].includes(u.protocol)
-      if (isInternal || !validProtocol) {
-        console.warn('[send-whatsapp] mediaUrl bloqueado (SSRF ou protocolo inválido):', rawMediaUrl)
-        mediaUrl = null
-      }
-    } catch {
-      mediaUrl = null
-    }
-  }
-  // deno-lint-ignore no-explicit-any
-  const bodyVariants = step_id ? null : ((campaign as any).body_variants as { body: string }[] | null)
-
-  const MIME_MAP: Record<string, string> = {
-    pdf: 'application/pdf',
-    doc: 'application/msword',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
-    gif: 'image/gif', webp: 'image/webp',
-    mp4: 'video/mp4', mov: 'video/quicktime',
   }
 
   // ─── Pré-check ativo: confirma com a Evolution API se a instância está
