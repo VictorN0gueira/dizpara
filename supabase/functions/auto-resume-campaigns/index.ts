@@ -256,6 +256,17 @@ Deno.serve(async (req) => {
         continue
       }
 
+      // Reset das configs de instância pausadas por limite diário.
+      // Só reseta paused_limit — paused_user é pausado manualmente e não retoma automaticamente.
+      const { error: configResetError } = await supabase
+        .from('campaign_instance_configs')
+        .update({ status: 'active', next_batch_at: null })
+        .eq('campaign_id', campaign.id)
+        .eq('status', 'paused_limit')
+      if (configResetError) {
+        console.warn(`[auto-resume] Falha ao resetar campaign_instance_configs para ${campaign.id}: ${configResetError.message}`)
+      }
+
       // Despachar a edge function de envio correta.
       // Para campanhas de sequência pausadas por limite diário, incluir step_id
       // e rotear pelo canal do step (não da campanha — steps podem ter canais diferentes).
