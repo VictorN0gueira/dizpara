@@ -54,6 +54,7 @@ Deno.serve(async (req) => {
       .eq('status', 'enviando')
       .not('next_batch_at', 'is', null)
       .lte('next_batch_at', now)
+      .limit(20)
 
     const nextResults: { id: string; dispatched: boolean }[] = []
     for (const campaign of nextBatchCampaigns ?? []) {
@@ -149,6 +150,17 @@ Deno.serve(async (req) => {
       console.log(`[auto-resume/next_batch] rate_limit campanha=${rlC.id} retomada=${rlRes?.ok ?? false}`)
     }
 
+    // Resetar chips paused_limit com next_batch_at vencido (rate_limit por instância)
+    const { error: chipResetErr } = await supabase
+      .from('campaign_instance_configs')
+      .update({ status: 'active', next_batch_at: null })
+      .eq('status', 'paused_limit')
+      .not('next_batch_at', 'is', null)
+      .lte('next_batch_at', now)
+    if (chipResetErr) {
+      console.warn('[auto-resume/next_batch] Falha ao resetar chips rate-limited:', chipResetErr.message)
+    }
+
     return new Response(JSON.stringify({ trigger: 'next_batch', resumed: nextResults.filter(r => r.dispatched).length }), {
       headers: { 'Content-Type': 'application/json' },
     })
@@ -208,7 +220,7 @@ Deno.serve(async (req) => {
     .select('id, channel, name, org_id, next_batch_step_id')
     .eq('status', 'pausada')
     .eq('pause_reason', 'daily_limit')
-    .limit(50)
+    .limit(20)
 
   if (error) {
     console.error('[auto-resume] Erro ao buscar campanhas:', error.message)
@@ -216,6 +228,17 @@ Deno.serve(async (req) => {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     })
+  }
+
+  // Reset global de chips paused_limit sem next_batch_at — cobre campanhas em 'enviando'
+  // com on_limit_action='wait' cujo pai nunca vira 'pausada'. Deve rodar mesmo sem campanhas pausadas.
+  const { error: globalConfigResetError } = await supabase
+    .from('campaign_instance_configs')
+    .update({ status: 'active', next_batch_at: null })
+    .eq('status', 'paused_limit')
+    .is('next_batch_at', null)
+  if (globalConfigResetError) {
+    console.warn(`[auto-resume] Falha no reset global de configs paused_limit: ${globalConfigResetError.message}`)
   }
 
   if (!campaigns || campaigns.length === 0) {
@@ -263,6 +286,7 @@ Deno.serve(async (req) => {
         .update({ status: 'active', next_batch_at: null })
         .eq('campaign_id', campaign.id)
         .eq('status', 'paused_limit')
+        .is('next_batch_at', null)
       if (configResetError) {
         console.warn(`[auto-resume] Falha ao resetar campaign_instance_configs para ${campaign.id}: ${configResetError.message}`)
       }
@@ -304,19 +328,6 @@ Deno.serve(async (req) => {
       console.error(`[auto-resume] Erro ao processar campanha ${campaign.id}:`, msg)
       results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: msg })
     }
-  }
-
-  // Reset global: configs paused_limit sem next_batch_at são pausas de limite diário.
-  // Cobre campanhas em 'enviando' com on_limit_action='wait' (a campanha pai nunca vira 'pausada',
-  // então seus chips nunca entram no loop acima). O next_batch_at preenchido indica pausa por
-  // rate_limit com agendamento — NÃO resetar.
-  const { error: globalConfigResetError } = await supabase
-    .from('campaign_instance_configs')
-    .update({ status: 'active', next_batch_at: null })
-    .eq('status', 'paused_limit')
-    .is('next_batch_at', null)
-  if (globalConfigResetError) {
-    console.warn(`[auto-resume] Falha no reset global de configs paused_limit: ${globalConfigResetError.message}`)
   }
 
   const resumedCount = results.filter(r => r.dispatched).length

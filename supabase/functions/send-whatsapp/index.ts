@@ -292,16 +292,33 @@ Deno.serve(async (req) => {
     })
   }
 
+  // ── Detecção de modo multi-instância ──────────────────────────────────────────
+  // Deve rodar ANTES do guard de instância — campanhas multi-instância
+  // têm whatsapp_instance_id = null intencionalmente.
+  const instanceConfigsQuery = supabase
+    .from('campaign_instance_configs')
+    .select('id, instance_id, split_pct, on_limit_action, status, next_batch_at')
+    .eq('campaign_id', campaign_id)
+
+  if (step_id) {
+    instanceConfigsQuery.eq('step_id', step_id)
+  } else {
+    instanceConfigsQuery.is('step_id', null)
+  }
+
+  const { data: instanceConfigs } = await instanceConfigsQuery
+  const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
+
   // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
-  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null }
-  if (!instance || instance.status !== 'connected') {
+  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null } | null
+  if (!isMultiInstanceMode && (!instance || instance.status !== 'connected')) {
     return new Response(JSON.stringify({ error: 'Instância WhatsApp não está conectada' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
 
   // Declared here so it's available throughout the handler (including daily-limit notification)
-  const instanceName = instance.instance_name
+  const instanceName = instance?.instance_name ?? ''
 
   // ─── Ler configurações anti-ban da campanha ───────────────────────────────
   const requestedSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
@@ -327,7 +344,7 @@ Deno.serve(async (req) => {
   // ─── Aquecimento (warm-up) — proteção anti-ban pra número novo ─────────────
   // Número recém-conectado tem teto de mensagens/dia e velocidade limitada.
   // O cronograma sobe ao longo de ~2 semanas (ver _shared/warmup.ts).
-  const warmup = getWarmupState(instance.connected_at)
+  const warmup = getWarmupState(instance?.connected_at ?? null)
   // Velocidade efetiva: nunca mais rápida que o teto do warm-up.
   const sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
   const speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
@@ -340,7 +357,7 @@ Deno.serve(async (req) => {
   // Soma o total da instância sempre que há teto finito — warmup OU teto de segurança
   // maduro (1000/dia). Assim o limite é por NÚMERO, não só por campanha: várias
   // campanhas no mesmo chip somam contra o teto (antes só somava durante o warmup).
-  if (Number.isFinite(warmup.maxPerDay)) {
+  if (instance && Number.isFinite(warmup.maxPerDay)) {
     const { data: instanceTotal } = await supabase
       .rpc('get_instance_sent_today', {
         p_instance_id: instance.id,
@@ -421,7 +438,7 @@ Deno.serve(async (req) => {
 
   // Verificar limite diário (campanha OU warm-up — o que for menor)
   // Para warmup: checa instanceSentToday (todos as campanhas na mesma instância hoje)
-  if (instanceCapHit || campaignLimitHit || (dailyLimit !== null && sentToday >= dailyLimit)) {
+  if (!isMultiInstanceMode && (instanceCapHit || campaignLimitHit || (dailyLimit !== null && sentToday >= dailyLimit))) {
     // Pausar até o reset diário de sent_today
     await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
     await supabase.from('notifications').insert({
@@ -501,23 +518,6 @@ Deno.serve(async (req) => {
     mp4: 'video/mp4', mov: 'video/quicktime',
   }
 
-  // ── Detecção de modo multi-instância ──────────────────────────────────────────
-  // Se a campanha tem campaign_instance_configs, cada chip é processado de forma
-  // independente com seu próprio claim, limite de warmup e on_limit_action.
-  const instanceConfigsQuery = supabase
-    .from('campaign_instance_configs')
-    .select('id, instance_id, split_pct, on_limit_action, status, next_batch_at')
-    .eq('campaign_id', campaign_id)
-
-  if (step_id) {
-    instanceConfigsQuery.eq('step_id', step_id)
-  } else {
-    instanceConfigsQuery.is('step_id', null)
-  }
-
-  const { data: instanceConfigs } = await instanceConfigsQuery
-  const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
-
   if (isMultiInstanceMode) {
     // Distribuir leads pendentes entre instâncias (idempotente — só toca pendentes sem instância atribuída).
     // Necessário na primeira chamada e após redistribuições.
@@ -558,13 +558,19 @@ Deno.serve(async (req) => {
       // Contar envios de HOJE desta campanha nesta instância específica (não campaign.sent_today global)
       // BRT midnight em UTC: today está no formato 'YYYY-MM-DD' em BRT (UTC-3)
       const brtMidnightUtc = new Date(`${today}T03:00:00.000Z`).toISOString()
-      const { count: instSentThisCampaign } = await supabase
+      const instCountQuery = supabase
         .from('campaign_recipients')
         .select('id', { count: 'exact', head: true })
         .eq('campaign_id', campaign_id)
         .eq('whatsapp_instance_id', config.instance_id)
         .in('status', ['enviado', 'abriu', 'clicou'])
         .gte('sent_at', brtMidnightUtc)
+      if (step_id) {
+        instCountQuery.eq('step_id', step_id)
+      } else {
+        instCountQuery.is('step_id', null)
+      }
+      const { count: instSentThisCampaign } = await instCountQuery
       const instTotalToday = (instSentThisCampaign ?? 0) + (typeof instSentOthers === 'number' ? instSentOthers : 0)
       const instCapHit = Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= warmupInst.maxPerDay
 
@@ -851,16 +857,34 @@ Deno.serve(async (req) => {
     const { count: activeConfigCount } = await activeConfigQuery
 
     if ((activeConfigCount ?? 0) === 0) {
+      // Distinguir pausa por erro de conexão vs limite diário (BUG-306)
+      const errorCountQuery = supabase
+        .from('campaign_instance_configs')
+        .select('id', { count: 'exact', head: true })
+        .eq('campaign_id', campaign_id)
+        .eq('status', 'paused_error')
+      if (step_id) {
+        errorCountQuery.eq('step_id', step_id)
+      } else {
+        errorCountQuery.is('step_id', null)
+      }
+      const { count: pausedErrorCount } = await errorCountQuery
+      const hasPausedError = (pausedErrorCount ?? 0) > 0
+
       await supabase.from('campaigns').update({
         status: 'pausada',
-        pause_reason: 'daily_limit',
+        pause_reason: hasPausedError ? 'error' : 'daily_limit',
       }).eq('id', campaign_id)
 
       await supabase.from('notifications').insert({
         org_id: campaign.org_id,
-        title: `Campanha "${campaign.name}" pausada — todas as conexões atingiram o limite diário`,
-        body: `Retoma automaticamente amanhã às 00:05.`,
-        type: 'info',
+        title: hasPausedError
+          ? `Campanha "${campaign.name}" pausada — erro de conexão WhatsApp`
+          : `Campanha "${campaign.name}" pausada — todas as conexões atingiram o limite diário`,
+        body: hasPausedError
+          ? `Uma ou mais conexões WhatsApp estão com erro. Verifique em "Conexões" e reconecte.`
+          : `Retoma automaticamente amanhã às 00:05.`,
+        type: hasPausedError ? 'error' : 'info',
         link: `/campaigns/${campaign_id}`,
       })
     }
@@ -885,22 +909,24 @@ Deno.serve(async (req) => {
     }
 
     if (!multiPending || multiPending === 0) {
-      // Nenhum recipient pendente/processando — campanha concluída
-      const { data: finalCampaign } = await supabase
+      // Conclusão atômica: apenas a invocação que muda status enviando→concluida dispara notificação.
+      // Race condition impossível: .eq('status','enviando') garante que só uma worker vence.
+      const { data: conclusionClaimed } = await supabase
         .from('campaigns')
-        .select('sent_count, failed_count, total_recipients, status')
-        .eq('id', campaign_id)
-        .single()
-      if (finalCampaign?.status !== 'concluida') {
-        await supabase.from('campaigns').update({
+        .update({
           status: 'concluida',
           completed_at: new Date().toISOString(),
-        }).eq('id', campaign_id)
+        })
+        .eq('id', campaign_id)
+        .eq('status', 'enviando')
+        .select('sent_count, failed_count')
+        .maybeSingle()
+      if (conclusionClaimed) {
         await insertCompletionNotification(
           supabase,
           campaign,
-          finalCampaign?.sent_count ?? totalSentMulti,
-          finalCampaign?.failed_count ?? 0,
+          conclusionClaimed.sent_count ?? totalSentMulti,
+          conclusionClaimed.failed_count ?? 0,
           dispatcherName,
         )
       }

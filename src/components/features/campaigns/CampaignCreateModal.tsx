@@ -527,6 +527,7 @@ export function CampaignCreateModal({
   // Carregar configuração de instâncias existente ao abrir modal em modo edição
   useEffect(() => {
     if (!isEditing || !prefill?.id) return
+    let cancelled = false
     supabase
       .from('campaign_instance_configs')
       .select('id, instance_id, split_pct, on_limit_action')
@@ -534,6 +535,7 @@ export function CampaignCreateModal({
       .is('step_id', null)
       .order('sort_order', { ascending: true })
       .then(({ data }) => {
+        if (cancelled) return
         const rows = data as Array<{ instance_id: string; split_pct: number; on_limit_action: string }> | null
         if (rows && rows.length >= 2) {
           setInstanceSplitEntries(
@@ -546,6 +548,7 @@ export function CampaignCreateModal({
           setInstanceLimitAction((rows[0].on_limit_action as InstanceLimitAction) ?? 'wait')
         }
       })
+    return () => { cancelled = true }
   }, [isEditing, prefill?.id])
 
   // Variantes de mensagem A/B/C
@@ -1040,12 +1043,7 @@ export function CampaignCreateModal({
           .eq('id', prefill.id)
         if (campErr) throw campErr
 
-        // Sincronizar campaign_instance_configs: deletar antigas e recriar se multi-instância
-        await db.from('campaign_instance_configs')
-          .delete()
-          .eq('campaign_id', prefill!.id)
-          .is('step_id', null)
-
+        // Sincronizar campaign_instance_configs: validar antes de deletar (BUG-309)
         if (instanceSplitEntries.length >= 2) {
           if (instanceSplitEntries.some(e => !e.instance_id)) {
             setError('Selecione uma conexão WhatsApp para todas as entradas.')
@@ -1058,7 +1056,16 @@ export function CampaignCreateModal({
             setLoading(false)
             return
           }
-          await db.from('campaign_instance_configs').insert(
+        }
+
+        // Deletar antigas configs de campanha (nível de campanha, não steps)
+        await db.from('campaign_instance_configs')
+          .delete()
+          .eq('campaign_id', prefill!.id)
+          .is('step_id', null)
+
+        if (instanceSplitEntries.length >= 2) {
+          const { error: configEditErr } = await db.from('campaign_instance_configs').insert(
             instanceSplitEntries.map((entry, sortIdx) => ({
               campaign_id: prefill!.id,
               instance_id: entry.instance_id,
@@ -1067,6 +1074,7 @@ export function CampaignCreateModal({
               on_limit_action: instanceLimitAction,
             }))
           )
+          if (configEditErr) throw configEditErr
         }
 
         // Para sequências em edição: substituir os steps existentes
@@ -1115,8 +1123,30 @@ export function CampaignCreateModal({
             .eq('campaign_id', prefill.id!)
           if (delErr) throw delErr
 
-          const { error: stepsErr } = await db.from('campaign_steps').insert(stepsToUpsert)
+          const { data: insertedSteps, error: stepsErr } = await db
+            .from('campaign_steps')
+            .insert(stepsToUpsert)
+            .select('id, step_order')
           if (stepsErr) throw stepsErr
+
+          // Re-inserir campaign_instance_configs dos steps (ON DELETE CASCADE removeu junto com os steps antigos)
+          for (let sIdx = 0; sIdx < sequenceSteps.length; sIdx++) {
+            const s = sequenceSteps[sIdx]
+            const isStepMulti = (s.instance_split_entries?.length ?? 0) >= 2
+            if (!isStepMulti) continue
+            const stepRow = (insertedSteps as Array<{ id: string; step_order: number }> ?? []).find(r => r.step_order === sIdx + 1)
+            if (!stepRow) continue
+            const stepConfigRows = (s.instance_split_entries ?? []).map((entry, sortIdx) => ({
+              campaign_id: prefill.id!,
+              step_id: stepRow.id,
+              instance_id: entry.instance_id,
+              split_pct: entry.split_pct,
+              sort_order: sortIdx,
+              on_limit_action: s.instance_limit_action ?? 'wait',
+            }))
+            const { error: stepConfigErr } = await db.from('campaign_instance_configs').insert(stepConfigRows)
+            if (stepConfigErr) throw stepConfigErr
+          }
 
           // Resetar contadores da campanha: step recipients foram excluídos em cascata
           // e os contadores de progresso não refletem mais nenhum envio real.
