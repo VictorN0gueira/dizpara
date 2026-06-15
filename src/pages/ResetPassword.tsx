@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -21,6 +21,10 @@ type ResetForm = z.infer<typeof resetSchema>
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate()
+  // Ref para o fallback timer não precisar de navigate no dep array do useEffect
+  const navigateRef = useRef(navigate)
+  navigateRef.current = navigate
+
   const [loading, setLoading] = useState(false)
   const [ready, setReady] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -43,14 +47,14 @@ export default function ResetPasswordPage() {
 
     // Fallback: se nenhum evento chegar em 4s (link inválido/expirado), redireciona ao login
     const timer = setTimeout(() => {
-      if (!settled) navigate('/auth', { replace: true })
+      if (!settled) navigateRef.current('/auth', { replace: true })
     }, 4000)
 
     return () => {
       subscription.unsubscribe()
       clearTimeout(timer)
     }
-  }, [navigate])
+  }, []) // deps vazios — navigate é estável no React Router v6; useRef evita a regra do lint
 
   async function onSubmit(data: ResetForm) {
     setLoading(true)
@@ -62,7 +66,10 @@ export default function ResetPasswordPage() {
       }
       toast.success('Senha redefinida com sucesso! Faça login com a nova senha.')
       await supabase.auth.signOut()
-      navigate('/auth', { replace: true })
+      // Hard-navigate após signOut: evita race condition entre o evento SIGNED_OUT
+      // propagando pelo AuthContext e o PublicRoute em /auth verificar user != null
+      // (o que redirecionaria para /dashboard antes do state atualizar).
+      window.location.replace('/auth')
     } catch {
       toast.error('Erro de conexão. Tente novamente.')
     } finally {
