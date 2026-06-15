@@ -851,9 +851,34 @@ Deno.serve(async (req) => {
       await supabase.from('campaigns').update({ consecutive_failures: consecFailures }).eq('id', campaign_id)
     }
 
-    // ── Delay anti-ban entre mensagens (não aplica após a última do lote) ──
+    // ── Delay anti-ban entre mensagens (não aplica após a última do lote) ─────
     if (i < recipients.length - 1) {
       await antibanDelay(speedCfg.baseMs, randomInterval)
+    }
+  }
+
+  // Alerta de alta taxa de falhas: ≥50% do lote falhou com mínimo de 5 falhas.
+  // Não dispara se o circuit-breaker já ativou nesta invocação (notificação mais
+  // específica já foi enviada). Evita spam: só alerta uma vez por hora por campanha.
+  const batchTotalWa = sent + failed
+  if (failed >= 5 && batchTotalWa > 0 && failed / batchTotalWa >= 0.5 && consecFailures < CIRCUIT_BREAKER_THRESHOLD) {
+    const oneHourAgo = new Date(Date.now() - 60 * 60_000).toISOString()
+    const { count: recentWaAlert } = await supabase
+      .from('notifications')
+      .select('*', { count: 'exact', head: true })
+      .eq('org_id', campaign.org_id)
+      .eq('link', `/campaigns/${campaign_id}`)
+      .like('title', '%alta taxa%')
+      .gte('created_at', oneHourAgo)
+    if (!recentWaAlert) {
+      const failPct = Math.round((failed / batchTotalWa) * 100)
+      await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: `Alta taxa de falhas — campanha "${campaign.name}"`,
+        body: `${failPct}% das mensagens neste lote falharam (${failed} de ${batchTotalWa}). Verifique o número de WhatsApp em Conexões.`,
+        type: 'warning',
+        link: `/campaigns/${campaign_id}`,
+      })
     }
   }
 

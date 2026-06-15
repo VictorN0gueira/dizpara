@@ -104,6 +104,51 @@ Deno.serve(async (req) => {
       nextResults.push({ id: campaign.id, dispatched: ok })
       console.log(`[auto-resume/next_batch] campanha=${campaign.id} dispatched=${ok}`)
     }
+
+    // Retoma campanhas pausadas por rate_limit (e-mail) cujo next_batch_at já venceu.
+    // send-email seta next_batch_at = now+30min ao pausar; este cron (1/min) retoma
+    // assim que o intervalo passa — sem esperar o cron diário das 00:05 BRT.
+    const { data: rlCampaigns } = await supabase
+      .from('campaigns')
+      .select('id, channel, next_batch_step_id')
+      .eq('status', 'pausada')
+      .eq('pause_reason', 'rate_limit')
+      .not('next_batch_at', 'is', null)
+      .lte('next_batch_at', now)
+      .limit(20)
+
+    for (const rlC of rlCampaigns ?? []) {
+      // Claim atômico — previne double-dispatch se dois ticks do cron se sobrepõem
+      const { data: rlClaimed } = await supabase
+        .from('campaigns')
+        .update({ status: 'enviando', pause_reason: null, next_batch_at: null, next_batch_step_id: null })
+        .eq('id', rlC.id)
+        .eq('status', 'pausada')
+        .eq('pause_reason', 'rate_limit')
+        .not('next_batch_at', 'is', null)
+        .lte('next_batch_at', now)
+        .select('id')
+        .maybeSingle()
+      if (!rlClaimed) continue
+      // deno-lint-ignore no-explicit-any
+      const rlStepId = (rlC as any).next_batch_step_id as string | null
+      let rlCh = rlC.channel
+      if (rlStepId) {
+        const { data: rlStep } = await supabase.from('campaign_steps').select('channel').eq('id', rlStepId).single()
+        if (rlStep?.channel) rlCh = rlStep.channel
+      }
+      const rlFn = rlCh === 'email' ? 'send-email' : 'send-whatsapp'
+      const rlBody: Record<string, string> = { campaign_id: rlC.id }
+      if (rlStepId) rlBody.step_id = rlStepId
+      const rlRes = await fetch(`${SUPABASE_URL}/functions/v1/${rlFn}`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(20_000),
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
+        body: JSON.stringify(rlBody),
+      }).catch(() => null)
+      console.log(`[auto-resume/next_batch] rate_limit campanha=${rlC.id} retomada=${rlRes?.ok ?? false}`)
+    }
+
     return new Response(JSON.stringify({ trigger: 'next_batch', resumed: nextResults.filter(r => r.dispatched).length }), {
       headers: { 'Content-Type': 'application/json' },
     })

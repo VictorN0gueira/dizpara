@@ -189,9 +189,37 @@ async function processStep(supabase: any, step: {
       .eq('campaign_id', step.campaign_id)
       .eq('step_id', step.id)
       .eq('status', 'pendente')
-    await supabase.from('campaign_steps')
-      .update({ status: 'pending', started_at: null })
-      .eq('id', step.id)
+
+    // Controle de retentativas: após MAX_STEP_RETRIES falhas consecutivas o step
+    // é marcado como 'error' e o usuário é notificado. Entre tentativas volta para
+    // 'pending' para que o próximo tick do cron tente novamente.
+    const MAX_STEP_RETRIES = 3
+    const { data: stepRow } = await supabase
+      .from('campaign_steps').select('retry_count').eq('id', step.id).single()
+    const newRetryCount = ((stepRow?.retry_count ?? 0) as number) + 1
+
+    if (newRetryCount >= MAX_STEP_RETRIES) {
+      await supabase.from('campaign_steps')
+        .update({ status: 'error', started_at: null, retry_count: newRetryCount })
+        .eq('id', step.id)
+      const { data: campaignInfo } = await supabase
+        .from('campaigns').select('name, org_id').eq('id', step.campaign_id).single()
+      if (campaignInfo) {
+        await supabase.from('notifications').insert({
+          org_id: campaignInfo.org_id,
+          title: `Erro na campanha "${campaignInfo.name}"`,
+          body: `O passo ${step.step_order} da sequência falhou ${MAX_STEP_RETRIES} vezes seguidas e foi interrompido. Verifique as conexões de WhatsApp/e-mail em Conexões e retome a campanha.`,
+          type: 'error',
+          link: `/campaigns/${step.campaign_id}`,
+        })
+      }
+      console.error(`[advance-sequence] step ${step.id} marcado como error após ${MAX_STEP_RETRIES} tentativas`)
+    } else {
+      await supabase.from('campaign_steps')
+        .update({ status: 'pending', started_at: null, retry_count: newRetryCount })
+        .eq('id', step.id)
+      console.log(`[advance-sequence] step ${step.id} retry_count=${newRetryCount}/${MAX_STEP_RETRIES} — voltando para pending`)
+    }
     return
   }
 

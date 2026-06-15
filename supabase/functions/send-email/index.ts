@@ -713,23 +713,51 @@ Deno.serve(async (req) => {
     if (typeof rpcResult === 'number') newSentToday = rpcResult
   }
 
-  // Limite de envio do provedor atingido → pausa com reason
+  // Limite de envio do provedor atingido → pausa com reason + agenda retomada em 30 min.
+  // next_batch_at é lido pelo auto-resume-campaigns (branch next_batch, cron 1/min)
+  // para retomar automaticamente sem precisar de intervenção do usuário.
   if (rateLimited) {
+    const resumeAt = new Date(Date.now() + 30 * 60_000).toISOString()
     await supabase.from('campaigns').update({
       status: 'pausada',
       pause_reason: 'rate_limit',
       next_batch_step_id: step_id ?? null,
+      next_batch_at: resumeAt,
     }).eq('id', campaign_id)
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
       title: `Campanha "${campaign.name}" pausada — limite de e-mail atingido`,
-      body: 'O provedor de e-mail recusou novos envios: o limite de envios da sua conta SMTP foi atingido (diário, semanal ou mensal). A campanha foi pausada automaticamente. Aguarde a renovação do limite pelo provedor ou conecte outra conta de e-mail em Conexões.',
+      body: 'O provedor de e-mail recusou novos envios. A campanha retoma automaticamente em ~30 minutos. Caso o problema persista, conecte outra conta de e-mail em Conexões.',
       type: 'warning',
       link: `/campaigns/${campaign_id}`,
     })
     return new Response(JSON.stringify({ sent, failed, rateLimited: true }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
+  }
+
+  // Alerta de alta taxa de falhas: ≥50% do lote falhou com mínimo de 5 falhas.
+  // Evita spam: só dispara se não houve alerta igual na última hora para esta campanha.
+  const batchTotalEmail = sent + failed
+  if (failed >= 5 && batchTotalEmail > 0 && failed / batchTotalEmail >= 0.5) {
+    const oneHourAgo = new Date(Date.now() - 60 * 60_000).toISOString()
+    const { count: recentEmailAlert } = await supabase
+      .from('notifications')
+      .select('*', { count: 'exact', head: true })
+      .eq('org_id', campaign.org_id)
+      .eq('link', `/campaigns/${campaign_id}`)
+      .like('title', '%alta taxa%')
+      .gte('created_at', oneHourAgo)
+    if (!recentEmailAlert) {
+      const failPct = Math.round((failed / batchTotalEmail) * 100)
+      await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: `Alta taxa de falhas — campanha "${campaign.name}"`,
+        body: `${failPct}% dos e-mails neste lote falharam (${failed} de ${batchTotalEmail}). Verifique as configurações da conta SMTP em Conexões.`,
+        type: 'warning',
+        link: `/campaigns/${campaign_id}`,
+      })
+    }
   }
 
   // Verificar se atingiu limite diário neste lote
