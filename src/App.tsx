@@ -185,15 +185,19 @@ function PageLoadingFallback() {
 }
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth()
+  const { user, loading, isRecoverySession } = useAuth()
   if (loading) return <AppLoadingScreen />
+  // Sessão de recovery: bloqueia acesso à plataforma até a senha ser redefinida
+  if (isRecoverySession) return <Navigate to="/auth/reset-password" replace />
   if (!user) return <Navigate to="/auth" replace />
   return <>{children}</>
 }
 
 function PublicRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth()
+  const { user, loading, isRecoverySession } = useAuth()
   if (loading) return <AppLoadingScreen />
+  // Sessão de recovery: bloqueia acesso a rotas públicas até redefinir a senha
+  if (isRecoverySession) return <Navigate to="/auth/reset-password" replace />
   if (user) return <Navigate to="/dashboard" replace />
   return <>{children}</>
 }

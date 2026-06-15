@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { toast } from 'sonner'
 import { Lock, Eye, EyeSlash } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
 import { Logo } from '@/components/ui/Logo'
 import { BrandLoader } from '@/components/ui/BrandLoader'
 
@@ -21,12 +22,10 @@ type ResetForm = z.infer<typeof resetSchema>
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate()
-  // Ref para o fallback timer não precisar de navigate no dep array do useEffect
-  const navigateRef = useRef(navigate)
-  navigateRef.current = navigate
+  const { user, loading, isRecoverySession } = useAuth()
 
-  const [loading, setLoading] = useState(false)
   const [ready, setReady] = useState(false)
+  const [submitLoading, setSubmitLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
   const { register, handleSubmit, formState: { errors } } = useForm<ResetForm>({
@@ -34,30 +33,28 @@ export default function ResetPasswordPage() {
   })
 
   useEffect(() => {
-    let settled = false
-
-    // PASSWORD_RECOVERY é disparado pelo Supabase JS quando detecta type=recovery no hash da URL.
-    // O evento ocorre via setTimeout(0) após a inicialização, então o useEffect sempre o captura.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        settled = true
-        setReady(true)
-      }
-    })
-
-    // Fallback: se nenhum evento chegar em 4s (link inválido/expirado), redireciona ao login
-    const timer = setTimeout(() => {
-      if (!settled) navigateRef.current('/auth', { replace: true })
-    }, 4000)
-
-    return () => {
-      subscription.unsubscribe()
-      clearTimeout(timer)
+    // Sessão de recovery confirmada — mostrar o formulário
+    if (isRecoverySession && user) {
+      setReady(true)
+      return
     }
-  }, []) // deps vazios — navigate é estável no React Router v6; useRef evita a regra do lint
+    // Aguardar enquanto o estado de auth ainda está sendo inicializado
+    if (loading) return
+    // Usuário autenticado em sessão NORMAL (não recovery) — ir para o dashboard
+    if (user && !isRecoverySession) {
+      navigate('/dashboard', { replace: true })
+      return
+    }
+    // Sem sessão e sem recovery: aguarda até 4s pelo evento PASSWORD_RECOVERY.
+    // Se não chegar, o link é inválido/expirado — redireciona ao login.
+    const timer = setTimeout(() => {
+      navigate('/auth', { replace: true })
+    }, 4000)
+    return () => clearTimeout(timer)
+  }, [isRecoverySession, user, loading, navigate])
 
   async function onSubmit(data: ResetForm) {
-    setLoading(true)
+    setSubmitLoading(true)
     try {
       const { error } = await supabase.auth.updateUser({ password: data.password })
       if (error) {
@@ -67,13 +64,12 @@ export default function ResetPasswordPage() {
       toast.success('Senha redefinida com sucesso! Faça login com a nova senha.')
       await supabase.auth.signOut()
       // Hard-navigate após signOut: evita race condition entre o evento SIGNED_OUT
-      // propagando pelo AuthContext e o PublicRoute em /auth verificar user != null
-      // (o que redirecionaria para /dashboard antes do state atualizar).
+      // propagando pelo AuthContext e o PublicRoute em /auth verificar user != null.
       window.location.replace('/auth')
     } catch {
       toast.error('Erro de conexão. Tente novamente.')
     } finally {
-      setLoading(false)
+      setSubmitLoading(false)
     }
   }
 
@@ -158,14 +154,14 @@ export default function ResetPasswordPage() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={submitLoading}
               className="w-full h-11 rounded-xl text-sm font-bold text-white transition-all disabled:opacity-60"
               style={{
                 background: 'linear-gradient(135deg, #0A0A93, #008BFE)',
                 boxShadow: '0 4px 20px rgba(0,139,254,0.3)',
               }}
             >
-              {loading ? 'Salvando...' : 'Salvar nova senha'}
+              {submitLoading ? 'Salvando...' : 'Salvar nova senha'}
             </button>
           </form>
         </div>
