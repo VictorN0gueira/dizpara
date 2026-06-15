@@ -7,11 +7,16 @@
 
 ALTER TABLE public.campaign_recipients
   ADD COLUMN IF NOT EXISTS whatsapp_instance_id uuid
-    REFERENCES public.whatsapp_instances(id) ON DELETE SET NULL;
+    REFERENCES public.whatsapp_instances(id) ON DELETE RESTRICT;
 
 CREATE INDEX IF NOT EXISTS idx_cr_instance_pending
   ON public.campaign_recipients(campaign_id, whatsapp_instance_id, status)
   WHERE status = 'pendente';
+
+-- Índice para o padrão de acesso do assign loop: busca recipients sem instância atribuída
+CREATE INDEX IF NOT EXISTS idx_cr_unassigned_pending
+  ON public.campaign_recipients(campaign_id, id)
+  WHERE status = 'pendente' AND whatsapp_instance_id IS NULL;
 
 -- ─── 2. Tabela campaign_instance_configs ─────────────────────────────────────
 
@@ -82,6 +87,14 @@ DECLARE
   v_config    RECORD;
   v_alloc     bigint;
 BEGIN
+  -- Guard: verificar que a campanha pertence à org do caller (ou é chamada via service_role)
+  -- my_org_id() retorna NULL para service_role — neste caso, pular o check.
+  IF public.my_org_id() IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM campaigns WHERE id = p_campaign_id AND org_id = public.my_org_id()
+  ) THEN
+    RAISE EXCEPTION 'Campanha não encontrada ou sem permissão';
+  END IF;
+
   SELECT COUNT(*) INTO v_total
   FROM campaign_recipients
   WHERE campaign_id = p_campaign_id
@@ -98,7 +111,7 @@ BEGIN
     AND ((p_step_id IS NULL AND step_id IS NULL) OR step_id = p_step_id)
     AND status != 'paused_user';
 
-  v_extra := v_total - v_sum_floor;
+  v_extra := GREATEST(0, v_total - v_sum_floor);
 
   FOR v_config IN
     WITH alloc_calc AS (
@@ -206,6 +219,14 @@ DECLARE
   v_moved          int := 0;
   v_batch_moved    int;
 BEGIN
+  -- Guard: verificar que a campanha pertence à org do caller (ou é chamada via service_role)
+  -- my_org_id() retorna NULL para service_role — neste caso, pular o check.
+  IF public.my_org_id() IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM campaigns WHERE id = p_campaign_id AND org_id = public.my_org_id()
+  ) THEN
+    RAISE EXCEPTION 'Campanha não encontrada ou sem permissão';
+  END IF;
+
   SELECT COUNT(*) INTO v_total_pending
   FROM campaign_recipients
   WHERE campaign_id = p_campaign_id
@@ -233,7 +254,7 @@ BEGIN
     AND instance_id != p_from_instance_id
     AND status = 'active';
 
-  v_extra := v_total_pending - v_sum_floor;
+  v_extra := GREATEST(0, v_total_pending - v_sum_floor);
 
   FOR v_config IN
     WITH alloc_calc AS (
@@ -318,3 +339,22 @@ BEGIN
   RETURN true;
 END;
 $$;
+
+-- ─── 8. Grants de segurança — funções internas (service_role apenas) ──────────
+-- assign_recipients_to_instances e redistribute_instance_recipients são chamadas
+-- apenas por edge functions com service_role. validate_instance_configs_sum idem.
+-- Revogar de anon/authenticated previne chamadas diretas via REST/RPC por clientes.
+
+REVOKE EXECUTE ON FUNCTION public.assign_recipients_to_instances(uuid, uuid)
+  FROM anon, authenticated, public;
+REVOKE EXECUTE ON FUNCTION public.redistribute_instance_recipients(uuid, uuid, uuid)
+  FROM anon, authenticated, public;
+REVOKE EXECUTE ON FUNCTION public.validate_instance_configs_sum(uuid, uuid)
+  FROM anon, authenticated, public;
+
+GRANT EXECUTE ON FUNCTION public.assign_recipients_to_instances(uuid, uuid)
+  TO service_role;
+GRANT EXECUTE ON FUNCTION public.redistribute_instance_recipients(uuid, uuid, uuid)
+  TO service_role;
+GRANT EXECUTE ON FUNCTION public.validate_instance_configs_sum(uuid, uuid)
+  TO service_role;
