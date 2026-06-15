@@ -50,7 +50,8 @@ import { Label } from '@/components/ui/label'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition } from '@/types/database'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction } from '@/types/database'
+import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
 
 // ── Sequence step definition ──────────────────────────────────────────────────
 export interface SequenceStep {
@@ -64,6 +65,8 @@ export interface SequenceStep {
   delay_condition: StepDelayCondition
   media_url?: string
   media_type?: string
+  instance_split_entries?: InstanceSplitEntry[]
+  instance_limit_action?: InstanceLimitAction
 }
 
 const schema = z.object({
@@ -506,6 +509,10 @@ export function CampaignCreateModal({
   const [endAt, setEndAt] = useState(prefill?.end_at ? new Date(prefill.end_at).toISOString().slice(0, 16) : '')
 
   const [antiBanApplied, setAntiBanApplied] = useState(false)
+
+  // Multi-instance split state
+  const [instanceSplitEntries, setInstanceSplitEntries] = useState<InstanceSplitEntry[]>([])
+  const [instanceLimitAction, setInstanceLimitAction] = useState<InstanceLimitAction>('wait')
 
   const [showTemplates, setShowTemplates] = useState(false)
   const [showAiGenerator, setShowAiGenerator] = useState(false)
@@ -1096,23 +1103,64 @@ export function CampaignCreateModal({
             }
           }
 
-          const stepsToInsert = sequenceSteps.map((s, idx) => ({
-            campaign_id: campaignId,
-            org_id: org!.id,
-            step_order: idx + 1,
-            channel: s.channel,
-            subject: s.subject || null,
-            body_text: s.body_text,
-            email_config_id: s.email_config_id || null,
-            whatsapp_instance_id: s.whatsapp_instance_id || null,
-            delay_hours: idx === 0 ? 0 : s.delay_hours,
-            delay_condition: idx === 0 ? 'always' : s.delay_condition,
-            status: 'pending',
-            media_url: stepMediaUrls[idx]?.url ?? null,
-            media_type: stepMediaUrls[idx]?.type ?? null,
-          }))
-          const { error: stepsErr } = await db.from('campaign_steps').insert(stepsToInsert)
-          if (stepsErr) throw stepsErr
+          for (let stepIdx = 0; stepIdx < sequenceSteps.length; stepIdx++) {
+            const s = sequenceSteps[stepIdx]
+            const { data: stepRow, error: stepErr } = await db
+              .from('campaign_steps')
+              .insert({
+                campaign_id: campaignId,
+                org_id: org!.id,
+                step_order: stepIdx + 1,
+                channel: s.channel,
+                subject: s.subject || null,
+                body_text: s.body_text,
+                email_config_id: s.email_config_id || null,
+                whatsapp_instance_id: s.whatsapp_instance_id || null,
+                delay_hours: stepIdx === 0 ? 0 : s.delay_hours,
+                delay_condition: stepIdx === 0 ? 'always' : s.delay_condition,
+                status: 'pending',
+                media_url: stepMediaUrls[stepIdx]?.url ?? null,
+                media_type: stepMediaUrls[stepIdx]?.type ?? null,
+              })
+              .select()
+              .single()
+            if (stepErr) throw stepErr
+
+            // Multi-instância no step de sequência
+            const isStepMultiInstance = (s.instance_split_entries?.length ?? 0) >= 2
+
+            if (isStepMultiInstance && stepRow) {
+              const totalPct = (s.instance_split_entries ?? []).reduce((acc, e) => acc + e.split_pct, 0)
+              if (totalPct !== 100) {
+                setError(`Step ${stepIdx + 1}: a soma dos percentuais deve ser 100%. Atual: ${totalPct}%`)
+                setLoading(false)
+                return
+              }
+
+              const stepConfigRows = (s.instance_split_entries ?? []).map((entry, sortIdx) => ({
+                campaign_id: campaign!.id,
+                step_id: stepRow.id,
+                instance_id: entry.instance_id,
+                split_pct: entry.split_pct,
+                sort_order: sortIdx,
+                on_limit_action: s.instance_limit_action ?? 'wait',
+              }))
+
+              const { error: stepConfigErr } = await db
+                .from('campaign_instance_configs')
+                .insert(stepConfigRows)
+
+              if (stepConfigErr) {
+                setError(`Erro ao salvar conexões do step ${stepIdx + 1}.`)
+                console.error('step campaign_instance_configs insert error:', stepConfigErr)
+                setLoading(false)
+                return
+              }
+
+              // Limpar whatsapp_instance_id do step em modo multi-instância
+              await db.from('campaign_steps').update({ whatsapp_instance_id: null }).eq('id', stepRow.id)
+            }
+          }
         }
 
         const recipients = Array.from(selectedLeads).map((lead_id: string) => ({
@@ -1122,6 +1170,49 @@ export function CampaignCreateModal({
         }))
         const { error: recipErr } = await db.from('campaign_recipients').insert(recipients)
         if (recipErr) throw recipErr
+
+        // Multi-instância: criar campaign_instance_configs quando ≥2 instâncias (campanha simples)
+        const isMultiInstanceMode = instanceSplitEntries.length >= 2
+
+        if (isMultiInstanceMode && campaign) {
+          const totalPct = instanceSplitEntries.reduce((acc, e) => acc + e.split_pct, 0)
+          if (totalPct !== 100) {
+            setError(`A soma dos percentuais deve ser 100%. Atual: ${totalPct}%`)
+            setLoading(false)
+            return
+          }
+
+          const configRows = instanceSplitEntries.map((entry, sortIdx) => ({
+            campaign_id: campaign.id,
+            step_id: null,
+            instance_id: entry.instance_id,
+            split_pct: entry.split_pct,
+            sort_order: sortIdx,
+            on_limit_action: instanceLimitAction,
+          }))
+
+          const { error: configErr } = await db
+            .from('campaign_instance_configs')
+            .insert(configRows)
+
+          if (configErr) {
+            setError('Erro ao salvar configuração de conexões.')
+            console.error('campaign_instance_configs insert error:', configErr)
+            setLoading(false)
+            return
+          }
+
+          // Em modo multi-instância, limpar whatsapp_instance_id da campanha
+          await db.from('campaigns').update({ whatsapp_instance_id: null }).eq('id', campaign.id)
+
+          // Se campanha for ativada agora, distribuir leads entre instâncias
+          if ((campaign as { status: string }).status === 'enviando') {
+            await db.rpc('assign_recipients_to_instances', {
+              p_campaign_id: campaign.id,
+              p_step_id: null,
+            })
+          }
+        }
       }
       onSuccess()
     } catch (err) {
@@ -1584,13 +1675,56 @@ export function CampaignCreateModal({
 
                           {seqStep.channel === 'whatsapp' && (
                             <div className="space-y-1">
-                              <Label className="text-xs">Instância WhatsApp</Label>
-                              <CustomSelect
-                                value={seqStep.whatsapp_instance_id}
-                                onValueChange={v => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, whatsapp_instance_id: v } : s))}
-                                placeholder="Selecione uma instância..."
-                                options={(whatsappInstances ?? []).map(inst => ({ value: inst.id, label: inst.instance_name, sublabel: inst.phone_number ?? undefined }))}
-                              />
+                              <Label className="text-xs">
+                                {(whatsappInstances?.length ?? 0) > 1 ? 'Conexões WhatsApp' : 'Instância WhatsApp'}
+                              </Label>
+                              {(whatsappInstances?.length ?? 0) <= 1 ? (
+                                <CustomSelect
+                                  value={seqStep.whatsapp_instance_id}
+                                  onValueChange={v =>
+                                    setSequenceSteps(prev =>
+                                      prev.map((s, i) => (i === idx ? { ...s, whatsapp_instance_id: v } : s))
+                                    )
+                                  }
+                                  placeholder="Selecione uma instância..."
+                                  options={(whatsappInstances ?? []).map(inst => ({
+                                    value: inst.id,
+                                    label: inst.instance_name,
+                                    sublabel: inst.phone_number ?? undefined,
+                                  }))}
+                                />
+                              ) : (
+                                <InstanceSplitConfig
+                                  instances={whatsappInstances ?? []}
+                                  value={
+                                    seqStep.instance_split_entries && seqStep.instance_split_entries.length > 0
+                                      ? seqStep.instance_split_entries
+                                      : [{ instance_id: seqStep.whatsapp_instance_id, split_pct: 100 }]
+                                  }
+                                  onChange={entries =>
+                                    setSequenceSteps(prev =>
+                                      prev.map((s, i) =>
+                                        i === idx
+                                          ? {
+                                              ...s,
+                                              instance_split_entries: entries,
+                                              whatsapp_instance_id: entries[0]?.instance_id ?? s.whatsapp_instance_id,
+                                            }
+                                          : s
+                                      )
+                                    )
+                                  }
+                                  onLimitAction={seqStep.instance_limit_action ?? 'wait'}
+                                  onLimitActionChange={action =>
+                                    setSequenceSteps(prev =>
+                                      prev.map((s, i) =>
+                                        i === idx ? { ...s, instance_limit_action: action } : s
+                                      )
+                                    )
+                                  }
+                                  disabled={loading}
+                                />
+                              )}
                             </div>
                           )}
 
@@ -1776,22 +1910,48 @@ export function CampaignCreateModal({
 
                   {!isSequence && channel === 'whatsapp' && (
                     <div className="space-y-1.5">
-                      <Label>Instância WhatsApp *</Label>
-                      <CustomSelect
-                        value={watch('whatsapp_instance_id') ?? ''}
-                        onValueChange={v => setValue('whatsapp_instance_id', v, { shouldValidate: true })}
-                        placeholder="Selecione uma instância..."
-                        options={(whatsappInstances ?? []).map(i => ({
-                          value: i.id,
-                          label: i.instance_name,
-                          sublabel: i.phone_number ?? undefined,
-                        }))}
-                      />
-                      {whatsappInstances?.length === 0 && (
-                        <p className="text-xs text-amber-600">Nenhuma instância conectada. Configure em Conexões.</p>
-                      )}
-                      {errors.whatsapp_instance_id && (
-                        <p className="text-xs text-destructive">{errors.whatsapp_instance_id.message}</p>
+                      <Label>
+                        {(whatsappInstances?.length ?? 0) > 1 ? 'Conexões WhatsApp *' : 'Instância WhatsApp *'}
+                      </Label>
+
+                      {(whatsappInstances?.length ?? 0) <= 1 ? (
+                        <>
+                          <CustomSelect
+                            value={watch('whatsapp_instance_id') ?? ''}
+                            onValueChange={v => {
+                              setValue('whatsapp_instance_id', v, { shouldValidate: true })
+                              setInstanceSplitEntries([{ instance_id: v, split_pct: 100 }])
+                            }}
+                            placeholder="Selecione uma instância..."
+                            options={(whatsappInstances ?? []).map(i => ({
+                              value: i.id,
+                              label: i.instance_name,
+                              sublabel: i.phone_number ?? undefined,
+                            }))}
+                          />
+                          {whatsappInstances?.length === 0 && (
+                            <p className="text-xs text-amber-600">Nenhuma instância conectada. Configure em Conexões.</p>
+                          )}
+                          {errors.whatsapp_instance_id && (
+                            <p className="text-xs text-destructive">{errors.whatsapp_instance_id.message}</p>
+                          )}
+                        </>
+                      ) : (
+                        <InstanceSplitConfig
+                          instances={whatsappInstances ?? []}
+                          value={
+                            instanceSplitEntries.length > 0
+                              ? instanceSplitEntries
+                              : [{ instance_id: whatsappInstances?.[0]?.id ?? '', split_pct: 100 }]
+                          }
+                          onChange={entries => {
+                            setInstanceSplitEntries(entries)
+                            setValue('whatsapp_instance_id', entries[0]?.instance_id ?? '', { shouldValidate: true })
+                          }}
+                          onLimitAction={instanceLimitAction}
+                          onLimitActionChange={setInstanceLimitAction}
+                          disabled={loading}
+                        />
                       )}
                     </div>
                   )}
