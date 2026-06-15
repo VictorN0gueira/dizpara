@@ -142,6 +142,7 @@ const AfiliadosPage  = lazy(() => import('@/pages/legal/Afiliados'))
 const ChangelogPage  = lazy(() => import('@/pages/legal/Changelog'))
 const DescadastroPage = lazy(() => import('@/pages/Descadastro'))
 const AcceptInvitePage = lazy(() => import('@/pages/AcceptInvite'))
+const ResetPasswordPage = lazy(() => import('@/pages/ResetPassword'))
 
 // Lazy — authenticated pages
 const AppLayout = lazy(() => import('@/components/layout/AppLayout'))
@@ -238,6 +239,9 @@ export default function App() {
         <Route path="/changelog" element={<ChangelogPage />} />
         <Route path="/descadastro" element={<DescadastroPage />} />
         <Route path="/accept-invite" element={<Suspense fallback={<PageLoadingFallback />}><AcceptInvitePage /></Suspense>} />
+
+        {/* Rota pública independente — sem PublicRoute (recovery session = user autenticado) */}
+        <Route path="/auth/reset-password" element={<Suspense fallback={<AppLoadingScreen />}><ResetPasswordPage /></Suspense>} />
 
         <Route
           path="/auth"
