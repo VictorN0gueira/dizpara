@@ -508,6 +508,13 @@ Deno.serve(async (req) => {
   const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
 
   if (isMultiInstanceMode) {
+    // Distribuir leads pendentes entre instâncias (idempotente — só toca pendentes sem instância atribuída).
+    // Necessário na primeira chamada e após redistribuições.
+    await supabase.rpc('assign_recipients_to_instances', {
+      p_campaign_id: campaign_id,
+      p_step_id: step_id ?? null,
+    })
+
     let totalSentMulti = 0
 
     for (const config of instanceConfigs!) {
