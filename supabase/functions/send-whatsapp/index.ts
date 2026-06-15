@@ -532,7 +532,17 @@ Deno.serve(async (req) => {
         p_exclude_campaign: campaign_id,
         p_today: today,
       })
-      const instTotalToday = (sentToday ?? 0) + (typeof instSentOthers === 'number' ? instSentOthers : 0)
+      // Contar envios de HOJE desta campanha nesta instância específica (não campaign.sent_today global)
+      // BRT midnight em UTC: today está no formato 'YYYY-MM-DD' em BRT (UTC-3)
+      const brtMidnightUtc = new Date(`${today}T03:00:00.000Z`).toISOString()
+      const { count: instSentThisCampaign } = await supabase
+        .from('campaign_recipients')
+        .select('id', { count: 'exact', head: true })
+        .eq('campaign_id', campaign_id)
+        .eq('whatsapp_instance_id', config.instance_id)
+        .eq('status', 'enviado')
+        .gte('sent_at', brtMidnightUtc)
+      const instTotalToday = (instSentThisCampaign ?? 0) + (typeof instSentOthers === 'number' ? instSentOthers : 0)
       const instCapHit = Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= warmupInst.maxPerDay
 
       if (instCapHit) {
