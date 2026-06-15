@@ -35,8 +35,16 @@ export function InstanceSplitConfig({
   const isValid = totalPct === 100
 
   function addInstance() {
-    const remaining = Math.max(0, 100 - totalPct)
-    onChange([...value, { id: crypto.randomUUID(), instance_id: '', split_pct: Math.max(1, remaining) }])
+    // Distribui igualmente entre todos ao adicionar — evita deadlock quando totalPct=100.
+    const newCount = value.length + 1
+    const base = Math.floor(100 / newCount)
+    const extra = 100 - base * newCount
+    const redistributed = value.map((e, i) => ({
+      ...e,
+      split_pct: base + (i < extra ? 1 : 0),
+    }))
+    const newEntry = { id: crypto.randomUUID(), instance_id: '', split_pct: base }
+    onChange([...redistributed, newEntry])
   }
 
   function removeInstance(idx: number) {
@@ -111,7 +119,7 @@ export function InstanceSplitConfig({
         </div>
       ))}
 
-      {value.length < instances.length && instances.length > 1 && totalPct < 100 && (
+      {value.length < instances.length && instances.length > 1 && (
         <button
           type="button"
           onClick={addInstance}
