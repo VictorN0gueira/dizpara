@@ -213,6 +213,17 @@ Deno.serve(async (req) => {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  if (!UUID_RE.test(campaign_id)) {
+    return new Response(JSON.stringify({ error: 'campaign_id inválido' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  if (step_id && !UUID_RE.test(step_id)) {
+    return new Response(JSON.stringify({ error: 'step_id inválido' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 
   // Buscar campanha + instância WhatsApp.
   // Quando a chamada vem de um usuário (não service_role), filtramos por org_id
@@ -510,10 +521,15 @@ Deno.serve(async (req) => {
   if (isMultiInstanceMode) {
     // Distribuir leads pendentes entre instâncias (idempotente — só toca pendentes sem instância atribuída).
     // Necessário na primeira chamada e após redistribuições.
-    await supabase.rpc('assign_recipients_to_instances', {
+    const { error: assignErr } = await supabase.rpc('assign_recipients_to_instances', {
       p_campaign_id: campaign_id,
       p_step_id: step_id ?? null,
     })
+    if (assignErr) {
+      console.error('[multi-instance] assign_recipients_to_instances falhou:', assignErr.message)
+      // Não aborta — leads já atribuídos em chamadas anteriores continuam válidos.
+      // Próxima invocação retentar a atribuição (função é idempotente).
+    }
 
     let totalSentMulti = 0
 
@@ -807,6 +823,15 @@ Deno.serve(async (req) => {
           await antibanDelay(speedCfg.baseMs, randomInterval)
         }
       }
+    }
+
+    // Atualizar sent_today da campanha (necessário para painel de progresso e relatórios diários)
+    if (totalSentMulti > 0) {
+      await supabase.rpc('atomic_increment_sent_today', {
+        p_campaign_id: campaign_id,
+        p_delta: totalSentMulti,
+        p_date: today,
+      })
     }
 
     // Verificar se todas as instâncias ativas pausaram

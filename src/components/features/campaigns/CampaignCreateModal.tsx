@@ -603,7 +603,7 @@ export function CampaignCreateModal({
   const { data: whatsappInstances } = useQuery<DbWhatsAppInstance[]>({
     queryKey: ['whatsapp-instances', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from('whatsapp_instances').select('*').eq('status', 'connected')
+      const { data, error } = await supabase.from('whatsapp_instances').select('*').eq('status', 'connected').eq('org_id', org!.id)
       if (error) throw error
       return (data ?? []) as DbWhatsAppInstance[]
     },
@@ -1023,6 +1023,11 @@ export function CampaignCreateModal({
           .is('step_id', null)
 
         if (instanceSplitEntries.length >= 2) {
+          if (instanceSplitEntries.some(e => !e.instance_id)) {
+            setError('Selecione uma conexão WhatsApp para todas as entradas.')
+            setLoading(false)
+            return
+          }
           const total = instanceSplitEntries.reduce((a, e) => a + e.split_pct, 0)
           if (total !== 100) {
             setError('A soma dos percentuais deve ser 100%.')
