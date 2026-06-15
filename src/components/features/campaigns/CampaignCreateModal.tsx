@@ -536,11 +536,11 @@ export function CampaignCreateModal({
       .order('sort_order', { ascending: true })
       .then(({ data }) => {
         if (cancelled) return
-        const rows = data as Array<{ instance_id: string; split_pct: number; on_limit_action: string }> | null
+        const rows = data as Array<{ id: string; instance_id: string; split_pct: number; on_limit_action: string }> | null
         if (rows && rows.length >= 2) {
           setInstanceSplitEntries(
             rows.map(cfg => ({
-              id: crypto.randomUUID(),
+              id: cfg.id,
               instance_id: cfg.instance_id,
               split_pct: cfg.split_pct,
             }))
@@ -1058,23 +1058,29 @@ export function CampaignCreateModal({
           }
         }
 
-        // Deletar antigas configs de campanha (nível de campanha, não steps)
-        await db.from('campaign_instance_configs')
-          .delete()
-          .eq('campaign_id', prefill!.id)
-          .is('step_id', null)
-
+        // Sincronizar campaign_instance_configs em modo edição.
+        // Em modo multi-instância (≥2): usa RPC atômica que faz DELETE+INSERT+assign
+        // em uma transação. assign_recipients_to_instances é REVOKED de authenticated,
+        // então não pode ser chamada diretamente — a SECURITY DEFINER cuida disso.
+        // Em modo single-instância: apenas deletar (whatsapp_instance_id escalar é usado).
         if (instanceSplitEntries.length >= 2) {
-          const { error: configEditErr } = await db.from('campaign_instance_configs').insert(
-            instanceSplitEntries.map((entry, sortIdx) => ({
-              campaign_id: prefill!.id,
+          const { error: configEditErr } = await db.rpc('update_campaign_instance_split', {
+            p_campaign_id: prefill!.id,
+            p_entries: instanceSplitEntries.map((entry, sortIdx) => ({
               instance_id: entry.instance_id,
               split_pct: entry.split_pct,
               sort_order: sortIdx,
-              on_limit_action: instanceLimitAction,
-            }))
-          )
+            })),
+            p_on_limit_action: instanceLimitAction,
+            p_step_id: null,
+          })
           if (configEditErr) throw configEditErr
+        } else {
+          // Modo single-instância — limpar configs multi se existirem
+          await db.from('campaign_instance_configs')
+            .delete()
+            .eq('campaign_id', prefill!.id)
+            .is('step_id', null)
         }
 
         // Para sequências em edição: substituir os steps existentes

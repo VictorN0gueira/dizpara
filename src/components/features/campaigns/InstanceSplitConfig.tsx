@@ -48,6 +48,12 @@ export function InstanceSplitConfig({
   }
 
   function updatePct(idx: number, raw: string) {
+    // Permitir campo vazio durante digitação — parseInt('') = NaN revertia o input.
+    // Guardar string vazia temporariamente como 0; validação ocorre no submit.
+    if (raw === '' || raw === '0') {
+      onChange(value.map((e, i) => (i === idx ? { ...e, split_pct: 0 } : e)))
+      return
+    }
     const num = parseInt(raw, 10)
     if (isNaN(num)) return
     const clamped = Math.max(1, Math.min(100, num))
@@ -105,7 +111,7 @@ export function InstanceSplitConfig({
         </div>
       ))}
 
-      {value.length < instances.length && instances.length > 1 && (
+      {value.length < instances.length && instances.length > 1 && totalPct < 100 && (
         <button
           type="button"
           onClick={addInstance}

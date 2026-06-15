@@ -150,7 +150,7 @@ async function scheduleNextBatch(campaign_id: string, step_id?: string): Promise
         'Authorization': `Bearer ${SERVICE_KEY}`,
       },
       body: JSON.stringify(batchBody),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(20_000),
     })
     // Cancel body to avoid holding the connection open — we only need the
     // response headers to confirm the next invocation was accepted.
@@ -871,9 +871,31 @@ Deno.serve(async (req) => {
       const { count: pausedErrorCount } = await errorCountQuery
       const hasPausedError = (pausedErrorCount ?? 0) > 0
 
+      // Quando todos os chips pausaram por rate_limit (não por erro de conexão),
+      // propagar o next_batch_at mínimo dos chips para a campanha.
+      // Isso garante que o auto-resume a retome em ~30 min em vez de esperar
+      // até o cron diário de meia-noite.
+      let campaignNextBatchAt: string | null = null
+      if (!hasPausedError) {
+        const chipNextQuery = supabase
+          .from('campaign_instance_configs')
+          .select('next_batch_at')
+          .eq('campaign_id', campaign_id)
+          .eq('status', 'paused_limit')
+          .not('next_batch_at', 'is', null)
+        if (step_id) chipNextQuery.eq('step_id', step_id)
+        else chipNextQuery.is('step_id', null)
+        const { data: chipConfigs } = await chipNextQuery
+        campaignNextBatchAt = (chipConfigs ?? []).reduce((min: string | null, c: { next_batch_at: string | null }) => {
+          if (!c.next_batch_at) return min
+          return min === null || c.next_batch_at < min ? c.next_batch_at : min
+        }, null as string | null)
+      }
+
       await supabase.from('campaigns').update({
         status: 'pausada',
         pause_reason: hasPausedError ? 'error' : 'daily_limit',
+        ...(campaignNextBatchAt ? { next_batch_at: campaignNextBatchAt } : {}),
       }).eq('id', campaign_id)
 
       await supabase.from('notifications').insert({
@@ -909,8 +931,10 @@ Deno.serve(async (req) => {
     }
 
     if (!multiPending || multiPending === 0) {
-      // Conclusão atômica: apenas a invocação que muda status enviando→concluida dispara notificação.
-      // Race condition impossível: .eq('status','enviando') garante que só uma worker vence.
+      // Conclusão atômica: apenas a invocação que muda status →concluida dispara notificação.
+      // Aceita 'pausada' além de 'enviando': quando o último lote envia todos os leads E
+      // todos os chips atingem o limite ao mesmo tempo, o código acima já marcou 'pausada'
+      // antes desta verificação. Sem .in(), a campanha nunca seria marcada 'concluida'.
       const { data: conclusionClaimed } = await supabase
         .from('campaigns')
         .update({
@@ -918,7 +942,7 @@ Deno.serve(async (req) => {
           completed_at: new Date().toISOString(),
         })
         .eq('id', campaign_id)
-        .eq('status', 'enviando')
+        .in('status', ['enviando', 'pausada'])
         .select('sent_count, failed_count')
         .maybeSingle()
       if (conclusionClaimed) {

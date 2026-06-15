@@ -101,6 +101,14 @@ export default function CampaignDetailPage() {
   const [editLimitAction, setEditLimitAction] = useState<InstanceLimitAction>('wait')
   const [savingSplit, setSavingSplit] = useState(false)
 
+  // Fechar editor de split quando a campanha sair de 'pausada' (ex: usuário clica Retomar).
+  // Usar effect separado do canal Realtime para evitar stale closure no handler.
+  useEffect(() => {
+    if (campaign?.status !== 'pausada') {
+      setEditingSplit(false)
+    }
+  }, [campaign?.status])
+
   const { data: waInstance } = useQuery<{ connected_at: string | null } | null>({
     queryKey: ['campaign-wa-instance', id],
     queryFn: async () => {
@@ -368,20 +376,29 @@ export default function CampaignDetailPage() {
 
   const retryFailedMutation = useMutation({
     mutationFn: async () => {
-      const failed = recipients?.filter(
+      // Verificação local (array limitado a 3000) — detecta o caso óbvio antes de ir ao servidor
+      const localRetryable = (recipients ?? []).filter(
         r => r.status === 'falhou' && !PERMANENT_ERRORS.has(r.error_kind ?? '')
-      ) ?? []
-      if (failed.length === 0) throw new Error('Nenhum destinatário com falha retentável')
+      )
+      if (localRetryable.length === 0) throw new Error('Nenhum destinatário com falha retentável')
 
-      // Reset failed to pendente
+      // UPDATE server-side: processa TODOS os falhou retentáveis, não apenas os 3000 visíveis.
+      // error_kind IS NULL = erro desconhecido/temporário → retentável
+      const permanentList = Array.from(PERMANENT_ERRORS).join(',')
       const { error } = await db
         .from('campaign_recipients')
         .update({ status: 'pendente', error_msg: null, error_kind: null })
-        .in('id', failed.map(r => r.id))
+        .eq('campaign_id', id!)
+        .eq('status', 'falhou')
+        .or(`error_kind.is.null,error_kind.not.in.(${permanentList})`)
       if (error) throw new Error(error.message)
 
-      // Reset campaign to rascunho so send-email picks it up
-      await db.from('campaigns').update({ status: 'rascunho' }).eq('id', id!)
+      // Só volta para rascunho se a campanha não está enviando ativamente.
+      // Se estiver 'enviando', a edge function já está rodando e vai pegar os
+      // recipients recém-resetados para pendente na próxima iteração.
+      if (campaign?.status !== 'enviando') {
+        await db.from('campaigns').update({ status: 'rascunho' }).eq('id', id!)
+      }
 
       // Fire-and-forget: inicia envio sem aguardar o lote completo
       const { data: { session } } = await supabase.auth.getSession()
@@ -526,30 +543,17 @@ export default function CampaignDetailPage() {
 
     setSavingSplit(true)
     try {
-      // 1. Remove configs antigas
-      const { error: delErr } = await db
-        .from('campaign_instance_configs')
-        .delete()
-        .eq('campaign_id', id)
-        .is('step_id', null)
-      if (delErr) throw new Error(delErr.message)
-
-      // 2. Insere novas configs
-      const rows = editEntries.map((entry, idx) => ({
-        campaign_id: id,
-        step_id: null,
-        instance_id: entry.instance_id,
-        split_pct: entry.split_pct,
-        sort_order: idx,
-        on_limit_action: editLimitAction,
-        status: 'active' as InstanceConfigStatus,
-      }))
-      const { error: insErr } = await db.from('campaign_instance_configs').insert(rows)
-      if (insErr) throw new Error(insErr.message)
-
-      // 3. Redistribui recipients pendentes com a nova distribuição
-      const { error: rpcErr } = await db.rpc('assign_recipients_to_instances', {
+      // RPC atômica (SECURITY DEFINER): DELETE + INSERT + reset NULL + assign em uma transação.
+      // assign_recipients_to_instances é REVOKED de authenticated — não pode ser chamada
+      // diretamente; update_campaign_instance_split a chama internamente como dono da função.
+      const { error: rpcErr } = await db.rpc('update_campaign_instance_split', {
         p_campaign_id: id,
+        p_entries: editEntries.map((e, idx) => ({
+          instance_id: e.instance_id,
+          split_pct: e.split_pct,
+          sort_order: idx,
+        })),
+        p_on_limit_action: editLimitAction,
         p_step_id: null,
       })
       if (rpcErr) throw new Error(rpcErr.message)
