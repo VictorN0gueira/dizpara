@@ -282,7 +282,7 @@ export interface DbCampaignRecipient {
 }
 
 export type InstanceLimitAction = 'wait' | 'redistribute'
-export type InstanceConfigStatus = 'active' | 'paused_limit' | 'paused_user'
+export type InstanceConfigStatus = 'active' | 'paused_limit' | 'paused_user' | 'paused_error'
 
 export interface DbCampaignInstanceConfig {
   id: string

@@ -696,11 +696,13 @@ export default function CampaignDetailPage() {
                 active: 'Ativa',
                 paused_limit: 'Limite diário',
                 paused_user: 'Pausada',
+                paused_error: 'Erro',
               }
               const statusColor: Record<InstanceConfigStatus, string> = {
                 active: 'text-green-600 dark:text-green-400 bg-green-100 dark:bg-green-950/40',
                 paused_limit: 'text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-950/40',
                 paused_user: 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/40',
+                paused_error: 'text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-950/40',
               }
 
               return (

@@ -1130,6 +1130,13 @@ export function CampaignCreateModal({
             const isStepMultiInstance = (s.instance_split_entries?.length ?? 0) >= 2
 
             if (isStepMultiInstance && stepRow) {
+              const hasEmptyStepInstance = (s.instance_split_entries ?? []).some(e => !e.instance_id)
+              if (hasEmptyStepInstance) {
+                setError(`Step ${stepIdx + 1}: selecione uma conexão WhatsApp para todas as entradas de split.`)
+                setLoading(false)
+                return
+              }
+
               const totalPct = (s.instance_split_entries ?? []).reduce((acc, e) => acc + e.split_pct, 0)
               if (totalPct !== 100) {
                 setError(`Step ${stepIdx + 1}: a soma dos percentuais deve ser 100%. Atual: ${totalPct}%`)
@@ -1175,6 +1182,13 @@ export function CampaignCreateModal({
         const isMultiInstanceMode = instanceSplitEntries.length >= 2
 
         if (isMultiInstanceMode && campaign) {
+          const hasEmptyInstance = instanceSplitEntries.some(e => !e.instance_id)
+          if (hasEmptyInstance) {
+            setError('Selecione uma conexão WhatsApp para todas as entradas de split.')
+            setLoading(false)
+            return
+          }
+
           const totalPct = instanceSplitEntries.reduce((acc, e) => acc + e.split_pct, 0)
           if (totalPct !== 100) {
             setError(`A soma dos percentuais deve ser 100%. Atual: ${totalPct}%`)
