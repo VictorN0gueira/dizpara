@@ -605,11 +605,14 @@ Deno.serve(async (req) => {
       }
 
       // Claim de recipients para esta instância específica
+      const instDailyLimit = Number.isFinite(warmupInst.maxPerDay) ? warmupInst.maxPerDay : null
       const { data: claimedRowsMulti } = await supabase.rpc('claim_campaign_recipients', {
         p_campaign_id: campaign_id,
         p_batch_size: batchSize,
         p_step_id: step_id ?? null,
         p_instance_id: config.instance_id,
+        p_daily_limit: instDailyLimit,
+        p_today: today as unknown as string,
       })
 
       if (!claimedRowsMulti || claimedRowsMulti.length === 0) continue
