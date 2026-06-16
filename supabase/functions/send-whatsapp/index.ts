@@ -655,10 +655,49 @@ Deno.serve(async (req) => {
         // Pré-check falhou (timeout/rede) — segue, o catch do envio pega se precisar
       }
 
+      // ── Deduplicação cross-campanha ──────────────────────────────────────────
+      const claimedWithLeads = (claimedRowsMulti as { id: string; lead_id: string }[])
+      const dedupeLeadIds = claimedWithLeads.map(r => r.lead_id)
+      let filteredRecipientsMulti = recipientsMulti
+
+      if (dedupeLeadIds.length > 0) {
+        const { data: alreadyContacted } = await supabase
+          .from('lead_instance_contacted')
+          .select('lead_id')
+          .eq('instance_id', config.instance_id)
+          .eq('contact_date', today)
+          .in('lead_id', dedupeLeadIds)
+
+        const contactedSet = new Set(
+          (alreadyContacted ?? []).map(r => r.lead_id as string)
+        )
+
+        if (contactedSet.size > 0) {
+          const skipIds = claimedWithLeads
+            .filter(r => contactedSet.has(r.lead_id))
+            .map(r => r.id)
+
+          if (skipIds.length > 0) {
+            await supabase.from('campaign_recipients')
+              .update({ status: 'enviado' })
+              .in('id', skipIds)
+          }
+
+          const keepIds = new Set(
+            claimedWithLeads.filter(r => !contactedSet.has(r.lead_id)).map(r => r.id)
+          )
+          filteredRecipientsMulti = (recipientsMulti ?? []).filter(r => keepIds.has(r.id))
+        }
+      }
+
+      if (filteredRecipientsMulti.length === 0) continue
+      // ── Fim da deduplicação ──────────────────────────────────────────────────
+
       // Loop de envio para esta instância (mesmo código do modo legado, com instData)
       let instConsecFailures = 0
-      for (let i = 0; i < recipientsMulti.length; i++) {
-        const recipient = recipientsMulti[i]
+      const sentLeadIdsMulti: string[] = []
+      for (let i = 0; i < filteredRecipientsMulti.length; i++) {
+        const recipient = filteredRecipientsMulti[i]
         const lead = recipient.leads as {
           name: string; phone: string | null; email?: string | null
           city?: string | null; category?: string | null
@@ -787,6 +826,7 @@ Deno.serve(async (req) => {
           }).eq('id', recipient.id)
           supabase.from('leads').update({ status: 'em_contato' })
             .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
+          sentLeadIdsMulti.push(recipient.lead_id as string)
           totalSentMulti++
           instConsecFailures = 0
         } catch (err) {
@@ -831,10 +871,22 @@ Deno.serve(async (req) => {
           }
         }
 
-        if (i < recipientsMulti.length - 1) {
+        if (i < filteredRecipientsMulti.length - 1) {
           await antibanDelay(speedCfg.baseMs, randomInterval)
         }
       }
+    }
+
+    // Registrar leads enviados com sucesso para deduplicação futura cross-campanha
+    if (sentLeadIdsMulti.length > 0) {
+      await supabase.from('lead_instance_contacted').upsert(
+        sentLeadIdsMulti.map(lead_id => ({
+          lead_id,
+          instance_id: config.instance_id,
+          contact_date: today,
+        })),
+        { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
+      )
     }
 
     // Atualizar sent_today da campanha (necessário para painel de progresso e relatórios diários)
@@ -997,6 +1049,50 @@ Deno.serve(async (req) => {
         .in('id', claimedIds)
     : { data: [] }
 
+  // ── Deduplicação cross-campanha (modo legado) ────────────────────────────
+  const legacyInstanceId = (campaign as Record<string, unknown>).whatsapp_instance_id as string | null
+  const legacyClaimedWithLeads = (claimedRows ?? []) as { id: string; lead_id: string }[]
+  let filteredRecipients = recipients ?? []
+
+  if (legacyInstanceId && legacyClaimedWithLeads.length > 0) {
+    const legacyLeadIds = legacyClaimedWithLeads.map(r => r.lead_id)
+    const { data: alreadyContactedLegacy } = await supabase
+      .from('lead_instance_contacted')
+      .select('lead_id')
+      .eq('instance_id', legacyInstanceId)
+      .eq('contact_date', today)
+      .in('lead_id', legacyLeadIds)
+
+    const contactedSetLegacy = new Set(
+      (alreadyContactedLegacy ?? []).map(r => r.lead_id as string)
+    )
+
+    if (contactedSetLegacy.size > 0) {
+      const skipIdsLegacy = legacyClaimedWithLeads
+        .filter(r => contactedSetLegacy.has(r.lead_id))
+        .map(r => r.id)
+
+      if (skipIdsLegacy.length > 0) {
+        await supabase.from('campaign_recipients')
+          .update({ status: 'enviado' })
+          .in('id', skipIdsLegacy)
+      }
+
+      const keepIdsLegacy = new Set(
+        legacyClaimedWithLeads.filter(r => !contactedSetLegacy.has(r.lead_id)).map(r => r.id)
+      )
+      filteredRecipients = filteredRecipients.filter(r => keepIdsLegacy.has(r.id))
+    }
+  }
+  // ── Fim da deduplicação legado ───────────────────────────────────────────
+
+  if (filteredRecipients.length === 0 && (recipients ?? []).length > 0) {
+    // Todos já foram contatados hoje por este número
+    return new Response(JSON.stringify({ sent: 0, deduped: (recipients ?? []).length }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
   if (!recipients || recipients.length === 0) {
     // Sem pendentes → para campanhas de sequência, o advance-sequence gerencia o
     // status do step; não marcamos a campanha como concluída aqui.
@@ -1083,8 +1179,9 @@ Deno.serve(async (req) => {
   // já que batchSize=1). Circuit-breaker de saúde do número.
   let consecFailures = ((campaign as Record<string, unknown>).consecutive_failures as number) ?? 0
 
-  for (let i = 0; i < recipients.length; i++) {
-    const recipient = recipients[i]
+  const sentLeadIdsLegacy: string[] = []
+  for (let i = 0; i < filteredRecipients.length; i++) {
+    const recipient = filteredRecipients[i]
     const lead = recipient.leads as {
       name: string; phone: string | null; email?: string | null
       city?: string | null; category?: string | null
@@ -1246,6 +1343,7 @@ Deno.serve(async (req) => {
       // Move para Em Contato apenas se ainda estiver em Novo
       supabase.from('leads').update({ status: 'em_contato' })
         .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
+      sentLeadIdsLegacy.push(recipient.lead_id as string)
       sent++
       // Circuit-breaker: envio OK zera a contagem de falhas consecutivas
       if (consecFailures !== 0) {
@@ -1340,9 +1438,21 @@ Deno.serve(async (req) => {
     }
 
     // ── Delay anti-ban entre mensagens (não aplica após a última do lote) ─────
-    if (i < recipients.length - 1) {
+    if (i < filteredRecipients.length - 1) {
       await antibanDelay(speedCfg.baseMs, randomInterval)
     }
+  }
+
+  // Registrar leads enviados com sucesso para deduplicação futura cross-campanha
+  if (legacyInstanceId && sentLeadIdsLegacy.length > 0) {
+    await supabase.from('lead_instance_contacted').upsert(
+      sentLeadIdsLegacy.map(lead_id => ({
+        lead_id,
+        instance_id: legacyInstanceId,
+        contact_date: today,
+      })),
+      { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
+    )
   }
 
   // Alerta de alta taxa de falhas: ≥50% do lote falhou com mínimo de 5 falhas.
