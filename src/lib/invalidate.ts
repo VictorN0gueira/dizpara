@@ -35,6 +35,8 @@ export function invalidateGroups(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['lead-group'] })              // detalhe individual
   qc.invalidateQueries({ queryKey: ['group-members'] })           // membros do grupo
   qc.invalidateQueries({ queryKey: ['available-leads'] })         // picker (leads ainda não no grupo)
+  qc.invalidateQueries({ queryKey: ['all-group-members-brief'] }) // filtro de vínculo no AddLeadsDialog
+  qc.invalidateQueries({ queryKey: ['all-groups-brief'] })        // opções de grupos no AddLeadsDialog
 }
 
 export function invalidateCaptureForms(qc: QueryClient) {

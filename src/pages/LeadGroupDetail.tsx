@@ -54,12 +54,14 @@ function AddLeadsDialog({
 }) {
   const { org } = useOrg()
   const qc = useQueryClient()
-  const [search, setSearch]           = useState('')
-  const [selected, setSelected]       = useState<Set<string>>(new Set())
-  const [filterStatus, setFilterStatus] = useState('todos')
-  const [filterRegion, setFilterRegion] = useState('todos')
-  const [filterTag, setFilterTag] = useState('todos')
-  const [imgFailedIds, setImgFailedIds] = useState<Set<string>>(new Set())
+  const [search, setSearch]               = useState('')
+  const [selected, setSelected]           = useState<Set<string>>(new Set())
+  const [filterStatus, setFilterStatus]   = useState('todos')
+  const [filterRegion, setFilterRegion]   = useState('todos')
+  const [filterTag, setFilterTag]         = useState('todos')
+  const [filterGroupId, setFilterGroupId] = useState('todos')
+  const [customQty, setCustomQty]         = useState('')
+  const [imgFailedIds, setImgFailedIds]   = useState<Set<string>>(new Set())
 
   const { data: availableLeads = [], isLoading } = useQuery<DbLead[]>({
     queryKey: ['available-leads', group.id, existingLeadIds.join(',')],
@@ -80,6 +82,48 @@ function AddLeadsDialog({
     enabled: open,
   })
 
+  // Vínculos de todos os leads com grupos da org (para filtro de membros)
+  const { data: allGroupMembers = [] } = useQuery<{ lead_id: string; group_id: string }[]>({
+    queryKey: ['all-group-members-brief', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('lead_group_members')
+        .select('lead_id, group_id')
+        .eq('org_id', org!.id)
+        .limit(10000)
+      return (data ?? []) as { lead_id: string; group_id: string }[]
+    },
+    enabled: open && !!org,
+  })
+
+  // Lista resumida de grupos (para as opções do filtro de vínculo)
+  const { data: allGroups = [] } = useQuery<{ id: string; name: string }[]>({
+    queryKey: ['all-groups-brief', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('lead_groups')
+        .select('id, name')
+        .eq('org_id', org!.id)
+        .order('name')
+      return (data ?? []) as { id: string; name: string }[]
+    },
+    enabled: open && !!org,
+  })
+
+  const leadsInAnyGroup = useMemo(
+    () => new Set(allGroupMembers.map(m => m.lead_id)),
+    [allGroupMembers]
+  )
+
+  const leadsInGroupMap = useMemo(() => {
+    const map = new Map<string, Set<string>>()
+    allGroupMembers.forEach(m => {
+      if (!map.has(m.group_id)) map.set(m.group_id, new Set())
+      map.get(m.group_id)!.add(m.lead_id)
+    })
+    return map
+  }, [allGroupMembers])
+
   const uniqueStates = useMemo(() => {
     const set = new Set<string>()
     availableLeads.forEach(l => l.state && set.add(l.state))
@@ -91,6 +135,14 @@ function AddLeadsDialog({
     availableLeads.forEach(l => l.tags?.forEach(t => t && set.add(t)))
     return Array.from(set).sort()
   }, [availableLeads])
+
+  const groupMembershipOptions = useMemo(() => [
+    { value: 'todos', label: 'Todos os leads' },
+    { value: 'sem_grupo', label: 'Sem grupo' },
+    ...allGroups
+      .filter(g => g.id !== group.id)
+      .map(g => ({ value: g.id, label: `Não em: ${g.name}` })),
+  ], [allGroups, group.id])
 
   const filtered = useMemo(() => {
     let list = availableLeads
@@ -106,8 +158,14 @@ function AddLeadsDialog({
     if (filterStatus !== 'todos') list = list.filter(l => l.status === filterStatus)
     if (filterRegion !== 'todos') list = list.filter(l => l.state === filterRegion)
     if (filterTag !== 'todos') list = list.filter(l => l.tags?.includes(filterTag))
+    if (filterGroupId === 'sem_grupo') {
+      list = list.filter(l => !leadsInAnyGroup.has(l.id))
+    } else if (filterGroupId !== 'todos') {
+      const inGroup = leadsInGroupMap.get(filterGroupId) ?? new Set()
+      list = list.filter(l => !inGroup.has(l.id))
+    }
     return list
-  }, [availableLeads, search, filterStatus, filterRegion, filterTag])
+  }, [availableLeads, search, filterStatus, filterRegion, filterTag, filterGroupId, leadsInAnyGroup, leadsInGroupMap])
 
   const toggleAll = useCallback(() => {
     setSelected(prev =>
@@ -123,6 +181,12 @@ function AddLeadsDialog({
     })
   }, [])
 
+  function selectQuantity() {
+    const n = parseInt(customQty, 10)
+    if (isNaN(n) || n < 1) return
+    setSelected(new Set(filtered.slice(0, n).map(l => l.id)))
+  }
+
   const addMutation = useMutation({
     mutationFn: async () => {
       const rows = [...selected].map(lead_id => ({
@@ -134,7 +198,7 @@ function AddLeadsDialog({
     onSuccess: () => {
       toast.success(`${selected.size} lead${selected.size > 1 ? 's adicionados' : ' adicionado'} ao grupo!`)
       invalidateGroups(qc)
-      setSelected(new Set()); setSearch(''); onClose()
+      handleClose()
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -142,6 +206,7 @@ function AddLeadsDialog({
   function handleClose() {
     setSelected(new Set()); setSearch('')
     setFilterStatus('todos'); setFilterRegion('todos'); setFilterTag('todos')
+    setFilterGroupId('todos'); setCustomQty('')
     onClose()
   }
 
@@ -160,9 +225,9 @@ function AddLeadsDialog({
           </DialogTitle>
         </DialogHeader>
 
-        {/* Toolbar — busca + 2 filtros */}
-        <div className="flex flex-col sm:flex-row gap-2">
-          <div className="relative flex-1">
+        {/* Toolbar: linha 1 = busca full-width; linha 2 = 4 selects iguais */}
+        <div className="space-y-2">
+          <div className="relative">
             <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <Input
               placeholder="Buscar por nome, email, telefone, cidade..."
@@ -180,18 +245,18 @@ function AddLeadsDialog({
               </button>
             )}
           </div>
-          <CustomSelect
-            value={filterStatus}
-            onValueChange={setFilterStatus}
-            options={[
-              { value: 'todos', label: 'Todos os status' },
-              { value: 'novo', label: 'Novo' },
-              { value: 'em_contato', label: 'Em contato' },
-              { value: 'qualificado', label: 'Qualificado' },
-            ]}
-            className="h-10 w-full sm:w-44"
-          />
-          {uniqueStates.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <CustomSelect
+              value={filterStatus}
+              onValueChange={setFilterStatus}
+              options={[
+                { value: 'todos', label: 'Todos os status' },
+                { value: 'novo', label: 'Novo' },
+                { value: 'em_contato', label: 'Em contato' },
+                { value: 'qualificado', label: 'Qualificado' },
+              ]}
+              className="h-10 w-full"
+            />
             <CustomSelect
               value={filterRegion}
               onValueChange={setFilterRegion}
@@ -199,10 +264,9 @@ function AddLeadsDialog({
                 { value: 'todos', label: 'Todas as regiões' },
                 ...uniqueStates.map(uf => ({ value: uf, label: uf })),
               ]}
-              className="h-10 w-full sm:w-40"
+              className="h-10 w-full"
+              disabled={uniqueStates.length === 0}
             />
-          )}
-          {uniqueTags.length > 0 && (
             <CustomSelect
               value={filterTag}
               onValueChange={setFilterTag}
@@ -210,13 +274,20 @@ function AddLeadsDialog({
                 { value: 'todos', label: 'Todas as tags' },
                 ...uniqueTags.map(t => ({ value: t, label: t })),
               ]}
-              className="h-10 w-full sm:w-40"
+              className="h-10 w-full"
+              disabled={uniqueTags.length === 0}
             />
-          )}
+            <CustomSelect
+              value={filterGroupId}
+              onValueChange={setFilterGroupId}
+              options={groupMembershipOptions}
+              className="h-10 w-full"
+            />
+          </div>
         </div>
 
-        {/* Selecionar todos + contador */}
-        <div className="flex items-center justify-between text-xs px-1">
+        {/* Selecionar todos + quantidade personalizada + contador */}
+        <div className="flex items-center gap-2 text-xs px-1 flex-wrap">
           <button
             type="button"
             className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors font-medium"
@@ -228,7 +299,27 @@ function AddLeadsDialog({
             }
             {allSelected ? 'Desmarcar todos' : 'Selecionar todos'}
           </button>
-          <span className="text-muted-foreground">
+          <span className="text-muted-foreground/40">|</span>
+          <div className="flex items-center gap-1">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={customQty}
+              onChange={e => setCustomQty(e.target.value.replace(/\D/g, ''))}
+              onKeyDown={e => e.key === 'Enter' && selectQuantity()}
+              placeholder="Qtd."
+              className="w-14 h-7 rounded-md border border-border bg-background px-2 text-xs text-center outline-none focus:ring-1 focus:ring-primary"
+            />
+            <button
+              type="button"
+              onClick={selectQuantity}
+              disabled={!customQty || parseInt(customQty, 10) < 1}
+              className="h-7 px-2.5 rounded-md border border-border text-xs text-muted-foreground hover:text-foreground hover:border-primary/60 transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap"
+            >
+              Selecionar primeiros
+            </button>
+          </div>
+          <span className="text-muted-foreground ml-auto">
             <span className="font-semibold text-foreground">{filtered.length}</span> lead{filtered.length !== 1 ? 's' : ''} dispon{filtered.length !== 1 ? 'íveis' : 'ível'}
           </span>
         </div>
