@@ -651,11 +651,21 @@ export function CampaignCreateModal({
       })()
     : null
 
-  // Auto-seleciona a instância quando só há uma e o campo ainda está vazio
-  // (fix: CustomSelect exibe visualmente mas setValue só dispara em onValueChange manual)
+  // Sincroniza whatsapp_instance_id e instanceSplitEntries com a lista carregada via useQuery.
+  // O CustomSelect exibe o primeiro item visualmente mas nunca chama onValueChange automaticamente,
+  // então o campo do form e o estado splitEntries ficam vazios até o usuário interagir.
   useEffect(() => {
-    if (whatsappInstances?.length === 1 && !watch('whatsapp_instance_id')) {
-      setValue('whatsapp_instance_id', whatsappInstances[0].id)
+    if (!whatsappInstances?.length) return
+    const currentId = watch('whatsapp_instance_id')
+    if (whatsappInstances.length === 1) {
+      if (!currentId) setValue('whatsapp_instance_id', whatsappInstances[0].id)
+    } else {
+      // Multi-instância: inicializa com a primeira instância se ainda não há seleção
+      if (!currentId && instanceSplitEntries.length === 0) {
+        const firstId = whatsappInstances[0].id
+        setValue('whatsapp_instance_id', firstId)
+        setInstanceSplitEntries([{ id: crypto.randomUUID(), instance_id: firstId, split_pct: 100 }])
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [whatsappInstances])
