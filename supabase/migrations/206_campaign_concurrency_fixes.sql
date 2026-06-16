@@ -77,12 +77,11 @@ BEGIN
   THEN
     INSERT INTO public.instance_daily_quotas (instance_id, quota_date, reserved)
     VALUES (p_instance_id, p_today, 0)
-    ON CONFLICT (instance_id, quota_date) DO NOTHING;
+    ON CONFLICT (instance_id, quota_date)
+    DO UPDATE SET reserved = public.instance_daily_quotas.reserved + 0
+    RETURNING reserved INTO v_reserved;
 
-    SELECT reserved INTO v_reserved
-    FROM public.instance_daily_quotas
-    WHERE instance_id = p_instance_id AND quota_date = p_today
-    FOR UPDATE;
+    v_reserved := COALESCE(v_reserved, 0);
 
     v_available := GREATEST(0, p_daily_limit - v_reserved);
     IF v_available = 0 THEN
