@@ -189,6 +189,25 @@ export default function CampaignDetailPage() {
     enabled: !!id && campaign?.campaign_type === 'sequence',
   })
 
+  // Campanhas conflitantes: mesma instância WhatsApp com status 'enviando'
+  const { data: conflictingCampaigns } = useQuery<{ id: string; name: string }[]>({
+    queryKey: ['campaign-conflicts', campaign?.id, campaign?.whatsapp_instance_id],
+    queryFn: async () => {
+      if (!campaign?.whatsapp_instance_id) return []
+      const { data } = await supabase
+        .from('campaigns')
+        .select('id, name')
+        .eq('whatsapp_instance_id', campaign.whatsapp_instance_id)
+        .eq('status', 'enviando')
+        .neq('id', campaign.id!)
+        .limit(5)
+      return data ?? []
+    },
+    enabled: !!campaign?.id &&
+             !!campaign?.whatsapp_instance_id &&
+             ['rascunho', 'agendada'].includes(campaign?.status ?? ''),
+  })
+
   // ── Realtime: atualiza destinatários e contadores em tempo real ───────────
   useEffect(() => {
     if (!id) return
@@ -615,18 +634,33 @@ export default function CampaignDetailPage() {
           )}
         </div>
 
-        <div className="flex gap-2 flex-shrink-0 flex-wrap">
-          {retryableFailedCount > 0 && !isSequence && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => retryFailedMutation.mutate()}
-              disabled={retryFailedMutation.isPending}
-            >
-              <ArrowClockwise size={14} className={retryFailedMutation.isPending ? 'animate-spin' : ''} />
-              Reenviar falhas ({retryableFailedCount})
-            </Button>
+        <div className="flex flex-col gap-3 flex-shrink-0 w-full">
+          {/* Aviso: campanha conflitante usando a mesma conexão */}
+          {conflictingCampaigns && conflictingCampaigns.length > 0 && (
+            <div className="flex items-start gap-2 rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
+              <WarningCircle className="mt-0.5 shrink-0" size={16} weight="fill" />
+              <span>
+                <strong>Atenção:</strong>{' '}
+                {conflictingCampaigns.length === 1
+                  ? `A campanha "${conflictingCampaigns[0].name}" já está enviando pelo mesmo número.`
+                  : `${conflictingCampaigns.length} campanhas estão enviando pelo mesmo número.`}
+                {' '}Leads em ambas podem receber mensagens duplicadas no mesmo dia.
+              </span>
+            </div>
           )}
+
+          <div className="flex gap-2 flex-wrap">
+            {retryableFailedCount > 0 && !isSequence && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => retryFailedMutation.mutate()}
+                disabled={retryFailedMutation.isPending}
+              >
+                <ArrowClockwise size={14} className={retryFailedMutation.isPending ? 'animate-spin' : ''} />
+                Reenviar falhas ({retryableFailedCount})
+              </Button>
+            )}
           {permanentFailedCount > 0 && retryableFailedCount === 0 && (
             <span className="text-xs text-muted-foreground flex items-center gap-1 px-2">
               <XCircle size={13} className="text-destructive" />
@@ -691,6 +725,7 @@ export default function CampaignDetailPage() {
               Disparar
             </Button>
           )}
+          </div>
         </div>
       </div>
       {confirmDialog}
