@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, MagnifyingGlass, Lightning, Check, Megaphone, ArrowCounterClockwise, Heart, HandWaving, Envelope, Calculator, Scales, Stethoscope, Briefcase, Brain, House, GraduationCap } from '@phosphor-icons/react'
+import { X, MagnifyingGlass, Lightning, Check, Megaphone, ArrowCounterClockwise, Heart, HandWaving, Envelope, Calculator, Scales, Stethoscope, Briefcase, Brain, House, GraduationCap, ForkKnife, Ruler, Barbell } from '@phosphor-icons/react'
 
 export interface MessageTemplate {
   id: string
@@ -26,7 +26,10 @@ const CATEGORIES = [
   { key: 'psicologo',    label: 'Psicólogo',        icon: Brain        },
   { key: 'imobiliaria',  label: 'Imobiliária',      icon: House        },
   { key: 'agencia',      label: 'Agência',          icon: Megaphone    },
-  { key: 'escola',       label: 'Escola / Curso',   icon: GraduationCap},
+  { key: 'escola',         label: 'Escola / Curso',   icon: GraduationCap   },
+  { key: 'nutricionista',  label: 'Nutricionista',    icon: ForkKnife       },
+  { key: 'arquiteto',      label: 'Arquiteto',        icon: Ruler           },
+  { key: 'personal',       label: 'Personal / Academia', icon: Barbell     },
 ]
 
 export const TEMPLATES: MessageTemplate[] = [
@@ -1116,6 +1119,110 @@ Sei que às vezes a decisão fica para depois… mas não queria que você perde
 ✅ [Bônus 3 — ex: certificado reconhecido]
 
 Me responde aqui se quiser que eu reserve sua vaga com a condição especial! 🚀`,
+  },
+
+  // ── Nicho: Nutricionista ───────────────────────────────────────────────────
+  {
+    id: 'nutri-1', category: 'nutricionista', channel: 'whatsapp',
+    label: 'Primeira consulta — captação de paciente',
+    preview: '{nome}, que tal começar sua reeducação alimentar com acompanhamento profissional?',
+    body: `Olá, {nome}! 🥗
+
+Sou nutricionista e atendo pacientes que buscam reeducação alimentar, emagrecimento saudável e melhora de qualidade de vida.
+
+Muitos dos meus pacientes já perceberam resultados reais em poucas semanas — sem dietas restritivas ou sofrimento!
+
+Tenho vagas para consulta individual. Posso te apresentar como funciona o acompanhamento?`,
+  },
+  {
+    id: 'nutri-2', category: 'nutricionista', channel: 'whatsapp',
+    label: 'Reativação — paciente que não retornou',
+    preview: '{nome}, como está indo com sua alimentação? Saudades!',
+    body: `Oi, {nome}! Tudo bem? 😊
+
+Faz um tempo que não nos falamos e queria saber como você está indo com seus hábitos alimentares.
+
+Sei que manter a rotina sozinho pode ser desafiador. Que tal marcarmos uma consulta de acompanhamento para ajustar o plano e renovar a motivação?
+
+Tenho horários disponíveis essa semana. Me avisa se quiser!`,
+  },
+  {
+    id: 'nutri-3', category: 'nutricionista', channel: 'whatsapp',
+    label: 'Oferta — consulta com desconto ou pacote',
+    preview: '{nome}, consulta de nutrição com [X]% de desconto essa semana!',
+    body: `Olá, {nome}! 🌱
+
+Essa semana estou com uma condição especial para novos pacientes:
+
+🎯 [Oferta: ex: consulta inicial + plano alimentar por R$ XX]
+📋 Inclui: anamnese completa, cálculo de metas e plano personalizado
+📲 Acompanhamento via WhatsApp por [X] dias
+
+Vagas limitadas! Me chama aqui se quiser garantir a sua. 😊`,
+  },
+
+  // ── Nicho: Arquiteto ───────────────────────────────────────────────────────
+  {
+    id: 'arq-1', category: 'arquiteto', channel: 'whatsapp',
+    label: 'Prospecção — projeto residencial ou comercial',
+    preview: '{nome}, sua obra ou reforma merece um projeto profissional!',
+    body: `Olá, {nome}! 🏛️
+
+Sou arquiteto e vi que você pode estar planejando uma [reforma / construção / projeto de interiores].
+
+Um projeto bem feito evita retrabalho, reduz custos e valoriza o imóvel em até 30%. Posso te mostrar exemplos de projetos que entregamos recentemente?
+
+Me chama aqui para uma conversa rápida sem compromisso!`,
+  },
+  {
+    id: 'arq-2', category: 'arquiteto', channel: 'whatsapp',
+    label: 'Follow-up após visita ou orçamento',
+    preview: '{nome}, ficou alguma dúvida sobre o orçamento que enviei?',
+    body: `Oi, {nome}! Tudo bem?
+
+Queria saber se você teve a chance de analisar a proposta que enviei para o seu projeto de [tipo do projeto].
+
+Fico à disposição para ajustar qualquer detalhe ou tirar dúvidas sobre materiais, prazos ou forma de pagamento.
+
+Uma decisão bem embasada é sempre a melhor! Me avisa o que precisar 😊`,
+  },
+  {
+    id: 'arq-3', category: 'arquiteto', channel: 'whatsapp',
+    label: 'Reativação — lead que não fechou',
+    preview: '{nome}, sua reforma ainda está nos planos?',
+    body: `Olá, {nome}! 👋
+
+Sei que às vezes os projetos ficam em espera por conta de outros compromissos. Queria retomar o contato para saber se o seu projeto de [reforma / construção] ainda está nos planos.
+
+O mercado de materiais está em boa fase agora e posso te ajudar a planejar de forma que caiba no seu orçamento.
+
+Podemos conversar? Sem compromisso!`,
+  },
+
+  // ── Nicho: Personal / Academia ─────────────────────────────────────────────
+  {
+    id: 'personal-1', category: 'personal', channel: 'whatsapp',
+    label: 'Captação — novo aluno ou assessoria',
+    preview: '{nome}, pronto para transformar seus resultados com treino personalizado?',
+    body: `Oi, {nome}! 💪
+
+Sou personal trainer e trabalho com [treino funcional / musculação / emagrecimento / ganho de massa] para pessoas que querem resultados reais sem perder tempo.
+
+Diferente de academia convencional, o treino personalizado é montado para o seu corpo, objetivo e rotina.
+
+Posso te apresentar como funciona? Tenho vagas abertas essa semana!`,
+  },
+  {
+    id: 'personal-2', category: 'personal', channel: 'whatsapp',
+    label: 'Reativação — aluno que parou de treinar',
+    preview: '{nome}, está na hora de voltar! O treino te espera 💪',
+    body: `Oi, {nome}! Tudo bem?
+
+Faz um tempinho que você sumiu dos treinos e queria só dar um oi e ver como está.
+
+Sei que a rotina aperta, mas retomar agora é sempre mais fácil do que começar do zero. Podemos ajustar o horário e a carga para encaixar na sua fase atual.
+
+Me chama aqui e a gente combina o retorno? 😊`,
   },
 ]
 

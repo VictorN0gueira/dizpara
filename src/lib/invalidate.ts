@@ -22,6 +22,7 @@ export function invalidateLeads(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['leads-by-state'] })          // Dashboard — por estado
   qc.invalidateQueries({ queryKey: ['leads-score-distribution'] }) // Dashboard — distribuição de score
   qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] }) // Dashboard — favoritos
+  qc.invalidateQueries({ queryKey: ['hot-leads-recent'] })        // Dashboard — card leads quentes
   qc.invalidateQueries({ queryKey: ['leads-all'] })               // picker da CampaignCreateModal
   qc.invalidateQueries({ queryKey: ['available-leads'] })         // picker do LeadGroupDetail
   qc.invalidateQueries({ queryKey: ['group-members'] })           // leads dentro de grupos

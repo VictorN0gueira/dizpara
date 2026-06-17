@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   MagnifyingGlass, MapPin, Plus, Trash, CircleNotch, X, Check, CheckCircle,
   Pause, Play, Storefront, Star, Clock, Warning, Phone, Globe, Broadcast,
-  CaretLeft, CaretRight,
+  CaretLeft, CaretRight, PencilSimple,
 } from '@phosphor-icons/react'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -99,6 +99,7 @@ export default function RadarPage() {
   const orgId = org?.id
 
   const [showForm, setShowForm] = useState(false)
+  const [editingMonitor, setEditingMonitor] = useState<Monitor | null>(null)
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState('')
   const [maxPerScan, setMaxPerScan] = useState(15)
@@ -217,6 +218,36 @@ export default function RadarPage() {
     onSuccess: () => { toast.success('Monitor removido'); qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] }) },
   })
 
+  const updateMonitor = useMutation({
+    mutationFn: async (id: string) => {
+      const q = query.trim(), loc = location.trim()
+      if (!q || !loc) throw new Error('Preencha o nicho e a cidade.')
+      if (q.includes(',') || loc.includes(','))
+        throw new Error('Use um nicho e uma cidade por monitor (sem vírgulas).')
+      const { error } = await db.from('radar_monitors')
+        .update({ query: q, location: loc, max_per_scan: maxPerScan, scan_interval_days: FREQ_DAYS[frequency] })
+        .eq('id', id).eq('org_id', orgId)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      toast.success('Monitor atualizado!')
+      setShowForm(false); setEditingMonitor(null)
+      setQuery(''); setLocation(''); setMaxPerScan(15); setFrequency('semanal')
+      qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] })
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao atualizar monitor'),
+  })
+
+  function openEdit(m: Monitor) {
+    const freq: Frequency = m.scan_interval_days === 1 ? 'diaria' : m.scan_interval_days === 14 ? 'quinzenal' : 'semanal'
+    setQuery(m.query)
+    setLocation(m.location)
+    setMaxPerScan(m.max_per_scan)
+    setFrequency(freq)
+    setEditingMonitor(m)
+    setShowForm(true)
+  }
+
   const acceptOpps = useMutation({
     mutationFn: async (ids: string[]) => {
       const { data, error } = await db.rpc('radar_accept_opportunity', { p_lead_ids: ids })
@@ -303,10 +334,10 @@ export default function RadarPage() {
         </div>
       )}
 
-      {/* Modal novo monitor (estilo card — painel azul + formulário) */}
+      {/* Modal novo / editar monitor (estilo card — painel azul + formulário) */}
       {showForm && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowForm(false)} />
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => { setShowForm(false); setEditingMonitor(null) }} />
           <div className="relative flex w-full max-w-[720px] max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
 
             {/* Painel esquerdo (preview) */}
@@ -335,11 +366,11 @@ export default function RadarPage() {
                     <div className="w-5 h-5 rounded-md flex items-center justify-center" style={{ background: 'rgba(9,192,224,0.15)' }}>
                       <Broadcast size={12} className="text-cyan-500" />
                     </div>
-                    <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Novo monitor do Radar</span>
+                    <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{editingMonitor ? 'Editar monitor do Radar' : 'Novo monitor do Radar'}</span>
                   </div>
-                  <h3 className="text-lg font-bold">Criar monitor</h3>
+                  <h3 className="text-lg font-bold">{editingMonitor ? 'Editar monitor' : 'Criar monitor'}</h3>
                 </div>
-                <button onClick={() => setShowForm(false)} aria-label="Fechar" className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"><X size={17} /></button>
+                <button onClick={() => { setShowForm(false); setEditingMonitor(null) }} aria-label="Fechar" className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"><X size={17} /></button>
               </div>
 
               <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin space-y-5">
@@ -387,11 +418,18 @@ export default function RadarPage() {
               </div>
 
               <div className="flex items-center justify-between px-7 py-4 border-t flex-shrink-0">
-                <button type="button" onClick={() => setShowForm(false)} className="text-sm text-muted-foreground hover:text-foreground transition-colors">Cancelar</button>
-                <Button onClick={() => createMonitor.mutate()} disabled={createMonitor.isPending}>
-                  {createMonitor.isPending ? <CircleNotch size={16} className="animate-spin" /> : <Check size={16} weight="bold" />}
-                  Criar monitor
-                </Button>
+                <button type="button" onClick={() => { setShowForm(false); setEditingMonitor(null) }} className="text-sm text-muted-foreground hover:text-foreground transition-colors">Cancelar</button>
+                {editingMonitor ? (
+                  <Button onClick={() => updateMonitor.mutate(editingMonitor.id)} disabled={updateMonitor.isPending}>
+                    {updateMonitor.isPending ? <CircleNotch size={16} className="animate-spin" /> : <Check size={16} weight="bold" />}
+                    Salvar alterações
+                  </Button>
+                ) : (
+                  <Button onClick={() => createMonitor.mutate()} disabled={createMonitor.isPending}>
+                    {createMonitor.isPending ? <CircleNotch size={16} className="animate-spin" /> : <Check size={16} weight="bold" />}
+                    Criar monitor
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -439,6 +477,14 @@ export default function RadarPage() {
                     <Clock size={11} /> {m.last_scan_at ? `varrido ${timeAgo(m.last_scan_at)}` : 'aguardando 1ª varredura'}
                   </span>
                   <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => openEdit(m)}
+                      aria-label="Editar monitor"
+                      title="Editar"
+                      className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground"
+                    >
+                      <PencilSimple size={15} />
+                    </button>
                     <button
                       onClick={() => toggleMonitor.mutate({ id: m.id, active: !m.active })}
                       disabled={toggleMonitor.isPending}

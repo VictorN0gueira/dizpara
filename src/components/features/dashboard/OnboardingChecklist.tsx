@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle, Circle, Calculator, Scales, Stethoscope, Briefcase, Heart, Brain, House, Megaphone, GraduationCap } from '@phosphor-icons/react'
+import { CheckCircle, Circle, Calculator, Scales, Stethoscope, Briefcase, Heart, Brain, House, Megaphone, GraduationCap, ForkKnife, Ruler, Barbell } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
@@ -14,7 +14,10 @@ const NICHES = [
   { key: 'psicologo',   label: 'Psicólogo',         Icon: Brain        },
   { key: 'imobiliaria', label: 'Imobiliária',       Icon: House        },
   { key: 'agencia',     label: 'Agência',           Icon: Megaphone    },
-  { key: 'escola',      label: 'Escola / Curso',    Icon: GraduationCap},
+  { key: 'escola',         label: 'Escola / Curso',      Icon: GraduationCap },
+  { key: 'nutricionista',  label: 'Nutricionista',       Icon: ForkKnife     },
+  { key: 'arquiteto',      label: 'Arquiteto',           Icon: Ruler         },
+  { key: 'personal',       label: 'Personal / Academia', Icon: Barbell       },
 ] as const
 
 type NicheKey = typeof NICHES[number]['key']

@@ -687,6 +687,27 @@ export default function LeadsPage() {
     }
   }, [favoriteFilter])
 
+  // Abre o lead diretamente quando a URL contém ?id=<leadId>
+  // (usado pelo link "Leads Quentes" do dashboard)
+  const deepLinkId = urlParams.get('id')
+  useEffect(() => {
+    if (!deepLinkId || !org?.id) return
+    // Remove o param da URL imediatamente para não reabrir no F5
+    const np = new URLSearchParams(urlParams)
+    np.delete('id')
+    setUrlParams(np, { replace: true })
+    // Busca o lead por ID e abre o modal de detalhe
+    ;(db as any)
+      .from('leads')
+      .select('*')
+      .eq('id', deepLinkId)
+      .eq('org_id', org.id)
+      .single()
+      .then(({ data }: { data: DbLead | null }) => {
+        if (data) setViewingLead(data)
+      })
+  }, [deepLinkId, org?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const { data: allTagsData } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
     queryFn: fetchAllOrgTags,

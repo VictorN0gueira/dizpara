@@ -2,6 +2,7 @@
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   CircleNotch,
   User,
@@ -21,6 +22,18 @@ import {
   Camera,
   Database,
   Check,
+  Calculator,
+  Scales,
+  Stethoscope,
+  Briefcase,
+  Heart,
+  Brain,
+  House,
+  Megaphone,
+  GraduationCap,
+  ForkKnife,
+  Ruler,
+  Barbell,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { supabase, db } from '@/lib/supabase'
@@ -79,6 +92,23 @@ const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
   boolean: 'Sim/Não',
   select: 'Seleção',
 }
+
+const NICHES = [
+  { key: 'contador',    label: 'Contador',         Icon: Calculator   },
+  { key: 'advogado',    label: 'Advogado',          Icon: Scales       },
+  { key: 'dentista',    label: 'Dentista',          Icon: Stethoscope  },
+  { key: 'consultor',   label: 'Consultor',         Icon: Briefcase    },
+  { key: 'medico',      label: 'Médico / Clínica',  Icon: Heart        },
+  { key: 'psicologo',   label: 'Psicólogo',         Icon: Brain        },
+  { key: 'imobiliaria', label: 'Imobiliária',       Icon: House        },
+  { key: 'agencia',     label: 'Agência',           Icon: Megaphone    },
+  { key: 'escola',         label: 'Escola / Curso',      Icon: GraduationCap },
+  { key: 'nutricionista',  label: 'Nutricionista',       Icon: ForkKnife     },
+  { key: 'arquiteto',      label: 'Arquiteto',           Icon: Ruler         },
+  { key: 'personal',       label: 'Personal / Academia', Icon: Barbell       },
+] as const
+
+type NicheKey = typeof NICHES[number]['key']
 
 function SettingRow({
   label,
@@ -443,8 +473,11 @@ export default function SettingsPage() {
   const { user, signOut } = useAuth()
   const { org, refetch, isAdmin } = useOrg()
   const { confirm, dialog } = useAlertDialog()
+  const qc = useQueryClient()
 
   const [profileSaving, setProfileSaving] = useState(false)
+  const [nicheSaving, setNicheSaving] = useState(false)
+  const [currentNiche, setCurrentNiche] = useState<NicheKey | null>(null)
   const [orgSaving, setOrgSaving] = useState(false)
   const [isDeletingAccount, setIsDeletingAccount] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
@@ -460,6 +493,19 @@ export default function SettingsPage() {
     const url = (user?.user_metadata?.avatar_url as string | undefined) ?? null
     setAvatarUrl(url)
   }, [user?.user_metadata?.avatar_url])
+
+  // Carrega nicho salvo do perfil
+  useEffect(() => {
+    if (!user) return
+    ;(supabase as any)
+      .from('profiles')
+      .select('niche')
+      .eq('id', user.id)
+      .single()
+      .then(({ data }: { data: { niche: string | null } | null }) => {
+        if (data?.niche) setCurrentNiche(data.niche as NicheKey)
+      })
+  }, [user?.id])
 
   const name = (user?.user_metadata?.name as string | undefined) ?? user?.email ?? ''
   const initials = getInitials(name || 'U')
@@ -539,6 +585,25 @@ export default function SettingsPage() {
       toast.error('Erro ao salvar: ' + (err instanceof Error ? err.message : String(err)))
     } finally {
       setProfileSaving(false)
+    }
+  }
+
+  async function saveNiche(niche: NicheKey) {
+    if (!user || nicheSaving) return
+    setNicheSaving(true)
+    try {
+      const { error } = await (supabase as any)
+        .from('profiles')
+        .update({ niche })
+        .eq('id', user.id)
+      if (error) throw error
+      setCurrentNiche(niche)
+      qc.invalidateQueries({ queryKey: ['onboarding-profile', user.id] })
+      toast.success('Segmento atualizado!')
+    } catch (err) {
+      toast.error('Erro ao salvar: ' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setNicheSaving(false)
     }
   }
 
@@ -679,6 +744,44 @@ export default function SettingsPage() {
                 Salvar
               </Button>
             </form>
+          </SettingRow>
+
+          <SettingRow label="Segmento de atuação" description={isAdmin ? "Usado para sugerir templates e personalizar sua experiência. Você pode alterar quando quiser." : "Definido pelo administrador da conta."}>
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {NICHES.map(({ key, label, Icon }) => {
+                  const active = currentNiche === key
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      disabled={!isAdmin || nicheSaving}
+                      onClick={() => isAdmin && saveNiche(key)}
+                      className={[
+                        'flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50',
+                        active
+                          ? 'bg-brand-blue text-white border-brand-blue'
+                          : isAdmin
+                            ? 'bg-background border-border hover:border-brand-blue hover:text-brand-blue'
+                            : 'bg-background border-border cursor-default',
+                      ].join(' ')}
+                    >
+                      {nicheSaving && active
+                        ? <CircleNotch size={12} className="animate-spin" />
+                        : <Icon size={12} />
+                      }
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+              {!currentNiche && (
+                <p className="text-xs text-muted-foreground">Nenhum segmento selecionado.</p>
+              )}
+              {!isAdmin && (
+                <p className="text-xs text-muted-foreground">Apenas administradores podem alterar o segmento.</p>
+              )}
+            </div>
           </SettingRow>
 
           <SettingRow label="Email" description="O email é usado para login e não pode ser alterado aqui.">
