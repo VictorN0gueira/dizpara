@@ -1,15 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle, Circle, Calculator, Scales, Stethoscope, Briefcase } from '@phosphor-icons/react'
+import { CheckCircle, Circle, Calculator, Scales, Stethoscope, Briefcase, Heart, Brain, House, Megaphone, GraduationCap } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
 import { Link } from 'react-router-dom'
 
 const NICHES = [
-  { key: 'contador',  label: 'Contador',  Icon: Calculator  },
-  { key: 'advogado',  label: 'Advogado',  Icon: Scales      },
-  { key: 'dentista',  label: 'Dentista',  Icon: Stethoscope },
-  { key: 'consultor', label: 'Consultor', Icon: Briefcase   },
+  { key: 'contador',    label: 'Contador',         Icon: Calculator   },
+  { key: 'advogado',    label: 'Advogado',          Icon: Scales       },
+  { key: 'dentista',    label: 'Dentista',          Icon: Stethoscope  },
+  { key: 'consultor',   label: 'Consultor',         Icon: Briefcase    },
+  { key: 'medico',      label: 'Médico / Clínica',  Icon: Heart        },
+  { key: 'psicologo',   label: 'Psicólogo',         Icon: Brain        },
+  { key: 'imobiliaria', label: 'Imobiliária',       Icon: House        },
+  { key: 'agencia',     label: 'Agência',           Icon: Megaphone    },
+  { key: 'escola',      label: 'Escola / Curso',    Icon: GraduationCap},
 ] as const
 
 type NicheKey = typeof NICHES[number]['key']
@@ -66,10 +71,10 @@ export function OnboardingChecklist() {
           .eq('org_id', org!.id)
           .neq('status', 'rascunho'),
         (supabase as any)
-          .from('campaigns')
+          .from('triggers')
           .select('*', { count: 'exact', head: true })
           .eq('org_id', org!.id)
-          .eq('campaign_type', 'sequence'),
+          .eq('enabled', true),
       ])
       return {
         whatsapp: (whatsapp.count ?? 0) > 0,
@@ -167,10 +172,10 @@ export function OnboardingChecklist() {
             <span>Perfil: <strong>{selectedNiche.label}</strong></span>
           </div>
           <Link
-            to={`/campaigns?niche=${niche}`}
+            to={`/campaigns?create=true`}
             className="text-xs text-blue-600 dark:text-blue-400 font-medium hover:underline flex-shrink-0"
           >
-            Ver templates →
+            Criar campanha →
           </Link>
         </div>
       )}

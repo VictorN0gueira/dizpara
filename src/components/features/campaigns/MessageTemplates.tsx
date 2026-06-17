@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, MagnifyingGlass, Lightning, Check, Megaphone, ArrowCounterClockwise, Heart, HandWaving, Envelope, Calculator, Scales, Stethoscope, Briefcase } from '@phosphor-icons/react'
+import { X, MagnifyingGlass, Lightning, Check, Megaphone, ArrowCounterClockwise, Heart, HandWaving, Envelope, Calculator, Scales, Stethoscope, Briefcase, Brain, House, GraduationCap } from '@phosphor-icons/react'
 
 export interface MessageTemplate {
   id: string
@@ -18,10 +18,15 @@ const CATEGORIES = [
   { key: 'reativacao',   label: 'Reativação',      icon: ArrowCounterClockwise },
   { key: 'fidelizacao',  label: 'Fidelização',     icon: Heart },
   { key: 'email',        label: 'Email',           icon: Envelope },
-  { key: 'contador',     label: 'Contador',        icon: Calculator },
-  { key: 'advogado',     label: 'Advogado',        icon: Scales },
-  { key: 'dentista',     label: 'Dentista',        icon: Stethoscope },
-  { key: 'consultor',    label: 'Consultor',       icon: Briefcase },
+  { key: 'contador',     label: 'Contador',         icon: Calculator   },
+  { key: 'advogado',     label: 'Advogado',         icon: Scales       },
+  { key: 'dentista',     label: 'Dentista',         icon: Stethoscope  },
+  { key: 'consultor',    label: 'Consultor',        icon: Briefcase    },
+  { key: 'medico',       label: 'Médico / Clínica', icon: Heart        },
+  { key: 'psicologo',    label: 'Psicólogo',        icon: Brain        },
+  { key: 'imobiliaria',  label: 'Imobiliária',      icon: House        },
+  { key: 'agencia',      label: 'Agência',          icon: Megaphone    },
+  { key: 'escola',       label: 'Escola / Curso',   icon: GraduationCap},
 ]
 
 export const TEMPLATES: MessageTemplate[] = [
@@ -897,6 +902,220 @@ São apenas [X] vagas para garantir atenção individual a cada participante.
 🎁 Bônus para quem confirmar até [data]: [descreva o bônus]
 
 Você toparia? Posso reservar uma vaga no seu nome agora! 😊`,
+  },
+
+  // ── Nicho: Médico / Clínica ───────────────────────────────────────────────
+  {
+    id: 'medico-1', category: 'medico', channel: 'whatsapp',
+    label: 'Prospecção — primeira consulta',
+    preview: '{nome}, sua saúde merece atenção especializada...',
+    body: `Olá, {nome}! 👋
+
+Sou [Dr./Dra. Nome] e atendo em [especialidade] aqui em {cidade}.
+
+Muitos pacientes chegam até nós com dúvidas que ficaram sem resposta por muito tempo. Seria um prazer poder ajudar você também!
+
+✅ Atendimento personalizado
+✅ Agendamento rápido e fácil
+✅ Consultas presenciais e por telemedicina
+
+Posso verificar a disponibilidade na agenda para você esta semana?`,
+  },
+  {
+    id: 'medico-2', category: 'medico', channel: 'whatsapp',
+    label: 'Reativação de paciente',
+    preview: '{nome}, faz um tempo que não te vemos por aqui...',
+    body: `Olá, {nome}! 😊
+
+Passando para saber como você está! Faz um tempo que não realizou sua consulta de [especialidade].
+
+O acompanhamento regular é fundamental para manter sua saúde em dia e prevenir problemas futuros.
+
+📅 Que tal agendarmos sua consulta de revisão?
+
+Temos horários disponíveis esta semana. Basta me dizer o melhor dia e horário para você! 🩺`,
+  },
+  {
+    id: 'medico-3', category: 'medico', channel: 'whatsapp',
+    label: 'Divulgação de novo serviço / procedimento',
+    preview: 'Novidade na clínica: agora oferecemos [procedimento]!',
+    body: `Olá, {nome}! 🏥
+
+Tenho uma novidade que pode te interessar!
+
+A partir deste mês, nossa clínica passou a oferecer **[nome do procedimento/serviço]** — ideal para quem busca [benefício principal].
+
+🔹 Procedimento seguro e minimamente invasivo
+🔹 Realizado por especialistas certificados
+🔹 Resultados visíveis em [prazo]
+
+Se quiser saber mais ou agendar uma avaliação gratuita, é só me responder aqui. 😊`,
+  },
+
+  // ── Nicho: Psicólogo ─────────────────────────────────────────────────────
+  {
+    id: 'psicologo-1', category: 'psicologo', channel: 'whatsapp',
+    label: 'Primeira abordagem',
+    preview: '{nome}, dar o primeiro passo é a parte mais difícil...',
+    body: `Olá, {nome}! 👋
+
+Sou [Nome], psicólogo(a) com atuação em [abordagem: TCC, Psicanálise, etc.] aqui em {cidade}.
+
+Sei que buscar atendimento psicológico exige coragem — e esse primeiro passo já é muito importante.
+
+Ofereço um espaço seguro e confidencial para:
+✅ Ansiedade e estresse
+✅ Relacionamentos e autoestima
+✅ Desenvolvimento pessoal e profissional
+
+Atendo presencialmente e online. Posso te explicar como funciona o processo de avaliação inicial?`,
+  },
+  {
+    id: 'psicologo-2', category: 'psicologo', channel: 'whatsapp',
+    label: 'Reativação de paciente',
+    preview: '{nome}, lembrei de você e queria saber como está...',
+    body: `Olá, {nome}! 💙
+
+Passando para saber como você está. Faz um tempo que não nos vemos.
+
+O trabalho terapêutico é uma jornada contínua, e retomar quando sentir necessidade é sempre uma opção.
+
+Se quiser conversar ou retomar as sessões, estarei aqui. Sem pressão — apenas com cuidado. 😊
+
+Me avisa se quiser marcar um horário!`,
+  },
+
+  // ── Nicho: Imobiliária / Corretor ─────────────────────────────────────────
+  {
+    id: 'imobiliaria-1', category: 'imobiliaria', channel: 'whatsapp',
+    label: 'Prospecção — cliente comprador',
+    preview: '{nome}, encontrei imóveis que combinam com o seu perfil!',
+    body: `Olá, {nome}! 🏠
+
+Sou [Nome], corretor(a) de imóveis em {cidade}, e vi que você pode estar em busca do imóvel ideal!
+
+Tenho opções selecionadas que se encaixam no perfil de quem busca [tipo de imóvel]:
+
+📍 Localização: [bairros/regiões]
+💰 Faixa de valor: [R$ X a R$ Y]
+🏗️ Disponibilidade: [pronto/em construção]
+
+Posso preparar uma seleção personalizada para você sem compromisso. Que tal conversarmos?`,
+  },
+  {
+    id: 'imobiliaria-2', category: 'imobiliaria', channel: 'whatsapp',
+    label: 'Prospecção — proprietário para venda/aluguel',
+    preview: '{nome}, tem imóvel parado? Posso ajudar a rentabilizar!',
+    body: `Olá, {nome}! 👋
+
+Sou [Nome], corretor(a) de imóveis especializado em {cidade}.
+
+Muitos proprietários perdem tempo e dinheiro tentando vender ou alugar por conta própria. Com a estratégia certa, conseguimos resultados muito mais rápidos!
+
+✅ Avaliação gratuita do seu imóvel
+✅ Divulgação nos principais portais
+✅ Atendimento qualificado a compradores/locatários
+✅ Toda a burocracia por nossa conta
+
+Posso fazer uma avaliação sem compromisso? 🏡`,
+  },
+  {
+    id: 'imobiliaria-3', category: 'imobiliaria', channel: 'whatsapp',
+    label: 'Lançamento — novo empreendimento',
+    preview: 'Lançamento exclusivo em {cidade}! Condições especiais de pré-venda.',
+    body: `Olá, {nome}! 🚀
+
+Tenho uma oportunidade de pré-lançamento que não pode passar!
+
+📌 **[Nome do Empreendimento]**
+📍 Localização: [bairro], {cidade}
+🏢 Tipologias: [studios / 1 quarto / 2 quartos / coberturas]
+💰 A partir de: R$ [valor]
+📅 Entrega prevista: [data]
+
+🎁 **Condições especiais de pré-venda:**
+✅ Entrada facilitada
+✅ Parcelas reduzidas na obra
+✅ Desconto exclusivo para os primeiros compradores
+
+Posso te enviar o material completo e agendar uma visita à decorada?`,
+  },
+
+  // ── Nicho: Agência de Marketing ───────────────────────────────────────────
+  {
+    id: 'agencia-1', category: 'agencia', channel: 'whatsapp',
+    label: 'Prospecção — diagnóstico gratuito',
+    preview: '{nome}, como está a presença digital da {empresa}?',
+    body: `Olá, {nome}! 👋
+
+Vi a {empresa} em {cidade} e fiquei curioso sobre como vocês estão gerenciando a presença digital.
+
+Muitas empresas perdem clientes todo dia por não aparecer nos momentos certos — pesquisa no Google, redes sociais, anúncios.
+
+Faço um diagnóstico gratuito de 20 minutos para te mostrar exatamente onde estão as oportunidades da {empresa}.
+
+Sem compromisso. Só ideias acionáveis. Toparia?`,
+  },
+  {
+    id: 'agencia-2', category: 'agencia', channel: 'whatsapp',
+    label: 'Proposta de resultado específico',
+    preview: '{nome}, em [X] meses posso trazer [resultado concreto] para a {empresa}.',
+    body: `Olá, {nome}!
+
+Analisei o perfil da {empresa} e acredito que consigo trazer resultados concretos em pouco tempo.
+
+**O que proposta inclui:**
+📈 [Estratégia 1 — ex: gestão de tráfego pago]
+📱 [Estratégia 2 — ex: gestão de redes sociais]
+📊 [Estratégia 3 — ex: relatórios mensais com ROI]
+
+**Meta realista nos primeiros 90 dias:**
+✅ [Resultado 1 — ex: 3x mais leads qualificados]
+✅ [Resultado 2 — ex: redução de 40% no custo por lead]
+
+Posso montar uma proposta personalizada para a {empresa}? Leva apenas 15 minutos de conversa.`,
+  },
+
+  // ── Nicho: Escola / Curso ─────────────────────────────────────────────────
+  {
+    id: 'escola-1', category: 'escola', channel: 'whatsapp',
+    label: 'Captação de alunos — curso ou turma nova',
+    preview: '{nome}, nova turma de [curso] com vagas limitadas!',
+    body: `Olá, {nome}! 🎓
+
+Estamos abrindo nova turma de **[Nome do Curso]** e pensei em você!
+
+📚 **Detalhes do curso:**
+📅 Início: [data]
+⏱️ Duração: [X semanas/meses]
+📍 Modalidade: [presencial em {cidade} / online / híbrido]
+👥 Turma: até [X] alunos (atendimento personalizado)
+
+**Ao concluir, você será capaz de:**
+✅ [Habilidade 1]
+✅ [Habilidade 2]
+✅ [Habilidade 3]
+
+💰 Investimento: R$ [valor] (ou [X]x de R$ [parcela])
+
+Restam apenas [X] vagas. Posso reservar uma para você?`,
+  },
+  {
+    id: 'escola-2', category: 'escola', channel: 'whatsapp',
+    label: 'Reativação — ex-aluno ou lead que não matriculou',
+    preview: '{nome}, ainda dá tempo de garantir sua vaga!',
+    body: `Olá, {nome}! 😊
+
+Lembro que você demonstrou interesse em nosso curso de [Nome do Curso]. A turma está quase fechando!
+
+Sei que às vezes a decisão fica para depois… mas não queria que você perdesse essa oportunidade.
+
+🎁 Para quem confirmar até [data], temos:
+✅ [Bônus 1 — ex: acesso a material extra]
+✅ [Bônus 2 — ex: 1 mentoria individual]
+✅ [Bônus 3 — ex: certificado reconhecido]
+
+Me responde aqui se quiser que eu reserve sua vaga com a condição especial! 🚀`,
   },
 ]
 

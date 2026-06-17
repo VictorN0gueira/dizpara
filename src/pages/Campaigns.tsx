@@ -71,8 +71,14 @@ export default function CampaignsPage() {
     if (!leadId) return
     setPrefill({ initialLeadIds: [leadId] })
     setShowCreate(true)
-    // Limpa o parâmetro da URL sem gerar entrada no histórico
     setSearchParams(prev => { prev.delete('prefill_lead'); return prev }, { replace: true })
+  }, [searchParams, setSearchParams])
+
+  // Abre o modal de nova campanha quando vier do onboarding (?create=true)
+  useEffect(() => {
+    if (!searchParams.get('create')) return
+    setShowCreate(true)
+    setSearchParams(prev => { prev.delete('create'); return prev }, { replace: true })
   }, [searchParams, setSearchParams])
 
   const { data, isLoading } = useQuery<{ campaigns: DbCampaign[]; count: number }>({
