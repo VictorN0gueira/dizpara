@@ -3,6 +3,7 @@ import { classifyWhatsAppError } from '../_shared/send-errors.ts'
 import { getWarmupState, clampSpeed } from '../_shared/warmup.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { isRetryEligible } from '../_shared/retry-policy.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -625,7 +626,7 @@ Deno.serve(async (req) => {
       const claimedIdsMulti = (claimedRowsMulti as { id: string }[]).map(r => r.id)
       const { data: recipientsMulti } = await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
+        .select('id, lead_id, retry_count, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
         .in('id', claimedIdsMulti)
 
       if (!recipientsMulti || recipientsMulti.length === 0) continue
@@ -837,11 +838,25 @@ Deno.serve(async (req) => {
         } catch (err) {
           const rawMsg = err instanceof Error ? err.message : String(err)
           const classified = classifyWhatsAppError(rawMsg)
-          await supabase.from('campaign_recipients').update({
-            status: 'falhou',
-            error_msg: classified.message,
-            error_kind: classified.kind,
-          }).eq('id', recipient.id)
+          const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
+          if (isRetryEligible(classified.kind, currentRetryCount)) {
+            // Erro transitório com tentativas restantes: volta para fila de reenvio
+            await supabase.from('campaign_recipients').update({
+              status: 'pendente',
+              claimed_at: null,
+              retry_count: currentRetryCount + 1,
+              error_msg: `Tentativa ${currentRetryCount + 1}/3: ${classified.message}`,
+              error_kind: classified.kind,
+            }).eq('id', recipient.id)
+          } else {
+            // Erro permanente ou esgotou tentativas: marca definitivamente como falhou
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: classified.message,
+              error_kind: classified.kind,
+              retry_count: currentRetryCount + 1,
+            }).eq('id', recipient.id)
+          }
 
           if (classified.kind === 'instance_disconnected' || classified.kind === 'instance_unauthorized') {
             await supabase.from('whatsapp_instances').update({ status: 'disconnected' }).eq('id', instData.id)
@@ -1056,7 +1071,7 @@ Deno.serve(async (req) => {
   const { data: recipients } = claimedIds.length > 0
     ? await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
+        .select('id, lead_id, retry_count, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
         .in('id', claimedIds)
     : { data: [] }
 
@@ -1364,12 +1379,26 @@ Deno.serve(async (req) => {
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)
       const classified = classifyWhatsAppError(rawMsg)
-      await supabase.from('campaign_recipients').update({
-        status: 'falhou',
-        error_msg: classified.message,
-        error_kind: classified.kind,
-      }).eq('id', recipient.id)
-      failed++
+      const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
+      if (isRetryEligible(classified.kind, currentRetryCount)) {
+        // Erro transitório com tentativas restantes: volta para fila de reenvio
+        await supabase.from('campaign_recipients').update({
+          status: 'pendente',
+          claimed_at: null,
+          retry_count: currentRetryCount + 1,
+          error_msg: `Tentativa ${currentRetryCount + 1}/3: ${classified.message}`,
+          error_kind: classified.kind,
+        }).eq('id', recipient.id)
+      } else {
+        // Erro permanente ou esgotou tentativas: marca definitivamente como falhou
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: classified.message,
+          error_kind: classified.kind,
+          retry_count: currentRetryCount + 1,
+        }).eq('id', recipient.id)
+        failed++
+      }
 
       // ── ABORT em erros críticos da instância ──────────────────────────
       // Se o número foi banido (Connection Closed = restrição 24h) ou
