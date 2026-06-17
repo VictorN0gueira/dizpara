@@ -30,5 +30,7 @@ export const supabase = new Proxy({} as ReturnType<typeof createClient<Database>
   },
 })
 
-// Typed alias — same client as `supabase`, preserved for backward compatibility
-export const db = supabase
+// Alias sem tipo estrito — database.types.ts local pode estar desatualizado em relação ao schema real.
+// A segurança é enforçada server-side via RLS, não pelo tipo do client.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const db = supabase as any

@@ -81,7 +81,7 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
         return
       }
       setCustomFieldDefs((data ?? []) as DbLeadCustomFieldDefinition[])
-    }).catch(err => {
+    }, (err: unknown) => {
       console.error('[LeadFormModal] Erro inesperado ao buscar campos customizados:', err)
     })
   }, [])
