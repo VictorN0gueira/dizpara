@@ -16,6 +16,7 @@ import {
   Brain,
   ChartBar,
   House,
+  Fire,
 } from '@phosphor-icons/react'
 const LeadsAreaChart = lazy(() =>
   import('@/components/charts/LazyCharts').then(m => ({ default: m.LeadsAreaChart }))
@@ -198,6 +199,30 @@ export default function DashboardPage() {
     staleTime: 60_000,
   })
 
+  // Leads quentes (score >= 71) capturados nos últimos 7 dias
+  const since7d = new Date()
+  since7d.setDate(since7d.getDate() - 7)
+  const { data: hotLeadsRecent = [] } = useQuery<Array<{
+    id: string; name: string; lead_score: number; category: string | null; city: string | null
+  }>>({
+    queryKey: ['hot-leads-recent', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('leads')
+        .select('id, name, lead_score, category, city')
+        .eq('org_id', org!.id)
+        .gte('lead_score', 71)
+        .gte('created_at', since7d.toISOString())
+        .order('lead_score', { ascending: false, nullsFirst: false })
+        .limit(5)
+      return (data ?? []) as Array<{
+        id: string; name: string; lead_score: number; category: string | null; city: string | null
+      }>
+    },
+    enabled: !!org?.id,
+    staleTime: 5 * 60_000,
+  })
+
   const { data: aiQuota } = useQuery<{ count: number; limit: number; plan: string; pct: number; resets_in?: number }>({
     queryKey: ['ai-quota-today', org?.id],
     queryFn: async () => {
@@ -327,6 +352,62 @@ export default function DashboardPage() {
           iconColor="text-amber-600 dark:text-amber-400"
         />
       </div>
+
+      {/* Card de leads quentes recentes — aparece quando há leads hot nos últimos 7 dias */}
+      {hotLeadsRecent.length > 0 && (
+        <div className="bg-card border border-emerald-200 dark:border-emerald-900/50 rounded-xl p-5 bg-emerald-50/40 dark:bg-emerald-950/20">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center">
+                <Fire size={14} weight="fill" className="text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                  Leads Quentes
+                </p>
+                <p className="text-[11px] text-muted-foreground">Capturados nos últimos 7 dias com score ≥ 71</p>
+              </div>
+            </div>
+            <Link
+              to="/leads?sortBy=score&minScore=71"
+              className="flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+            >
+              Ver todos <ArrowRight size={12} weight="bold" />
+            </Link>
+          </div>
+          <div className="space-y-2">
+            {hotLeadsRecent.map(lead => (
+              <Link
+                key={lead.id}
+                to={`/leads?id=${lead.id}`}
+                className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-emerald-100/60 dark:hover:bg-emerald-950/40 transition-colors group"
+              >
+                <div className="w-7 h-7 rounded-full bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center flex-shrink-0">
+                  <span className="text-xs font-black text-emerald-700 dark:text-emerald-300">
+                    {lead.name.charAt(0).toUpperCase()}
+                  </span>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold truncate group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors">
+                    {lead.name}
+                  </p>
+                  {(lead.category || lead.city) && (
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {[lead.category, lead.city].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {lead.lead_score}
+                  </span>
+                  <Fire size={11} weight="fill" className="text-emerald-500" />
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Card de quota de IA — sempre visível quando o plano permite */}
       {aiQuota && aiQuota.limit > 0 && (() => {
