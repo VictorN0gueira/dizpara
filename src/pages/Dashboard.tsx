@@ -17,18 +17,12 @@ import {
   ChartBar,
   House,
 } from '@phosphor-icons/react'
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  Cell,
-} from 'recharts'
+const LeadsAreaChart = lazy(() =>
+  import('@/components/charts/LazyCharts').then(m => ({ default: m.LeadsAreaChart }))
+)
+const LeadsBarChart = lazy(() =>
+  import('@/components/charts/LazyCharts').then(m => ({ default: m.LeadsBarChart }))
+)
 import { format, subDays } from 'date-fns'
 import { supabase, db } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -528,51 +522,9 @@ export default function DashboardPage() {
 
           <div className="p-5">
             {leadsByDay && leadsByDay.some(d => d.leads > 0) ? (
-              <ResponsiveContainer width="100%" height={200}>
-                <AreaChart data={leadsByDay} margin={{ top: 5, right: 5, bottom: 0, left: -25 }}>
-                  <defs>
-                    <linearGradient id="gradLeads" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#09C0E0" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#09C0E0" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
-                    tickLine={false}
-                    axisLine={false}
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis
-                    tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
-                    tickLine={false}
-                    axisLine={false}
-                    allowDecimals={false}
-                    domain={[0, maxLeads + 1]}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'hsl(var(--card))',
-                      border: '1px solid hsl(var(--border))',
-                      borderRadius: 10,
-                      fontSize: 12,
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                    }}
-                    labelStyle={{ fontWeight: 600, marginBottom: 2 }}
-                    formatter={(v) => [`${v} leads`, 'Capturados']}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="leads"
-                    stroke="#09C0E0"
-                    strokeWidth={2}
-                    fill="url(#gradLeads)"
-                    dot={false}
-                    activeDot={{ r: 5, fill: '#09C0E0', strokeWidth: 2, stroke: 'white' }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<div className="h-[200px] animate-pulse bg-muted/30 rounded-lg" />}>
+                <LeadsAreaChart data={leadsByDay} maxLeads={maxLeads} />
+              </Suspense>
             ) : (
               <div className="h-[200px] flex items-center justify-center">
                 <div className="text-center">
@@ -668,41 +620,9 @@ export default function DashboardPage() {
 
           <div className="p-5">
             {leadsByState && leadsByState.length > 0 ? (
-              <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={leadsByState} margin={{ top: 5, right: 5, bottom: 0, left: -25 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                  <XAxis
-                    dataKey="state"
-                    tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
-                    tickLine={false}
-                    axisLine={false}
-                    allowDecimals={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'hsl(var(--card))',
-                      border: '1px solid hsl(var(--border))',
-                      borderRadius: 10,
-                      fontSize: 12,
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                    }}
-                    formatter={(v) => [`${v} leads`, 'Total']}
-                  />
-                  <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                    {(leadsByState ?? []).map((_entry, index) => (
-                      <Cell
-                        key={index}
-                        fill={index === 0 ? '#008BFE' : index === 1 ? '#09C0E0' : `hsl(${210 + index * 15}, 70%, ${55 + index * 3}%)`}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<div className="h-[200px] animate-pulse bg-muted/30 rounded-lg" />}>
+                <LeadsBarChart data={leadsByState} />
+              </Suspense>
             ) : (
               <div className="h-[200px] flex items-center justify-center">
                 <div className="text-center">

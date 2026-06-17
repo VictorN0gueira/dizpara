@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, memo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -89,6 +89,8 @@ export default function CampaignsPage() {
       return { campaigns: (data ?? []) as DbCampaign[], count: count ?? 0 }
     },
     enabled: !!org?.id,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   })
 
   const { data: allStats } = useQuery<{ totalEnviados: number; totalFailed: number; concluidas: number; total: number }>({
@@ -691,7 +693,7 @@ export default function CampaignsPage() {
   )
 }
 
-function CampaignRow({
+const CampaignRow = memo(function CampaignRow({
   campaign: c,
   createdByMember,
   startedByMember,
@@ -936,4 +938,4 @@ function CampaignRow({
       </div>
     </div>
   )
-}
+})
