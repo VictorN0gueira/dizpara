@@ -30,6 +30,5 @@ export const supabase = new Proxy({} as ReturnType<typeof createClient<Database>
   },
 })
 
-// Untyped client for insert/update/delete — cast results manually to your types
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const db = getClient() as any
+// Typed alias — same client as `supabase`, preserved for backward compatibility
+export const db = supabase

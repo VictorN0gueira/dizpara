@@ -179,7 +179,7 @@ function CustomFieldsSection() {
         return
       }
 
-      const { error } = await (db as any).from('lead_custom_field_definitions').insert({
+      const { error } = await db.from('lead_custom_field_definitions').insert({
         org_id: org.id,
         name: data.name,
         key: data.key,
@@ -189,9 +189,9 @@ function CustomFieldsSection() {
       })
 
       if (error) {
-        if ((error as any).code === '23505') {
+        if (error.code === '23505') {
           toast.error(`Já existe um campo com a chave "${data.key}". Escolha outro nome.`)
-        } else if ((error as any).message?.includes('FIELD_LIMIT_REACHED')) {
+        } else if (error.message?.includes('FIELD_LIMIT_REACHED')) {
           toast.error('Limite de 50 campos personalizados atingido.')
         } else {
           throw error
@@ -217,7 +217,7 @@ function CustomFieldsSection() {
       confirmLabel: 'Excluir campo',
       variant: 'destructive',
       onConfirm: async () => {
-        const { error } = await (db as any).from('lead_custom_field_definitions').delete().eq('id', id)
+        const { error } = await db.from('lead_custom_field_definitions').delete().eq('id', id)
         if (error) {
           toast.error('Erro ao excluir campo')
         } else {

@@ -25,7 +25,7 @@ function readStoredSession(): { session: Session | null; user: User | null } {
     const session: Session | null = parsed?.currentSession ?? parsed?.session ?? null
     if (!session) return { session: null, user: null }
     // Descarta se expirado (Supabase vai renovar via getSession, mas evitamos flash errado)
-    const exp = (session as any).expires_at
+    const exp = session.expires_at
     if (exp && exp * 1000 < Date.now() + 30_000) return { session: null, user: null }
     return { session, user: session.user }
   } catch {
