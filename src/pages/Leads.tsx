@@ -724,9 +724,13 @@ export default function LeadsPage() {
   })
   const userFavSet = useMemo(() => new Set(userFavData?.map(f => f.leadId) ?? []), [userFavData])
   const favoriteCount = userFavData?.length ?? 0
+  const favIdsKey = useMemo(
+    () => favoriteFilter ? (userFavData?.map(f => f.leadId).sort().join(',') ?? '') : null,
+    [favoriteFilter, userFavData],
+  )
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favoriteFilter ? (userFavData?.map(f => f.leadId).sort().join(',') ?? '') : null],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey],
     queryFn: async () => {
       // Favoritos: retorna vazio imediatamente sem chamada ao banco
       if (favoriteFilter && userFavSet.size === 0) {
@@ -873,7 +877,10 @@ export default function LeadsPage() {
   })
 
   // is_favorite agora é virtual: baseado nos favoritos pessoais do usuário (lead_favorites)
-  const leads = (data?.leads ?? []).map(l => ({ ...l, is_favorite: userFavSet.has(l.id) }))
+  const leads = useMemo(
+    () => (data?.leads ?? []).map(l => ({ ...l, is_favorite: userFavSet.has(l.id) })),
+    [data?.leads, userFavSet],
+  )
   const total = data?.total ?? 0
   const hasNextPage = data?.hasMore ?? false
   const hasPrevPage = prevCursors.length > 0

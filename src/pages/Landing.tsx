@@ -546,19 +546,23 @@ function Counter({ value }: { value: string }) {
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    let timer: ReturnType<typeof setTimeout>
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting && !observed.current) {
           observed.current = true
           // Just animate to final value after short delay
-          const timer = setTimeout(() => setDisplay(value), 400)
-          return () => clearTimeout(timer)
+          timer = setTimeout(() => setDisplay(value), 400)
+          observer.disconnect()
         }
       },
       { threshold: 0.5 },
     )
     observer.observe(el)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      clearTimeout(timer)
+    }
   }, [value])
 
   return <span ref={ref}>{display}</span>
