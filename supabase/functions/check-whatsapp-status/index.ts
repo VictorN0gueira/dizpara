@@ -9,7 +9,20 @@ const CORS = {
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? ''
+
+const EVO_URL_HOSTNAME = (() => {
+  try { return new URL(Deno.env.get('EVOLUTION_API_URL') ?? '').hostname } catch { return '' }
+})()
+
+function validateEvoUrl(url: string): string {
+  const parsed = new URL(url)
+  if (EVO_URL_HOSTNAME && parsed.hostname !== EVO_URL_HOSTNAME) {
+    throw new Error(`Host não autorizado: ${parsed.hostname}`)
+  }
+  return url.replace(/\/$/, '')
+}
 
 async function registerWebhook(instanceName: string, evoUrl: string, apiKey: string): Promise<boolean> {
   const webhookUrl = WEBHOOK_SECRET
@@ -60,7 +73,8 @@ Deno.serve(async (req) => {
     })
   }
   const token = authHeader.replace('Bearer ', '')
-  const { data: { user }, error: authErr } = await supabase.auth.getUser(token)
+  const anonClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  const { data: { user }, error: authErr } = await anonClient.auth.getUser(token)
   if (authErr || !user) {
     return new Response(JSON.stringify({ error: 'Token inválido' }), {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -180,7 +194,7 @@ Deno.serve(async (req) => {
       newStatus = 'qr_pending'
     }
 
-    const evoUrl = (inst.evolution_url || EVO_URL).replace(/\/$/, '')
+    const evoUrl = validateEvoUrl(inst.evolution_url || EVO_URL)
     const apiKey = inst.evolution_key || EVO_KEY
 
     const updatePayload: Record<string, unknown> = { status: newStatus }

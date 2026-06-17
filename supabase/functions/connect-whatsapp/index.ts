@@ -9,6 +9,14 @@ const CORS = {
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? ''
+const SUPABASE_URL_BASE = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+
+function buildWebhookUrl(): string {
+  if (!WEBHOOK_SECRET) {
+    throw new Error('[connect-whatsapp] WEBHOOK_SECRET não configurado')
+  }
+  return `${SUPABASE_URL_BASE}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(WEBHOOK_SECRET)}`
+}
 
 const WHATSAPP_LIMITS: Record<string, number> = {
   basico: 0,
@@ -167,7 +175,7 @@ Deno.serve(async (req) => {
           qrcode: true,
           integration: 'WHATSAPP-BAILEYS',
           webhook: {
-            url: `${Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')}/functions/v1/whatsapp-webhook`,
+            url: buildWebhookUrl(),
             enabled: true,
             events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'],
             byEvents: false,
@@ -209,10 +217,7 @@ Deno.serve(async (req) => {
   // tanto em instâncias novas quanto existentes (reconexões não recriam a instância,
   // então o webhook ficaria desatualizado sem esta chamada).
   try {
-    const supabaseUrl = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
-    const webhookUrl = WEBHOOK_SECRET
-      ? `${supabaseUrl}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(WEBHOOK_SECRET)}`
-      : `${supabaseUrl}/functions/v1/whatsapp-webhook`
+    const webhookUrl = buildWebhookUrl()
     const webhookSetRes = await fetch(`${EVO_URL}/webhook/set/${encodeURIComponent(instanceName)}`, {
       method: 'POST',
       signal: AbortSignal.timeout(10_000),

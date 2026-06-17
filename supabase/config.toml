@@ -108,3 +108,8 @@ verify_jwt = false
 
 [functions.auth-forgot]
 verify_jwt = false
+
+# Cron que retoma campanhas pausadas automaticamente: chamado pelo pg_cron via
+# X-Internal-Token (sem JWT de usuário). Com verify_jwt=true o cron é bloqueado com 401.
+[functions.auto-resume-campaigns]
+verify_jwt = false

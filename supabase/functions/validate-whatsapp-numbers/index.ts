@@ -8,6 +8,18 @@ const CORS = {
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 
+const EVO_URL_HOSTNAME = (() => {
+  try { return new URL(Deno.env.get('EVOLUTION_API_URL') ?? '').hostname } catch { return '' }
+})()
+
+function validateEvoUrl(url: string): string {
+  const parsed = new URL(url)
+  if (EVO_URL_HOSTNAME && parsed.hostname !== EVO_URL_HOSTNAME) {
+    throw new Error(`Host evolution não autorizado: ${parsed.hostname}`)
+  }
+  return url.replace(/\/$/, '')
+}
+
 // Normaliza telefone para formato 55XXXXXXXXXXX (mesmo algoritmo do send-whatsapp)
 function normalizePhone(raw: string): string | null {
   let phone = raw.replace(/\D/g, '')
@@ -121,7 +133,7 @@ Deno.serve(async (req) => {
 
   // ── Chamada à Evolution API ───────────────────────────────────────────────
   // Usa || (não ??) para que string vazia também caia no fallback global
-  const evoUrl  = (inst.evolution_url || EVO_URL).replace(/\/$/, '')
+  const evoUrl  = validateEvoUrl(inst.evolution_url || EVO_URL)
   const evoKey  = inst.evolution_key  || EVO_KEY
   const instanceName = inst.instance_name
 
@@ -167,8 +179,9 @@ Deno.serve(async (req) => {
 
   // Graceful degradation: endpoint não disponível nesta versão da Evolution API
   if (!validationAvailable) {
+    console.error('[validate-whatsapp-numbers] Erro interno:', debugError)
     return new Response(
-      JSON.stringify({ checked: 0, valid: 0, invalid: 0, error: 'validation_unavailable', debug: debugError }),
+      JSON.stringify({ checked: 0, valid: 0, invalid: 0, error: 'validation_unavailable' }),
       { headers: { ...CORS, 'Content-Type': 'application/json' } },
     )
   }

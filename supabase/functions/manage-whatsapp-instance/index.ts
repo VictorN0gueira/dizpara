@@ -12,6 +12,18 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
+const EVO_URL_HOSTNAME = (() => {
+  try { return new URL(Deno.env.get('EVOLUTION_API_URL') ?? '').hostname } catch { return '' }
+})()
+
+function validateEvoUrl(url: string): string {
+  const parsed = new URL(url)
+  if (EVO_URL_HOSTNAME && parsed.hostname !== EVO_URL_HOSTNAME) {
+    throw new Error(`Host evolution não autorizado: ${parsed.hostname}`)
+  }
+  return url.replace(/\/$/, '')
+}
+
 type Action = 'delete' | 'logout' | 'restart' | 'connectionState'
 
 Deno.serve(async (req) => {
@@ -91,7 +103,7 @@ Deno.serve(async (req) => {
   }
 
   const instanceName = inst.instance_name
-  const evoUrl = inst.evolution_url || EVO_URL
+  const evoUrl = validateEvoUrl(inst.evolution_url || EVO_URL)
   const apiKey = inst.evolution_key || EVO_KEY
 
   try {

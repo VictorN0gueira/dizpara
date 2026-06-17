@@ -70,6 +70,7 @@ async function processStep(supabase: any, step: {
     .from('campaign_recipients')
     .select('lead_id, status')
     .eq('campaign_id', step.campaign_id)
+    .eq('org_id', step.org_id)
     .is('step_id', null)
 
   if (!allRecipients?.length) {
@@ -97,6 +98,7 @@ async function processStep(supabase: any, step: {
         .from('campaign_recipients')
         .select('lead_id')
         .eq('campaign_id', step.campaign_id)
+        .eq('org_id', step.org_id)
         .eq('step_id', prevStep.id)
         .in('status', ['abriu', 'clicou'])
       openedOrClickedIds = new Set((engaged ?? []).map((r: { lead_id: string }) => r.lead_id))
@@ -117,6 +119,7 @@ async function processStep(supabase: any, step: {
         .from('campaign_recipients')
         .select('lead_id')
         .eq('campaign_id', step.campaign_id)
+        .eq('org_id', step.org_id)
         .eq('step_id', prevStep.id)
         .eq('status', 'clicou')
       clickedIds = new Set((clicked ?? []).map((r: { lead_id: string }) => r.lead_id))
@@ -187,6 +190,7 @@ async function processStep(supabase: any, step: {
     await supabase.from('campaign_recipients')
       .delete()
       .eq('campaign_id', step.campaign_id)
+      .eq('org_id', step.org_id)
       .eq('step_id', step.id)
       .eq('status', 'pendente')
 
@@ -230,6 +234,7 @@ async function processStep(supabase: any, step: {
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', step.campaign_id)
+    .eq('org_id', step.org_id)
     .eq('step_id', step.id)
     .in('status', ['pendente', 'processando'])
 
@@ -238,6 +243,7 @@ async function processStep(supabase: any, step: {
       .from('campaign_recipients')
       .select('*', { count: 'exact', head: true })
       .eq('campaign_id', step.campaign_id)
+      .eq('org_id', step.org_id)
       .eq('step_id', step.id)
       .eq('status', 'enviado')
 
