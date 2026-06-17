@@ -32,6 +32,7 @@ import { formatNumber } from '@/lib/utils'
 import type { DbCampaign } from '@/types/database'
 import { useAuth } from '@/contexts/AuthContext'
 import { OnboardingChecklist } from '@/components/features/dashboard/OnboardingChecklist'
+import { BrazilStateGrid } from '@/components/charts/BrazilStateGrid'
 
 const AnalyticsTab = lazy(() =>
   import('@/components/analytics/AnalyticsTab').then(m => ({ default: m.AnalyticsTab }))
@@ -67,6 +68,61 @@ function StatCard({ title, value, subtitle, icon: Icon, iconBg, iconColor }: Sta
       <p className="text-2xl font-bold text-foreground">{value}</p>
       {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
     </div>
+  )
+}
+
+type GeoView = 'heatmap' | 'bars'
+
+function GeoCard({ leadsByState }: { leadsByState: { state: string; count: number }[] }) {
+  const [view, setView] = useState<GeoView>('heatmap')
+
+  return (
+    <>
+      <div className="flex items-center justify-between p-5 pb-0">
+        <div>
+          <h3 className="font-semibold text-sm">Distribuição Geográfica</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">Leads capturados por estado (últimos 30 dias)</p>
+        </div>
+        <div className="flex items-center gap-1 bg-muted/60 rounded-lg p-0.5">
+          <button
+            onClick={() => setView('heatmap')}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${view === 'heatmap' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+          >
+            <MapPin size={11} weight={view === 'heatmap' ? 'fill' : 'regular'} />
+            Mapa
+          </button>
+          <button
+            onClick={() => setView('bars')}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${view === 'bars' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+          >
+            <ChartBar size={11} weight={view === 'bars' ? 'fill' : 'regular'} />
+            Barras
+          </button>
+        </div>
+      </div>
+
+      <div className="p-5">
+        {leadsByState.length > 0 ? (
+          view === 'heatmap' ? (
+            <BrazilStateGrid data={leadsByState} />
+          ) : (
+            <Suspense fallback={<div className="h-[200px] animate-pulse bg-muted/30 rounded-lg" />}>
+              <LeadsBarChart data={leadsByState} />
+            </Suspense>
+          )
+        ) : (
+          <div className="h-[200px] flex items-center justify-center">
+            <div className="text-center">
+              <div className="w-14 h-14 rounded-2xl bg-brand-blue/10 flex items-center justify-center mx-auto mb-3">
+                <MapPin size={24} className="text-brand-blue" />
+              </div>
+              <p className="text-sm font-medium">Nenhum dado geográfico</p>
+              <p className="text-xs text-muted-foreground mt-1">Capture leads para ver a distribuição por estado</p>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   )
 }
 
@@ -691,34 +747,7 @@ export default function DashboardPage() {
 
         {/* Leads por Estado — linha 2, largura total */}
         <div className="lg:col-span-3 bg-card border rounded-2xl overflow-hidden">
-          <div className="flex items-center justify-between p-5 pb-0">
-            <div>
-              <h3 className="font-semibold text-sm">Leads por Estado</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Top 10 estados com mais leads</p>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 px-2.5 py-1 rounded-full">
-              <MapPin size={12} weight="fill" />
-              Por UF
-            </div>
-          </div>
-
-          <div className="p-5">
-            {leadsByState && leadsByState.length > 0 ? (
-              <Suspense fallback={<div className="h-[200px] animate-pulse bg-muted/30 rounded-lg" />}>
-                <LeadsBarChart data={leadsByState} />
-              </Suspense>
-            ) : (
-              <div className="h-[200px] flex items-center justify-center">
-                <div className="text-center">
-                  <div className="w-14 h-14 rounded-2xl bg-brand-blue/10 flex items-center justify-center mx-auto mb-3">
-                    <MapPin size={24} className="text-brand-blue" />
-                  </div>
-                  <p className="text-sm font-medium">Nenhum dado geográfico</p>
-                  <p className="text-xs text-muted-foreground mt-1">Capture leads para ver a distribuição por estado</p>
-                </div>
-              </div>
-            )}
-          </div>
+          <GeoCard leadsByState={leadsByState ?? []} />
         </div>
       </div>
 
