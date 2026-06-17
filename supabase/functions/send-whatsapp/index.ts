@@ -155,7 +155,9 @@ async function scheduleNextBatch(campaign_id: string, step_id?: string): Promise
     // Cancel body to avoid holding the connection open — we only need the
     // response headers to confirm the next invocation was accepted.
     res.body?.cancel().catch(() => {})
-  } catch { /* Non-fatal: pg_cron / auto-resume will retry */ }
+  } catch (err) {
+    console.error('[send-whatsapp] scheduleNextBatch failed — campanha pode não avançar automaticamente:', err)
+  }
 }
 
 // ─── Handler principal ────────────────────────────────────────────────────────
@@ -875,18 +877,19 @@ Deno.serve(async (req) => {
           await antibanDelay(speedCfg.baseMs, randomInterval)
         }
       }
-    }
 
-    // Registrar leads enviados com sucesso para deduplicação futura cross-campanha
-    if (sentLeadIdsMulti.length > 0) {
-      await supabase.from('lead_instance_contacted').upsert(
-        sentLeadIdsMulti.map(lead_id => ({
-          lead_id,
-          instance_id: config.instance_id,
-          contact_date: today,
-        })),
-        { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
-      )
+      // Registrar leads enviados com sucesso para deduplicação futura cross-campanha
+      // (upsert dentro do loop para usar o instance_id correto desta iteração)
+      if (sentLeadIdsMulti.length > 0) {
+        await supabase.from('lead_instance_contacted').upsert(
+          sentLeadIdsMulti.map(lead_id => ({
+            lead_id,
+            instance_id: config.instance_id,
+            contact_date: today,
+          })),
+          { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
+        )
+      }
     }
 
     // Atualizar sent_today da campanha (necessário para painel de progresso e relatórios diários)
@@ -1038,6 +1041,10 @@ Deno.serve(async (req) => {
 
   if (claimErr) {
     console.error('claim_campaign_recipients failed:', claimErr)
+    return new Response(JSON.stringify({ error: 'Failed to claim recipients', sent: 0 }), {
+      status: 500,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
   }
 
   // Buscar dados completos (leads) para os IDs claimados
