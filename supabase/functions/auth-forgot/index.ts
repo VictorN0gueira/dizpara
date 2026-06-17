@@ -54,6 +54,24 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'Requisição inválida' }, 400, origin)
   }
 
+  const ALLOWED_REDIRECT_ORIGINS = [
+    'https://dizpara.com',
+    'https://www.dizpara.com',
+    'http://localhost:5173',
+    'http://localhost:3000',
+  ]
+
+  if (redirectTo) {
+    try {
+      const url = new URL(redirectTo)
+      if (!ALLOWED_REDIRECT_ORIGINS.includes(url.origin)) {
+        redirectTo = '' // ignora redirect não autorizado
+      }
+    } catch {
+      redirectTo = ''
+    }
+  }
+
   if (!email) return json({ error: 'E-mail obrigatório' }, 400, origin)
 
   const sbService = createClient(

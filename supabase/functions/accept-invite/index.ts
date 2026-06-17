@@ -3,23 +3,30 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
+
+function corsHeaders(origin: string | null) {
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Vary': 'Origin',
+  }
 }
 
-function json(body: unknown, status = 200) {
+function json(body: unknown, status = 200, origin?: string | null) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, 'Content-Type': 'application/json' },
+    headers: { ...corsHeaders(origin ?? null), 'Content-Type': 'application/json' },
   })
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
+  const origin = req.headers.get('origin')
+  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(origin) })
 
   if (req.method !== 'POST') {
-    return json({ error: 'Método não permitido' }, 405)
+    return json({ error: 'Método não permitido' }, 405, origin)
   }
 
   // Usa service_role para operações admin — esta função roda sem JWT do usuário
@@ -33,15 +40,15 @@ Deno.serve(async (req) => {
   try {
     body = await req.json()
   } catch {
-    return json({ error: 'Payload inválido' }, 400)
+    return json({ error: 'Payload inválido' }, 400, origin)
   }
 
   const token       = (body.token ?? '').trim()
   const previewOnly = body.preview_only === true
 
-  if (!token) return json({ error: 'Token obrigatório' }, 400)
+  if (!token) return json({ error: 'Token obrigatório' }, 400, origin)
   // UUID format básico — impede payloads gigantes no campo token
-  if (token.length > 128) return json({ error: 'Token inválido' }, 400)
+  if (token.length > 128) return json({ error: 'Token inválido' }, 400, origin)
 
   // ── Busca e valida convite ─────────────────────────────────────────────────
   const { data: invite } = await supabase
@@ -51,37 +58,51 @@ Deno.serve(async (req) => {
     .single()
 
   if (!invite) {
-    return json({ error: 'Convite não encontrado ou inválido' }, 404)
+    return json({ error: 'Convite não encontrado ou inválido' }, 404, origin)
   }
   if (invite.accepted_at) {
-    return json({ error: 'Este convite já foi aceito' }, 409)
+    return json({ error: 'Este convite já foi aceito' }, 409, origin)
   }
   if (new Date(invite.expires_at) < new Date()) {
-    return json({ error: 'Este convite expirou. Solicite um novo convite ao administrador.' }, 410)
+    return json({ error: 'Este convite expirou. Solicite um novo convite ao administrador.' }, 410, origin)
   }
 
   // Modo preview: apenas valida o token e retorna info básica do convite
   if (previewOnly) {
+    // Rate limit por IP para não expor dados do convite a força bruta
+    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+      ?? req.headers.get('x-real-ip')
+      ?? 'unknown'
+
+    const { data: rateLimitOk } = await supabase.rpc('check_rate_limit', {
+      p_key: `accept_invite_preview:${clientIp}`,
+      p_max: 20,
+      p_window_seconds: 3600,
+    })
+
+    if (!rateLimitOk) {
+      return json({ error: 'Too many requests' }, 429, origin)
+    }
+
     return json({
       email: invite.email,
-      role: invite.role,
       expires_at: invite.expires_at,
-    })
+    }, 200, origin)
   }
 
   // ── Valida campos de criação de conta ─────────────────────────────────────
   const name     = (body.name     ?? '').trim()
   const password = (body.password ?? '').trim()
 
-  if (!name)              return json({ error: 'Nome obrigatório' }, 400)
-  if (name.length < 2)    return json({ error: 'Nome muito curto (mínimo 2 caracteres)' }, 400)
-  if (name.length > 100)  return json({ error: 'Nome muito longo (máximo 100 caracteres)' }, 400)
+  if (!name)              return json({ error: 'Nome obrigatório' }, 400, origin)
+  if (name.length < 2)    return json({ error: 'Nome muito curto (mínimo 2 caracteres)' }, 400, origin)
+  if (name.length > 100)  return json({ error: 'Nome muito longo (máximo 100 caracteres)' }, 400, origin)
   if (!password || password.length < 8) {
-    return json({ error: 'Senha deve ter pelo menos 8 caracteres' }, 400)
+    return json({ error: 'Senha deve ter pelo menos 8 caracteres' }, 400, origin)
   }
   if (password.length > 72) {
     // bcrypt silently truncates at 72 bytes — be explicit
-    return json({ error: 'Senha muito longa (máximo 72 caracteres)' }, 400)
+    return json({ error: 'Senha muito longa (máximo 72 caracteres)' }, 400, origin)
   }
 
   // ── Re-verifica limite de membros ANTES de criar o usuário ────────────────
@@ -92,12 +113,12 @@ Deno.serve(async (req) => {
   })
   if (limitError) {
     console.error('[accept-invite] erro ao verificar limite de membros:', limitError)
-    return json({ error: 'Erro interno. Tente novamente.' }, 500)
+    return json({ error: 'Erro interno. Tente novamente.' }, 500, origin)
   }
   if (!canAdd) {
     return json({
       error: 'Esta organização atingiu o limite de membros do plano atual. Entre em contato com o administrador.',
-    }, 403)
+    }, 403, origin)
   }
 
   // ── Verifica se email já tem conta no Supabase Auth ────────────────────────
@@ -106,12 +127,12 @@ Deno.serve(async (req) => {
     .rpc('check_email_exists', { p_email: invite.email })
   if (emailCheckError) {
     console.error('[accept-invite] erro ao verificar email:', emailCheckError)
-    return json({ error: 'Erro interno. Tente novamente.' }, 500)
+    return json({ error: 'Erro interno. Tente novamente.' }, 500, origin)
   }
   if (emailExists) {
     return json({
       error: 'Este email já possui uma conta no DizPara. Entre em contato com o suporte para associar sua conta à organização.',
-    }, 409)
+    }, 409, origin)
   }
 
   // ── Cria usuário no Supabase Auth ──────────────────────────────────────────
@@ -134,9 +155,9 @@ Deno.serve(async (req) => {
     if (createError?.message?.includes('already registered') || createError?.message?.includes('already been registered')) {
       return json({
         error: 'Este email já possui uma conta no DizPara. Entre em contato com o suporte.',
-      }, 409)
+      }, 409, origin)
     }
-    return json({ error: 'Erro ao criar conta. Tente novamente.' }, 500)
+    return json({ error: 'Erro ao criar conta. Tente novamente.' }, 500, origin)
   }
 
   // ── Marca convite como aceito ──────────────────────────────────────────────
@@ -150,5 +171,5 @@ Deno.serve(async (req) => {
     console.error('[accept-invite] erro ao marcar convite como aceito:', updateError)
   }
 
-  return json({ ok: true, email: invite.email })
+  return json({ ok: true, email: invite.email }, 200, origin)
 })
