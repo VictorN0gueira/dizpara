@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQuery } from '@tanstack/react-query'
@@ -605,7 +605,7 @@ export function CampaignCreateModal({
 
   const isDuplicate = !!prefill?.name && !isEditing
 
-  const { register, handleSubmit, formState: { errors }, watch, setValue, trigger, setError: setFieldError } = useForm<FormData>({
+  const { register, handleSubmit, formState: { errors }, watch, control, setValue, trigger, setError: setFieldError } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: {
       channel: prefill?.channel ?? 'email',
@@ -638,7 +638,8 @@ export function CampaignCreateModal({
   })
 
   // Warmup state — derivado após watch e whatsappInstances estarem disponíveis
-  const _selectedInstanceId = watch('whatsapp_instance_id') ?? ''
+  const _watchedInstanceId = useWatch({ control, name: 'whatsapp_instance_id' })
+  const _selectedInstanceId = _watchedInstanceId ?? ''
   const selectedInstance = whatsappInstances?.find(i => i.id === _selectedInstanceId) ?? null
   const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null)
     ? getWarmupState(selectedInstance.connected_at)
@@ -656,7 +657,7 @@ export function CampaignCreateModal({
   // então o campo do form e o estado splitEntries ficam vazios até o usuário interagir.
   useEffect(() => {
     if (!whatsappInstances?.length) return
-    const currentId = watch('whatsapp_instance_id')
+    const currentId = _watchedInstanceId
     if (whatsappInstances.length === 1) {
       if (!currentId) setValue('whatsapp_instance_id', whatsappInstances[0].id)
     } else {
@@ -667,8 +668,7 @@ export function CampaignCreateModal({
         setInstanceSplitEntries([{ id: crypto.randomUUID(), instance_id: firstId, split_pct: 100 }])
       }
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [whatsappInstances])
+  }, [whatsappInstances, _watchedInstanceId, instanceSplitEntries.length, setValue])
 
   // Auto-clamp de velocidade: functional update evita closure stale
   useEffect(() => {
@@ -685,6 +685,12 @@ export function CampaignCreateModal({
     setDailyLimit(prev => Math.min(prev, warmup.maxPerDay))
   }, [warmup?.isWarmup, warmup?.maxPerDay, dailyLimitEnabled])
 
+  // Chave estável dos canais da sequência — evita inline computation como dependência de useEffect
+  const channelsKey = useMemo(
+    () => sequenceSteps.map(s => s.channel).join(','),
+    [sequenceSteps]
+  )
+
   // Reseta condições de avanço inválidas quando o canal de um step anterior muda.
   // Mantido fora do render para evitar setState dentro de IIFE (React warning + loop infinito).
   useEffect(() => {
@@ -694,8 +700,7 @@ export function CampaignCreateModal({
       const valid = ['always', ...(prevChannel === 'email' ? ['if_not_opened', 'if_not_clicked'] : []), ...(prevChannel === 'whatsapp' ? ['if_not_replied'] : [])]
       return valid.includes(s.delay_condition) ? s : { ...s, delay_condition: 'always' as const }
     }))
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sequenceSteps.map(s => s.channel).join(',')])
+  }, [channelsKey])
 
   const { data: leads } = useQuery<DbLead[]>({
     queryKey: ['leads-all', org?.id, leadSearch],
@@ -1100,10 +1105,11 @@ export function CampaignCreateModal({
           if (configEditErr) throw configEditErr
         } else {
           // Modo single-instância — limpar configs multi se existirem
-          await db.from('campaign_instance_configs')
+          const { error: deleteErr } = await db.from('campaign_instance_configs')
             .delete()
             .eq('campaign_id', prefill!.id)
             .is('step_id', null)
+          if (deleteErr) throw deleteErr
         }
 
         // Para sequências em edição: substituir os steps existentes
