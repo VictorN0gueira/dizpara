@@ -1,8 +1,23 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle, Circle } from '@phosphor-icons/react'
+import { CheckCircle, Circle, Calculator, Scales, Stethoscope, Briefcase } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
+import { Link } from 'react-router-dom'
+
+const NICHES = [
+  { key: 'contador',  label: 'Contador',  Icon: Calculator  },
+  { key: 'advogado',  label: 'Advogado',  Icon: Scales      },
+  { key: 'dentista',  label: 'Dentista',  Icon: Stethoscope },
+  { key: 'consultor', label: 'Consultor', Icon: Briefcase   },
+] as const
+
+type NicheKey = typeof NICHES[number]['key']
+
+interface ProfileData {
+  onboarding_completed_at: string | null
+  niche: NicheKey | null
+}
 
 interface StepConfig {
   key: string
@@ -20,10 +35,10 @@ export function OnboardingChecklist() {
     queryFn: async () => {
       const { data } = await (supabase as any)
         .from('profiles')
-        .select('onboarding_completed_at')
+        .select('onboarding_completed_at, niche')
         .eq('id', user!.id)
         .single()
-      return data as { onboarding_completed_at: string | null } | null
+      return data as ProfileData | null
     },
     enabled: !!user,
   })
@@ -80,6 +95,15 @@ export function OnboardingChecklist() {
     qc.invalidateQueries({ queryKey: ['onboarding-profile', user.id] })
   }
 
+  async function selectNiche(niche: NicheKey) {
+    if (!user) return
+    await (supabase as any)
+      .from('profiles')
+      .update({ niche })
+      .eq('id', user.id)
+    qc.invalidateQueries({ queryKey: ['onboarding-profile', user.id] })
+  }
+
   const stepList: StepConfig[] = [
     { key: 'whatsapp',    label: 'Conectar WhatsApp',    done: steps?.whatsapp    ?? false },
     { key: 'leads',       label: 'Buscar leads',          done: steps?.leads       ?? false },
@@ -91,6 +115,8 @@ export function OnboardingChecklist() {
   const completedCount = stepList.filter(s => s.done).length
   const allDone = completedCount === stepList.length
   const progressPct = (completedCount / stepList.length) * 100
+  const niche = profileData?.niche ?? null
+  const selectedNiche = NICHES.find(n => n.key === niche)
 
   return (
     <div className="bg-card border rounded-xl p-5">
@@ -110,6 +136,44 @@ export function OnboardingChecklist() {
           </button>
         )}
       </div>
+
+      {/* Seletor de nicho — aparece enquanto o usuário não escolheu */}
+      {!niche && (
+        <div className="mb-4 p-3 rounded-lg bg-muted/50 border border-dashed">
+          <p className="text-xs font-medium text-foreground mb-2.5">
+            Qual é o seu segmento de atuação?
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {NICHES.map(({ key, label, Icon }) => (
+              <button
+                key={key}
+                onClick={() => selectNiche(key)}
+                className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border bg-background
+                           hover:border-brand-blue hover:text-brand-blue transition-colors"
+              >
+                <Icon size={13} />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Sugestão de templates após escolher nicho */}
+      {niche && selectedNiche && (
+        <div className="mb-4 flex items-center justify-between gap-2 py-2 px-3 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900">
+          <div className="flex items-center gap-1.5 text-xs text-blue-700 dark:text-blue-300">
+            <selectedNiche.Icon size={13} />
+            <span>Perfil: <strong>{selectedNiche.label}</strong></span>
+          </div>
+          <Link
+            to={`/campaigns/templates?category=${niche}`}
+            className="text-xs text-blue-600 dark:text-blue-400 font-medium hover:underline flex-shrink-0"
+          >
+            Ver templates →
+          </Link>
+        </div>
+      )}
 
       {/* Progress bar */}
       <div className="h-1.5 bg-muted rounded-full overflow-hidden mb-4">
