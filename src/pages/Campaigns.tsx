@@ -111,6 +111,7 @@ export default function CampaignsPage() {
       const { data } = await supabase
         .from('campaigns')
         .select('id, name, channel, status, total_recipients, sent_count, failed_count, open_count, click_count, completed_at')
+        .eq('org_id', org!.id)
         .not('status', 'eq', 'rascunho')
         .gt('sent_count', 0)
         .order('sent_count', { ascending: false })

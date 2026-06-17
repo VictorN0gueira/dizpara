@@ -741,6 +741,7 @@ export default function LeadsPage() {
       let countQ = supabase
         .from('leads')
         .select('*', { count: 'exact', head: true })
+        .or('radar_status.is.null,radar_status.eq.aceito')
 
       if (search.trim()) countQ = countQ.ilike('name', `%${search.trim()}%`)
       if (statusFilter !== 'all') countQ = countQ.eq('status', statusFilter)
