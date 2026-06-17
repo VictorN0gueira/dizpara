@@ -347,7 +347,7 @@ Deno.serve(async (req) => {
         break
       }
 
-      await supabase.from('subscriptions').upsert({
+      const { error: subErr } = await supabase.from('subscriptions').upsert({
         org_id: orgId,
         stripe_customer_id: customerId,
         stripe_subscription_id: subscriptionId,
@@ -357,6 +357,10 @@ Deno.serve(async (req) => {
         grace_period_end: null,
         cancel_at_period_end: sub.cancel_at_period_end,
       }, { onConflict: 'org_id' })
+      if (subErr) {
+        console.error('[stripe-webhook] Falha ao upsert subscription:', subErr)
+        return new Response('Database error', { status: 500 })
+      }
 
       const { error: logPlanErr } = await supabase.rpc('log_org_event', {
         p_org_id:      orgId,
@@ -367,10 +371,14 @@ Deno.serve(async (req) => {
       })
       if (logPlanErr) console.warn('[stripe-webhook] log plan_purchased falhou:', logPlanErr.message)
 
-      await supabase.from('organizations').update({
+      const { error: orgErr } = await supabase.from('organizations').update({
         plan,
         leads_limit: PLAN_LIMITS[plan],
       }).eq('id', orgId)
+      if (orgErr) {
+        console.error('[stripe-webhook] Falha ao atualizar organization:', orgErr)
+        return new Response('Database error', { status: 500 })
+      }
 
       // Email de boas-vindas / compra confirmada
       await sendTransactionalEmail('purchase', {

@@ -423,9 +423,9 @@ Deno.serve(async (req) => {
       })
     }
 
-    // ── Auth: usuário (JWT) ou chamada interna (service role + org_id no body) ──
-    const token = authHeader.replace('Bearer ', '')
-    const isInternalCall = token === SUPABASE_SERVICE_ROLE_KEY
+    // ── Auth: usuário (JWT) ou chamada interna (INTERNAL_FUNCTION_TOKEN + org_id no body) ──
+    const internalToken = req.headers.get('X-Internal-Token')
+    const isInternalCall = internalToken === Deno.env.get('INTERNAL_FUNCTION_TOKEN')
 
     // Lê o body cedo para captar org_id no caso de chamada interna
     const body: CollectRequest & { org_id?: string } = await req.json()

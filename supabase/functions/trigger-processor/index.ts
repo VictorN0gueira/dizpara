@@ -462,7 +462,7 @@ async function actionSendWhatsApp(
     return
   }
 
-  await fetch(`${evoUrl}/message/sendText/${instance.instance_name}`, {
+  const res = await fetch(`${evoUrl}/message/sendText/${instance.instance_name}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -471,6 +471,12 @@ async function actionSendWhatsApp(
     body: JSON.stringify({ number: phone, textMessage: { text: message } }),
     signal: AbortSignal.timeout(15_000),
   })
+
+  if (!res.ok) {
+    const body = await res.text()
+    console.error(`[trigger-processor] Evolution API retornou ${res.status}:`, body)
+    throw new Error(`Evolution API error: ${res.status}`)
+  }
 }
 
 async function actionSendEmail(

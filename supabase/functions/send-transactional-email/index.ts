@@ -109,6 +109,11 @@ Deno.serve(async (req) => {
   // sendo removido) ou lookup do owner da org -> email + nome.
   let recipientEmail: string
   let userName: string
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+  if (body.to_email && !emailRegex.test(body.to_email)) {
+    return jsonResponse({ error: 'Endereço de email inválido' }, 400)
+  }
+
   if (body.to_email) {
     recipientEmail = body.to_email
     userName = (body.user_name ?? '').split(' ')[0] || body.to_email.split('@')[0]

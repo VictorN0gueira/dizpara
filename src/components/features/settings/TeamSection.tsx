@@ -73,6 +73,18 @@ export function TeamSection() {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (supabase.rpc as any)('get_org_invites', { p_org_id: org.id }),
       ])
+
+      if (membersRes.error) {
+        console.error('[TeamSection] Falha ao carregar membros:', membersRes.error)
+        toast.error('Não foi possível carregar os membros da equipe')
+        return
+      }
+      if (invitesRes.error) {
+        console.error('[TeamSection] Falha ao carregar convites:', invitesRes.error)
+        toast.error('Não foi possível carregar os convites pendentes')
+        return
+      }
+
       setMembers((membersRes.data ?? []) as DbOrgMember[])
       setInvites((invitesRes.data ?? []) as DbOrgInvite[])
     } finally {

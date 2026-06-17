@@ -37,6 +37,9 @@ export async function fetchOrgTagsWithCounts(): Promise<{ tag: string; count: nu
     supabase.from('tags').select('name'),
   ])
 
+  if (leadsRes.error) console.error('[fetchOrgTagsWithCounts] leads query falhou:', leadsRes.error.message)
+  if (registryRes.error) console.error('[fetchOrgTagsWithCounts] registry query falhou:', registryRes.error.message)
+
   const counts: Record<string, number> = {}
   for (const row of (leadsRes.data ?? []) as { tags: string[] }[]) {
     for (const t of row.tags ?? []) if (t) counts[t] = (counts[t] ?? 0) + 1
