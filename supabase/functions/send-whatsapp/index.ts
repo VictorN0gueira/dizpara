@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError } from '../_shared/send-errors.ts'
 import { getWarmupState, clampSpeed } from '../_shared/warmup.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -1041,6 +1042,7 @@ Deno.serve(async (req) => {
 
   if (claimErr) {
     console.error('claim_campaign_recipients failed:', claimErr)
+    await reportToSentry(claimErr, { functionName: 'send-whatsapp', orgId: campaign?.org_id, extra: { campaign_id: campaign_id } })
     return new Response(JSON.stringify({ error: 'Failed to claim recipients', sent: 0 }), {
       status: 500,
       headers: { ...CORS, 'Content-Type': 'application/json' },

@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -123,6 +124,7 @@ Deno.serve(async (req: Request) => {
     })
   } catch (err) {
     console.error('trigger-processor error:', err)
+    await reportToSentry(err, { functionName: 'trigger-processor' })
     return new Response(JSON.stringify({ error: 'Erro interno' }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

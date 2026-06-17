@@ -7,6 +7,7 @@
 // Auth: X-Internal-Token header (mesmo token da migration 032).
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -379,6 +380,7 @@ Deno.serve(async (req) => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       console.error(`[auto-resume] Erro ao processar campanha ${campaign.id}:`, msg)
+      await reportToSentry(err, { functionName: 'auto-resume-campaigns', orgId: campaign.org_id, extra: { campaign_id: campaign.id } })
       // Reagendar para 5 min ao invés de deixar a campanha travada em 'enviando'.
       const retryAt = new Date(Date.now() + 5 * 60_000).toISOString()
       await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id).catch(() => null)

@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -39,6 +40,7 @@ Deno.serve(async (req) => {
     })
   } catch (err) {
     console.error('[advance-sequence]', err)
+    await reportToSentry(err, { functionName: 'advance-sequence' })
     return new Response(JSON.stringify({ error: 'Erro ao avançar sequência' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
