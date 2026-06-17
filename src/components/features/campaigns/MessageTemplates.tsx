@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, MagnifyingGlass, Lightning, Check, Megaphone, ArrowCounterClockwise, Heart, HandWaving, Envelope } from '@phosphor-icons/react'
+import { X, MagnifyingGlass, Lightning, Check, Megaphone, ArrowCounterClockwise, Heart, HandWaving, Envelope, Calculator, Scales, Stethoscope, Briefcase } from '@phosphor-icons/react'
 
 export interface MessageTemplate {
   id: string
@@ -18,6 +18,10 @@ const CATEGORIES = [
   { key: 'reativacao',   label: 'Reativação',      icon: ArrowCounterClockwise },
   { key: 'fidelizacao',  label: 'Fidelização',     icon: Heart },
   { key: 'email',        label: 'Email',           icon: Envelope },
+  { key: 'contador',     label: 'Contador',        icon: Calculator },
+  { key: 'advogado',     label: 'Advogado',        icon: Scales },
+  { key: 'dentista',     label: 'Dentista',        icon: Stethoscope },
+  { key: 'consultor',    label: 'Consultor',       icon: Briefcase },
 ]
 
 export const TEMPLATES: MessageTemplate[] = [
@@ -547,6 +551,352 @@ Conforme nossa conversa, preparamos uma proposta personalizada para a {empresa}.
 Atenciosamente,
 [Seu nome]
 [Sua empresa]`,
+  },
+
+  // ── Nicho: Contador / Escritório Contábil ─────────────────────────────────
+  {
+    id: 'contador-1', category: 'contador', channel: 'whatsapp',
+    label: 'Proposta de declaração de Imposto de Renda',
+    preview: 'Olá {nome}! A temporada do IR está chegando. Já organizou seus documentos?',
+    body: `Olá, {nome}! 👋
+
+A temporada do Imposto de Renda está chegando e quero te ajudar a evitar erros e possíveis multas!
+
+Nossa assessoria cuida de tudo para você:
+
+📋 Levantamento completo de rendimentos
+📋 Deduções legais (saúde, educação, previdência)
+📋 Entrega dentro do prazo, sem dor de cabeça
+
+Você se enquadra em alguma dessas situações?
+• Recebeu rendimentos tributáveis acima de R$ 30.639,90
+• Realizou operações na bolsa de valores
+• Possui bens e direitos acima de R$ 800.000,00
+
+Se sim, a declaração é obrigatória — e nós cuidamos de cada detalhe.
+
+Posso te enviar uma proposta personalizada? 😊`,
+  },
+  {
+    id: 'contador-2', category: 'contador', channel: 'whatsapp',
+    label: 'Abertura de empresa (MEI / LTDA)',
+    preview: '{nome}, quer formalizar seu negócio? A abertura é mais simples do que parece!',
+    body: `Oi, {nome}! Tudo bem?
+
+Soube que você está pensando em formalizar seu negócio — ótima decisão! 🎉
+
+Podemos cuidar de todo o processo de abertura da sua empresa:
+
+✅ Análise do melhor regime tributário (MEI, Simples, Lucro Presumido)
+✅ Registro na Junta Comercial
+✅ CNPJ, alvará e inscrições estadual/municipal
+✅ Abertura de conta PJ e orientação completa
+
+A formalização traz benefícios como acesso a crédito, emissão de nota fiscal e mais credibilidade com clientes.
+
+Quer uma simulação tributária gratuita para ver qual formato é mais vantajoso para você?`,
+  },
+  {
+    id: 'contador-3', category: 'contador', channel: 'whatsapp',
+    label: 'Proposta de assessoria contábil mensal',
+    preview: 'Olá {nome}! Você sabia que manter a contabilidade em dia pode economizar muito?',
+    body: `Olá, {nome}!
+
+Você sabia que empresas que mantêm a contabilidade em dia pagam, em média, 30% menos impostos? 📊
+
+Nossa assessoria contábil mensal inclui:
+
+📌 Escrituração contábil e fiscal completa
+📌 Folha de pagamento e encargos sociais
+📌 Emissão de guias (DAS, DARF, FGTS)
+📌 Relatórios gerenciais mensais
+📌 Consultoria tributária ilimitada
+
+Trabalhamos com empresas do porte de {empresa} e conhecemos os desafios do seu setor.
+
+Posso preparar uma proposta no seu orçamento? A primeira análise é sem compromisso! 💼`,
+  },
+  {
+    id: 'contador-4', category: 'contador', channel: 'whatsapp',
+    label: 'Follow-up de documentação pendente',
+    preview: '{nome}, estamos aguardando alguns documentos para dar continuidade ao seu processo...',
+    body: `Olá, {nome}! 😊
+
+Estamos finalizando o seu processo e precisamos de alguns documentos para dar continuidade:
+
+📎 [Liste os documentos específicos]
+
+Poderia nos enviar até [data]? Isso garante que tudo fique pronto no prazo e sem contratempos.
+
+Se tiver alguma dúvida sobre como obter algum documento ou não souber onde encontrar, estou à disposição para ajudar!
+
+Pode me responder por aqui mesmo. 👇`,
+  },
+  {
+    id: 'contador-5', category: 'contador', channel: 'whatsapp',
+    label: 'Reativação de cliente inativo',
+    preview: '{nome}, faz um tempo que não nos falamos. Como está a situação fiscal da sua empresa?',
+    body: `Olá, {nome}!
+
+Faz um tempo que não conversamos e fiquei preocupado com a situação da {empresa}. 🙂
+
+Muita coisa mudou na legislação recentemente e queria verificar se você está em dia com:
+
+✅ Obrigações acessórias (SPED, ECF, ECD)
+✅ Regime tributário — ainda é o mais vantajoso para você?
+✅ Planejamento para o próximo exercício fiscal
+
+Uma revisão rápida pode evitar multas desnecessárias e ainda identificar oportunidades de economia.
+
+Posso fazer uma análise gratuita da situação atual da sua empresa? Sem compromisso! 📋`,
+  },
+
+  // ── Nicho: Advogado / Escritório de Advocacia ─────────────────────────────
+  {
+    id: 'advogado-1', category: 'advogado', channel: 'whatsapp',
+    label: 'Consulta jurídica inicial',
+    preview: 'Olá {nome}! Percebi que você pode estar passando por uma situação que exige orientação jurídica...',
+    body: `Olá, {nome}! Tudo bem?
+
+Sou advogado especialista em [área do direito] e atendo clientes em {cidade} há [X] anos.
+
+Entrei em contato porque percebi que você pode estar passando por uma situação que exige uma orientação jurídica especializada.
+
+Nossa primeira consulta é um momento para entender seu caso, esclarecer seus direitos e apresentar as possibilidades que a lei oferece — sem jargões e sem complicações.
+
+Você gostaria de agendar uma consulta inicial? Posso te atender presencialmente ou por videochamada, no horário que for mais conveniente.
+
+Qual seria a melhor data para você? 📅`,
+  },
+  {
+    id: 'advogado-2', category: 'advogado', channel: 'whatsapp',
+    label: 'Atualização de processo em andamento',
+    preview: '{nome}, tenho uma atualização importante sobre o seu processo. Pode falar agora?',
+    body: `Olá, {nome}!
+
+Tenho uma atualização sobre o seu processo e gostaria de te informar.
+
+📋 Situação atual: [descreva o andamento]
+
+Próximos passos:
+1. [Próximo passo 1]
+2. [Próximo passo 2]
+
+Prazo estimado para a próxima movimentação: [prazo]
+
+Você tem alguma dúvida ou gostaria de conversar sobre o andamento? Estou à disposição para uma ligação rápida.
+
+Pode me responder por aqui ou ligar diretamente: [número] 📞`,
+  },
+  {
+    id: 'advogado-3', category: 'advogado', channel: 'whatsapp',
+    label: 'Proposta de contrato / honorários',
+    preview: '{nome}, preparei a proposta de honorários para o seu caso. Posso te explicar os detalhes?',
+    body: `Olá, {nome}!
+
+Após analisar o seu caso, preparei a proposta de honorários advocatícios.
+
+⚖️ Caso: [descrição breve]
+📋 Serviços incluídos:
+• Análise completa da documentação
+• Elaboração de petições e recursos
+• Representação em audiências
+• Acompanhamento processual até o encerramento
+
+💰 Honorários: [valor ou percentual]
+📅 Forma de pagamento: [condições]
+
+Esta proposta tem validade de [X] dias. Posso esclarecer qualquer ponto e, se necessário, ajustar as condições conforme sua realidade.
+
+Podemos agendar uma conversa rápida para eu explicar melhor? 😊`,
+  },
+  {
+    id: 'advogado-4', category: 'advogado', channel: 'whatsapp',
+    label: 'Prevenção jurídica para empresas',
+    preview: '{nome}, você sabia que contratos mal redigidos são a maior causa de processos trabalhistas?',
+    body: `Olá, {nome}!
+
+Você sabia que contratos mal redigidos e ausência de documentação preventiva são a maior causa de processos trabalhistas e comerciais em empresas como a {empresa}? ⚖️
+
+Nossa assessoria jurídica preventiva para empresas inclui:
+
+📄 Revisão e elaboração de contratos (trabalho, fornecedores, clientes)
+📄 Adequação à LGPD e legislação atual
+📄 Orientação em processos de demissão e RH
+📄 Suporte jurídico recorrente (consultas ilimitadas)
+
+Uma hora de prevenção evita meses de processo judicial — e todo o custo que isso representa.
+
+Gostaria de uma análise do seu atual cenário de riscos jurídicos? É sem compromisso! 🤝`,
+  },
+
+  // ── Nicho: Dentista / Clínica Odontológica ───────────────────────────────
+  {
+    id: 'dentista-1', category: 'dentista', channel: 'whatsapp',
+    label: 'Convite para consulta de avaliação',
+    preview: 'Olá {nome}! Que tal começar o ano cuidando do seu sorriso? Agende sua avaliação gratuita!',
+    body: `Olá, {nome}! 😁
+
+Que tal começar a cuidar do seu sorriso de verdade?
+
+Estamos com agenda disponível para avaliações odontológicas completas em {cidade}. Na consulta, você vai receber:
+
+🦷 Avaliação clínica completa (gengivas, dentes e oclusão)
+🦷 Raio-X digital se necessário
+🦷 Plano de tratamento personalizado
+🦷 Orçamento transparente sem surpresas
+
+Muitos problemas dentários não dão sintomas no início — uma avaliação precoce pode evitar tratamentos longos e caros no futuro.
+
+Tenho horários disponíveis esta semana! Qual o melhor dia e período para você? 📅`,
+  },
+  {
+    id: 'dentista-2', category: 'dentista', channel: 'whatsapp',
+    label: 'Proposta de tratamento ortodôntico',
+    preview: '{nome}, tenho ótimas novidades sobre o tratamento de alinhamento que conversamos!',
+    body: `Olá, {nome}!
+
+Tenho novidades sobre o tratamento de alinhamento que conversamos! 😊
+
+Após a avaliação, preparei um plano personalizado para você:
+
+✨ Tratamento: [aparelho fixo / alinhadores invisíveis / outro]
+⏱️ Duração estimada: [X] meses
+💰 Investimento: a partir de R$ [valor]
+💳 Parcelamento em até [X]x sem juros no cartão
+
+Os resultados são incríveis — e você vai ver a diferença já nos primeiros meses!
+
+Temos uma condição especial para quem iniciar o tratamento até o final do mês. Posso te apresentar os detalhes? 🦷`,
+  },
+  {
+    id: 'dentista-3', category: 'dentista', channel: 'whatsapp',
+    label: 'Lembrete de retorno / manutenção',
+    preview: '{nome}, está na hora de sua manutenção semestral! Agende agora e evite filas.',
+    body: `Oi, {nome}! 👋
+
+Tudo bem? Passando para te lembrar que já faz [X meses] desde sua última consulta conosco!
+
+A manutenção semestral é essencial para:
+
+✅ Limpeza profissional (remoção de tártaro)
+✅ Aplicação de flúor preventivo
+✅ Verificação do tratamento em andamento
+✅ Diagnóstico precoce de qualquer alteração
+
+Manter o acompanhamento regular garante que o seu sorriso continue perfeito! 😄
+
+Tenho horários disponíveis esta semana. Qual o melhor dia para você? Pode me responder aqui mesmo! 📅`,
+  },
+  {
+    id: 'dentista-4', category: 'dentista', channel: 'whatsapp',
+    label: 'Pós-consulta e feedback',
+    preview: '{nome}, como você está se sentindo após o procedimento de ontem?',
+    body: `Olá, {nome}! 😊
+
+Como você está se sentindo após o procedimento de ontem?
+
+É completamente normal sentir [sensibilidade / leve desconforto / inchaço] nas primeiras [24-48] horas. Isso é parte da recuperação normal.
+
+⚠️ Recomendações para os próximos dias:
+• [Recomendação 1 específica]
+• [Recomendação 2 específica]
+• [Recomendação 3 específica]
+
+Se sentir dor intensa, sangramento excessivo ou algo que te preocupe, me avise imediatamente — estou à disposição.
+
+Seu próximo retorno está agendado para [data]. Qualquer dúvida, pode me chamar aqui! 🦷`,
+  },
+
+  // ── Nicho: Consultor / Coach ──────────────────────────────────────────────
+  {
+    id: 'consultor-1', category: 'consultor', channel: 'whatsapp',
+    label: 'Proposta de diagnóstico gratuito',
+    preview: '{nome}, ofereço um diagnóstico gratuito de 30 minutos para o seu negócio. Interessado?',
+    body: `Olá, {nome}! 👋
+
+Vi que você atua em {empresa} em {cidade} e gostaria de fazer uma proposta diferente:
+
+🎯 **Diagnóstico Gratuito de 30 Minutos**
+
+Nessa sessão, vou analisar:
+• Os maiores gargalos do seu negócio agora
+• Oportunidades que você pode não estar vendo
+• As 3 ações com maior impacto imediato nos seus resultados
+
+Sem pitch de vendas. Sem compromisso. 100% focado em te ajudar a enxergar o próximo passo.
+
+No final, você vai sair com clareza de onde está e para onde ir — independente de qualquer decisão sobre trabalharmos juntos.
+
+Tenho algumas vagas abertas esta semana. Você toparia? 😊`,
+  },
+  {
+    id: 'consultor-2', category: 'consultor', channel: 'whatsapp',
+    label: 'Proposta de consultoria / mentoria',
+    preview: '{nome}, com base no que conversamos, preparei uma proposta de consultoria personalizada.',
+    body: `Olá, {nome}!
+
+Com base no que conversamos, preparei uma proposta de consultoria personalizada para a {empresa}. 📋
+
+🎯 **Objetivo**: [objetivo específico baseado na conversa]
+
+**O que está incluído:**
+✅ [X] sessões de [duração] ao longo de [período]
+✅ Plano de ação detalhado com metas e prazos
+✅ Suporte por WhatsApp entre as sessões
+✅ Acesso a templates e ferramentas exclusivas
+✅ Relatório de resultados ao final
+
+💰 **Investimento**: R$ [valor]
+📅 **Início**: assim que confirmarmos
+
+Já trabalhei com [X] empresas do setor de [área] e os resultados médios foram [resultado específico].
+
+Você tem alguma dúvida? Posso ajustar o escopo conforme sua necessidade. 🤝`,
+  },
+  {
+    id: 'consultor-3', category: 'consultor', channel: 'whatsapp',
+    label: 'Follow-up pós-sessão de consultoria',
+    preview: '{nome}, como foi a implementação das ações que definimos na última sessão?',
+    body: `Olá, {nome}! 😊
+
+Passando para saber como foi a implementação das ações que definimos na nossa última sessão.
+
+📋 **Lembrando o que ficou acordado:**
+1. [Ação 1]
+2. [Ação 2]
+3. [Ação 3]
+
+Como estão andando? Surgiu alguma dificuldade que eu possa ajudar a resolver antes da nossa próxima sessão?
+
+Quero garantir que você chegue no próximo encontro com progresso real — e não apenas com boas intenções! 💪
+
+Me conta como está indo. Estou aqui para apoiar! 🚀`,
+  },
+  {
+    id: 'consultor-4', category: 'consultor', channel: 'whatsapp',
+    label: 'Captação para workshop / evento',
+    preview: '{nome}, estou organizando um workshop exclusivo para empreendedores como você!',
+    body: `Olá, {nome}! 🚀
+
+Estou organizando um workshop exclusivo para empreendedores e achei que seria perfeito para você!
+
+📌 **[Nome do Workshop]**
+📅 Data: [data]
+⏱️ Duração: [X] horas
+📍 Local: [presencial em {cidade} / online via Zoom]
+
+**O que você vai aprender:**
+✅ [Resultado 1]
+✅ [Resultado 2]
+✅ [Resultado 3]
+
+São apenas [X] vagas para garantir atenção individual a cada participante.
+
+💰 Investimento: R$ [valor] (parcelado em até [X]x)
+🎁 Bônus para quem confirmar até [data]: [descreva o bônus]
+
+Você toparia? Posso reservar uma vaga no seu nome agora! 😊`,
   },
 ]
 
