@@ -112,7 +112,8 @@ export default function AcceptInvitePage() {
       }
       setDone(true)
       toast.success('Conta criada com sucesso!')
-      setTimeout(() => navigate('/auth'), 2500)
+      const timer = setTimeout(() => navigate('/auth'), 2500)
+      return () => clearTimeout(timer)
     } catch {
       toast.error('Erro de conexão. Tente novamente.')
     } finally {
@@ -200,7 +201,7 @@ export default function AcceptInvitePage() {
                     <Lock size={12} className="text-muted-foreground" />
                     Senha (mínimo 8 caracteres)
                   </Label>
-                  <Input id="password" type="password" placeholder="••••••••" {...register('password')} />
+                  <Input id="password" type="password" autoComplete="new-password" placeholder="••••••••" {...register('password')} />
                   {errors.password && (
                     <p className="text-xs text-destructive">{errors.password.message}</p>
                   )}
@@ -211,7 +212,7 @@ export default function AcceptInvitePage() {
                     <Lock size={12} className="text-muted-foreground" />
                     Confirmar senha
                   </Label>
-                  <Input id="confirmPassword" type="password" placeholder="••••••••" {...register('confirmPassword')} />
+                  <Input id="confirmPassword" type="password" autoComplete="new-password" placeholder="••••••••" {...register('confirmPassword')} />
                   {errors.confirmPassword && (
                     <p className="text-xs text-destructive">{errors.confirmPassword.message}</p>
                   )}

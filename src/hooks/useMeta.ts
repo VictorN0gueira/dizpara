@@ -39,13 +39,20 @@ function removeMeta(name: string, attr: 'name' | 'property' = 'name') {
 
 const STRUCTURED_DATA_ID = 'dynamic-structured-data'
 
+/** Escapa sequências que poderiam encerrar a tag <script> ou abrir um comentário HTML. */
+function safeJsonLd(data: object): string {
+  return JSON.stringify(data)
+    .replace(/<\/script>/gi, '<\\/script>')
+    .replace(/<!--/g, '<\\!--')
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function injectStructuredData(data: Record<string, any>) {
   document.getElementById(STRUCTURED_DATA_ID)?.remove()
   const script = document.createElement('script')
   script.id = STRUCTURED_DATA_ID
   script.type = 'application/ld+json'
-  script.textContent = JSON.stringify({ '@context': 'https://schema.org', ...data })
+  script.textContent = safeJsonLd({ '@context': 'https://schema.org', ...data })
   document.head.appendChild(script)
 }
 

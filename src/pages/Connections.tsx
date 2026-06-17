@@ -94,7 +94,7 @@ function EmailSection() {
   const { data: configs } = useQuery<DbEmailConfig[]>({
     queryKey: ['email-configs', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from('email_configs').select('id, name, provider, smtp_host, smtp_port, smtp_user, from_name, from_email, is_verified, created_at, org_id').order('created_at')
+      const { data, error } = await supabase.from('email_configs').select('id, name, provider, smtp_host, smtp_port, smtp_user, from_name, from_email, is_verified, created_at, org_id').eq('org_id', org!.id).order('created_at')
       if (error) throw error
       return (data ?? []) as DbEmailConfig[]
     },
@@ -375,7 +375,7 @@ function EmailSection() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="smtp_password">Senha / App Password</Label>
-                <Input id="smtp_password" type="password" {...register('smtp_password')} placeholder="••••••••" />
+                <Input id="smtp_password" type="password" autoComplete="new-password" {...register('smtp_password')} placeholder="••••••••" />
                 {errors.smtp_password && <p className="text-xs text-destructive">{errors.smtp_password.message}</p>}
               </div>
             </div>
@@ -777,7 +777,7 @@ function WhatsAppSection() {
   const { data: instances, refetch: refetchInstances } = useQuery<DbWhatsAppInstance[]>({
     queryKey: ['whatsapp-instances', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase.from('whatsapp_instances').select('*').order('created_at')
+      const { data, error } = await supabase.from('whatsapp_instances').select('*').eq('org_id', org!.id).order('created_at')
       if (error) throw error
       return (data ?? []) as DbWhatsAppInstance[]
     },

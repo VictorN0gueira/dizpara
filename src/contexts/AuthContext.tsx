@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
+import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { setSentryUser, clearSentryUser } from '@/lib/sentry'
 
@@ -34,6 +35,7 @@ function readStoredSession(): { session: Session | null; user: User | null } {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const stored = readStoredSession()
 
   // Inicializa sincronamente: se há sessão no cache, não há loading inicial
@@ -93,6 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.removeAllChannels()
     // scope: 'global' revoga TODAS as sessões ativas do usuário (todas as abas/dispositivos)
     await supabase.auth.signOut({ scope: 'global' })
+    // Limpar cache do React Query para não vazar dados do usuário anterior
+    queryClient.clear()
   }
 
   return (

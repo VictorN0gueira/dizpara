@@ -248,6 +248,7 @@ async function redirectToCheckout(
   priceId: string,
   mode: 'subscription' | 'payment' = 'subscription',
   purpose?: string,
+  setLoading?: (v: boolean) => void,
 ) {
   if (!priceId || priceId.includes('PLACEHOLDER')) {
     toast.warning('Checkout ainda não configurado — preço Stripe pendente.')
@@ -261,6 +262,7 @@ async function redirectToCheckout(
   }
 
   const toastId = toast.loading('Redirecionando para o pagamento...')
+  setLoading?.(true)
 
   try {
     const res = await fetch(
@@ -280,6 +282,7 @@ async function redirectToCheckout(
     window.location.href = json.url
   } catch (err) {
     toast.dismiss(toastId)
+    setLoading?.(false)
     toast.error('Erro ao redirecionar', {
       description: err instanceof Error ? err.message : 'Tente novamente.',
     })
@@ -288,7 +291,7 @@ async function redirectToCheckout(
 
 // changePlan: usado para trocar de plano quando já existe uma assinatura Stripe ativa.
 // Atualiza a subscription via subscriptions.update() — não cria nova assinatura.
-async function changePlan(priceId: string) {
+async function changePlan(priceId: string, setLoading?: (v: boolean) => void) {
   if (!priceId || priceId.includes('PLACEHOLDER')) {
     toast.warning('Plano ainda não configurado — preço Stripe pendente.')
     return
@@ -301,6 +304,7 @@ async function changePlan(priceId: string) {
   }
 
   const toastId = toast.loading('Alterando plano...')
+  setLoading?.(true)
 
   try {
     const res = await fetch(
@@ -325,6 +329,8 @@ async function changePlan(priceId: string) {
     toast.error('Erro ao alterar plano', {
       description: err instanceof Error ? err.message : 'Tente novamente.',
     })
+  } finally {
+    setLoading?.(false)
   }
 }
 
@@ -394,6 +400,7 @@ function TopUpSection({
   plan: string
   isAwaitingFirstSubscription: boolean
 }) {
+  const [loadingTopup, setLoadingTopup] = useState<string | null>(null)
   const percent = effectiveLimit > 0 ? (leadsUsed / effectiveLimit) * 100 : 0
   const isNear = percent >= 80 && percent < 100
   const isOver = percent >= 100 && effectiveLimit > 0
@@ -458,15 +465,20 @@ function TopUpSection({
               R$ {(tp.priceCents / 100 / tp.amount).toFixed(3).replace('.', ',')} por lead
             </p>
             <button
-              onClick={() => redirectToCheckout(tp.priceId, 'payment')}
-              disabled={tp.priceId.includes('PLACEHOLDER')}
+              onClick={() => {
+                if (loadingTopup) return
+                redirectToCheckout(tp.priceId, 'payment', undefined, (v) => setLoadingTopup(v ? tp.key : null))
+              }}
+              disabled={tp.priceId.includes('PLACEHOLDER') || loadingTopup === tp.key}
               className="w-full h-10 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
                 background: tp.priceId.includes('PLACEHOLDER') ? '#e5e7eb' : 'linear-gradient(135deg, #0A0A93, #008BFE)',
                 color: tp.priceId.includes('PLACEHOLDER') ? '#9ca3af' : 'white',
               }}
             >
-              {tp.priceId.includes('PLACEHOLDER') ? 'Em breve' : (
+              {tp.priceId.includes('PLACEHOLDER') ? 'Em breve' : loadingTopup === tp.key ? (
+                <CircleNotch size={14} className="animate-spin" />
+              ) : (
                 <>
                   Comprar agora <ArrowRight size={14} weight="bold" />
                 </>
@@ -493,6 +505,7 @@ function AiTopUpSection({
   isAwaitingFirstSubscription: boolean
   sectionRef?: React.RefObject<HTMLDivElement>
 }) {
+  const [loadingAiTopup, setLoadingAiTopup] = useState<string | null>(null)
   if (isAwaitingFirstSubscription) return null
   if (plan === 'basico') return null
 
@@ -565,11 +578,19 @@ function AiTopUpSection({
               R$ {(tp.priceCents / 100 / tp.amount).toFixed(3).replace('.', ',')} por qualificação
             </p>
             <button
-              onClick={() => redirectToCheckout(tp.priceId, 'payment', 'ai_topup')}
-              className="w-full h-10 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all hover:opacity-90 active:scale-[0.98]"
+              onClick={() => {
+                if (loadingAiTopup) return
+                redirectToCheckout(tp.priceId, 'payment', 'ai_topup', (v) => setLoadingAiTopup(v ? tp.key : null))
+              }}
+              disabled={loadingAiTopup === tp.key}
+              className="w-full h-10 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
               style={{ background: 'linear-gradient(135deg, #7C3AED, #A855F7)', color: 'white' }}
             >
-              Comprar agora <ArrowRight size={14} weight="bold" />
+              {loadingAiTopup === tp.key ? (
+                <CircleNotch size={14} className="animate-spin" />
+              ) : (
+                <>Comprar agora <ArrowRight size={14} weight="bold" /></>
+              )}
             </button>
           </div>
         ))}
@@ -593,6 +614,7 @@ export default function BillingPage() {
   const [canceling, setCanceling] = useState(false)
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [portalLoading, setPortalLoading] = useState(false)
+  const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const aiQuotaRef = useRef<HTMLDivElement>(null)
@@ -852,6 +874,7 @@ export default function BillingPage() {
             {plan !== 'business' && !isAwaitingFirstSubscription && (
               <button
                 onClick={() => {
+                  if (checkoutLoading) return
                   if (plan === 'pro') {
                     // Pro → Business: não tem checkout público, abre contato comercial
                     openSalesContact()
@@ -863,13 +886,14 @@ export default function BillingPage() {
                   const next = plans.find(p => p.key === nextKey)
                   if (next) {
                     const pid = billingPeriod === 'annual' && next.annualPriceId ? next.annualPriceId : next.priceId
-                    hasActiveSub ? changePlan(pid) : redirectToCheckout(pid)
+                    hasActiveSub ? changePlan(pid, setCheckoutLoading) : redirectToCheckout(pid, 'subscription', undefined, setCheckoutLoading)
                   }
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90 active:scale-95"
+                disabled={checkoutLoading}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)', color: 'white' }}
               >
-                <Sparkle size={14} weight="fill" />
+                {checkoutLoading ? <CircleNotch size={14} className="animate-spin" /> : <Sparkle size={14} weight="fill" />}
                 {plan === 'pro' ? 'Falar com vendas' : 'Fazer upgrade'}
                 <ArrowRight size={13} weight="bold" />
               </button>
@@ -1142,10 +1166,12 @@ export default function BillingPage() {
                   ) : (
                     <button
                       onClick={() => {
+                        if (checkoutLoading) return
                         const pid = billingPeriod === 'annual' && p.annualPriceId ? p.annualPriceId : p.priceId
-                        hasActiveSub ? changePlan(pid) : redirectToCheckout(pid)
+                        hasActiveSub ? changePlan(pid, setCheckoutLoading) : redirectToCheckout(pid, 'subscription', undefined, setCheckoutLoading)
                       }}
-                      className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all group"
+                      disabled={checkoutLoading}
+                      className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all group disabled:opacity-50 disabled:cursor-not-allowed"
                       style={
                         isDark
                           ? {
@@ -1165,8 +1191,10 @@ export default function BillingPage() {
                             }
                       }
                     >
-                      {ctaLabel}
-                      <ArrowUpRight size={14} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                      {checkoutLoading
+                        ? <CircleNotch size={14} className="animate-spin" />
+                        : <>{ctaLabel}<ArrowUpRight size={14} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" /></>
+                      }
                     </button>
                   )}
                 </div>
