@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/button'
 import { formatNumber } from '@/lib/utils'
 import type { DbCampaign } from '@/types/database'
 import { useAuth } from '@/contexts/AuthContext'
+import { OnboardingChecklist } from '@/components/features/dashboard/OnboardingChecklist'
 
 const AnalyticsTab = lazy(() =>
   import('@/components/analytics/AnalyticsTab').then(m => ({ default: m.AnalyticsTab }))
@@ -258,6 +259,8 @@ export default function DashboardPage() {
 
       {/* Aba Resumo — conteúdo original abaixo (oculto quando Analytics ativo) */}
       {activeTab === 'resumo' && <>
+
+      <OnboardingChecklist />
 
       {/* Welcome */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
