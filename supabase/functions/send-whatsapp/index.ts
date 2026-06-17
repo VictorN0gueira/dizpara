@@ -165,6 +165,8 @@ async function scheduleNextBatch(campaign_id: string, step_id?: string): Promise
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
+  try {
+
   // ─── Autenticação: aceita SERVICE_KEY (interno) ou JWT de usuário ─────────
   const authHeader = req.headers.get('Authorization')
   if (!authHeader) {
@@ -1635,4 +1637,12 @@ Deno.serve(async (req) => {
   return new Response(JSON.stringify({ sent, failed, remaining: pendingCount ?? 0 }), {
     headers: { ...CORS, 'Content-Type': 'application/json' },
   })
+
+  } catch (err) {
+    await reportToSentry(err, { functionName: 'send-whatsapp' })
+    return new Response(JSON.stringify({ error: 'Erro interno' }), {
+      status: 500,
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 })
