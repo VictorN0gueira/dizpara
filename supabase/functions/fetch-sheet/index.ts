@@ -62,7 +62,30 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'URL de Google Sheets inválida. Use o link de compartilhamento da planilha (deve conter /spreadsheets/d/).' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
   }
   try {
-    const res = await fetch(csvUrl, { redirect: 'follow', signal: AbortSignal.timeout(30_000) })
+    // redirect: 'manual' previne SSRF via open redirect — só seguimos redirect
+    // se o destino for docs.google.com
+    let res = await fetch(csvUrl, { redirect: 'manual', signal: AbortSignal.timeout(30_000) })
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location') ?? ''
+      try {
+        const redirectUrl = new URL(location)
+        if (redirectUrl.hostname !== 'docs.google.com') {
+          return new Response(
+            JSON.stringify({ error: 'Redirect não autorizado' }),
+            { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } },
+          )
+        }
+        // Re-faz a request para a URL redirecionada (ainda docs.google.com)
+        res = await fetch(redirectUrl.toString(), { redirect: 'manual', signal: AbortSignal.timeout(30_000) })
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'URL de redirect inválida' }),
+          { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } },
+        )
+      }
+    }
+
     if (res.ok) {
       const text = await res.text()
       if (text.length > 10_000_000) {
@@ -70,13 +93,12 @@ Deno.serve(async (req) => {
       }
       return new Response(JSON.stringify({ csv: text }), { status: 200, headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
-    if (!res.ok) {
-      return new Response(
-        JSON.stringify({ error: `Google retornou ${res.status}. Verifique se a planilha está compartilhada publicamente.` }),
-        { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } },
-      )
-    }
-  } catch (e) {
+
+    return new Response(
+      JSON.stringify({ error: `Google retornou ${res.status}. Verifique se a planilha está compartilhada publicamente.` }),
+      { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } },
+    )
+  } catch (_e) {
     return new Response(
       JSON.stringify({ error: 'Não foi possível buscar a planilha. Verifique o link e as permissões.' }),
       { status: 500, headers: { ...CORS, 'Content-Type': 'application/json' } },

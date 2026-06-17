@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
       auth: isOutlook
         ? { type: 'LOGIN', user: config.smtp_user, pass: smtpPassword as string }
         : { user: config.smtp_user, pass: smtpPassword as string },
-      tls: { rejectUnauthorized: false },
+      tls: { rejectUnauthorized: true },
       connectionTimeout: 15000,
       greetingTimeout: 15000,
       socketTimeout: 15000,

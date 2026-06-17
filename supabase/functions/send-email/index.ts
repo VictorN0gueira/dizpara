@@ -286,6 +286,15 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Validação de org_id: garante que a email_config pertence à mesma org da campanha
+  // Previne uso cross-tenant de configurações SMTP de outra organização
+  if (config.org_id && config.org_id !== campaign.org_id) {
+    console.error('[send-email] email_config pertence a org diferente da campanha — abortando')
+    return new Response(JSON.stringify({ error: 'email config org mismatch' }), {
+      status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
   // Busca smtp_password do Vault (encriptado em repouso — não está mais na coluna da tabela)
   const { data: smtpPasswordVault } = await supabase.rpc('get_smtp_password', { p_config_id: config.id })
   const smtpPassword = smtpPasswordVault as string | null
@@ -412,8 +421,14 @@ Deno.serve(async (req) => {
       if (!validProtocol || isInternal) {
         console.warn('[send-email] mediaUrl bloqueado (SSRF ou protocolo inválido):', mediaUrl)
       } else {
-        const res = await fetch(mediaUrl, { signal: AbortSignal.timeout(15_000) })
-        if (res.ok) {
+        const res = await fetch(mediaUrl, {
+          redirect: 'manual',  // nunca seguir redirects automaticamente (SSRF)
+          signal: AbortSignal.timeout(15_000),
+        })
+        if (res.status >= 300 && res.status < 400) {
+          console.error('[send-email] mediaUrl retornou redirect — ignorando attachment:', mediaUrl)
+          // Non-fatal: proceed without attachment
+        } else if (res.ok) {
           const arr = await res.arrayBuffer()
           attachmentBuffer = new Uint8Array(arr)
           attachmentMime = res.headers.get('content-type') ?? 'application/octet-stream'

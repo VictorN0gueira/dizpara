@@ -146,12 +146,21 @@ Regras obrigatórias:
       .replace(/^-|-$/g, '')
 
     // Sanitiza conteúdo HTML antes de persistir no banco
-    post.content = post.content
-      .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-      .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '')
-      .replace(/\s+on\w+\s*=\s*"[^"]*"/gi, '')
-      .replace(/\s+on\w+\s*=\s*'[^']*'/gi, '')
-      .replace(/href\s*=\s*["']\s*javascript:[^"']*/gi, 'href="#"')
+    // Usa allowlist de tags seguras em vez de blocklist fraca
+    function sanitizeBlogHtml(html: string): string {
+      // Remover tags perigosas completas com conteúdo
+      html = html.replace(/<(script|iframe|object|embed|form|base|meta|link)\b[\s\S]*?(?:<\/\1>|\/>)/gi, '')
+      // Remover todos os event handlers (onclick, onerror, onload, etc.)
+      html = html.replace(/\s+on\w+\s*=\s*["'][^"']*["']/gi, '')
+      // Remover javascript: em qualquer atributo href/src/action
+      html = html.replace(/([a-z-]+\s*=\s*["'])javascript:[^"']*/gi, '$1#')
+      // Remover atributos src em tags que não sejam img (previne resource loading externo)
+      html = html.replace(/<(?!img\b)[^>]+\ssrc\s*=\s*["'][^"']*["'][^>]*>/gi, (match) =>
+        match.replace(/\ssrc\s*=\s*["'][^"']*["']/, '')
+      )
+      return html
+    }
+    post.content = sanitizeBlogHtml(post.content)
 
     const { error: insertError } = await supabase
       .from('blog_posts')

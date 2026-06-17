@@ -48,7 +48,10 @@ Deno.serve(async (req) => {
     if (token !== SERVICE_KEY) {
       return json({ error: 'Batch mode requer service_role' }, 403)
     }
-    return await handleBatch(body.lead_ids)
+    if (!body.org_id) {
+      return json({ error: 'org_id obrigatório no modo batch' }, 400)
+    }
+    return await handleBatch(body.lead_ids, String(body.org_id))
   }
 
   // ─── Modo MANUAL (JWT user) ───────────────────────────────────────────────
@@ -74,6 +77,13 @@ async function handleManual(jwt: string, body: { lead_id?: string; domain?: stri
     // Sem isso, qualquer usuário autenticado poderia fazer RDAP lookup de
     // qualquer domínio, usando esta função como proxy de reconhecimento.
     const rawDomain = String(body.domain)
+
+    // Valida formato do domínio antes de usar em ilike para prevenir injection
+    const domainRegex = /^[a-zA-Z0-9][a-zA-Z0-9\-\.]{0,252}[a-zA-Z0-9]$/
+    if (!domainRegex.test(rawDomain)) {
+      return json({ error: 'Domínio inválido' }, 400)
+    }
+
     const { data: matchingLead } = await userClient
       .from('leads')
       .select('id, website')
@@ -111,7 +121,7 @@ async function handleManual(jwt: string, body: { lead_id?: string; domain?: stri
 // MODO BATCH — processa N leads, aplica auto quando unambiguous
 // ════════════════════════════════════════════════════════════════════════════
 
-async function handleBatch(rawIds: unknown[]) {
+async function handleBatch(rawIds: unknown[], orgId: string) {
   const ids = rawIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
   if (ids.length === 0) return json({ ok: true, processed: 0, applied: 0, skipped: 0 })
   if (ids.length > 200) return json({ error: 'Máximo 200 leads por batch' }, 400)
@@ -120,11 +130,13 @@ async function handleBatch(rawIds: unknown[]) {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  // Pega leads candidatos (sem email + com website)
+  // Pega leads candidatos (sem email + com website) — filtro por org_id obrigatório
+  // para prevenir acesso cross-tenant de leads de outras organizações
   const { data: leads, error: lErr } = await admin
     .from('leads')
     .select('id, website, email')
     .in('id', ids)
+    .eq('org_id', orgId)  // filtro obrigatório: isola leads da org solicitante
   if (lErr) return json({ error: lErr.message }, 500)
 
   const candidates = (leads ?? []).filter((l: { email: string | null; website: string | null }) =>
