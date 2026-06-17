@@ -139,6 +139,22 @@ export default function Sidebar() {
     enabled: !!user?.id,
   })
   const favoriteCount = userFavData?.length ?? 0
+
+  // Status WhatsApp — indicador visual no item Conexões
+  const { data: whatsappStatus } = useQuery({
+    queryKey: ['sidebar-whatsapp-status', org?.id],
+    queryFn: async () => {
+      const { count } = await supabase
+        .from('whatsapp_instances')
+        .select('*', { count: 'exact', head: true })
+        .eq('org_id', org!.id)
+        .eq('status', 'connected')
+      return { connected: (count ?? 0) > 0 }
+    },
+    staleTime: 60_000,
+    enabled: !!org?.id && isAdmin,
+  })
+  const whatsappConnected = whatsappStatus?.connected ?? null
   // Members (vendedores) não veem Planos, Conexões nem painel Admin
   const filteredNavGroups = navGroups.map(group => ({
     ...group,
@@ -255,12 +271,18 @@ export default function Sidebar() {
                   {group.items.map((item) => {
                     const active = isItemActive(item.href, location.pathname, location.search)
                     const isFavoritos = item.href === '/leads?fav=true'
+                    const isConexoes = item.href === '/connections'
                     const showBadge = isFavoritos && favoriteCount > 0 && !collapsed
+                    const showWhatsappDot = isConexoes && isAdmin && whatsappConnected !== null
                     return (
                       <NavLink
                         key={item.href}
                         to={item.href}
-                        title={collapsed ? item.label : undefined}
+                        title={collapsed
+                          ? isConexoes && showWhatsappDot
+                            ? `Conexões — WhatsApp ${whatsappConnected ? 'conectado' : 'desconectado'}`
+                            : item.label
+                          : undefined}
                         onMouseEnter={() => prefetchRoute(item.href)}
                         onFocus={() => prefetchRoute(item.href)}
                         className={cn(
@@ -275,21 +297,29 @@ export default function Sidebar() {
                           collapsed && 'justify-center px-0 w-10 h-10 mx-auto',
                         )}
                       >
-                        <item.icon
-                          size={18}
-                          weight={active || (isFavoritos && favoriteCount > 0) ? 'fill' : 'regular'}
-                          className={cn(
-                            'flex-shrink-0 transition-colors',
-                            !collapsed && 'mr-2.5',
-                            active
-                              ? 'text-white'
-                              : isFavoritos && favoriteCount > 0
-                                ? 'text-amber-400'
-                                : isAdminGrp
-                                  ? 'text-purple-500/70 dark:text-purple-400/70 group-hover:text-purple-600 dark:group-hover:text-purple-300'
-                                  : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
+                        <span className={cn('relative flex-shrink-0', !collapsed && 'mr-2.5')}>
+                          <item.icon
+                            size={18}
+                            weight={active || (isFavoritos && favoriteCount > 0) ? 'fill' : 'regular'}
+                            className={cn(
+                              'transition-colors',
+                              active
+                                ? 'text-white'
+                                : isFavoritos && favoriteCount > 0
+                                  ? 'text-amber-400'
+                                  : isAdminGrp
+                                    ? 'text-purple-500/70 dark:text-purple-400/70 group-hover:text-purple-600 dark:group-hover:text-purple-300'
+                                    : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
+                            )}
+                          />
+                          {/* Dot de status WhatsApp — aparece no canto do ícone quando collapsed */}
+                          {showWhatsappDot && collapsed && (
+                            <span className={cn(
+                              'absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border border-white dark:border-zinc-950',
+                              whatsappConnected ? 'bg-green-500' : 'bg-red-400',
+                            )} />
                           )}
-                        />
+                        </span>
                         {!collapsed && (
                           <span className="truncate flex-1">{item.label}</span>
                         )}
@@ -300,6 +330,13 @@ export default function Sidebar() {
                           )}>
                             {favoriteCount}
                           </span>
+                        )}
+                        {/* Dot de status WhatsApp — inline quando sidebar expandida */}
+                        {showWhatsappDot && !collapsed && (
+                          <span className={cn(
+                            'ml-auto w-2 h-2 rounded-full flex-shrink-0',
+                            whatsappConnected ? 'bg-green-500' : 'bg-red-400',
+                          )} />
                         )}
                       </NavLink>
                     )
