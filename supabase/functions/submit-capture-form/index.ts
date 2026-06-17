@@ -95,10 +95,29 @@ Deno.serve(async (req) => {
     sanitizedFields[key] = sanitize(value)
   }
 
-  // Validação básica de email se fornecido
+  // Honeypot anti-bot: campo oculto no frontend (_hp) que humanos ignoram.
+  // Bots preenchem todos os campos — se _hp vier preenchido, é bot.
+  // Retornamos 200 silencioso para não alertar o bot que foi detectado.
+  const rawBody = body as Record<string, unknown>
+  if (rawBody._hp !== undefined && rawBody._hp !== '') {
+    return json({ success: true })
+  }
+
+  // Validação de email mais rigorosa
   const email = sanitizedFields.email?.trim() || null
   if (email && !/^[^\s@]{2,200}@[^\s@]{2,200}\.[^\s@]{2,50}$/.test(email)) {
     return json({ error: 'E-mail inválido' }, 400)
+  }
+
+  // Bloquear domínios de email descartáveis mais comuns
+  const DISPOSABLE_DOMAINS = [
+    'tempmail.io', 'throwaway.email', 'mailinator.com', 'guerrillamail.com',
+    'trashmail.com', 'yopmail.com', 'sharklasers.com', 'guerrillamailblock.com',
+    'grr.la', 'guerrillamail.info', 'spam4.me', 'maildrop.cc',
+  ]
+  const emailDomain = email?.split('@')[1]?.toLowerCase()
+  if (emailDomain && DISPOSABLE_DOMAINS.includes(emailDomain)) {
+    return json({ error: 'Use um endereço de email permanente' }, 400)
   }
 
   // ── Inicializar Supabase com service_role (necessário para bypass RLS) ──────

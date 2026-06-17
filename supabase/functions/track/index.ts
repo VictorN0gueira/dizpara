@@ -141,21 +141,31 @@ Deno.serve(async (req) => {
   const unsubMatch = path.match(/\/u\/([0-9a-f-]{36})/i)
   if (unsubMatch) {
     const recipientId = unsubMatch[1]
+    const method = req.method.toUpperCase()
 
-    // Proteção contra prefetch automático de email clients (Gmail, Outlook, Apple Mail,
-    // Googlebot de segurança) que fazem GET em todos os links do email antes da entrega.
-    // RFC 8058 recomenda POST para descadastro; como usamos GET (links em emails),
-    // bloqueamos User-Agents conhecidos de prefetch para evitar opt-out involuntário.
-    const ua = req.headers.get('user-agent') ?? ''
-    const isPrefetcher = /googlebot|bingbot|yandexbot|duckduckbot|facebookexternalhit|twitterbot|linkedinbot|slackbot|whatsapp|telegrambot|applebot|preview|prefetch|msnbot|google-safety|yahoo|semrushbot/i.test(ua)
-    if (isPrefetcher) {
-      // Retorna página estática sem incorporar req.url — previne HTML injection
-      // via URLs com caracteres especiais (", >, <) não codificados.
-      // Bots que chegam aqui não processam o descadastro; somente usuários reais o fazem.
-      return new Response(
-        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Confirmar descadastro</title></head><body><p>Para confirmar o descadastro, abra este link diretamente no seu navegador.</p></body></html>',
-        { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
-      )
+    // RFC 8058: descadastro seguro requer POST explícito para evitar opt-out involuntário
+    // por prefetch de clientes de email (Gmail, Outlook, Apple Mail) ou bots de segurança.
+    // GET agora retorna página de confirmação; somente POST executa o descadastro.
+    if (method !== 'POST') {
+      // Página de confirmação estática — não incorpora req.url para prevenir HTML injection.
+      const recipientIdSafe = recipientId.replace(/[^0-9a-f-]/gi, '')
+      const confirmHtml = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Confirmar descadastro</title></head>
+<body style="font-family:sans-serif;max-width:480px;margin:4rem auto;padding:0 1rem">
+  <h2>Deseja se descadastrar dos emails?</h2>
+  <p>Se você clicar em confirmar, não receberá mais emails desta empresa.</p>
+  <form method="POST" action="">
+    <button type="submit" style="padding:.75rem 1.5rem;background:#d32f2f;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:1rem">
+      Confirmar descadastro
+    </button>
+  </form>
+</body>
+</html>`
+      return new Response(confirmHtml, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
     }
 
     try {

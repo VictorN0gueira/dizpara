@@ -106,6 +106,17 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   )
 
+  // Rate limit: 10 tentativas de checkout por usuário por minuto.
+  // Impede abuso automatizado de endpoints de pagamento (criação em massa de sessões Stripe).
+  const { data: rateLimitOk } = await supabase.rpc('check_rate_limit', {
+    p_key: `payment:${user.id}`,
+    p_max: 10,
+    p_window_seconds: 60,
+  })
+  if (rateLimitOk === false) {
+    return json({ error: 'Muitas tentativas. Aguarde um momento.' }, 429)
+  }
+
   const { data: profile } = await supabase
     .from('profiles')
     .select('org_id, role')

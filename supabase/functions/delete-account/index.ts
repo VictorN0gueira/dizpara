@@ -81,8 +81,11 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Executa deleção em cascata via RPC (validação de ownership dentro da função)
-    const { data, error: rpcErr } = await adminClient.rpc('delete_operator_account', {
+    // Executa deleção em cascata via RPC (validação de ownership dentro da função).
+    // userClient é necessário aqui: a RPC valida `auth.uid() = p_user_id` internamente;
+    // com adminClient (service_role), auth.uid() retorna NULL e a RPC lança "Não autorizado".
+    // A RPC tem SECURITY DEFINER, então tem permissões para deletar em cascata mesmo via JWT do usuário.
+    const { data, error: rpcErr } = await userClient.rpc('delete_operator_account', {
       p_user_id: user.id,
     })
     if (rpcErr) throw new Error(rpcErr.message)
