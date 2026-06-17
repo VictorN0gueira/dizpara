@@ -13,7 +13,8 @@ const SUPABASE_URL_BASE = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, ''
 
 function buildWebhookUrl(): string {
   if (!WEBHOOK_SECRET) {
-    throw new Error('[connect-whatsapp] WEBHOOK_SECRET não configurado')
+    console.warn('[connect-whatsapp] EVOLUTION_WEBHOOK_SECRET não configurado — webhook registrado sem token de autenticação')
+    return `${SUPABASE_URL_BASE}/functions/v1/whatsapp-webhook`
   }
   return `${SUPABASE_URL_BASE}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(WEBHOOK_SECRET)}`
 }
