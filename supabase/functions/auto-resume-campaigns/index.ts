@@ -38,12 +38,48 @@ Deno.serve(async (req) => {
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
   const today = todayBRT()
 
-  // Determina qual trigger acionou: 'next_batch' (cron/minuto) ou diário (default)
+  // Determina qual trigger acionou: 'next_batch' (cron/minuto), 'watchdog' (a cada 5min) ou diário (default)
   let triggerType = 'daily'
   try {
     const body = await req.json().catch(() => ({}))
     if (body?.trigger === 'next_batch') triggerType = 'next_batch'
+    else if (body?.trigger === 'watchdog') triggerType = 'watchdog'
   } catch { /* sem body */ }
+
+  // ── TRIGGER: watchdog — campanhas travadas em 'enviando' sem next_batch_at ───
+  // Roda também no trigger 'daily' para cobrir campanhas que travaram durante a noite.
+  if (triggerType === 'watchdog' || triggerType === 'daily') {
+    const stuckBefore = new Date(Date.now() - 30 * 60 * 1000).toISOString()
+    const { data: stuck } = await supabase
+      .from('campaigns')
+      .select('id, channel, org_id')
+      .eq('status', 'enviando')
+      .is('next_batch_at', null)
+      .lt('updated_at', stuckBefore)
+
+    for (const c of stuck ?? []) {
+      // Reagendar: setar next_batch_at = now() para que o next_batch trigger pegue.
+      // Condições atômicas impedem sobrescrever campanhas que não estão mais travadas.
+      const { data: rescheduled } = await supabase
+        .from('campaigns')
+        .update({ next_batch_at: new Date().toISOString() })
+        .eq('id', c.id)
+        .eq('status', 'enviando')
+        .is('next_batch_at', null)
+        .select('id')
+        .maybeSingle()
+
+      if (rescheduled) {
+        console.log(`[watchdog] campanha ${c.id} reagendada (estava travada em enviando)`)
+      }
+    }
+
+    if (triggerType === 'watchdog') {
+      return new Response(JSON.stringify({ trigger: 'watchdog', rescheduled: (stuck ?? []).length }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+  }
 
   // ── TRIGGER: next_batch — retoma campanhas com next_batch_at chegando ────────
   if (triggerType === 'next_batch') {
