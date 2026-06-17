@@ -1,6 +1,6 @@
 import { useState, useEffect, memo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams, useLocation } from 'react-router-dom'
 import {
   MegaphoneSimple,
   FunnelSimple,
@@ -54,7 +54,10 @@ const statusConfig: Record<CampaignStatus, { label: string; dot: string; bg: str
 export default function CampaignsPage() {
   const { org, isAdmin } = useOrg()
   const qc = useQueryClient()
-  const [showCreate, setShowCreate] = useState(false)
+  const location = useLocation()
+  const [showCreate, setShowCreate] = useState(
+    () => !!(location.state as { openCreate?: boolean } | null)?.openCreate
+  )
   const [prefill, setPrefill] = useState<CampaignPrefill | undefined>()
   const [page, setPage] = useState(0)
   const [sendingIds, setSendingIds] = useState<Set<string>>(new Set())
@@ -74,12 +77,6 @@ export default function CampaignsPage() {
     setSearchParams(prev => { prev.delete('prefill_lead'); return prev }, { replace: true })
   }, [searchParams, setSearchParams])
 
-  // Abre o modal de nova campanha quando vier do onboarding (?create=true)
-  useEffect(() => {
-    if (!searchParams.get('create')) return
-    setShowCreate(true)
-    setSearchParams(prev => { prev.delete('create'); return prev }, { replace: true })
-  }, [searchParams, setSearchParams])
 
   const { data, isLoading } = useQuery<{ campaigns: DbCampaign[]; count: number }>({
     queryKey: ['campaigns', org?.id, page],

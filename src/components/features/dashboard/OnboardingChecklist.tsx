@@ -172,7 +172,8 @@ export function OnboardingChecklist() {
             <span>Perfil: <strong>{selectedNiche.label}</strong></span>
           </div>
           <Link
-            to={`/campaigns?create=true`}
+            to="/campaigns"
+            state={{ openCreate: true }}
             className="text-xs text-blue-600 dark:text-blue-400 font-medium hover:underline flex-shrink-0"
           >
             Criar campanha →
