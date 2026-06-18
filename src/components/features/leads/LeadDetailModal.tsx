@@ -141,39 +141,38 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       return data as boolean
     },
     onMutate: async () => {
-      await qc.cancelQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
-      const snapshot = qc.getQueriesData<{ leads: DbLead[]; total: number }>({
-        predicate: q => isLeadsListQueryKey(q.queryKey),
-      })
-      qc.setQueriesData<{ leads: DbLead[]; total: number }>(
-        { predicate: q => isLeadsListQueryKey(q.queryKey) },
-        (old) => {
-          if (!old || !Array.isArray(old.leads)) return old
-          return {
-            ...old,
-            leads: old.leads.map(l =>
-              l.id === lead.id
-                ? { ...l, is_favorite: !l.is_favorite, favorited_at: !l.is_favorite ? new Date().toISOString() : null }
-                : l
-            ),
-          }
-        },
-      )
-      // Otimismo: badge "Favoritos" na sidebar — reflete antes do RPC responder
+      // A lista deriva is_favorite do cache ['user-lead-favorites'] via userFavSet.
+      // Atualizar só o cache ['leads'] não afeta o que o useMemo renderiza.
+      // Espelhamos exatamente o que o toggleFavMutation de Leads.tsx faz.
+      await qc.cancelQueries({ queryKey: ['user-lead-favorites', user?.id] })
+
+      const prevFavs = qc.getQueryData<{ leadId: string; createdAt: string }[]>(['user-lead-favorites', user?.id]) ?? []
+      const wasFav = lead.is_favorite
+
+      if (wasFav) {
+        qc.setQueryData(['user-lead-favorites', user?.id], prevFavs.filter(f => f.leadId !== lead.id))
+      } else {
+        qc.setQueryData(['user-lead-favorites', user?.id], [{ leadId: lead.id, createdAt: new Date().toISOString() }, ...prevFavs])
+      }
+
+      // Badge "Favoritos" na sidebar
       qc.setQueryData<number>(['leads-favorites-count', lead.org_id], old =>
-        typeof old === 'number' ? Math.max(0, lead.is_favorite ? old - 1 : old + 1) : old
+        typeof old === 'number' ? Math.max(0, wasFav ? old - 1 : old + 1) : old
       )
-      return { snapshot }
+
+      return { prevFavs }
     },
     onSuccess: (newState) => {
       toast.success(newState ? 'Adicionado aos favoritos' : 'Removido dos favoritos')
     },
     onError: (_e, _v, ctx) => {
-      if (ctx?.snapshot) ctx.snapshot.forEach(([key, data]) => qc.setQueryData(key, data))
+      if (ctx?.prevFavs !== undefined) {
+        qc.setQueryData(['user-lead-favorites', user?.id], ctx.prevFavs)
+      }
       toast.error('Erro ao atualizar favorito')
     },
     onSettled: () => {
-      // Refetch garantido — modal mostra estado novo do lead na proxima abertura
+      qc.invalidateQueries({ queryKey: ['user-lead-favorites', user?.id] })
       qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
       qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
       qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
