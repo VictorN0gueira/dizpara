@@ -56,23 +56,32 @@ async function sha256hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
-// Resolve photo_reference → URL permanente do Google CDN (sem API key exposta)
+// Resolve photo_reference → URL permanente no Supabase Storage.
+// As URLs do Google CDN (lh3.googleusercontent.com) expiram em horas.
+// Estratégia: baixar a imagem e fazer upload no bucket lead-photos.
 async function resolvePhotoUrl(photoRef: string, mapsKey: string): Promise<string | null> {
   const photoApiUrl = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`
   try {
-    // Tenta primeiro com redirect:manual para capturar o Location header (302)
-    // sem precisar baixar a imagem
-    const resManual = await fetch(photoApiUrl, { redirect: 'manual' })
-    const location = resManual.headers.get('location') ?? resManual.headers.get('Location')
-    if (location) return location
-
-    // Fallback: Google mudou o comportamento e retorna 200 diretamente.
-    // res.url após seguir os redirects é a URL final do CDN (sem a API key)
-    const res = await fetch(photoApiUrl)
+    const res = await fetch(photoApiUrl, { redirect: 'follow' })
     if (!res.ok) return null
-    const finalUrl = res.url
-    await res.body?.cancel()
-    return finalUrl !== photoApiUrl ? finalUrl : null
+
+    const contentType = res.headers.get('content-type') ?? 'image/jpeg'
+    const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg'
+    // Nome único baseado no photo_reference (40 chars) para deduplicar uploads
+    const fileName = `${photoRef.replace(/[^a-zA-Z0-9_-]/g, '').substring(0, 60)}.${ext}`
+
+    const imageBytes = await res.arrayBuffer()
+    if (imageBytes.byteLength === 0) return null
+
+    const svc = createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
+    const { error: uploadErr } = await svc.storage
+      .from('lead-photos')
+      .upload(fileName, imageBytes, { contentType, upsert: true })
+
+    if (uploadErr) return null
+
+    const { data: urlData } = svc.storage.from('lead-photos').getPublicUrl(fileName)
+    return urlData?.publicUrl ?? null
   } catch {
     return null
   }
