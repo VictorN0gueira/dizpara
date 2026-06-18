@@ -36,7 +36,7 @@ import {
   Trash,
   ShieldCheck,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
 import { AiMessageGenerator } from './AiMessageGenerator'
 import { CampaignContactHealth } from './CampaignContactHealth'
@@ -731,7 +731,7 @@ export function CampaignCreateModal({
         .select('id, name, color, icon, description, lead_group_members(lead_id)')
         .order('name')
       if (error) throw error
-      return (data ?? []) as GroupWithMemberIds[]
+      return (data ?? []) as unknown as GroupWithMemberIds[]
     },
     enabled: step === 2 && !!org?.id,
   })
@@ -826,7 +826,7 @@ export function CampaignCreateModal({
           .from('leads')
           .select(['id', ...cols].join(','))
           .in('id', slice)
-        for (const row of (data ?? []) as Record<string, unknown>[]) {
+        for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
           for (const v of usedTemplateVars) {
             const val = row[VAR_TO_COLUMN[v].col]
             if (val == null || String(val).trim() === '') counts[v]++
@@ -1065,7 +1065,7 @@ export function CampaignCreateModal({
           updatePayload.media_url = uploadedMediaUrl
           updatePayload.media_type = uploadedMediaType
         }
-        const { error: campErr } = await db
+        const { error: campErr } = await supabase
           .from('campaigns')
           .update(updatePayload)
           .eq('id', prefill.id)
@@ -1092,7 +1092,7 @@ export function CampaignCreateModal({
         // então não pode ser chamada diretamente — a SECURITY DEFINER cuida disso.
         // Em modo single-instância: apenas deletar (whatsapp_instance_id escalar é usado).
         if (instanceSplitEntries.length >= 2) {
-          const { error: configEditErr } = await db.rpc('update_campaign_instance_split', {
+          const { error: configEditErr } = await supabase.rpc('update_campaign_instance_split', {
             p_campaign_id: prefill!.id,
             p_entries: instanceSplitEntries.map((entry, sortIdx) => ({
               instance_id: entry.instance_id,
@@ -1105,7 +1105,7 @@ export function CampaignCreateModal({
           if (configEditErr) throw configEditErr
         } else {
           // Modo single-instância — limpar configs multi se existirem
-          const { error: deleteErr } = await db.from('campaign_instance_configs')
+          const { error: deleteErr } = await supabase.from('campaign_instance_configs')
             .delete()
             .eq('campaign_id', prefill!.id)
             .is('step_id', null)
@@ -1144,21 +1144,21 @@ export function CampaignCreateModal({
             email_config_id: s.email_config_id || null,
             whatsapp_instance_id: s.whatsapp_instance_id || null,
             delay_hours: idx === 0 ? 0 : s.delay_hours,
-            delay_condition: idx === 0 ? 'always' : s.delay_condition,
-            status: 'pending',
+            delay_condition: (idx === 0 ? 'always' : s.delay_condition) as import('@/types/database').StepDelayCondition,
+            status: 'pending' as import('@/types/database').CampaignStepStatus,
             media_url: stepMediaUrls[idx]?.url ?? s.media_url ?? null,
             media_type: stepMediaUrls[idx]?.type ?? s.media_type ?? null,
           }))
 
           // Delete steps antigos e re-insere — limpo e simples para rascunho/pausada.
           // Com ON DELETE CASCADE (migration 131), step recipients são deletados junto.
-          const { error: delErr } = await db
+          const { error: delErr } = await supabase
             .from('campaign_steps')
             .delete()
             .eq('campaign_id', prefill.id!)
           if (delErr) throw delErr
 
-          const { data: insertedSteps, error: stepsErr } = await db
+          const { data: insertedSteps, error: stepsErr } = await supabase
             .from('campaign_steps')
             .insert(stepsToUpsert)
             .select('id, step_order')
@@ -1179,13 +1179,13 @@ export function CampaignCreateModal({
               sort_order: sortIdx,
               on_limit_action: s.instance_limit_action ?? 'wait',
             }))
-            const { error: stepConfigErr } = await db.from('campaign_instance_configs').insert(stepConfigRows)
+            const { error: stepConfigErr } = await supabase.from('campaign_instance_configs').insert(stepConfigRows)
             if (stepConfigErr) throw stepConfigErr
           }
 
           // Resetar contadores da campanha: step recipients foram excluídos em cascata
           // e os contadores de progresso não refletem mais nenhum envio real.
-          await db.from('campaigns').update({
+          await supabase.from('campaigns').update({
             sent_count: 0,
             failed_count: 0,
             sent_today: 0,
@@ -1196,7 +1196,7 @@ export function CampaignCreateModal({
       } else {
         // INSERT new campaign
         const firstStep = isSequence ? sequenceSteps[0] : null
-        const { data: campaign, error: campErr } = await db
+        const { data: campaign, error: campErr } = await supabase
           .from('campaigns')
           .insert({
             org_id: org!.id,
@@ -1247,7 +1247,7 @@ export function CampaignCreateModal({
 
           for (let stepIdx = 0; stepIdx < sequenceSteps.length; stepIdx++) {
             const s = sequenceSteps[stepIdx]
-            const { data: stepRow, error: stepErr } = await db
+            const { data: stepRow, error: stepErr } = await supabase
               .from('campaign_steps')
               .insert({
                 campaign_id: campaignId,
@@ -1295,7 +1295,7 @@ export function CampaignCreateModal({
                 on_limit_action: s.instance_limit_action ?? 'wait',
               }))
 
-              const { error: stepConfigErr } = await db
+              const { error: stepConfigErr } = await supabase
                 .from('campaign_instance_configs')
                 .insert(stepConfigRows)
 
@@ -1306,7 +1306,7 @@ export function CampaignCreateModal({
               }
 
               // Limpar whatsapp_instance_id do step em modo multi-instância
-              const { error: clearStepErr } = await db.from('campaign_steps').update({ whatsapp_instance_id: null }).eq('id', stepRow.id)
+              const { error: clearStepErr } = await supabase.from('campaign_steps').update({ whatsapp_instance_id: null }).eq('id', stepRow.id)
               if (clearStepErr) throw clearStepErr
             }
           }
@@ -1315,9 +1315,9 @@ export function CampaignCreateModal({
         const recipients = Array.from(selectedLeads).map((lead_id: string) => ({
           campaign_id: campaignId,
           lead_id,
-          status: 'pendente',
+          status: 'pendente' as import('@/types/database').RecipientStatus,
         }))
-        const { error: recipErr } = await db.from('campaign_recipients').insert(recipients)
+        const { error: recipErr } = await supabase.from('campaign_recipients').insert(recipients)
         if (recipErr) throw recipErr
 
         // Multi-instância: criar campaign_instance_configs quando ≥2 instâncias (campanha simples)
@@ -1347,7 +1347,7 @@ export function CampaignCreateModal({
             on_limit_action: instanceLimitAction,
           }))
 
-          const { error: configErr } = await db
+          const { error: configErr } = await supabase
             .from('campaign_instance_configs')
             .insert(configRows)
 
@@ -1358,7 +1358,7 @@ export function CampaignCreateModal({
           }
 
           // Em modo multi-instância, limpar whatsapp_instance_id da campanha
-          const { error: clearCampaignErr } = await db.from('campaigns').update({ whatsapp_instance_id: null }).eq('id', campaign.id)
+          const { error: clearCampaignErr } = await supabase.from('campaigns').update({ whatsapp_instance_id: null }).eq('id', campaign.id)
           if (clearCampaignErr) throw clearCampaignErr
         }
       }

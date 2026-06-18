@@ -31,7 +31,7 @@ import {
   Plus,
   Trash,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
@@ -167,7 +167,7 @@ export default function CampaignDetailPage() {
         .order('created_at', { ascending: true })
         .limit(3000)
       if (error) throw error
-      return (data ?? []) as RecipientWithLead[]
+      return (data ?? []) as unknown as RecipientWithLead[]
     },
     enabled: !!id,
     // Polling de fallback a cada 30s caso o Realtime caia; desativa quando concluída
@@ -335,7 +335,7 @@ export default function CampaignDetailPage() {
   // andamento podem terminar mas a próxima recursão é bloqueada.
   const pauseMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await db.rpc('pause_campaign', { p_id: id! })
+      const { data, error } = await supabase.rpc('pause_campaign', { p_id: id! })
       if (error) throw new Error(error.message)
       return data as string
     },
@@ -351,7 +351,7 @@ export default function CampaignDetailPage() {
   // processar os recipients que ainda estão 'pendente'.
   const resumeMutation = useMutation({
     mutationFn: async () => {
-      const { error } = await db.rpc('resume_campaign', { p_id: id! })
+      const { error } = await supabase.rpc('resume_campaign', { p_id: id! })
       if (error) throw new Error(error.message)
       // RPC alterou status para 'enviando' no banco — agora dispara a edge function sem aguardar
       const { data: { session } } = await supabase.auth.getSession()
@@ -383,7 +383,7 @@ export default function CampaignDetailPage() {
   // "Disparar" depois pra iniciar de novo.
   const restartMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await db.rpc('restart_campaign', { p_id: id! })
+      const { data, error } = await supabase.rpc('restart_campaign', { p_id: id! })
       if (error) throw new Error(error.message)
       return data as number
     },
@@ -405,7 +405,7 @@ export default function CampaignDetailPage() {
       // UPDATE server-side: processa TODOS os falhou retentáveis, não apenas os 3000 visíveis.
       // error_kind IS NULL = erro desconhecido/temporário → retentável
       const permanentList = Array.from(PERMANENT_ERRORS).join(',')
-      const { error } = await db
+      const { error } = await supabase
         .from('campaign_recipients')
         .update({ status: 'pendente', error_msg: null, error_kind: null })
         .eq('campaign_id', id!)
@@ -417,7 +417,7 @@ export default function CampaignDetailPage() {
       // Se estiver 'enviando', a edge function já está rodando e vai pegar os
       // recipients recém-resetados para pendente na próxima iteração.
       if (campaign?.status !== 'enviando') {
-        await db.from('campaigns').update({ status: 'rascunho' }).eq('id', id!)
+        await supabase.from('campaigns').update({ status: 'rascunho' }).eq('id', id!)
       }
 
       // Fire-and-forget: inicia envio sem aguardar o lote completo
@@ -566,7 +566,7 @@ export default function CampaignDetailPage() {
       // RPC atômica (SECURITY DEFINER): DELETE + INSERT + reset NULL + assign em uma transação.
       // assign_recipients_to_instances é REVOKED de authenticated — não pode ser chamada
       // diretamente; update_campaign_instance_split a chama internamente como dono da função.
-      const { error: rpcErr } = await db.rpc('update_campaign_instance_split', {
+      const { error: rpcErr } = await supabase.rpc('update_campaign_instance_split', {
         p_campaign_id: id,
         p_entries: editEntries.map((e, idx) => ({
           instance_id: e.instance_id,

@@ -10,7 +10,7 @@ import { PipelineStagesSheet } from '@/components/features/pipeline/PipelineStag
 import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
 import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
 import { useOrg } from '@/contexts/OrgContext'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
 import type { DbLead, LeadStatus } from '@/types/database'
 import { invalidateLeads } from '@/lib/invalidate'
@@ -57,7 +57,7 @@ function MobilePipelineColumn({
   const { data, isLoading } = useQuery({
     queryKey: ['pipeline-mobile', orgId, stage.status, search, tagFilter, minScore],
     queryFn: async () => {
-      let q = db
+      let q = supabase
         .from('leads')
         .select('*')
         .eq('org_id', orgId)
@@ -167,7 +167,7 @@ export default function Pipeline() {
 
   const moveLead = useCallback(async (lead: DbLead, newStatus: LeadStatus) => {
     const oldStatus = lead.status
-    await db.from('leads').update({ status: newStatus }).eq('id', lead.id)
+    await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id)
     invalidateLeads(qc)
     // Invalida as colunas afetadas especificamente
     qc.invalidateQueries({ queryKey: ['pipeline', org?.id, oldStatus] })

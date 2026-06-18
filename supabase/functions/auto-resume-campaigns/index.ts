@@ -72,6 +72,18 @@ Deno.serve(async (req) => {
 
       if (rescheduled) {
         console.log(`[watchdog] campanha ${c.id} reagendada (estava travada em enviando)`)
+        // Alertar org sobre campanha travada + reportar ao Sentry
+        await supabase.from('notifications').insert({
+          org_id: c.org_id,
+          title: `Campanha travada — retomada automaticamente`,
+          body: `Uma campanha ficou parada por mais de 30 minutos sem avançar. O sistema a reagendou automaticamente. Se o problema persistir, pause e retome manualmente.`,
+          type: 'warning',
+          link: `/campaigns/${c.id}`,
+        }).catch((e: Error) => console.warn('[watchdog] falha ao inserir notificação:', e.message))
+        await reportToSentry(
+          new Error(`[watchdog] campanha ${c.id} travada em status=enviando sem next_batch_at por >30min`),
+          { functionName: 'auto-resume-campaigns', orgId: c.org_id, extra: { campaign_id: c.id, trigger: 'watchdog' } },
+        )
       }
     }
 

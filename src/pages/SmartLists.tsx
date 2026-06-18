@@ -5,7 +5,7 @@ import {
   FunnelSimple, Plus, Trash, PencilSimple, Users,
   CircleNotch, X, FloppyDisk, Lightning,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { invalidateSmartLists } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
@@ -147,7 +147,7 @@ export default function SmartListsPage() {
   const { data: lists = [], isLoading } = useQuery<DbSmartList[]>({
     queryKey: ['smart-lists', org?.id],
     queryFn: async () => {
-      const { data } = await db.from('smart_lists').select('*').eq('org_id', org!.id).order('created_at', { ascending: false })
+      const { data } = await supabase.from('smart_lists').select('*').eq('org_id', org!.id).order('created_at', { ascending: false })
       return (data ?? []) as DbSmartList[]
     },
     enabled: !!org?.id,
@@ -155,7 +155,7 @@ export default function SmartListsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('smart_lists').delete().eq('id', id)
+      const { error } = await supabase.from('smart_lists').delete().eq('id', id)
       if (error) throw error
     },
     onSuccess: () => { invalidateSmartLists(qc); toast.success('Lista excluída') },
@@ -339,10 +339,10 @@ function SmartListEditor({ initial, onClose, onSaved }: {
     try {
       const payload = { name: name.trim(), color, filters: { operator: 'AND' as const, rules }, org_id: org.id, updated_at: new Date().toISOString() }
       if (initial) {
-        const { error } = await db.from('smart_lists').update(payload).eq('id', initial.id)
+        const { error } = await supabase.from('smart_lists').update(payload).eq('id', initial.id)
         if (error) throw error
       } else {
-        const { error } = await db.from('smart_lists').insert(payload)
+        const { error } = await supabase.from('smart_lists').insert(payload)
         if (error) throw error
       }
       toast.success(initial ? 'Lista atualizada' : 'Smart list criada')

@@ -53,6 +53,7 @@ BEGIN
 END;
 $$;
 
+REVOKE EXECUTE ON FUNCTION public.trigger_watchdog_stuck_campaigns() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.trigger_watchdog_stuck_campaigns() TO service_role;
 
 -- Agendar watchdog a cada 5 minutos

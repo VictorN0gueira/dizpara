@@ -7,7 +7,7 @@ import {
   CheckSquare, Square, UsersThree, PencilSimple,
   WarningCircle, CaretLeft, CaretRight,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { invalidateGroups } from '@/lib/invalidate'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
@@ -192,7 +192,7 @@ function AddLeadsDialog({
       const rows = [...selected].map(lead_id => ({
         group_id: group.id, lead_id, org_id: org!.id,
       }))
-      const { error } = await db.from('lead_group_members').insert(rows)
+      const { error } = await supabase.from('lead_group_members').insert(rows)
       if (error) throw new Error(error.message)
     },
     onSuccess: () => {
@@ -464,14 +464,14 @@ export default function LeadGroupDetailPage() {
         .eq('group_id', id!)
         .order('added_at', { ascending: false })
       if (error) throw error
-      return (data ?? []) as MemberWithLead[]
+      return (data ?? []) as unknown as MemberWithLead[]
     },
     enabled: !!id,
   })
 
   const removeMutation = useMutation({
     mutationFn: async (memberId: string) => {
-      const { error } = await db.from('lead_group_members').delete().eq('id', memberId)
+      const { error } = await supabase.from('lead_group_members').delete().eq('id', memberId)
       if (error) throw new Error(error.message)
     },
     onSuccess: () => {
@@ -484,7 +484,7 @@ export default function LeadGroupDetailPage() {
 
   const bulkRemoveMutation = useMutation({
     mutationFn: async (memberIds: string[]) => {
-      const { error } = await db.from('lead_group_members').delete().in('id', memberIds)
+      const { error } = await supabase.from('lead_group_members').delete().in('id', memberIds)
       if (error) throw new Error(error.message)
     },
     onSuccess: () => {

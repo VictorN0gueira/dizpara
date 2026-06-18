@@ -30,7 +30,7 @@ import {
   Info,
   UserPlus,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
 import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
 import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
@@ -74,13 +74,28 @@ interface CsvRow {
 
 const MAX_CSV_ROWS = 5_000
 
-function parseCSV(text: string): CsvRow[] {
+// Detecta automaticamente o delimitador da primeira linha do CSV.
+// Conta ocorrências de ',', ';' e '\t' fora de aspas e usa o mais frequente.
+function detectDelimiter(firstLine: string): string {
+  const counts: Record<string, number> = { ',': 0, ';': 0, '\t': 0 }
+  let inQ = false
+  for (const c of firstLine) {
+    if (c === '"') { inQ = !inQ; continue }
+    if (!inQ && c in counts) counts[c]++
+  }
+  const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]
+  return best[1] > 0 ? best[0] : ','
+}
+
+function parseCSV(text: string): { rows: CsvRow[]; delimiter: string } {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
-  if (lines.length < 2) return []
+  if (lines.length < 2) return { rows: [], delimiter: ',' }
   // Limite de linhas para evitar DoS e esgotar cota do plano acidentalmente
   if (lines.length - 1 > MAX_CSV_ROWS) {
     throw new Error(`O arquivo tem mais de ${MAX_CSV_ROWS.toLocaleString('pt-BR')} linhas. Divida em arquivos menores.`)
   }
+
+  const delimiter = detectDelimiter(lines[0])
 
   function splitLine(line: string): string[] {
     const result: string[] = []
@@ -88,7 +103,7 @@ function parseCSV(text: string): CsvRow[] {
     for (let i = 0; i < line.length; i++) {
       const c = line[i]
       if (c === '"') { if (inQ && line[i + 1] === '"') { cur += '"'; i++ } else inQ = !inQ }
-      else if (c === ',' && !inQ) { result.push(cur.trim()); cur = '' }
+      else if (c === delimiter && !inQ) { result.push(cur.trim()); cur = '' }
       else cur += c
     }
     result.push(cur.trim())
@@ -102,12 +117,13 @@ function parseCSV(text: string): CsvRow[] {
   const sanitizeCell = (v: string) =>
     /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
 
-  return lines.slice(1).filter(l => l.trim()).map(line => {
+  const rows = lines.slice(1).filter(l => l.trim()).map(line => {
     const cells = splitLine(line).map(sanitizeCell)
     const row: CsvRow = { name: '', email: '', phone: '', category: '', address: '', city: '', state: '', website: '', rating: '', status: '', tags: '' }
     colKeys.forEach((key, i) => { if (key && cells[i] !== undefined) row[key] = cells[i] })
     return row
   }).filter(r => r.name.trim())
+  return { rows, delimiter }
 }
 
 // ── CSV Import Modal ────────────────────────────────────────────────────────
@@ -132,6 +148,7 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
   const { org } = useOrg()
   const [rows, setRows] = useState<CsvRow[]>([])
   const [fileName, setFileName] = useState('')
+  const [detectedDelimiter, setDetectedDelimiter] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
   const [done, setDone] = useState<{ inserted: number; skipped: number } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -145,17 +162,25 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
     setFileName(file.name)
     const reader = new FileReader()
     reader.onload = e => {
-      const text = e.target?.result as string
+      const buffer = e.target?.result as ArrayBuffer
       try {
-        const parsed = parseCSV(text)
+        // Tenta UTF-8 primeiro; se houver caractere de substituição (U+FFFD),
+        // re-decodifica com Windows-1252 (padrão do Excel no Brasil).
+        let text = new TextDecoder('utf-8').decode(buffer)
+        if (text.includes('�')) {
+          text = new TextDecoder('windows-1252').decode(buffer)
+        }
+        const { rows: parsed, delimiter } = parseCSV(text)
         setRows(parsed)
+        setDetectedDelimiter(delimiter)
         setDone(null)
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Erro ao processar o arquivo CSV.')
         setRows([])
+        setDetectedDelimiter(null)
       }
     }
-    reader.readAsText(file, 'UTF-8')
+    reader.readAsArrayBuffer(file)
   }
 
   async function doImport() {
@@ -191,7 +216,7 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
         custom_fields: {},
       }))
 
-      const { data, error } = await (db as any)
+      const { data, error } = await supabase
         .from('leads')
         .upsert(batch, { onConflict: 'org_id,source,source_id', ignoreDuplicates: true })
         .select('id')
@@ -199,7 +224,7 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
       if (error) {
         // Fallback: insert individualmente para registrar o que passou/falhou
         for (const row of batch) {
-          const { error: e2 } = await (db as any).from('leads').insert(row)
+          const { error: e2 } = await supabase.from('leads').insert(row)
           if (e2) skipped++; else inserted++
         }
       } else {
@@ -282,9 +307,14 @@ function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
               {/* Preview */}
               {rows.length > 0 && (
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-sm">
+                  <div className="flex items-center gap-2 text-sm flex-wrap">
                     <CheckCircle size={14} className="text-green-500 flex-shrink-0" />
                     <span><strong>{rows.length}</strong> leads encontrados no arquivo</span>
+                    {detectedDelimiter && (
+                      <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded font-mono">
+                        separador: {detectedDelimiter === ',' ? 'vírgula' : detectedDelimiter === ';' ? 'ponto-e-vírgula' : 'tab'}
+                      </span>
+                    )}
                   </div>
                   <div className="max-h-36 overflow-y-auto rounded-xl border text-xs">
                     <table className="w-full">
@@ -358,7 +388,7 @@ function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () => void; 
       })
       const data = await res.json()
       if (!res.ok) { setFetchErr(data.error ?? 'Erro ao buscar planilha'); return }
-      const parsed = parseCSV(data.csv as string)
+      const { rows: parsed } = parseCSV(data.csv as string)
       if (parsed.length === 0) { setFetchErr('Nenhum lead encontrado. A planilha precisa ter uma coluna "nome" ou "name".'); return }
       setRows(parsed)
     } catch {
@@ -397,10 +427,10 @@ function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () => void; 
         })(),
         custom_fields: {},
       }))
-      const { data, error } = await (db as any).from('leads').upsert(batch, { onConflict: 'org_id,source,source_id', ignoreDuplicates: true }).select('id')
+      const { data, error } = await supabase.from('leads').upsert(batch, { onConflict: 'org_id,source,source_id', ignoreDuplicates: true }).select('id')
       if (error) {
         for (const row of batch) {
-          const { error: e2 } = await (db as any).from('leads').insert(row)
+          const { error: e2 } = await supabase.from('leads').insert(row)
           if (e2) skipped++; else inserted++
         }
       } else {
@@ -692,21 +722,23 @@ export default function LeadsPage() {
   const deepLinkId = urlParams.get('id')
   useEffect(() => {
     if (!deepLinkId || !org?.id) return
+    let cancelled = false
     // Remove o param da URL imediatamente para não reabrir no F5
     const np = new URLSearchParams(urlParams)
     np.delete('id')
     setUrlParams(np, { replace: true })
     // Busca o lead por ID e abre o modal de detalhe
-    ;(db as any)
+    supabase
       .from('leads')
       .select('*')
       .eq('id', deepLinkId)
       .eq('org_id', org.id)
       .single()
       .then(({ data }: { data: DbLead | null }) => {
-        if (data) setViewingLead(data)
+        if (!cancelled && data) setViewingLead(data)
       })
-  }, [deepLinkId, org?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { cancelled = true }
+  }, [deepLinkId, org?.id, setUrlParams])
 
   const { data: allTagsData } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
@@ -828,7 +860,7 @@ export default function LeadsPage() {
       const { data: leads, error } = await q
       if (error) throw error
 
-      const raw = (leads ?? []) as DbLead[]
+      const raw = (leads ?? []) as unknown as DbLead[]
       return { leads: raw.slice(0, PAGE_SIZE), total: count ?? 0, hasMore: raw.length > PAGE_SIZE }
     },
     staleTime: 30_000,
@@ -853,7 +885,7 @@ export default function LeadsPage() {
 
   const toggleFavMutation = useMutation({
     mutationFn: async (leadId: string) => {
-      const { data, error } = await db.rpc('toggle_lead_favorite', { p_lead_id: leadId })
+      const { data, error } = await supabase.rpc('toggle_lead_favorite', { p_lead_id: leadId })
       if (error) throw error
       return data as boolean
     },
@@ -892,7 +924,7 @@ export default function LeadsPage() {
   const { data: scoreStats } = useQuery<{ avg: number; total: number }>({
     queryKey: ['leads-score-stats', org?.id],
     queryFn: async () => {
-      const { data, error } = await db.rpc('lead_score_stats')
+      const { data, error } = await supabase.rpc('lead_score_stats')
       if (error) throw error
       return { avg: data?.avg ?? 0, total: data?.total ?? 0 }
     },
@@ -955,7 +987,7 @@ export default function LeadsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
-      const { error } = await db.from('leads').delete().in('id', ids)
+      const { error } = await supabase.from('leads').delete().in('id', ids)
       if (error) throw error
     },
     onMutate: async (ids) => {
@@ -988,7 +1020,7 @@ export default function LeadsPage() {
 
   const updateStatusMutation = useMutation({
     mutationFn: async ({ ids, status }: { ids: string[]; status: LeadStatus }) => {
-      const { error } = await db.from('leads').update({ status }).in('id', ids)
+      const { error } = await supabase.from('leads').update({ status }).in('id', ids)
       if (error) throw error
     },
     onSuccess: () => {
@@ -1002,7 +1034,7 @@ export default function LeadsPage() {
   const bulkTagMutation = useMutation({
     mutationFn: async ({ action, ids, tags }: { action: 'add' | 'remove'; ids: string[]; tags: string[] }) => {
       const fn = action === 'add' ? 'bulk_add_tags' : 'bulk_remove_tags'
-      const { data, error } = await db.rpc(fn, { p_lead_ids: ids, p_tags: tags })
+      const { data, error } = await supabase.rpc(fn, { p_lead_ids: ids, p_tags: tags })
       if (error) throw error
       return { count: (data ?? 0) as number, action }
     },
@@ -1065,7 +1097,7 @@ export default function LeadsPage() {
         if (minScore > 0) q = q.gte('lead_score', minScore)
         const { data: allLeads, error } = await q
         if (error) throw error
-        target = (allLeads ?? []) as DbLead[]
+        target = (allLeads ?? []) as unknown as DbLead[]
       }
 
       if (target.length === 0) {
@@ -1473,7 +1505,7 @@ export default function LeadsPage() {
                         : selectedLeads.filter(l => !l.assigned_to || l.assigned_to === user.id).map(l => l.id)
 
                       if (toAssign.length > 0) {
-                        await db.from('leads').update({ assigned_to: user.id }).in('id', toAssign)
+                        await supabase.from('leads').update({ assigned_to: user.id }).in('id', toAssign)
                         invalidateLeads(qc)
                       }
 

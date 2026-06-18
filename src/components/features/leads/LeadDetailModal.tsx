@@ -12,7 +12,7 @@ import {
   ProhibitInset, ArrowCounterClockwise,
   FileText, Buildings, IdentificationCard, Sparkle,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
@@ -113,7 +113,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const saveNotesMutation = useMutation({
     mutationFn: async () => {
       const trimmed = notes.trim()
-      const { error } = await db
+      const { error } = await supabase
         .from('leads')
         .update({ notes: trimmed || null })
         .eq('id', lead.id)
@@ -136,7 +136,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 
   const toggleFavMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await db.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
+      const { data, error } = await supabase.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
       if (error) throw error
       return data as boolean
     },
@@ -204,7 +204,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       const update = channel === 'email'
         ? { unsubscribed_email: false, unsubscribed_at: null, unsubscribed_reason: null }
         : { unsubscribed_whatsapp: false, unsubscribed_at: null, unsubscribed_reason: null }
-      const { error } = await db.from('leads').update(update).eq('id', lead.id)
+      const { error } = await supabase.from('leads').update(update).eq('id', lead.id)
       if (error) throw error
     },
     onSuccess: (_d, channel) => {
@@ -551,7 +551,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                       onClick={async () => {
                         if (!user?.id) return
                         setLocalAssignedTo(user.id)
-                        const { error } = await db.from('leads').update({ assigned_to: user.id }).eq('id', lead.id)
+                        const { error } = await supabase.from('leads').update({ assigned_to: user.id }).eq('id', lead.id)
                         if (error) {
                           setLocalAssignedTo(lead.assigned_to ?? null)
                           toast.error('Não foi possível atribuir o lead.')
@@ -575,7 +575,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                       onValueChange={async (val) => {
                         const newVal = val === 'none' ? null : val
                         setLocalAssignedTo(newVal)
-                        const { error } = await db.from('leads').update({ assigned_to: newVal }).eq('id', lead.id)
+                        const { error } = await supabase.from('leads').update({ assigned_to: newVal }).eq('id', lead.id)
                         if (error) {
                           setLocalAssignedTo(lead.assigned_to ?? null)
                           toast.error('Erro ao atribuir lead.')

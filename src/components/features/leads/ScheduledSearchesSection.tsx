@@ -5,7 +5,7 @@ import {
   ClockCounterClockwise, CheckCircle, XCircle, CircleNotch, X,
   ArrowRight, MapPin, Trash,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { invalidateLeads } from '@/lib/invalidate'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
@@ -77,7 +77,7 @@ export function ScheduledSearchesSection() {
 
   const cancelMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('scheduled_searches')
+      const { error } = await supabase.from('scheduled_searches')
         .update({ status: 'canceled' })
         .eq('id', id)
         .eq('status', 'pending')
@@ -92,7 +92,7 @@ export function ScheduledSearchesSection() {
 
   const dismissMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('scheduled_searches')
+      const { error } = await supabase.from('scheduled_searches')
         .update({ viewed_at: new Date().toISOString() })
         .eq('id', id)
       if (error) throw error

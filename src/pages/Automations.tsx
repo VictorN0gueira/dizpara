@@ -32,7 +32,7 @@ import {
   CaretDown,
   CaretUp,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
@@ -312,6 +312,11 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
       toast.error('Selecione uma data e horário para o gatilho agendado'); return
     }
 
+    // Normaliza skip_bulk_import: default 'true' para lead_created se não definido explicitamente
+    const normalizedConditions = eventType === 'lead_created'
+      ? { ...conditions, skip_bulk_import: conditions.skip_bulk_import ?? 'true' }
+      : conditions
+
     // Constrói array de ações
     const actionsArr: TriggerAction[] = selectedActions.map(at => ({
       action_type: at,
@@ -328,15 +333,15 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
         action_type: firstAction.action_type,
         action_payload: firstAction.action_payload,
         actions: actionsArr,
-        conditions,
+        conditions: normalizedConditions,
       }
 
       if (isEdit) {
-        const { error } = await db.from('triggers').update(payload).eq('id', initial!.id)
+        const { error } = await supabase.from('triggers').update(payload).eq('id', initial!.id)
         if (error) throw error
         toast.success('Gatilho atualizado!')
       } else {
-        const { error } = await db.from('triggers').insert({
+        const { error } = await supabase.from('triggers').insert({
           org_id: org!.id,
           ...payload,
           enabled: true,
@@ -436,6 +441,42 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                     <p className="text-[10px] text-muted-foreground">
                       Este evento dispara quando outro gatilho executa a ação &ldquo;Adicionar tag&rdquo;.
                     </p>
+                  </div>
+                </div>
+              )}
+
+              {eventType === 'lead_created' && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border bg-muted/30">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Info size={14} className="text-muted-foreground flex-shrink-0" weight="fill" />
+                      <div>
+                        <p className="text-xs font-semibold">Ignorar importações em lote</p>
+                        <p className="text-[10px] text-muted-foreground">Evita disparar este gatilho para cada lead de uma importação CSV</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConditions(p => ({
+                        ...p,
+                        skip_bulk_import: p.skip_bulk_import === 'false' ? 'true' : 'false',
+                      }))}
+                      className={[
+                        'relative inline-flex h-5 w-9 flex-shrink-0 rounded-full border-2 border-transparent transition-colors duration-200',
+                        (conditions.skip_bulk_import ?? 'true') !== 'false'
+                          ? 'bg-brand-blue'
+                          : 'bg-muted-foreground/30',
+                      ].join(' ')}
+                      role="switch"
+                      aria-checked={(conditions.skip_bulk_import ?? 'true') !== 'false'}
+                    >
+                      <span
+                        className={[
+                          'pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow transform transition duration-200',
+                          (conditions.skip_bulk_import ?? 'true') !== 'false' ? 'translate-x-4' : 'translate-x-0',
+                        ].join(' ')}
+                      />
+                    </button>
                   </div>
                 </div>
               )}
@@ -900,7 +941,7 @@ export default function AutomationsPage() {
 
   const toggleMutation = useMutation({
     mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
-      const { error } = await db.from('triggers').update({ enabled }).eq('id', id)
+      const { error } = await supabase.from('triggers').update({ enabled }).eq('id', id)
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['triggers'] }),
@@ -909,7 +950,7 @@ export default function AutomationsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('triggers').delete().eq('id', id)
+      const { error } = await supabase.from('triggers').delete().eq('id', id)
       if (error) throw error
     },
     onSuccess: () => {

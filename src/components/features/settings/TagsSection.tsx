@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import {
   Tag as TagIcon, PencilSimple, Trash, Check, X, CircleNotch, Plus,
 } from '@phosphor-icons/react'
-import { db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { fetchOrgTagsWithCounts } from '@/lib/tags'
 import { invalidateSmartLists } from '@/lib/invalidate'
 import { useOrg } from '@/contexts/OrgContext'
@@ -43,7 +43,7 @@ export function TagsSection() {
       // Checa duplicata case-insensitive ANTES do insert pra dar mensagem amigável
       const existsLocal = tags.some(t => t.tag.toLowerCase() === trimmed.toLowerCase())
       if (existsLocal) throw new Error('Essa tag já existe')
-      const { error } = await db.from('tags').insert({ org_id: org!.id, name: trimmed })
+      const { error } = await supabase.from('tags').insert({ org_id: org!.id, name: trimmed })
       if (error) {
         // 23505 = unique violation
         if (error.code === '23505') throw new Error('Essa tag já existe')
@@ -61,8 +61,8 @@ export function TagsSection() {
 
   const renameMutation = useMutation({
     mutationFn: async ({ oldName, newName }: { oldName: string; newName: string }) => {
-      // RPC custom não está no Database generic — usa db (any) pra contornar o tipo
-      const { data, error } = await db.rpc('rename_tag', { p_old: oldName, p_new: newName })
+      // RPC custom não está no Database generic — usa cast cirúrgico (supabase as any) pra contornar o tipo
+      const { data, error } = await supabase.rpc('rename_tag', { p_old: oldName, p_new: newName })
       if (error) throw error
       return (data ?? 0) as number
     },
@@ -76,7 +76,7 @@ export function TagsSection() {
 
   const deleteMutation = useMutation({
     mutationFn: async (tag: string) => {
-      const { data, error } = await db.rpc('delete_tag', { p_tag: tag })
+      const { data, error } = await supabase.rpc('delete_tag', { p_tag: tag })
       if (error) throw error
       return { count: (data ?? 0) as number, tag }
     },

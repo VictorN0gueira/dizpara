@@ -6,7 +6,7 @@ import {
   Pause, Play, Storefront, Star, Clock, Warning, Phone, Globe, Broadcast,
   CaretLeft, CaretRight, PencilSimple,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -115,9 +115,9 @@ export default function RadarPage() {
     queryKey: ['radar-monitors', orgId],
     enabled: !!orgId,
     queryFn: async (): Promise<Monitor[]> => {
-      const { data, error } = await db.from('radar_monitors')
+      const { data, error } = await supabase.from('radar_monitors')
         .select('id, query, location, max_per_scan, scan_interval_days, active, last_scan_at, created_at')
-        .eq('org_id', orgId)
+        .eq('org_id', orgId!)
         .order('created_at', { ascending: false })
       if (error) throw error
       return data ?? []
@@ -128,14 +128,14 @@ export default function RadarPage() {
     queryKey: ['radar-opportunities', orgId],
     enabled: !!orgId,
     queryFn: async (): Promise<Opportunity[]> => {
-      const { data, error } = await db.from('leads')
+      const { data, error } = await supabase.from('leads')
         .select('id, name, phone, website, rating, category, city, state, radar_monitor_id, created_at')
-        .eq('org_id', orgId)
+        .eq('org_id', orgId!)
         .eq('radar_status', 'pendente')
         .order('created_at', { ascending: false })
         .limit(200)
       if (error) throw error
-      return data ?? []
+      return (data ?? []) as unknown as Opportunity[]
     },
   })
 
@@ -158,7 +158,7 @@ export default function RadarPage() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'radar_monitors', filter: `org_id=eq.${orgId}` },
         () => qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] }))
       .subscribe()
-    return () => { supabase.removeChannel(channel) }
+    return () => { channel.unsubscribe(); supabase.removeChannel(channel) }
   }, [orgId, qc])
 
   const activeCount = (monitors ?? []).filter(m => m.active).length
@@ -175,8 +175,8 @@ export default function RadarPage() {
       // em uma cidade. Para vários, crie monitores separados.
       if (q.includes(',') || loc.includes(','))
         throw new Error('Use um nicho e uma cidade por monitor (sem vírgulas). Crie monitores separados para mais.')
-      const { error } = await db.from('radar_monitors').insert({
-        org_id: orgId, created_by: user?.id ?? null,
+      const { error } = await supabase.from('radar_monitors').insert({
+        org_id: orgId!, created_by: user?.id ?? null,
         query: q, location: loc, max_per_scan: maxPerScan, active: true,
         scan_interval_days: FREQ_DAYS[frequency],
       })
@@ -198,7 +198,7 @@ export default function RadarPage() {
 
   const toggleMonitor = useMutation({
     mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
-      const { error } = await db.from('radar_monitors').update({ active }).eq('id', id).eq('org_id', orgId)
+      const { error } = await supabase.from('radar_monitors').update({ active }).eq('id', id).eq('org_id', orgId!)
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] }),
@@ -212,7 +212,7 @@ export default function RadarPage() {
 
   const deleteMonitor = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('radar_monitors').delete().eq('id', id).eq('org_id', orgId)
+      const { error } = await supabase.from('radar_monitors').delete().eq('id', id).eq('org_id', orgId!)
       if (error) throw error
     },
     onSuccess: () => { toast.success('Monitor removido'); qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] }) },
@@ -224,9 +224,9 @@ export default function RadarPage() {
       if (!q || !loc) throw new Error('Preencha o nicho e a cidade.')
       if (q.includes(',') || loc.includes(','))
         throw new Error('Use um nicho e uma cidade por monitor (sem vírgulas).')
-      const { error } = await db.from('radar_monitors')
+      const { error } = await supabase.from('radar_monitors')
         .update({ query: q, location: loc, max_per_scan: maxPerScan, scan_interval_days: FREQ_DAYS[frequency] })
-        .eq('id', id).eq('org_id', orgId)
+        .eq('id', id).eq('org_id', orgId!)
       if (error) throw error
     },
     onSuccess: () => {
@@ -250,7 +250,7 @@ export default function RadarPage() {
 
   const acceptOpps = useMutation({
     mutationFn: async (ids: string[]) => {
-      const { data, error } = await db.rpc('radar_accept_opportunity', { p_lead_ids: ids })
+      const { data, error } = await supabase.rpc('radar_accept_opportunity', { p_lead_ids: ids })
       if (error) throw error
       return Number(data ?? 0)
     },
@@ -264,7 +264,7 @@ export default function RadarPage() {
 
   const archiveOpps = useMutation({
     mutationFn: async (ids: string[]) => {
-      const { data, error } = await db.rpc('radar_archive_opportunity', { p_lead_ids: ids })
+      const { data, error } = await supabase.rpc('radar_archive_opportunity', { p_lead_ids: ids })
       if (error) throw error
       return Number(data ?? 0)
     },

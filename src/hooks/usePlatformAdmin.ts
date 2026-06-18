@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 
 /**
@@ -12,7 +12,7 @@ export function usePlatformAdmin() {
   return useQuery<boolean>({
     queryKey: ['platform-admin', user?.id],
     queryFn: async () => {
-      const { data, error } = await db.rpc('is_platform_admin')
+      const { data, error } = await supabase.rpc('is_platform_admin')
       if (error) return false
       return data === true
     },

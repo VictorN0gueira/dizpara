@@ -287,6 +287,7 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
     .select('*')
     .eq('event_type', 'scheduled')
     .eq('enabled', true)
+    .limit(50)
 
   if (!triggers?.length) return
 
@@ -817,6 +818,7 @@ async function actionAiQualifyLead(
           weekly_limit: quota.limit,
           plan: quota.plan,
         }),
+        signal: AbortSignal.timeout(10_000),
       }).catch((e: unknown) => console.error('[ai_qualify_lead] email ai_quota_exhausted erro:', e))
     }
     return

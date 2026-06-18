@@ -701,6 +701,7 @@ Deno.serve(async (req) => {
 
       // Loop de envio para esta instância (mesmo código do modo legado, com instData)
       let instConsecFailures = 0
+      let instMsgsSinceLastCheck = 0
       const sentLeadIdsMulti: string[] = []
       for (let i = 0; i < filteredRecipientsMulti.length; i++) {
         const recipient = filteredRecipientsMulti[i]
@@ -914,6 +915,20 @@ Deno.serve(async (req) => {
               type: 'warning',
               link: `/campaigns/${campaign_id}`,
             })
+            break
+          }
+        }
+
+        // ── Pausa cooperativa: verifica status a cada N mensagens ──────────
+        instMsgsSinceLastCheck++
+        if (instMsgsSinceLastCheck >= PAUSE_CHECK_INTERVAL) {
+          instMsgsSinceLastCheck = 0
+          const { data: freshStatusMulti } = await supabase
+            .from('campaigns')
+            .select('status')
+            .eq('id', campaign_id)
+            .single()
+          if (freshStatusMulti?.status === 'pausada') {
             break
           }
         }
@@ -1220,6 +1235,12 @@ Deno.serve(async (req) => {
   // já que batchSize=1). Circuit-breaker de saúde do número.
   let consecFailures = ((campaign as Record<string, unknown>).consecutive_failures as number) ?? 0
 
+  // Número de mensagens enviadas/tentadas desde o último status-check.
+  // A cada PAUSE_CHECK_INTERVAL mensagens, relemos o status do banco para
+  // detectar se o admin pausou a campanha enquanto o batch estava rodando.
+  const PAUSE_CHECK_INTERVAL = 5
+  let msgsSinceLastCheck = 0
+
   const sentLeadIdsLegacy: string[] = []
   for (let i = 0; i < filteredRecipients.length; i++) {
     const recipient = filteredRecipients[i]
@@ -1523,6 +1544,22 @@ Deno.serve(async (req) => {
       }
       // Persiste a contagem incremental pra próxima invocação enxergar
       await supabase.from('campaigns').update({ consecutive_failures: consecFailures }).eq('id', campaign_id)
+    }
+
+    // ── Pausa cooperativa: verifica status a cada N mensagens ────────────────
+    // Detecta o clique em "Pausar" do admin enquanto o batch está rodando —
+    // sem isso, o batch continuaria até o fim mesmo após o pauseMutation.
+    msgsSinceLastCheck++
+    if (msgsSinceLastCheck >= PAUSE_CHECK_INTERVAL) {
+      msgsSinceLastCheck = 0
+      const { data: freshStatus } = await supabase
+        .from('campaigns')
+        .select('status')
+        .eq('id', campaign_id)
+        .single()
+      if (freshStatus?.status === 'pausada') {
+        break
+      }
     }
 
     // ── Delay anti-ban entre mensagens (não aplica após a última do lote) ─────

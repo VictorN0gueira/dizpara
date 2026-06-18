@@ -5,7 +5,7 @@ import { ArrowCounterClockwise, FloppyDisk, X } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import type { LeadStatus } from '@/types/database'
 import type { PipelineStage } from './KanbanBoard'
 
@@ -83,7 +83,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
         color: s.color,
         position: s.position,
       }))
-      const { error } = await db.from('pipeline_stages').upsert(rows, { onConflict: 'org_id,status' })
+      const { error } = await supabase.from('pipeline_stages').upsert(rows, { onConflict: 'org_id,status' })
       if (error) throw error
     },
     onSuccess: () => {

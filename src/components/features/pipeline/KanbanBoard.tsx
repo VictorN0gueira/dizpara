@@ -14,7 +14,7 @@ import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { KanbanColumn } from './KanbanColumn'
 import { KanbanCardOverlay } from './KanbanCard'
-import { db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import type { DbLead, LeadStatus } from '@/types/database'
 
 export interface PipelineStage {
@@ -110,7 +110,7 @@ export function KanbanBoard({
     })
 
     try {
-      const { error } = await db.from('leads').update({ status: newStatus }).eq('id', lead.id).eq('org_id', orgId)
+      const { error } = await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id).eq('org_id', orgId)
       if (error) throw error
       // Sincroniza com o servidor em background após sucesso
       qc.invalidateQueries({ queryKey: ['pipeline', orgId, lead.status] })

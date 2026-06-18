@@ -1,4 +1,4 @@
-import { useState, useEffect, memo } from 'react'
+import { useState, useEffect, useRef, memo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams, useLocation } from 'react-router-dom'
 import {
@@ -27,7 +27,7 @@ import {
   Pause,
   ArrowsClockwise,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
 import { useOrg } from '@/contexts/OrgContext'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
@@ -67,6 +67,8 @@ export default function CampaignsPage() {
   const { data: teamMembers = [] } = useTeamMembers()
 
   const [viewMode, setViewMode] = useState<'lista' | 'comparativo'>('lista')
+  const pageRef = useRef(page)
+  useEffect(() => { pageRef.current = page }, [page])
 
   // Abre o modal pré-preenchido quando vier de "Agendar mensagem individual" no lead
   useEffect(() => {
@@ -138,7 +140,7 @@ export default function CampaignsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.rpc('delete_campaign', { p_campaign_id: id })
+      const { error } = await supabase.rpc('delete_campaign', { p_campaign_id: id })
       if (error) throw error
     },
     onSuccess: () => {
@@ -204,7 +206,7 @@ export default function CampaignsPage() {
 
   const resumeMutation = useMutation({
     mutationFn: async (campaign: DbCampaign) => {
-      const { error } = await db.rpc('resume_campaign', { p_id: campaign.id })
+      const { error } = await supabase.rpc('resume_campaign', { p_id: campaign.id })
       if (error) throw error
       const isSeq = campaign.campaign_type === 'sequence'
       // Sequências: o RPC já muda status para 'enviando' e o advance-sequence cron
@@ -245,7 +247,7 @@ export default function CampaignsPage() {
 
   const pauseMutation = useMutation({
     mutationFn: async (campaign: DbCampaign) => {
-      const { error } = await db.rpc('pause_campaign', { p_id: campaign.id })
+      const { error } = await supabase.rpc('pause_campaign', { p_id: campaign.id })
       if (error) throw error
     },
     onMutate: (campaign) => {
@@ -280,7 +282,7 @@ export default function CampaignsPage() {
       }, (payload) => {
         const updated = payload.new as DbCampaign
         qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
-          ['campaigns', org.id, page],
+          ['campaigns', org.id, pageRef.current],
           old => old
             ? { ...old, campaigns: old.campaigns.map(c => c.id === updated.id ? { ...c, ...updated } : c) }
             : old
@@ -297,7 +299,7 @@ export default function CampaignsPage() {
       })
       .subscribe()
     return () => { supabase.removeChannel(channel) }
-  }, [org?.id, page, qc])
+  }, [org?.id, qc])
 
   function handleDuplicate(c: DbCampaign) {
     setPrefill({

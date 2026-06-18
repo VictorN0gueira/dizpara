@@ -37,6 +37,27 @@ Deno.serve(async (req) => {
     const { data: { user }, error: authError } = await userClient.auth.getUser()
     if (authError || !user) throw new Error('Sessão inválida')
 
+    // Reautenticação obrigatória — exige senha atual para prevenir deleção
+    // por sessão sequestrada. Valida credenciais via /auth/v1/token antes
+    // de executar qualquer operação destrutiva.
+    const body = await req.json().catch(() => ({}))
+    const { password } = body as { password?: string }
+    if (!password) throw new Error('Senha obrigatória para confirmar exclusão de conta')
+
+    if (!user.email) throw new Error('Usuário sem e-mail — não é possível reautenticar')
+
+    const reauthRes = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        'apikey': anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email: user.email, password }),
+    })
+    if (!reauthRes.ok) {
+      throw new Error('Senha incorreta — não foi possível confirmar a exclusão de conta')
+    }
+
     const adminClient = createClient(supabaseUrl, serviceKey)
 
     // Busca perfil antes de qualquer deleção — necessário para email e Stripe cancel

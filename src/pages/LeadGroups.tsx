@@ -11,7 +11,7 @@ import {
   Plus, PencilSimple, Trash, ArrowRight, X, Check,
   MagnifyingGlass, FolderOpen, ChartBar, TrendUp,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { invalidateGroups } from '@/lib/invalidate'
 import { ColorPickerTrigger } from '@/components/ui/color-picker'
 
@@ -123,10 +123,10 @@ export function GroupFormDialog({
   const mutation = useMutation({
     mutationFn: async (data: GroupForm) => {
       if (initial) {
-        const { error } = await db.from('lead_groups').update(data).eq('id', initial.id)
+        const { error } = await supabase.from('lead_groups').update(data).eq('id', initial.id)
         if (error) throw new Error(error.message)
       } else {
-        const { error } = await db.from('lead_groups').insert({ ...data, org_id: org!.id })
+        const { error } = await supabase.from('lead_groups').insert({ ...data, description: data.description ?? null, org_id: org!.id })
         if (error) throw new Error(error.message)
       }
     },
@@ -408,14 +408,14 @@ export default function LeadGroupsPage() {
         .eq('org_id', org!.id)
         .order('created_at', { ascending: false })
       if (error) throw error
-      return (data ?? []) as GroupWithMembers[]
+      return (data ?? []) as unknown as GroupWithMembers[]
     },
     enabled: !!org?.id,
   })
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('lead_groups').delete().eq('id', id)
+      const { error } = await supabase.from('lead_groups').delete().eq('id', id)
       if (error) throw new Error(error.message)
     },
     onSuccess: () => {

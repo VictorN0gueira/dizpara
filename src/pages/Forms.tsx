@@ -10,7 +10,7 @@ import {
   EnvelopeSimple, Phone, CalendarBlank, DownloadSimple, ArrowRight,
 } from '@phosphor-icons/react'
 import { QRCodeSVG } from 'qrcode.react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
 import { invalidateCaptureForms } from '@/lib/invalidate'
@@ -81,7 +81,7 @@ export default function FormsPage() {
   const { data: forms = [], isLoading } = useQuery<DbCaptureForm[]>({
     queryKey: ['capture-forms', org?.id],
     queryFn: async () => {
-      const { data } = await db.from('capture_forms').select('*').order('created_at', { ascending: false })
+      const { data } = await supabase.from('capture_forms').select('*').order('created_at', { ascending: false })
       return (data ?? []) as DbCaptureForm[]
     },
     enabled: !!org?.id,
@@ -112,7 +112,7 @@ export default function FormsPage() {
 
   const toggleMutation = useMutation({
     mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
-      const { error } = await db.from('capture_forms').update({ active }).eq('id', id)
+      const { error } = await supabase.from('capture_forms').update({ active }).eq('id', id)
       if (error) throw error
     },
     onSuccess: () => invalidateCaptureForms(qc),
@@ -121,7 +121,7 @@ export default function FormsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('capture_forms').delete().eq('id', id)
+      const { error } = await supabase.from('capture_forms').delete().eq('id', id)
       if (error) throw error
     },
     onSuccess: () => { invalidateCaptureForms(qc); toast.success('Formulário excluído') },
@@ -926,10 +926,10 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
         updated_at: new Date().toISOString(),
       }
       if (initial) {
-        const { error } = await db.from('capture_forms').update(payload).eq('id', initial.id)
+        const { error } = await supabase.from('capture_forms').update(payload).eq('id', initial.id)
         if (error) throw error
       } else {
-        const { error } = await db.from('capture_forms').insert({ ...payload, active: true, submit_count: 0, created_by: user?.id ?? null })
+        const { error } = await supabase.from('capture_forms').insert({ ...payload, active: true, submit_count: 0, created_by: user?.id ?? null })
         if (error) throw error
       }
       toast.success(initial ? 'Formulário atualizado' : 'Formulário criado')

@@ -34,9 +34,10 @@ import {
   ForkKnife,
   Ruler,
   Barbell,
+  DownloadSimple,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
@@ -209,7 +210,7 @@ function CustomFieldsSection() {
         return
       }
 
-      const { error } = await db.from('lead_custom_field_definitions').insert({
+      const { error } = await supabase.from('lead_custom_field_definitions').insert({
         org_id: org.id,
         name: data.name,
         key: data.key,
@@ -247,7 +248,7 @@ function CustomFieldsSection() {
       confirmLabel: 'Excluir campo',
       variant: 'destructive',
       onConfirm: async () => {
-        const { error } = await db.from('lead_custom_field_definitions').delete().eq('id', id)
+        const { error } = await supabase.from('lead_custom_field_definitions').delete().eq('id', id)
         if (error) {
           toast.error('Erro ao excluir campo')
         } else {
@@ -469,6 +470,81 @@ function DataRetentionSection() {
   )
 }
 
+function LgpdExportSection() {
+  const [exporting, setExporting] = useState(false)
+
+  async function handleExport() {
+    setExporting(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Sessão expirada. Faça login novamente.')
+
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/export-user-data`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+            apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          },
+        }
+      )
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}))
+        throw new Error(json.error ?? `Erro ${res.status}`)
+      }
+
+      const blob = await res.blob()
+      const contentDisposition = res.headers.get('Content-Disposition') ?? ''
+      const fileNameMatch = contentDisposition.match(/filename="([^"]+)"/)
+      const fileName = fileNameMatch?.[1] ?? 'dizpara-meus-dados.json'
+
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName
+      a.click()
+      URL.revokeObjectURL(url)
+
+      toast.success('Dados exportados com sucesso!')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao exportar dados')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  return (
+    <div className="bg-card border rounded-2xl overflow-hidden">
+      <div className="px-6 py-4 border-b">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Privacidade e Portabilidade</p>
+      </div>
+      <div className="px-6">
+        <SettingRow
+          label="Exportar meus dados"
+          description="Baixe um arquivo JSON com todos os seus dados: perfil, organização, leads, campanhas, campos personalizados e tags. Direito garantido pela LGPD, Art. 18, V."
+        >
+          <div className="flex items-center gap-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExport}
+              disabled={exporting}
+            >
+              {exporting
+                ? <CircleNotch size={14} className="animate-spin" />
+                : <DownloadSimple size={14} />}
+              {exporting ? 'Exportando...' : 'Exportar meus dados'}
+            </Button>
+            <p className="text-xs text-muted-foreground">Formato JSON · inclui leads e campanhas</p>
+          </div>
+        </SettingRow>
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsPage() {
   const { user, signOut } = useAuth()
   const { org, refetch, isAdmin } = useOrg()
@@ -548,7 +624,7 @@ export default function SettingsPage() {
       const urlWithBust = `${publicUrl}?t=${Date.now()}`
 
       await supabase.auth.updateUser({ data: { avatar_url: urlWithBust } })
-      await db.from('profiles').update({ avatar_url: urlWithBust }).eq('id', user.id)
+      await supabase.from('profiles').update({ avatar_url: urlWithBust }).eq('id', user.id)
 
       setAvatarUrl(urlWithBust)
       toast.success('Foto de perfil atualizada!')
@@ -579,7 +655,7 @@ export default function SettingsPage() {
     try {
       const { error } = await supabase.auth.updateUser({ data: { name: data.name } })
       if (error) throw error
-      await db.from('profiles').update({ name: data.name }).eq('id', user!.id)
+      await supabase.from('profiles').update({ name: data.name }).eq('id', user!.id)
       toast.success('Perfil atualizado!')
     } catch (err) {
       toast.error('Erro ao salvar: ' + (err instanceof Error ? err.message : String(err)))
@@ -613,7 +689,7 @@ export default function SettingsPage() {
       // RPC ao inves de UPDATE direto — migration 035 fechou UPDATE direto
       // em organizations pra prevenir bypass de plano/limites via DevTools.
       // Apenas owner/admin da org consegue renomear, validacao server-side.
-      const { error } = await db.rpc('update_org_name', { p_new_name: data.name })
+      const { error } = await supabase.rpc('update_org_name', { p_new_name: data.name })
       if (error) throw error
       refetch()
       toast.success('Empresa atualizada!')
@@ -861,6 +937,9 @@ export default function SettingsPage() {
 
       {/* Histórico de Atividades — apenas admins */}
       {isAdmin && <ActivityLogSection />}
+
+      {/* LGPD — Portabilidade de dados (visível para todos os membros) */}
+      <LgpdExportSection />
 
       {/* Zona de risco — apenas admins */}
       {isAdmin && <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">

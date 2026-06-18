@@ -144,14 +144,6 @@ export interface ScoreFactor {
 
 export type ScoringSensitivity = 'conservador' | 'equilibrado' | 'agressivo'
 
-export interface DbLeadScoringConfig {
-  org_id: string
-  category_keywords: string[]
-  priority_tags: string[]
-  sensitivity: ScoringSensitivity
-  updated_at: string
-}
-
 export interface DbLead {
   id: string
   org_id: string
@@ -364,26 +356,6 @@ export interface TriggerAction {
   action_payload: Record<string, unknown>
 }
 
-export interface DbTrigger {
-  id: string
-  org_id: string
-  name: string
-  event_type: TriggerEventType
-  conditions: Record<string, unknown>
-  action_type: TriggerActionType
-  action_payload: Record<string, unknown>
-  actions: TriggerAction[]
-  enabled: boolean
-  is_system: boolean
-  paused_by_admin: boolean
-  last_run_at: string | null
-  run_count: number
-  // Multi-usuário (migration 138)
-  created_by: string | null
-  created_at: string
-  updated_at: string
-}
-
 export interface DbLeadCustomFieldDefinition {
   id: string
   org_id: string
@@ -535,11 +507,104 @@ export interface DbEmailTrackingLink {
   created_at: string
 }
 
+// ── Extra domain types ────────────────────────────────────────────────────────
+
+export interface DbTag {
+  id: string
+  org_id: string
+  name: string
+  created_at: string
+}
+
+export interface DbTrigger {
+  id: string
+  org_id: string
+  name: string
+  event_type: TriggerEventType
+  conditions: Record<string, unknown>
+  action_type: TriggerActionType
+  action_payload: Record<string, unknown>
+  actions: TriggerAction[]
+  enabled: boolean
+  is_system: boolean
+  paused_by_admin: boolean
+  last_run_at: string | null
+  run_count: number
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DbLeadScoringConfig {
+  org_id: string
+  category_keywords: string[]
+  priority_tags: string[]
+  sensitivity: ScoringSensitivity
+  updated_at: string
+}
+
+export interface DbPipelineStage {
+  id: string
+  org_id: string
+  status: LeadStatus
+  label: string
+  color: string
+  position: number
+  created_at: string
+  updated_at: string
+}
+
+export interface DbRadarMonitor {
+  id: string
+  org_id: string
+  created_by: string | null
+  query: string
+  location: string
+  max_per_scan: number
+  scan_interval_days: number
+  active: boolean
+  last_scan_at: string | null
+  created_at: string
+}
+
+export interface DbLeadFavorite {
+  id: string
+  user_id: string
+  lead_id: string
+  org_id: string
+  created_at: string
+}
+
+export interface DbLeadSearchHistory {
+  id: string
+  org_id: string
+  user_id: string
+  query: string
+  location: string
+  max_results: number
+  searched_at: string
+}
+
+// ── TableDef helper ───────────────────────────────────────────────────────────
+
 type TableDef<R, I, U> = {
-  Row: R
-  Insert: I
-  Update: U
-  Relationships: []
+  Row: R & Record<string, unknown>
+  Insert: I & Record<string, unknown>
+  Update: U & Record<string, unknown>
+  Relationships: {
+    foreignKeyName: string
+    columns: string[]
+    isOneToOne?: boolean
+    referencedRelation: string
+    referencedColumns: string[]
+  }[]
+}
+
+// ── RPC function definitions ──────────────────────────────────────────────────
+
+type FnDef<A, R> = {
+  Args: A
+  Returns: R
 }
 
 export interface Database {
@@ -562,28 +627,38 @@ export interface Database {
       >
       email_configs: TableDef<
         DbEmailConfig,
-        Omit<DbEmailConfig, 'id' | 'created_at'>,
+        Partial<Omit<DbEmailConfig, 'id' | 'created_at'>>,
         Partial<Omit<DbEmailConfig, 'id' | 'created_at'>>
       >
       whatsapp_instances: TableDef<
         DbWhatsAppInstance,
-        Omit<DbWhatsAppInstance, 'id' | 'created_at'>,
+        Partial<Omit<DbWhatsAppInstance, 'id' | 'created_at'>>,
         Partial<Omit<DbWhatsAppInstance, 'id' | 'created_at'>>
       >
       leads: TableDef<
         DbLead,
-        Omit<DbLead, 'id' | 'created_at'>,
+        Partial<Omit<DbLead, 'id' | 'created_at'>>,
         Partial<Omit<DbLead, 'id' | 'created_at'>>
       >
       campaigns: TableDef<
         DbCampaign,
-        Omit<DbCampaign, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbCampaign, 'id' | 'created_at' | 'updated_at'>>,
         Partial<Omit<DbCampaign, 'id' | 'created_at'>>
       >
       campaign_recipients: TableDef<
         DbCampaignRecipient,
-        Omit<DbCampaignRecipient, 'id' | 'created_at'>,
+        Partial<Omit<DbCampaignRecipient, 'id' | 'created_at'>>,
         Partial<Omit<DbCampaignRecipient, 'id' | 'created_at'>>
+      >
+      campaign_steps: TableDef<
+        DbCampaignStep,
+        Partial<Omit<DbCampaignStep, 'id' | 'created_at' | 'updated_at'>>,
+        Partial<Omit<DbCampaignStep, 'id' | 'created_at'>>
+      >
+      campaign_instance_configs: TableDef<
+        DbCampaignInstanceConfig,
+        Partial<Omit<DbCampaignInstanceConfig, 'id' | 'created_at'>>,
+        Partial<Omit<DbCampaignInstanceConfig, 'id' | 'created_at'>>
       >
       campaign_logs: TableDef<
         DbCampaignLog,
@@ -598,7 +673,27 @@ export interface Database {
       lead_group_members: TableDef<
         DbLeadGroupMember,
         Omit<DbLeadGroupMember, 'id' | 'added_at'>,
-        never
+        Partial<Omit<DbLeadGroupMember, 'id' | 'added_at'>>
+      >
+      lead_custom_field_definitions: TableDef<
+        DbLeadCustomFieldDefinition,
+        Omit<DbLeadCustomFieldDefinition, 'id' | 'created_at'>,
+        Partial<Omit<DbLeadCustomFieldDefinition, 'id' | 'created_at'>>
+      >
+      lead_scoring_config: TableDef<
+        DbLeadScoringConfig,
+        DbLeadScoringConfig,
+        Partial<DbLeadScoringConfig>
+      >
+      lead_favorites: TableDef<
+        DbLeadFavorite,
+        Omit<DbLeadFavorite, 'id' | 'created_at'>,
+        Partial<Omit<DbLeadFavorite, 'id' | 'created_at'>>
+      >
+      lead_search_history: TableDef<
+        DbLeadSearchHistory,
+        Omit<DbLeadSearchHistory, 'id'>,
+        Partial<Omit<DbLeadSearchHistory, 'id'>>
       >
       notifications: TableDef<
         DbNotification,
@@ -612,17 +707,94 @@ export interface Database {
       >
       smart_lists: TableDef<
         DbSmartList,
-        Omit<DbSmartList, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbSmartList, 'id' | 'created_at' | 'updated_at'>>,
         Partial<Omit<DbSmartList, 'id' | 'created_at'>>
       >
       capture_forms: TableDef<
         DbCaptureForm,
-        Omit<DbCaptureForm, 'id' | 'created_at' | 'updated_at' | 'submit_count'>,
+        Partial<Omit<DbCaptureForm, 'id' | 'created_at' | 'updated_at' | 'submit_count'>>,
         Partial<Omit<DbCaptureForm, 'id' | 'created_at'>>
+      >
+      tags: TableDef<
+        DbTag,
+        Partial<Omit<DbTag, 'id' | 'created_at'>>,
+        Partial<Omit<DbTag, 'id' | 'created_at'>>
+      >
+      triggers: TableDef<
+        DbTrigger,
+        Partial<Omit<DbTrigger, 'id' | 'created_at' | 'updated_at'>>,
+        Partial<Omit<DbTrigger, 'id' | 'created_at'>>
+      >
+      pipeline_stages: TableDef<
+        DbPipelineStage,
+        Omit<DbPipelineStage, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbPipelineStage, 'id' | 'created_at'>>
+      >
+      radar_monitors: TableDef<
+        DbRadarMonitor,
+        Omit<DbRadarMonitor, 'id' | 'created_at' | 'last_scan_at'>,
+        Partial<Omit<DbRadarMonitor, 'id' | 'created_at'>>
+      >
+      scheduled_searches: TableDef<
+        DbScheduledSearch,
+        Partial<Omit<DbScheduledSearch, 'id' | 'created_at'>>,
+        Partial<Omit<DbScheduledSearch, 'id' | 'created_at'>>
+      >
+      org_invites: TableDef<
+        DbOrgInvite,
+        Omit<DbOrgInvite, 'id' | 'created_at'>,
+        Partial<Omit<DbOrgInvite, 'id' | 'created_at'>>
+      >
+      platform_admins: TableDef<
+        DbPlatformAdmin,
+        DbPlatformAdmin,
+        Partial<DbPlatformAdmin>
+      >
+      admin_audit_log: TableDef<
+        DbAdminAuditLog,
+        Omit<DbAdminAuditLog, 'id' | 'created_at'>,
+        Partial<Omit<DbAdminAuditLog, 'id' | 'created_at'>>
       >
     }
     Views: Record<string, never>
-    Functions: Record<string, never>
+    Functions: {
+      campaign_stats: FnDef<Record<string, never>, { totalEnviados: number; totalFailed: number; concluidas: number } | null>
+      lead_score_stats: FnDef<Record<string, never>, { hot: number; warm: number; cold: number; total: number; avg: number } | null>
+      get_leads_by_day_30: FnDef<Record<string, never>, { date: string; leads: number }[]>
+      get_leads_by_state_30: FnDef<Record<string, never>, { state: string; count: number }[]>
+      get_my_ai_quota: FnDef<Record<string, never>, { count: number; limit: number; plan: string; pct: number; resets_in?: number } | null>
+      get_my_org_context: FnDef<Record<string, never>, { profile: DbProfile | null; org: DbOrganization | null; subscription: DbSubscription | null } | null>
+      is_platform_admin: FnDef<Record<string, never>, boolean>
+      recalculate_all_lead_scores: FnDef<Record<string, never>, number>
+      toggle_lead_favorite: FnDef<{ p_lead_id: string }, boolean>
+      rename_tag: FnDef<{ p_old: string; p_new: string }, void>
+      delete_tag: FnDef<{ p_tag: string }, void>
+      pause_campaign: FnDef<{ p_id: string }, string>
+      resume_campaign: FnDef<{ p_id: string }, void>
+      restart_campaign: FnDef<{ p_id: string }, number>
+      delete_campaign: FnDef<{ p_campaign_id: string }, void>
+      update_campaign_instance_split: FnDef<{
+        p_campaign_id: string
+        p_entries: { instance_id: string; split_pct: number; sort_order: number }[]
+        p_on_limit_action: InstanceLimitAction
+        p_step_id: string | null
+      }, void>
+      radar_accept_opportunity: FnDef<{ p_lead_ids: string[] }, void>
+      radar_archive_opportunity: FnDef<{ p_lead_ids: string[] }, void>
+      update_org_name: FnDef<{ p_new_name: string }, void>
+      bulk_add_tags_to_leads: FnDef<{ p_lead_ids: string[]; p_tags: string[] }, void>
+      bulk_add_tags: FnDef<{ p_lead_ids: string[]; p_tags: string[] }, number>
+      bulk_remove_tags: FnDef<{ p_lead_ids: string[]; p_tags: string[] }, number>
+      get_analytics_ai_qualify: FnDef<Record<string, never>, unknown>
+      get_analytics_funnel: FnDef<Record<string, never>, unknown>
+      get_analytics_kpis: FnDef<Record<string, never>, unknown>
+      get_analytics_leads_over_time: FnDef<Record<string, never>, unknown>
+      get_analytics_sources: FnDef<Record<string, never>, unknown>
+      get_analytics_team: FnDef<Record<string, never>, unknown>
+      get_analytics_top_campaigns: FnDef<Record<string, never>, unknown>
+      get_instance_campaign_stats: FnDef<Record<string, never>, unknown>
+      get_instance_health: FnDef<Record<string, never>, unknown>
+    }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
   }

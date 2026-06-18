@@ -16,7 +16,7 @@ import {
   ArrowLeft,
   CheckCircle,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { Logo } from '@/components/ui/Logo'
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
@@ -28,7 +28,12 @@ const signupSchema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
   company: z.string().trim().min(2, 'Mínimo 2 caracteres'),
   email: z.string().email('E-mail inválido'),
-  password: z.string().min(8, 'Mínimo 8 caracteres'),
+  password: z
+    .string()
+    .min(8, 'Mínimo 8 caracteres')
+    .regex(/[A-Z]/, 'Deve conter pelo menos 1 letra maiúscula')
+    .regex(/[0-9]/, 'Deve conter pelo menos 1 número')
+    .regex(/[^A-Za-z0-9]/, 'Deve conter pelo menos 1 símbolo (ex: @, #, !)'),
 })
 const forgotSchema = z.object({
   email: z.string().email('E-mail inválido'),
@@ -222,14 +227,13 @@ export default function AuthPage() {
 
   const FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`
   const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
-  const APP_KEY  = import.meta.env.VITE_APP_AUTH_SECRET ?? ''
 
   async function handleLogin(data: LoginForm) {
     setLoading(true)
     try {
       const res = await fetch(`${FUNCTIONS_URL}/auth-login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY, 'x-app-key': APP_KEY },
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
         body: JSON.stringify({ email: data.email, password: data.password }),
       })
       const body = await res.json()
@@ -253,7 +257,7 @@ export default function AuthPage() {
     try {
       const res = await fetch(`${FUNCTIONS_URL}/auth-signup`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY, 'x-app-key': APP_KEY },
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
         body: JSON.stringify({
           email: data.email,
           password: data.password,
@@ -268,7 +272,7 @@ export default function AuthPage() {
       }
       // Registrar aceite dos termos (profile criado pelo trigger no signup)
       if (body.user?.id) {
-        await db.from('profiles').update({
+        await supabase.from('profiles').update({
           accepted_terms_at: new Date().toISOString(),
           terms_version: '2026-05-accept',
         }).eq('id', body.user.id)
@@ -299,7 +303,7 @@ export default function AuthPage() {
     try {
       await fetch(`${FUNCTIONS_URL}/auth-forgot`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY, 'x-app-key': APP_KEY },
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
         body: JSON.stringify({
           email: data.email,
           redirectTo: `${window.location.origin}/auth/reset-password`,
@@ -625,7 +629,7 @@ export default function AuthPage() {
                           <DarkInput
                             icon={Lock}
                             type={showPassword ? 'text' : 'password'}
-                            placeholder="Mín. 8 caracteres"
+                            placeholder="Mín. 8 car., 1 maiúsc., 1 número, 1 símbolo"
                             autoComplete="new-password"
                             error={signupForm.formState.errors.password?.message}
                             rightSlot={

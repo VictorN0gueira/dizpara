@@ -26,7 +26,7 @@ import {
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -108,7 +108,7 @@ function EmailSection() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.from('email_configs').delete().eq('id', id)
+      const { error } = await supabase.from('email_configs').delete().eq('id', id)
       if (error) throw error
     },
     onSuccess: () => {
@@ -124,7 +124,7 @@ function EmailSection() {
       toast.error('Esta conta de email já está conectada nesta organização.')
       return
     }
-    const { error } = await db.from('email_configs').insert({
+    const { error } = await supabase.from('email_configs').insert({
       org_id: org!.id,
       name: data.name,
       provider: 'smtp',
@@ -475,7 +475,7 @@ function GmailWizard({
 
       if (createdId) {
         // Retry após falha — UPDATE em vez de criar duplicata
-        const { data: updated, error: updErr } = await db
+        const { data: updated, error: updErr } = await supabase
           .from('email_configs')
           .update({
             name: cleanName,
@@ -497,7 +497,7 @@ function GmailWizard({
         }
         configId = updated.id
       } else {
-        const { data: inserted, error: insErr } = await db
+        const { data: inserted, error: insErr } = await supabase
           .from('email_configs')
           .insert({
             org_id: orgId,

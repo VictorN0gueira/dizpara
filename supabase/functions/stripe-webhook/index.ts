@@ -1,5 +1,6 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const PLAN_LIMITS: Record<string, number> = {
   basico: 200,
@@ -237,6 +238,7 @@ Deno.serve(async (req) => {
           })
           if (rpcErr) {
             console.error('[stripe-webhook] add_extra_ai_qualifications falhou:', rpcErr)
+            await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { event_type: event.type, price_id: priceId, qualifications: qualificationsToAdd } })
             break
           }
           const newTotal = (rpcResult as { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0
@@ -296,6 +298,7 @@ Deno.serve(async (req) => {
         })
         if (rpcErr) {
           console.error('[stripe-webhook] add_extra_leads falhou:', rpcErr)
+          await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { event_type: event.type, price_id: priceId, leads: leadsToAdd } })
           break
         }
         console.log(`[stripe-webhook] topup ${leadsToAdd} leads creditados em ${orgId} (total extra: ${newTotal})`)
@@ -787,6 +790,7 @@ Deno.serve(async (req) => {
         }
       } catch (e) {
         console.error('[stripe-webhook] charge.dispute.created: erro ao processar:', e)
+        await reportToSentry(e, { functionName: 'stripe-webhook', extra: { event_type: event.type, dispute_id: dispute.id, charge_id: chargeId } })
       }
       break
     }

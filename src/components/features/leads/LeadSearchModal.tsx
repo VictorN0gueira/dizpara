@@ -22,7 +22,7 @@ import {
   ClockCounterClockwise,
   Info,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -203,7 +203,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
   useEffect(() => {
     if (!org?.id || !user?.id) return
-    db.from('lead_search_history')
+    supabase.from('lead_search_history')
       .select('query, location, max_results, searched_at')
       .eq('org_id', org.id)
       .eq('user_id', user.id)
@@ -302,7 +302,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
       setLastSearch({ query: data.query, location: data.location })
 
       if (org?.id && user?.id) {
-        const { error: upsertErr } = await db.from('lead_search_history').upsert(
+        const { error: upsertErr } = await supabase.from('lead_search_history').upsert(
           {
             org_id: org.id,
             user_id: user.id,
@@ -316,7 +316,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
         if (upsertErr) {
           // silently ignore history upsert failure — non-critical
         } else {
-          const { data: hist } = await db.from('lead_search_history')
+          const { data: hist } = await supabase.from('lead_search_history')
             .select('query, location, max_results, searched_at')
             .eq('org_id', org.id)
             .eq('user_id', user.id)
@@ -372,7 +372,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     }
     setScheduling(true)
     try {
-      const { error } = await db.from('scheduled_searches').insert({
+      const { error } = await supabase.from('scheduled_searches').insert({
         org_id: org!.id,
         query: data.query,
         location: data.location,

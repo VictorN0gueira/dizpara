@@ -9,7 +9,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
@@ -108,7 +108,7 @@ function NotificationBell() {
   const markAllMutation = useMutation({
     mutationFn: async () => {
       if (!org?.id || !user?.id) return
-      const { error } = await db.from('notifications')
+      const { error } = await supabase.from('notifications')
         .update({ read: true })
         .eq('org_id', org.id)
         .eq('read', false)
@@ -140,7 +140,7 @@ function NotificationBell() {
   // Marcar todas como lidas ao abrir
   useEffect(() => {
     if (!open || unreadCount === 0 || !org?.id) return
-    db.from('notifications')
+    supabase.from('notifications')
       .update({ read: true })
       .eq('org_id', org.id)
       .eq('read', false)
@@ -272,7 +272,7 @@ function NotificationBell() {
               className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-destructive transition-colors"
               onClick={async () => {
                 if (!org?.id || !user?.id) return
-                const { error } = await db.from('notifications').delete().eq('org_id', org.id).or(`user_id.is.null,user_id.eq.${user.id}`)
+                const { error } = await supabase.from('notifications').delete().eq('org_id', org.id).or(`user_id.is.null,user_id.eq.${user.id}`)
                 if (error) { toast.error('Erro ao limpar notificações'); return }
                 qc.setQueryData(['notifications', org.id, user.id], [])
                 toast.success('Notificações limpas')

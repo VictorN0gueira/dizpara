@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -128,6 +129,7 @@ Deno.serve(async (req: Request) => {
     })
   } catch (err) {
     console.error('whatsapp-webhook error:', err)
+    await reportToSentry(err, { functionName: 'whatsapp-webhook' })
     return new Response(JSON.stringify({ error: 'Erro interno' }), {
       status: 500,
       headers: { ...CORS, 'Content-Type': 'application/json' },

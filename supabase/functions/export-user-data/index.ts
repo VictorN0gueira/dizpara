@@ -1,0 +1,173 @@
+// Edge Function: export-user-data
+// LGPD Art. 18, V — portabilidade de dados em autoatendimento.
+// Retorna JSON com todos os dados pessoais do usuário autenticado e sua org.
+// Formato: application/json com Content-Disposition para download.
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const ALLOWED_ORIGINS = [
+  'https://dizpara.com',
+  'https://www.dizpara.com',
+  'http://localhost:5173',
+]
+
+function getCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? ''
+  const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
+  return {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Vary': 'Origin',
+  }
+}
+
+Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req)
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  if (req.method !== 'GET') {
+    return new Response(JSON.stringify({ error: 'Método não permitido' }), {
+      status: 405,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!
+    const serviceKey  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    const anonKey     = Deno.env.get('SUPABASE_ANON_KEY')!
+
+    const authHeader = req.headers.get('Authorization')
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: 'Não autorizado' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Valida sessão com chave pública (anon)
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    })
+    const { data: { user }, error: authError } = await userClient.auth.getUser()
+    if (authError || !user) {
+      return new Response(JSON.stringify({ error: 'Sessão inválida' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Usa service_role apenas para leitura cruzada de tabelas com RLS
+    const adminClient = createClient(supabaseUrl, serviceKey)
+
+    // 1. Perfil do usuário
+    const { data: profile } = await adminClient
+      .from('profiles')
+      .select('id, name, role, org_id, created_at, updated_at, niche, avatar_url')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile?.org_id) {
+      return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const orgId = profile.org_id
+
+    // 2. Dados da organização (sem campos sensíveis de billing)
+    const { data: org } = await adminClient
+      .from('organizations')
+      .select('id, name, slug, plan, leads_used, leads_limit, created_at')
+      .eq('id', orgId)
+      .maybeSingle()
+
+    // 3. Leads (campos públicos — sem custom_data_raw para evitar dados de terceiros)
+    const { data: leads } = await adminClient
+      .from('leads')
+      .select('id, name, phone, email, company, status, tags, score, created_at, updated_at, source')
+      .eq('org_id', orgId)
+      .order('created_at', { ascending: false })
+      .limit(10000)
+
+    // 4. Campanhas
+    const { data: campaigns } = await adminClient
+      .from('campaigns')
+      .select('id, name, status, channel, created_at, updated_at, sent_count, opened_count, clicked_count')
+      .eq('org_id', orgId)
+      .order('created_at', { ascending: false })
+      .limit(1000)
+
+    // 5. Campos personalizados definidos pela org
+    const { data: customFields } = await adminClient
+      .from('lead_custom_field_definitions')
+      .select('id, name, key, field_type, options, created_at')
+      .eq('org_id', orgId)
+      .order('sort_order')
+
+    // 6. Tags registradas
+    const { data: tags } = await adminClient
+      .from('tags_registry')
+      .select('id, name, color, created_at')
+      .eq('org_id', orgId)
+      .order('name')
+
+    // 7. Instâncias WhatsApp (sem credenciais/tokens)
+    const { data: whatsappInstances } = await adminClient
+      .from('whatsapp_instances')
+      .select('id, instance_name, phone_number, status, created_at')
+      .eq('org_id', orgId)
+
+    // 8. Membros da equipe (sem senhas; apenas perfis públicos da org)
+    const { data: teamProfiles } = await adminClient
+      .from('profiles')
+      .select('id, name, role, created_at')
+      .eq('org_id', orgId)
+
+    const exportedAt = new Date().toISOString()
+
+    const payload = {
+      exported_at: exportedAt,
+      lgpd_notice: 'Exportação gerada conforme LGPD Art. 18, V. Dados referentes à sua conta e organização no DizPara.',
+      user: {
+        id: user.id,
+        email: user.email,
+        created_at: user.created_at,
+        last_sign_in_at: user.last_sign_in_at,
+        profile,
+      },
+      organization: org,
+      team_members: teamProfiles ?? [],
+      leads: leads ?? [],
+      campaigns: campaigns ?? [],
+      custom_field_definitions: customFields ?? [],
+      tags: tags ?? [],
+      whatsapp_instances: whatsappInstances ?? [],
+      totals: {
+        leads: (leads ?? []).length,
+        campaigns: (campaigns ?? []).length,
+        custom_fields: (customFields ?? []).length,
+        tags: (tags ?? []).length,
+        team_members: (teamProfiles ?? []).length,
+      },
+    }
+
+    const fileName = `dizpara-meus-dados-${exportedAt.slice(0, 10)}.json`
+
+    return new Response(JSON.stringify(payload, null, 2), {
+      status: 200,
+      headers: {
+        ...corsHeaders,
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${fileName}"`,
+      },
+    })
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return new Response(JSON.stringify({ error: msg }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+})

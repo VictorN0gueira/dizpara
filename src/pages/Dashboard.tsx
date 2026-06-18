@@ -25,7 +25,7 @@ const LeadsBarChart = lazy(() =>
   import('@/components/charts/LazyCharts').then(m => ({ default: m.LeadsBarChart }))
 )
 import { format, subDays } from 'date-fns'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { formatNumber } from '@/lib/utils'
@@ -133,7 +133,7 @@ export default function DashboardPage() {
   const { org, leadsUsed, leadsLimit, plan, extraAiQualifications } = useOrg()
   const [activeTab, setActiveTab] = useState<DashTab>('resumo')
 
-  const { data: campaigns } = useQuery<DbCampaign[]>({
+  const { data: campaigns } = useQuery<Pick<DbCampaign, 'id' | 'name' | 'status' | 'sent_count' | 'failed_count' | 'created_at' | 'completed_at'>[]>({
     queryKey: ['campaigns-recent', org?.id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -143,7 +143,7 @@ export default function DashboardPage() {
         .order('created_at', { ascending: false })
         .limit(5)
       if (error) throw error
-      return data ?? []
+      return (data ?? []) as Pick<DbCampaign, 'id' | 'name' | 'status' | 'sent_count' | 'failed_count' | 'created_at' | 'completed_at'>[]
     },
     enabled: !!org?.id,
     staleTime: 60_000,
@@ -153,7 +153,7 @@ export default function DashboardPage() {
     queryKey: ['campaigns-alltime-stats', org?.id],
     queryFn: async () => {
       // RPC agrega no banco (1 row) em vez de puxar todas as campanhas e somar no JS
-      const { data, error } = await db.rpc('campaign_stats')
+      const { data, error } = await supabase.rpc('campaign_stats')
       if (error) throw error
       return {
         sentTotal: (data?.totalEnviados ?? 0) as number,
@@ -169,7 +169,7 @@ export default function DashboardPage() {
     queryKey: ['leads-by-day', org?.id],
     queryFn: async () => {
       // RPC agrega no banco (30 rows) em vez de puxar 10k rows e processar no JS
-      const { data, error } = await db.rpc('get_leads_by_day_30')
+      const { data, error } = await supabase.rpc('get_leads_by_day_30')
       if (error) throw error
 
       // Garante todos os 30 dias no array, mesmo os sem leads
@@ -190,7 +190,7 @@ export default function DashboardPage() {
     queryKey: ['leads-by-state', org?.id],
     queryFn: async () => {
       // RPC agrega no banco (10 rows) em vez de puxar 10k rows e processar no JS
-      const { data, error } = await db.rpc('get_leads_by_state_30')
+      const { data, error } = await supabase.rpc('get_leads_by_state_30')
       if (error) throw error
       return (data ?? []) as { state: string; count: number }[]
     },
@@ -203,7 +203,7 @@ export default function DashboardPage() {
   const { data: scoreDistribution } = useQuery({
     queryKey: ['leads-score-distribution', org?.id],
     queryFn: async () => {
-      const { data, error } = await db.rpc('lead_score_stats')
+      const { data, error } = await supabase.rpc('lead_score_stats')
       if (error) throw error
       return {
         hot: data?.hot ?? 0,
@@ -254,13 +254,12 @@ export default function DashboardPage() {
   })
 
   // Leads quentes (score >= 71) capturados nos últimos 7 dias
-  const since7d = new Date()
-  since7d.setDate(since7d.getDate() - 7)
   const { data: hotLeadsRecent = [] } = useQuery<Array<{
     id: string; name: string; lead_score: number; category: string | null; city: string | null
   }>>({
-    queryKey: ['hot-leads-recent', org?.id],
+    queryKey: ['hot-leads-recent', org?.id, format(subDays(new Date(), 7), 'yyyy-MM-dd')],
     queryFn: async () => {
+      const since7d = subDays(new Date(), 7)
       const { data } = await supabase
         .from('leads')
         .select('id, name, lead_score, category, city')

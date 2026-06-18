@@ -50,6 +50,7 @@ BEGIN
 END;
 $$;
 
+REVOKE EXECUTE ON FUNCTION public.trigger_weekly_report() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.trigger_weekly_report() TO service_role;
 
 -- Agendar toda segunda-feira às 12:00 UTC (09:00 BRT)

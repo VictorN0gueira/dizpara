@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
 import { Sentry } from '@/lib/sentry'
 import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan } from '@/types/database'
@@ -301,7 +301,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     if (!user) return
     const now = new Date().toISOString()
     setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: '2026-05-accept' } : p)
-    await db.from('profiles').update({
+    await supabase.from('profiles').update({
       accepted_terms_at: now,
       terms_version: '2026-05-accept',
     }).eq('id', user.id)

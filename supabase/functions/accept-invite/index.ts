@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
 
     const { data: rateLimitOk } = await supabase.rpc('check_rate_limit', {
       p_key: `accept_invite_preview:${clientIp}`,
-      p_max: 20,
+      p_max: 5,
       p_window_seconds: 3600,
     })
 
@@ -84,8 +84,18 @@ Deno.serve(async (req) => {
       return json({ error: 'Too many requests' }, 429, origin)
     }
 
+    // Mascara o email para evitar enumeração de PII via força bruta no preview
+    // ex: joao.silva@gmail.com → jo***@g***l.com
+    const [localPart, domainPart] = invite.email.split('@')
+    const maskedLocal = localPart.slice(0, 2) + '***'
+    const domainSegments = domainPart.split('.')
+    const tld = domainSegments.pop() ?? ''
+    const domainName = domainSegments.join('.')
+    const maskedDomain = domainName.charAt(0) + '***' + domainName.charAt(domainName.length - 1) + '.' + tld
+    const maskedEmail = `${maskedLocal}@${maskedDomain}`
+
     return json({
-      email: invite.email,
+      email: maskedEmail,
       expires_at: invite.expires_at,
     }, 200, origin)
   }

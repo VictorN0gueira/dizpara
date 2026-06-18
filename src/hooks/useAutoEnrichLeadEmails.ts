@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { invalidateLeads } from '@/lib/invalidate'
 import { rdapLookup, pickAutoApply, isDotBrDomain } from '@/lib/rdap'
 import type { DbLead } from '@/types/database'
@@ -82,7 +82,7 @@ export function useAutoEnrichLeadEmails(leads: DbLead[] | undefined) {
 
           // Aplica no banco — RLS confirma ownership via JWT.
           // .is('email', null) evita overwrite caso alguém tenha preenchido manualmente.
-          const { error } = await db
+          const { error } = await supabase
             .from('leads')
             .update({ email: pick.address, email_source: 'rdap' })
             .eq('id', lead.id)

@@ -68,7 +68,7 @@ export function KanbanColumn({
         .from('campaign_recipients')
         .select('lead_id, campaigns(channel, campaign_type)')
         .in('lead_id', leadIds)
-      return (rows ?? []) as { lead_id: string | null; campaigns: { channel: string; campaign_type: string } | null }[]
+      return (rows ?? []) as unknown as { lead_id: string | null; campaigns: { channel: string; campaign_type: string } | null }[]
     },
     enabled: leadIds.length > 0,
     staleTime: 120_000,

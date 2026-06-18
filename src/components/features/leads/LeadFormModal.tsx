@@ -19,7 +19,7 @@ import {
   Gear,
   Sliders,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -194,11 +194,11 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
 
     try {
       if (isEditing) {
-        const { error } = await db.from('leads').update({ ...payload, custom_fields }).eq('id', lead.id)
+        const { error } = await supabase.from('leads').update({ ...payload, custom_fields }).eq('id', lead.id)
         if (error) throw new Error(error.message)
         toast.success('Lead atualizado com sucesso!')
       } else {
-        const { error } = await db.from('leads').insert({
+        const { error } = await supabase.from('leads').insert({
           ...payload, custom_fields, org_id: org!.id, source: 'manual', source_id: null,
         })
         if (error) throw new Error(error.message)

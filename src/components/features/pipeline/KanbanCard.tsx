@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import type { DbLead } from '@/types/database'
 import type { InfiniteData } from '@tanstack/react-query'
-import { db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { formatDistanceToNow } from 'date-fns'
@@ -65,7 +65,7 @@ export function KanbanCard({ lead, stageColor, onClick, channels }: KanbanCardPr
     )
 
     try {
-      await db.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
+      await supabase.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
       // Sincroniza contador com o servidor (pode ter divergido por corridas)
       qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
     } catch {

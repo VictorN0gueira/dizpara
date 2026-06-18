@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import {
   Target, X, Plus, CircleNotch, ArrowsClockwise, Sparkle,
 } from '@phosphor-icons/react'
-import { supabase, db } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { invalidateLeads } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
@@ -57,7 +57,7 @@ export function LeadScoringSection() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       // upsert — cria se não existe, atualiza se existe
-      const { error } = await db.from('lead_scoring_config').upsert({
+      const { error } = await supabase.from('lead_scoring_config').upsert({
         org_id: org!.id,
         category_keywords: keywords,
         priority_tags: priorityTags,
@@ -75,7 +75,7 @@ export function LeadScoringSection() {
 
   const recalcMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await db.rpc('recalculate_all_lead_scores')
+      const { data, error } = await supabase.rpc('recalculate_all_lead_scores')
       if (error) throw new Error(error.message)
       return (data ?? 0) as number
     },
