@@ -1,40 +1,31 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
-
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
-}
+import { corsApp } from '../_shared/cors.ts'
 
 Deno.serve(async (req) => {
+  const cors = corsApp(req)
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
   if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: CORS })
+    return new Response(null, { headers: cors })
   }
 
   const authHeader = req.headers.get('Authorization')
-  if (!authHeader) {
-    return new Response(JSON.stringify({ error: 'Não autorizado' }), {
-      status: 401,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
-    })
-  }
+  if (!authHeader) return json({ error: 'Não autorizado' }, 401)
 
   let priceId: string
   try {
     const body = await req.json()
     priceId = body?.priceId
   } catch {
-    return new Response(JSON.stringify({ error: 'Body inválido' }), {
-      status: 400,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
-    })
+    return json({ error: 'Body inválido' }, 400)
   }
 
   if (!priceId || !SUBSCRIPTION_PRICES.has(priceId)) {
     return new Response(JSON.stringify({ error: 'priceId inválido para troca de plano' }), {
       status: 400,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 
@@ -48,7 +39,7 @@ Deno.serve(async (req) => {
   if (authError || !user) {
     return new Response(JSON.stringify({ error: 'Não autorizado' }), {
       status: 401,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 
@@ -67,7 +58,7 @@ Deno.serve(async (req) => {
   if (rateLimitOk === false) {
     return new Response(JSON.stringify({ error: 'Muitas tentativas. Aguarde um momento.' }), {
       status: 429,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 
@@ -76,13 +67,13 @@ Deno.serve(async (req) => {
   if (!profile) {
     return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
       status: 404,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
   if (!['owner', 'admin'].includes(profile.role)) {
     return new Response(JSON.stringify({ error: 'Apenas administradores podem alterar o plano' }), {
       status: 403,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 
@@ -101,7 +92,7 @@ Deno.serve(async (req) => {
   if (!isRealSub || !isActive) {
     return new Response(
       JSON.stringify({ error: 'Nenhuma assinatura ativa. Use o checkout para assinar um plano.' }),
-      { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } },
+      { status: 400, headers: { ...cors, 'Content-Type': 'application/json' } },
     )
   }
 
@@ -115,14 +106,14 @@ Deno.serve(async (req) => {
     if (!currentItemId) {
       return new Response(JSON.stringify({ error: 'Subscription inválida no Stripe' }), {
         status: 400,
-        headers: { ...CORS, 'Content-Type': 'application/json' },
+        headers: { ...cors, 'Content-Type': 'application/json' },
       })
     }
 
     // Nada a fazer se o price já é o mesmo
     if (currentPriceId === priceId) {
       return new Response(JSON.stringify({ success: true, unchanged: true }), {
-        headers: { ...CORS, 'Content-Type': 'application/json' },
+        headers: { ...cors, 'Content-Type': 'application/json' },
       })
     }
 
@@ -135,14 +126,14 @@ Deno.serve(async (req) => {
     })
 
     return new Response(JSON.stringify({ success: true }), {
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error('[change-plan] Stripe error:', msg)
     return new Response(JSON.stringify({ error: 'Erro ao alterar plano. Tente novamente.' }), {
       status: 502,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 })

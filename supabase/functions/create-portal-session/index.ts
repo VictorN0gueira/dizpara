@@ -1,23 +1,17 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
-}
+import { corsApp } from '../_shared/cors.ts'
 
 Deno.serve(async (req) => {
+  const cors = corsApp(req)
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
   if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: CORS })
+    return new Response(null, { headers: cors })
   }
 
   const authHeader = req.headers.get('Authorization')
-  if (!authHeader) {
-    return new Response(JSON.stringify({ error: 'Não autorizado' }), {
-      status: 401,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
-    })
-  }
+  if (!authHeader) return json({ error: 'Não autorizado' }, 401)
 
   // Valida JWT do usuário
   const supabaseUser = createClient(
@@ -29,7 +23,7 @@ Deno.serve(async (req) => {
   if (authError || !user) {
     return new Response(JSON.stringify({ error: 'Não autorizado' }), {
       status: 401,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 
@@ -46,13 +40,13 @@ Deno.serve(async (req) => {
   if (!profile) {
     return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
       status: 404,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
   if (!['owner', 'admin'].includes(profile.role)) {
     return new Response(JSON.stringify({ error: 'Apenas administradores podem acessar o portal de cobrança' }), {
       status: 403,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 
@@ -65,7 +59,7 @@ Deno.serve(async (req) => {
   if (!subscription?.stripe_customer_id) {
     return new Response(JSON.stringify({ error: 'Nenhum cliente Stripe encontrado para esta org' }), {
       status: 400,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 
@@ -73,7 +67,7 @@ Deno.serve(async (req) => {
   if (!stripeKey) {
     return new Response(JSON.stringify({ error: 'Portal de pagamentos não configurado.' }), {
       status: 503,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 
@@ -87,7 +81,7 @@ Deno.serve(async (req) => {
     })
 
     return new Response(JSON.stringify({ url: session.url }), {
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err)
@@ -103,7 +97,7 @@ Deno.serve(async (req) => {
 
     return new Response(JSON.stringify({ error: friendly }), {
       status: 502,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json' },
     })
   }
 })

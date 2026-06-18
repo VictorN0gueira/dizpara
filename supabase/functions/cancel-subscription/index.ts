@@ -1,10 +1,6 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
-}
+import { corsApp } from '../_shared/cors.ts'
 
 // Deve permanecer em sync com migration 134 / plan_leads_limit() SQL.
 const PLAN_LIMITS: Record<string, number> = {
@@ -14,16 +10,12 @@ const PLAN_LIMITS: Record<string, number> = {
   business: 15000,
 }
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS, 'Content-Type': 'application/json' },
-  })
-}
-
 Deno.serve(async (req) => {
+  const cors = corsApp(req)
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
   if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: CORS })
+    return new Response(null, { headers: cors })
   }
 
   const authHeader = req.headers.get('Authorization')

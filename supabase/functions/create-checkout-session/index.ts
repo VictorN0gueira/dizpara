@@ -1,6 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
+import { corsApp } from '../_shared/cors.ts'
 
 // SUBSCRIPTION_PRICES é a allowlist ÚNICA compartilhada com change-plan (_shared/
 // stripe-prices.ts). Defesa em profundidade contra:
@@ -33,21 +34,12 @@ const AI_TOPUP_PRICES = new Set<string>([
   'price_1TgFOnDEIM6JilOtz6PglWod', // 2.000 qualificações IA R$279
 ])
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
-}
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS, 'Content-Type': 'application/json' },
-  })
-}
-
 Deno.serve(async (req) => {
+  const cors = corsApp(req)
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
   if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: CORS })
+    return new Response(null, { headers: cors })
   }
 
   const authHeader = req.headers.get('Authorization')
@@ -239,7 +231,5 @@ Deno.serve(async (req) => {
         billing_address_collection: 'auto',
       })
 
-  return new Response(JSON.stringify({ url: stripeSession.url }), {
-    headers: { ...CORS, 'Content-Type': 'application/json' },
-  })
+  return json({ url: stripeSession.url })
 })
