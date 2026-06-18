@@ -994,6 +994,15 @@ export default function LeadsPage() {
       await qc.cancelQueries({ queryKey: ['leads'] })
       const snapshot = qc.getQueriesData<{ leads: DbLead[]; total: number; hasMore: boolean }>({ queryKey: ['leads'] })
       const idSet = new Set(ids)
+
+      const photoUrls: string[] = []
+      for (const [, data] of snapshot) {
+        if (!data) continue
+        for (const lead of data.leads) {
+          if (idSet.has(lead.id) && lead.photo_url) photoUrls.push(lead.photo_url)
+        }
+      }
+
       qc.setQueriesData<{ leads: DbLead[]; total: number; hasMore: boolean }>(
         { queryKey: ['leads'] },
         (old) => {
@@ -1003,7 +1012,7 @@ export default function LeadsPage() {
         },
       )
       setSelected(new Set())
-      return { snapshot }
+      return { snapshot, photoUrls }
     },
     onError: (_err, _ids, context) => {
       if (context?.snapshot) {
@@ -1011,8 +1020,21 @@ export default function LeadsPage() {
       }
       toast.error('Erro ao excluir leads')
     },
-    onSuccess: (_, ids) => {
+    onSuccess: async (_, ids, context) => {
       refetchOrg()
+      const photoUrls = context?.photoUrls ?? []
+      if (photoUrls.length > 0) {
+        const STORAGE_PREFIX = '/storage/v1/object/public/lead-photos/'
+        const filenames = photoUrls
+          .map(url => {
+            const idx = url.indexOf(STORAGE_PREFIX)
+            return idx !== -1 ? url.slice(idx + STORAGE_PREFIX.length) : null
+          })
+          .filter((f): f is string => f !== null && f.length > 0)
+        if (filenames.length > 0) {
+          await supabase.storage.from('lead-photos').remove(filenames)
+        }
+      }
       toast.success(`${ids.length} lead${ids.length !== 1 ? 's' : ''} excluído${ids.length !== 1 ? 's' : ''}`)
     },
     onSettled: () => invalidateLeads(qc),
