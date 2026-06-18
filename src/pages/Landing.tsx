@@ -331,7 +331,7 @@ const testimonials = [
     segment: 'Audiovisual & Fotografia',
     quote: 'Usamos o DizPara para capturar empresas no Google Maps e disparar propostas de fotografia corporativa. Em poucas semanas a agenda já estava cheia de reuniões — resultado que e-mail frio jamais conseguiu.',
     stars: 5,
-    logo: '/logos/logo-vistostudio.jpg',
+    logo: '/logos/logo-vistostudio.svg',
     logoBg: '#000000',
   },
   {
@@ -341,7 +341,7 @@ const testimonials = [
     segment: '',
     quote: 'Como freelancer eu perdia muito tempo procurando novos projetos. Com o DizPara mapeio empresas que precisam de desenvolvimento e entro em contato de forma profissional. Triplicou minha taxa de proposta aceita.',
     stars: 5,
-    logo: '/logos/logo-Micaelsantiago.png',
+    logo: '/logos/logo-Micaelsantiago.svg',
     logoBg: '#ffffff',
   },
   {
@@ -351,7 +351,7 @@ const testimonials = [
     segment: 'Agência de Marketing',
     quote: 'O DizPara virou a base da nossa prospecção. Capturamos leads segmentados do Google Maps e disparamos por WhatsApp com uma taxa de resposta absurda. É a ferramenta que faltava na nossa operação.',
     stars: 5,
-    logo: '/logos/logo-criativamarketing.png',
+    logo: '/logos/logo-criativamarketing.svg',
     logoBg: '#ffffff',
   },
 ]
@@ -427,13 +427,21 @@ const FALLBACK_NEWS: NewsArticle[] = [
 ]
 
 // ─── News section ─────────────────────────────────────────────────────────────
+function formatDate(d: string) {
+  if (!d) return ''
+  try {
+    return new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+  } catch { return d }
+}
+
 function NewsSection() {
   const [news, setNews] = useState<NewsArticle[]>(FALLBACK_NEWS)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    const controller = new AbortController()
     const RSS = 'https://blog.hubspot.com/marketing/rss.xml'
-    fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(RSS)}&count=3`)
+    fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(RSS)}&count=3`, { signal: controller.signal })
       .then(r => r.json())
       .then(data => {
         if (data.status === 'ok' && data.items?.length) {
@@ -446,16 +454,10 @@ function NewsSection() {
           })))
         }
       })
-      .catch(() => { /* keep fallback */ })
+      .catch((err) => { if (err.name !== 'AbortError') { /* keep fallback */ } })
       .finally(() => setLoading(false))
+    return () => controller.abort()
   }, [])
-
-  function formatDate(d: string) {
-    if (!d) return ''
-    try {
-      return new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
-    } catch { return d }
-  }
 
   return (
     <section id="noticias" className="py-24" style={{ background: 'linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)' }}>
@@ -485,9 +487,9 @@ function NewsSection() {
 
         {/* News cards (Trocô-style grid) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {(loading ? FALLBACK_NEWS : news).map((article, i) => (
+          {(loading ? FALLBACK_NEWS : news).map((article) => (
             <article
-              key={i}
+              key={article.link}
               className="group flex flex-col bg-white border border-border/60 rounded-2xl p-6 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden relative"
             >
               {/* Top border accent */}
@@ -538,6 +540,14 @@ function NewsSection() {
 }
 
 // ─── Animated counter ─────────────────────────────────────────────────────────
+function parseCounterValue(value: string): { prefix: string; num: number; suffix: string } | null {
+  // '<2min' style — no numeric animation
+  if (value.startsWith('<')) return null
+  const match = value.match(/^(\D*)([\d.]+)(\D*)$/)
+  if (!match) return null
+  return { prefix: match[1], num: parseFloat(match[2]), suffix: match[3] }
+}
+
 function Counter({ value }: { value: string }) {
   const [display, setDisplay] = useState('0')
   const ref = useRef<HTMLSpanElement>(null)
@@ -546,26 +556,42 @@ function Counter({ value }: { value: string }) {
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    let timer: ReturnType<typeof setTimeout>
+    const parsed = parseCounterValue(value)
+
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting && !observed.current) {
-          observed.current = true
-          // Just animate to final value after short delay
-          timer = setTimeout(() => setDisplay(value), 400)
-          observer.disconnect()
+        if (!entry.isIntersecting || observed.current) return
+        observed.current = true
+        observer.disconnect()
+
+        if (!parsed) {
+          setTimeout(() => setDisplay(value), 300)
+          return
         }
+
+        const { prefix, num, suffix } = parsed
+        const duration = 1200
+        const start = performance.now()
+        let raf: number
+
+        function tick(now: number) {
+          const progress = Math.min((now - start) / duration, 1)
+          const eased = 1 - Math.pow(1 - progress, 3)
+          const current = Math.round(eased * num)
+          setDisplay(`${prefix}${current}${suffix}`)
+          if (progress < 1) raf = requestAnimationFrame(tick)
+        }
+
+        raf = requestAnimationFrame(tick)
+        return () => cancelAnimationFrame(raf)
       },
       { threshold: 0.5 },
     )
     observer.observe(el)
-    return () => {
-      observer.disconnect()
-      clearTimeout(timer)
-    }
+    return () => observer.disconnect()
   }, [value])
 
-  return <span ref={ref}>{display}</span>
+  return <span ref={ref} aria-live="polite" aria-atomic="true">{display}</span>
 }
 
 // ─── Scroll-to-top ───────────────────────────────────────────────────────────
@@ -582,6 +608,7 @@ function ScrollTopButton() {
     <button
       onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
       aria-label="Voltar ao topo"
+      tabIndex={visible ? 0 : -1}
       className="fixed z-50 transition-all duration-300"
       style={{
         bottom: 74,
@@ -603,6 +630,67 @@ function ScrollTopButton() {
   )
 }
 
+// ─── Testimonial avatar with React-controlled fallback (avoids DOM mutation) ──
+function TestimonialAvatar({ logo, logoBg, name, company }: { logo: string; logoBg: string; name: string; company: string }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div
+      className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden border border-border/40"
+      style={{ background: failed ? 'linear-gradient(135deg, #0A0A93, #09C0E0)' : logoBg }}
+    >
+      {failed ? (
+        <span style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>{name.charAt(0)}</span>
+      ) : (
+        <img
+          src={logo}
+          alt={company || name}
+          className="w-full h-full object-contain p-1"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </div>
+  )
+}
+
+// ─── WhatsApp floating button (owns its own hover state) ──────────────────────
+function WhatsAppButton({ whatsapp }: { whatsapp: string }) {
+  const [hovered, setHovered] = useState(false)
+  const href = `https://wa.me/${whatsapp}?text=${encodeURIComponent('Olá! Quero saber mais sobre o DizPara.')}`
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Falar no WhatsApp"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{ position: 'fixed', bottom: 36, left: 28, zIndex: 50, display: 'flex', alignItems: 'center', gap: 10 }}
+    >
+      <span style={{ position: 'relative', width: 56, height: 56, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <span
+          className="animate-ping"
+          style={{ position: 'absolute', inset: -4, borderRadius: '50%', background: 'rgba(37,211,102,0.28)' }}
+        />
+        <span style={{ position: 'relative', zIndex: 10, width: 56, height: 56, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 24px rgba(37,211,102,0.40)' }}>
+          <img src="/whatsapp.png" alt="" width={56} height={56} style={{ borderRadius: '50%' }} />
+        </span>
+      </span>
+      <span style={{
+        background: '#fff', color: '#111', fontSize: 13, fontWeight: 600,
+        padding: '6px 14px', borderRadius: 999, whiteSpace: 'nowrap',
+        border: '1px solid rgba(0,0,0,0.10)', position: 'relative', zIndex: 10,
+        boxShadow: '0 2px 12px rgba(0,0,0,0.18)',
+        opacity: hovered ? 1 : 0,
+        transform: hovered ? 'translateX(0)' : 'translateX(-8px)',
+        transition: 'opacity 0.2s ease, transform 0.2s ease',
+        pointerEvents: 'none',
+      }}>
+        Fale conosco
+      </span>
+    </a>
+  )
+}
+
 // ─── Main Landing Page ────────────────────────────────────────────────────────
 export default function LandingPage() {
   useMeta({
@@ -613,7 +701,6 @@ export default function LandingPage() {
   })
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [scrolled, setScrolled] = useState(false)
-  const [waHovered, setWaHovered] = useState(false)
 
   useEffect(() => {
     const handler = () => setScrolled(window.scrollY > 24)
@@ -1040,9 +1127,6 @@ export default function LandingPage() {
         <KanbanDemo />
       </Suspense>
 
-      {/* ─── NOTÍCIAS ─── */}
-      <NewsSection />
-
       {/* ─── PRICING ─── */}
       <section id="pricing" className="py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -1061,9 +1145,10 @@ export default function LandingPage() {
             </p>
 
             {/* Toggle mensal / anual */}
-            <div className="flex items-center justify-center gap-1 mt-8 p-1 rounded-full bg-muted/60 border border-border/50 w-fit mx-auto">
+            <div role="group" aria-label="Período de cobrança" className="flex items-center justify-center gap-1 mt-8 p-1 rounded-full bg-muted/60 border border-border/50 w-fit mx-auto">
               <button
                 onClick={() => setBillingPeriod('monthly')}
+                aria-pressed={billingPeriod === 'monthly'}
                 className={`px-5 py-2 rounded-full text-sm font-semibold transition-all ${
                   billingPeriod === 'monthly'
                     ? 'bg-[#0A0A93] text-white shadow-md'
@@ -1074,6 +1159,7 @@ export default function LandingPage() {
               </button>
               <button
                 onClick={() => setBillingPeriod('annual')}
+                aria-pressed={billingPeriod === 'annual'}
                 className={`flex items-center gap-2 px-5 py-2 rounded-full text-sm font-semibold transition-all ${
                   billingPeriod === 'annual'
                     ? 'bg-[#0A0A93] text-white shadow-md'
@@ -1201,22 +1287,18 @@ export default function LandingPage() {
                   href={ctaHref}
                   target={isBusiness ? '_blank' : undefined}
                   rel={isBusiness ? 'noopener noreferrer' : undefined}
-                  className="block"
+                  className="w-full py-3 px-6 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98]"
+                  style={
+                    plan.highlight
+                      ? { background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', color: '#0A0A93', boxShadow: '0 4px 20px rgba(188,227,79,0.4)' }
+                      : isBusiness
+                        ? { background: 'linear-gradient(135deg, #635BFF, #4F46E5)', color: 'white', boxShadow: '0 4px 20px rgba(99,91,255,0.3)' }
+                        : { background: '#0A0A93', color: 'white' }
+                  }
                 >
-                  <button
-                    className="w-full py-3 px-6 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98]"
-                    style={
-                      plan.highlight
-                        ? { background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', color: '#0A0A93', boxShadow: '0 4px 20px rgba(188,227,79,0.4)' }
-                        : isBusiness
-                          ? { background: 'linear-gradient(135deg, #635BFF, #4F46E5)', color: 'white', boxShadow: '0 4px 20px rgba(99,91,255,0.3)' }
-                          : { background: '#0A0A93', color: 'white' }
-                    }
-                  >
-                    {isBusiness && <WhatsappLogo size={14} weight="fill" />}
-                    {plan.cta}
-                    {!isBusiness && <ArrowRight size={14} weight="bold" />}
-                  </button>
+                  {isBusiness && <WhatsappLogo size={14} weight="fill" />}
+                  {plan.cta}
+                  {!isBusiness && <ArrowRight size={14} weight="bold" />}
                 </a>
               </div>
               </div>
@@ -1323,15 +1405,15 @@ export default function LandingPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {testimonials.map((t, i) => (
+            {testimonials.map((t) => (
               <div
-                key={i}
+                key={t.name}
                 className="bg-white border border-border/60 rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col"
               >
                 {/* Stars */}
-                <div className="flex gap-1 mb-4">
+                <div className="flex gap-1 mb-4" aria-label={`${t.stars} de 5 estrelas`}>
                   {Array.from({ length: t.stars }).map((_, j) => (
-                    <Star key={j} size={14} weight="fill" className="text-amber-400" />
+                    <Star key={j} size={14} weight="fill" className="text-amber-400" aria-hidden="true" />
                   ))}
                 </div>
 
@@ -1342,32 +1424,7 @@ export default function LandingPage() {
 
                 {/* Author */}
                 <div className="flex items-center gap-3">
-                  {/* Logo or fallback initial */}
-                  <div
-                    className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden border border-border/40"
-                    style={{ background: t.logoBg }}
-                  >
-                    <img
-                      src={t.logo}
-                      alt={t.company || t.name}
-                      className="w-full h-full object-contain p-1"
-                      onError={(e) => {
-                        const el = e.currentTarget
-                        el.style.display = 'none'
-                        const parent = el.parentElement!
-                        parent.style.background = 'linear-gradient(135deg, #0A0A93, #09C0E0)'
-                        parent.textContent = t.name.charAt(0)
-                        Object.assign(parent.style, {
-                          color: 'white',
-                          fontWeight: 'bold',
-                          fontSize: '16px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        })
-                      }}
-                    />
-                  </div>
+                  <TestimonialAvatar logo={t.logo} logoBg={t.logoBg} name={t.name} company={t.company} />
                   <div>
                     <p className="font-semibold text-sm text-foreground">{t.name}</p>
                     <p className="text-xs text-muted-foreground">
@@ -1420,6 +1477,9 @@ export default function LandingPage() {
           <p className="text-white/30 text-sm mt-6">Sem cartão de crédito · Cancele quando quiser</p>
         </div>
       </section>
+
+      {/* ─── NOTÍCIAS ─── */}
+      <NewsSection />
 
       {/* ─── FOOTER ─── */}
       <footer className="border-t border-border bg-white">
@@ -1540,37 +1600,7 @@ export default function LandingPage() {
       </footer>
 
       {/* ── Botão WhatsApp flutuante ─────────────────────────────── */}
-      <a
-        href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Quero saber mais sobre o DizPara.')}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Falar no WhatsApp"
-        onMouseEnter={() => setWaHovered(true)}
-        onMouseLeave={() => setWaHovered(false)}
-        style={{ position: 'fixed', bottom: 36, left: 28, zIndex: 50, display: 'flex', alignItems: 'center', gap: 10 }}
-      >
-        <span style={{ position: 'relative', width: 56, height: 56, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <span
-            className="animate-ping"
-            style={{ position: 'absolute', inset: -4, borderRadius: '50%', background: 'rgba(37,211,102,0.28)' }}
-          />
-          <span style={{ position: 'relative', zIndex: 10, width: 56, height: 56, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 24px rgba(37,211,102,0.40)' }}>
-            <img src="/whatsapp.png" alt="WhatsApp" style={{ width: 56, height: 56, borderRadius: '50%' }} />
-          </span>
-        </span>
-        <span style={{
-          background: '#fff', color: '#111', fontSize: 13, fontWeight: 600,
-          padding: '6px 14px', borderRadius: 999, whiteSpace: 'nowrap',
-          border: '1px solid rgba(0,0,0,0.10)', position: 'relative', zIndex: 10,
-          boxShadow: '0 2px 12px rgba(0,0,0,0.18)',
-          opacity: waHovered ? 1 : 0,
-          transform: waHovered ? 'translateX(0)' : 'translateX(-8px)',
-          transition: 'opacity 0.2s ease, transform 0.2s ease',
-          pointerEvents: 'none',
-        }}>
-          Fale conosco
-        </span>
-      </a>
+      <WhatsAppButton whatsapp={BUSINESS_CONTACT_WHATSAPP} />
 
       {/* ── Scroll-to-top (aparece após 400px de scroll) ─────────── */}
       <ScrollTopButton />

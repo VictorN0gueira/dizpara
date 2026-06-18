@@ -75,7 +75,6 @@ export function MouseGlow({
       style={{
         opacity: 0,
         background: `radial-gradient(${size}px circle at var(--mx, 50%) var(--my, 50%), ${color}, transparent 70%)`,
-        willChange: 'background',
         mixBlendMode: 'screen',
       }}
     />
