@@ -58,13 +58,21 @@ async function sha256hex(text: string): Promise<string> {
 
 // Resolve photo_reference → URL permanente do Google CDN (sem API key exposta)
 async function resolvePhotoUrl(photoRef: string, mapsKey: string): Promise<string | null> {
+  const photoApiUrl = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`
   try {
-    const res = await fetch(
-      `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`,
-      { redirect: 'manual' },
-    )
-    // 302 → Location header contém a URL do CDN do Google (lh3.googleusercontent.com)
-    return res.headers.get('location') ?? res.headers.get('Location') ?? null
+    // Tenta primeiro com redirect:manual para capturar o Location header (302)
+    // sem precisar baixar a imagem
+    const resManual = await fetch(photoApiUrl, { redirect: 'manual' })
+    const location = resManual.headers.get('location') ?? resManual.headers.get('Location')
+    if (location) return location
+
+    // Fallback: Google mudou o comportamento e retorna 200 diretamente.
+    // res.url após seguir os redirects é a URL final do CDN (sem a API key)
+    const res = await fetch(photoApiUrl)
+    if (!res.ok) return null
+    const finalUrl = res.url
+    await res.body?.cancel()
+    return finalUrl !== photoApiUrl ? finalUrl : null
   } catch {
     return null
   }
