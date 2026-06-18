@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useEffect, useState, useRef, lazy, Suspense, Component } from 'react'
 import type { ReactNode } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 const Player = lazy(() => import('@lottiefiles/react-lottie-player').then(m => ({ default: m.Player })))
 
 // Error boundary silencioso para as animações Lottie (conteúdo decorativo).
@@ -464,7 +465,7 @@ function NewsSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section header (Trocô-style: title left, image right) */}
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between mb-16 gap-8">
-          <div className="max-w-xl">
+          <ScrollReveal variant="fadeLeft" className="max-w-xl">
             <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground mb-3 leading-tight">
               Fique por dentro do que move o{' '}
               <span style={{ color: '#0A0A93' }}>marketing digital.</span>
@@ -478,19 +479,19 @@ function NewsSection() {
             >
               Ver todos os insights <ArrowRight size={14} weight="bold" />
             </a>
-          </div>
+          </ScrollReveal>
           {/* Decorative lottie / illustration */}
-          <div className="w-48 h-48 flex-shrink-0 hidden lg:block">
+          <ScrollReveal variant="fadeRight" className="w-48 h-48 flex-shrink-0 hidden lg:block">
             <SafeLottie src={LOTTIE_WORKFLOW} style={{ width: '100%', height: '100%' }} />
-          </div>
+          </ScrollReveal>
         </div>
 
         {/* News cards (Trocô-style grid) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {(loading ? FALLBACK_NEWS : news).map((article) => (
+          {(loading ? FALLBACK_NEWS : news).map((article, ni) => (
+            <ScrollReveal key={article.link} variant="fadeUp" delay={ni * 0.1}>
             <article
-              key={article.link}
-              className="group flex flex-col bg-white border border-border/60 rounded-2xl p-6 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden relative"
+              className="group flex flex-col bg-white border border-border/60 rounded-2xl p-6 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden relative h-full"
             >
               {/* Top border accent */}
               <div
@@ -532,6 +533,7 @@ function NewsSection() {
                 Ler na íntegra <ArrowUpRight size={14} weight="bold" />
               </a>
             </article>
+            </ScrollReveal>
           ))}
         </div>
       </div>
@@ -691,6 +693,44 @@ function WhatsAppButton({ whatsapp }: { whatsapp: string }) {
   )
 }
 
+// ─── Scroll reveal ───────────────────────────────────────────────────────────
+const revealVariants = {
+  fadeUp:    { hidden: { opacity: 0, y: 48 },   visible: { opacity: 1, y: 0 } },
+  fadeDown:  { hidden: { opacity: 0, y: -48 },  visible: { opacity: 1, y: 0 } },
+  fadeLeft:  { hidden: { opacity: 0, x: -64 },  visible: { opacity: 1, x: 0 } },
+  fadeRight: { hidden: { opacity: 0, x: 64 },   visible: { opacity: 1, x: 0 } },
+  scaleIn:   { hidden: { opacity: 0, scale: 0.82 }, visible: { opacity: 1, scale: 1 } },
+  rotateIn:  { hidden: { opacity: 0, scale: 0.9, rotate: -6 }, visible: { opacity: 1, scale: 1, rotate: 0 } },
+}
+type RevealVariant = keyof typeof revealVariants
+
+function ScrollReveal({
+  children,
+  variant = 'fadeUp',
+  delay = 0,
+  className,
+}: {
+  children: ReactNode
+  variant?: RevealVariant
+  delay?: number
+  className?: string
+}) {
+  const prefersReduced = useReducedMotion()
+  const v = revealVariants[variant]
+  if (prefersReduced) return <div className={className}>{children}</div>
+  return (
+    <motion.div
+      initial={v.hidden}
+      whileInView={v.visible}
+      viewport={{ once: false, margin: '-80px' }}
+      transition={{ duration: 0.6, delay, ease: [0.16, 1, 0.3, 1] }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
 // ─── Main Landing Page ────────────────────────────────────────────────────────
 export default function LandingPage() {
   useMeta({
@@ -777,9 +817,19 @@ export default function LandingPage() {
           }}
         />
 
-        {/* Gradient orbs */}
-        <div className="absolute top-0 right-0 w-[600px] h-[600px] pointer-events-none" style={{ background: 'radial-gradient(circle at 80% 20%, rgba(9,192,224,0.12) 0%, transparent 60%)' }} />
-        <div className="absolute bottom-0 left-0 w-[400px] h-[400px] pointer-events-none" style={{ background: 'radial-gradient(circle at 20% 80%, rgba(0,139,254,0.08) 0%, transparent 60%)' }} />
+        {/* Gradient orbs — float continuously */}
+        <motion.div
+          animate={{ y: [0, -24, 0] }}
+          transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute top-0 right-0 w-[600px] h-[600px] pointer-events-none"
+          style={{ background: 'radial-gradient(circle at 80% 20%, rgba(9,192,224,0.12) 0%, transparent 60%)' }}
+        />
+        <motion.div
+          animate={{ y: [0, 20, 0] }}
+          transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut', delay: 1.5 }}
+          className="absolute bottom-0 left-0 w-[400px] h-[400px] pointer-events-none"
+          style={{ background: 'radial-gradient(circle at 20% 80%, rgba(0,139,254,0.08) 0%, transparent 60%)' }}
+        />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           <div className="flex flex-col lg:flex-row items-center gap-12 pb-0">
@@ -853,13 +903,13 @@ export default function LandingPage() {
       <section className="py-16 border-y border-border/40" style={{ background: 'linear-gradient(90deg, #0A0A93 0%, #050550 100%)' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-8">
-            {stats.map((s) => (
-              <div key={s.label} className="text-center">
+            {stats.map((s, i) => (
+              <ScrollReveal key={s.label} variant="scaleIn" delay={i * 0.1} className="text-center">
                 <p className="text-3xl sm:text-4xl font-extrabold text-white mb-1">
                   <Counter value={s.value} />
                 </p>
                 <p className="text-sm text-white/50">{s.label}</p>
-              </div>
+              </ScrollReveal>
             ))}
           </div>
         </div>
@@ -868,7 +918,7 @@ export default function LandingPage() {
       {/* ─── FEATURES ─── */}
       <section id="recursos" className="py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-16">
+          <ScrollReveal className="text-center mb-16">
             <span
               className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
               style={{ background: 'rgba(10,10,147,0.08)', color: '#0A0A93' }}
@@ -881,14 +931,14 @@ export default function LandingPage() {
             <p className="text-muted-foreground max-w-xl mx-auto">
               Do Google Maps à caixa de entrada do cliente — o DizPara automatiza todo o ciclo de prospecção com zero configuração complexa.
             </p>
-          </div>
+          </ScrollReveal>
 
           {/* Hero features — 4 principais */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-4">
-            {features.slice(0, 4).map((f) => (
+            {features.slice(0, 4).map((f, i) => (
+              <ScrollReveal key={f.title} variant="fadeUp" delay={i * 0.09}>
               <div
-                key={f.title}
-                className="group p-6 rounded-2xl bg-white border border-border/60 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-default"
+                className="group p-6 rounded-2xl bg-white border border-border/60 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-default h-full"
               >
                 <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${f.bg} group-hover:scale-110 transition-transform duration-300`}>
                   <f.icon size={24} weight="fill" className={f.color} />
@@ -896,21 +946,23 @@ export default function LandingPage() {
                 <h3 className="font-bold text-sm mb-2 text-foreground">{f.title}</h3>
                 <p className="text-xs text-muted-foreground leading-relaxed">{f.description}</p>
               </div>
+              </ScrollReveal>
             ))}
           </div>
 
           {/* Features secundárias — compactas */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {features.slice(4).map((f) => (
+            {features.slice(4).map((f, i) => (
+              <ScrollReveal key={f.title} variant="fadeUp" delay={i * 0.05}>
               <div
-                key={f.title}
-                className="group flex items-center gap-3 px-4 py-3.5 rounded-xl bg-white border border-border/50 hover:border-border hover:shadow-sm transition-all duration-200 cursor-default"
+                className="group flex items-center gap-3 px-4 py-3.5 rounded-xl bg-white border border-border/50 hover:border-border hover:shadow-sm transition-all duration-200 cursor-default h-full"
               >
                 <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${f.bg} group-hover:scale-110 transition-transform duration-200`}>
                   <f.icon size={16} weight="fill" className={f.color} />
                 </div>
                 <span className="text-xs font-semibold text-foreground leading-tight">{f.title}</span>
               </div>
+              </ScrollReveal>
             ))}
           </div>
         </div>
@@ -922,7 +974,7 @@ export default function LandingPage() {
           <div className="flex flex-col lg:flex-row items-center gap-16">
 
             {/* LEFT: text */}
-            <div className="flex-1 max-w-xl">
+            <ScrollReveal variant="fadeLeft" className="flex-1 max-w-xl">
               <span
                 className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-6"
                 style={{ background: 'rgba(9,192,224,0.1)', color: '#09C0E0' }}
@@ -964,10 +1016,10 @@ export default function LandingPage() {
                   <ArrowRight size={16} weight="bold" />
                 </Button>
               </Link>
-            </div>
+            </ScrollReveal>
 
             {/* RIGHT: Lottie */}
-            <div className="flex-1 flex justify-center max-w-lg w-full">
+            <ScrollReveal variant="fadeRight" className="flex-1 flex justify-center max-w-lg w-full">
               <div className="relative w-full">
                 <div
                   className="absolute inset-0 pointer-events-none"
@@ -975,7 +1027,7 @@ export default function LandingPage() {
                 />
                 <SafeLottie src={LOTTIE_PHONE_CHAT} style={{ width: '100%', height: '420px' }} />
               </div>
-            </div>
+            </ScrollReveal>
           </div>
         </div>
       </section>
@@ -1009,7 +1061,8 @@ export default function LandingPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
 
             {/* ── Prospecção ── */}
-            <div className="relative rounded-3xl border-2 p-8 overflow-hidden transition-all duration-300 hover:shadow-xl hover:-translate-y-1" style={{ borderColor: 'rgba(9,192,224,0.3)', background: 'linear-gradient(135deg, rgba(9,192,224,0.04) 0%, transparent 60%)' }}>
+            <ScrollReveal variant="fadeLeft">
+            <div className="relative rounded-3xl border-2 p-8 overflow-hidden transition-all duration-300 hover:shadow-xl hover:-translate-y-1 h-full" style={{ borderColor: 'rgba(9,192,224,0.3)', background: 'linear-gradient(135deg, rgba(9,192,224,0.04) 0%, transparent 60%)' }}>
               <div className="absolute top-0 left-0 right-0 h-1 rounded-t-3xl" style={{ background: '#09C0E0' }} />
               <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'rgba(9,192,224,0.1)' }}>
                 <FunnelSimple size={24} weight="fill" style={{ color: '#09C0E0' }} />
@@ -1040,9 +1093,11 @@ export default function LandingPage() {
                 </p>
               </div>
             </div>
+            </ScrollReveal>
 
             {/* ── Marketing ── */}
-            <div className="relative rounded-3xl border-2 p-8 overflow-hidden transition-all duration-300 hover:shadow-xl hover:-translate-y-1" style={{ borderColor: 'rgba(0,139,254,0.3)', background: 'linear-gradient(135deg, rgba(0,139,254,0.04) 0%, transparent 60%)' }}>
+            <ScrollReveal variant="fadeRight">
+            <div className="relative rounded-3xl border-2 p-8 overflow-hidden transition-all duration-300 hover:shadow-xl hover:-translate-y-1 h-full" style={{ borderColor: 'rgba(0,139,254,0.3)', background: 'linear-gradient(135deg, rgba(0,139,254,0.04) 0%, transparent 60%)' }}>
               <div className="absolute top-0 left-0 right-0 h-1 rounded-t-3xl" style={{ background: '#008BFE' }} />
               <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'rgba(0,139,254,0.1)' }}>
                 <MegaphoneSimple size={24} weight="fill" style={{ color: '#008BFE' }} />
@@ -1073,6 +1128,7 @@ export default function LandingPage() {
                 </p>
               </div>
             </div>
+            </ScrollReveal>
 
           </div>
         </div>
@@ -1081,7 +1137,7 @@ export default function LandingPage() {
       {/* ─── COMO FUNCIONA ─── */}
       <section id="como-funciona" className="py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-16">
+          <ScrollReveal className="text-center mb-16">
             <span
               className="inline-flex text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
               style={{ background: 'rgba(188,227,79,0.15)', color: '#5a7a00' }}
@@ -1094,7 +1150,7 @@ export default function LandingPage() {
             <p className="text-muted-foreground max-w-xl mx-auto">
               Configure uma vez e deixe o DizPara capturar e disparar no piloto automático.
             </p>
-          </div>
+          </ScrollReveal>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-10 relative">
             {/* Connecting lines — from center of icon col1→col2 and col2→col3 */}
@@ -1102,7 +1158,8 @@ export default function LandingPage() {
             <div className="hidden md:block absolute h-px" style={{ top: '48px', left: 'calc(50% + 48px)', width: 'calc(33.33% - 96px)', background: 'linear-gradient(90deg, #008BFE 0%, #BCE34F 100%)' }} />
 
             {steps.map((item, idx) => (
-              <div key={item.step} className="flex flex-col items-center text-center" style={{ animationDelay: `${idx * 100}ms` }}>
+              <ScrollReveal key={item.step} variant="fadeUp" delay={idx * 0.15}>
+              <div className="flex flex-col items-center text-center">
                 <div className="relative inline-flex mb-6">
                   <div className={`w-24 h-24 rounded-3xl flex items-center justify-center border-2 ${item.bg} ${item.border} shadow-lg`}>
                     <item.icon size={36} weight="fill" className={item.color} />
@@ -1117,6 +1174,7 @@ export default function LandingPage() {
                 <h3 className="text-lg font-bold mb-3 text-foreground">{item.title}</h3>
                 <p className="text-muted-foreground text-sm leading-relaxed max-w-xs">{item.desc}</p>
               </div>
+              </ScrollReveal>
             ))}
           </div>
         </div>
@@ -1130,7 +1188,7 @@ export default function LandingPage() {
       {/* ─── PRICING ─── */}
       <section id="pricing" className="py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-16">
+          <ScrollReveal className="text-center mb-16">
             <span
               className="inline-flex text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
               style={{ background: 'rgba(188,227,79,0.15)', color: '#5a7a00' }}
@@ -1178,17 +1236,17 @@ export default function LandingPage() {
                 </span>
               </button>
             </div>
-          </div>
+          </ScrollReveal>
 
           {/* Plan cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch mb-10">
-            {plans.map((plan) => {
+            {plans.map((plan, planIdx) => {
               const isBusiness = plan.name === 'Business'
               const ctaHref = isBusiness
                 ? `https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Tenho interesse no plano Business do DizPara e gostaria de discutir volume e preços customizados.')}`
                 : '/auth?tab=signup'
               return (
-              <div key={plan.name} className="relative">
+              <ScrollReveal key={plan.name} variant="scaleIn" delay={planIdx * 0.1} className="relative">
                 {/* Halo pulsante atras do Pro (Mais popular) */}
                 {plan.highlight && (
                   <div
@@ -1301,7 +1359,7 @@ export default function LandingPage() {
                   {!isBusiness && <ArrowRight size={14} weight="bold" />}
                 </a>
               </div>
-              </div>
+              </ScrollReveal>
               )
             })}
           </div>
@@ -1394,7 +1452,7 @@ export default function LandingPage() {
       {/* ─── DEPOIMENTOS ─── */}
       <section className="py-24" style={{ background: 'linear-gradient(180deg, #f8f9ff 0%, #ffffff 100%)' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-16">
+          <ScrollReveal className="text-center mb-16">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-50 border border-amber-200 mb-4">
               <Star size={14} weight="fill" className="text-amber-400" />
               <span className="text-xs font-black uppercase tracking-widest text-amber-700">+100 empresas</span>
@@ -1402,13 +1460,13 @@ export default function LandingPage() {
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground">
               O que nossos clientes dizem sobre o DizPara.
             </h2>
-          </div>
+          </ScrollReveal>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {testimonials.map((t) => (
+            {testimonials.map((t, ti) => (
+              <ScrollReveal key={t.name} variant="fadeUp" delay={ti * 0.1}>
               <div
-                key={t.name}
-                className="bg-white border border-border/60 rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col"
+                className="bg-white border border-border/60 rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col h-full"
               >
                 {/* Stars */}
                 <div className="flex gap-1 mb-4" aria-label={`${t.stars} de 5 estrelas`}>
@@ -1433,6 +1491,7 @@ export default function LandingPage() {
                   </div>
                 </div>
               </div>
+              </ScrollReveal>
             ))}
           </div>
         </div>
@@ -1448,9 +1507,14 @@ export default function LandingPage() {
             backgroundSize: '50px 50px',
           }}
         />
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[400px] pointer-events-none" style={{ background: 'radial-gradient(ellipse, rgba(9,192,224,0.15) 0%, transparent 70%)' }} />
+        <motion.div
+          animate={{ y: [0, -18, 0] }}
+          transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[400px] pointer-events-none"
+          style={{ background: 'radial-gradient(ellipse, rgba(9,192,224,0.15) 0%, transparent 70%)' }}
+        />
 
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
+        <ScrollReveal className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-white/70 text-sm mb-8">
             <div className="w-2 h-2 rounded-full bg-brand-lime animate-pulse" />
             Plataforma 100% operacional
@@ -1475,7 +1539,7 @@ export default function LandingPage() {
             </button>
           </Link>
           <p className="text-white/30 text-sm mt-6">Sem cartão de crédito · Cancele quando quiser</p>
-        </div>
+        </ScrollReveal>
       </section>
 
       {/* ─── NOTÍCIAS ─── */}
