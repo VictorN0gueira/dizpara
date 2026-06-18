@@ -693,6 +693,26 @@ function WhatsAppButton({ whatsapp }: { whatsapp: string }) {
   )
 }
 
+// ─── Floating orb (respeita prefers-reduced-motion) ──────────────────────────
+function FloatOrb({ className, style, yRange = 20, duration = 8, delay = 0 }: {
+  className?: string
+  style?: React.CSSProperties
+  yRange?: number
+  duration?: number
+  delay?: number
+}) {
+  const prefersReduced = useReducedMotion()
+  if (prefersReduced) return <div className={className} style={style} />
+  return (
+    <motion.div
+      animate={{ y: [0, -yRange, 0] }}
+      transition={{ duration, repeat: Infinity, ease: 'easeInOut', delay }}
+      className={className}
+      style={style}
+    />
+  )
+}
+
 // ─── Scroll reveal ───────────────────────────────────────────────────────────
 const revealVariants = {
   fadeUp:    { hidden: { opacity: 0, y: 48 },   visible: { opacity: 1, y: 0 } },
@@ -722,7 +742,7 @@ function ScrollReveal({
     <motion.div
       initial={v.hidden}
       whileInView={v.visible}
-      viewport={{ once: false, margin: '-80px' }}
+      viewport={{ once: false, margin: '-40px' }}
       transition={{ duration: 0.6, delay, ease: [0.16, 1, 0.3, 1] }}
       className={className}
     >
@@ -818,15 +838,13 @@ export default function LandingPage() {
         />
 
         {/* Gradient orbs — float continuously */}
-        <motion.div
-          animate={{ y: [0, -24, 0] }}
-          transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
+        <FloatOrb
+          yRange={24} duration={8}
           className="absolute top-0 right-0 w-[600px] h-[600px] pointer-events-none"
           style={{ background: 'radial-gradient(circle at 80% 20%, rgba(9,192,224,0.12) 0%, transparent 60%)' }}
         />
-        <motion.div
-          animate={{ y: [0, 20, 0] }}
-          transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut', delay: 1.5 }}
+        <FloatOrb
+          yRange={20} duration={10} delay={1.5}
           className="absolute bottom-0 left-0 w-[400px] h-[400px] pointer-events-none"
           style={{ background: 'radial-gradient(circle at 20% 80%, rgba(0,139,254,0.08) 0%, transparent 60%)' }}
         />
@@ -1507,9 +1525,8 @@ export default function LandingPage() {
             backgroundSize: '50px 50px',
           }}
         />
-        <motion.div
-          animate={{ y: [0, -18, 0] }}
-          transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
+        <FloatOrb
+          yRange={18} duration={7}
           className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[400px] pointer-events-none"
           style={{ background: 'radial-gradient(ellipse, rgba(9,192,224,0.15) 0%, transparent 70%)' }}
         />
