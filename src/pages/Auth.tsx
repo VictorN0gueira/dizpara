@@ -233,7 +233,7 @@ export default function AuthPage() {
     try {
       const res = await fetch(`${FUNCTIONS_URL}/auth-login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
+        headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY, 'x-app-key': import.meta.env.VITE_APP_AUTH_SECRET ?? '' },
         body: JSON.stringify({ email: data.email, password: data.password }),
       })
       const body = await res.json()
