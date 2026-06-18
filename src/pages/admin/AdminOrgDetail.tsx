@@ -277,19 +277,19 @@ export default function AdminOrgDetail() {
     onSuccess: () => { toast.success(`Grace period estendido por ${graceDays} dia(s)`); invalidate() },
     onError: (e: Error) => toast.error(e.message),
   })
-  const resetAiQuotaMutation = useMutation<{ previous_count: number }>({
+  const resetAiQuotaMutation = useMutation({
     mutationFn: () => adminCall('reset_ai_quota', { org_id: orgId }),
-    onSuccess: (d) => { toast.success(`Quota de IA zerada (era ${d.previous_count})`); invalidate() },
+    onSuccess: (d) => { toast.success(`Quota de IA zerada (era ${d['previous_count'] as number})`); invalidate() },
     onError: (e: Error) => toast.error(e.message),
   })
-  const disconnectWaMutation = useMutation<{ disconnected: number }>({
+  const disconnectWaMutation = useMutation({
     mutationFn: () => adminCall('disconnect_wa_instances', { org_id: orgId, reason: disconnectReason }),
-    onSuccess: (d) => { toast.success(`${d.disconnected} instância(s) desconectada(s)`); invalidate() },
+    onSuccess: (d) => { toast.success(`${d['disconnected'] as number} instância(s) desconectada(s)`); invalidate() },
     onError: (e: Error) => toast.error(e.message),
   })
-  const grantTrialMutation = useMutation<{ plan: string; days: number }>({
+  const grantTrialMutation = useMutation({
     mutationFn: () => adminCall('grant_trial', { org_id: orgId, days: trialDays, plan: trialPlan, reason: trialReason }),
-    onSuccess: (d) => { toast.success(`Trial concedido: plano ${d.plan} por ${d.days} dia(s)`); invalidate(); setTrialReason('') },
+    onSuccess: (d) => { toast.success(`Trial concedido: plano ${d['plan'] as string} por ${d['days'] as number} dia(s)`); invalidate(); setTrialReason('') },
     onError: (e: Error) => toast.error(e.message),
   })
   const { data: auditLog } = useQuery<{ logs: AuditLogEntry[] }>({
@@ -1114,8 +1114,8 @@ export default function AdminOrgDetail() {
             <div key={log.id} className="px-6 py-3 flex items-start justify-between gap-4">
               <div className="flex-1 min-w-0">
                 <span className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded text-foreground">{log.action}</span>
-                {log.metadata?.reason && (
-                  <span className="ml-2 text-xs text-muted-foreground">— {log.metadata.reason}</span>
+                {log.metadata?.reason != null && (
+                  <span className="ml-2 text-xs text-muted-foreground">— {String(log.metadata.reason)}</span>
                 )}
               </div>
               <span className="text-[10px] text-muted-foreground flex-shrink-0">

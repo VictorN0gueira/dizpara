@@ -25,7 +25,7 @@ class ChunkErrorBoundary extends Component<
     return { hasError: true }
   }
 
-  componentDidCatch(error: Error, _info: ErrorInfo) {
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
     // Para QUALQUER erro de renderização: recarrega a página para recuperar estado limpo.
     // Cobre: ChunkLoadError (chunk stale após deploy), erros de framer-motion,
     // erros de contexto durante transição de rota, etc.
