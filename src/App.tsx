@@ -26,8 +26,6 @@ class ChunkErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, _info: ErrorInfo) {
-    console.error('[ErrorBoundary] erro capturado:', error.name, error.message?.slice(0, 120))
-
     // Para QUALQUER erro de renderização: recarrega a página para recuperar estado limpo.
     // Cobre: ChunkLoadError (chunk stale após deploy), erros de framer-motion,
     // erros de contexto durante transição de rota, etc.

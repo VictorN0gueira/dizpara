@@ -21,7 +21,13 @@ CREATE TABLE IF NOT EXISTS public.instance_daily_quotas (
 );
 
 ALTER TABLE public.instance_daily_quotas ENABLE ROW LEVEL SECURITY;
--- Sem políticas: service_role bypassa RLS; authenticated não acessa
+
+-- service_role tem acesso total; authenticated bloqueado explicitamente
+CREATE POLICY "service_role_only" ON public.instance_daily_quotas
+  FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "authenticated_deny" ON public.instance_daily_quotas
+  FOR ALL TO authenticated USING (false);
 
 -- =============================================================================
 -- Bloco 2: Tabela lead_instance_contacted
@@ -35,6 +41,13 @@ CREATE TABLE IF NOT EXISTS public.lead_instance_contacted (
 );
 
 ALTER TABLE public.lead_instance_contacted ENABLE ROW LEVEL SECURITY;
+
+-- service_role tem acesso total; authenticated bloqueado explicitamente
+CREATE POLICY "service_role_only" ON public.lead_instance_contacted
+  FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+CREATE POLICY "authenticated_deny" ON public.lead_instance_contacted
+  FOR ALL TO authenticated USING (false);
 
 CREATE INDEX IF NOT EXISTS idx_lic_instance_date
   ON public.lead_instance_contacted (instance_id, contact_date);
@@ -75,13 +88,18 @@ BEGIN
      AND p_daily_limit IS NOT NULL
      AND p_today IS NOT NULL
   THEN
+    -- Garante linha existente e adquire lock exclusivo de linha (elimina TOCTOU).
+    -- INSERT + SELECT FOR UPDATE dentro da mesma transação PL/pgSQL garante que
+    -- nenhum outro worker consegue modificar esta linha entre o SELECT e o UPDATE.
     INSERT INTO public.instance_daily_quotas (instance_id, quota_date, reserved)
     VALUES (p_instance_id, p_today, 0)
-    ON CONFLICT (instance_id, quota_date)
-    DO UPDATE SET reserved = public.instance_daily_quotas.reserved + 0
-    RETURNING reserved INTO v_reserved;
+    ON CONFLICT (instance_id, quota_date) DO NOTHING;
 
-    v_reserved := COALESCE(v_reserved, 0);
+    SELECT reserved INTO v_reserved
+    FROM public.instance_daily_quotas
+    WHERE instance_id = p_instance_id
+      AND quota_date  = p_today
+    FOR UPDATE;
 
     v_available := GREATEST(0, p_daily_limit - v_reserved);
     IF v_available = 0 THEN
@@ -90,9 +108,11 @@ BEGIN
 
     v_effective_batch := LEAST(p_batch_size, v_available);
 
+    -- Incremento atômico sob lock já adquirido no SELECT FOR UPDATE acima
     UPDATE public.instance_daily_quotas
     SET reserved = reserved + v_effective_batch
-    WHERE instance_id = p_instance_id AND quota_date = p_today;
+    WHERE instance_id = p_instance_id
+      AND quota_date  = p_today;
   END IF;
 
   -- Reset de orphans
@@ -126,6 +146,39 @@ $$;
 
 REVOKE ALL ON FUNCTION public.claim_campaign_recipients(uuid,int,uuid,uuid,integer,date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.claim_campaign_recipients(uuid,int,uuid,uuid,integer,date) TO service_role;
+
+-- =============================================================================
+-- Bloco 3b: RPC release_campaign_quota — devolve slots não utilizados
+-- Chamada pelo worker após o loop de envio para evitar quota leak:
+--   claimed = total reservado via claim_campaign_recipients
+--   sent    = envios bem-sucedidos
+--   A diferença (claimed - sent) é devolvida para não bloquear envios futuros.
+-- =============================================================================
+
+CREATE OR REPLACE FUNCTION public.release_campaign_quota(
+  p_instance_id  uuid,
+  p_today        date,
+  p_slots        integer
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF p_slots IS NULL OR p_slots <= 0 THEN
+    RETURN;
+  END IF;
+
+  UPDATE public.instance_daily_quotas
+  SET reserved = GREATEST(0, reserved - p_slots)
+  WHERE instance_id = p_instance_id
+    AND quota_date  = p_today;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.release_campaign_quota(uuid,date,integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.release_campaign_quota(uuid,date,integer) TO service_role;
 
 -- =============================================================================
 -- Bloco 4: Cron de limpeza (retenção 7 dias)

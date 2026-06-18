@@ -1,0 +1,58 @@
+// Erros permanentes: não fazer retry — problema no destinatário, não na infra
+const PERMANENT_ERRORS = new Set([
+  'invalid_number',
+  'invalid_format',
+  'missing_phone',
+  'missing_email',
+  'recipient_invalid',
+  'recipient_inexistent',
+  'recipient_blocked',
+  'instance_unauthorized',
+  'auth_failure',
+  'lead_deleted',
+  'lead_discarded',
+  'invalid_phone',
+])
+
+// Erros transitórios: problema de infra/rede — vale tentar de novo até 3x
+const TRANSIENT_ERRORS = new Set([
+  'server_error',
+  'network',
+  'rate_limited',
+  'instance_disconnected',
+  'connection',
+  'tls_error',
+  'quota_exceeded',
+  'relay_denied',
+  'unknown',
+])
+
+export const MAX_RETRIES = 3
+
+/** Delay base em segundos para o primeiro retry (2^0 * 60 = 60s). */
+const RETRY_BASE_DELAY_SECONDS = 60
+
+export function isTransientError(errorKind: string | null | undefined): boolean {
+  if (!errorKind) return false
+  return TRANSIENT_ERRORS.has(errorKind) && !PERMANENT_ERRORS.has(errorKind)
+}
+
+export function isRetryEligible(errorKind: string | null | undefined, retryCount: number): boolean {
+  return isTransientError(errorKind) && retryCount < MAX_RETRIES
+}
+
+/**
+ * Calcula o timestamp a partir do qual o destinatário pode ser reprocessado.
+ * Usa backoff exponencial: delay = 2^retryCount * 60s
+ *   retry 1 (retryCount=0 antes do incremento) → 60s
+ *   retry 2 (retryCount=1) → 120s
+ *   retry 3 (retryCount=2) → 240s
+ *
+ * @param retryCount — valor ANTES de ser incrementado nesta tentativa
+ * @returns ISO string do timestamp retry_after
+ */
+export function calcRetryAfter(retryCount: number): string {
+  const delaySeconds = Math.pow(2, retryCount) * RETRY_BASE_DELAY_SECONDS
+  const retryAfter = new Date(Date.now() + delaySeconds * 1000)
+  return retryAfter.toISOString()
+}

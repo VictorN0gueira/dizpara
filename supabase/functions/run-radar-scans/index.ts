@@ -27,11 +27,13 @@ const MAX_BATCH = 3
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
-  // Apenas chamadas internas. O cron (pg_net) envia X-Internal-Token do Vault;
-  // aceitamos também Authorization: Bearer <service_role|CRON_SECRET> para chamadas EF→EF.
+  // Apenas chamadas internas. O cron (pg_net) envia X-Internal-Token do Vault.
+  // Bearer aceita apenas CRON_SECRET (não SERVICE_KEY) para evitar que qualquer
+  // detentor do service role key acione scans arbitrários. Chamadas EF→EF devem
+  // usar X-Internal-Token com INTERNAL_FUNCTION_TOKEN.
   const internalToken = req.headers.get('x-internal-token') ?? ''
   const auth = req.headers.get('Authorization') ?? ''
-  const validBearer = [SERVICE_KEY, CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
+  const validBearer = [CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
   const okInternal = INTERNAL_FUNCTION_TOKEN !== '' && internalToken === INTERNAL_FUNCTION_TOKEN
   const okBearer = auth !== '' && validBearer.includes(auth)
   if (!okInternal && !okBearer) {

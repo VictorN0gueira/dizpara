@@ -314,7 +314,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
           { onConflict: 'org_id,user_id,query,location' }
         )
         if (upsertErr) {
-          console.error('[lead-search-history] upsert failed:', upsertErr.message)
+          // silently ignore history upsert failure — non-critical
         } else {
           const { data: hist } = await db.from('lead_search_history')
             .select('query, location, max_results, searched_at')

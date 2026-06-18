@@ -371,7 +371,7 @@ Deno.serve(async (req) => {
         console.warn(`[auto-resume] Dispatch falhou para ${campaign.id}: ${res.status} ${body}`)
         // Reagendar para 5 min — evita campanha travada em 'enviando' sem próximo dispatch.
         const retryAt = new Date(Date.now() + 5 * 60_000).toISOString()
-        await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id)
+        await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id).catch(() => null)
         results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: `HTTP ${res.status}` })
       } else {
         results.push({ id: campaign.id, channel: campaign.channel, dispatched: true })

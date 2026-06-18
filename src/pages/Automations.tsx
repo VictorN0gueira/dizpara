@@ -227,13 +227,9 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
         supabase.from('capture_forms').select('id,title').eq('active', true).order('title'),
       ])
       if (wa.status === 'fulfilled') setWaInstances((wa.value.data ?? []) as DbWhatsAppInstance[])
-      else console.error('[Automations] WA:', wa.reason)
       if (emails.status === 'fulfilled') setEmailConfigs((emails.value.data ?? []) as DbEmailConfig[])
-      else console.error('[Automations] email:', emails.reason)
       if (groups_.status === 'fulfilled') setGroups((groups_.value.data ?? []) as { id: string; name: string; color: string }[])
-      else console.error('[Automations] groups:', groups_.reason)
       if (forms_.status === 'fulfilled') setCaptureForms((forms_.value.data ?? []) as { id: string; title: string }[])
-      else console.error('[Automations] forms:', forms_.reason)
     }
     load()
   }, [])

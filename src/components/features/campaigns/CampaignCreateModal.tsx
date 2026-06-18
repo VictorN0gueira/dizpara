@@ -1301,7 +1301,6 @@ export function CampaignCreateModal({
 
               if (stepConfigErr) {
                 setError(`Erro ao salvar conexões do step ${stepIdx + 1}.`)
-                console.error('step campaign_instance_configs insert error:', stepConfigErr)
                 setLoading(false)
                 return
               }
@@ -1354,7 +1353,6 @@ export function CampaignCreateModal({
 
           if (configErr) {
             setError('Erro ao salvar configuração de conexões.')
-            console.error('campaign_instance_configs insert error:', configErr)
             setLoading(false)
             return
           }

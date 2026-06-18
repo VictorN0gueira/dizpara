@@ -776,7 +776,8 @@ export default function LeadsPage() {
       if (countErr) throw countErr
 
       // Query de dados com cursor keyset
-      let q = supabase.from('leads').select('*')
+      // Campos explícitos: exclui notes, custom_fields e outros campos pesados não exibidos na tabela
+      let q = supabase.from('leads').select('id,name,email,phone,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,radar_status')
 
       // Radar de Oportunidades: oculta da lista principal os leads em triagem
       // (radar_status 'pendente') e os recusados ('arquivado'). Leads normais
@@ -1049,10 +1050,13 @@ export default function LeadsPage() {
         target = leads.filter(l => selected.has(l.id))
       } else {
         // Fetch ALL leads matching current filters (no pagination limit)
+        // Colunas explícitas para evitar trazer campos pesados (notes, custom_fields)
+        // Limite de 50.000 como proteção contra OOM em orgs grandes
         let q = supabase
           .from('leads')
-          .select('*')
+          .select('id,name,email,phone,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,radar_status,address,website')
           .order('created_at', { ascending: false })
+          .limit(50000)
         if (search.trim()) q = q.ilike('name', `%${search.trim()}%`)
         if (statusFilter !== 'all') q = q.eq('status', statusFilter)
         if (tagFilter) q = q.contains('tags', [tagFilter])

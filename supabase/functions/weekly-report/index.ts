@@ -9,10 +9,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+// Função CRON pura: sem CORS — não deve ser acessada por browsers.
+// OPTIONS retorna 405 para sinalizar que o endpoint não é para uso direto.
 
 const SUPABASE_URL   = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY    = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -31,8 +29,14 @@ interface HotLead {
   city: string | null
 }
 
+// Intervalo mínimo entre execuções (55 min) — evita duplo disparo do cron.
+const DEBOUNCE_MINUTES = 55
+
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  // Função CRON pura: OPTIONS não é suportado.
+  if (req.method === 'OPTIONS') {
+    return new Response('Method Not Allowed', { status: 405 })
+  }
 
   // Apenas server-to-server via X-Internal-Token (mesmo padrão dos outros crons)
   const internalToken = req.headers.get('X-Internal-Token') ?? ''
@@ -48,6 +52,25 @@ Deno.serve(async (req) => {
   }
 
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+
+  // Debounce: impede duplo disparo verificando execução recente na tabela cron_runs.
+  const debounceThreshold = new Date(Date.now() - DEBOUNCE_MINUTES * 60 * 1000).toISOString()
+  const { data: recentRun } = await supabase
+    .from('cron_runs')
+    .select('ran_at')
+    .eq('job_name', 'weekly-report')
+    .gte('ran_at', debounceThreshold)
+    .maybeSingle()
+
+  if (recentRun) {
+    console.warn('[weekly-report] execução ignorada — debounce ativo (ran_at:', recentRun.ran_at, ')')
+    return jsonResponse({ skipped: true, reason: 'debounce' }, 200)
+  }
+
+  // Registra esta execução antes de processar
+  await supabase
+    .from('cron_runs')
+    .insert({ job_name: 'weekly-report', ran_at: new Date().toISOString() })
 
   // Busca todas as orgs (filtramos por atividade abaixo)
   const { data: orgs, error: orgsErr } = await supabase
@@ -78,68 +101,80 @@ Deno.serve(async (req) => {
   let sent = 0
   const errors: string[] = []
 
-  for (const org of orgs) {
-    try {
-      // Destinatário: primeiro membro (owner) da org
-      const { data: owner } = await supabase
-        .from('profiles')
-        .select('id, name')
+  // Processa orgs em chunks de 5 para evitar timeout da Edge Function (60s).
+  const CHUNK_SIZE = 5
+
+  async function processOrg(org: { id: string; name: string | null }): Promise<void> {
+    // Destinatário: primeiro membro (owner) da org
+    const { data: owner } = await supabase
+      .from('profiles')
+      .select('id, name')
+      .eq('org_id', org.id)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle()
+
+    if (!owner) return
+
+    const { data: { user: ownerUser } } = await supabase.auth.admin.getUserById(owner.id)
+    if (!ownerUser?.email) return
+
+    // KPIs da semana em paralelo
+    const [leadsResp, hotResp, topResp] = await Promise.all([
+      supabase
+        .from('leads')
+        .select('*', { count: 'exact', head: true })
         .eq('org_id', org.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle()
+        .gte('created_at', weekAgoIso),
+      supabase
+        .from('leads')
+        .select('*', { count: 'exact', head: true })
+        .eq('org_id', org.id)
+        .gte('created_at', weekAgoIso)
+        .gte('lead_score', 71),
+      supabase
+        .from('leads')
+        .select('id, name, lead_score, category, city')
+        .eq('org_id', org.id)
+        .gte('lead_score', 71)
+        .order('lead_score', { ascending: false, nullsFirst: false })
+        .limit(3),
+    ])
 
-      if (!owner) continue
+    const newLeads = leadsResp.count ?? 0
+    const hotLeads = hotResp.count ?? 0
+    const topLeads = (topResp.data ?? []) as HotLead[]
 
-      const { data: { user: ownerUser } } = await supabase.auth.admin.getUserById(owner.id)
-      if (!ownerUser?.email) continue
+    // Não envia relatório para orgs sem atividade na semana
+    if (newLeads === 0 && hotLeads === 0) return
 
-      // KPIs da semana em paralelo
-      const [leadsResp, hotResp, topResp] = await Promise.all([
-        supabase
-          .from('leads')
-          .select('*', { count: 'exact', head: true })
-          .eq('org_id', org.id)
-          .gte('created_at', weekAgoIso),
-        supabase
-          .from('leads')
-          .select('*', { count: 'exact', head: true })
-          .eq('org_id', org.id)
-          .gte('created_at', weekAgoIso)
-          .gte('lead_score', 71),
-        supabase
-          .from('leads')
-          .select('id, name, lead_score, category, city')
-          .eq('org_id', org.id)
-          .gte('lead_score', 71)
-          .order('lead_score', { ascending: false, nullsFirst: false })
-          .limit(3),
-      ])
+    const userName = (owner.name ?? '').split(' ')[0] || ownerUser.email.split('@')[0]
+    const html = buildWeeklyReportHtml({ userName, orgName: org.name ?? '', newLeads, hotLeads, topLeads })
 
-      const newLeads = leadsResp.count ?? 0
-      const hotLeads = hotResp.count ?? 0
-      const topLeads = (topResp.data ?? []) as HotLead[]
+    await transporter.sendMail({
+      from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
+      to: ownerUser.email,
+      subject: `📊 Resumo semanal — ${newLeads} lead${newLeads !== 1 ? 's' : ''} capturado${newLeads !== 1 ? 's' : ''}`,
+      html,
+    })
 
-      // Não envia relatório para orgs sem atividade na semana
-      if (newLeads === 0 && hotLeads === 0) continue
+    sent++
+    console.log(`[weekly-report] enviado para org=${org.id} email=${ownerUser.email}`)
+  }
 
-      const userName = (owner.name ?? '').split(' ')[0] || ownerUser.email.split('@')[0]
-      const html = buildWeeklyReportHtml({ userName, orgName: org.name ?? '', newLeads, hotLeads, topLeads })
-
-      await transporter.sendMail({
-        from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
-        to: ownerUser.email,
-        subject: `📊 Resumo semanal — ${newLeads} lead${newLeads !== 1 ? 's' : ''} capturado${newLeads !== 1 ? 's' : ''}`,
-        html,
-      })
-
-      sent++
-      console.log(`[weekly-report] enviado para org=${org.id} email=${ownerUser.email}`)
-    } catch (e) {
-      const msg = `org=${org.id}: ${e}`
-      errors.push(msg)
-      console.error(`[weekly-report] erro ${msg}`)
-    }
+  for (let i = 0; i < orgs.length; i += CHUNK_SIZE) {
+    const chunk = orgs.slice(i, i + CHUNK_SIZE)
+    await Promise.all(
+      chunk.map(async (org) => {
+        try {
+          await processOrg(org)
+        } catch (e) {
+          const msg = `org=${org.id}: ${e}`
+          errors.push(msg)
+          console.error(`[weekly-report] erro ${msg}`)
+        }
+      }),
+    )
   }
 
   return jsonResponse({ sent, errors: errors.length ? errors : undefined }, 200)
@@ -148,7 +183,7 @@ Deno.serve(async (req) => {
 function jsonResponse(body: unknown, status: number) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', ...CORS },
+    headers: { 'Content-Type': 'application/json' },
   })
 }
 

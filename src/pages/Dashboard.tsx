@@ -152,16 +152,14 @@ export default function DashboardPage() {
   const { data: campaignStats } = useQuery({
     queryKey: ['campaigns-alltime-stats', org?.id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('campaigns')
-        .select('status, sent_count, failed_count')
-        .eq('org_id', org!.id)
+      // RPC agrega no banco (1 row) em vez de puxar todas as campanhas e somar no JS
+      const { data, error } = await db.rpc('campaign_stats')
       if (error) throw error
-      const rows = (data ?? []) as { status: string; sent_count: number | null; failed_count: number | null }[]
-      const sentTotal = rows.reduce((a, c) => a + (c.sent_count ?? 0), 0)
-      const failedTotal = rows.reduce((a, c) => a + (c.failed_count ?? 0), 0)
-      const concluded = rows.filter(c => c.status === 'concluida').length
-      return { sentTotal, failedTotal, concluded }
+      return {
+        sentTotal: (data?.totalEnviados ?? 0) as number,
+        failedTotal: (data?.totalFailed ?? 0) as number,
+        concluded: (data?.concluidas ?? 0) as number,
+      }
     },
     enabled: !!org?.id,
     staleTime: 60_000,

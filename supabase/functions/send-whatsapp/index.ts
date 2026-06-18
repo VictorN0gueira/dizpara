@@ -3,7 +3,7 @@ import { classifyWhatsAppError } from '../_shared/send-errors.ts'
 import { getWarmupState, clampSpeed } from '../_shared/warmup.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
-import { isRetryEligible } from '../_shared/retry-policy.ts'
+import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -626,7 +626,7 @@ Deno.serve(async (req) => {
       const claimedIdsMulti = (claimedRowsMulti as { id: string }[]).map(r => r.id)
       const { data: recipientsMulti } = await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, retry_count, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
+        .select('id, lead_id, retry_count, sent_at, attempted_at, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
         .in('id', claimedIdsMulti)
 
       if (!recipientsMulti || recipientsMulti.length === 0) continue
@@ -765,6 +765,24 @@ Deno.serve(async (req) => {
           continue
         }
 
+        // Idempotência: se sent_at já está preenchido, a mensagem foi entregue mas o
+        // update de status falhou na invocação anterior. Marca como enviado sem reenviar.
+        const recipientRecord = recipient as Record<string, unknown>
+        if (recipientRecord.sent_at) {
+          await supabase.from('campaign_recipients').update({
+            status: 'enviado',
+          }).eq('id', recipient.id)
+          sentLeadIdsMulti.push(recipient.lead_id as string)
+          totalSentMulti++
+          instConsecFailures = 0
+          continue
+        }
+
+        // Gravar attempted_at antes de chamar a API — reduz janela de duplicação em crash/timeout
+        await supabase.from('campaign_recipients').update({
+          attempted_at: new Date().toISOString(),
+        }).eq('id', recipient.id)
+
         try {
           const now = new Date()
           // deno-lint-ignore no-explicit-any
@@ -832,6 +850,14 @@ Deno.serve(async (req) => {
           }).eq('id', recipient.id)
           supabase.from('leads').update({ status: 'em_contato' })
             .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
+
+          // Registrar deduplicação imediatamente após cada envio bem-sucedido —
+          // reduz a janela de race condition cross-campanha (antes era ao final do batch inteiro).
+          await supabase.from('lead_instance_contacted').upsert(
+            [{ lead_id: recipient.lead_id, instance_id: config.instance_id, contact_date: today }],
+            { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
+          )
+
           sentLeadIdsMulti.push(recipient.lead_id as string)
           totalSentMulti++
           instConsecFailures = 0
@@ -840,11 +866,12 @@ Deno.serve(async (req) => {
           const classified = classifyWhatsAppError(rawMsg)
           const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
           if (isRetryEligible(classified.kind, currentRetryCount)) {
-            // Erro transitório com tentativas restantes: volta para fila de reenvio
+            // Erro transitório com tentativas restantes: volta para fila de reenvio com backoff exponencial
             await supabase.from('campaign_recipients').update({
               status: 'pendente',
               claimed_at: null,
               retry_count: currentRetryCount + 1,
+              retry_after: calcRetryAfter(currentRetryCount),
               error_msg: `Tentativa ${currentRetryCount + 1}/3: ${classified.message}`,
               error_kind: classified.kind,
             }).eq('id', recipient.id)
@@ -896,18 +923,6 @@ Deno.serve(async (req) => {
         }
       }
 
-      // Registrar leads enviados com sucesso para deduplicação futura cross-campanha
-      // (upsert dentro do loop para usar o instance_id correto desta iteração)
-      if (sentLeadIdsMulti.length > 0) {
-        await supabase.from('lead_instance_contacted').upsert(
-          sentLeadIdsMulti.map(lead_id => ({
-            lead_id,
-            instance_id: config.instance_id,
-            contact_date: today,
-          })),
-          { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
-        )
-      }
     }
 
     // Atualizar sent_today da campanha (necessário para painel de progresso e relatórios diários)
@@ -1071,7 +1086,7 @@ Deno.serve(async (req) => {
   const { data: recipients } = claimedIds.length > 0
     ? await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, retry_count, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
+        .select('id, lead_id, retry_count, sent_at, attempted_at, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
         .in('id', claimedIds)
     : { data: [] }
 
@@ -1287,6 +1302,28 @@ Deno.serve(async (req) => {
       continue
     }
 
+    // Idempotência: se sent_at já está preenchido, a mensagem foi entregue mas o
+    // update de status falhou na invocação anterior. Marca como enviado sem reenviar.
+    if ((recipient as Record<string, unknown>).sent_at) {
+      await supabase.from('campaign_recipients').update({
+        status: 'enviado',
+      }).eq('id', recipient.id)
+      if (legacyInstanceId) {
+        await supabase.from('lead_instance_contacted').upsert(
+          [{ lead_id: recipient.lead_id, instance_id: legacyInstanceId, contact_date: today }],
+          { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
+        )
+      }
+      sentLeadIdsLegacy.push(recipient.lead_id as string)
+      sent++
+      continue
+    }
+
+    // Gravar attempted_at antes de chamar a API — reduz janela de duplicação em crash/timeout
+    await supabase.from('campaign_recipients').update({
+      attempted_at: new Date().toISOString(),
+    }).eq('id', recipient.id)
+
     try {
       const now = new Date()
       // Select variant: use winner if elected, else random (anti-ban A/B/C).
@@ -1369,6 +1406,16 @@ Deno.serve(async (req) => {
       // Move para Em Contato apenas se ainda estiver em Novo
       supabase.from('leads').update({ status: 'em_contato' })
         .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
+
+      // Registrar deduplicação imediatamente após cada envio bem-sucedido —
+      // reduz a janela de race condition cross-campanha (antes era ao final do batch inteiro).
+      if (legacyInstanceId) {
+        await supabase.from('lead_instance_contacted').upsert(
+          [{ lead_id: recipient.lead_id, instance_id: legacyInstanceId, contact_date: today }],
+          { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
+        )
+      }
+
       sentLeadIdsLegacy.push(recipient.lead_id as string)
       sent++
       // Circuit-breaker: envio OK zera a contagem de falhas consecutivas
@@ -1381,11 +1428,12 @@ Deno.serve(async (req) => {
       const classified = classifyWhatsAppError(rawMsg)
       const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
       if (isRetryEligible(classified.kind, currentRetryCount)) {
-        // Erro transitório com tentativas restantes: volta para fila de reenvio
+        // Erro transitório com tentativas restantes: volta para fila de reenvio com backoff exponencial
         await supabase.from('campaign_recipients').update({
           status: 'pendente',
           claimed_at: null,
           retry_count: currentRetryCount + 1,
+          retry_after: calcRetryAfter(currentRetryCount),
           error_msg: `Tentativa ${currentRetryCount + 1}/3: ${classified.message}`,
           error_kind: classified.kind,
         }).eq('id', recipient.id)
@@ -1481,18 +1529,6 @@ Deno.serve(async (req) => {
     if (i < filteredRecipients.length - 1) {
       await antibanDelay(speedCfg.baseMs, randomInterval)
     }
-  }
-
-  // Registrar leads enviados com sucesso para deduplicação futura cross-campanha
-  if (legacyInstanceId && sentLeadIdsLegacy.length > 0) {
-    await supabase.from('lead_instance_contacted').upsert(
-      sentLeadIdsLegacy.map(lead_id => ({
-        lead_id,
-        instance_id: legacyInstanceId,
-        contact_date: today,
-      })),
-      { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
-    )
   }
 
   // Alerta de alta taxa de falhas: ≥50% do lote falhou com mínimo de 5 falhas.

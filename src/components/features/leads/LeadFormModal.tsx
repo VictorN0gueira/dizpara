@@ -77,12 +77,11 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
   useEffect(() => {
     supabase.from('lead_custom_field_definitions').select('*').order('sort_order').then(({ data, error }) => {
       if (error) {
-        console.error('[LeadFormModal] Falha ao buscar campos customizados:', error)
         return
       }
       setCustomFieldDefs((data ?? []) as DbLeadCustomFieldDefinition[])
-    }, (err: unknown) => {
-      console.error('[LeadFormModal] Erro inesperado ao buscar campos customizados:', err)
+    }, () => {
+      // silently ignore unexpected fetch errors
     })
   }, [])
 

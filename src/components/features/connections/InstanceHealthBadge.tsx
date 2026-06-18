@@ -46,7 +46,6 @@ export function InstanceHealthBadge({ instanceId, className = '' }: Props) {
         { p_instance_id: instanceId } as never,
       )
       if (error) {
-        console.warn('[InstanceHealthBadge] RPC error:', error.message)
         return null
       }
       return data as HealthData | null

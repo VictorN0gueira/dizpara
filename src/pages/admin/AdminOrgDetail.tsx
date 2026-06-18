@@ -78,6 +78,16 @@ interface EmailCfg {
   created_at: string
 }
 
+interface AuditLogEntry {
+  id: string
+  created_at: string
+  action: string
+  admin_user_id?: string
+  before?: Record<string, unknown>
+  after?: Record<string, unknown>
+  metadata?: Record<string, unknown>
+}
+
 const PLAN_OPTIONS: Plan[] = ['basico', 'inicial', 'pro', 'business']
 
 export default function AdminOrgDetail() {
@@ -267,22 +277,22 @@ export default function AdminOrgDetail() {
     onSuccess: () => { toast.success(`Grace period estendido por ${graceDays} dia(s)`); invalidate() },
     onError: (e: Error) => toast.error(e.message),
   })
-  const resetAiQuotaMutation = useMutation({
+  const resetAiQuotaMutation = useMutation<{ previous_count: number }>({
     mutationFn: () => adminCall('reset_ai_quota', { org_id: orgId }),
-    onSuccess: (d: any) => { toast.success(`Quota de IA zerada (era ${d.previous_count})`); invalidate() },
+    onSuccess: (d) => { toast.success(`Quota de IA zerada (era ${d.previous_count})`); invalidate() },
     onError: (e: Error) => toast.error(e.message),
   })
-  const disconnectWaMutation = useMutation({
+  const disconnectWaMutation = useMutation<{ disconnected: number }>({
     mutationFn: () => adminCall('disconnect_wa_instances', { org_id: orgId, reason: disconnectReason }),
-    onSuccess: (d: any) => { toast.success(`${d.disconnected} instância(s) desconectada(s)`); invalidate() },
+    onSuccess: (d) => { toast.success(`${d.disconnected} instância(s) desconectada(s)`); invalidate() },
     onError: (e: Error) => toast.error(e.message),
   })
-  const grantTrialMutation = useMutation({
+  const grantTrialMutation = useMutation<{ plan: string; days: number }>({
     mutationFn: () => adminCall('grant_trial', { org_id: orgId, days: trialDays, plan: trialPlan, reason: trialReason }),
-    onSuccess: (d: any) => { toast.success(`Trial concedido: plano ${d.plan} por ${d.days} dia(s)`); invalidate(); setTrialReason('') },
+    onSuccess: (d) => { toast.success(`Trial concedido: plano ${d.plan} por ${d.days} dia(s)`); invalidate(); setTrialReason('') },
     onError: (e: Error) => toast.error(e.message),
   })
-  const { data: auditLog } = useQuery<{ logs: Array<{ id: string; created_at: string; action: string; admin_user_id?: string; before?: Record<string, unknown>; after?: Record<string, unknown>; metadata?: Record<string, unknown> }> }>({
+  const { data: auditLog } = useQuery<{ logs: AuditLogEntry[] }>({
     queryKey: ['admin-org-audit', orgId],
     queryFn: () => adminRead('get_org_audit_log', { org_id: orgId }),
     enabled: !!orgId,
@@ -998,7 +1008,7 @@ export default function AdminOrgDetail() {
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={trialPlan}
-                onChange={e => setTrialPlan(e.target.value as any)}
+                onChange={e => setTrialPlan(e.target.value as typeof trialPlan)}
                 className="h-8 text-sm border rounded-md px-2"
               >
                 <option value="basico">Básico</option>
@@ -1100,7 +1110,7 @@ export default function AdminOrgDetail() {
         <div className="divide-y max-h-80 overflow-y-auto">
           {!auditLog?.logs?.length ? (
             <p className="px-6 py-4 text-xs text-muted-foreground">Nenhuma ação registrada.</p>
-          ) : auditLog.logs.map((log: any) => (
+          ) : auditLog.logs.map((log) => (
             <div key={log.id} className="px-6 py-3 flex items-start justify-between gap-4">
               <div className="flex-1 min-w-0">
                 <span className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded text-foreground">{log.action}</span>

@@ -75,12 +75,10 @@ export function TeamSection() {
       ])
 
       if (membersRes.error) {
-        console.error('[TeamSection] Falha ao carregar membros:', membersRes.error)
         toast.error('Não foi possível carregar os membros da equipe')
         return
       }
       if (invitesRes.error) {
-        console.error('[TeamSection] Falha ao carregar convites:', invitesRes.error)
         toast.error('Não foi possível carregar os convites pendentes')
         return
       }

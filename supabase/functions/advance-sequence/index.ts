@@ -68,12 +68,14 @@ async function processStep(supabase: any, step: {
     return
   }
 
+  // LIMIT: protege contra OOM em campanhas grandes (service_role ignora o default de 1000 do PostgREST)
   const { data: allRecipients } = await supabase
     .from('campaign_recipients')
     .select('lead_id, status')
     .eq('campaign_id', step.campaign_id)
     .eq('org_id', step.org_id)
     .is('step_id', null)
+    .limit(5000)
 
   if (!allRecipients?.length) {
     await supabase.from('campaign_steps').update({ status: 'skipped' }).eq('id', step.id)
@@ -142,6 +144,9 @@ async function processStep(supabase: any, step: {
         .single()
       if (prevStep?.completed_at) cutoffDate = prevStep.completed_at
     }
+    // LIMIT + filtro por lead_id: evita carregar todas as mensagens inbound da org em memória.
+    // A cláusula .in() restringe ao conjunto de destinatários da campanha; o .limit() é
+    // proteção adicional contra orgs com volume muito alto dentro desse conjunto.
     const { data: replies } = await supabase
       .from('whatsapp_messages')
       .select('lead_id')
@@ -149,6 +154,7 @@ async function processStep(supabase: any, step: {
       .eq('direction', 'inbound')
       .gte('sent_at', cutoffDate)
       .in('lead_id', allRecipients.map((r: { lead_id: string }) => r.lead_id))
+      .limit(5000)
     const repliedIds = new Set((replies ?? []).map((r: { lead_id: string }) => r.lead_id))
     eligibleLeadIds = allRecipients
       .filter((r: { lead_id: string }) => !repliedIds.has(r.lead_id))
