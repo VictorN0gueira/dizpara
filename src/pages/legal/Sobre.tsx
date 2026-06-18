@@ -179,7 +179,7 @@ export default function SobrePage() {
                 className="inline-flex items-center gap-2 h-11 px-6 rounded-xl font-bold text-sm text-white transition-all group"
                 style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
               >
-                Criar conta gratuita
+                Criar conta
                 <ArrowRight size={15} weight="bold" className="group-hover:translate-x-1 transition-transform" />
               </button>
             </Link>

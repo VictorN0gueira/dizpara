@@ -818,7 +818,7 @@ export default function LandingPage() {
                       boxShadow: '0 8px 30px rgba(188,227,79,0.4)',
                     }}
                   >
-                    Criar conta gratuita
+                    Criar conta
                     <ArrowRight size={18} weight="bold" className="group-hover:translate-x-1 transition-transform" />
                   </button>
                 </Link>
@@ -1470,7 +1470,7 @@ export default function LandingPage() {
                 boxShadow: '0 8px 40px rgba(188,227,79,0.35)',
               }}
             >
-              Criar conta gratuita
+              Criar conta
               <ArrowRight size={18} weight="bold" className="group-hover:translate-x-1 transition-transform" />
             </button>
           </Link>
