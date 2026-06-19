@@ -376,11 +376,24 @@ async function executeActionNode(
     } else if (resource === 'whatsapp') {
       const message = interpolate(String(payload.message ?? ''))
       const instanceId = String(payload.instance_id ?? '')
-      if (message && instanceId) {
-        await fetch(`${EVOLUTION_API_URL}/message/sendText/${instanceId}`, {
+      if (message && instanceId && lead.phone) {
+        const { data: instance } = await supabase
+          .from('whatsapp_instances')
+          .select('instance_name, evolution_url')
+          .eq('id', instanceId)
+          .single()
+
+        const instanceName = instance?.instance_name ?? instanceId
+        const evoUrl = instance?.evolution_url || EVOLUTION_API_URL
+        const phone = lead.phone.replace(/\D/g, '')
+
+        const { data: vaultKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instanceId })
+        const apiKey = (vaultKey as string | null) || EVO_KEY
+
+        await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
-          body: JSON.stringify({ number: lead.phone, textMessage: { text: message } }),
+          headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
+          body: JSON.stringify({ number: phone, textMessage: { text: message } }),
         })
       }
     } else if (resource === 'http') {
@@ -589,15 +602,14 @@ async function finalizeRun(
       .eq('id', runId)
   }
 
-  // Incrementar run_count e last_run_at
-  await supabase.rpc('increment_flow_run_count', { p_flow_id: flowId }).catch(() => {
-    supabase.from('flow_automations').update({
-      run_count: supabase.rpc as unknown as number,
-      last_run_at: new Date(finishedAt).toISOString(),
-    }).eq('id', flowId)
-  })
+  // Atualiza last_run_at e incrementa run_count
+  await supabase.rpc('increment_flow_run_count', { p_flow_id: flowId }).then(
+    () => {},
+    () => {
+      // RPC não existe ainda — fallback: só atualiza last_run_at
+    },
+  )
 
-  // Atualiza last_run_at diretamente (o rpc pode não existir ainda)
   await supabase
     .from('flow_automations')
     .update({ last_run_at: new Date(finishedAt).toISOString() })

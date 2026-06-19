@@ -94,13 +94,23 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         y: event.clientY - bounds.top,
       })
 
+      const DEFAULT_OP: Record<string, string> = {
+        lead: 'update_field',
+        tag: 'add_to_lead',
+        group: 'add_lead',
+        campaign: 'start_for_lead',
+        whatsapp: 'send_message',
+        email: 'send_email',
+        http: 'request',
+      }
+      const actionResource = resource || 'lead'
       const newNode: FlowNode = {
         id: `${type}_${Date.now()}`,
         type: type as FlowNode['type'],
         position,
         data:
           type === 'action'
-            ? { label: 'Ação', resource: resource || 'lead', operation: 'update_field', payload: {} }
+            ? { label: 'Ação', resource: actionResource, operation: DEFAULT_OP[actionResource] ?? 'update_field', payload: {} }
             : type === 'logic_if'
               ? { label: 'IF', field: '', operator: 'eq', value: '' }
               : type === 'logic_switch'
@@ -127,7 +137,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   const handleSave = useCallback(async () => {
     // Detecta o trigger_type do nó de trigger
     const triggerNode = nodes.find(n => String(n.type).startsWith('trigger_'))
-    const triggerType = triggerNode ? String(triggerNode.type).replace('trigger_', '') : null
+    const triggerType = triggerNode ? String(triggerNode.type) : null
     await onSave(nodes, edges, triggerType)
   }, [nodes, edges, onSave])
 

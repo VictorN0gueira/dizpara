@@ -1,5 +1,5 @@
-import { useState, lazy, Suspense } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useState, useEffect, lazy, Suspense } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   Users,
@@ -130,7 +130,8 @@ type DashTab = 'resumo' | 'analytics'
 
 export default function DashboardPage() {
   const { user } = useAuth()
-  const { org, leadsUsed, leadsLimit, plan, extraAiQualifications } = useOrg()
+  const { org, leadsUsed, leadsLimit, plan, extraAiQualifications, isAdmin } = useOrg()
+  const qc = useQueryClient()
   const [activeTab, setActiveTab] = useState<DashTab>('resumo')
 
   const { data: campaigns } = useQuery<Pick<DbCampaign, 'id' | 'name' | 'status' | 'sent_count' | 'failed_count' | 'created_at' | 'completed_at'>[]>({
@@ -286,6 +287,41 @@ export default function DashboardPage() {
     enabled: !!org?.id,
     staleTime: 5 * 60_000,
   })
+
+  const { data: flowRuns24h } = useQuery({
+    queryKey: ['flow-runs-24h', org?.id],
+    queryFn: async () => {
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+      const { data, error } = await supabase
+        .from('flow_automation_runs')
+        .select('status')
+        .eq('org_id', org!.id)
+        .gte('started_at', since)
+      if (error) throw error
+      const runs = (data ?? []) as { status: string }[]
+      return {
+        total: runs.length,
+        success: runs.filter(r => r.status === 'success').length,
+        error: runs.filter(r => r.status === 'error').length,
+      }
+    },
+    enabled: !!org?.id && isAdmin,
+    staleTime: 60_000,
+  })
+
+  useEffect(() => {
+    if (!org?.id || !isAdmin) return
+    const channel = supabase
+      .channel(`dashboard-flow-runs-${org.id}`)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'flow_automation_runs',
+        filter: `org_id=eq.${org.id}`,
+      }, () => qc.invalidateQueries({ queryKey: ['flow-runs-24h', org.id] }))
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, isAdmin, qc])
 
   const sentCampaigns = campaignStats?.concluded ?? 0
   const totalSent = campaignStats?.sentTotal ?? 0
@@ -589,6 +625,42 @@ export default function DashboardPage() {
               </>
             )
           })()}
+        </div>
+      )}
+
+      {/* Widget: Fluxos PLUS — execuções das últimas 24h */}
+      {isAdmin && flowRuns24h && flowRuns24h.total > 0 && (
+        <div className="bg-card border rounded-xl p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-violet-100 dark:bg-violet-950/40 flex items-center justify-center">
+                <Lightning size={14} weight="fill" className="text-violet-600 dark:text-violet-400" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Fluxos PLUS</p>
+                <p className="text-[11px] text-muted-foreground">Execuções nas últimas 24h</p>
+              </div>
+            </div>
+            <Link to="/automations?tab=fluxos" className="text-xs font-semibold text-brand-blue hover:underline flex items-center gap-1">
+              Ver fluxos <ArrowRight size={11} />
+            </Link>
+          </div>
+          <div className="flex gap-6">
+            <div>
+              <p className="text-2xl font-bold tabular-nums">{flowRuns24h.total}</p>
+              <p className="text-xs text-muted-foreground">execuções</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold tabular-nums text-green-600 dark:text-green-400">{flowRuns24h.success}</p>
+              <p className="text-xs text-muted-foreground">sucesso</p>
+            </div>
+            {flowRuns24h.error > 0 && (
+              <div>
+                <p className="text-2xl font-bold tabular-nums text-red-600 dark:text-red-400">{flowRuns24h.error}</p>
+                <p className="text-xs text-muted-foreground">erro</p>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

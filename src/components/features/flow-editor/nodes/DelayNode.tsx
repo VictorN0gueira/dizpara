@@ -5,7 +5,7 @@ import type { DelayNodeData } from '../types'
 const UNIT_LABELS = { min: 'minuto(s)', hour: 'hora(s)', day: 'dia(s)' }
 
 export function DelayNode({ data, selected }: NodeProps) {
-  const nodeData = data as DelayNodeData
+  const nodeData = data as unknown as DelayNodeData
   const amount = nodeData.amount ?? 1
   const unit = nodeData.unit ?? 'hour'
 

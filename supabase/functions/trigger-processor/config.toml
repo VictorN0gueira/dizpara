@@ -1,0 +1,2 @@
+[functions.trigger-processor]
+verify_jwt = false

@@ -89,11 +89,11 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
     mutationFn: async (name: string) => {
       const { data, error } = await supabase
         .from('flow_automations')
-        .insert({ org_id: orgId!, name, created_by: userId })
+        .insert({ org_id: orgId!, name, created_by: userId } as never)
         .select()
         .single()
       if (error) throw error
-      return data as FlowAutomation
+      return data as unknown as FlowAutomation
     },
     onSuccess: (flow) => {
       queryClient.invalidateQueries({ queryKey: ['flow-automations', orgId] })
@@ -109,7 +109,7 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
     mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
       const { error } = await supabase
         .from('flow_automations')
-        .update({ enabled })
+        .update({ enabled } as never)
         .eq('id', id)
       if (error) throw error
     },

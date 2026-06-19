@@ -935,10 +935,11 @@ export default function AutomationsPage() {
     try {
       const { error } = await supabase
         .from('flow_automations')
-        .update({ nodes, edges, trigger_type: triggerType, updated_at: new Date().toISOString() })
+        .update({ nodes, edges, trigger_type: triggerType, updated_at: new Date().toISOString() } as never)
         .eq('id', editingFlow.id)
       if (error) throw error
       setEditingFlow(prev => prev ? { ...prev, nodes, edges, trigger_type: triggerType ?? null } : null)
+      qc.invalidateQueries({ queryKey: ['flow-automations', org?.id] })
       toast.success('Fluxo salvo!')
     } catch {
       toast.error('Erro ao salvar fluxo')
@@ -947,11 +948,21 @@ export default function AutomationsPage() {
     }
   }
 
+  async function handleOpenFlow(flow: FlowAutomation) {
+    // Busca versão fresca do banco para garantir dados atualizados
+    const { data } = await supabase
+      .from('flow_automations')
+      .select('*')
+      .eq('id', flow.id)
+      .single()
+    setEditingFlow((data as unknown as FlowAutomation) ?? flow)
+  }
+
   async function handleToggleEnableFlow(enabled: boolean) {
     if (!editingFlow) return
     const { error } = await supabase
       .from('flow_automations')
-      .update({ enabled })
+      .update({ enabled } as never)
       .eq('id', editingFlow.id)
     if (error) { toast.error('Erro ao alterar status'); return }
     setEditingFlow(prev => prev ? { ...prev, enabled } : null)
@@ -1029,6 +1040,7 @@ export default function AutomationsPage() {
     return (
       <div className="fixed inset-0 z-40 bg-white flex flex-col" style={{ top: 0, left: 0 }}>
         <FlowEditor
+          key={editingFlow.id}
           flow={editingFlow}
           onSave={handleSaveFlow}
           onToggleEnable={handleToggleEnableFlow}
@@ -1115,7 +1127,7 @@ export default function AutomationsPage() {
 
       {/* Conteúdo da tab Fluxos PLUS */}
       {activeTab === 'fluxos' && isAdmin && org?.id && (
-        <FlowAutomationsList onEditFlow={setEditingFlow} />
+        <FlowAutomationsList onEditFlow={handleOpenFlow} />
       )}
 
       {/* Conteúdo da tab Gatilhos (existente) — só renderiza quando ativa */}

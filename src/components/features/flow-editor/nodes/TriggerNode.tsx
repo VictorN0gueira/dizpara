@@ -47,7 +47,7 @@ function getConditionPreview(data: TriggerNodeData, type: string): string | null
 }
 
 export function TriggerNode({ data, type, selected }: NodeProps) {
-  const nodeData = data as TriggerNodeData
+  const nodeData = data as unknown as TriggerNodeData
   const Icon = ICONS[type as string] ?? Play
   const label = LABELS[type as string] ?? 'Gatilho'
   const preview = getConditionPreview(nodeData, type as string)

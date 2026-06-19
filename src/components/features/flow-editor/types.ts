@@ -174,7 +174,7 @@ export type FlowNodeData =
 // Nodes e Edges do @xyflow/react
 // ============================================================
 
-export type FlowNode = Node<FlowNodeData, FlowNodeType>
+export type FlowNode = Node<Record<string, unknown>, FlowNodeType>
 export type FlowEdge = Edge
 
 // ============================================================

@@ -2,6 +2,10 @@ import { useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
+import { CustomSelect } from '@/components/ui/custom-select'
+import {
+  User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe,
+} from '@phosphor-icons/react'
 import {
   type FlowNode,
   type ActionResource,
@@ -91,7 +95,6 @@ const SCORE_OPERATIONS = [
 // ============================================================
 
 const inputCls = 'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'
-const selectCls = 'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-300'
 const textareaCls = 'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-slate-300'
 const labelCls = 'block text-xs font-medium text-slate-600 mb-1'
 const fieldCls = 'flex flex-col'
@@ -180,9 +183,9 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
     queryFn: async () => {
       const { data } = await supabase
         .from('whatsapp_instances')
-        .select('id, name, status')
+        .select('id, instance_name, status')
         .eq('org_id', orgId!)
-        .order('name')
+        .order('instance_name')
       return data ?? []
     },
     enabled: !!orgId,
@@ -250,7 +253,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
           <TriggerPanel
             nodeId={id}
             type={type}
-            data={data as import('./types').TriggerNodeData}
+            data={data as unknown as import('./types').TriggerNodeData}
             groups={groups as { id: string; name: string }[]}
             campaigns={campaigns as { id: string; name: string }[]}
             patch={patch}
@@ -261,10 +264,10 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
         {type === 'action' && (
           <ActionPanel
             nodeId={id}
-            data={data as import('./types').ActionNodeData}
+            data={data as unknown as import('./types').ActionNodeData}
             groups={groups as { id: string; name: string }[]}
             campaigns={campaigns as { id: string; name: string }[]}
-            waInstances={waInstances as { id: string; name: string; status: string }[]}
+            waInstances={waInstances as { id: string; instance_name: string; status: string }[]}
             emailConfigs={emailConfigs as { id: string; name: string }[]}
             patch={patch}
           />
@@ -273,7 +276,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
         {/* ---- LOGIC IF ---- */}
         {type === 'logic_if' && (
           <IfPanel
-            data={data as import('./types').IfNodeData}
+            data={data as unknown as import('./types').IfNodeData}
             patch={patch}
           />
         )}
@@ -281,7 +284,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
         {/* ---- LOGIC SWITCH ---- */}
         {type === 'logic_switch' && (
           <SwitchPanel
-            data={data as import('./types').SwitchNodeData}
+            data={data as unknown as import('./types').SwitchNodeData}
             patch={patch}
           />
         )}
@@ -289,7 +292,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
         {/* ---- LOGIC DELAY ---- */}
         {type === 'logic_delay' && (
           <DelayPanel
-            data={data as import('./types').DelayNodeData}
+            data={data as unknown as import('./types').DelayNodeData}
             patch={patch}
           />
         )}
@@ -317,29 +320,21 @@ function TriggerPanel({ type, data, groups, campaigns, patch }: TriggerPanelProp
       <>
         <div className={fieldCls}>
           <label className={labelCls}>De status</label>
-          <select
-            className={selectCls}
-            value={data.from_status ?? ''}
-            onChange={(e) => patch({ from_status: e.target.value || undefined })}
-          >
-            <option value="">Qualquer status</option>
-            {LEAD_STATUSES.map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
-            ))}
-          </select>
+          <CustomSelect
+            value={data.from_status ?? '__any__'}
+            onValueChange={(val) => patch({ from_status: val === '__any__' ? undefined : val })}
+            options={[{ value: '__any__', label: 'Qualquer status' }, ...LEAD_STATUSES]}
+            size="sm"
+          />
         </div>
         <div className={fieldCls}>
           <label className={labelCls}>Para status</label>
-          <select
-            className={selectCls}
-            value={data.to_status ?? ''}
-            onChange={(e) => patch({ to_status: e.target.value || undefined })}
-          >
-            <option value="">Qualquer status</option>
-            {LEAD_STATUSES.map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
-            ))}
-          </select>
+          <CustomSelect
+            value={data.to_status ?? '__any__'}
+            onValueChange={(val) => patch({ to_status: val === '__any__' ? undefined : val })}
+            options={[{ value: '__any__', label: 'Qualquer status' }, ...LEAD_STATUSES]}
+            size="sm"
+          />
         </div>
       </>
     )
@@ -379,16 +374,12 @@ function TriggerPanel({ type, data, groups, campaigns, patch }: TriggerPanelProp
     return (
       <div className={fieldCls}>
         <label className={labelCls}>Grupo</label>
-        <select
-          className={selectCls}
-          value={data.group_id ?? ''}
-          onChange={(e) => patch({ group_id: e.target.value || undefined })}
-        >
-          <option value="">Qualquer grupo</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>{g.name}</option>
-          ))}
-        </select>
+        <CustomSelect
+          value={data.group_id ?? '__any__'}
+          onValueChange={(val) => patch({ group_id: val === '__any__' ? undefined : val })}
+          options={[{ value: '__any__', label: 'Qualquer grupo' }, ...groups.map(g => ({ value: g.id, label: g.name }))]}
+          size="sm"
+        />
       </div>
     )
   }
@@ -397,16 +388,12 @@ function TriggerPanel({ type, data, groups, campaigns, patch }: TriggerPanelProp
     return (
       <div className={fieldCls}>
         <label className={labelCls}>Campanha</label>
-        <select
-          className={selectCls}
-          value={data.campaign_id ?? ''}
-          onChange={(e) => patch({ campaign_id: e.target.value || undefined })}
-        >
-          <option value="">Qualquer campanha</option>
-          {campaigns.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+        <CustomSelect
+          value={data.campaign_id ?? '__any__'}
+          onValueChange={(val) => patch({ campaign_id: val === '__any__' ? undefined : val })}
+          options={[{ value: '__any__', label: 'Qualquer campanha' }, ...campaigns.map(c => ({ value: c.id, label: c.name }))]}
+          size="sm"
+        />
       </div>
     )
   }
@@ -425,15 +412,16 @@ function TriggerPanel({ type, data, groups, campaigns, patch }: TriggerPanelProp
         </div>
         <div className={fieldCls}>
           <label className={labelCls}>Repetição</label>
-          <select
-            className={selectCls}
+          <CustomSelect
             value={data.repeat ?? 'once'}
-            onChange={(e) => patch({ repeat: e.target.value as 'once' | 'daily' | 'weekly' })}
-          >
-            <option value="once">Uma vez</option>
-            <option value="daily">Diariamente</option>
-            <option value="weekly">Semanalmente</option>
-          </select>
+            onValueChange={(val) => patch({ repeat: val as 'once' | 'daily' | 'weekly' })}
+            options={[
+              { value: 'once', label: 'Uma vez' },
+              { value: 'daily', label: 'Diariamente' },
+              { value: 'weekly', label: 'Semanalmente' },
+            ]}
+            size="sm"
+          />
         </div>
       </>
     )
@@ -463,7 +451,7 @@ type ActionPanelProps = {
   data: import('./types').ActionNodeData
   groups: { id: string; name: string }[]
   campaigns: { id: string; name: string }[]
-  waInstances: { id: string; name: string; status: string }[]
+  waInstances: { id: string; instance_name: string; status: string }[]
   emailConfigs: { id: string; name: string }[]
   patch: (partial: Partial<FlowNode['data']>) => void
 }
@@ -499,14 +487,16 @@ function ActionPanel({ data, groups, campaigns, waInstances, emailConfigs, patch
               key={r.resource}
               type="button"
               onClick={() => setResource(r.resource)}
-              className={`flex flex-col items-center gap-0.5 py-2 px-1 rounded-lg border text-xs font-medium transition-colors ${
+              className={`flex flex-col items-center justify-center gap-1 py-2 px-0.5 rounded-lg border font-medium transition-colors overflow-hidden ${
                 resource === r.resource
                   ? 'border-slate-400 bg-slate-100 text-slate-800'
                   : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
               }`}
             >
-              <span className="text-base">{resourceEmoji(r.resource)}</span>
-              <span>{r.label}</span>
+              <ResourceIcon resource={r.resource} />
+              <span className="text-[10px] leading-tight w-full text-center truncate px-0.5">
+                {r.label}
+              </span>
             </button>
           ))}
         </div>
@@ -516,16 +506,13 @@ function ActionPanel({ data, groups, campaigns, waInstances, emailConfigs, patch
       {resource && (
         <div className={fieldCls}>
           <label className={labelCls}>Operação</label>
-          <select
-            className={selectCls}
+          <CustomSelect
             value={operation ?? ''}
-            onChange={(e) => setOperation(e.target.value as ActionOperation)}
-          >
-            <option value="">Selecione…</option>
-            {operations.map((op) => (
-              <option key={op.value} value={op.value}>{op.label}</option>
-            ))}
-          </select>
+            onValueChange={(val) => setOperation(val as ActionOperation)}
+            options={operations}
+            placeholder="Selecione…"
+            size="sm"
+          />
         </div>
       )}
 
@@ -546,17 +533,19 @@ function ActionPanel({ data, groups, campaigns, waInstances, emailConfigs, patch
   )
 }
 
-function resourceEmoji(r: ActionResource) {
-  const map: Record<ActionResource, string> = {
-    lead: '👤',
-    tag: '🏷',
-    group: '👥',
-    campaign: '📣',
-    whatsapp: '💬',
-    email: '✉️',
-    http: '🌐',
-  }
-  return map[r] ?? '⚡'
+const RESOURCE_ICON_MAP: Record<ActionResource, React.ElementType> = {
+  lead: User,
+  tag: Tag,
+  group: UsersThree,
+  campaign: MegaphoneSimple,
+  whatsapp: WhatsappLogo,
+  email: Envelope,
+  http: Globe,
+}
+
+function ResourceIcon({ resource }: { resource: ActionResource }) {
+  const Icon = RESOURCE_ICON_MAP[resource] ?? User
+  return <Icon size={18} weight="bold" />
 }
 
 // ============================================================
@@ -569,7 +558,7 @@ type PayloadFieldsProps = {
   payload: Record<string, unknown>
   groups: { id: string; name: string }[]
   campaigns: { id: string; name: string }[]
-  waInstances: { id: string; name: string; status: string }[]
+  waInstances: { id: string; instance_name: string; status: string }[]
   emailConfigs: { id: string; name: string }[]
   patchPayload: (p: Record<string, unknown>) => void
 }
@@ -593,16 +582,13 @@ function ActionPayloadFields({
     return (
       <div className={fieldCls}>
         <label className={labelCls}>Novo status</label>
-        <select
-          className={selectCls}
+        <CustomSelect
           value={(payload.status as string) ?? ''}
-          onChange={(e) => patchPayload({ status: e.target.value })}
-        >
-          <option value="">Selecione…</option>
-          {LEAD_STATUSES.map((s) => (
-            <option key={s.value} value={s.value}>{s.label}</option>
-          ))}
-        </select>
+          onValueChange={(val) => patchPayload({ status: val })}
+          options={LEAD_STATUSES}
+          placeholder="Selecione…"
+          size="sm"
+        />
       </div>
     )
   }
@@ -651,15 +637,12 @@ function ActionPayloadFields({
       <>
         <div className={fieldCls}>
           <label className={labelCls}>Operação</label>
-          <select
-            className={selectCls}
+          <CustomSelect
             value={(payload.scoreOp as string) ?? 'set'}
-            onChange={(e) => patchPayload({ scoreOp: e.target.value })}
-          >
-            {SCORE_OPERATIONS.map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
-            ))}
-          </select>
+            onValueChange={(val) => patchPayload({ scoreOp: val })}
+            options={SCORE_OPERATIONS}
+            size="sm"
+          />
         </div>
         <div className={fieldCls}>
           <label className={labelCls}>Valor (0–100)</label>
@@ -682,16 +665,13 @@ function ActionPayloadFields({
       <>
         <div className={fieldCls}>
           <label className={labelCls}>Campo</label>
-          <select
-            className={selectCls}
+          <CustomSelect
             value={(payload.field as string) ?? ''}
-            onChange={(e) => patchPayload({ field: e.target.value })}
-          >
-            <option value="">Selecione…</option>
-            {LEAD_UPDATE_FIELDS.map((f) => (
-              <option key={f.value} value={f.value}>{f.label}</option>
-            ))}
-          </select>
+            onValueChange={(val) => patchPayload({ field: val })}
+            options={LEAD_UPDATE_FIELDS}
+            placeholder="Selecione…"
+            size="sm"
+          />
         </div>
         <div className={fieldCls}>
           <label className={labelCls}>Valor</label>
@@ -714,16 +694,13 @@ function ActionPayloadFields({
     return (
       <div className={fieldCls}>
         <label className={labelCls}>Grupo</label>
-        <select
-          className={selectCls}
+        <CustomSelect
           value={(payload.group_id as string) ?? ''}
-          onChange={(e) => patchPayload({ group_id: e.target.value })}
-        >
-          <option value="">Selecione…</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>{g.name}</option>
-          ))}
-        </select>
+          onValueChange={(val) => patchPayload({ group_id: val })}
+          options={groups.map(g => ({ value: g.id, label: g.name }))}
+          placeholder="Selecione…"
+          size="sm"
+        />
       </div>
     )
   }
@@ -784,16 +761,13 @@ function ActionPayloadFields({
     return (
       <div className={fieldCls}>
         <label className={labelCls}>Grupo</label>
-        <select
-          className={selectCls}
+        <CustomSelect
           value={(payload.group_id as string) ?? ''}
-          onChange={(e) => patchPayload({ group_id: e.target.value })}
-        >
-          <option value="">Selecione…</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>{g.name}</option>
-          ))}
-        </select>
+          onValueChange={(val) => patchPayload({ group_id: val })}
+          options={groups.map(g => ({ value: g.id, label: g.name }))}
+          placeholder="Selecione…"
+          size="sm"
+        />
       </div>
     )
   }
@@ -832,16 +806,13 @@ function ActionPayloadFields({
     return (
       <div className={fieldCls}>
         <label className={labelCls}>Campanha</label>
-        <select
-          className={selectCls}
+        <CustomSelect
           value={(payload.campaign_id as string) ?? ''}
-          onChange={(e) => patchPayload({ campaign_id: e.target.value })}
-        >
-          <option value="">Selecione…</option>
-          {campaigns.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+          onValueChange={(val) => patchPayload({ campaign_id: val })}
+          options={campaigns.map(c => ({ value: c.id, label: c.name }))}
+          placeholder="Selecione…"
+          size="sm"
+        />
       </div>
     )
   }
@@ -852,18 +823,16 @@ function ActionPayloadFields({
       <>
         <div className={fieldCls}>
           <label className={labelCls}>Instância WhatsApp</label>
-          <select
-            className={selectCls}
+          <CustomSelect
             value={(payload.instance_id as string) ?? ''}
-            onChange={(e) => patchPayload({ instance_id: e.target.value })}
-          >
-            <option value="">Selecione…</option>
-            {waInstances.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name} {w.status !== 'connected' ? '(desconectado)' : ''}
-              </option>
-            ))}
-          </select>
+            onValueChange={(val) => patchPayload({ instance_id: val })}
+            options={waInstances.map(w => ({
+              value: w.id,
+              label: (w.instance_name ?? w.id) + (w.status !== 'connected' ? ' (desconectado)' : ''),
+            }))}
+            placeholder="Selecione…"
+            size="sm"
+          />
         </div>
         <div className={fieldCls}>
           <label className={labelCls}>Mensagem</label>
@@ -891,16 +860,13 @@ function ActionPayloadFields({
       <>
         <div className={fieldCls}>
           <label className={labelCls}>Configuração de email</label>
-          <select
-            className={selectCls}
+          <CustomSelect
             value={(payload.email_config_id as string) ?? ''}
-            onChange={(e) => patchPayload({ email_config_id: e.target.value })}
-          >
-            <option value="">Selecione…</option>
-            {emailConfigs.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
+            onValueChange={(val) => patchPayload({ email_config_id: val })}
+            options={emailConfigs.map(c => ({ value: c.id, label: c.name }))}
+            placeholder="Selecione…"
+            size="sm"
+          />
         </div>
         <div className={fieldCls}>
           <label className={labelCls}>Assunto</label>
@@ -939,15 +905,12 @@ function ActionPayloadFields({
       <>
         <div className={fieldCls}>
           <label className={labelCls}>Método</label>
-          <select
-            className={selectCls}
+          <CustomSelect
             value={method}
-            onChange={(e) => patchPayload({ method: e.target.value })}
-          >
-            {HTTP_METHODS.map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </select>
+            onValueChange={(val) => patchPayload({ method: val })}
+            options={HTTP_METHODS.map(m => ({ value: m, label: m }))}
+            size="sm"
+          />
         </div>
         <div className={fieldCls}>
           <label className={labelCls}>URL</label>
@@ -1018,29 +981,23 @@ function IfPanel({ data, patch }: IfPanelProps) {
     <>
       <div className={fieldCls}>
         <label className={labelCls}>Campo</label>
-        <select
-          className={selectCls}
+        <CustomSelect
           value={data.field ?? ''}
-          onChange={(e) => patch({ field: e.target.value })}
-        >
-          <option value="">Selecione…</option>
-          {LEAD_FIELDS.map((f) => (
-            <option key={f.value} value={f.value}>{f.label}</option>
-          ))}
-        </select>
+          onValueChange={(val) => patch({ field: val })}
+          options={LEAD_FIELDS}
+          placeholder="Selecione…"
+          size="sm"
+        />
       </div>
       <div className={fieldCls}>
         <label className={labelCls}>Operador</label>
-        <select
-          className={selectCls}
+        <CustomSelect
           value={operator ?? ''}
-          onChange={(e) => patch({ operator: e.target.value as IfOperator })}
-        >
-          <option value="">Selecione…</option>
-          {IF_OPERATORS.map((op) => (
-            <option key={op.value} value={op.value}>{op.label}</option>
-          ))}
-        </select>
+          onValueChange={(val) => patch({ operator: val as IfOperator })}
+          options={IF_OPERATORS}
+          placeholder="Selecione…"
+          size="sm"
+        />
       </div>
       {needsValue && (
         <div className={fieldCls}>
@@ -1089,16 +1046,13 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
     <>
       <div className={fieldCls}>
         <label className={labelCls}>Campo</label>
-        <select
-          className={selectCls}
+        <CustomSelect
           value={data.field ?? ''}
-          onChange={(e) => patch({ field: e.target.value })}
-        >
-          <option value="">Selecione…</option>
-          {LEAD_FIELDS.map((f) => (
-            <option key={f.value} value={f.value}>{f.label}</option>
-          ))}
-        </select>
+          onValueChange={(val) => patch({ field: val })}
+          options={LEAD_FIELDS}
+          placeholder="Selecione…"
+          size="sm"
+        />
       </div>
 
       <div className="flex flex-col gap-2">
@@ -1172,15 +1126,16 @@ function DelayPanel({ data, patch }: DelayPanelProps) {
       </div>
       <div className={fieldCls}>
         <label className={labelCls}>Unidade</label>
-        <select
-          className={selectCls}
+        <CustomSelect
           value={data.unit ?? 'min'}
-          onChange={(e) => patch({ unit: e.target.value as 'min' | 'hour' | 'day' })}
-        >
-          <option value="min">Minutos</option>
-          <option value="hour">Horas</option>
-          <option value="day">Dias</option>
-        </select>
+          onValueChange={(val) => patch({ unit: val as 'min' | 'hour' | 'day' })}
+          options={[
+            { value: 'min', label: 'Minutos' },
+            { value: 'hour', label: 'Horas' },
+            { value: 'day', label: 'Dias' },
+          ]}
+          size="sm"
+        />
       </div>
     </>
   )

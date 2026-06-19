@@ -1,4 +1,4 @@
-import { ArrowLeft, FloppyDisk, Play, Power } from '@phosphor-icons/react'
+import { ArrowLeft, FloppyDisk, Power } from '@phosphor-icons/react'
 
 type Props = {
   flowName: string

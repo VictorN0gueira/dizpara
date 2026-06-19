@@ -8,7 +8,7 @@ function operatorLabel(op: IfOperator): string {
 }
 
 export function IfNode({ data, selected }: NodeProps) {
-  const nodeData = data as IfNodeData
+  const nodeData = data as unknown as IfNodeData
   const field = nodeData.field ?? ''
   const operator = nodeData.operator ?? 'eq'
   const value = nodeData.value ?? ''

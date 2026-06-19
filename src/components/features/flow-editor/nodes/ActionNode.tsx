@@ -127,7 +127,7 @@ function getPayloadPreview(data: ActionNodeData): string | null {
 }
 
 export function ActionNode({ data, selected }: NodeProps) {
-  const nodeData = data as ActionNodeData
+  const nodeData = data as unknown as ActionNodeData
   const resource = nodeData.resource ?? 'lead'
   const operation = nodeData.operation ?? 'update_field'
   const colors = RESOURCE_COLORS[resource as ActionResource] ?? RESOURCE_COLORS.lead

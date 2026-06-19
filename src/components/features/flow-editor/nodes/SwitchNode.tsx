@@ -3,7 +3,7 @@ import { ArrowsSplit } from '@phosphor-icons/react'
 import type { SwitchNodeData } from '../types'
 
 export function SwitchNode({ data, selected }: NodeProps) {
-  const nodeData = data as SwitchNodeData
+  const nodeData = data as unknown as SwitchNodeData
   const field = nodeData.field ?? ''
   const cases = nodeData.cases ?? []
 

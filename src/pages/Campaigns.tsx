@@ -126,6 +126,31 @@ export default function CampaignsPage() {
     enabled: !!org?.id && viewMode === 'comparativo',
   })
 
+  const { data: campaignFlowIdsArr = [] } = useQuery<string[]>({
+    queryKey: ['campaign-active-flows', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('flow_automations')
+        .select('nodes')
+        .eq('org_id', org!.id)
+        .eq('enabled', true)
+        .in('trigger_type', ['trigger_campaign_sent', 'trigger_campaign_replied'])
+      const ids: string[] = []
+      for (const flow of (data ?? []) as Array<{ nodes: unknown }>) {
+        const nodes = (flow.nodes ?? []) as Array<{ type?: string; data?: { campaign_id?: string } }>
+        for (const node of nodes) {
+          if (node.data?.campaign_id && !ids.includes(node.data.campaign_id)) {
+            ids.push(node.data.campaign_id)
+          }
+        }
+      }
+      return ids
+    },
+    enabled: !!org?.id && isAdmin,
+    staleTime: 60_000,
+  })
+  const campaignFlowIds = new Set(campaignFlowIdsArr)
+
   const campaigns = data?.campaigns ?? []
   const totalCount = data?.count ?? 0
   const totalPages = Math.ceil(totalCount / PAGE_SIZE)
@@ -178,8 +203,18 @@ export default function CampaignsPage() {
         body: JSON.stringify({ campaign_id: campaign.id }),
       })
       if (!response.ok) {
-        const errText = await response.text().catch(() => `HTTP ${response.status}`)
-        throw new Error(errText || `Falha ao disparar campanha (HTTP ${response.status})`)
+        const errText = await response.text().catch(() => '')
+        let friendlyMsg = `Falha ao disparar campanha (HTTP ${response.status})`
+        try {
+          const parsed = JSON.parse(errText)
+          const raw = parsed?.error ?? parsed?.message ?? ''
+          if (raw === 'Failed to claim recipients') {
+            friendlyMsg = 'Não foi possível iniciar o envio. Verifique se a campanha tem destinatários pendentes e tente novamente.'
+          } else if (raw) {
+            friendlyMsg = raw
+          }
+        } catch { /* usa mensagem padrão */ }
+        throw new Error(friendlyMsg)
       }
     },
     onMutate: (campaign) => {
@@ -624,6 +659,7 @@ export default function CampaignsPage() {
                   createdByMember={c.created_by ? (teamMembers.find(m => m.id === c.created_by) ?? null) : null}
                   startedByMember={c.started_by ? (teamMembers.find(m => m.id === c.started_by) ?? null) : null}
                   isAdmin={isAdmin}
+                  hasActiveFlow={campaignFlowIds.has(c.id)}
                   onDelete={() => confirm({
                     title: `Excluir "${c.name}"?`,
                     description: 'Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.',
@@ -707,6 +743,7 @@ const CampaignRow = memo(function CampaignRow({
   createdByMember,
   startedByMember,
   isAdmin,
+  hasActiveFlow,
   onDelete,
   onSend,
   onResume,
@@ -720,6 +757,7 @@ const CampaignRow = memo(function CampaignRow({
   createdByMember?: DbOrgMember | null
   startedByMember?: DbOrgMember | null
   isAdmin?: boolean
+  hasActiveFlow?: boolean
   onDelete: () => void
   onSend: () => void
   onResume: () => void
@@ -769,6 +807,11 @@ const CampaignRow = memo(function CampaignRow({
           <span className="text-[10px] text-muted-foreground/60 px-1.5 py-0.5 bg-muted/50 rounded-full">
             {isEmail ? 'Email' : 'WhatsApp'}
           </span>
+          {hasActiveFlow && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400">
+              🔗 Fluxo ativo
+            </span>
+          )}
           {c.campaign_type === 'sequence' ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400">
               <ArrowsClockwise size={9} weight="bold" />

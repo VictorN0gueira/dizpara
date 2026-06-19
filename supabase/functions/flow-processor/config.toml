@@ -1,0 +1,2 @@
+[functions.flow-processor]
+verify_jwt = false

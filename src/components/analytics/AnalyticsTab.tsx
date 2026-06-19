@@ -273,6 +273,28 @@ export function AnalyticsTab() {
     staleTime: 30_000,
   })
 
+  // ── Fluxos PLUS ──────────────────────────────────────────────────────────
+  const flowRunsQuery = useQuery({
+    queryKey: ['analytics', orgId, 'flow-runs', period],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('flow_automation_runs')
+        .select('status')
+        .eq('org_id', orgId!)
+        .gte('started_at', start)
+        .lte('started_at', end)
+      if (error) throw error
+      const runs = (data ?? []) as { status: string }[]
+      const total = runs.length
+      const success = runs.filter(r => r.status === 'success').length
+      const errored = runs.filter(r => r.status === 'error').length
+      const successRate = total > 0 ? Math.round((success / total) * 100) : 0
+      return { total, success, error: errored, successRate }
+    },
+    enabled: !!orgId && isAdmin,
+    staleTime: 30_000,
+  })
+
   // ── Leads no tempo ───────────────────────────────────────────────────────
   const leadsOTQuery = useQuery({
     queryKey: ['analytics', orgId, 'leads-ot', period, userId],
@@ -359,6 +381,40 @@ export function AnalyticsTab() {
 
       {/* IA Qualify */}
       <AIQualifyStats data={aiQuery.data ?? null} loading={aiQuery.isLoading} />
+
+      {/* Fluxos PLUS */}
+      {isAdmin && flowRunsQuery.data && flowRunsQuery.data.total > 0 && (
+        <div className="bg-card border rounded-2xl p-5">
+          <div className="mb-3">
+            <p className="text-sm font-semibold">Fluxos PLUS</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Execuções de automações no período</p>
+          </div>
+          <div className="flex gap-6">
+            <div>
+              <p className="text-2xl font-bold tabular-nums">{flowRunsQuery.data.total.toLocaleString('pt-BR')}</p>
+              <p className="text-xs text-muted-foreground">execuções</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold tabular-nums text-green-600 dark:text-green-400">
+                {flowRunsQuery.data.successRate}%
+              </p>
+              <p className="text-xs text-muted-foreground">taxa de sucesso</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold tabular-nums">{flowRunsQuery.data.success.toLocaleString('pt-BR')}</p>
+              <p className="text-xs text-muted-foreground">com sucesso</p>
+            </div>
+            {flowRunsQuery.data.error > 0 && (
+              <div>
+                <p className="text-2xl font-bold tabular-nums text-red-600 dark:text-red-400">
+                  {flowRunsQuery.data.error.toLocaleString('pt-BR')}
+                </p>
+                <p className="text-xs text-muted-foreground">com erro</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
     </div>
   )
