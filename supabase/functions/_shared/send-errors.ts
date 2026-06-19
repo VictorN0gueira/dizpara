@@ -68,13 +68,14 @@ export function classifyWhatsAppError(rawError: string): ClassifiedError {
     }
   }
 
-  // Outras formas de instancia caida
+  // Outras formas de instancia caida ou inexistente
   if (e.includes('not logged') || e.includes('instance not found') ||
+      e.includes('instance does not exist') ||
       e.includes('disconnect') || e.includes('not connected') || e.startsWith('401') ||
       (e.includes('unauthorized') && e.includes('instance'))) {
     return {
       kind: 'instance_disconnected',
-      message: 'Instância do WhatsApp desconectada. Reconecte em "Conexões" e tente novamente.',
+      message: 'Instância do WhatsApp não encontrada ou desconectada. Verifique em "Conexões" se a instância existe e está conectada.',
     }
   }
 

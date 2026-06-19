@@ -1223,6 +1223,26 @@ Deno.serve(async (req) => {
           sent: 0, aborted: true, reason: 'instance_not_open', state,
         }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
+    } else if (stateRes.status === 404) {
+      // Instância não existe no servidor do Evolution API — abortar imediatamente.
+      // Antes (bug): o código seguia silenciosamente e tentava enviar, recebendo
+      // 200 (message queued silently) ou 404 classificado como 'unknown' (retry).
+      await supabase.from('whatsapp_instances')
+        .update({ status: 'disconnected' })
+        .eq('id', instance.id)
+      await supabase.from('campaigns')
+        .update({ status: 'pausada', pause_reason: 'error' })
+        .eq('id', campaign_id)
+      await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: `Instância "${instanceName}" não encontrada — campanha pausada`,
+        body: `A campanha "${campaign.name}" foi pausada porque a instância "${instanceName}" não existe no servidor do WhatsApp. Vá em "Conexões", verifique se a instância está configurada corretamente e reconecte antes de usar "Retomar".`,
+        type: 'error',
+        link: `/campaigns/${campaign_id}`,
+      })
+      return new Response(JSON.stringify({
+        sent: 0, aborted: true, reason: 'instance_not_found',
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
   } catch {
     // Pré-check falhou (timeout/rede) — não bloqueia. O envio real vai
