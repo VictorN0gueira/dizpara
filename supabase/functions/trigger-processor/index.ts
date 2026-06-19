@@ -115,6 +115,20 @@ Deno.serve(async (req: Request) => {
 
     if (eventType && lead_id && org_id) {
       await processEventTriggersSafe(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, depth: _depth ?? 0, instance_id })
+
+      // Disparar flows PLUS que escutam este trigger (fire-and-forget)
+      const triggerType = `trigger_${eventType}`
+      fetch(`${SUPABASE_URL}/functions/v1/flow-processor`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-internal-token': INTERNAL_FUNCTION_TOKEN },
+        body: JSON.stringify({
+          trigger_type: triggerType,
+          lead_id,
+          org_id,
+          triggered_by: triggerType,
+          event_data: { old_status, new_status, message_body, added_tag, form_id, instance_id },
+        }),
+      }).catch(e => console.warn('[trigger-processor] flow-processor call failed:', e))
     } else {
       await processScheduledTriggers(supabase)
     }

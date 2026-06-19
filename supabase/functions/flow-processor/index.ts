@@ -1,0 +1,605 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-internal-token',
+}
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+const EVOLUTION_API_URL = Deno.env.get('EVOLUTION_API_URL') ?? ''
+const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+
+// Blocklist SSRF — impede acesso a redes privadas
+const SSRF_BLOCKED = [
+  /^https?:\/\/localhost/i,
+  /^https?:\/\/127\./,
+  /^https?:\/\/0\./,
+  /^https?:\/\/10\./,
+  /^https?:\/\/172\.(1[6-9]|2[0-9]|3[01])\./,
+  /^https?:\/\/192\.168\./,
+  /^https?:\/\/169\.254\./,
+  /^https?:\/\/metadata\.google\.internal/i,
+  /^https?:\/\/169\.254\.169\.254/,
+]
+
+function isSsrfBlocked(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return true
+  return SSRF_BLOCKED.some(r => r.test(url))
+}
+
+type FlowNode = {
+  id: string
+  type: string
+  data: Record<string, unknown>
+}
+
+type FlowEdge = {
+  id: string
+  source: string
+  sourceHandle?: string | null
+  target: string
+}
+
+type FlowAutomation = {
+  id: string
+  org_id: string
+  name: string
+  enabled: boolean
+  nodes: FlowNode[]
+  edges: FlowEdge[]
+  trigger_type: string | null
+}
+
+type Lead = {
+  id: string
+  org_id: string
+  name: string
+  phone: string | null
+  email: string | null
+  status: string
+  tags: string[]
+  lead_score: number | null
+  custom_fields: Record<string, unknown>
+}
+
+type NodeLog = {
+  node_id: string
+  type: string
+  status: 'success' | 'error' | 'skipped'
+  duration_ms: number
+  output?: unknown
+  error?: string
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+
+  // Aceita x-internal-token (chamada do trigger-processor) OU JWT do usuário (execução manual)
+  const internalToken = req.headers.get('x-internal-token') ?? ''
+  const authHeader = req.headers.get('authorization') ?? ''
+  const isInternal = INTERNAL_FUNCTION_TOKEN && internalToken === INTERNAL_FUNCTION_TOKEN
+  const isUserAuth = authHeader.startsWith('Bearer ')
+
+  if (!isInternal && !isUserAuth) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+
+  try {
+    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+    const body = await req.json()
+
+    const {
+      flow_id,
+      trigger_type,
+      lead_id,
+      org_id,
+      triggered_by = 'system',
+      batch = false,
+      event_data = {},
+    } = body as {
+      flow_id?: string
+      trigger_type?: string
+      lead_id?: string
+      org_id?: string
+      triggered_by?: string
+      batch?: boolean
+      event_data?: Record<string, unknown>
+    }
+
+    if (!org_id && !flow_id) {
+      return new Response(JSON.stringify({ error: 'org_id or flow_id required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (flow_id) {
+      // Modo manual: executar flow específico
+      const { data: flow } = await supabase
+        .from('flow_automations')
+        .select('*')
+        .eq('id', flow_id)
+        .single()
+
+      if (!flow) {
+        return new Response(JSON.stringify({ error: 'Flow not found' }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      if (batch) {
+        // Batch: até 100 leads da org
+        const { data: leads } = await supabase
+          .from('leads')
+          .select('id,org_id,name,phone,email,status,tags,lead_score,custom_fields')
+          .eq('org_id', flow.org_id)
+          .limit(100)
+
+        for (const lead of (leads ?? [])) {
+          await executeFlow(supabase, flow, lead, triggered_by, event_data).catch(console.error)
+        }
+      } else if (lead_id) {
+        const { data: lead } = await supabase
+          .from('leads')
+          .select('id,org_id,name,phone,email,status,tags,lead_score,custom_fields')
+          .eq('id', lead_id)
+          .single()
+
+        if (lead) {
+          await executeFlow(supabase, flow, lead, triggered_by, event_data)
+        }
+      }
+    } else if (trigger_type && org_id) {
+      // Modo trigger: buscar todos os flows ativos com esse trigger_type
+      const { data: flows } = await supabase
+        .from('flow_automations')
+        .select('*')
+        .eq('org_id', org_id)
+        .eq('enabled', true)
+        .eq('trigger_type', trigger_type)
+
+      for (const flow of (flows ?? [])) {
+        if (lead_id) {
+          const { data: lead } = await supabase
+            .from('leads')
+            .select('id,org_id,name,phone,email,status,tags,lead_score,custom_fields')
+            .eq('id', lead_id)
+            .single()
+          if (lead) {
+            await executeFlow(supabase, flow, lead, triggered_by, event_data).catch(console.error)
+          }
+        }
+      }
+    }
+
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  } catch (err) {
+    console.error('flow-processor error:', err)
+    return new Response(JSON.stringify({ error: 'Erro interno' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+})
+
+async function executeFlow(
+  supabase: ReturnType<typeof createClient>,
+  flow: FlowAutomation,
+  lead: Lead,
+  triggered_by: string,
+  event_data: Record<string, unknown>,
+) {
+  const startedAt = Date.now()
+  const nodesLog: NodeLog[] = []
+
+  // Inserir run com status running
+  const { data: run } = await supabase
+    .from('flow_automation_runs')
+    .insert({
+      flow_id: flow.id,
+      org_id: flow.org_id,
+      lead_id: lead.id,
+      triggered_by,
+      status: 'running',
+      started_at: new Date(startedAt).toISOString(),
+    })
+    .select()
+    .single()
+
+  const runId = run?.id
+
+  try {
+    const nodes: FlowNode[] = Array.isArray(flow.nodes) ? flow.nodes : []
+    const edges: FlowEdge[] = Array.isArray(flow.edges) ? flow.edges : []
+
+    // Encontrar nó de trigger (ponto de entrada)
+    const triggerNode = nodes.find(n => String(n.type).startsWith('trigger_'))
+    if (!triggerNode) {
+      await finalizeRun(supabase, runId, flow.id, 'skipped', nodesLog, startedAt, 'Nenhum nó de trigger')
+      return
+    }
+
+    // Verificar condições do trigger
+    if (!checkTriggerConditions(triggerNode, lead, event_data)) {
+      await finalizeRun(supabase, runId, flow.id, 'skipped', nodesLog, startedAt, 'Condições do trigger não satisfeitas')
+      return
+    }
+
+    // Executar grafo via DFS
+    await traverseGraph(supabase, nodes, edges, triggerNode.id, lead, event_data, nodesLog, flow.org_id, 0)
+
+    await finalizeRun(supabase, runId, flow.id, 'success', nodesLog, startedAt)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    await finalizeRun(supabase, runId, flow.id, 'error', nodesLog, startedAt, msg)
+  }
+}
+
+function checkTriggerConditions(
+  triggerNode: FlowNode,
+  lead: Lead,
+  eventData: Record<string, unknown>,
+): boolean {
+  const d = triggerNode.data
+  const type = String(triggerNode.type)
+
+  if (type === 'trigger_lead_status_changed') {
+    const fromStatus = d.from_status as string | undefined
+    const toStatus = d.to_status as string | undefined
+    if (fromStatus && fromStatus !== 'any' && eventData.old_status !== fromStatus) return false
+    if (toStatus && toStatus !== 'any' && eventData.new_status !== toStatus) return false
+  }
+
+  if (type === 'trigger_tag_added') {
+    const tag = d.tag as string | undefined
+    if (tag && eventData.added_tag !== tag) return false
+  }
+
+  if (type === 'trigger_form_submitted') {
+    const formId = d.form_id as string | undefined
+    if (formId && eventData.form_id !== formId) return false
+  }
+
+  if (type === 'trigger_lead_in_group') {
+    const groupId = d.group_id as string | undefined
+    if (groupId && eventData.group_id !== groupId) return false
+  }
+
+  if (type === 'trigger_campaign_sent' || type === 'trigger_campaign_replied') {
+    const campaignId = d.campaign_id as string | undefined
+    if (campaignId && eventData.campaign_id !== campaignId) return false
+  }
+
+  return true
+}
+
+async function traverseGraph(
+  supabase: ReturnType<typeof createClient>,
+  nodes: FlowNode[],
+  edges: FlowEdge[],
+  currentNodeId: string,
+  lead: Lead,
+  eventData: Record<string, unknown>,
+  nodesLog: NodeLog[],
+  orgId: string,
+  depth: number,
+) {
+  if (depth > 10) return // Proteção contra loops infinitos
+
+  const currentNode = nodes.find(n => n.id === currentNodeId)
+  if (!currentNode) return
+
+  const nodeStart = Date.now()
+  const nodeType = String(currentNode.type)
+
+  // Pular nós de trigger (já processado)
+  if (nodeType.startsWith('trigger_')) {
+    const nextEdges = edges.filter(e => e.source === currentNodeId)
+    for (const edge of nextEdges) {
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, depth + 1)
+    }
+    return
+  }
+
+  try {
+    let nextHandleId: string | null = null
+
+    if (nodeType === 'action') {
+      await executeActionNode(supabase, currentNode, lead, orgId, nodesLog, nodeStart)
+    } else if (nodeType === 'logic_if') {
+      nextHandleId = evaluateIfNode(currentNode, lead) ? 'yes' : 'no'
+      nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, output: { branch: nextHandleId } })
+    } else if (nodeType === 'logic_switch') {
+      nextHandleId = evaluateSwitchNode(currentNode, lead)
+      nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, output: { branch: nextHandleId } })
+    } else if (nodeType === 'logic_delay') {
+      const amount = Number(currentNode.data.amount ?? 1)
+      const unit = String(currentNode.data.unit ?? 'hour')
+      const ms = unit === 'min' ? amount * 60_000 : unit === 'hour' ? amount * 3_600_000 : amount * 86_400_000
+      // Limite de 25s para evitar timeout da Edge Function
+      if (ms <= 25_000) await new Promise(r => setTimeout(r, ms))
+      nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart })
+    }
+
+    // Seguir próximos nós
+    const nextEdges = nextHandleId
+      ? edges.filter(e => e.source === currentNodeId && e.sourceHandle === nextHandleId)
+      : edges.filter(e => e.source === currentNodeId)
+
+    for (const edge of nextEdges) {
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, depth + 1)
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
+  }
+}
+
+async function executeActionNode(
+  supabase: ReturnType<typeof createClient>,
+  node: FlowNode,
+  lead: Lead,
+  orgId: string,
+  nodesLog: NodeLog[],
+  nodeStart: number,
+) {
+  const d = node.data
+  const resource = String(d.resource ?? 'lead')
+  const operation = String(d.operation ?? '')
+  const payload = (d.payload ?? {}) as Record<string, unknown>
+
+  const interpolate = (text: string) => text
+    .replace(/\{nome\}/g, lead.name)
+    .replace(/\{email\}/g, lead.email ?? '')
+    .replace(/\{telefone\}/g, lead.phone ?? '')
+    .replace(/\{status\}/g, lead.status)
+    .replace(/\{score\}/g, String(lead.lead_score ?? 0))
+    .replace(/\{tags\}/g, (lead.tags ?? []).join(', '))
+
+  try {
+    if (resource === 'lead') {
+      await executeLeadOperation(supabase, lead, operation, payload)
+    } else if (resource === 'tag') {
+      await executeTagOperation(supabase, lead, operation, payload, orgId)
+    } else if (resource === 'group') {
+      await executeGroupOperation(supabase, lead, operation, payload)
+    } else if (resource === 'campaign') {
+      await executeCampaignOperation(supabase, lead, operation, payload)
+    } else if (resource === 'whatsapp') {
+      const message = interpolate(String(payload.message ?? ''))
+      const instanceId = String(payload.instance_id ?? '')
+      if (message && instanceId) {
+        await fetch(`${EVOLUTION_API_URL}/message/sendText/${instanceId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+          body: JSON.stringify({ number: lead.phone, textMessage: { text: message } }),
+        })
+      }
+    } else if (resource === 'http') {
+      const url = String(payload.url ?? '')
+      if (isSsrfBlocked(url)) throw new Error('SSRF blocked: URL não permitida')
+      const method = String(payload.method ?? 'GET')
+      const timeout = Math.min(Number(payload.timeout_sec ?? 10), 30) * 1000
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), timeout)
+      const resp = await fetch(url, {
+        method,
+        headers: payload.headers ? payload.headers as Record<string, string> : {},
+        body: ['POST', 'PUT', 'PATCH'].includes(method) ? JSON.stringify(payload.body ?? {}) : undefined,
+        signal: ctrl.signal,
+      }).finally(() => clearTimeout(timer))
+      const respBody = await resp.text()
+      nodesLog.push({ node_id: node.id, type: 'action', status: resp.ok ? 'success' : 'error', duration_ms: Date.now() - nodeStart, output: { status: resp.status, body: respBody.slice(0, 500) } })
+      return
+    }
+
+    nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, output: { resource, operation } })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    nodesLog.push({ node_id: node.id, type: 'action', status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
+    throw err
+  }
+}
+
+async function executeLeadOperation(
+  supabase: ReturnType<typeof createClient>,
+  lead: Lead,
+  operation: string,
+  payload: Record<string, unknown>,
+) {
+  if (operation === 'update_field') {
+    const field = String(payload.field ?? '')
+    const value = payload.value
+    if (field) await supabase.from('leads').update({ [field]: value }).eq('id', lead.id)
+  } else if (operation === 'change_status') {
+    await supabase.from('leads').update({ status: payload.status }).eq('id', lead.id)
+  } else if (operation === 'update_score') {
+    const op = String(payload.operation ?? 'set')
+    const val = Number(payload.value ?? 0)
+    const current = lead.lead_score ?? 0
+    const newScore = op === 'set' ? val : op === 'increment' ? Math.min(100, current + val) : Math.max(0, current - val)
+    await supabase.from('leads').update({ lead_score: newScore }).eq('id', lead.id)
+  } else if (operation === 'add_note') {
+    await supabase.from('lead_notes').insert({ lead_id: lead.id, org_id: lead.org_id, content: String(payload.note ?? ''), created_by: null })
+  } else if (operation === 'favorite') {
+    await supabase.from('leads').update({ is_favorite: true }).eq('id', lead.id)
+  } else if (operation === 'unfavorite') {
+    await supabase.from('leads').update({ is_favorite: false }).eq('id', lead.id)
+  } else if (operation === 'add_tag') {
+    const tag = String(payload.tag ?? '')
+    if (tag) {
+      const tags = Array.from(new Set([...(lead.tags ?? []), tag]))
+      await supabase.from('leads').update({ tags }).eq('id', lead.id)
+    }
+  } else if (operation === 'remove_tag') {
+    const tag = String(payload.tag ?? '')
+    if (tag) {
+      const tags = (lead.tags ?? []).filter(t => t !== tag)
+      await supabase.from('leads').update({ tags }).eq('id', lead.id)
+    }
+  } else if (operation === 'assign_to_group') {
+    const groupId = String(payload.group_id ?? '')
+    if (groupId) await supabase.from('lead_groups').insert({ lead_id: lead.id, group_id: groupId }).select().maybeSingle()
+  } else if (operation === 'remove_from_group') {
+    const groupId = String(payload.group_id ?? '')
+    if (groupId) await supabase.from('lead_groups').delete().eq('lead_id', lead.id).eq('group_id', groupId)
+  }
+}
+
+async function executeTagOperation(
+  supabase: ReturnType<typeof createClient>,
+  lead: Lead,
+  operation: string,
+  payload: Record<string, unknown>,
+  orgId: string,
+) {
+  if (operation === 'create') {
+    await supabase.from('tags').insert({ org_id: orgId, name: String(payload.name ?? '') }).select().maybeSingle()
+  } else if (operation === 'add_to_lead' || operation === 'add_tag') {
+    const tag = String(payload.tag ?? '')
+    if (tag) {
+      const tags = Array.from(new Set([...(lead.tags ?? []), tag]))
+      await supabase.from('leads').update({ tags }).eq('id', lead.id)
+    }
+  } else if (operation === 'remove_from_lead' || operation === 'remove_tag') {
+    const tag = String(payload.tag ?? '')
+    if (tag) {
+      const tags = (lead.tags ?? []).filter(t => t !== tag)
+      await supabase.from('leads').update({ tags }).eq('id', lead.id)
+    }
+  }
+}
+
+async function executeGroupOperation(
+  supabase: ReturnType<typeof createClient>,
+  lead: Lead,
+  operation: string,
+  payload: Record<string, unknown>,
+) {
+  const groupId = String(payload.group_id ?? '')
+  if (!groupId) return
+  if (operation === 'add_lead') {
+    await supabase.from('lead_groups').insert({ lead_id: lead.id, group_id: groupId }).select().maybeSingle()
+  } else if (operation === 'remove_lead') {
+    await supabase.from('lead_groups').delete().eq('lead_id', lead.id).eq('group_id', groupId)
+  }
+}
+
+async function executeCampaignOperation(
+  supabase: ReturnType<typeof createClient>,
+  lead: Lead,
+  operation: string,
+  payload: Record<string, unknown>,
+) {
+  const campaignId = String(payload.campaign_id ?? '')
+  if (!campaignId) return
+  if (operation === 'start_for_lead') {
+    await supabase.from('campaign_recipients').insert({ campaign_id: campaignId, lead_id: lead.id, org_id: lead.org_id, status: 'pending' }).select().maybeSingle()
+  } else if (operation === 'pause') {
+    await supabase.from('campaigns').update({ status: 'paused' }).eq('id', campaignId)
+  } else if (operation === 'resume') {
+    await supabase.from('campaigns').update({ status: 'active' }).eq('id', campaignId)
+  }
+}
+
+function getLeadFieldValue(lead: Lead, field: string): unknown {
+  if (field === 'score') return lead.lead_score ?? 0
+  if (field === 'status') return lead.status
+  if (field === 'tags') return lead.tags ?? []
+  if (field === 'name') return lead.name
+  if (field === 'email') return lead.email ?? ''
+  if (field === 'phone') return lead.phone ?? ''
+  if (field.startsWith('custom_fields.')) return lead.custom_fields?.[field.replace('custom_fields.', '')]
+  return undefined
+}
+
+function evaluateIfNode(node: FlowNode, lead: Lead): boolean {
+  const d = node.data
+  const field = String(d.field ?? '')
+  const operator = String(d.operator ?? 'eq')
+  const value = d.value
+
+  const actual = getLeadFieldValue(lead, field)
+
+  switch (operator) {
+    case 'eq': return actual == value
+    case 'neq': return actual != value
+    case 'gt': return Number(actual) > Number(value)
+    case 'gte': return Number(actual) >= Number(value)
+    case 'lt': return Number(actual) < Number(value)
+    case 'lte': return Number(actual) <= Number(value)
+    case 'contains':
+      return Array.isArray(actual) ? actual.includes(value) : String(actual).includes(String(value))
+    case 'not_contains':
+      return Array.isArray(actual) ? !actual.includes(value) : !String(actual).includes(String(value))
+    case 'is_empty':
+      return actual == null || actual === '' || (Array.isArray(actual) && actual.length === 0)
+    case 'is_not_empty':
+      return actual != null && actual !== '' && !(Array.isArray(actual) && actual.length === 0)
+    default: return false
+  }
+}
+
+function evaluateSwitchNode(node: FlowNode, lead: Lead): string {
+  const d = node.data
+  const field = String(d.field ?? '')
+  const cases = (d.cases ?? []) as Array<{ value: string; label: string }>
+
+  const actual = getLeadFieldValue(lead, field)
+  const match = cases.findIndex((c, i) => {
+    return String(actual) === String(c.value)
+      ? `case_${i}`
+      : null
+  })
+
+  if (match >= 0) return `case_${match}`
+  return 'default'
+}
+
+async function finalizeRun(
+  supabase: ReturnType<typeof createClient>,
+  runId: string | undefined,
+  flowId: string,
+  status: 'success' | 'error' | 'skipped',
+  nodesLog: NodeLog[],
+  startedAt: number,
+  errorMsg?: string,
+) {
+  const finishedAt = Date.now()
+  const durationMs = finishedAt - startedAt
+
+  if (runId) {
+    await supabase
+      .from('flow_automation_runs')
+      .update({
+        status,
+        error_msg: errorMsg ?? null,
+        finished_at: new Date(finishedAt).toISOString(),
+        duration_ms: durationMs,
+        nodes_log: nodesLog,
+      })
+      .eq('id', runId)
+  }
+
+  // Incrementar run_count e last_run_at
+  await supabase.rpc('increment_flow_run_count', { p_flow_id: flowId }).catch(() => {
+    supabase.from('flow_automations').update({
+      run_count: supabase.rpc as unknown as number,
+      last_run_at: new Date(finishedAt).toISOString(),
+    }).eq('id', flowId)
+  })
+
+  // Atualiza last_run_at diretamente (o rpc pode não existir ainda)
+  await supabase
+    .from('flow_automations')
+    .update({ last_run_at: new Date(finishedAt).toISOString() })
+    .eq('id', flowId)
+}

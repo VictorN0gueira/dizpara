@@ -1,0 +1,64 @@
+import { ArrowLeft, FloppyDisk, Play, Power } from '@phosphor-icons/react'
+
+type Props = {
+  flowName: string
+  enabled: boolean
+  isSaving: boolean
+  onBack: () => void
+  onSave: () => Promise<void>
+  onToggleEnable: (enabled: boolean) => Promise<void>
+}
+
+export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave, onToggleEnable }: Props) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3 bg-white border-b border-slate-200 shadow-sm z-10">
+      {/* Voltar */}
+      <button
+        onClick={onBack}
+        className="flex items-center gap-1.5 text-slate-500 hover:text-slate-700 transition-colors text-sm font-medium"
+      >
+        <ArrowLeft size={16} />
+        <span className="hidden sm:inline">Fluxos</span>
+      </button>
+
+      <span className="text-slate-300">|</span>
+
+      {/* Nome do fluxo */}
+      <h1 className="text-slate-800 font-semibold text-sm flex-1 truncate">
+        {flowName}
+      </h1>
+
+      {/* Status */}
+      <div className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full
+        ${enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'}`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${enabled ? 'bg-green-500 animate-pulse' : 'bg-slate-400'}`} />
+        {enabled ? 'Ativo' : 'Inativo'}
+      </div>
+
+      {/* Ativar/Desativar */}
+      <button
+        onClick={() => onToggleEnable(!enabled)}
+        className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition-all
+          ${enabled
+            ? 'border-red-200 text-red-600 hover:bg-red-50'
+            : 'border-green-200 text-green-600 hover:bg-green-50'
+          }`}
+      >
+        <Power size={14} />
+        {enabled ? 'Desativar' : 'Ativar'}
+      </button>
+
+      {/* Salvar */}
+      <button
+        onClick={onSave}
+        disabled={isSaving}
+        className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg
+          bg-blue-600 hover:bg-blue-700 text-white transition-colors disabled:opacity-50"
+      >
+        <FloppyDisk size={14} />
+        {isSaving ? 'Salvando…' : 'Salvar'}
+      </button>
+    </div>
+  )
+}

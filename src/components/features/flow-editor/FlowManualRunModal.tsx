@@ -1,0 +1,240 @@
+import { useState, useEffect, useRef } from 'react'
+import { toast } from 'sonner'
+import { MagnifyingGlass, X, Play, Users, User } from '@phosphor-icons/react'
+import { supabase } from '@/lib/supabase'
+import type { FlowAutomation } from './types'
+
+type Lead = {
+  id: string
+  name: string
+  email: string | null
+  phone: string | null
+}
+
+type Mode = 'specific' | 'all'
+
+type Props = {
+  flow: FlowAutomation
+  orgId: string
+  onClose: () => void
+}
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
+
+export function FlowManualRunModal({ flow, orgId, onClose }: Props) {
+  const [mode, setMode] = useState<Mode>('specific')
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<Lead[]>([])
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null)
+  const [isSearching, setIsSearching] = useState(false)
+  const [isRunning, setIsRunning] = useState(false)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (mode !== 'specific' || query.trim().length < 2) {
+      setResults([])
+      return
+    }
+
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+
+    debounceRef.current = setTimeout(async () => {
+      setIsSearching(true)
+      const q = `%${query.trim()}%`
+      const { data, error } = await supabase
+        .from('leads')
+        .select('id, name, email, phone')
+        .or(`name.ilike.${q},email.ilike.${q},phone.ilike.${q}`)
+        .eq('org_id', orgId)
+        .limit(8)
+
+      if (!error && data) setResults(data as Lead[])
+      setIsSearching(false)
+    }, 300)
+
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+    }
+  }, [query, mode, orgId])
+
+  async function handleRun() {
+    if (mode === 'specific' && !selectedLead) return
+
+    setIsRunning(true)
+    try {
+      const { data: sessionData } = await supabase.auth.getSession()
+      const token = sessionData.session?.access_token
+
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/flow-processor`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          flow_id: flow.id,
+          org_id: orgId,
+          triggered_by: 'manual',
+          lead_id: selectedLead?.id,
+          batch: !selectedLead,
+        }),
+      })
+
+      if (!res.ok) throw new Error('Erro ao executar fluxo')
+      toast.success('Fluxo executado com sucesso!')
+      onClose()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro desconhecido'
+      toast.error(msg)
+    } finally {
+      setIsRunning(false)
+    }
+  }
+
+  const canRun = mode === 'all' || (mode === 'specific' && selectedLead !== null)
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
+        {/* Header */}
+        <div className="flex items-start justify-between mb-1">
+          <h2 className="text-lg font-semibold text-gray-900">Executar Fluxo</h2>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <p className="text-sm text-gray-500 mb-5 truncate">{flow.name}</p>
+
+        {/* Mode selector */}
+        <div className="space-y-3 mb-5">
+          <button
+            type="button"
+            onClick={() => setMode('specific')}
+            className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-colors ${
+              mode === 'specific'
+                ? 'border-blue-500 bg-blue-50'
+                : 'border-gray-200 hover:border-gray-300'
+            }`}
+          >
+            <div
+              className={`flex-shrink-0 w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                mode === 'specific' ? 'border-blue-500' : 'border-gray-400'
+              }`}
+            >
+              {mode === 'specific' && (
+                <div className="w-2 h-2 rounded-full bg-blue-500" />
+              )}
+            </div>
+            <User size={16} className="text-gray-500 flex-shrink-0" />
+            <span className="text-sm font-medium text-gray-700">Lead específico</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => { setMode('all'); setSelectedLead(null); setQuery('') }}
+            className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-colors ${
+              mode === 'all'
+                ? 'border-blue-500 bg-blue-50'
+                : 'border-gray-200 hover:border-gray-300'
+            }`}
+          >
+            <div
+              className={`flex-shrink-0 w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                mode === 'all' ? 'border-blue-500' : 'border-gray-400'
+              }`}
+            >
+              {mode === 'all' && (
+                <div className="w-2 h-2 rounded-full bg-blue-500" />
+              )}
+            </div>
+            <Users size={16} className="text-gray-500 flex-shrink-0" />
+            <span className="text-sm font-medium text-gray-700">Todos os leads</span>
+          </button>
+        </div>
+
+        {/* Specific lead search */}
+        {mode === 'specific' && (
+          <div className="mb-5">
+            {selectedLead ? (
+              <div className="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 rounded-xl">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-900 truncate">{selectedLead.name}</p>
+                  <p className="text-xs text-gray-500 truncate">
+                    {selectedLead.email ?? selectedLead.phone ?? '—'}
+                  </p>
+                </div>
+                <button
+                  onClick={() => { setSelectedLead(null); setQuery('') }}
+                  className="p-1 ml-2 text-gray-400 hover:text-gray-600 flex-shrink-0"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ) : (
+              <div className="relative">
+                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">
+                  <MagnifyingGlass size={15} />
+                </div>
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Buscar por nome, e-mail ou telefone…"
+                  className="w-full pl-9 pr-4 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                />
+                {isSearching && (
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                    <div className="w-3.5 h-3.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                  </div>
+                )}
+                {results.length > 0 && (
+                  <ul className="absolute z-10 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden max-h-44 overflow-y-auto">
+                    {results.map((lead) => (
+                      <li key={lead.id}>
+                        <button
+                          type="button"
+                          onClick={() => { setSelectedLead(lead); setResults([]); setQuery('') }}
+                          className="w-full px-4 py-2.5 text-left hover:bg-gray-50 transition-colors"
+                        >
+                          <p className="text-sm font-medium text-gray-900 truncate">{lead.name}</p>
+                          <p className="text-xs text-gray-500 truncate">
+                            {lead.email ?? lead.phone ?? '—'}
+                          </p>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Batch warning */}
+        {mode === 'all' && (
+          <p className="mb-5 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+            Até 100 leads serão processados em sequência.
+          </p>
+        )}
+
+        {/* Run button */}
+        <button
+          type="button"
+          onClick={handleRun}
+          disabled={!canRun || isRunning}
+          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          {isRunning ? (
+            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+          ) : (
+            <Play size={15} weight="fill" />
+          )}
+          {isRunning ? 'Executando…' : 'Executar'}
+        </button>
+      </div>
+    </div>
+  )
+}

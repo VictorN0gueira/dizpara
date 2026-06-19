@@ -1,0 +1,385 @@
+import type { Node, Edge, Viewport } from '@xyflow/react'
+
+// ============================================================
+// Tipos de dados do banco
+// ============================================================
+
+export interface FlowAutomation {
+  id: string
+  org_id: string
+  created_by: string | null
+  name: string
+  description: string | null
+  enabled: boolean
+  nodes: FlowNode[]
+  edges: FlowEdge[]
+  viewport: Viewport
+  trigger_type: string | null
+  run_count: number
+  last_run_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface FlowRun {
+  id: string
+  flow_id: string
+  org_id: string
+  lead_id: string | null
+  triggered_by: 'system' | 'manual' | string
+  status: 'running' | 'success' | 'error' | 'skipped'
+  error_msg: string | null
+  started_at: string
+  finished_at: string | null
+  duration_ms: number | null
+  nodes_log: FlowNodeLog[]
+}
+
+export interface FlowNodeLog {
+  node_id: string
+  type: string
+  status: 'success' | 'error' | 'skipped'
+  duration_ms: number
+  output?: Record<string, unknown>
+  error?: string
+}
+
+// ============================================================
+// Tipos de nodes do grafo
+// ============================================================
+
+// Gatilhos
+export type TriggerNodeType =
+  | 'trigger_lead_created'
+  | 'trigger_lead_status_changed'
+  | 'trigger_tag_added'
+  | 'trigger_message_received'
+  | 'trigger_form_submitted'
+  | 'trigger_lead_in_group'
+  | 'trigger_campaign_sent'
+  | 'trigger_campaign_replied'
+  | 'trigger_scheduled'
+  | 'trigger_manual'
+
+// Resources de ação
+export type ActionResource =
+  | 'lead'
+  | 'tag'
+  | 'group'
+  | 'campaign'
+  | 'whatsapp'
+  | 'email'
+  | 'http'
+
+// Operations por resource
+export type LeadOperation =
+  | 'update_field'
+  | 'change_status'
+  | 'update_score'
+  | 'add_note'
+  | 'favorite'
+  | 'unfavorite'
+  | 'add_tag'
+  | 'remove_tag'
+  | 'assign_to_group'
+  | 'remove_from_group'
+  | 'qualify_ai'
+
+export type TagOperation = 'create' | 'delete' | 'add_to_lead' | 'remove_from_lead'
+export type GroupOperation = 'add_lead' | 'remove_lead' | 'create'
+export type CampaignOperation = 'start_for_lead' | 'pause' | 'resume'
+export type WhatsappOperation = 'send_message'
+export type EmailOperation = 'send_email'
+export type HttpOperation = 'request'
+
+export type ActionOperation =
+  | LeadOperation
+  | TagOperation
+  | GroupOperation
+  | CampaignOperation
+  | WhatsappOperation
+  | EmailOperation
+  | HttpOperation
+
+// Tipos de nodes lógicos
+export type LogicNodeType = 'logic_if' | 'logic_switch' | 'logic_delay'
+
+export type FlowNodeType = TriggerNodeType | 'action' | LogicNodeType
+
+// ============================================================
+// Dados específicos por tipo de node
+// ============================================================
+
+export interface TriggerNodeData {
+  label: string
+  // Condições opcionais
+  from_status?: string
+  to_status?: string
+  tag?: string
+  form_id?: string
+  group_id?: string
+  campaign_id?: string
+  skip_bulk_import?: boolean
+  run_at?: string
+  repeat?: 'once' | 'daily' | 'weekly'
+}
+
+export interface ActionNodeData {
+  label: string
+  resource: ActionResource
+  operation: ActionOperation
+  // Payload dinâmico por resource/operation
+  payload: Record<string, unknown>
+}
+
+export interface IfNodeData {
+  label: string
+  field: string
+  operator: IfOperator
+  value: string | number | boolean
+}
+
+export type IfOperator =
+  | 'eq'
+  | 'neq'
+  | 'gte'
+  | 'lte'
+  | 'gt'
+  | 'lt'
+  | 'contains'
+  | 'not_contains'
+  | 'is_empty'
+  | 'is_not_empty'
+
+export interface SwitchNodeData {
+  label: string
+  field: string
+  cases: { value: string; label: string }[]
+}
+
+export interface DelayNodeData {
+  label: string
+  amount: number
+  unit: 'min' | 'hour' | 'day'
+}
+
+export type FlowNodeData =
+  | TriggerNodeData
+  | ActionNodeData
+  | IfNodeData
+  | SwitchNodeData
+  | DelayNodeData
+
+// ============================================================
+// Nodes e Edges do @xyflow/react
+// ============================================================
+
+export type FlowNode = Node<FlowNodeData, FlowNodeType>
+export type FlowEdge = Edge
+
+// ============================================================
+// Metadados de cada tipo de node (para palette + visual)
+// ============================================================
+
+export interface NodeTypeMeta {
+  type: string
+  label: string
+  description: string
+  icon: string
+  category: 'trigger' | 'action' | 'logic'
+  color: string
+  bgColor: string
+  borderColor: string
+}
+
+export const TRIGGER_NODES: NodeTypeMeta[] = [
+  {
+    type: 'trigger_lead_created',
+    label: 'Novo Lead',
+    description: 'Quando um novo lead é capturado',
+    icon: 'UserPlus',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_lead_status_changed',
+    label: 'Status Mudou',
+    description: 'Quando o status do lead muda',
+    icon: 'ArrowsLeftRight',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_tag_added',
+    label: 'Tag Adicionada',
+    description: 'Quando uma tag é adicionada ao lead',
+    icon: 'Tag',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_message_received',
+    label: 'Mensagem Recebida',
+    description: 'Quando o lead responde no WhatsApp',
+    icon: 'ChatCircle',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_form_submitted',
+    label: 'Formulário Enviado',
+    description: 'Quando alguém preenche um formulário',
+    icon: 'ClipboardText',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_lead_in_group',
+    label: 'Adicionado a Grupo',
+    description: 'Quando lead é adicionado a um grupo',
+    icon: 'UsersThree',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_campaign_sent',
+    label: 'Campanha Enviada',
+    description: 'Quando uma mensagem de campanha é enviada',
+    icon: 'MegaphoneSimple',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_campaign_replied',
+    label: 'Resposta de Campanha',
+    description: 'Quando o lead responde a uma campanha',
+    icon: 'ArrowBendUpLeft',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_scheduled',
+    label: 'Agendado',
+    description: 'Executa em data/hora específica',
+    icon: 'Clock',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+  {
+    type: 'trigger_manual',
+    label: 'Manual',
+    description: 'Executado manualmente pelo admin',
+    icon: 'Play',
+    category: 'trigger',
+    color: 'text-amber-700',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-300',
+  },
+]
+
+export const ACTION_RESOURCES: { resource: ActionResource; label: string; icon: string; color: string; bgColor: string; borderColor: string }[] = [
+  { resource: 'lead', label: 'Lead', icon: 'User', color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-300' },
+  { resource: 'tag', label: 'Tag', icon: 'Tag', color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-300' },
+  { resource: 'group', label: 'Grupo', icon: 'UsersThree', color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-300' },
+  { resource: 'campaign', label: 'Campanha', icon: 'MegaphoneSimple', color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-300' },
+  { resource: 'whatsapp', label: 'WhatsApp', icon: 'WhatsappLogo', color: 'text-green-700', bgColor: 'bg-green-50', borderColor: 'border-green-300' },
+  { resource: 'email', label: 'Email', icon: 'Envelope', color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-300' },
+  { resource: 'http', label: 'HTTP', icon: 'Globe', color: 'text-cyan-700', bgColor: 'bg-cyan-50', borderColor: 'border-cyan-300' },
+]
+
+export const LOGIC_NODES: NodeTypeMeta[] = [
+  {
+    type: 'logic_if',
+    label: 'IF / Condição',
+    description: 'Divide o fluxo em Sim ou Não',
+    icon: 'GitBranch',
+    category: 'logic',
+    color: 'text-violet-700',
+    bgColor: 'bg-violet-50',
+    borderColor: 'border-violet-300',
+  },
+  {
+    type: 'logic_switch',
+    label: 'Switch',
+    description: 'Divide em múltiplos caminhos',
+    icon: 'ArrowsSplit',
+    category: 'logic',
+    color: 'text-violet-700',
+    bgColor: 'bg-violet-50',
+    borderColor: 'border-violet-300',
+  },
+  {
+    type: 'logic_delay',
+    label: 'Aguardar',
+    description: 'Pausa o fluxo por um tempo',
+    icon: 'Timer',
+    category: 'logic',
+    color: 'text-slate-600',
+    bgColor: 'bg-slate-50',
+    borderColor: 'border-slate-300',
+  },
+]
+
+// Campos do lead disponíveis para condições IF/Switch
+export const LEAD_FIELDS = [
+  { value: 'score', label: 'Score (0-100)' },
+  { value: 'status', label: 'Status' },
+  { value: 'tags', label: 'Tags' },
+  { value: 'name', label: 'Nome' },
+  { value: 'email', label: 'Email' },
+  { value: 'phone', label: 'Telefone' },
+  { value: 'favorited', label: 'Favoritado' },
+]
+
+export const IF_OPERATORS: { value: IfOperator; label: string }[] = [
+  { value: 'eq', label: 'igual a' },
+  { value: 'neq', label: 'diferente de' },
+  { value: 'gte', label: 'maior ou igual a' },
+  { value: 'lte', label: 'menor ou igual a' },
+  { value: 'gt', label: 'maior que' },
+  { value: 'lt', label: 'menor que' },
+  { value: 'contains', label: 'contém' },
+  { value: 'not_contains', label: 'não contém' },
+  { value: 'is_empty', label: 'está vazio' },
+  { value: 'is_not_empty', label: 'não está vazio' },
+]
+
+export const LEAD_STATUSES = [
+  { value: 'novo', label: 'Novo' },
+  { value: 'em_contato', label: 'Em Contato' },
+  { value: 'qualificado', label: 'Qualificado' },
+  { value: 'descartado', label: 'Descartado' },
+  { value: 'vendido', label: 'Vendido' },
+]
+
+export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
+export type HttpMethod = typeof HTTP_METHODS[number]
+
+// Variáveis disponíveis em campos de texto
+export const FLOW_VARS = [
+  { token: '{nome}', label: 'Nome do Lead' },
+  { token: '{email}', label: 'Email' },
+  { token: '{telefone}', label: 'Telefone' },
+  { token: '{status}', label: 'Status' },
+  { token: '{score}', label: 'Score' },
+  { token: '{tags}', label: 'Tags' },
+  { token: '{criado_em}', label: 'Data de Criação' },
+]

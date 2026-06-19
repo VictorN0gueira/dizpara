@@ -42,6 +42,9 @@ import { CustomSelect } from '@/components/ui/custom-select'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig } from '@/types/database'
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/data/automationTemplates'
+import FlowAutomationsList from '@/components/features/flow-editor/FlowAutomationsList'
+import { FlowEditor } from '@/components/features/flow-editor/FlowEditor'
+import type { FlowAutomation, FlowNode, FlowEdge } from '@/components/features/flow-editor/types'
 
 // ── Configuração de eventos ────────────────────────────────────────────────────
 const EVENT_CONFIG: Record<TriggerEventType, { label: string; desc: string; icon: React.ElementType; color: string }> = {
@@ -920,6 +923,41 @@ export default function AutomationsPage() {
   const [showTemplates, setShowTemplates] = useState(true)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
+  // Tab: 'gatilhos' | 'fluxos'
+  const [activeTab, setActiveTab] = useState<'gatilhos' | 'fluxos'>('gatilhos')
+  // Fluxo sendo editado no canvas
+  const [editingFlow, setEditingFlow] = useState<FlowAutomation | null>(null)
+  const [isSavingFlow, setIsSavingFlow] = useState(false)
+
+  async function handleSaveFlow(nodes: FlowNode[], edges: FlowEdge[], triggerType: string | null) {
+    if (!editingFlow) return
+    setIsSavingFlow(true)
+    try {
+      const { error } = await supabase
+        .from('flow_automations')
+        .update({ nodes, edges, trigger_type: triggerType, updated_at: new Date().toISOString() })
+        .eq('id', editingFlow.id)
+      if (error) throw error
+      setEditingFlow(prev => prev ? { ...prev, nodes, edges, trigger_type: triggerType ?? null } : null)
+      toast.success('Fluxo salvo!')
+    } catch {
+      toast.error('Erro ao salvar fluxo')
+    } finally {
+      setIsSavingFlow(false)
+    }
+  }
+
+  async function handleToggleEnableFlow(enabled: boolean) {
+    if (!editingFlow) return
+    const { error } = await supabase
+      .from('flow_automations')
+      .update({ enabled })
+      .eq('id', editingFlow.id)
+    if (error) { toast.error('Erro ao alterar status'); return }
+    setEditingFlow(prev => prev ? { ...prev, enabled } : null)
+    qc.invalidateQueries({ queryKey: ['flow-automations', org?.id] })
+  }
+
   function applyTemplate(tpl: AutomationTemplate) {
     if (tpl.plan_required && !isAiAllowed) {
       toast.error('Esta automação requer o plano Pro ou superior. Faça upgrade em Faturamento.')
@@ -986,6 +1024,21 @@ export default function AutomationsPage() {
     staleTime: 60_000,
   })
 
+  // Canvas de edição de fluxo (tela inteira)
+  if (editingFlow) {
+    return (
+      <div className="fixed inset-0 z-40 bg-white flex flex-col" style={{ top: 0, left: 0 }}>
+        <FlowEditor
+          flow={editingFlow}
+          onSave={handleSaveFlow}
+          onToggleEnable={handleToggleEnableFlow}
+          onBack={() => setEditingFlow(null)}
+          isSaving={isSavingFlow}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
       {modal && (
@@ -1030,6 +1083,43 @@ export default function AutomationsPage() {
           </div>
         </div>
       )}
+
+      {/* Tab switcher */}
+      <div className="flex gap-1 border-b border-border">
+        <button
+          type="button"
+          onClick={() => setActiveTab('gatilhos')}
+          className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px ${
+            activeTab === 'gatilhos'
+              ? 'border-brand-blue text-brand-blue'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          Gatilhos
+        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('fluxos')}
+            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px flex items-center gap-1.5 ${
+              activeTab === 'fluxos'
+                ? 'border-amber-500 text-amber-600'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Fluxos PLUS
+            <span className="text-xs text-amber-500">✨</span>
+          </button>
+        )}
+      </div>
+
+      {/* Conteúdo da tab Fluxos PLUS */}
+      {activeTab === 'fluxos' && isAdmin && org?.id && (
+        <FlowAutomationsList onEditFlow={setEditingFlow} />
+      )}
+
+      {/* Conteúdo da tab Gatilhos (existente) — só renderiza quando ativa */}
+      {activeTab === 'gatilhos' && (<>
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -1310,6 +1400,7 @@ export default function AutomationsPage() {
           })}
         </div>
       )}
+      </>)}
     </div>
   )
 }

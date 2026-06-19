@@ -1,0 +1,57 @@
+import { Handle, Position, type NodeProps } from '@xyflow/react'
+import { Timer } from '@phosphor-icons/react'
+import type { DelayNodeData } from '../types'
+
+const UNIT_LABELS = { min: 'minuto(s)', hour: 'hora(s)', day: 'dia(s)' }
+
+export function DelayNode({ data, selected }: NodeProps) {
+  const nodeData = data as DelayNodeData
+  const amount = nodeData.amount ?? 1
+  const unit = nodeData.unit ?? 'hour'
+
+  return (
+    <div
+      className={`
+        min-w-[160px] max-w-[220px] rounded-xl border-2 shadow-md transition-shadow
+        bg-slate-50 border-slate-300
+        ${selected ? 'ring-2 ring-slate-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
+      `}
+    >
+      {/* Handle de entrada (top) */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        className="!w-3 !h-3 !bg-slate-400 !border-2 !border-white !shadow"
+      />
+
+      {/* Header */}
+      <div className="flex items-center gap-2 px-3 pt-3 pb-2">
+        <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-slate-200">
+          <Timer size={15} weight="bold" className="text-slate-600" />
+        </div>
+        <div>
+          <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide leading-none mb-0.5">
+            Lógica
+          </p>
+          <p className="text-sm font-semibold text-slate-700">
+            Aguardar
+          </p>
+        </div>
+      </div>
+
+      {/* Preview */}
+      <div className="px-3 pb-3">
+        <p className="text-[12px] text-slate-600 bg-slate-100 rounded-md px-2 py-1 text-center font-medium">
+          ⏱ {amount} {UNIT_LABELS[unit as keyof typeof UNIT_LABELS]}
+        </p>
+      </div>
+
+      {/* Handle de saída (bottom) */}
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className="!w-3 !h-3 !bg-slate-400 !border-2 !border-white !shadow"
+      />
+    </div>
+  )
+}
