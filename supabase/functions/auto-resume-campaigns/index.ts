@@ -49,9 +49,9 @@ Deno.serve(async (req) => {
 
   // ── TRIGGER: watchdog — campanhas travadas em 'enviando' sem next_batch_at ───
   // Roda também no trigger 'daily' para cobrir campanhas que travaram durante a noite.
-  // Threshold: 13 min — garante que o auto-reset de 'processando' (10 min) já tenha
-  // disparado antes do watchdog reagendar, evitando que o próximo send-whatsapp
-  // reclame um recipient ainda "processando" e pule sem enviar.
+  // Threshold: 13 min — o watchdog reseta diretamente os recipients 'processando'
+  // (>5 min) e reagenda a campanha. O claim_campaign_recipients (migration 222)
+  // também auto-reseta após 4 min como segunda camada de defesa.
   if (triggerType === 'watchdog' || triggerType === 'daily') {
     const stuckBefore = new Date(Date.now() - 13 * 60 * 1000).toISOString()
     const { data: stuck } = await supabase
@@ -62,6 +62,19 @@ Deno.serve(async (req) => {
       .lt('updated_at', stuckBefore)
 
     for (const c of stuck ?? []) {
+      // Liberar recipients órfãos: a Edge Function send-whatsapp pode ter sido morta
+      // pelo runtime (timeout 150s) antes de atualizar o recipient para 'enviado' ou 'falhou'.
+      // Sem isso, o próximo send-whatsapp encontraria 'processando' mas já-expirado, e o
+      // auto-reset do claim_campaign_recipients (agora em 4 min) pode ainda não ter disparado
+      // se chamado logo após o threshold. Reset direto aqui garante que o próximo envio funcione.
+      const orphanedBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+      await supabase
+        .from('campaign_recipients')
+        .update({ status: 'pendente', claimed_at: null })
+        .eq('campaign_id', c.id)
+        .eq('status', 'processando')
+        .lt('claimed_at', orphanedBefore)
+
       // Reagendar: setar next_batch_at = now() para que o next_batch trigger pegue.
       // Condições atômicas impedem sobrescrever campanhas que não estão mais travadas.
       const { data: rescheduled } = await supabase
@@ -79,12 +92,12 @@ Deno.serve(async (req) => {
         await supabase.from('notifications').insert({
           org_id: c.org_id,
           title: `Campanha travada — retomada automaticamente`,
-          body: `Uma campanha ficou parada por mais de 30 minutos sem avançar. O sistema a reagendou automaticamente. Se o problema persistir, pause e retome manualmente.`,
+          body: `Uma campanha ficou parada por mais de 13 minutos sem avançar. O sistema a reagendou automaticamente. Se o problema persistir, pause e retome manualmente.`,
           type: 'warning',
           link: `/campaigns/${c.id}`,
         }).catch((e: Error) => console.warn('[watchdog] falha ao inserir notificação:', e.message))
         await reportToSentry(
-          new Error(`[watchdog] campanha ${c.id} travada em status=enviando sem next_batch_at por >30min`),
+          new Error(`[watchdog] campanha ${c.id} travada em status=enviando sem next_batch_at por >13min`),
           { functionName: 'auto-resume-campaigns', orgId: c.org_id, extra: { campaign_id: c.id, trigger: 'watchdog' } },
         )
       }
