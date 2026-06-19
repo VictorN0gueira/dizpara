@@ -49,8 +49,11 @@ Deno.serve(async (req) => {
 
   // ── TRIGGER: watchdog — campanhas travadas em 'enviando' sem next_batch_at ───
   // Roda também no trigger 'daily' para cobrir campanhas que travaram durante a noite.
+  // Threshold: 13 min — garante que o auto-reset de 'processando' (10 min) já tenha
+  // disparado antes do watchdog reagendar, evitando que o próximo send-whatsapp
+  // reclame um recipient ainda "processando" e pule sem enviar.
   if (triggerType === 'watchdog' || triggerType === 'daily') {
-    const stuckBefore = new Date(Date.now() - 30 * 60 * 1000).toISOString()
+    const stuckBefore = new Date(Date.now() - 13 * 60 * 1000).toISOString()
     const { data: stuck } = await supabase
       .from('campaigns')
       .select('id, channel, org_id')
