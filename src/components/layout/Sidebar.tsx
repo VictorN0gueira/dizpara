@@ -141,17 +141,22 @@ export default function Sidebar() {
   const favoriteCount = userFavData?.length ?? 0
 
   // Status WhatsApp — indicador visual no item Conexões
+  // null = sem instâncias cadastradas (dot oculto)
+  // true = pelo menos uma conectada (verde)
+  // false = instâncias existem mas nenhuma conectada (vermelho)
   const { data: whatsappStatus } = useQuery({
     queryKey: ['sidebar-whatsapp-status', org?.id],
     queryFn: async () => {
-      const { count } = await supabase
+      const { data, count } = await supabase
         .from('whatsapp_instances')
-        .select('*', { count: 'exact', head: true })
+        .select('status', { count: 'exact' })
         .eq('org_id', org!.id)
-        .eq('status', 'connected')
-      return { connected: (count ?? 0) > 0 }
+      if ((count ?? 0) === 0) return { connected: null }
+      const hasConnected = (data ?? []).some(i => i.status === 'connected')
+      return { connected: hasConnected }
     },
     staleTime: 60_000,
+    refetchInterval: 60_000,
     enabled: !!org?.id && isAdmin,
   })
   const whatsappConnected = whatsappStatus?.connected ?? null
