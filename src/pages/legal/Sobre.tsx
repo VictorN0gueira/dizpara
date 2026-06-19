@@ -11,7 +11,7 @@ const team = [
     photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 15%', transform: 'scale(1.25)', transformOrigin: 'top center' },
     initials: 'VN',
     bio: 'Fundador da ns.lab e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
-    linkedin: '#',
+    linkedin: 'https://www.linkedin.com/in/victornogueira-vn/',
   },
   {
     name: 'Micael Santiago',
@@ -20,7 +20,7 @@ const team = [
     photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 20%' },
     initials: 'MS',
     bio: 'Co-fundador da ns.lab e especialista em IA e automação de processos. Ajudou a criar o DizPara para tornar a prospecção digital acessível para MEIs e PMEs no Brasil.',
-    linkedin: '#',
+    linkedin: 'https://www.linkedin.com/in/micaelsantiago/',
   },
 ]
 
@@ -136,6 +136,8 @@ export default function SobrePage() {
                     <p className="text-sm text-muted-foreground leading-relaxed">{m.bio}</p>
                     <a
                       href={m.linkedin}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mt-2 transition-colors"
                     >
                       <LinkedinLogo size={13} /> LinkedIn
