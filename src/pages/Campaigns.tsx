@@ -769,7 +769,7 @@ const CampaignRow = memo(function CampaignRow({
 }) {
   const s = statusConfig[c.status]
   const isEmail = c.channel === 'email'
-  const canEdit = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'agendada'
+  const canEdit = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'agendada' || c.status === 'enviando'
   const isCompleted = c.status === 'concluida'
   const completionRate = c.total_recipients > 0
     ? Math.round(((c.sent_count + c.failed_count) / c.total_recipients) * 100)
