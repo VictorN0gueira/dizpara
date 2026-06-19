@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, MapPin, Envelope, Phone, LinkedinLogo } from '@phosphor-icons/react'
+import { ArrowRight, MapPin, Envelope, Phone, LinkedinLogo, InstagramLogo } from '@phosphor-icons/react'
 import PublicLayout from '@/components/layout/PublicLayout'
 import { useMeta } from '@/hooks/useMeta'
 
@@ -12,6 +12,7 @@ const team = [
     initials: 'VN',
     bio: 'Fundador da ns.lab e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
     linkedin: 'https://www.linkedin.com/in/victornogueira-vn/',
+    instagram: 'https://www.instagram.com/victornogueira._/',
   },
   {
     name: 'Micael Santiago',
@@ -21,6 +22,7 @@ const team = [
     initials: 'MS',
     bio: 'Co-fundador da ns.lab e especialista em IA e automação de processos. Ajudou a criar o DizPara para tornar a prospecção digital acessível para MEIs e PMEs no Brasil.',
     linkedin: 'https://www.linkedin.com/in/micaelsantiago/',
+    instagram: 'https://www.instagram.com/m.santiago._/',
   },
 ]
 
@@ -134,14 +136,24 @@ export default function SobrePage() {
                     <p className="font-bold text-foreground">{m.name}</p>
                     <p className="text-xs text-cyan-600 font-semibold mb-2">{m.role}</p>
                     <p className="text-sm text-muted-foreground leading-relaxed">{m.bio}</p>
-                    <a
-                      href={m.linkedin}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mt-2 transition-colors"
-                    >
-                      <LinkedinLogo size={13} /> LinkedIn
-                    </a>
+                    <div className="flex items-center gap-3 mt-2">
+                      <a
+                        href={m.linkedin}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        <LinkedinLogo size={13} /> LinkedIn
+                      </a>
+                      <a
+                        href={m.instagram}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        <InstagramLogo size={13} /> Instagram
+                      </a>
+                    </div>
                   </div>
                 </div>
               ))}
