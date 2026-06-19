@@ -10,7 +10,7 @@ const team = [
     photo: '/victor-prof.jpg',
     photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 15%', transform: 'scale(1.25)', transformOrigin: 'top center' },
     initials: 'VN',
-    bio: 'Co-fundador da ns.lab e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
+    bio: 'Fundador da ns.lab e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
     linkedin: '#',
   },
   {
