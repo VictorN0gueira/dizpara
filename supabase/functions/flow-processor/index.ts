@@ -469,7 +469,7 @@ async function executeActionNode(
     } else if (resource === 'email') {
       const emailConfigId = String(payload.email_config_id ?? '')
       const subject = interpolate(String(payload.subject ?? ''))
-      const html = interpolate(String(payload.message ?? ''))
+      const html = interpolate(String(payload.body ?? payload.message ?? ''))
 
       if (!emailConfigId || !lead.email) {
         nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, output: { reason: 'email_config ou endereço ausente' } })
