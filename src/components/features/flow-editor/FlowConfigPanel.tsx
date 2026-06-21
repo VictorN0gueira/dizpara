@@ -206,6 +206,21 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
     staleTime: 60_000,
   })
 
+  const { data: captureForms = [] } = useQuery({
+    queryKey: ['flow-capture-forms', orgId],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('capture_forms')
+        .select('id, title, slug')
+        .eq('org_id', orgId!)
+        .eq('active', true)
+        .order('title')
+      return data ?? []
+    },
+    enabled: !!orgId,
+    staleTime: 60_000,
+  })
+
   // ---- estado vazio ----
 
   if (!selectedNode) {
@@ -358,14 +373,24 @@ function TriggerPanel({ type, data, groups, campaigns, patch }: TriggerPanelProp
   if (type === 'trigger_form_submitted') {
     return (
       <div className={fieldCls}>
-        <label className={labelCls}>ID do formulário (opcional)</label>
-        <input
+        <label className={labelCls}>Formulário (opcional)</label>
+        <select
           className={inputCls}
-          type="text"
-          placeholder="Ex: form_abc123"
           value={data.form_id ?? ''}
-          onChange={(e) => patch({ form_id: e.target.value })}
-        />
+          onChange={(e) => patch({ form_id: e.target.value || undefined })}
+        >
+          <option value="">Qualquer formulário</option>
+          {captureForms.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.title}
+            </option>
+          ))}
+        </select>
+        {captureForms.length === 0 && (
+          <p className="text-[11px] text-slate-400 mt-1">
+            Nenhum formulário ativo encontrado nesta org.
+          </p>
+        )}
       </div>
     )
   }
