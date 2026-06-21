@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import nodemailer from 'npm:nodemailer'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -73,6 +74,18 @@ type NodeLog = {
   error?: string
 }
 
+class DelayScheduledError extends Error {
+  constructor(
+    public nodeId: string,
+    public resumeAt: string,
+    public eventData: Record<string, unknown>,
+    public nodesLog: NodeLog[],
+  ) {
+    super('delay_scheduled')
+    this.name = 'DelayScheduledError'
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -101,6 +114,8 @@ Deno.serve(async (req: Request) => {
       triggered_by = 'system',
       batch = false,
       event_data = {},
+      resume_pending = false,
+      resume_run_id,
     } = body as {
       flow_id?: string
       trigger_type?: string
@@ -109,6 +124,44 @@ Deno.serve(async (req: Request) => {
       triggered_by?: string
       batch?: boolean
       event_data?: Record<string, unknown>
+      resume_pending?: boolean
+      resume_run_id?: string
+    }
+
+    // Modo cron: retomar todos os runs com delay agendado que venceram
+    if (resume_pending) {
+      const { data: pendingRuns } = await supabase
+        .from('flow_automation_runs')
+        .select('id, flow_id, lead_id, org_id, resume_node_id, resume_event_data, nodes_log')
+        .eq('status', 'pending')
+        .lte('resume_at', new Date().toISOString())
+        .limit(50)
+
+      for (const pendingRun of (pendingRuns ?? [])) {
+        await resumeDelayedRun(supabase, pendingRun).catch(e => console.error('[flow-processor] resumeDelayedRun error:', e))
+      }
+
+      return new Response(JSON.stringify({ ok: true, resumed: (pendingRuns ?? []).length }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Modo retomada individual de run suspenso
+    if (resume_run_id) {
+      const { data: pendingRun } = await supabase
+        .from('flow_automation_runs')
+        .select('id, flow_id, lead_id, org_id, resume_node_id, resume_event_data, nodes_log')
+        .eq('id', resume_run_id)
+        .eq('status', 'pending')
+        .single()
+
+      if (pendingRun) {
+        await resumeDelayedRun(supabase, pendingRun).catch(e => console.error('[flow-processor] resumeDelayedRun error:', e))
+      }
+
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
     }
 
     if (!org_id && !flow_id) {
@@ -238,6 +291,18 @@ async function executeFlow(
 
     await finalizeRun(supabase, runId, flow.id, 'success', nodesLog, startedAt)
   } catch (err) {
+    if (err instanceof DelayScheduledError) {
+      if (runId) {
+        await supabase.from('flow_automation_runs').update({
+          status: 'pending',
+          resume_at: err.resumeAt,
+          resume_node_id: err.nodeId,
+          resume_event_data: err.eventData,
+          nodes_log: err.nodesLog,
+        }).eq('id', runId)
+      }
+      return
+    }
     const msg = err instanceof Error ? err.message : String(err)
     await finalizeRun(supabase, runId, flow.id, 'error', nodesLog, startedAt, msg)
   }
@@ -324,9 +389,14 @@ async function traverseGraph(
       const amount = Number(currentNode.data.amount ?? 1)
       const unit = String(currentNode.data.unit ?? 'hour')
       const ms = unit === 'min' ? amount * 60_000 : unit === 'hour' ? amount * 3_600_000 : amount * 86_400_000
-      // Limite de 25s para evitar timeout da Edge Function
-      if (ms <= 25_000) await new Promise(r => setTimeout(r, ms))
-      nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart })
+      if (ms <= 25_000) {
+        await new Promise(r => setTimeout(r, ms))
+        nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart })
+      } else {
+        const resumeAt = new Date(Date.now() + ms).toISOString()
+        nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, output: { scheduled: true, resume_at: resumeAt } })
+        throw new DelayScheduledError(currentNodeId, resumeAt, eventData, [...nodesLog])
+      }
     }
 
     // Seguir próximos nós
@@ -396,6 +466,43 @@ async function executeActionNode(
           body: JSON.stringify({ number: phone, textMessage: { text: message } }),
         })
       }
+    } else if (resource === 'email') {
+      const emailConfigId = String(payload.email_config_id ?? '')
+      const subject = interpolate(String(payload.subject ?? ''))
+      const html = interpolate(String(payload.message ?? ''))
+
+      if (!emailConfigId || !lead.email) {
+        nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, output: { reason: 'email_config ou endereço ausente' } })
+        return
+      }
+
+      const { data: config } = await supabase
+        .from('email_configs')
+        .select('smtp_host, smtp_port, smtp_user, from_email, from_name')
+        .eq('id', emailConfigId)
+        .single()
+
+      if (!config) throw new Error(`Configuração de email ${emailConfigId} não encontrada`)
+
+      const { data: smtpPassword } = await supabase.rpc('get_smtp_password', { p_config_id: emailConfigId })
+      if (!smtpPassword) throw new Error('Senha SMTP não configurada no Vault')
+
+      const transporter = nodemailer.createTransport({
+        host: config.smtp_host,
+        port: config.smtp_port,
+        secure: config.smtp_port === 465,
+        auth: { user: config.smtp_user, pass: smtpPassword as string },
+      })
+
+      await transporter.sendMail({
+        from: `${config.from_name} <${config.from_email}>`,
+        to: lead.email,
+        subject,
+        html,
+      })
+
+      nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, output: { resource, operation, to: lead.email } })
+      return
     } else if (resource === 'http') {
       const url = String(payload.url ?? '')
       if (isSsrfBlocked(url)) throw new Error('SSRF blocked: URL não permitida')
@@ -460,10 +567,10 @@ async function executeLeadOperation(
     }
   } else if (operation === 'assign_to_group') {
     const groupId = String(payload.group_id ?? '')
-    if (groupId) await supabase.from('lead_groups').insert({ lead_id: lead.id, group_id: groupId }).select().maybeSingle()
+    if (groupId) await supabase.from('lead_group_members').insert({ lead_id: lead.id, group_id: groupId, org_id: lead.org_id }).select().maybeSingle()
   } else if (operation === 'remove_from_group') {
     const groupId = String(payload.group_id ?? '')
-    if (groupId) await supabase.from('lead_groups').delete().eq('lead_id', lead.id).eq('group_id', groupId)
+    if (groupId) await supabase.from('lead_group_members').delete().eq('lead_id', lead.id).eq('group_id', groupId)
   }
 }
 
@@ -497,12 +604,19 @@ async function executeGroupOperation(
   operation: string,
   payload: Record<string, unknown>,
 ) {
+  if (operation === 'create') {
+    const name = String(payload.name ?? '').trim()
+    if (name) {
+      await supabase.from('lead_groups').insert({ org_id: lead.org_id, name }).select().maybeSingle()
+    }
+    return
+  }
   const groupId = String(payload.group_id ?? '')
   if (!groupId) return
   if (operation === 'add_lead') {
-    await supabase.from('lead_groups').insert({ lead_id: lead.id, group_id: groupId }).select().maybeSingle()
+    await supabase.from('lead_group_members').insert({ lead_id: lead.id, group_id: groupId, org_id: lead.org_id }).select().maybeSingle()
   } else if (operation === 'remove_lead') {
-    await supabase.from('lead_groups').delete().eq('lead_id', lead.id).eq('group_id', groupId)
+    await supabase.from('lead_group_members').delete().eq('lead_id', lead.id).eq('group_id', groupId)
   }
 }
 
@@ -515,11 +629,11 @@ async function executeCampaignOperation(
   const campaignId = String(payload.campaign_id ?? '')
   if (!campaignId) return
   if (operation === 'start_for_lead') {
-    await supabase.from('campaign_recipients').insert({ campaign_id: campaignId, lead_id: lead.id, org_id: lead.org_id, status: 'pending' }).select().maybeSingle()
+    await supabase.from('campaign_recipients').insert({ campaign_id: campaignId, lead_id: lead.id, org_id: lead.org_id, status: 'pendente' }).select().maybeSingle()
   } else if (operation === 'pause') {
-    await supabase.from('campaigns').update({ status: 'paused' }).eq('id', campaignId)
+    await supabase.from('campaigns').update({ status: 'pausada' }).eq('id', campaignId).eq('org_id', lead.org_id)
   } else if (operation === 'resume') {
-    await supabase.from('campaigns').update({ status: 'active' }).eq('id', campaignId)
+    await supabase.from('campaigns').update({ status: 'enviando' }).eq('id', campaignId).eq('org_id', lead.org_id)
   }
 }
 
@@ -567,14 +681,68 @@ function evaluateSwitchNode(node: FlowNode, lead: Lead): string {
   const cases = (d.cases ?? []) as Array<{ value: string; label: string }>
 
   const actual = getLeadFieldValue(lead, field)
-  const match = cases.findIndex((c, i) => {
-    return String(actual) === String(c.value)
-      ? `case_${i}`
-      : null
-  })
+  const matchIndex = cases.findIndex(c => String(actual) === String(c.value))
 
-  if (match >= 0) return `case_${match}`
+  if (matchIndex >= 0) return `case_${matchIndex}`
   return 'default'
+}
+
+async function resumeDelayedRun(
+  supabase: ReturnType<typeof createClient>,
+  pendingRun: {
+    id: string
+    flow_id: string
+    lead_id: string | null
+    org_id: string
+    resume_node_id: string | null
+    resume_event_data: Record<string, unknown> | null
+    nodes_log: NodeLog[] | null
+  },
+) {
+  const { data: flow } = await supabase
+    .from('flow_automations')
+    .select('*')
+    .eq('id', pendingRun.flow_id)
+    .single()
+
+  if (!flow || !pendingRun.lead_id || !pendingRun.resume_node_id) return
+
+  const { data: lead } = await supabase
+    .from('leads')
+    .select('id,org_id,name,phone,email,status,tags,lead_score,custom_fields')
+    .eq('id', pendingRun.lead_id)
+    .single()
+
+  if (!lead) return
+
+  await supabase.from('flow_automation_runs').update({ status: 'running' }).eq('id', pendingRun.id)
+
+  const startedAt = Date.now()
+  const nodesLog: NodeLog[] = Array.isArray(pendingRun.nodes_log) ? [...pendingRun.nodes_log] : []
+  const nodes: FlowNode[] = Array.isArray(flow.nodes) ? flow.nodes : []
+  const edges: FlowEdge[] = Array.isArray(flow.edges) ? flow.edges : []
+  const eventData = pendingRun.resume_event_data ?? {}
+
+  try {
+    const nextEdges = edges.filter(e => e.source === pendingRun.resume_node_id)
+    for (const edge of nextEdges) {
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, flow.org_id, 0)
+    }
+    await finalizeRun(supabase, pendingRun.id, flow.id, 'success', nodesLog, startedAt)
+  } catch (err) {
+    if (err instanceof DelayScheduledError) {
+      await supabase.from('flow_automation_runs').update({
+        status: 'pending',
+        resume_at: err.resumeAt,
+        resume_node_id: err.nodeId,
+        resume_event_data: err.eventData,
+        nodes_log: err.nodesLog,
+      }).eq('id', pendingRun.id)
+      return
+    }
+    const msg = err instanceof Error ? err.message : String(err)
+    await finalizeRun(supabase, pendingRun.id, flow.id, 'error', nodesLog, startedAt, msg)
+  }
 }
 
 async function finalizeRun(

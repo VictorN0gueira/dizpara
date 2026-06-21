@@ -1,0 +1,176 @@
+-- ── Suporte a delay persistente nos runs de fluxo ──────────────────────────
+-- Adiciona colunas de retomada e status 'pending' para delays > 25s
+
+ALTER TABLE public.flow_automation_runs
+  ADD COLUMN IF NOT EXISTS resume_at       TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS resume_node_id  TEXT,
+  ADD COLUMN IF NOT EXISTS resume_event_data JSONB;
+
+-- Atualiza constraint de status para incluir 'pending'
+ALTER TABLE public.flow_automation_runs
+  DROP CONSTRAINT IF EXISTS flow_automation_runs_status_check;
+
+ALTER TABLE public.flow_automation_runs
+  ADD CONSTRAINT flow_automation_runs_status_check
+  CHECK (status IN ('running', 'success', 'error', 'skipped', 'pending'));
+
+CREATE INDEX IF NOT EXISTS idx_flow_runs_pending
+  ON public.flow_automation_runs(resume_at)
+  WHERE status = 'pending';
+
+-- ── Trigger: tag_added ───────────────────────────────────────────────────────
+-- Detecta quando leads.tags recebe nova tag e dispara trigger-processor
+
+CREATE OR REPLACE FUNCTION public.fire_tag_added()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_url         TEXT;
+  v_token       TEXT;
+  v_added_tag   TEXT;
+BEGIN
+  IF current_role = 'service_role' THEN
+    RETURN NEW;
+  END IF;
+
+  IF OLD.tags IS NOT DISTINCT FROM NEW.tags THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT decrypted_secret INTO v_url
+    FROM vault.decrypted_secrets WHERE name = 'storage_supabase_url' LIMIT 1;
+  IF v_url IS NULL THEN
+    v_url := current_setting('app.supabase_url', true);
+  END IF;
+
+  SELECT decrypted_secret INTO v_token
+    FROM vault.decrypted_secrets WHERE name = 'internal_function_token' LIMIT 1;
+
+  IF v_token IS NULL OR v_url IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  -- Dispara para cada tag nova adicionada
+  FOR v_added_tag IN
+    SELECT unnest(NEW.tags)
+    EXCEPT
+    SELECT unnest(COALESCE(OLD.tags, '{}'))
+  LOOP
+    PERFORM net.http_post(
+      url     := v_url || '/functions/v1/trigger-processor',
+      body    := jsonb_build_object(
+        'event',     'tag_added',
+        'lead_id',   NEW.id::text,
+        'org_id',    NEW.org_id::text,
+        'added_tag', v_added_tag
+      ),
+      headers := jsonb_build_object(
+        'Content-Type',     'application/json',
+        'X-Internal-Token', v_token
+      )
+    );
+  END LOOP;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_leads_tag_added ON public.leads;
+
+CREATE TRIGGER trg_leads_tag_added
+  AFTER UPDATE ON public.leads
+  FOR EACH ROW
+  WHEN (OLD.tags IS DISTINCT FROM NEW.tags)
+  EXECUTE FUNCTION public.fire_tag_added();
+
+-- ── Trigger: lead_in_group ───────────────────────────────────────────────────
+-- Dispara quando lead é adicionado a um grupo
+
+CREATE OR REPLACE FUNCTION public.fire_lead_in_group()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_url    TEXT;
+  v_token  TEXT;
+  v_org_id TEXT;
+BEGIN
+  IF current_role = 'service_role' THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT decrypted_secret INTO v_url
+    FROM vault.decrypted_secrets WHERE name = 'storage_supabase_url' LIMIT 1;
+  IF v_url IS NULL THEN
+    v_url := current_setting('app.supabase_url', true);
+  END IF;
+
+  SELECT decrypted_secret INTO v_token
+    FROM vault.decrypted_secrets WHERE name = 'internal_function_token' LIMIT 1;
+
+  IF v_token IS NULL OR v_url IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT org_id::text INTO v_org_id FROM public.leads WHERE id = NEW.lead_id LIMIT 1;
+
+  IF v_org_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  PERFORM net.http_post(
+    url     := v_url || '/functions/v1/trigger-processor',
+    body    := jsonb_build_object(
+      'event',    'lead_in_group',
+      'lead_id',  NEW.lead_id::text,
+      'org_id',   v_org_id,
+      'group_id', NEW.group_id::text
+    ),
+    headers := jsonb_build_object(
+      'Content-Type',     'application/json',
+      'X-Internal-Token', v_token
+    )
+  );
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_lead_in_group ON public.lead_group_members;
+
+CREATE TRIGGER trg_lead_in_group
+  AFTER INSERT ON public.lead_group_members
+  FOR EACH ROW
+  EXECUTE FUNCTION public.fire_lead_in_group();
+
+-- ── pg_cron: retomar flows com delay agendado ────────────────────────────────
+-- Chama flow-processor a cada minuto para retomar runs com status='pending' vencidos
+-- Os secrets são lidos do Vault no momento de execução do job.
+
+SELECT cron.schedule(
+  'resume-delayed-flows',
+  '* * * * *',
+  $cron$
+  WITH cfg AS (
+    SELECT
+      (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'storage_supabase_url' LIMIT 1)      AS url,
+      (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'internal_function_token' LIMIT 1)   AS token
+  )
+  SELECT net.http_post(
+    url     := cfg.url || '/functions/v1/flow-processor',
+    body    := '{"resume_pending":true}'::jsonb,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Token', cfg.token)
+  )
+  FROM cfg
+  WHERE cfg.url IS NOT NULL
+    AND cfg.token IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM public.flow_automation_runs
+      WHERE status = 'pending' AND resume_at <= now()
+      LIMIT 1
+    )
+  $cron$
+);

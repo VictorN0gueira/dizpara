@@ -21,6 +21,9 @@ type TriggerEventType =
   | 'message_received'
   | 'form_submitted'
   | 'tag_added'
+  | 'lead_in_group'
+  | 'campaign_sent'
+  | 'campaign_replied'
 
 type TriggerActionType =
   | 'send_whatsapp'
@@ -99,11 +102,13 @@ Deno.serve(async (req: Request) => {
       source?: string       // 'automation' = previne loops em tag_added → add_tag
       _depth?: number       // profundidade de recursão — proteção contra loops infinitos
       instance_id?: string  // instância WhatsApp que recebeu a mensagem (isola histórico por conexão)
+      group_id?: string     // para lead_in_group
+      campaign_id?: string  // para campaign_sent / campaign_replied
     } = {}
 
     try { body = await req.json() } catch { /* cron call with no body */ }
 
-    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, _depth, instance_id } = body
+    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, _depth, instance_id, group_id, campaign_id } = body
 
     // Proteção de loop: abortar se a profundidade de recursão exceder o limite
     if ((_depth ?? 0) >= 3) {
@@ -126,7 +131,7 @@ Deno.serve(async (req: Request) => {
           lead_id,
           org_id,
           triggered_by: triggerType,
-          event_data: { old_status, new_status, message_body, added_tag, form_id, instance_id },
+          event_data: { old_status, new_status, message_body, added_tag, form_id, instance_id, group_id, campaign_id },
         }),
       }).catch(e => console.warn('[trigger-processor] flow-processor call failed:', e))
     } else {

@@ -277,7 +277,7 @@ async function handleMessages(
     // 2) recipient com step_id (sequência): filtra pela instância do step
     const { data: lastRecipientSimple } = await supabase
       .from('campaign_recipients')
-      .select('sent_at, campaigns!inner(campaign_type, whatsapp_instance_id)')
+      .select('sent_at, campaign_id, campaigns!inner(id, campaign_type, whatsapp_instance_id)')
       .eq('lead_id', leadId)
       .eq('campaigns.whatsapp_instance_id', instanceId)
       .is('step_id', null)
@@ -288,7 +288,7 @@ async function handleMessages(
 
     const { data: lastRecipientStep } = await supabase
       .from('campaign_recipients')
-      .select('sent_at, campaigns!inner(campaign_type), campaign_steps!inner(whatsapp_instance_id)')
+      .select('sent_at, campaign_id, campaigns!inner(id, campaign_type), campaign_steps!inner(whatsapp_instance_id)')
       .eq('lead_id', leadId)
       .eq('campaign_steps.whatsapp_instance_id', instanceId)
       .not('step_id', 'is', null)
@@ -298,8 +298,8 @@ async function handleMessages(
       .maybeSingle()
 
     // Determina qual recipient é mais recente entre os dois resultados
-    type RecipientSimple = { sent_at?: string; campaigns?: { campaign_type?: string } } | null
-    type RecipientStep   = { sent_at?: string; campaigns?: { campaign_type?: string } } | null
+    type RecipientSimple = { sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string } } | null
+    type RecipientStep   = { sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string } } | null
     const sentAtSimple = (lastRecipientSimple as RecipientSimple)?.sent_at ?? ''
     const sentAtStep   = (lastRecipientStep   as RecipientStep)?.sent_at   ?? ''
     const lastRecipient = sentAtSimple >= sentAtStep ? lastRecipientSimple : lastRecipientStep
@@ -408,6 +408,23 @@ async function handleMessages(
         console.log(`[whatsapp-webhook] trigger-processor OK (${r.status}) lead=${leadId}`)
       }
     }).catch(e => console.error('[whatsapp-webhook] trigger-processor call failed:', e))
+
+    // Se havia campanha não-marketing recente, dispara campaign_replied
+    const recentCampaignId = (lastRecipient as { campaign_id?: string } | null)?.campaign_id
+    if (recentCampaignId && !isMarketingCampaign) {
+      fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-internal-token': INTERNAL_FUNCTION_TOKEN },
+        body: JSON.stringify({
+          event: 'campaign_replied',
+          lead_id: leadId,
+          org_id,
+          campaign_id: recentCampaignId,
+          message_body: body,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      }).catch(e => console.error('[whatsapp-webhook] campaign_replied call failed:', e))
+    }
   }
 }
 

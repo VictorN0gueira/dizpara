@@ -91,8 +91,8 @@ const DEFAULT_WORK_START = '08:00'
 const DEFAULT_WORK_END = '18:00'
 
 function isWithinWorkHours(start: string | null, end: string | null): boolean {
-  // Sem horário configurado → padrão comercial 08h-20h BRT. Disparo de madrugada
-  // parece robô pra Meta (risco de ban). Antes mandava 24/7 (return true).
+  // null/null = horário comercial desativado pelo usuário → enviar a qualquer hora
+  if (start === null && end === null) return true
   const s = start || DEFAULT_WORK_START
   const e = end || DEFAULT_WORK_END
   const brtMs = Date.now() - 3 * 60 * 60 * 1000
@@ -108,6 +108,7 @@ const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
+const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 
 // Retorna a data atual no fuso BRT (UTC-3) como string 'YYYY-MM-DD'
 function todayBRT(): string {
@@ -685,7 +686,7 @@ Deno.serve(async (req) => {
 
           if (skipIds.length > 0) {
             await supabase.from('campaign_recipients')
-              .update({ status: 'enviado' })
+              .update({ status: 'falhou', error_msg: 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).', error_kind: 'deduped_today' })
               .in('id', skipIds)
           }
 
@@ -858,6 +859,21 @@ Deno.serve(async (req) => {
             [{ lead_id: recipient.lead_id, instance_id: config.instance_id, contact_date: today }],
             { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
           )
+
+          // Disparar fluxos com trigger_campaign_sent (fire-and-forget)
+          if (INTERNAL_FUNCTION_TOKEN && !step_id) {
+            fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-internal-token': INTERNAL_FUNCTION_TOKEN },
+              body: JSON.stringify({
+                event: 'campaign_sent',
+                lead_id: recipient.lead_id,
+                org_id: campaign.org_id,
+                campaign_id: campaign_id,
+              }),
+              signal: AbortSignal.timeout(10_000),
+            }).catch(() => {})
+          }
 
           sentLeadIdsMulti.push(recipient.lead_id as string)
           totalSentMulti++
@@ -1071,7 +1087,13 @@ Deno.serve(async (req) => {
         console.log(`[send-whatsapp/multi] next_batch_at agendado para ${nextAt.toISOString()}`)
       } else {
         await antibanDelay(speedCfg.baseMs, randomInterval)
-        await scheduleNextBatch(campaign_id, step_id)
+        try {
+          await scheduleNextBatch(campaign_id, step_id)
+        } catch {
+          const fallbackAt = new Date(Date.now() + 2 * 60_000).toISOString()
+          await supabase.from('campaigns').update({ next_batch_at: fallbackAt, next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
+          console.error('[send-whatsapp/multi] scheduleNextBatch falhou — fallback next_batch_at em 2 min')
+        }
       }
     }
 
@@ -1130,7 +1152,7 @@ Deno.serve(async (req) => {
 
       if (skipIdsLegacy.length > 0) {
         await supabase.from('campaign_recipients')
-          .update({ status: 'enviado' })
+          .update({ status: 'falhou', error_msg: 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).', error_kind: 'deduped_today' })
           .in('id', skipIdsLegacy)
       }
 
@@ -1144,6 +1166,38 @@ Deno.serve(async (req) => {
 
   if (filteredRecipients.length === 0 && (recipients ?? []).length > 0) {
     // Todos já foram contatados hoje por este número
+    // Verificar se há mais pendentes; se não houver, concluir a campanha imediatamente
+    if (!step_id) {
+      const { count: stillPendingDedup } = await supabase
+        .from('campaign_recipients')
+        .select('*', { count: 'exact', head: true })
+        .eq('campaign_id', campaign_id)
+        .in('status', ['pendente', 'processando'])
+
+      if (!stillPendingDedup || stillPendingDedup === 0) {
+        const { data: finalCampaignDedup } = await supabase
+          .from('campaigns')
+          .select('sent_count, failed_count, total_recipients, status')
+          .eq('id', campaign_id)
+          .single()
+
+        if (finalCampaignDedup?.status !== 'concluida') {
+          await supabase.from('campaigns').update({
+            status: 'concluida',
+            completed_at: new Date().toISOString(),
+          }).eq('id', campaign_id)
+
+          await insertCompletionNotification(
+            supabase,
+            campaign,
+            finalCampaignDedup?.sent_count ?? 0,
+            finalCampaignDedup?.failed_count ?? 0,
+            dispatcherName,
+          )
+        }
+      }
+    }
+
     return new Response(JSON.stringify({ sent: 0, deduped: (recipients ?? []).length }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -1689,7 +1743,14 @@ Deno.serve(async (req) => {
         console.log(`[send-whatsapp] next_batch_at agendado para ${nextAt.toISOString()} (${Math.round(speedCfg.baseMs / 60000)} min)`)
       } else {
         await antibanDelay(speedCfg.baseMs, randomInterval)
-        await scheduleNextBatch(campaign_id, step_id)
+        try {
+          await scheduleNextBatch(campaign_id, step_id)
+        } catch {
+          // Se a self-invoke falhar, o cron vai retomar em até 2 min
+          const fallbackAt = new Date(Date.now() + 2 * 60_000).toISOString()
+          await supabase.from('campaigns').update({ next_batch_at: fallbackAt, next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
+          console.error('[send-whatsapp] scheduleNextBatch falhou — fallback next_batch_at em 2 min')
+        }
       }
     }
   } else if (remaining && remaining > 0) {
