@@ -952,16 +952,18 @@ export default function AutomationsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [org?.id])
 
-  async function handleSaveFlow(nodes: FlowNode[], edges: FlowEdge[], triggerType: string | null) {
+  async function handleSaveFlow(nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[]) {
     if (!editingFlow) return
     setIsSavingFlow(true)
     try {
+      const triggerType = triggerTypes[0] ?? null
+      const triggerTypesValue = triggerTypes.length > 0 ? triggerTypes : null
       const { error } = await supabase
         .from('flow_automations')
-        .update({ nodes, edges, trigger_type: triggerType, updated_at: new Date().toISOString() } as never)
+        .update({ nodes, edges, trigger_type: triggerType, trigger_types: triggerTypesValue, updated_at: new Date().toISOString() } as never)
         .eq('id', editingFlow.id)
       if (error) throw error
-      setEditingFlow(prev => prev ? { ...prev, nodes, edges, trigger_type: triggerType ?? null } : null)
+      setEditingFlow(prev => prev ? { ...prev, nodes, edges, trigger_type: triggerType, trigger_types: triggerTypesValue } : null)
       qc.invalidateQueries({ queryKey: ['flow-automations', org?.id] })
       toast.success('Fluxo salvo!')
     } catch {
@@ -972,11 +974,12 @@ export default function AutomationsPage() {
   }
 
   async function handleOpenFlow(flow: FlowAutomation) {
-    // Busca versão fresca do banco para garantir dados atualizados
+    // Busca versão fresca validando ownership pela org do usuário autenticado
     const { data } = await supabase
       .from('flow_automations')
       .select('*')
       .eq('id', flow.id)
+      .eq('org_id', org!.id)
       .single()
     const loaded = (data as unknown as FlowAutomation) ?? flow
     setEditingFlow(loaded)

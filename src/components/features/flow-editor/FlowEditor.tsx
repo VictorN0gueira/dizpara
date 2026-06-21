@@ -14,6 +14,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 
+import { toast } from 'sonner'
 import { TriggerNode } from './nodes/TriggerNode'
 import { ActionNode } from './nodes/ActionNode'
 import { IfNode } from './nodes/IfNode'
@@ -50,7 +51,7 @@ const NODE_TYPES = {
 
 type Props = {
   flow: FlowAutomation
-  onSave: (nodes: FlowNode[], edges: FlowEdge[], triggerType: string | null) => Promise<void>
+  onSave: (nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[]) => Promise<void>
   onToggleEnable: (enabled: boolean) => Promise<void>
   onBack: () => void
   isSaving: boolean
@@ -141,10 +142,14 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   )
 
   const handleSave = useCallback(async () => {
-    // Detecta o trigger_type do nó de trigger
-    const triggerNode = nodes.find(n => String(n.type).startsWith('trigger_'))
-    const triggerType = triggerNode ? String(triggerNode.type) : null
-    await onSave(nodes, edges, triggerType)
+    const triggerNodes = nodes.filter(n => String(n.type).startsWith('trigger_'))
+
+    if (triggerNodes.length > 1) {
+      toast.error('Cada fluxo permite apenas um gatilho. Remova os gatilhos extras antes de salvar.')
+      return
+    }
+
+    await onSave(nodes, edges, triggerNodes.map(n => String(n.type)))
   }, [nodes, edges, onSave])
 
   const handleDeleteSelected = useCallback(() => {

@@ -55,7 +55,8 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
   const [showCreate, setShowCreate] = useState(false)
   const [newName, setNewName] = useState('')
   const [expandedRunsId, setExpandedRunsId] = useState<string | null>(null)
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+  const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; activeRuns: number } | null>(null)
+  const [checkingDeleteId, setCheckingDeleteId] = useState<string | null>(null)
   const [manualRunFlow, setManualRunFlow] = useState<FlowAutomation | null>(null)
 
   const { data: flows = [], isLoading } = useQuery({
@@ -113,6 +114,7 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
         .from('flow_automations')
         .update({ enabled } as never)
         .eq('id', id)
+        .eq('org_id', orgId!)
       if (error) throw error
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['flow-automations', orgId] }),
@@ -125,15 +127,30 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
         .from('flow_automations')
         .delete()
         .eq('id', id)
+        .eq('org_id', orgId!)
       if (error) throw error
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['flow-automations', orgId] })
-      setDeleteConfirmId(null)
+      setDeleteConfirm(null)
       toast.success('Fluxo excluído')
     },
     onError: () => toast.error('Erro ao excluir fluxo'),
   })
+
+  async function handleDeleteClick(flowId: string) {
+    setCheckingDeleteId(flowId)
+    try {
+      const { count } = await supabase
+        .from('flow_automation_runs')
+        .select('*', { count: 'exact', head: true })
+        .eq('flow_id', flowId)
+        .in('status', ['running', 'pending'])
+      setDeleteConfirm({ id: flowId, activeRuns: count ?? 0 })
+    } finally {
+      setCheckingDeleteId(null)
+    }
+  }
 
   function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -240,9 +257,9 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
                 <span className="font-semibold text-slate-800 text-base leading-tight block truncate">
                   {flow.name}
                 </span>
-                {flow.trigger_type && (
+                {(flow.trigger_types?.[0] ?? flow.trigger_type) && (
                   <span className="text-xs text-slate-500 mt-0.5 block">
-                    {TRIGGER_LABELS[flow.trigger_type] ?? flow.trigger_type}
+                    {TRIGGER_LABELS[flow.trigger_types?.[0] ?? flow.trigger_type ?? ''] ?? (flow.trigger_types?.[0] ?? flow.trigger_type)}
                   </span>
                 )}
               </div>
@@ -302,9 +319,13 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
                 Histórico
               </button>
 
-              {deleteConfirmId === flow.id ? (
-                <div className="flex items-center gap-1 ml-auto">
-                  <span className="text-xs text-red-600">Confirmar exclusão?</span>
+              {deleteConfirm?.id === flow.id ? (
+                <div className="flex items-center gap-1 ml-auto flex-wrap">
+                  <span className="text-xs text-red-600">
+                    {deleteConfirm.activeRuns > 0
+                      ? `${deleteConfirm.activeRuns} execução(ões) ativa(s) será(ão) cancelada(s). Confirmar?`
+                      : 'Confirmar exclusão?'}
+                  </span>
                   <button
                     onClick={() => deleteFlow.mutate(flow.id)}
                     disabled={deleteFlow.isPending}
@@ -313,7 +334,7 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
                     Sim
                   </button>
                   <button
-                    onClick={() => setDeleteConfirmId(null)}
+                    onClick={() => setDeleteConfirm(null)}
                     className="text-xs border border-slate-200 px-2 py-1 rounded-lg hover:bg-slate-50 transition-colors"
                   >
                     Não
@@ -321,11 +342,12 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
                 </div>
               ) : (
                 <button
-                  onClick={() => setDeleteConfirmId(flow.id)}
-                  className="flex items-center gap-1 text-xs text-red-500 border border-red-100 rounded-lg px-2.5 py-1.5 hover:bg-red-50 transition-colors ml-auto"
+                  onClick={() => handleDeleteClick(flow.id)}
+                  disabled={checkingDeleteId === flow.id}
+                  className="flex items-center gap-1 text-xs text-red-500 border border-red-100 rounded-lg px-2.5 py-1.5 hover:bg-red-50 transition-colors ml-auto disabled:opacity-50"
                 >
                   <Trash size={13} />
-                  Excluir
+                  {checkingDeleteId === flow.id ? '...' : 'Excluir'}
                 </button>
               )}
             </div>

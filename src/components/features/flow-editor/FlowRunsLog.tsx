@@ -167,7 +167,7 @@ function RunRow({ run }: { run: FlowRun }) {
   )
 }
 
-export default function FlowRunsLog({ flowId, orgId: _orgId }: Props) {
+export default function FlowRunsLog({ flowId, orgId }: Props) {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(0)
 
@@ -178,6 +178,7 @@ export default function FlowRunsLog({ flowId, orgId: _orgId }: Props) {
         .from('flow_automation_runs')
         .select('*')
         .eq('flow_id', flowId)
+        .eq('org_id', orgId)
         .order('started_at', { ascending: false })
         .limit(200)
       if (error) throw error

@@ -57,6 +57,7 @@ type FlowAutomation = {
   nodes: FlowNode[]
   edges: FlowEdge[]
   trigger_type: string | null
+  trigger_types: string[] | null
 }
 
 type Lead = {
@@ -265,7 +266,7 @@ Deno.serve(async (req: Request) => {
         .select('*')
         .eq('org_id', org_id)
         .eq('enabled', true)
-        .eq('trigger_type', trigger_type)
+        .contains('trigger_types', [trigger_type])
 
       if (flowsErr) console.error('[flow-processor] erro ao buscar flows:', flowsErr.message)
       console.log(`[flow-processor] flows encontrados: ${flows?.length ?? 0}`)
@@ -283,7 +284,7 @@ Deno.serve(async (req: Request) => {
           console.log(`[flow-processor] lead encontrado: ${!!lead}`)
           if (lead) {
             console.log(`[flow-processor] chamando executeFlow para lead=${lead.id}`)
-            await executeFlow(supabase, flow, lead, triggered_by, event_data).catch(console.error)
+            await executeFlow(supabase, flow, lead, triggered_by, event_data, trigger_type).catch(console.error)
           }
         }
       }
@@ -307,6 +308,7 @@ async function executeFlow(
   lead: Lead,
   triggered_by: string,
   event_data: Record<string, unknown>,
+  entryTriggerType?: string,
 ) {
   const startedAt = Date.now()
   const nodesLog: NodeLog[] = []
@@ -336,7 +338,20 @@ async function executeFlow(
     const nodes: FlowNode[] = Array.isArray(flow.nodes) ? flow.nodes : []
     const edges: FlowEdge[] = Array.isArray(flow.edges) ? flow.edges : []
 
-    const triggerNode = nodes.find(n => String(n.type).startsWith('trigger_'))
+    // Encontra o nó de entrada correto:
+    // - se há um entryTriggerType (event que disparou), encontra aquele nó específico
+    // - se manual, prefere trigger_manual; cai para qualquer trigger
+    // - senão, primeiro trigger encontrado
+    let triggerNode: FlowNode | undefined
+    if (entryTriggerType) {
+      triggerNode = nodes.find(n => String(n.type) === entryTriggerType)
+    } else if (triggered_by === 'manual') {
+      triggerNode = nodes.find(n => String(n.type) === 'trigger_manual')
+        ?? nodes.find(n => String(n.type).startsWith('trigger_'))
+    } else {
+      triggerNode = nodes.find(n => String(n.type).startsWith('trigger_'))
+    }
+
     if (!triggerNode) {
       await finalizeRun(supabase, runId, flow.id, 'skipped', nodesLog, startedAt, 'Nenhum nó de trigger')
       return

@@ -15,6 +15,7 @@ export interface FlowAutomation {
   edges: FlowEdge[]
   viewport: Viewport
   trigger_type: string | null
+  trigger_types: string[] | null
   run_count: number
   last_run_at: string | null
   created_at: string

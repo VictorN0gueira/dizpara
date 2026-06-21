@@ -74,7 +74,6 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
         },
         body: JSON.stringify({
           flow_id: flow.id,
-          org_id: orgId,
           triggered_by: 'manual',
           lead_id: selectedLead?.id,
           batch: !selectedLead,
