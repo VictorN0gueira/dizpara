@@ -103,7 +103,10 @@ Deno.serve(async (req: Request) => {
   const isInternal = INTERNAL_FUNCTION_TOKEN && internalToken === INTERNAL_FUNCTION_TOKEN
   const isUserAuth = authHeader.startsWith('Bearer ')
 
+  console.log(`[flow-processor] requisição recebida: isInternal=${isInternal} isUserAuth=${isUserAuth} hasInternalToken=${internalToken.length > 0}`)
+
   if (!isInternal && !isUserAuth) {
+    console.log('[flow-processor] BLOQUEADO: sem autenticação válida')
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -136,8 +139,39 @@ Deno.serve(async (req: Request) => {
       resume_run_id?: string
     }
 
+    // Para chamadas via Bearer token, derivar org_id a partir do JWT — nunca confiar no payload
+    let trustedOrgId: string | null = null
+    if (isUserAuth) {
+      const jwt = authHeader.replace('Bearer ', '')
+      const { data: { user }, error: userError } = await supabase.auth.getUser(jwt)
+      if (userError || !user) {
+        return new Response(JSON.stringify({ error: 'Token inválido' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      const { data: member } = await supabase
+        .from('org_members')
+        .select('org_id')
+        .eq('user_id', user.id)
+        .maybeSingle()
+      if (!member?.org_id) {
+        return new Response(JSON.stringify({ error: 'Usuário sem organização' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      trustedOrgId = member.org_id
+    }
+
     // Modo cron: retomar todos os runs com delay agendado que venceram
     if (resume_pending) {
+      if (!isInternal) {
+        return new Response(JSON.stringify({ error: 'Forbidden' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
       const { data: pendingRuns } = await supabase
         .from('flow_automation_runs')
         .select('id, flow_id, lead_id, org_id, resume_node_id, resume_event_data, nodes_log')
@@ -162,9 +196,9 @@ Deno.serve(async (req: Request) => {
         .eq('id', resume_run_id)
         .eq('status', 'pending')
 
-      // BUG-15 FIX: evitar que usuário de org A retome run de org B
-      if (!isInternal && org_id) {
-        q = q.eq('org_id', org_id)
+      // Isolar por org em chamadas de usuário autenticado — usar org derivado do JWT, não do payload
+      if (!isInternal && trustedOrgId) {
+        q = q.eq('org_id', trustedOrgId)
       }
 
       const { data: pendingRun } = await q.single()
@@ -186,11 +220,12 @@ Deno.serve(async (req: Request) => {
     }
 
     if (flow_id) {
-      const { data: flow } = await supabase
-        .from('flow_automations')
-        .select('*')
-        .eq('id', flow_id)
-        .single()
+      // Para chamadas de usuário, validar que o flow pertence ao org do JWT — nunca confiar no payload
+      let flowQuery = supabase.from('flow_automations').select('*').eq('id', flow_id)
+      if (!isInternal && trustedOrgId) {
+        flowQuery = flowQuery.eq('org_id', trustedOrgId)
+      }
+      const { data: flow } = await flowQuery.single()
 
       if (!flow) {
         return new Response(JSON.stringify({ error: 'Flow not found' }), {
@@ -223,22 +258,31 @@ Deno.serve(async (req: Request) => {
         }
       }
     } else if (trigger_type && org_id) {
-      const { data: flows } = await supabase
+      console.log(`[flow-processor] trigger path: trigger_type=${trigger_type} org_id=${org_id} lead_id=${lead_id ?? 'none'}`)
+
+      const { data: flows, error: flowsErr } = await supabase
         .from('flow_automations')
         .select('*')
         .eq('org_id', org_id)
         .eq('enabled', true)
         .eq('trigger_type', trigger_type)
 
+      if (flowsErr) console.error('[flow-processor] erro ao buscar flows:', flowsErr.message)
+      console.log(`[flow-processor] flows encontrados: ${flows?.length ?? 0}`)
+
       for (const flow of (flows ?? [])) {
+        console.log(`[flow-processor] processando flow: ${flow.id} (${flow.name})`)
         if (lead_id) {
-          const { data: lead } = await supabase
+          const { data: lead, error: leadErr } = await supabase
             .from('leads')
             .select(LEAD_SELECT)
             .eq('id', lead_id)
             .eq('org_id', org_id)
             .single()
+          if (leadErr) console.error(`[flow-processor] erro ao buscar lead ${lead_id}:`, leadErr.message)
+          console.log(`[flow-processor] lead encontrado: ${!!lead}`)
           if (lead) {
+            console.log(`[flow-processor] chamando executeFlow para lead=${lead.id}`)
             await executeFlow(supabase, flow, lead, triggered_by, event_data).catch(console.error)
           }
         }
@@ -267,7 +311,7 @@ async function executeFlow(
   const startedAt = Date.now()
   const nodesLog: NodeLog[] = []
 
-  const { data: run } = await supabase
+  const { data: run, error: runInsertErr } = await supabase
     .from('flow_automation_runs')
     .insert({
       flow_id: flow.id,
@@ -279,6 +323,12 @@ async function executeFlow(
     })
     .select()
     .single()
+
+  if (runInsertErr) {
+    console.error('[flow-processor] FALHA AO CRIAR RUN:', runInsertErr.message, JSON.stringify({ flow_id: flow.id, org_id: flow.org_id, lead_id: lead.id }))
+    return
+  }
+  console.log(`[flow-processor] run criada: ${run?.id}`)
 
   const runId = run?.id
 
@@ -315,6 +365,7 @@ async function executeFlow(
     }
     const msg = err instanceof Error ? err.message : String(err)
     await finalizeRun(supabase, runId, flow.id, 'error', nodesLog, startedAt, msg)
+      .catch(fe => console.error('[flow-processor] finalizeRun no catch falhou:', fe))
   }
 }
 
@@ -622,7 +673,12 @@ async function executeLeadOperation(
   } else if (operation === 'remove_from_group') {
     const groupId = String(payload.group_id ?? '').trim()
     if (groupId) {
-      await supabase.from('lead_group_members').delete().eq('lead_id', lead.id).eq('group_id', groupId)
+      // Verificar ownership do grupo antes de remover (service role ignora RLS)
+      const { data: group } = await supabase
+        .from('lead_groups').select('id').eq('id', groupId).eq('org_id', lead.org_id).maybeSingle()
+      if (group) {
+        await supabase.from('lead_group_members').delete().eq('lead_id', lead.id).eq('group_id', groupId)
+      }
     }
   } else if (operation === 'qualify_ai') {
     // BUG-6 FIX: operação planejada não implementada — falhar explicitamente em vez de no-op silencioso
@@ -698,7 +754,12 @@ async function executeGroupOperation(
       .insert({ lead_id: lead.id, group_id: groupId, org_id: lead.org_id })
       .select().maybeSingle()
   } else if (operation === 'remove_lead') {
-    await supabase.from('lead_group_members').delete().eq('lead_id', lead.id).eq('group_id', groupId)
+    // Verificar ownership do grupo antes de remover (service role ignora RLS)
+    const { data: grp } = await supabase
+      .from('lead_groups').select('id').eq('id', groupId).eq('org_id', lead.org_id).maybeSingle()
+    if (grp) {
+      await supabase.from('lead_group_members').delete().eq('lead_id', lead.id).eq('group_id', groupId)
+    }
   }
 }
 
@@ -870,7 +931,8 @@ async function finalizeRun(
   }
 
   // INFO-3 FIX: RPC já atualiza last_run_at; fallback só se RPC falhar
-  await supabase.rpc('increment_flow_run_count', { p_flow_id: flowId }).catch(() =>
-    supabase.from('flow_automations').update({ last_run_at: new Date(finishedAt).toISOString() }).eq('id', flowId)
-  )
+  const { error: rpcError } = await supabase.rpc('increment_flow_run_count', { p_flow_id: flowId })
+  if (rpcError) {
+    await supabase.from('flow_automations').update({ last_run_at: new Date(finishedAt).toISOString() }).eq('id', flowId)
+  }
 }

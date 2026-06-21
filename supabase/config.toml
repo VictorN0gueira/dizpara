@@ -113,3 +113,9 @@ verify_jwt = false
 # X-Internal-Token (sem JWT de usuário). Com verify_jwt=true o cron é bloqueado com 401.
 [functions.auto-resume-campaigns]
 verify_jwt = false
+
+# Editor de fluxos PLUS: chamado por trigger-processor com x-internal-token (sem JWT de usuário)
+# e também pelo frontend com JWT de usuário. Com verify_jwt=true o gateway bloqueia as
+# chamadas internas do trigger-processor com 401 antes da função rodar.
+[functions.flow-processor]
+verify_jwt = false

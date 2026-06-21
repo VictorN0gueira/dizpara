@@ -121,9 +121,10 @@ Deno.serve(async (req: Request) => {
     if (eventType && lead_id && org_id) {
       await processEventTriggersSafe(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, depth: _depth ?? 0, instance_id })
 
-      // Disparar flows PLUS que escutam este trigger (fire-and-forget)
+      // Disparar flows PLUS — await direto para garantir execução antes do isolate encerrar
       const triggerType = `trigger_${eventType}`
-      fetch(`${SUPABASE_URL}/functions/v1/flow-processor`, {
+      console.log(`[trigger-processor] chamando flow-processor: triggerType=${triggerType} lead_id=${lead_id} org_id=${org_id} hasToken=${INTERNAL_FUNCTION_TOKEN.length > 0}`)
+      const fpRes = await fetch(`${SUPABASE_URL}/functions/v1/flow-processor`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-internal-token': INTERNAL_FUNCTION_TOKEN },
         body: JSON.stringify({
@@ -133,7 +134,8 @@ Deno.serve(async (req: Request) => {
           triggered_by: triggerType,
           event_data: { old_status, new_status, message_body, added_tag, form_id, instance_id, group_id, campaign_id },
         }),
-      }).catch(e => console.warn('[trigger-processor] flow-processor call failed:', e))
+      }).catch(e => { console.warn('[trigger-processor] flow-processor fetch erro:', e); return null })
+      console.log(`[trigger-processor] flow-processor respondeu: status=${fpRes?.status ?? 'null'}`)
     } else {
       await processScheduledTriggers(supabase)
     }
