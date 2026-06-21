@@ -196,7 +196,13 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             nodeTypes={NODE_TYPES}
             fitView
             deleteKeyCode="Delete"
-            onKeyDown={e => e.key === 'Backspace' && handleDeleteSelected()}
+            onKeyDown={e => {
+              if (e.key === 'Backspace') {
+                e.preventDefault()
+                e.stopPropagation()
+                handleDeleteSelected()
+              }
+            }}
             defaultEdgeOptions={{
               animated: flow.enabled,
               style: { strokeWidth: 2, stroke: '#94a3b8' },

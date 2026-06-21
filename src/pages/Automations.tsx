@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -928,6 +929,28 @@ export default function AutomationsPage() {
   // Fluxo sendo editado no canvas
   const [editingFlow, setEditingFlow] = useState<FlowAutomation | null>(null)
   const [isSavingFlow, setIsSavingFlow] = useState(false)
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  // Restaura o editor de fluxo ao recarregar a página com ?flow=<id> na URL
+  useEffect(() => {
+    const flowId = searchParams.get('flow')
+    if (!flowId || !org?.id || editingFlow?.id === flowId) return
+    supabase
+      .from('flow_automations')
+      .select('*')
+      .eq('id', flowId)
+      .eq('org_id', org.id)
+      .single()
+      .then(({ data }) => {
+        if (data) {
+          setActiveTab('fluxos')
+          setEditingFlow(data as unknown as FlowAutomation)
+        } else {
+          setSearchParams(prev => { prev.delete('flow'); return prev }, { replace: true })
+        }
+      })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org?.id])
 
   async function handleSaveFlow(nodes: FlowNode[], edges: FlowEdge[], triggerType: string | null) {
     if (!editingFlow) return
@@ -955,7 +978,9 @@ export default function AutomationsPage() {
       .select('*')
       .eq('id', flow.id)
       .single()
-    setEditingFlow((data as unknown as FlowAutomation) ?? flow)
+    const loaded = (data as unknown as FlowAutomation) ?? flow
+    setEditingFlow(loaded)
+    setSearchParams(prev => { prev.set('flow', flow.id); return prev }, { replace: true })
   }
 
   async function handleToggleEnableFlow(enabled: boolean) {
@@ -1044,7 +1069,10 @@ export default function AutomationsPage() {
           flow={editingFlow}
           onSave={handleSaveFlow}
           onToggleEnable={handleToggleEnableFlow}
-          onBack={() => setEditingFlow(null)}
+          onBack={() => {
+            setEditingFlow(null)
+            setSearchParams(prev => { prev.delete('flow'); return prev }, { replace: true })
+          }}
           isSaving={isSavingFlow}
         />
       </div>

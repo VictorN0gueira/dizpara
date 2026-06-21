@@ -271,6 +271,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
             data={data as unknown as import('./types').TriggerNodeData}
             groups={groups as { id: string; name: string }[]}
             campaigns={campaigns as { id: string; name: string }[]}
+            captureForms={captureForms as { id: string; title: string; slug: string }[]}
             patch={patch}
           />
         )}
@@ -326,10 +327,11 @@ type TriggerPanelProps = {
   data: import('./types').TriggerNodeData
   groups: { id: string; name: string }[]
   campaigns: { id: string; name: string }[]
+  captureForms: { id: string; title: string; slug: string }[]
   patch: (partial: Partial<FlowNode['data']>) => void
 }
 
-function TriggerPanel({ type, data, groups, campaigns, patch }: TriggerPanelProps) {
+function TriggerPanel({ type, data, groups, campaigns, captureForms, patch }: TriggerPanelProps) {
   if (type === 'trigger_lead_status_changed') {
     return (
       <>
