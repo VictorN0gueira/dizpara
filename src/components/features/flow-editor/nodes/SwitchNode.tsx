@@ -1,11 +1,15 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { ArrowsSplit } from '@phosphor-icons/react'
 import type { SwitchNodeData } from '../types'
+import { NodeRunOverlay } from './NodeRunOverlay'
+import { useFlowRun, nodeRunRing } from '../FlowRunContext'
 
-export function SwitchNode({ data, selected }: NodeProps) {
+export function SwitchNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as SwitchNodeData
   const field = nodeData.field ?? ''
   const cases = nodeData.cases ?? []
+  const { nodeStatuses } = useFlowRun()
+  const runStatus = nodeStatuses[id]
 
   // Total de handles: cada case + 1 default
   const totalHandles = cases.length + 1
@@ -13,11 +17,13 @@ export function SwitchNode({ data, selected }: NodeProps) {
   return (
     <div
       className={`
-        min-w-[200px] max-w-[260px] rounded-xl border-2 shadow-md transition-shadow
+        relative min-w-[200px] max-w-[260px] rounded-xl border-2 shadow-md transition-shadow
         bg-violet-50 border-violet-300
-        ${selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
+        ${selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
       `}
     >
+      <NodeRunOverlay nodeId={id} />
+
       {/* Handle de entrada (top) */}
       <Handle
         type="target"

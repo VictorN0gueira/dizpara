@@ -4,6 +4,8 @@ import {
   UsersThree, MegaphoneSimple, ArrowBendUpLeft, Clock, Play,
 } from '@phosphor-icons/react'
 import type { TriggerNodeData } from '../types'
+import { NodeRunOverlay } from './NodeRunOverlay'
+import { useFlowRun, nodeRunRing } from '../FlowRunContext'
 
 const ICONS: Record<string, React.ElementType> = {
   trigger_lead_created: UserPlus,
@@ -46,20 +48,23 @@ function getConditionPreview(data: TriggerNodeData, type: string): string | null
   return null
 }
 
-export function TriggerNode({ data, type, selected }: NodeProps) {
+export function TriggerNode({ id, data, type, selected }: NodeProps) {
   const nodeData = data as unknown as TriggerNodeData
   const Icon = ICONS[type as string] ?? Play
   const label = LABELS[type as string] ?? 'Gatilho'
   const preview = getConditionPreview(nodeData, type as string)
+  const { nodeStatuses } = useFlowRun()
+  const runStatus = nodeStatuses[id]
 
   return (
     <div
       className={`
-        min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
+        relative min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
         bg-amber-50 border-amber-300
-        ${selected ? 'ring-2 ring-amber-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
+        ${selected ? 'ring-2 ring-amber-400 ring-offset-1 shadow-lg' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
       `}
     >
+      <NodeRunOverlay nodeId={id} />
       {/* Header */}
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
         <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-amber-200">

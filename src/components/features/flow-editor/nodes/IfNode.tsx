@@ -2,27 +2,33 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { GitBranch } from '@phosphor-icons/react'
 import type { IfNodeData, IfOperator } from '../types'
 import { IF_OPERATORS } from '../types'
+import { NodeRunOverlay } from './NodeRunOverlay'
+import { useFlowRun, nodeRunRing } from '../FlowRunContext'
 
 function operatorLabel(op: IfOperator): string {
   return IF_OPERATORS.find(o => o.value === op)?.label ?? op
 }
 
-export function IfNode({ data, selected }: NodeProps) {
+export function IfNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as IfNodeData
   const field = nodeData.field ?? ''
   const operator = nodeData.operator ?? 'eq'
   const value = nodeData.value ?? ''
+  const { nodeStatuses } = useFlowRun()
+  const runStatus = nodeStatuses[id]
 
   const hasCondition = field && operator
 
   return (
     <div
       className={`
-        min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
+        relative min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
         bg-violet-50 border-violet-300
-        ${selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
+        ${selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
       `}
     >
+      <NodeRunOverlay nodeId={id} />
+
       {/* Handle de entrada (top) */}
       <Handle
         type="target"

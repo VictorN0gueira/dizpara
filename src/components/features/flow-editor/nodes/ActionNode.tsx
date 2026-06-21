@@ -5,6 +5,8 @@ import {
   PencilSimple, ChatText, Gauge, Lightning,
 } from '@phosphor-icons/react'
 import type { ActionNodeData, ActionResource } from '../types'
+import { NodeRunOverlay } from './NodeRunOverlay'
+import { useFlowRun, nodeRunRing } from '../FlowRunContext'
 
 const RESOURCE_ICONS: Record<ActionResource, React.ElementType> = {
   lead: User,
@@ -126,7 +128,7 @@ function getPayloadPreview(data: ActionNodeData): string | null {
   return null
 }
 
-export function ActionNode({ data, selected }: NodeProps) {
+export function ActionNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as ActionNodeData
   const resource = nodeData.resource ?? 'lead'
   const operation = nodeData.operation ?? 'update_field'
@@ -135,15 +137,19 @@ export function ActionNode({ data, selected }: NodeProps) {
   const OpIcon = getOperationIcon(resource as ActionResource, operation)
   const opLabel = getOperationLabel(resource as ActionResource, operation)
   const preview = getPayloadPreview(nodeData)
+  const { nodeStatuses } = useFlowRun()
+  const runStatus = nodeStatuses[id]
 
   return (
     <div
       className={`
-        min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
+        relative min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
         ${colors.bg} ${colors.border}
-        ${selected ? 'ring-2 ring-offset-1 shadow-lg ring-blue-400' : 'hover:shadow-lg'}
+        ${selected ? 'ring-2 ring-offset-1 shadow-lg ring-blue-400' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
       `}
     >
+      <NodeRunOverlay nodeId={id} />
+
       {/* Handle de entrada (top) */}
       <Handle
         type="target"

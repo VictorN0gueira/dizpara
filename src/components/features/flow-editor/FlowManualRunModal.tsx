@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { MagnifyingGlass, X, Play, Users, User } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
-import type { FlowAutomation } from './types'
+import type { FlowAutomation, FlowNodeLog } from './types'
 
 type Lead = {
   id: string
@@ -17,11 +17,12 @@ type Props = {
   flow: FlowAutomation
   orgId: string
   onClose: () => void
+  onRunComplete?: (nodesLog: FlowNodeLog[]) => void
 }
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
 
-export function FlowManualRunModal({ flow, orgId, onClose }: Props) {
+export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Props) {
   const [mode, setMode] = useState<Mode>('specific')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Lead[]>([])
@@ -81,6 +82,21 @@ export function FlowManualRunModal({ flow, orgId, onClose }: Props) {
       })
 
       if (!res.ok) throw new Error('Erro ao executar fluxo')
+
+      if (onRunComplete && mode === 'specific' && selectedLead) {
+        const { data: run } = await supabase
+          .from('flow_automation_runs')
+          .select('nodes_log')
+          .eq('flow_id', flow.id)
+          .order('started_at', { ascending: false })
+          .limit(1)
+          .single()
+
+        if (run?.nodes_log && Array.isArray(run.nodes_log)) {
+          onRunComplete(run.nodes_log as FlowNodeLog[])
+        }
+      }
+
       toast.success('Fluxo executado com sucesso!')
       onClose()
     } catch (err) {

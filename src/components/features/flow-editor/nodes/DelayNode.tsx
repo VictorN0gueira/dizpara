@@ -1,22 +1,28 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { Timer } from '@phosphor-icons/react'
 import type { DelayNodeData } from '../types'
+import { NodeRunOverlay } from './NodeRunOverlay'
+import { useFlowRun, nodeRunRing } from '../FlowRunContext'
 
 const UNIT_LABELS = { min: 'minuto(s)', hour: 'hora(s)', day: 'dia(s)' }
 
-export function DelayNode({ data, selected }: NodeProps) {
+export function DelayNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as DelayNodeData
   const amount = nodeData.amount ?? 1
   const unit = nodeData.unit ?? 'hour'
+  const { nodeStatuses } = useFlowRun()
+  const runStatus = nodeStatuses[id]
 
   return (
     <div
       className={`
-        min-w-[160px] max-w-[220px] rounded-xl border-2 shadow-md transition-shadow
+        relative min-w-[160px] max-w-[220px] rounded-xl border-2 shadow-md transition-shadow
         bg-slate-50 border-slate-300
-        ${selected ? 'ring-2 ring-slate-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
+        ${selected ? 'ring-2 ring-slate-400 ring-offset-1 shadow-lg' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
       `}
     >
+      <NodeRunOverlay nodeId={id} />
+
       {/* Handle de entrada (top) */}
       <Handle
         type="target"

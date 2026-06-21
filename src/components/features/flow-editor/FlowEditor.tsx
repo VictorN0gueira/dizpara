@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import {
   ReactFlow,
   Background,
@@ -22,7 +22,11 @@ import { DelayNode } from './nodes/DelayNode'
 import { FlowNodePalette } from './FlowNodePalette'
 import { FlowConfigPanel } from './FlowConfigPanel'
 import { FlowEditorToolbar } from './FlowEditorToolbar'
-import type { FlowAutomation, FlowNode, FlowEdge } from './types'
+import { FlowManualRunModal } from './FlowManualRunModal'
+import { FlowRunProvider, type NodeRunStatus } from './FlowRunContext'
+import type { FlowAutomation, FlowNode, FlowEdge, FlowNodeLog } from './types'
+
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 const NODE_TYPES = {
   // Triggers
@@ -55,6 +59,8 @@ type Props = {
 export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(flow.nodes as FlowNode[])
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(flow.edges as FlowEdge[])
+  const [nodeStatuses, setNodeStatuses] = useState<Record<string, NodeRunStatus>>({})
+  const [showRunModal, setShowRunModal] = useState(false)
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
   const rfInstanceRef = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null)
 
@@ -146,7 +152,21 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     setEdges(eds => eds.filter(e => !e.selected))
   }, [setNodes, setEdges])
 
+  const animateNodesLog = useCallback(async (nodesLog: FlowNodeLog[]) => {
+    const acc: Record<string, NodeRunStatus> = {}
+    for (const log of nodesLog) {
+      acc[log.node_id] = 'running'
+      setNodeStatuses({ ...acc })
+      await sleep(600)
+      acc[log.node_id] = log.status
+      setNodeStatuses({ ...acc })
+      await sleep(200)
+    }
+    setTimeout(() => setNodeStatuses({}), 4000)
+  }, [])
+
   return (
+    <FlowRunProvider value={{ nodeStatuses }}>
     <div className="flex flex-col h-full">
       <FlowEditorToolbar
         flowName={flow.name}
@@ -155,6 +175,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         onBack={onBack}
         onSave={handleSave}
         onToggleEnable={onToggleEnable}
+        onRun={() => setShowRunModal(true)}
       />
 
       <div className="flex flex-1 overflow-hidden">
@@ -225,6 +246,16 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
           onChangeData={onNodeDataChange}
         />
       </div>
+
+      {showRunModal && (
+        <FlowManualRunModal
+          flow={flow}
+          orgId={flow.org_id}
+          onClose={() => setShowRunModal(false)}
+          onRunComplete={animateNodesLog}
+        />
+      )}
     </div>
+    </FlowRunProvider>
   )
 }

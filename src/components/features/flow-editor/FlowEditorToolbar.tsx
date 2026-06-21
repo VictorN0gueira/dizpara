@@ -1,4 +1,4 @@
-import { ArrowLeft, FloppyDisk, Power } from '@phosphor-icons/react'
+import { ArrowLeft, FloppyDisk, Play, Power } from '@phosphor-icons/react'
 
 type Props = {
   flowName: string
@@ -7,9 +7,10 @@ type Props = {
   onBack: () => void
   onSave: () => Promise<void>
   onToggleEnable: (enabled: boolean) => Promise<void>
+  onRun?: () => void
 }
 
-export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave, onToggleEnable }: Props) {
+export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave, onToggleEnable, onRun }: Props) {
   return (
     <div className="flex items-center gap-3 px-4 py-3 bg-white border-b border-slate-200 shadow-sm z-10">
       {/* Voltar */}
@@ -48,6 +49,18 @@ export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave,
         <Power size={14} />
         {enabled ? 'Desativar' : 'Ativar'}
       </button>
+
+      {/* Executar */}
+      {onRun && (
+        <button
+          onClick={onRun}
+          className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg
+            bg-violet-600 hover:bg-violet-700 text-white transition-colors"
+        >
+          <Play size={14} weight="fill" />
+          Executar
+        </button>
+      )}
 
       {/* Salvar */}
       <button
