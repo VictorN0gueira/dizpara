@@ -3,12 +3,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   Plus, PencilSimple, Trash, Lightning, ClockCounterClockwise,
-  ToggleLeft, ToggleRight, Spinner, Lightning as LightningIcon,
+  ToggleLeft, ToggleRight, Spinner, Lightning as LightningIcon, Play,
 } from '@phosphor-icons/react'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
 import type { FlowAutomation } from './types'
 import FlowRunsLog from './FlowRunsLog'
+import { FlowManualRunModal } from './FlowManualRunModal'
 
 const TRIGGER_LABELS: Record<string, string> = {
   trigger_lead_created: '⚡ Novo Lead',
@@ -55,6 +56,7 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
   const [newName, setNewName] = useState('')
   const [expandedRunsId, setExpandedRunsId] = useState<string | null>(null)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+  const [manualRunFlow, setManualRunFlow] = useState<FlowAutomation | null>(null)
 
   const { data: flows = [], isLoading } = useQuery({
     queryKey: ['flow-automations', orgId],
@@ -219,6 +221,15 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
         </div>
       )}
 
+      {/* Manual run modal */}
+      {manualRunFlow && orgId && (
+        <FlowManualRunModal
+          flow={manualRunFlow}
+          orgId={orgId}
+          onClose={() => setManualRunFlow(null)}
+        />
+      )}
+
       {/* Flow cards */}
       {!isLoading && flows.map(flow => (
         <div key={flow.id} className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
@@ -272,6 +283,15 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
               >
                 <PencilSimple size={13} />
                 Editar
+              </button>
+
+              <button
+                onClick={() => setManualRunFlow(flow)}
+                className="flex items-center gap-1 text-xs text-blue-700 border border-blue-200 rounded-lg px-2.5 py-1.5 hover:bg-blue-50 transition-colors"
+                title="Executar manualmente"
+              >
+                <Play size={13} weight="fill" />
+                Executar
               </button>
 
               <button
