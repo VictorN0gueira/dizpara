@@ -52,7 +52,7 @@ export function SwitchNode({ data, selected }: NodeProps) {
       {/* Cases */}
       <div className="px-3 pb-3 space-y-1">
         {cases.slice(0, 4).map((c, i) => (
-          <div key={i} className="flex items-center justify-between gap-2">
+          <div key={`case_${i}`} className="flex items-center justify-between gap-2">
             <span className="text-[10px] text-violet-700 bg-violet-100 rounded px-2 py-0.5 truncate flex-1">
               {c.label || c.value}
             </span>
@@ -77,18 +77,21 @@ export function SwitchNode({ data, selected }: NodeProps) {
       </div>
 
       {/* Handles de saída — um por case + default, espaçados uniformemente */}
-      {[...cases, { value: 'default', label: 'default' }].map((_, i) => (
+      {[...cases, { value: 'default', label: 'default' }].map((_, i) => {
+        const handleId = i < cases.length ? `case_${i}` : 'default'
+        return (
         <Handle
-          key={i}
+          key={handleId}
           type="source"
           position={Position.Bottom}
-          id={i < cases.length ? `case_${i}` : 'default'}
+          id={handleId}
           style={{
             left: `${((i + 1) / (totalHandles + 1)) * 100}%`,
           }}
           className="!w-3 !h-3 !bg-violet-400 !border-2 !border-white !shadow"
         />
-      ))}
+        )
+      })}
     </div>
   )
 }

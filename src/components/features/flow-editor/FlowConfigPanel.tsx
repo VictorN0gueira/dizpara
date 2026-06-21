@@ -638,8 +638,8 @@ function ActionPayloadFields({
         <div className={fieldCls}>
           <label className={labelCls}>Operação</label>
           <CustomSelect
-            value={(payload.scoreOp as string) ?? 'set'}
-            onValueChange={(val) => patchPayload({ scoreOp: val })}
+            value={(payload.operation as string) ?? 'set'}
+            onValueChange={(val) => patchPayload({ operation: val })}
             options={SCORE_OPERATIONS}
             size="sm"
           />
@@ -651,8 +651,8 @@ function ActionPayloadFields({
             type="number"
             min={0}
             max={100}
-            value={(payload.score as number) ?? 0}
-            onChange={(e) => patchPayload({ score: Number(e.target.value) })}
+            value={(payload.value as number) ?? 0}
+            onChange={(e) => patchPayload({ value: Number(e.target.value) })}
           />
         </div>
       </>
@@ -1058,7 +1058,7 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
       <div className="flex flex-col gap-2">
         <p className={labelCls}>Cases</p>
         {cases.map((c, i) => (
-          <div key={i} className="flex gap-1 items-center">
+          <div key={`case_${i}`} className="flex gap-1 items-center">
             <input
               className={`${inputCls} flex-1`}
               type="text"
@@ -1084,7 +1084,7 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
           </div>
         ))}
 
-        {cases.length < MAX_SWITCH_CASES && (
+        {cases.length < MAX_SWITCH_CASES ? (
           <button
             type="button"
             onClick={addCase}
@@ -1092,6 +1092,10 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
           >
             + Adicionar case
           </button>
+        ) : (
+          <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-1.5">
+            Máximo de {MAX_SWITCH_CASES} cases atingido.
+          </p>
         )}
 
         <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2">

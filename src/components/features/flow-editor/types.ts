@@ -27,7 +27,7 @@ export interface FlowRun {
   org_id: string
   lead_id: string | null
   triggered_by: 'system' | 'manual' | string
-  status: 'running' | 'success' | 'error' | 'skipped'
+  status: 'running' | 'success' | 'error' | 'skipped' | 'pending'
   error_msg: string | null
   started_at: string
   finished_at: string | null
