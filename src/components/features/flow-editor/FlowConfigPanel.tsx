@@ -376,18 +376,15 @@ function TriggerPanel({ type, data, groups, campaigns, captureForms, patch }: Tr
     return (
       <div className={fieldCls}>
         <label className={labelCls}>Formulário (opcional)</label>
-        <select
-          className={inputCls}
-          value={data.form_id ?? ''}
-          onChange={(e) => patch({ form_id: e.target.value || undefined })}
-        >
-          <option value="">Qualquer formulário</option>
-          {captureForms.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.title}
-            </option>
-          ))}
-        </select>
+        <CustomSelect
+          value={data.form_id ?? '__any__'}
+          onValueChange={(val) => patch({ form_id: val === '__any__' ? undefined : val })}
+          options={[
+            { value: '__any__', label: 'Qualquer formulário' },
+            ...captureForms.map((f) => ({ value: f.id, label: f.title })),
+          ]}
+          size="sm"
+        />
         {captureForms.length === 0 && (
           <p className="text-[11px] text-slate-400 mt-1">
             Nenhum formulário ativo encontrado nesta org.
