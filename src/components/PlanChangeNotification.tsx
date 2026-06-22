@@ -15,6 +15,7 @@ import {
   CheckCircle,
   Warning,
   Broadcast,
+  Lightning,
 } from '@phosphor-icons/react'
 import { useOrg } from '@/contexts/OrgContext'
 import type { Plan } from '@/types/database'
@@ -32,6 +33,7 @@ const PLAN_LABEL: Record<Plan, string> = {
 const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]> = {
   basico: [],
   inicial: [
+    { icon: Lightning,      text: '5 Fluxos PLUS — automações visuais' },
     { icon: WhatsappLogo,   text: '1 conexão WhatsApp incluída' },
     { icon: MapPin,         text: '450 leads/mês via Google Maps' },
     { icon: Broadcast,      text: 'Radar de Oportunidades: 3 monitores' },
@@ -40,6 +42,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
     { icon: ChartBar,       text: '5 formulários de captura' },
   ],
   pro: [
+    { icon: Lightning,      text: '10 Fluxos PLUS — automações visuais' },
     { icon: MapPin,         text: '1.300 leads/mês via Google Maps' },
     { icon: Broadcast,      text: 'Radar de Oportunidades: 10 monitores' },
     { icon: WhatsappLogo,   text: '3 conexões WhatsApp' },
@@ -49,6 +52,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
     { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
   ],
   business: [
+    { icon: Lightning,    text: '25 Fluxos PLUS — automações visuais' },
     { icon: MapPin,       text: 'Volume customizado de leads' },
     { icon: Broadcast,    text: 'Radar de Oportunidades ilimitado' },
     { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
@@ -61,8 +65,11 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
 
 // ─── Features perdidas ao fazer downgrade DO plano ───────────────────────────
 const DOWNGRADE_LOST: Record<Plan, { icon: React.ElementType; text: string }[]> = {
-  basico: [],
+  basico: [
+    { icon: Lightning,    text: 'Fluxos PLUS reduzidos para 1 (excedentes pausados)' },
+  ],
   inicial: [
+    { icon: Lightning,      text: 'Fluxos PLUS reduzidos para 5 (excedentes pausados)' },
     { icon: WhatsappLogo,   text: 'Conexão WhatsApp (removida)' },
     { icon: MapPin,         text: 'Reduz para 200 leads/mês' },
     { icon: Broadcast,      text: 'Radar reduz para 1 monitor' },
