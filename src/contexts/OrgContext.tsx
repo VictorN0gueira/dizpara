@@ -24,6 +24,8 @@ const EMAIL_LIMITS: Record<Plan, number> = { basico: 1, inicial: 2, pro: 5, busi
 // Radar de Oportunidades — monitores ativos por plano.
 // Mantido em sync com plan_resource_limit('radar_monitors') na migration 191.
 const MONITOR_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 9999 }
+// Fluxos PLUS — automações visuais. Manter em sync com migration 230 e _shared/plan-limits.ts
+const FLOW_AUTOMATIONS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pro: 10, business: 25 }
 
 const CYCLE_DAYS = 30
 
@@ -64,6 +66,7 @@ interface OrgContextValue {
   currentRole: OrgRole       // papel do usuário logado: 'owner' | 'admin' | 'member'
   isAdmin: boolean           // owner ou admin — acesso total
   memberLimit: number        // limite de membros para o plano atual
+  flowAutomationsLimit: number // limite de Fluxos PLUS para o plano atual
 }
 
 const OrgContext = createContext<OrgContextValue | null>(null)
@@ -311,6 +314,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const currentRole: OrgRole = (profile?.role ?? 'member') as OrgRole
   const isAdmin = currentRole === 'owner' || currentRole === 'admin'
   const memberLimit = MEMBER_LIMITS[plan]
+  const flowAutomationsLimit = FLOW_AUTOMATIONS_LIMITS[plan]
 
   return (
     <OrgContext.Provider value={{
@@ -347,6 +351,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       currentRole,
       isAdmin,
       memberLimit,
+      flowAutomationsLimit,
     }}>
       {children}
     </OrgContext.Provider>
