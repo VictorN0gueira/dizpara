@@ -88,6 +88,38 @@ function gracePeriodEnd(): string {
   return d.toISOString()
 }
 
+// Desativa flows excedentes ao limite do novo plano.
+// Reutilizado em downgrade, cancelamento e pausa de assinatura.
+// WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
+async function disableExcessFlows(
+  supabase: ReturnType<typeof createClient>,
+  orgId: string,
+  newPlan: string,
+): Promise<void> {
+  const newFlowLimit = FLOW_AUTOMATIONS_LIMITS[newPlan] ?? 1
+  const { data: activeFlows } = await supabase
+    .from('flow_automations')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('enabled', true)
+    .order('created_at', { ascending: true })
+
+  const excessCount = (activeFlows?.length ?? 0) - newFlowLimit
+  if (excessCount <= 0) return
+
+  const toDisable = activeFlows!.slice(0, excessCount)
+  const { error: disableErr } = await supabase
+    .from('flow_automations')
+    .update({ enabled: false })
+    .in('id', toDisable.map((f: { id: string }) => f.id))
+    .eq('org_id', orgId)
+  if (disableErr) {
+    console.error(`[stripe-webhook] falha ao desativar flows excedentes (org ${orgId}):`, disableErr)
+  } else {
+    console.log(`[stripe-webhook] ${excessCount} flow(s) desativados em ${orgId} (novo limite: ${newFlowLimit})`)
+  }
+}
+
 // Dispara email transacional. Roda em background — webhook responde
 // 200 pro Stripe mesmo se o email falhar (Stripe nao deve retry por
 // falha de email).
@@ -555,29 +587,8 @@ Deno.serve(async (req) => {
 
         // Downgrade: desativar flows excedentes para respeitar o novo limite.
         // Desativa (não deleta) — dados preservados, flow pode ser reativado ao fazer upgrade.
-        // WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
         if (direction === 'downgrade') {
-          const newFlowLimit = FLOW_AUTOMATIONS_LIMITS[plan] ?? 1
-          const { data: activeFlows } = await supabase
-            .from('flow_automations')
-            .select('id')
-            .eq('org_id', existing.org_id)
-            .eq('enabled', true)
-            .order('created_at', { ascending: true })
-
-          const excessCount = (activeFlows?.length ?? 0) - newFlowLimit
-          if (excessCount > 0) {
-            const toDisable = activeFlows!.slice(0, excessCount)
-            const { error: disableErr } = await supabase
-              .from('flow_automations')
-              .update({ enabled: false })
-              .in('id', toDisable.map((f: { id: string }) => f.id))
-            if (disableErr) {
-              console.error(`[stripe-webhook] falha ao desativar flows excedentes no downgrade:`, disableErr)
-            } else {
-              console.log(`[stripe-webhook] downgrade: ${excessCount} flows desativados em ${existing.org_id} (novo limite: ${newFlowLimit})`)
-            }
-          }
+          await disableExcessFlows(supabase, existing.org_id, plan)
         }
 
         await sendTransactionalEmail('plan_change', {
@@ -605,6 +616,9 @@ Deno.serve(async (req) => {
 
       // Captura o plano ANTES de mudar pra inicial — email precisa do nome real
       const canceledPlan = existing.plan ?? 'pro'
+
+      // Desativar flows excedentes antes de rebaixar o plano para inicial (limite=5)
+      await disableExcessFlows(supabase, existing.org_id, 'inicial')
 
       await supabase.from('subscriptions').update({
         status: 'canceled',
@@ -638,6 +652,9 @@ Deno.serve(async (req) => {
         .eq('stripe_subscription_id', sub.id)
         .single()
       if (!existing) break
+
+      // Desativar flows excedentes antes de rebaixar o plano para inicial (limite=5)
+      await disableExcessFlows(supabase, existing.org_id, 'inicial')
 
       await supabase.from('subscriptions').update({
         status: 'paused',
