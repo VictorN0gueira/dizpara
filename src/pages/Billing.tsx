@@ -93,17 +93,17 @@ const plans: Plan[] = [
   {
     key: 'basico',
     name: 'Básico',
-    price: 'R$55',
-    monthly: 55,
-    annualMonthly: 49,
-    annualTotal: 594,
+    price: 'R$67',
+    monthly: 67,
+    annualMonthly: 60,
+    annualTotal: 724,
     period: '/mês',
     description: 'Para quem quer testar a prospecção',
     icon: Star,
     accentColor: '#6B7280',
     highlight: false,
-    priceId: 'price_1TfMqGDEIM6JilOtU2yyXUSH',
-    annualPriceId: 'price_1TfMqHDEIM6JilOtr4uXlrSm',
+    priceId: 'price_1Tl9ZqDEIM6JilOtIjoS0x3j',
+    annualPriceId: 'price_1Tl9ZrDEIM6JilOtrlWNIOUr',
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '200 leads/mês via Google Maps' },
@@ -124,17 +124,17 @@ const plans: Plan[] = [
   {
     key: 'inicial',
     name: 'Starter',
-    price: 'R$125',
-    monthly: 125,
-    annualMonthly: 112,
-    annualTotal: 1350,
+    price: 'R$147',
+    monthly: 147,
+    annualMonthly: 132,
+    annualTotal: 1588,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     icon: Star,
     accentColor: '#008BFE',
     highlight: false,
-    priceId: 'price_1TfMqIDEIM6JilOtCLlJY8z2',
-    annualPriceId: 'price_1TfMqIDEIM6JilOtZ2paDik8',
+    priceId: 'price_1Tl9ZrDEIM6JilOtK8jbYxBG',
+    annualPriceId: 'price_1Tl9ZsDEIM6JilOtprB7mASo',
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '450 leads/mês via Google Maps' },
@@ -665,8 +665,8 @@ export default function BillingPage() {
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
   // Precos mensais e anuais 2026
-  const monthlyPriceMap: Record<string, number> = { basico: 55, inicial: 125, pro: 347, business: 0 }
-  const annualPriceMap: Record<string, number> = { basico: 594, inicial: 1350, pro: 3748, business: 0 }
+  const monthlyPriceMap: Record<string, number> = { basico: 67, inicial: 147, pro: 347, business: 0 }
+  const annualPriceMap: Record<string, number> = { basico: 724, inicial: 1588, pro: 3748, business: 0 }
   const estimatedRefund = (() => {
     if (!subscription?.current_period_end) return 0
     const periodEnd = new Date(subscription.current_period_end).getTime()
@@ -740,8 +740,8 @@ export default function BillingPage() {
     business: 'Business',
   }
   const planPrices: Record<string, string> = {
-    basico: 'R$55',
-    inicial: 'R$125',
+    basico: 'R$67',
+    inicial: 'R$147',
     pro: 'R$347',
     business: 'Sob consulta',
   }
