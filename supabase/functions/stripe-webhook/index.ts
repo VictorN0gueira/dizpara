@@ -1,6 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { FLOW_AUTOMATIONS_LIMITS } from '../_shared/plan-limits.ts'
 
 const PLAN_LIMITS: Record<string, number> = {
   basico: 200,
@@ -551,6 +552,34 @@ Deno.serve(async (req) => {
       // Email de troca de plano (upgrade/downgrade) — só quando o plano mudou de fato
       if (planChanged) {
         const direction = (PLAN_RANK[plan] ?? 0) > (PLAN_RANK[prevPlan!] ?? 0) ? 'upgrade' : 'downgrade'
+
+        // Downgrade: desativar flows excedentes para respeitar o novo limite.
+        // Desativa (não deleta) — dados preservados, flow pode ser reativado ao fazer upgrade.
+        // WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
+        if (direction === 'downgrade') {
+          const newFlowLimit = FLOW_AUTOMATIONS_LIMITS[plan] ?? 1
+          const { data: activeFlows } = await supabase
+            .from('flow_automations')
+            .select('id')
+            .eq('org_id', existing.org_id)
+            .eq('enabled', true)
+            .order('created_at', { ascending: true })
+
+          const excessCount = (activeFlows?.length ?? 0) - newFlowLimit
+          if (excessCount > 0) {
+            const toDisable = activeFlows!.slice(0, excessCount)
+            const { error: disableErr } = await supabase
+              .from('flow_automations')
+              .update({ enabled: false })
+              .in('id', toDisable.map((f: { id: string }) => f.id))
+            if (disableErr) {
+              console.error(`[stripe-webhook] falha ao desativar flows excedentes no downgrade:`, disableErr)
+            } else {
+              console.log(`[stripe-webhook] downgrade: ${excessCount} flows desativados em ${existing.org_id} (novo limite: ${newFlowLimit})`)
+            }
+          }
+        }
+
         await sendTransactionalEmail('plan_change', {
           org_id: existing.org_id,
           from_plan: prevPlan,
