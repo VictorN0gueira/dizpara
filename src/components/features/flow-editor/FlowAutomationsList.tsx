@@ -47,7 +47,7 @@ function SkeletonCard() {
 }
 
 export default function FlowAutomationsList({ onEditFlow }: Props) {
-  const { org, profile } = useOrg()
+  const { org, profile, flowAutomationsLimit, isAdmin } = useOrg()
   const orgId = org?.id
   const userId = profile?.id
   const queryClient = useQueryClient()
@@ -73,6 +73,8 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
     enabled: !!orgId,
     staleTime: 30_000,
   })
+
+  const isAtFlowLimit = flows.length >= flowAutomationsLimit
 
   useEffect(() => {
     if (!orgId) return
@@ -105,7 +107,18 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
       onEditFlow(flow)
       toast.success('Fluxo criado!')
     },
-    onError: () => toast.error('Erro ao criar fluxo'),
+    onError: (error: unknown) => {
+      const pgError = error as { hint?: string }
+      if (pgError?.hint === 'plan_limit_exceeded:flow_automations') {
+        toast.error(
+          isAdmin
+            ? `Limite de ${flowAutomationsLimit} Fluxo(s) PLUS atingido. Faça upgrade do plano.`
+            : `Limite de Fluxos PLUS atingido. Peça ao administrador para fazer upgrade.`
+        )
+        return
+      }
+      toast.error('Erro ao criar fluxo')
+    },
   })
 
   const toggleEnabled = useMutation({
@@ -163,16 +176,32 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
     <div className="flex flex-col gap-4">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <LightningIcon weight="fill" className="text-violet-600" size={20} />
           <h2 className="text-lg font-semibold text-slate-800">Fluxos PLUS</h2>
           <span className="text-xs bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full font-medium">
-            {flows.length}
+            {flows.length}/{flowAutomationsLimit}
           </span>
+          {isAtFlowLimit && (
+            isAdmin ? (
+              <a
+                href="/billing"
+                className="text-xs bg-amber-100 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full font-medium hover:bg-amber-200 transition-colors"
+              >
+                Fazer upgrade
+              </a>
+            ) : (
+              <span className="text-xs bg-amber-100 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full font-medium">
+                Limite atingido
+              </span>
+            )
+          )}
         </div>
         <button
           onClick={() => setShowCreate(v => !v)}
-          className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium px-3 py-1.5 rounded-lg transition-colors"
+          disabled={isAtFlowLimit}
+          title={isAtFlowLimit ? `Limite de ${flowAutomationsLimit} fluxo(s) atingido para o seu plano` : undefined}
+          className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium px-3 py-1.5 rounded-lg transition-colors"
         >
           <Plus size={15} weight="bold" />
           Novo Fluxo
