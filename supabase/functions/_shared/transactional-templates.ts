@@ -35,6 +35,13 @@ const PLAN_LEADS: Record<string, string> = {
   business: 'customizado',
 }
 
+const PLAN_FLOW_LIMITS: Record<string, string> = {
+  basico: '1',
+  inicial: '5',
+  pro: '10',
+  business: '25',
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -278,17 +285,18 @@ export function planChangeTemplate(opts: {
   const nextBilling = formatBrazilianDate(opts.currentPeriodEnd)
   const isUp = opts.direction === 'upgrade'
 
+  const toFlows = PLAN_FLOW_LIMITS[opts.toPlan] ?? '—'
   const extra = isUp
     ? `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
         <tr><td style="padding:14px 18px">
           <p style="margin:0;color:#166534;font-size:13px;font-weight:700">✓ Novos recursos já liberados</p>
-          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp, contas de e-mail e <strong>monitores do Radar de Oportunidades</strong> foram ampliados conforme o plano ${toLabel}.</p>
+          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp, contas de e-mail, <strong>monitores do Radar de Oportunidades</strong> e <strong>Fluxos PLUS (${toFlows} fluxos)</strong> foram ampliados conforme o plano ${toLabel}.</p>
         </td></tr>
        </table>`
     : `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
         <tr><td style="padding:14px 18px">
           <p style="margin:0;color:#92400e;font-size:13px;font-weight:700">Atenção aos novos limites</p>
-          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo — seus dados continuam preservados.</p>
+          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo. <strong>Fluxos PLUS: você passa a ter ${toFlows} fluxo(s) — os excedentes foram pausados automaticamente</strong> e podem ser reativados ao fazer upgrade. Seus dados continuam preservados.</p>
         </td></tr>
        </table>`
 
