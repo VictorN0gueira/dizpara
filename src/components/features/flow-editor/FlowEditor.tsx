@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ReactFlow,
   Background,
@@ -64,6 +64,23 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   const [showRunModal, setShowRunModal] = useState(false)
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
   const rfInstanceRef = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null)
+  const animateAbortRef = useRef(false)
+  const animateClearRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Sync canvas when switching to a different flow
+  useEffect(() => {
+    setNodes(flow.nodes as FlowNode[])
+    setEdges(flow.edges as FlowEdge[])
+    setNodeStatuses({})
+  }, [flow.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Cleanup animation timers on unmount
+  useEffect(() => {
+    return () => {
+      animateAbortRef.current = true
+      if (animateClearRef.current) clearTimeout(animateClearRef.current)
+    }
+  }, [])
 
   // Node selecionado
   const selectedNode = nodes.find(n => n.selected) ?? null
@@ -95,10 +112,9 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       const resource = event.dataTransfer.getData('application/reactflow-resource')
       if (!type) return
 
-      const bounds = reactFlowWrapper.current.getBoundingClientRect()
       const position = rfInstanceRef.current.screenToFlowPosition({
-        x: event.clientX - bounds.left,
-        y: event.clientY - bounds.top,
+        x: event.clientX,
+        y: event.clientY,
       })
 
       const DEFAULT_OP: Record<string, string> = {
@@ -112,7 +128,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       }
       const actionResource = resource || 'lead'
       const newNode: FlowNode = {
-        id: `${type}_${Date.now()}`,
+        id: `${type}_${crypto.randomUUID()}`,
         type: type as FlowNode['type'],
         position,
         data:
@@ -153,21 +169,30 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   }, [nodes, edges, onSave])
 
   const handleDeleteSelected = useCallback(() => {
+    const selectedIds = new Set(nodes.filter(n => n.selected).map(n => n.id))
     setNodes(nds => nds.filter(n => !n.selected))
-    setEdges(eds => eds.filter(e => !e.selected))
-  }, [setNodes, setEdges])
+    setEdges(eds => eds.filter(e => !e.selected && !selectedIds.has(e.source) && !selectedIds.has(e.target)))
+  }, [nodes, setNodes, setEdges])
 
   const animateNodesLog = useCallback(async (nodesLog: FlowNodeLog[]) => {
+    animateAbortRef.current = true
+    if (animateClearRef.current) clearTimeout(animateClearRef.current)
+    animateAbortRef.current = false
+
     const acc: Record<string, NodeRunStatus> = {}
     for (const log of nodesLog) {
+      if (animateAbortRef.current) return
       acc[log.node_id] = 'running'
       setNodeStatuses({ ...acc })
       await sleep(600)
+      if (animateAbortRef.current) return
       acc[log.node_id] = log.status
       setNodeStatuses({ ...acc })
       await sleep(200)
     }
-    setTimeout(() => setNodeStatuses({}), 4000)
+    if (!animateAbortRef.current) {
+      animateClearRef.current = setTimeout(() => setNodeStatuses({}), 4000)
+    }
   }, [])
 
   return (
@@ -203,6 +228,8 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             deleteKeyCode="Delete"
             onKeyDown={e => {
               if (e.key === 'Backspace') {
+                const tag = (e.target as HTMLElement).tagName.toLowerCase()
+                if (tag === 'input' || tag === 'textarea' || (e.target as HTMLElement).isContentEditable) return
                 e.preventDefault()
                 e.stopPropagation()
                 handleDeleteSelected()

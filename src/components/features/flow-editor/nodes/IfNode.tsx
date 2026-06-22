@@ -17,14 +17,15 @@ export function IfNode({ id, data, selected }: NodeProps) {
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
-  const hasCondition = field && operator
+  const needsValue = !['is_empty', 'is_not_empty'].includes(operator)
+  const hasCondition = Boolean(field) && Boolean(operator) && (!needsValue || value !== '')
 
   return (
     <div
       className={`
         relative min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
         bg-violet-50 border-violet-300
-        ${selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
+        ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
       `}
     >
       <NodeRunOverlay nodeId={id} />
@@ -54,7 +55,7 @@ export function IfNode({ id, data, selected }: NodeProps) {
       {/* Condição */}
       {hasCondition && (
         <div className="px-3 pb-2">
-          <p className="text-[11px] text-violet-700 bg-violet-100 rounded-md px-2 py-1 text-center">
+          <p className="text-[11px] text-violet-700 bg-violet-100 rounded-md px-2 py-1 text-center truncate">
             {field} {operatorLabel(operator)}{value !== '' ? ` ${value}` : ''}
           </p>
         </div>

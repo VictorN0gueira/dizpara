@@ -172,7 +172,7 @@ export default function FlowRunsLog({ flowId, orgId }: Props) {
   const [page, setPage] = useState(0)
 
   const { data: runs = [], isLoading } = useQuery({
-    queryKey: ['flow-runs', flowId],
+    queryKey: ['flow-runs', flowId, orgId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('flow_automation_runs')
@@ -196,10 +196,10 @@ export default function FlowRunsLog({ flowId, orgId }: Props) {
         schema: 'public',
         table: 'flow_automation_runs',
         filter: `flow_id=eq.${flowId}`,
-      }, () => queryClient.invalidateQueries({ queryKey: ['flow-runs', flowId] }))
+      }, () => queryClient.invalidateQueries({ queryKey: ['flow-runs', flowId, orgId] }))
       .subscribe()
     return () => { supabase.removeChannel(channel) }
-  }, [flowId, queryClient])
+  }, [flowId, orgId, queryClient])
 
   // Reset to first page when data changes
   useEffect(() => { setPage(0) }, [flowId])

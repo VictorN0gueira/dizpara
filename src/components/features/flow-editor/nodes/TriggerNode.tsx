@@ -43,6 +43,7 @@ function getConditionPreview(data: TriggerNodeData, type: string): string | null
   if (type === 'trigger_tag_added' && data.tag) return `tag: "${data.tag}"`
   if (type === 'trigger_scheduled' && data.run_at) {
     const d = new Date(data.run_at)
+    if (isNaN(d.getTime())) return null
     return `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
   }
   return null
@@ -61,7 +62,7 @@ export function TriggerNode({ id, data, type, selected }: NodeProps) {
       className={`
         relative min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
         bg-amber-50 border-amber-300
-        ${selected ? 'ring-2 ring-amber-400 ring-offset-1 shadow-lg' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
+        ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-amber-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
       `}
     >
       <NodeRunOverlay nodeId={id} />

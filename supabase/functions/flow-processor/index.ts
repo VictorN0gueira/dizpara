@@ -13,21 +13,27 @@ const EVOLUTION_API_URL = Deno.env.get('EVOLUTION_API_URL') ?? ''
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 
 // Blocklist SSRF — impede acesso a redes privadas
-const SSRF_BLOCKED = [
-  /^https?:\/\/localhost/i,
-  /^https?:\/\/127\./,
-  /^https?:\/\/0\./,
-  /^https?:\/\/10\./,
-  /^https?:\/\/172\.(1[6-9]|2[0-9]|3[01])\./,
-  /^https?:\/\/192\.168\./,
-  /^https?:\/\/169\.254\./,
-  /^https?:\/\/metadata\.google\.internal/i,
-  /^https?:\/\/169\.254\.169\.254/,
+// Testamos o hostname isolado (após parse) para evitar bypass via userinfo (http://user@169.254.169.254)
+const SSRF_BLOCKED_HOSTNAMES = new Set(['localhost', 'metadata.google.internal'])
+const SSRF_BLOCKED_PATTERNS = [
+  /^127\./,
+  /^0\./,
+  /^10\./,
+  /^172\.(1[6-9]|2[0-9]|3[01])\./,
+  /^192\.168\./,
+  /^169\.254\./,
 ]
 
 function isSsrfBlocked(url: string): boolean {
   if (!/^https?:\/\//i.test(url)) return true
-  return SSRF_BLOCKED.some(r => r.test(url))
+  try {
+    const { hostname } = new URL(url)
+    const h = hostname.toLowerCase()
+    if (SSRF_BLOCKED_HOSTNAMES.has(h)) return true
+    return SSRF_BLOCKED_PATTERNS.some(r => r.test(h))
+  } catch {
+    return true // URL inválida = bloquear
+  }
 }
 
 // Allowlist de campos permitidos em lead/update_field — protege colunas sensíveis (org_id, etc.)
@@ -258,7 +264,21 @@ Deno.serve(async (req: Request) => {
           await executeFlow(supabase, flow, lead, triggered_by, event_data)
         }
       }
-    } else if (trigger_type && org_id) {
+    } else if (trigger_type) {
+      // Trigger-type invocations são exclusivas do trigger-processor (token interno)
+      if (!isInternal) {
+        return new Response(JSON.stringify({ error: 'Forbidden' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      if (!org_id) {
+        return new Response(JSON.stringify({ error: 'org_id required for trigger path' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
       console.log(`[flow-processor] trigger path: trigger_type=${trigger_type} org_id=${org_id} lead_id=${lead_id ?? 'none'}`)
 
       const { data: flows, error: flowsErr } = await supabase
@@ -589,7 +609,9 @@ async function executeActionNode(
     } else if (resource === 'http') {
       const url = String(payload.url ?? '')
       if (isSsrfBlocked(url)) throw new Error('SSRF blocked: URL não permitida')
-      const method = String(payload.method ?? 'GET')
+      const ALLOWED_HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
+      const method = String(payload.method ?? 'GET').toUpperCase()
+      if (!ALLOWED_HTTP_METHODS.has(method)) throw new Error(`Método HTTP não permitido: ${method}`)
       const timeout = Math.min(Number(payload.timeout_sec ?? 10), 30) * 1000
       // Validar que headers é um objeto simples antes de usar
       const headers = payload.headers && typeof payload.headers === 'object' && !Array.isArray(payload.headers)
@@ -825,8 +847,8 @@ function evaluateIfNode(node: FlowNode, lead: Lead): boolean {
   const actual = getLeadFieldValue(lead, field)
 
   switch (operator) {
-    case 'eq': return actual == value
-    case 'neq': return actual != value
+    case 'eq': return String(actual) === String(value)
+    case 'neq': return String(actual) !== String(value)
     case 'gt': return Number(actual) > Number(value)
     case 'gte': return Number(actual) >= Number(value)
     case 'lt': return Number(actual) < Number(value)
@@ -836,9 +858,9 @@ function evaluateIfNode(node: FlowNode, lead: Lead): boolean {
     case 'not_contains':
       return Array.isArray(actual) ? !actual.includes(value) : !String(actual).includes(String(value))
     case 'is_empty':
-      return actual == null || actual === '' || (Array.isArray(actual) && actual.length === 0)
+      return actual === null || actual === undefined || actual === '' || (Array.isArray(actual) && actual.length === 0)
     case 'is_not_empty':
-      return actual != null && actual !== '' && !(Array.isArray(actual) && actual.length === 0)
+      return actual !== null && actual !== undefined && actual !== '' && !(Array.isArray(actual) && actual.length === 0)
     default: return false
   }
 }

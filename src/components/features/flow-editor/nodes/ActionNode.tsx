@@ -103,6 +103,7 @@ function getOperationIcon(resource: ActionResource, operation: string): React.El
 
 function getPayloadPreview(data: ActionNodeData): string | null {
   const { resource, operation, payload } = data
+  if (!payload) return null
   if (resource === 'lead' && operation === 'change_status' && payload.status) {
     return `→ ${payload.status}`
   }
@@ -122,6 +123,7 @@ function getPayloadPreview(data: ActionNodeData): string | null {
     return `${payload.method ?? 'POST'} ${url.length > 25 ? url.slice(0, 25) + '…' : url}`
   }
   if (resource === 'lead' && operation === 'update_score') {
+    if (payload.operation == null || payload.value == null) return null
     const op = payload.operation === 'set' ? '=' : payload.operation === 'increment' ? '+' : '-'
     return `score ${op} ${payload.value}`
   }
@@ -145,7 +147,7 @@ export function ActionNode({ id, data, selected }: NodeProps) {
       className={`
         relative min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
         ${colors.bg} ${colors.border}
-        ${selected ? 'ring-2 ring-offset-1 shadow-lg ring-blue-400' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
+        ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-offset-1 shadow-lg ring-blue-400' : 'hover:shadow-lg'}
       `}
     >
       <NodeRunOverlay nodeId={id} />

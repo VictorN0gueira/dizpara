@@ -65,6 +65,10 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
     try {
       const { data: sessionData } = await supabase.auth.getSession()
       const token = sessionData.session?.access_token
+      if (!token) {
+        toast.error('Sessão expirada. Faça login novamente.')
+        return
+      }
 
       const res = await fetch(`${SUPABASE_URL}/functions/v1/flow-processor`, {
         method: 'POST',
@@ -80,7 +84,15 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
         }),
       })
 
-      if (!res.ok) throw new Error('Erro ao executar fluxo')
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '')
+        let errMsg = 'Erro ao executar fluxo'
+        try {
+          const json = JSON.parse(errBody)
+          if (json.error) errMsg = json.error
+        } catch { /* use default */ }
+        throw new Error(errMsg)
+      }
 
       if (onRunComplete && mode === 'specific' && selectedLead) {
         const { data: run } = await supabase

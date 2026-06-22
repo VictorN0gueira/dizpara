@@ -130,8 +130,20 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
         .eq('org_id', orgId!)
       if (error) throw error
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['flow-automations', orgId] }),
-    onError: () => toast.error('Erro ao alterar status'),
+    onMutate: async ({ id, enabled }) => {
+      await queryClient.cancelQueries({ queryKey: ['flow-automations', orgId] })
+      const previous = queryClient.getQueryData<FlowAutomation[]>(['flow-automations', orgId])
+      queryClient.setQueryData<FlowAutomation[]>(
+        ['flow-automations', orgId],
+        old => (old ?? []).map(f => f.id === id ? { ...f, enabled } : f),
+      )
+      return { previous }
+    },
+    onError: (_, __, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(['flow-automations', orgId], ctx.previous)
+      toast.error('Erro ao alterar status')
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['flow-automations', orgId] }),
   })
 
   const deleteFlow = useMutation({
