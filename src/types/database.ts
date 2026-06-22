@@ -257,6 +257,7 @@ export type RecipientErrorKind =
   | 'rate_limited'
   | 'server_error'
   | 'network'
+  | 'deduped_today'
   | 'unknown'
 
 export interface DbCampaignRecipient {

@@ -1,7 +1,7 @@
 import {
   XCircle, PhoneSlash, WifiSlash, Lock, Clock, EnvelopeOpen,
   ShieldWarning, Warning, CloudSlash, Question, UserMinus,
-  Prohibit, Database,
+  Prohibit, Database, CalendarX,
 } from '@phosphor-icons/react'
 import type { RecipientErrorKind } from '@/types/database'
 
@@ -122,6 +122,13 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
   },
 
   // ─ Compartilhados ──────────────────────────────────────────────────────
+  deduped_today: {
+    label: 'Já contatado hoje',
+    fullLabel: 'Lead já contatado hoje por outra campanha',
+    Icon: CalendarX,
+    tone: AMBER,
+    actionHint: 'Este lead já recebeu mensagem de outra campanha hoje via a mesma instância. Aguarde até amanhã ou use uma instância diferente.',
+  },
   rate_limited: {
     label: 'Limite atingido',
     fullLabel: 'Limite de envios do provedor atingido',

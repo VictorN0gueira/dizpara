@@ -17,15 +17,19 @@ const ALLOWED_ORIGINS = new Set([
   'https://dizpara.com.br',
   'https://www.dizpara.com.br',
   'https://app.dizpara.com',
-  // dev local
-  'http://localhost:5173',
-  'http://localhost:4173',
 ])
+
+function isAllowedOrigin(origin: string): boolean {
+  if (ALLOWED_ORIGINS.has(origin)) return true
+  // Aceita qualquer porta localhost em desenvolvimento
+  if (/^http:\/\/localhost(:\d+)?$/.test(origin)) return true
+  return false
+}
 
 /** Retorna headers CORS restritos à allowlist do app. */
 export function corsApp(req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') ?? ''
-  const allowedOrigin = ALLOWED_ORIGINS.has(origin) ? origin : 'https://dizpara.com.br'
+  const allowedOrigin = isAllowedOrigin(origin) ? origin : 'https://dizpara.com.br'
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Headers': 'authorization, content-type',
