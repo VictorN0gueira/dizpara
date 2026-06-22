@@ -153,72 +153,72 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
   const { data: groups = [] } = useQuery({
     queryKey: ['flow-groups', orgId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('groups')
         .select('id, name')
         .eq('org_id', orgId!)
         .order('name')
+      if (error) throw error
       return data ?? []
     },
     enabled: !!orgId,
-    staleTime: 60_000,
   })
 
   const { data: campaigns = [] } = useQuery({
     queryKey: ['flow-campaigns', orgId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('campaigns')
         .select('id, name')
         .eq('org_id', orgId!)
         .order('name')
+      if (error) throw error
       return data ?? []
     },
     enabled: !!orgId,
-    staleTime: 60_000,
   })
 
   const { data: waInstances = [] } = useQuery({
     queryKey: ['flow-wa-instances', orgId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('whatsapp_instances')
         .select('id, instance_name, status')
         .eq('org_id', orgId!)
         .order('instance_name')
+      if (error) throw error
       return data ?? []
     },
     enabled: !!orgId,
-    staleTime: 60_000,
   })
 
   const { data: emailConfigs = [] } = useQuery({
     queryKey: ['flow-email-configs', orgId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('email_configs')
         .select('id, name')
         .eq('org_id', orgId!)
         .order('name')
+      if (error) throw error
       return data ?? []
     },
     enabled: !!orgId,
-    staleTime: 60_000,
   })
 
   const { data: captureForms = [] } = useQuery({
     queryKey: ['flow-capture-forms', orgId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('capture_forms')
         .select('id, title, slug')
         .eq('org_id', orgId!)
         .eq('active', true)
         .order('title')
+      if (error) throw error
       return data ?? []
     },
     enabled: !!orgId,
-    staleTime: 60_000,
   })
 
   // ---- estado vazio ----
