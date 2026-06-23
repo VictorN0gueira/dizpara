@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
@@ -248,6 +248,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
   const meta =
     TRIGGER_NODES.find((n) => n.type === type) ??
     (type === 'action' ? { label: 'Ação', color: 'text-blue-700' } : null) ??
+    (type === 'ai_agent' ? { label: 'Agente de IA', color: 'text-violet-700' } : null) ??
     [...[{ type: 'logic_if', label: 'IF / Condição', color: 'text-violet-700' },
           { type: 'logic_switch', label: 'Switch', color: 'text-violet-700' },
           { type: 'logic_delay', label: 'Aguardar', color: 'text-slate-600' }]].find((n) => n.type === type)
@@ -278,6 +279,16 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
             captureForms={captureForms as { id: string; title: string; slug: string }[]}
             patch={patch}
           />
+        )}
+
+        {/* ---- AI AGENT node — direct config, no resource/operation dropdowns ---- */}
+        {type === 'ai_agent' && (
+          <div className="p-4">
+            <AiAgentConfigPanel
+              node={{ id: selectedNode.id, data: { payload: selectedNode.data?.payload as Record<string, unknown> ?? {} } }}
+              onChangeData={onChangeData}
+            />
+          </div>
         )}
 
         {/* ---- ACTION node ---- */}
@@ -577,6 +588,13 @@ function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfig
     patch({ operation: op, payload: {} })
   }
 
+  // Auto-select 'chat' for ai_agent (only one operation)
+  useEffect(() => {
+    if (resource === 'ai_agent' && !operation) {
+      patch({ operation: 'chat' as ActionOperation })
+    }
+  }, [resource, operation]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const operations = resource ? OPERATIONS_BY_RESOURCE[resource] : []
 
   return (
@@ -605,8 +623,8 @@ function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfig
         </div>
       </div>
 
-      {/* Operation selector */}
-      {resource && (
+      {/* Operation selector — hidden for ai_agent (single operation: chat) */}
+      {resource && resource !== 'ai_agent' && (
         <div className={fieldCls}>
           <label className={labelCls}>Operação</label>
           <CustomSelect

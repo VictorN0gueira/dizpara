@@ -108,7 +108,7 @@ export type ActionOperation =
 // Tipos de nodes lógicos
 export type LogicNodeType = 'logic_if' | 'logic_switch' | 'logic_delay'
 
-export type FlowNodeType = TriggerNodeType | 'action' | LogicNodeType
+export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | LogicNodeType
 
 // ============================================================
 // Dados específicos por tipo de node
@@ -307,14 +307,6 @@ export const ACTION_RESOURCES: { resource: ActionResource; label: string; icon: 
   { resource: 'whatsapp', label: 'WhatsApp', icon: 'WhatsappLogo', color: 'text-green-700', bgColor: 'bg-green-50', borderColor: 'border-green-300' },
   { resource: 'email', label: 'Email', icon: 'Envelope', color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-300' },
   { resource: 'http', label: 'HTTP', icon: 'Globe', color: 'text-cyan-700', bgColor: 'bg-cyan-50', borderColor: 'border-cyan-300' },
-  {
-    resource: 'ai_agent' as ActionResource,
-    label: 'Agente de IA',
-    icon: 'Robot',
-    color: 'text-violet-700',
-    bgColor: 'bg-violet-50',
-    borderColor: 'border-violet-300',
-  },
 ]
 
 export const LOGIC_NODES: NodeTypeMeta[] = [

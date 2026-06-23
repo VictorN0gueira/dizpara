@@ -10,76 +10,77 @@ type AiAgentData = {
   payload?: AiAgentPayload
 }
 
+const PROVIDER_STYLES: Record<string, { bg: string; text: string; initials: string }> = {
+  anthropic:  { bg: 'bg-orange-100',  text: 'text-orange-700', initials: 'AN' },
+  openai:     { bg: 'bg-emerald-100', text: 'text-emerald-700', initials: 'AI' },
+  gemini:     { bg: 'bg-blue-100',    text: 'text-blue-700',   initials: 'GM' },
+  groq:       { bg: 'bg-red-100',     text: 'text-red-700',    initials: 'GQ' },
+  openrouter: { bg: 'bg-purple-100',  text: 'text-purple-700', initials: 'OR' },
+  deepseek:   { bg: 'bg-teal-100',    text: 'text-teal-700',   initials: 'DS' },
+  grok:       { bg: 'bg-slate-100',   text: 'text-slate-700',  initials: 'XA' },
+}
+
 export function AiAgentNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as AiAgentData
   const payload = nodeData.payload ?? {}
   const provider = payload.provider ? getProvider(payload.provider) : undefined
-  const providerLabel = provider?.label ?? payload.provider ?? null
-  const modelLabel = payload.model_id ?? null
-  const systemPromptPreview = payload.system_prompt
-    ? payload.system_prompt.length > 40
-      ? payload.system_prompt.slice(0, 40) + '…'
-      : payload.system_prompt
+  const providerStyle = payload.provider ? PROVIDER_STYLES[payload.provider] : undefined
+  const modelShort = payload.model_id
+    ? payload.model_id.split('/').pop()?.split('-').slice(0, 3).join('-') ?? payload.model_id
     : null
 
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
   return (
-    <div
-      className={`
-        relative min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
-        bg-violet-50 border-violet-300
-        ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-offset-1 shadow-lg ring-violet-400' : 'hover:shadow-lg'}
-      `}
-    >
+    <div className="relative flex flex-col items-center">
       <NodeRunOverlay nodeId={id} />
 
-      {/* Handle de entrada (top) */}
       <Handle
         type="target"
         position={Position.Top}
         className="!w-3 !h-3 !bg-violet-400 !border-2 !border-white !shadow"
       />
 
-      {/* Header */}
-      <div className="flex items-center gap-2 px-3 pt-3 pb-1">
-        <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-violet-200">
-          <Robot size={15} weight="bold" className="text-violet-700" />
-        </div>
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-violet-700">
-          Agente de IA
-        </p>
-      </div>
+      <div
+        className={`
+          relative w-[132px] h-[132px] rounded-full border-2 border-violet-300 bg-violet-50
+          flex flex-col items-center justify-center gap-1 shadow-md transition-shadow
+          ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-offset-2 ring-violet-400 shadow-lg' : 'hover:shadow-lg'}
+        `}
+      >
+        {/* Provider logo */}
+        {providerStyle ? (
+          <div className={`w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm ${providerStyle.bg} ${providerStyle.text}`}>
+            {providerStyle.initials}
+          </div>
+        ) : (
+          <div className="w-11 h-11 rounded-full flex items-center justify-center bg-violet-200">
+            <Robot size={22} weight="bold" className="text-violet-600" />
+          </div>
+        )}
 
-      {/* Provider + Model */}
-      {(providerLabel || modelLabel) ? (
-        <div className="px-3 pb-2">
-          <p className="text-sm font-semibold truncate text-violet-900">
-            {providerLabel ?? 'Provedor'}
+        {/* Provider name */}
+        <div className="text-center px-2 max-w-full">
+          <p className="text-[11px] font-bold text-violet-900 leading-tight truncate w-[110px] text-center">
+            {provider?.label ?? 'Agente de IA'}
           </p>
-          {modelLabel && (
-            <p className="text-[11px] text-violet-600 truncate">{modelLabel}</p>
+          {modelShort && (
+            <p className="text-[9px] text-violet-500 truncate w-[110px] text-center leading-tight">
+              {modelShort}
+            </p>
+          )}
+          {!provider && (
+            <p className="text-[9px] text-violet-400 italic text-center">configurar…</p>
           )}
         </div>
-      ) : (
-        <div className="px-3 pb-2">
-          <p className="text-sm font-semibold text-violet-400 italic">Não configurado</p>
-        </div>
-      )}
+      </div>
 
-      {/* System prompt preview */}
-      {systemPromptPreview && (
-        <div className="px-3 pb-3">
-          <p className="text-[11px] rounded-md px-2 py-1 truncate text-violet-700 bg-violet-200">
-            {systemPromptPreview}
-          </p>
-        </div>
-      )}
+      {/* Label below circle */}
+      <div className="mt-1 px-1 py-0.5 rounded-md bg-violet-100 border border-violet-200">
+        <p className="text-[9px] font-semibold text-violet-600 uppercase tracking-wider">Agente de IA</p>
+      </div>
 
-      {!systemPromptPreview && <div className="pb-3" />}
-
-      {/* Handle de saída (bottom) */}
       <Handle
         type="source"
         position={Position.Bottom}
