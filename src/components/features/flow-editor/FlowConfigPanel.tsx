@@ -6,6 +6,7 @@ import { CustomSelect } from '@/components/ui/custom-select'
 import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe, Robot,
 } from '@phosphor-icons/react'
+import { AiAgentConfigPanel } from './AiAgentConfigPanel'
 import {
   type FlowNode,
   type ActionResource,
@@ -289,6 +290,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
             waInstances={waInstances as { id: string; instance_name: string; status: string }[]}
             emailConfigs={emailConfigs as { id: string; name: string }[]}
             patch={patch}
+            onChangeData={onChangeData}
           />
         )}
 
@@ -481,6 +483,7 @@ type ActionPanelProps = {
   waInstances: { id: string; instance_name: string; status: string }[]
   emailConfigs: { id: string; name: string }[]
   patch: (partial: Partial<FlowNode['data']>) => void
+  onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
 }
 
 // ============================================================
@@ -556,7 +559,7 @@ function KVEditor({
 
 // ============================================================
 
-function ActionPanel({ data, groups, campaigns, waInstances, emailConfigs, patch }: ActionPanelProps) {
+function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfigs, patch, onChangeData }: ActionPanelProps) {
   const resource = data.resource
   const operation = data.operation
   const payload = data.payload ?? {}
@@ -619,6 +622,7 @@ function ActionPanel({ data, groups, campaigns, waInstances, emailConfigs, patch
       {/* Payload fields */}
       {resource && operation && (
         <ActionPayloadFields
+          nodeId={nodeId}
           resource={resource}
           operation={operation}
           payload={payload}
@@ -627,6 +631,7 @@ function ActionPanel({ data, groups, campaigns, waInstances, emailConfigs, patch
           waInstances={waInstances}
           emailConfigs={emailConfigs}
           patchPayload={patchPayload}
+          onChangeData={onChangeData}
         />
       )}
     </>
@@ -654,6 +659,7 @@ function ResourceIcon({ resource }: { resource: ActionResource }) {
 // ============================================================
 
 type PayloadFieldsProps = {
+  nodeId: string
   resource: ActionResource
   operation: ActionOperation
   payload: Record<string, unknown>
@@ -662,9 +668,11 @@ type PayloadFieldsProps = {
   waInstances: { id: string; instance_name: string; status: string }[]
   emailConfigs: { id: string; name: string }[]
   patchPayload: (p: Record<string, unknown>) => void
+  onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
 }
 
 function ActionPayloadFields({
+  nodeId,
   resource,
   operation,
   payload,
@@ -673,6 +681,7 @@ function ActionPayloadFields({
   waInstances,
   emailConfigs,
   patchPayload,
+  onChangeData,
 }: PayloadFieldsProps) {
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const waRef = useRef<HTMLTextAreaElement>(null)
@@ -1222,6 +1231,16 @@ function ActionPayloadFields({
           />
         </div>
       </>
+    )
+  }
+
+  // ai_agent + chat
+  if (resource === 'ai_agent' && operation === 'chat') {
+    return (
+      <AiAgentConfigPanel
+        node={{ id: nodeId, data: { payload } }}
+        onChangeData={onChangeData}
+      />
     )
   }
 
