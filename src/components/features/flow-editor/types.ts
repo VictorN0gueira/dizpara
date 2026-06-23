@@ -108,7 +108,7 @@ export type ActionOperation =
 // Tipos de nodes lógicos
 export type LogicNodeType = 'logic_if' | 'logic_switch' | 'logic_delay'
 
-export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | LogicNodeType
+export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | 'llm_model' | LogicNodeType
 
 // ============================================================
 // Dados específicos por tipo de node
@@ -391,13 +391,17 @@ export const FLOW_VARS = [
 ]
 
 export interface AiAgentPayload {
-  credential_id?: string
-  provider?: string
-  model_id?: string
   system_prompt?: string
   user_message?: string
   max_history_turns?: number
-  max_tokens?: number
+}
+
+export interface LlmModelPayload {
+  provider?: string
+  credential_id?: string
+  model_id?: string
+  custom_model?: string
   temperature?: number
+  max_tokens?: number
   timeout_sec?: number
 }

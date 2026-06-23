@@ -54,6 +54,7 @@ type FlowEdge = {
   source: string
   sourceHandle?: string | null
   target: string
+  targetHandle?: string | null
 }
 
 type FlowAutomation = {
@@ -488,6 +489,11 @@ async function traverseGraph(
 
     if (nodeType === 'action') {
       await executeActionNode(supabase, currentNode, lead, orgId, flowId, nodesLog, nodeStart)
+    } else if (nodeType === 'ai_agent') {
+      await executeAiAgentNode(supabase, currentNode, nodes, edges, lead, orgId, flowId, nodesLog, nodeStart)
+    } else if (nodeType === 'llm_model') {
+      // llm_model nodes are sub-nodes; they don't execute directly in the flow graph
+      nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'skipped', duration_ms: Date.now() - nodeStart })
     } else if (nodeType === 'logic_if') {
       nextHandleId = evaluateIfNode(currentNode, lead) ? 'yes' : 'no'
       nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, output: { branch: nextHandleId } })
@@ -870,6 +876,146 @@ async function executeActionNode(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     nodesLog.push({ node_id: node.id, type: 'action', status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
+    throw err
+  }
+}
+
+async function executeAiAgentNode(
+  supabase: ReturnType<typeof createClient>,
+  node: FlowNode,
+  nodes: FlowNode[],
+  edges: FlowEdge[],
+  lead: Lead,
+  orgId: string,
+  flowId: string,
+  nodesLog: NodeLog[],
+  nodeStart: number,
+) {
+  const d = node.data
+  const payload = (d.payload ?? {}) as Record<string, unknown>
+
+  const interpolate = (text: string) => text
+    .replace(/\{nome\}/g, lead.name)
+    .replace(/\{email\}/g, lead.email ?? '')
+    .replace(/\{telefone\}/g, lead.phone ?? '')
+    .replace(/\{status\}/g, lead.status)
+    .replace(/\{score\}/g, String(lead.lead_score ?? 0))
+    .replace(/\{tags\}/g, (lead.tags ?? []).join(', '))
+    .replace(/\{ai_response\}/g, ((lead as Record<string, unknown>).ai_response as string) ?? '')
+    .replace(/\{ai_model\}/g, ((lead as Record<string, unknown>).ai_model as string) ?? '')
+
+  try {
+    // Find connected llm_model node via edges (targetHandle === 'model')
+    const modelEdge = edges.find(
+      (e: FlowEdge) => e.target === node.id && e.targetHandle === 'model'
+    )
+
+    // Fallback: support legacy ai_agent nodes (pre-refactor) that store model config in own payload
+    let provider: string
+    let credentialId: string
+    let modelId: string
+    let temperature: number
+    let maxTokens: number
+    let timeoutSec: number
+
+    if (modelEdge) {
+      const modelNode = nodes.find(
+        (n: FlowNode) => n.id === modelEdge.source && n.type === 'llm_model'
+      )
+      if (!modelNode) {
+        throw new Error('Nó Modelo de IA não encontrado ou tipo inválido')
+      }
+      const mp = (modelNode.data?.payload ?? {}) as Record<string, unknown>
+      provider = String(mp.provider ?? 'anthropic')
+      credentialId = String(mp.credential_id ?? '')
+      modelId = String(mp.model_id ?? '')
+      temperature = Math.max(0, Math.min(1, Number(mp.temperature ?? 0.7)))
+      maxTokens = Math.min(Number(mp.max_tokens ?? 1000), 4000)
+      timeoutSec = Math.min(Number(mp.timeout_sec ?? 30), 60)
+    } else {
+      // Legacy: payload lives on the ai_agent node itself
+      provider = String(payload.provider ?? 'anthropic')
+      credentialId = String(payload.credential_id ?? '')
+      modelId = String(payload.model_id ?? '')
+      temperature = Math.max(0, Math.min(1, Number(payload.temperature ?? 0.7)))
+      maxTokens = Math.min(Number(payload.max_tokens ?? 1000), 4000)
+      timeoutSec = Math.min(Number(payload.timeout_sec ?? 30), 60)
+    }
+
+    const systemPrompt = interpolate(String(payload.system_prompt ?? ''))
+    const userMessage = interpolate(String(payload.user_message ?? lead.name ?? ''))
+    if (!userMessage.trim()) throw new Error('Mensagem do usuário está vazia — configure o campo "Mensagem do lead" no nó')
+
+    const MAX_AI_HISTORY_TURNS = 20
+    const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), MAX_AI_HISTORY_TURNS)
+
+    if (!credentialId) throw new Error('Credencial de IA não configurada — conecte um nó Modelo de IA')
+    if (!modelId) throw new Error('Modelo de IA não configurado — conecte um nó Modelo de IA')
+
+    // Validate credential belongs to this org — prevents cross-org key use
+    const { data: apiKeyData } = await supabase.rpc('get_ai_agent_key', {
+      p_credential_id: credentialId,
+      p_org_id: orgId,
+    })
+    if (!apiKeyData) throw new Error('Credencial não encontrada para esta organização')
+
+    // Load history — fully isolated per (org_id, flow_id, node_id, lead_id)
+    const history = await loadAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, maxHistoryTurns)
+
+    // Call provider with timeout — each node gets its own AbortController
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutSec * 1000)
+
+    let aiResult: { text: string; model: string; tokens: number }
+    try {
+      aiResult = await callAiProvider({
+        provider,
+        modelId,
+        apiKey: apiKeyData as string,
+        systemPrompt,
+        history,
+        userMessage,
+        maxTokens,
+        temperature,
+        signal: controller.signal,
+      })
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') {
+        throw new Error(`AI Agent timeout após ${timeoutSec}s`)
+      }
+      throw err
+    } finally {
+      clearTimeout(timer)
+    }
+
+    if (!aiResult.text.trim()) {
+      throw new Error(`${provider} retornou resposta vazia`)
+    }
+
+    // Save history (API key never stored — only messages)
+    await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens)
+
+    // Make ai_response available as a flow variable for downstream nodes
+    if (lead && typeof lead === 'object') {
+      (lead as Record<string, unknown>).ai_response = aiResult.text
+      ;(lead as Record<string, unknown>).ai_model = aiResult.model
+    }
+
+    // Log — NEVER include apiKey in nodesLog output
+    nodesLog.push({
+      node_id: node.id,
+      type: 'ai_agent',
+      status: 'success',
+      duration_ms: Date.now() - nodeStart,
+      output: {
+        model: aiResult.model,
+        tokens_used: aiResult.tokens,
+        ai_response_preview: aiResult.text.slice(0, 100),
+      },
+    })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    nodesLog.push({ node_id: node.id, type: 'ai_agent', status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
     throw err
   }
 }

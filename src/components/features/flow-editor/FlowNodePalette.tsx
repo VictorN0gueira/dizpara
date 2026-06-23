@@ -2,7 +2,7 @@ import {
   UserPlus, ArrowsLeftRight, Tag, ChatCircle, ClipboardText,
   UsersThree, MegaphoneSimple, ArrowBendUpLeft, Clock, Play,
   User, Envelope, Globe, WhatsappLogo,
-  GitBranch, ArrowsSplit, Timer, Robot,
+  GitBranch, ArrowsSplit, Timer, Robot, Cpu,
 } from '@phosphor-icons/react'
 import { TRIGGER_NODES, LOGIC_NODES, ACTION_RESOURCES } from './types'
 
@@ -10,7 +10,7 @@ const PHOSPHOR_ICONS: Record<string, React.ElementType> = {
   UserPlus, ArrowsLeftRight, Tag, ChatCircle, ClipboardText,
   UsersThree, MegaphoneSimple, ArrowBendUpLeft, Clock, Play,
   User, Envelope, Globe, WhatsappLogo,
-  GitBranch, ArrowsSplit, Timer, Robot,
+  GitBranch, ArrowsSplit, Timer, Robot, Cpu,
 }
 
 function PaletteItem({
@@ -25,6 +25,7 @@ function PaletteItem({
   type: string
   resource?: string
   label: string
+  description?: string
   icon: string
   color: string
   bgColor: string
@@ -122,10 +123,20 @@ export function FlowNodePalette() {
           <PaletteItem
             type="ai_agent"
             label="Agente de IA"
+            description="Orquestrador"
             icon="Robot"
             color="text-violet-600"
             bgColor="bg-violet-50"
             borderColor="border-violet-200"
+          />
+          <PaletteItem
+            type="llm_model"
+            label="Modelo de IA"
+            description="LLM Provider"
+            icon="Cpu"
+            color="text-blue-600"
+            bgColor="bg-blue-50"
+            borderColor="border-blue-200"
           />
         </Section>
       </div>

@@ -7,6 +7,7 @@ import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe, Robot,
 } from '@phosphor-icons/react'
 import { AiAgentConfigPanel } from './AiAgentConfigPanel'
+import { LlmModelConfigPanel } from './LlmModelConfigPanel'
 import {
   type FlowNode,
   type ActionResource,
@@ -249,6 +250,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
     TRIGGER_NODES.find((n) => n.type === type) ??
     (type === 'action' ? { label: 'Ação', color: 'text-blue-700' } : null) ??
     (type === 'ai_agent' ? { label: 'Agente de IA', color: 'text-violet-700' } : null) ??
+    (type === 'llm_model' ? { label: 'Modelo de IA', color: 'text-blue-600' } : null) ??
     [...[{ type: 'logic_if', label: 'IF / Condição', color: 'text-violet-700' },
           { type: 'logic_switch', label: 'Switch', color: 'text-violet-700' },
           { type: 'logic_delay', label: 'Aguardar', color: 'text-slate-600' }]].find((n) => n.type === type)
@@ -281,10 +283,20 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
           />
         )}
 
-        {/* ---- AI AGENT node — direct config, no resource/operation dropdowns ---- */}
+        {/* ---- AI AGENT node — system prompt + user message + history ---- */}
         {type === 'ai_agent' && (
           <div className="p-4">
             <AiAgentConfigPanel
+              node={{ id: selectedNode.id, data: { payload: selectedNode.data?.payload as Record<string, unknown> ?? {} } }}
+              onChangeData={onChangeData}
+            />
+          </div>
+        )}
+
+        {/* ---- LLM MODEL node — provider + credential + model + advanced ---- */}
+        {type === 'llm_model' && (
+          <div className="p-4">
+            <LlmModelConfigPanel
               node={{ id: selectedNode.id, data: { payload: selectedNode.data?.payload as Record<string, unknown> ?? {} } }}
               onChangeData={onChangeData}
             />

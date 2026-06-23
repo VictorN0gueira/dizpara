@@ -1,90 +1,95 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { Robot } from '@phosphor-icons/react'
-import { getProvider } from '../ai-providers'
 import { NodeRunOverlay } from './NodeRunOverlay'
 import { useFlowRun, nodeRunRing } from '../FlowRunContext'
-import type { AiAgentPayload } from '../types'
-
-type AiAgentData = {
-  label?: string
-  payload?: AiAgentPayload
-}
-
-const PROVIDER_STYLES: Record<string, { bg: string; text: string; initials: string }> = {
-  anthropic:  { bg: 'bg-orange-100',  text: 'text-orange-700', initials: 'AN' },
-  openai:     { bg: 'bg-emerald-100', text: 'text-emerald-700', initials: 'AI' },
-  gemini:     { bg: 'bg-blue-100',    text: 'text-blue-700',   initials: 'GM' },
-  groq:       { bg: 'bg-red-100',     text: 'text-red-700',    initials: 'GQ' },
-  openrouter: { bg: 'bg-purple-100',  text: 'text-purple-700', initials: 'OR' },
-  deepseek:   { bg: 'bg-teal-100',    text: 'text-teal-700',   initials: 'DS' },
-  grok:       { bg: 'bg-slate-100',   text: 'text-slate-700',  initials: 'XA' },
-}
 
 export function AiAgentNode({ id, data, selected }: NodeProps) {
-  const nodeData = data as unknown as AiAgentData
-  const payload = nodeData.payload ?? {}
-  const provider = payload.provider ? getProvider(payload.provider) : undefined
-  const providerStyle = payload.provider ? PROVIDER_STYLES[payload.provider] : undefined
-  const modelShort = payload.model_id
-    ? payload.model_id.split('/').pop()?.split('-').slice(0, 3).join('-') ?? payload.model_id
-    : null
-
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
+  // Suppress unused warning — data is part of NodeProps
+  void data
+
   return (
-    <div className="relative flex flex-col items-center">
+    <div className="relative w-[220px]">
       <NodeRunOverlay nodeId={id} />
 
+      {/* Flow input — top */}
       <Handle
         type="target"
         position={Position.Top}
-        className="!w-3 !h-3 !bg-violet-400 !border-2 !border-white !shadow"
+        id="input"
+        className="!w-3 !h-3 !bg-slate-500 !border-2 !border-white !shadow"
       />
 
+      {/* Card */}
       <div
         className={`
-          relative w-[132px] h-[132px] rounded-full border-2 border-violet-300 bg-violet-50
-          flex flex-col items-center justify-center gap-1 shadow-md transition-shadow
-          ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-offset-2 ring-violet-400 shadow-lg' : 'hover:shadow-lg'}
+          rounded-xl bg-[#1a1a2e] border shadow-xl overflow-hidden
+          ${runStatus ? nodeRunRing(runStatus) : selected
+            ? 'border-violet-500 ring-1 ring-violet-500/50'
+            : 'border-slate-700/80 hover:border-slate-600'}
         `}
       >
-        {/* Provider logo */}
-        {providerStyle ? (
-          <div className={`w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm ${providerStyle.bg} ${providerStyle.text}`}>
-            {providerStyle.initials}
+        {/* Header */}
+        <div className="flex items-center gap-2.5 px-3 py-2.5 border-b border-slate-700/50 bg-[#16213e]">
+          <div className="w-8 h-8 rounded-lg bg-violet-900/60 border border-violet-700/40 flex items-center justify-center shrink-0">
+            <Robot size={16} weight="bold" className="text-violet-400" />
           </div>
-        ) : (
-          <div className="w-11 h-11 rounded-full flex items-center justify-center bg-violet-200">
-            <Robot size={22} weight="bold" className="text-violet-600" />
+          <div className="min-w-0">
+            <p className="text-[9px] text-slate-500 uppercase tracking-widest font-medium">Agente</p>
+            <p className="text-sm font-semibold text-white leading-tight truncate">Agente de IA</p>
           </div>
-        )}
+        </div>
 
-        {/* Provider name */}
-        <div className="text-center px-2 max-w-full">
-          <p className="text-[11px] font-bold text-violet-900 leading-tight truncate w-[110px] text-center">
-            {provider?.label ?? 'Agente de IA'}
-          </p>
-          {modelShort && (
-            <p className="text-[9px] text-violet-500 truncate w-[110px] text-center leading-tight">
-              {modelShort}
+        {/* Port labels row */}
+        <div className="grid grid-cols-3 gap-0 px-0 pt-2.5 pb-5">
+          <div className="flex flex-col items-center gap-0.5 px-1">
+            <p className="text-[9px] font-medium text-blue-400 text-center leading-tight">
+              Modelo de IA<span className="text-red-400">*</span>
             </p>
-          )}
-          {!provider && (
-            <p className="text-[9px] text-violet-400 italic text-center">configurar…</p>
-          )}
+            <div className="w-2 h-2 rounded-sm bg-blue-600/60 border border-blue-500/60 mt-0.5" />
+          </div>
+          <div className="flex flex-col items-center gap-0.5 px-1">
+            <p className="text-[9px] font-medium text-emerald-400 text-center leading-tight">Memória</p>
+            <div className="w-2 h-2 rounded-sm bg-emerald-600/40 border border-emerald-500/40 mt-0.5" />
+          </div>
+          <div className="flex flex-col items-center gap-0.5 px-1">
+            <p className="text-[9px] font-medium text-amber-400 text-center leading-tight">Ferramentas</p>
+            <div className="w-2 h-2 rounded-sm bg-amber-600/40 border border-amber-500/40 mt-0.5" />
+          </div>
         </div>
       </div>
 
-      {/* Label below circle */}
-      <div className="mt-1 px-1 py-0.5 rounded-md bg-violet-100 border border-violet-200">
-        <p className="text-[9px] font-semibold text-violet-600 uppercase tracking-wider">Agente de IA</p>
-      </div>
+      {/* Sub-node target handles — bottom, one per column */}
+      <Handle
+        type="target"
+        position={Position.Bottom}
+        id="model"
+        style={{ left: '16.5%' }}
+        className="!w-3 !h-3 !bg-blue-500 !border-2 !border-white !shadow"
+      />
+      <Handle
+        type="target"
+        position={Position.Bottom}
+        id="memory"
+        style={{ left: '50%' }}
+        className="!w-3 !h-3 !bg-emerald-500 !border-2 !border-white !shadow"
+      />
+      <Handle
+        type="target"
+        position={Position.Bottom}
+        id="tools"
+        style={{ left: '83.5%' }}
+        className="!w-3 !h-3 !bg-amber-500 !border-2 !border-white !shadow"
+      />
 
+      {/* Flow output — right */}
       <Handle
         type="source"
-        position={Position.Bottom}
-        className="!w-3 !h-3 !bg-violet-400 !border-2 !border-white !shadow"
+        position={Position.Right}
+        id="output"
+        className="!w-3 !h-3 !bg-slate-400 !border-2 !border-white !shadow"
       />
     </div>
   )

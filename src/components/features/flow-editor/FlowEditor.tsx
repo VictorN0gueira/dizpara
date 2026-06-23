@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import { TriggerNode } from './nodes/TriggerNode'
 import { ActionNode } from './nodes/ActionNode'
 import { AiAgentNode } from './nodes/AiAgentNode'
+import { LlmModelNode } from './nodes/LlmModelNode'
 import { IfNode } from './nodes/IfNode'
 import { SwitchNode } from './nodes/SwitchNode'
 import { DelayNode } from './nodes/DelayNode'
@@ -45,6 +46,7 @@ const NODE_TYPES = {
   // Actions
   action: ActionNode,
   ai_agent: AiAgentNode,
+  llm_model: LlmModelNode,
   // Logic
   logic_if: IfNode,
   logic_switch: SwitchNode,
@@ -142,18 +144,25 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         data:
           type === 'action'
             ? { label: 'Ação', resource: actionResource, operation: DEFAULT_OP[actionResource] ?? 'update_field', payload: {} }
+            : type === 'llm_model'
+              ? {
+                  label: 'Modelo de IA',
+                  payload: {
+                    provider: '',
+                    credential_id: '',
+                    model_id: '',
+                    temperature: 0.7,
+                    max_tokens: 1000,
+                    timeout_sec: 30,
+                  },
+                }
             : type === 'ai_agent'
               ? {
                   label: 'Agente de IA',
                   payload: {
-                    provider: 'anthropic',
-                    model_id: 'claude-sonnet-4-6',
                     system_prompt: '',
                     user_message: '{nome}',
                     max_history_turns: 10,
-                    max_tokens: 1000,
-                    temperature: 0.7,
-                    timeout_sec: 30,
                   },
                 }
               : type === 'logic_if'
