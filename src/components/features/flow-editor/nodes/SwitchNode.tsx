@@ -2,7 +2,10 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { ArrowsSplit } from '@phosphor-icons/react'
 import type { SwitchNodeData } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
-import { useFlowRun, nodeRunRing } from '../FlowRunContext'
+import { useFlowRun } from '../FlowRunContext'
+import { NodeCard } from './NodeCard'
+
+const ACCENT = '#7c3aed'
 
 export function SwitchNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as SwitchNodeData
@@ -11,94 +14,102 @@ export function SwitchNode({ id, data, selected }: NodeProps) {
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
-  // Limita handles a 4 cases + default (espelhando o display)
   const visibleCases = cases.slice(0, 4)
   const totalHandles = visibleCases.length + 1
 
   return (
-    <div
-      className={`
-        relative min-w-[200px] max-w-[260px] rounded-xl border-2 shadow-md transition-shadow
-        bg-violet-50 border-violet-300
-        ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
-      `}
-    >
+    <NodeCard accentColor={ACCENT} selected={selected} runStatus={runStatus} minWidth={200} maxWidth={260}>
       <NodeRunOverlay nodeId={id} />
 
-      {/* Handle de entrada (top) */}
       <Handle
         type="target"
         position={Position.Top}
-        className="!w-3 !h-3 !bg-violet-400 !border-2 !border-white !shadow"
+        className="!w-3 !h-3 !border-2 !border-white dark:!border-slate-900 !shadow"
+        style={{ background: ACCENT }}
       />
 
       {/* Header */}
-      <div className="flex items-center gap-2 px-3 pt-3 pb-2">
-        <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-violet-200">
-          <ArrowsSplit size={15} weight="bold" className="text-violet-700" />
+      <div className="flex items-center gap-2.5 px-3 pt-3 pb-2.5">
+        <div
+          className="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
+          style={{ background: 'rgba(124,58,237,0.12)', border: '1px solid rgba(124,58,237,0.25)' }}
+        >
+          <ArrowsSplit size={17} weight="bold" style={{ color: ACCENT }} />
         </div>
-        <div>
-          <p className="text-[10px] font-semibold text-violet-600 uppercase tracking-wide leading-none mb-0.5">
+        <div className="flex-1 min-w-0">
+          <p
+            className="text-[9px] font-bold uppercase tracking-[0.12em] leading-none mb-0.5"
+            style={{ color: ACCENT }}
+          >
             Lógica
           </p>
-          <p className="text-sm font-semibold text-violet-900">
+          <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100 leading-tight">
             Switch
           </p>
         </div>
       </div>
 
+      {/* Divider */}
+      <div className="mx-3 h-px bg-slate-100 dark:bg-slate-700/50" />
+
       {/* Campo */}
       {field && (
-        <div className="px-3 pb-1">
-          <p className="text-[11px] text-violet-600">
-            Campo: <span className="font-semibold">{field}</span>
+        <div className="px-3 pt-2 pb-0">
+          <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+            campo: <span className="font-semibold text-slate-700 dark:text-slate-200">{field}</span>
           </p>
         </div>
       )}
 
-      {/* Cases */}
-      <div className="px-3 pb-3 space-y-1">
+      {/* Cases como pills */}
+      <div className="px-3 py-2 flex flex-wrap gap-1">
         {visibleCases.map((c, i) => (
-          <div key={`case_${i}_${c.value}`} className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-violet-700 bg-violet-100 rounded px-2 py-0.5 truncate flex-1">
-              {c.label || c.value}
-            </span>
-            <span className="text-[9px] text-violet-400 font-mono">
-              /{i + 1}
-            </span>
-          </div>
+          <span
+            key={`${c.value}_${i}`}
+            className="inline-flex items-center text-[10px] font-medium rounded-md px-1.5 py-0.5 max-w-[92px] truncate"
+            style={{
+              background: 'rgba(124,58,237,0.08)',
+              border: '1px solid rgba(124,58,237,0.18)',
+              color: ACCENT,
+            }}
+          >
+            {c.label || c.value}
+          </span>
         ))}
         {cases.length > 4 && (
-          <p className="text-[10px] text-violet-400">
-            +{cases.length - 4} mais…
-          </p>
+          <span className="text-[10px] text-slate-400 dark:text-slate-500 self-center">
+            +{cases.length - 4}…
+          </span>
         )}
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          <span className="text-[10px] text-slate-500 bg-slate-100 rounded px-2 py-0.5 truncate flex-1">
-            default
-          </span>
-          <span className="text-[9px] text-slate-400 font-mono">
-            /d
-          </span>
-        </div>
+        <span
+          className="inline-flex items-center text-[10px] font-medium rounded-md px-1.5 py-0.5"
+          style={{
+            background: 'rgba(100,116,139,0.08)',
+            border: '1px solid rgba(100,116,139,0.18)',
+            color: '#64748b',
+          }}
+        >
+          default
+        </span>
       </div>
 
-      {/* Handles de saída — limitados a 4 cases + default, espaçados uniformemente */}
+      {/* Handles de saída */}
       {[...visibleCases, { id: undefined, value: 'default', label: 'default' }].map((c, i) => {
         const handleId = i < visibleCases.length ? (c.id ?? `case_${i}`) : 'default'
         return (
-        <Handle
-          key={handleId}
-          type="source"
-          position={Position.Bottom}
-          id={handleId}
-          style={{
-            left: `${((i + 1) / (totalHandles + 1)) * 100}%`,
-          }}
-          className="!w-3 !h-3 !bg-violet-400 !border-2 !border-white !shadow"
-        />
+          <Handle
+            key={handleId}
+            type="source"
+            position={Position.Bottom}
+            id={handleId}
+            style={{
+              left: `${((i + 1) / (totalHandles + 1)) * 100}%`,
+              background: i < visibleCases.length ? ACCENT : '#64748b',
+            }}
+            className="!w-3 !h-3 !border-2 !border-white dark:!border-slate-900 !shadow"
+          />
         )
       })}
-    </div>
+    </NodeCard>
   )
 }
