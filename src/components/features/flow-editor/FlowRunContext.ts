@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-export type NodeRunStatus = 'running' | 'success' | 'error' | 'skipped'
+export type NodeRunStatus = 'running' | 'success' | 'error' | 'skipped' | 'pending'
 
 type FlowRunContextValue = {
   nodeStatuses: Record<string, NodeRunStatus>

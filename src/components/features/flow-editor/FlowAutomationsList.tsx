@@ -68,7 +68,7 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
         .eq('org_id', orgId!)
         .order('created_at', { ascending: false })
       if (error) throw error
-      return (data ?? []) as FlowAutomation[]
+      return (data ?? []) as unknown as FlowAutomation[]
     },
     enabled: !!orgId,
     staleTime: 30_000,

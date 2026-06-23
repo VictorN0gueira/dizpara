@@ -109,7 +109,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
           .single()
 
         if (run?.nodes_log && Array.isArray(run.nodes_log)) {
-          onRunComplete(run.nodes_log as FlowNodeLog[])
+          onRunComplete(run.nodes_log as unknown as FlowNodeLog[])
         }
       }
 

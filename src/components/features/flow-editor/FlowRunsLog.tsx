@@ -183,7 +183,7 @@ export default function FlowRunsLog({ flowId, orgId }: Props) {
         .order('started_at', { ascending: false })
         .limit(200)
       if (error) throw error
-      return (data ?? []) as FlowRun[]
+      return (data ?? []) as unknown as FlowRun[]
     },
     staleTime: 10_000,
   })

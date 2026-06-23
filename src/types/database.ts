@@ -586,6 +586,38 @@ export interface DbLeadSearchHistory {
   searched_at: string
 }
 
+export interface DbFlowAutomation {
+  id: string
+  org_id: string
+  created_by: string | null
+  name: string
+  description: string | null
+  enabled: boolean
+  nodes: unknown[]
+  edges: unknown[]
+  viewport: Record<string, unknown>
+  trigger_type: string | null
+  trigger_types: string[] | null
+  run_count: number
+  last_run_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DbFlowAutomationRun {
+  id: string
+  flow_id: string
+  org_id: string
+  lead_id: string | null
+  triggered_by: string
+  status: 'running' | 'success' | 'error' | 'skipped' | 'pending'
+  error_msg: string | null
+  started_at: string
+  finished_at: string | null
+  duration_ms: number | null
+  nodes_log: unknown[]
+}
+
 // ── TableDef helper ───────────────────────────────────────────────────────────
 
 type TableDef<R, I, U> = {
@@ -755,6 +787,16 @@ export interface Database {
         DbAdminAuditLog,
         Omit<DbAdminAuditLog, 'id' | 'created_at'>,
         Partial<Omit<DbAdminAuditLog, 'id' | 'created_at'>>
+      >
+      flow_automations: TableDef<
+        DbFlowAutomation,
+        Partial<Omit<DbFlowAutomation, 'id' | 'created_at' | 'updated_at' | 'run_count'>>,
+        Partial<Omit<DbFlowAutomation, 'id' | 'created_at'>>
+      >
+      flow_automation_runs: TableDef<
+        DbFlowAutomationRun,
+        Omit<DbFlowAutomationRun, 'id' | 'started_at'>,
+        Partial<Omit<DbFlowAutomationRun, 'id' | 'started_at'>>
       >
     }
     Views: Record<string, never>
