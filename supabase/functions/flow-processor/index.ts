@@ -436,7 +436,11 @@ async function executeFlow(
 
     await traverseGraph(supabase, nodes, edges, triggerNode.id, lead, event_data, nodesLog, flow.org_id, flow.id, 0)
 
-    await finalizeRun(supabase, runId, flow.id, 'success', nodesLog, startedAt)
+    // Se qualquer nó terminou com erro, o run inteiro é marcado como erro
+    const failedNode = nodesLog.find(n => n.status === 'error')
+    const runFinalStatus = failedNode ? 'error' : 'success'
+    const runFinalError = failedNode ? failedNode.error : undefined
+    await finalizeRun(supabase, runId, flow.id, runFinalStatus, nodesLog, startedAt, runFinalError)
   } catch (err) {
     if (err instanceof DelayScheduledError) {
       if (runId) {
