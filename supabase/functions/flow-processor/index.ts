@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
+import { loadAiHistory, saveAiHistory, callAiProvider } from './ai-agent-handler.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -391,7 +392,7 @@ async function executeFlow(
       return
     }
 
-    await traverseGraph(supabase, nodes, edges, triggerNode.id, lead, event_data, nodesLog, flow.org_id, 0)
+    await traverseGraph(supabase, nodes, edges, triggerNode.id, lead, event_data, nodesLog, flow.org_id, flow.id, 0)
 
     await finalizeRun(supabase, runId, flow.id, 'success', nodesLog, startedAt)
   } catch (err) {
@@ -460,6 +461,7 @@ async function traverseGraph(
   eventData: Record<string, unknown>,
   nodesLog: NodeLog[],
   orgId: string,
+  flowId: string,
   depth: number,
   visitedPath: Set<string> = new Set(),
 ) {
@@ -476,7 +478,7 @@ async function traverseGraph(
   if (nodeType.startsWith('trigger_')) {
     const nextEdges = edges.filter(e => e.source === currentNodeId)
     for (const edge of nextEdges) {
-      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, depth + 1, new Set(visitedPath))
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, flowId, depth + 1, new Set(visitedPath))
     }
     return
   }
@@ -485,7 +487,7 @@ async function traverseGraph(
     let nextHandleId: string | null = null
 
     if (nodeType === 'action') {
-      await executeActionNode(supabase, currentNode, lead, orgId, nodesLog, nodeStart)
+      await executeActionNode(supabase, currentNode, lead, orgId, flowId, nodesLog, nodeStart)
     } else if (nodeType === 'logic_if') {
       nextHandleId = evaluateIfNode(currentNode, lead) ? 'yes' : 'no'
       nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, output: { branch: nextHandleId } })
@@ -512,7 +514,7 @@ async function traverseGraph(
       : edges.filter(e => e.source === currentNodeId)
 
     for (const edge of nextEdges) {
-      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, depth + 1, new Set(visitedPath))
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, flowId, depth + 1, new Set(visitedPath))
     }
   } catch (err) {
     // BUG-3 FIX: re-propagar DelayScheduledError em vez de engoli-lo no catch do traverseGraph
@@ -527,6 +529,7 @@ async function executeActionNode(
   node: FlowNode,
   lead: Lead,
   orgId: string,
+  flowId: string,
   nodesLog: NodeLog[],
   nodeStart: number,
 ) {
@@ -542,6 +545,8 @@ async function executeActionNode(
     .replace(/\{status\}/g, lead.status)
     .replace(/\{score\}/g, String(lead.lead_score ?? 0))
     .replace(/\{tags\}/g, (lead.tags ?? []).join(', '))
+    .replace(/\{ai_response\}/g, ((lead as Record<string, unknown>).ai_response as string) ?? '')
+    .replace(/\{ai_model\}/g, ((lead as Record<string, unknown>).ai_model as string) ?? '')
 
   try {
     if (resource === 'lead') {
@@ -776,6 +781,81 @@ async function executeActionNode(
         status: resp.ok ? 'success' : 'error',
         duration_ms: Date.now() - nodeStart,
         output: { status: resp.status, method, url: rawUrl, body: respBody.slice(0, 500) },
+      })
+      return
+    } else if (resource === 'ai_agent') {
+      const credentialId = String(payload.credential_id ?? '')
+      const provider = String(payload.provider ?? 'anthropic')
+      const modelId = String(payload.model_id ?? '')
+      const systemPrompt = interpolate(String(payload.system_prompt ?? ''))
+      const userMessage = interpolate(String(payload.user_message ?? lead.name ?? ''))
+      const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), 20)
+      const maxTokens = Math.min(Number(payload.max_tokens ?? 1000), 4000)
+      const temperature = Math.max(0, Math.min(1, Number(payload.temperature ?? 0.7)))
+      const timeoutSec = Math.min(Number(payload.timeout_sec ?? 30), 60)
+
+      if (!credentialId) throw new Error('Credencial de IA não configurada no nó')
+      if (!modelId) throw new Error('Modelo de IA não configurado no nó')
+
+      // Validate credential belongs to this org — prevents cross-org key use
+      const { data: apiKeyData } = await supabase.rpc('get_ai_agent_key', {
+        p_credential_id: credentialId,
+        p_org_id: orgId,
+      })
+      if (!apiKeyData) throw new Error('Credencial não encontrada para esta organização')
+
+      // Load history — fully isolated per (org_id, flow_id, node_id, lead_id)
+      const history = await loadAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, maxHistoryTurns)
+
+      // Call provider with timeout — each node gets its own AbortController
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), timeoutSec * 1000)
+
+      let aiResult: { text: string; model: string; tokens: number }
+      try {
+        aiResult = await callAiProvider({
+          provider,
+          modelId,
+          apiKey: apiKeyData as string,
+          systemPrompt,
+          history,
+          userMessage,
+          maxTokens,
+          temperature,
+          signal: controller.signal,
+        })
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') {
+          throw new Error(`AI Agent timeout após ${timeoutSec}s`)
+        }
+        throw err
+      } finally {
+        clearTimeout(timer)
+      }
+
+      // Save history (API key never stored — only messages)
+      await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens)
+
+      // Make ai_response available as a flow variable for downstream nodes
+      // We store it in lead context so interpolate() can use it in subsequent nodes
+      // Note: {ai_response} and {ai_model} tokens are injected into the lead object
+      if (lead && typeof lead === 'object') {
+        (lead as Record<string, unknown>).ai_response = aiResult.text
+        ;(lead as Record<string, unknown>).ai_model = aiResult.model
+      }
+
+      // Log — NEVER include apiKey in nodesLog output
+      nodesLog.push({
+        node_id: node.id,
+        type: 'action',
+        status: 'success',
+        duration_ms: Date.now() - nodeStart,
+        output: {
+          resource: 'ai_agent',
+          model: aiResult.model,
+          tokens_used: aiResult.tokens,
+          ai_response_preview: aiResult.text.slice(0, 100),
+        },
       })
       return
     }
@@ -1075,7 +1155,7 @@ async function resumeDelayedRun(
   try {
     const nextEdges = edges.filter(e => e.source === pendingRun.resume_node_id)
     for (const edge of nextEdges) {
-      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, flow.org_id, 0)
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, flow.org_id, flow.id, 0)
     }
     await finalizeRun(supabase, pendingRun.id, flow.id, 'success', nodesLog, startedAt)
   } catch (err) {
