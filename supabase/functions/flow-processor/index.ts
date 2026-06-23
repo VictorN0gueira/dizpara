@@ -619,37 +619,164 @@ async function executeActionNode(
       nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, output: { resource, operation, to: lead.email } })
       return
     } else if (resource === 'http') {
-      const url = String(payload.url ?? '')
-      if (isSsrfBlocked(url)) throw new Error('SSRF blocked: URL não permitida')
+      const rawUrl = String(payload.url ?? '')
+      if (!rawUrl) throw new Error('URL obrigatória não fornecida')
       const ALLOWED_HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
       const method = String(payload.method ?? 'GET').toUpperCase()
       if (!ALLOWED_HTTP_METHODS.has(method)) throw new Error(`Método HTTP não permitido: ${method}`)
       const timeout = Math.min(Number(payload.timeout_sec ?? 10), 30) * 1000
-      // Normalizar headers: aceitar tanto object quanto JSON string (painel salva como string)
-      const headers: Record<string, string> = (() => {
-        if (!payload.headers) return {}
-        if (typeof payload.headers === 'object' && !Array.isArray(payload.headers)) return payload.headers as Record<string, string>
-        if (typeof payload.headers === 'string') { try { return JSON.parse(payload.headers) } catch { return {} } }
-        return {}
-      })()
-      // Normalizar body: evitar double-serialization se o painel já serializar como string
-      const bodyValue = (() => {
-        if (!payload.body) return undefined
-        if (typeof payload.body === 'string') { try { return JSON.parse(payload.body) } catch { return payload.body } }
-        return payload.body
-      })()
+
+      // Headers reservados que não podem ser sobrescritos via auth_key_name
+      const RESERVED_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection'])
+
+      // Sanitiza chave de header contra injeção CRLF
+      function sanitizeHeaderKey(key: string): string {
+        if (/[\r\n\0]/.test(key)) throw new Error(`Header key inválido: caracteres de controle proibidos`)
+        return key
+      }
+      function sanitizeHeaderValue(val: string): string {
+        if (/[\r\n\0]/.test(val)) throw new Error(`Header value inválido: caracteres de controle proibidos`)
+        return val
+      }
+
+      // Build headers: novo formato headers_kv (array) ou legado headers (JSON string/object)
+      const headers: Record<string, string> = {}
+      if (Array.isArray(payload.headers_kv)) {
+        for (const h of payload.headers_kv as Array<{ key: string; value: string }>) {
+          if (!h.key) continue
+          headers[sanitizeHeaderKey(h.key)] = sanitizeHeaderValue(h.value ?? '')
+        }
+      } else if (payload.headers) {
+        const raw = typeof payload.headers === 'string'
+          ? (() => { try { return JSON.parse(payload.headers) } catch { return {} } })()
+          : (typeof payload.headers === 'object' && !Array.isArray(payload.headers) ? payload.headers : {})
+        for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+          if (k) headers[sanitizeHeaderKey(k)] = sanitizeHeaderValue(String(v ?? ''))
+        }
+      }
+
+      // Build URL: query_params key-value array
+      let finalUrl = rawUrl
+      const queryParams = Array.isArray(payload.query_params)
+        ? (payload.query_params as Array<{ key: string; value: string }>).filter(p => p.key)
+        : []
+      if (queryParams.length > 0) {
+        const qs = new URLSearchParams(queryParams.map(p => [p.key, p.value])).toString()
+        finalUrl += (finalUrl.includes('?') ? '&' : '?') + qs
+      }
+
+      // Autenticação — credenciais aplicadas mas NUNCA logadas
+      const authMode = String(payload.auth_mode ?? 'none')
+      if (authMode === 'bearer' && payload.auth_token) {
+        headers['Authorization'] = `Bearer ${String(payload.auth_token)}`
+      } else if (authMode === 'basic' && payload.auth_username) {
+        // btoa requer Latin-1; sanitizar para evitar InvalidCharacterError com Unicode
+        const safe = (s: string) => s.replace(/[^\x00-\xFF]/g, '?')
+        const creds = btoa(`${safe(String(payload.auth_username))}:${safe(String(payload.auth_password ?? ''))}`)
+        headers['Authorization'] = `Basic ${creds}`
+      } else if ((authMode === 'api_key_header' || authMode === 'header') && payload.auth_key_name) {
+        const keyName = String(payload.auth_key_name)
+        if (RESERVED_HEADERS.has(keyName.toLowerCase())) {
+          throw new Error(`auth_key_name não pode sobrescrever header reservado: ${keyName}`)
+        }
+        headers[sanitizeHeaderKey(keyName)] = sanitizeHeaderValue(String(payload.auth_key_value ?? ''))
+      } else if (authMode === 'api_key_query' && payload.auth_key_name) {
+        const sep = finalUrl.includes('?') ? '&' : '?'
+        finalUrl += `${sep}${encodeURIComponent(String(payload.auth_key_name))}=${encodeURIComponent(String(payload.auth_key_value ?? ''))}`
+      }
+
+      // SSRF check após montar URL final (inclui query params e auth)
+      if (isSsrfBlocked(finalUrl)) throw new Error('SSRF blocked: URL não permitida')
+
+      // Build body conforme body_type
+      let fetchBody: string | undefined
+      const bodyType = String(payload.body_type ?? 'json')
+      if (['POST', 'PUT', 'PATCH'].includes(method) && bodyType !== 'none') {
+        if (bodyType === 'json') {
+          if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/json'
+          const bodyJson = payload.body_json ?? payload.body
+          if (bodyJson != null) {
+            if (typeof bodyJson === 'string') {
+              try { fetchBody = JSON.stringify(JSON.parse(bodyJson)) } catch { fetchBody = bodyJson }
+            } else {
+              fetchBody = JSON.stringify(bodyJson)
+            }
+          } else {
+            fetchBody = '{}'
+          }
+        } else if (bodyType === 'form') {
+          const formPairs = Array.isArray(payload.body_form)
+            ? (payload.body_form as Array<{ key: string; value: string }>).filter(p => p.key)
+            : []
+          fetchBody = new URLSearchParams(formPairs.map(p => [p.key, p.value])).toString()
+          if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/x-www-form-urlencoded'
+        } else if (bodyType === 'raw') {
+          fetchBody = String(payload.body_raw ?? '')
+          const ct = String(payload.body_content_type ?? 'text/plain')
+          // Sanitizar Content-Type: rejeitar CRLF, aceitar apenas media types conhecidos
+          const ALLOWED_CTS = new Set([
+            'text/plain', 'text/html', 'text/xml', 'application/xml',
+            'application/json', 'application/x-www-form-urlencoded',
+          ])
+          const ctBase = ct.split(';')[0].trim().toLowerCase()
+          if (/[\r\n\0]/.test(ct) || !ALLOWED_CTS.has(ctBase)) {
+            throw new Error(`body_content_type inválido: ${ct}`)
+          }
+          if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = ct
+        }
+      }
+
+      // AbortController cobre tanto conexão quanto leitura do body
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), timeout)
-      const resp = await fetch(url, {
-        method,
-        headers,
-        body: ['POST', 'PUT', 'PATCH'].includes(method) ? JSON.stringify(bodyValue ?? {}) : undefined,
-        signal: ctrl.signal,
-        redirect: 'manual',
-      }).finally(() => clearTimeout(timer))
-      if (resp.type === 'opaqueredirect') throw new Error('SSRF blocked: redirect não permitido')
-      const respBody = await resp.text()
-      nodesLog.push({ node_id: node.id, type: 'action', status: resp.ok ? 'success' : 'error', duration_ms: Date.now() - nodeStart, output: { status: resp.status, body: respBody.slice(0, 500) } })
+      let resp: Response
+      try {
+        resp = await fetch(finalUrl, {
+          method,
+          headers,
+          body: fetchBody,
+          signal: ctrl.signal,
+          redirect: 'manual',
+        })
+      } catch (e) {
+        clearTimeout(timer)
+        throw e
+      }
+      if (resp.type === 'opaqueredirect') { clearTimeout(timer); throw new Error('SSRF blocked: redirect não permitido') }
+
+      // Ler body com limite de 1 MB para prevenir OOM
+      const MAX_RESP_BYTES = 1_000_000
+      let respBody = ''
+      try {
+        const reader = resp.body?.getReader()
+        if (reader) {
+          const chunks: Uint8Array[] = []
+          let totalBytes = 0
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            totalBytes += value?.byteLength ?? 0
+            if (totalBytes > MAX_RESP_BYTES) { reader.cancel(); respBody = '[response truncated: >1MB]'; break }
+            if (value) chunks.push(value)
+          }
+          if (!respBody) {
+            const merged = new Uint8Array(chunks.reduce((acc, c) => acc + c.length, 0))
+            let offset = 0
+            for (const c of chunks) { merged.set(c, offset); offset += c.length }
+            respBody = new TextDecoder().decode(merged)
+          }
+        }
+      } finally {
+        clearTimeout(timer)
+      }
+
+      // Log sem credenciais: rawUrl (antes de auth query params), sem headers de autenticação
+      nodesLog.push({
+        node_id: node.id, type: 'action',
+        status: resp.ok ? 'success' : 'error',
+        duration_ms: Date.now() - nodeStart,
+        output: { status: resp.status, method, url: rawUrl, body: respBody.slice(0, 500) },
+      })
       return
     }
 

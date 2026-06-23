@@ -482,6 +482,79 @@ type ActionPanelProps = {
   patch: (partial: Partial<FlowNode['data']>) => void
 }
 
+// ============================================================
+// KVEditor — editor de pares chave/valor reutilizável
+// ============================================================
+
+type KVPair = { key: string; value: string }
+
+function KVEditor({
+  items,
+  onChange,
+  keyPlaceholder = 'Chave',
+  valuePlaceholder = 'Valor',
+}: {
+  items: KVPair[]
+  onChange: (items: KVPair[]) => void
+  keyPlaceholder?: string
+  valuePlaceholder?: string
+}) {
+  // IDs estáveis por posição — evita bug de foco ao remover itens do meio
+  const idsRef = useRef<string[]>([])
+  while (idsRef.current.length < items.length) idsRef.current.push(crypto.randomUUID())
+  idsRef.current = idsRef.current.slice(0, items.length)
+
+  function add() {
+    idsRef.current.push(crypto.randomUUID())
+    onChange([...items, { key: '', value: '' }])
+  }
+
+  function remove(i: number) {
+    idsRef.current.splice(i, 1)
+    onChange(items.filter((_, j) => j !== i))
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      {items.map((item, i) => (
+        <div key={idsRef.current[i]} className="flex gap-1 items-center">
+          <input
+            className={`${inputCls} flex-1 min-w-0`}
+            placeholder={keyPlaceholder}
+            value={item.key}
+            aria-label={`${keyPlaceholder} linha ${i + 1}`}
+            onChange={e => onChange(items.map((it, j) => j === i ? { ...it, key: e.target.value } : it))}
+          />
+          <input
+            className={`${inputCls} flex-1 min-w-0`}
+            placeholder={valuePlaceholder}
+            value={item.value}
+            aria-label={`${valuePlaceholder} linha ${i + 1}`}
+            onChange={e => onChange(items.map((it, j) => j === i ? { ...it, value: e.target.value } : it))}
+          />
+          <button
+            type="button"
+            onClick={() => remove(i)}
+            className="shrink-0 p-1 text-slate-400 hover:text-red-500 transition-colors"
+            aria-label="Remover"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={add}
+        className="text-xs text-slate-500 hover:text-slate-700 border border-dashed border-slate-300 rounded-lg py-1.5 hover:bg-slate-50 transition-colors"
+      >
+        + Adicionar
+      </button>
+    </div>
+  )
+}
+
+// ============================================================
+
 function ActionPanel({ data, groups, campaigns, waInstances, emailConfigs, patch }: ActionPanelProps) {
   const resource = data.resource
   const operation = data.operation
@@ -927,8 +1000,16 @@ function ActionPayloadFields({
   // http + request
   if (resource === 'http' && operation === 'request') {
     const method = (payload.method as string) ?? 'POST'
+    const authMode = (payload.auth_mode as string) ?? 'none'
+    const bodyType = (payload.body_type as string) ?? 'json'
+    const queryParams = Array.isArray(payload.query_params) ? (payload.query_params as KVPair[]) : []
+    const headersKv = Array.isArray(payload.headers_kv) ? (payload.headers_kv as KVPair[]) : []
+    const bodyForm = Array.isArray(payload.body_form) ? (payload.body_form as KVPair[]) : []
+    const hasBody = ['POST', 'PUT', 'PATCH'].includes(method)
+
     return (
       <>
+        {/* Método */}
         <div className={fieldCls}>
           <label className={labelCls}>Método</label>
           <CustomSelect
@@ -938,38 +1019,195 @@ function ActionPayloadFields({
             size="sm"
           />
         </div>
+
+        {/* URL */}
         <div className={fieldCls}>
           <label className={labelCls}>URL</label>
           <input
             className={inputCls}
             type="text"
-            placeholder="https://api.exemplo.com/webhook"
+            placeholder="https://api.exemplo.com/endpoint"
             value={(payload.url as string) ?? ''}
             onChange={(e) => patchPayload({ url: e.target.value })}
           />
         </div>
+
+        {/* Autenticação */}
         <div className={fieldCls}>
-          <label className={labelCls}>Headers (JSON)</label>
-          <textarea
-            className={textareaCls}
-            rows={3}
-            placeholder={'{"Content-Type":"application/json"}'}
-            value={(payload.headers as string) ?? ''}
-            onChange={(e) => patchPayload({ headers: e.target.value })}
+          <label className={labelCls}>Autenticação</label>
+          <CustomSelect
+            value={authMode}
+            onValueChange={(val) => patchPayload({ auth_mode: val })}
+            options={[
+              { value: 'none', label: 'Nenhuma' },
+              { value: 'bearer', label: 'Bearer Token' },
+              { value: 'basic', label: 'Basic Auth (usuário/senha)' },
+              { value: 'api_key_header', label: 'API Key — Header' },
+              { value: 'api_key_query', label: 'API Key — Query String' },
+              { value: 'header', label: 'Header personalizado' },
+            ]}
+            size="sm"
           />
         </div>
-        {method !== 'GET' && (
+
+        {authMode === 'bearer' && (
           <div className={fieldCls}>
-            <label className={labelCls}>Body (JSON)</label>
-            <textarea
-              className={textareaCls}
-              rows={3}
-              placeholder={'{"key":"value"}'}
-              value={(payload.body as string) ?? ''}
-              onChange={(e) => patchPayload({ body: e.target.value })}
+            <label className={labelCls}>Token</label>
+            <input
+              className={inputCls}
+              type="password"
+              placeholder="eyJ…"
+              value={(payload.auth_token as string) ?? ''}
+              onChange={(e) => patchPayload({ auth_token: e.target.value })}
             />
           </div>
         )}
+
+        {authMode === 'basic' && (
+          <>
+            <div className={fieldCls}>
+              <label className={labelCls}>Usuário</label>
+              <input
+                className={inputCls}
+                type="text"
+                placeholder="username"
+                value={(payload.auth_username as string) ?? ''}
+                onChange={(e) => patchPayload({ auth_username: e.target.value })}
+              />
+            </div>
+            <div className={fieldCls}>
+              <label className={labelCls}>Senha</label>
+              <input
+                className={inputCls}
+                type="password"
+                placeholder="••••••••"
+                value={(payload.auth_password as string) ?? ''}
+                onChange={(e) => patchPayload({ auth_password: e.target.value })}
+              />
+            </div>
+          </>
+        )}
+
+        {(authMode === 'api_key_header' || authMode === 'api_key_query' || authMode === 'header') && (
+          <>
+            <div className={fieldCls}>
+              <label className={labelCls}>
+                {authMode === 'api_key_query' ? 'Nome do parâmetro' : 'Nome do header'}
+              </label>
+              <input
+                className={inputCls}
+                type="text"
+                placeholder={authMode === 'api_key_query' ? 'api_key' : 'X-API-Key'}
+                value={(payload.auth_key_name as string) ?? ''}
+                onChange={(e) => patchPayload({ auth_key_name: e.target.value })}
+              />
+            </div>
+            <div className={fieldCls}>
+              <label className={labelCls}>Valor</label>
+              <input
+                className={inputCls}
+                type="password"
+                placeholder="••••••••"
+                value={(payload.auth_key_value as string) ?? ''}
+                onChange={(e) => patchPayload({ auth_key_value: e.target.value })}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Query Parameters */}
+        <div className={fieldCls}>
+          <label className={labelCls}>Query Parameters</label>
+          <KVEditor
+            items={queryParams}
+            onChange={(items) => patchPayload({ query_params: items })}
+            keyPlaceholder="nome"
+            valuePlaceholder="valor"
+          />
+        </div>
+
+        {/* Headers */}
+        <div className={fieldCls}>
+          <label className={labelCls}>Headers</label>
+          <KVEditor
+            items={headersKv}
+            onChange={(items) => patchPayload({ headers_kv: items })}
+            keyPlaceholder="Content-Type"
+            valuePlaceholder="application/json"
+          />
+        </div>
+
+        {/* Body */}
+        {hasBody && (
+          <>
+            <div className={fieldCls}>
+              <label className={labelCls}>Tipo de Body</label>
+              <CustomSelect
+                value={bodyType}
+                onValueChange={(val) => patchPayload({ body_type: val })}
+                options={[
+                  { value: 'none', label: 'Nenhum' },
+                  { value: 'json', label: 'JSON' },
+                  { value: 'form', label: 'Form Data' },
+                  { value: 'raw', label: 'Texto / Raw' },
+                ]}
+                size="sm"
+              />
+            </div>
+
+            {bodyType === 'json' && (
+              <div className={fieldCls}>
+                <label className={labelCls}>Body (JSON)</label>
+                <textarea
+                  className={textareaCls}
+                  rows={4}
+                  placeholder={'{\n  "key": "value"\n}'}
+                  value={(payload.body_json as string) ?? ''}
+                  onChange={(e) => patchPayload({ body_json: e.target.value })}
+                />
+              </div>
+            )}
+
+            {bodyType === 'form' && (
+              <div className={fieldCls}>
+                <label className={labelCls}>Form Data</label>
+                <KVEditor
+                  items={bodyForm}
+                  onChange={(items) => patchPayload({ body_form: items })}
+                  keyPlaceholder="campo"
+                  valuePlaceholder="valor"
+                />
+              </div>
+            )}
+
+            {bodyType === 'raw' && (
+              <>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Content-Type</label>
+                  <input
+                    className={inputCls}
+                    type="text"
+                    placeholder="text/plain"
+                    value={(payload.body_content_type as string) ?? 'text/plain'}
+                    onChange={(e) => patchPayload({ body_content_type: e.target.value })}
+                  />
+                </div>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Body (texto)</label>
+                  <textarea
+                    className={textareaCls}
+                    rows={4}
+                    placeholder="conteúdo raw…"
+                    value={(payload.body_raw as string) ?? ''}
+                    onChange={(e) => patchPayload({ body_raw: e.target.value })}
+                  />
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {/* Timeout */}
         <div className={fieldCls}>
           <label className={labelCls}>Timeout (segundos, 1–30)</label>
           <input

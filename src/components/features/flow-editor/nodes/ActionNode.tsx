@@ -120,7 +120,8 @@ function getPayloadPreview(data: ActionNodeData): string | null {
   }
   if (resource === 'http' && payload.url) {
     const url = String(payload.url)
-    return `${payload.method ?? 'POST'} ${url.length > 25 ? url.slice(0, 25) + '…' : url}`
+    const auth = payload.auth_mode && payload.auth_mode !== 'none' ? ' 🔐' : ''
+    return `${payload.method ?? 'POST'}${auth} ${url.length > 22 ? url.slice(0, 22) + '…' : url}`
   }
   if (resource === 'lead' && operation === 'update_score') {
     if (payload.operation == null || payload.value == null) return null
