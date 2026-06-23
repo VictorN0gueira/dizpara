@@ -11,94 +11,126 @@ type LlmModelData = {
 }
 
 const PROVIDER_BG: Record<string, string> = {
-  anthropic:  '#2d1a0e',
-  openai:     '#0a1f1c',
-  gemini:     '#0a1929',
-  groq:       '#1f0800',
-  openrouter: '#110a2e',
-  deepseek:   '#091a30',
-  grok:       '#111111',
+  anthropic:  '#1c0d04',
+  openai:     '#051f17',
+  gemini:     '#070f1f',
+  groq:       '#180500',
+  openrouter: '#0d0621',
+  deepseek:   '#061228',
+  grok:       '#0d0d0d',
 }
 
 const PROVIDER_RING: Record<string, string> = {
-  anthropic:  '#c2410c',
-  openai:     '#166534',
-  gemini:     '#1d4ed8',
-  groq:       '#b91c1c',
-  openrouter: '#6d28d9',
-  deepseek:   '#0f766e',
-  grok:       '#475569',
+  anthropic:  '#d4520f',
+  openai:     '#16a34a',
+  gemini:     '#3b82f6',
+  groq:       '#ef4444',
+  openrouter: '#7c3aed',
+  deepseek:   '#3b82f6',
+  grok:       '#4b5563',
+}
+
+const PROVIDER_LABEL: Record<string, string> = {
+  anthropic:  'Anthropic',
+  openai:     'OpenAI',
+  gemini:     'Google',
+  groq:       'Groq',
+  openrouter: 'OpenRouter',
+  deepseek:   'DeepSeek',
+  grok:       'xAI Grok',
+}
+
+const NODE_SIZE = 72
+
+function truncateModel(model: string): string {
+  return model.length <= 16 ? model : model.slice(0, 14) + '…'
 }
 
 export function LlmModelNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as LlmModelData
   const payload = nodeData.payload ?? {}
-  const provider = payload.provider ? getProvider(payload.provider) : undefined
-  const modelShort = payload.model_id
-    ? (payload.model_id.split('/').pop()?.split('-').slice(0, 3).join('-') ?? payload.model_id)
-    : null
+  const providerKey = payload.provider ?? ''
+  getProvider(providerKey)
 
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
+  const bg          = PROVIDER_BG[providerKey]    ?? '#111827'
+  const ring        = PROVIDER_RING[providerKey]  ?? '#4b5563'
+  const providerLabel = PROVIDER_LABEL[providerKey] ?? providerKey
+  const modelId     = payload.custom_model || payload.model_id || ''
+
+  const borderColor = selected ? '#60a5fa' : ring
+  const boxShadow = selected
+    ? `0 0 0 3px #60a5fa28, 0 8px 28px rgba(0,0,0,.6)`
+    : `0 0 20px ${ring}60, 0 6px 24px rgba(0,0,0,.55), inset 0 1px 0 #ffffff0a`
+
   return (
-    <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', position: 'relative' }}>
-      {/* Source handle at TOP — connects up to AiAgentNode's model port */}
+    <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
       <Handle
         type="source"
         position={Position.Top}
         id="model-out"
-        className="!w-3 !h-3 !bg-blue-500 !border-2 !border-white !shadow"
+        style={{
+          top: -5,
+          width: 10,
+          height: 10,
+          background: '#3b82f6',
+          border: '2px solid #1e293b',
+          boxShadow: '0 1px 4px rgba(0,0,0,.5)',
+        }}
       />
 
-      {/* Outer circle */}
       <div
         className={`
-          rounded-full flex flex-col items-center justify-center gap-1
-          border-2 shadow-xl transition-all
-          ${runStatus ? nodeRunRing(runStatus)
+          rounded-full flex items-center justify-center
+          transition-all duration-200 cursor-default
+          ${runStatus
+            ? nodeRunRing(runStatus)
             : selected
-              ? 'border-blue-400 ring-2 ring-blue-400/30 ring-offset-1 ring-offset-[#0d1117]'
-              : 'hover:brightness-110'}
+              ? 'ring-2 ring-blue-400 ring-offset-2 ring-offset-[#0d1117]'
+              : 'hover:scale-[1.05] hover:brightness-110'
+          }
         `}
         style={{
-          width: '108px',
-          height: '108px',
-          background: PROVIDER_BG[payload.provider ?? ''] ?? '#1a1a2e',
-          borderColor: (!runStatus && !selected && payload.provider)
-            ? (PROVIDER_RING[payload.provider] ?? '#475569')
-            : undefined,
+          width:  NODE_SIZE,
+          height: NODE_SIZE,
+          background: `radial-gradient(ellipse at 38% 30%, rgba(255,255,255,.07) 0%, rgba(0,0,0,0) 65%), ${bg}`,
+          border: `2px solid ${borderColor}`,
+          boxShadow,
         }}
       >
-        {/* Provider logo circle */}
-        {payload.provider ? (
-          <div
-            className="w-10 h-10 rounded-full flex items-center justify-center border"
-            style={{
-              background: PROVIDER_BG[payload.provider] ?? '#1e293b',
-              borderColor: PROVIDER_RING[payload.provider] ?? '#475569',
-            }}
-          >
-            <ProviderIcon provider={payload.provider} size={22} />
-          </div>
-        ) : (
-          <div className="w-10 h-10 rounded-full flex items-center justify-center bg-slate-800 border border-slate-600">
-            <Robot size={18} weight="bold" className="text-slate-400" />
-          </div>
-        )}
+        {providerKey
+          ? <ProviderIcon provider={providerKey} size={32} />
+          : <Robot size={26} weight="bold" color="#64748b" />
+        }
+      </div>
 
-        <div className="text-center px-1">
-          <p className="text-[10px] font-semibold text-white leading-tight truncate w-[90px] text-center">
-            {provider?.label ?? 'Modelo de IA'}
+      {/* Provider + model label abaixo do círculo */}
+      <div style={{ textAlign: 'center', pointerEvents: 'none' }}>
+        {providerLabel && (
+          <p style={{
+            fontSize: 9,
+            fontWeight: 700,
+            color: ring,
+            letterSpacing: '0.08em',
+            lineHeight: 1.3,
+            textTransform: 'uppercase',
+          }}>
+            {providerLabel}
           </p>
-          {modelShort ? (
-            <p className="text-[8px] text-slate-400 truncate w-[90px] text-center leading-tight">
-              {modelShort}
-            </p>
-          ) : (
-            <p className="text-[8px] text-slate-500 italic text-center">configurar…</p>
-          )}
-        </div>
+        )}
+        {modelId && (
+          <p style={{
+            fontSize: 9,
+            color: '#94a3b8',
+            lineHeight: 1.2,
+            fontFamily: 'monospace',
+            marginTop: 1,
+          }}>
+            {truncateModel(modelId)}
+          </p>
+        )}
       </div>
     </div>
   )
