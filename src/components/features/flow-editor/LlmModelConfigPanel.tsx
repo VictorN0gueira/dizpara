@@ -36,7 +36,7 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
   const orgId = org?.id
   const queryClient = useQueryClient()
 
-  const payload = (node.data.payload ?? {}) as LlmModelPayload
+  const payload = ((node.data?.payload ?? {}) as LlmModelPayload) ?? ({} as LlmModelPayload)
 
   // Derived state
   const provider = payload.provider ?? ''

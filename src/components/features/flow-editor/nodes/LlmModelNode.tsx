@@ -42,7 +42,7 @@ export function LlmModelNode({ id, data, selected }: NodeProps) {
   const runStatus = nodeStatuses[id]
 
   return (
-    <div className="relative flex flex-col items-center">
+    <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', position: 'relative' }}>
       {/* Source handle at TOP — connects up to AiAgentNode's model port */}
       <Handle
         type="source"
@@ -54,17 +54,21 @@ export function LlmModelNode({ id, data, selected }: NodeProps) {
       {/* Outer circle */}
       <div
         className={`
-          w-[108px] h-[108px] rounded-full bg-[#1a1a2e] flex flex-col items-center justify-center gap-1
+          rounded-full flex flex-col items-center justify-center gap-1
           border-2 shadow-xl transition-all
           ${runStatus ? nodeRunRing(runStatus)
             : selected
               ? 'border-blue-400 ring-2 ring-blue-400/30 ring-offset-1 ring-offset-[#0d1117]'
               : 'hover:brightness-110'}
         `}
-        style={!runStatus && !selected && payload.provider
-          ? { borderColor: PROVIDER_RING[payload.provider] ?? '#475569' }
-          : undefined
-        }
+        style={{
+          width: '108px',
+          height: '108px',
+          background: PROVIDER_BG[payload.provider ?? ''] ?? '#1a1a2e',
+          borderColor: (!runStatus && !selected && payload.provider)
+            ? (PROVIDER_RING[payload.provider] ?? '#475569')
+            : undefined,
+        }}
       >
         {/* Provider logo circle */}
         {payload.provider ? (
