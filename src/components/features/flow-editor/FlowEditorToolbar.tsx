@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ArrowLeft, FloppyDisk, Play, Power } from '@phosphor-icons/react'
 
 type Props = {
@@ -11,6 +12,18 @@ type Props = {
 }
 
 export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave, onToggleEnable, onRun }: Props) {
+  const [isToggling, setIsToggling] = useState(false)
+
+  async function handleToggle() {
+    if (isToggling) return
+    setIsToggling(true)
+    try {
+      await onToggleEnable(!enabled)
+    } finally {
+      setIsToggling(false)
+    }
+  }
+
   return (
     <div className="flex items-center gap-3 px-4 py-3 bg-white border-b border-slate-200 shadow-sm z-10">
       {/* Voltar */}
@@ -39,15 +52,16 @@ export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave,
 
       {/* Ativar/Desativar */}
       <button
-        onClick={() => onToggleEnable(!enabled)}
-        className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition-all
+        onClick={handleToggle}
+        disabled={isToggling}
+        className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition-all disabled:opacity-50
           ${enabled
             ? 'border-red-200 text-red-600 hover:bg-red-50'
             : 'border-green-200 text-green-600 hover:bg-green-50'
           }`}
       >
         <Power size={14} />
-        {enabled ? 'Desativar' : 'Ativar'}
+        {isToggling ? '…' : enabled ? 'Desativar' : 'Ativar'}
       </button>
 
       {/* Executar */}

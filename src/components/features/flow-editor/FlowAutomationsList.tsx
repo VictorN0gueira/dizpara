@@ -155,12 +155,24 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
         .eq('org_id', orgId!)
       if (error) throw error
     },
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['flow-automations', orgId] })
+      const previous = queryClient.getQueryData<FlowAutomation[]>(['flow-automations', orgId])
+      queryClient.setQueryData<FlowAutomation[]>(
+        ['flow-automations', orgId],
+        old => (old ?? []).filter(f => f.id !== id),
+      )
+      return { previous }
+    },
+    onError: (_, __, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(['flow-automations', orgId], ctx.previous)
+      toast.error('Erro ao excluir fluxo')
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['flow-automations', orgId] })
       setDeleteConfirm(null)
       toast.success('Fluxo excluído')
     },
-    onError: () => toast.error('Erro ao excluir fluxo'),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['flow-automations', orgId] }),
   })
 
   async function handleDeleteClick(flowId: string) {
@@ -170,6 +182,7 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
         .from('flow_automation_runs')
         .select('*', { count: 'exact', head: true })
         .eq('flow_id', flowId)
+        .eq('org_id', orgId!)
         .in('status', ['running', 'pending'])
       setDeleteConfirm({ id: flowId, activeRuns: count ?? 0 })
     } finally {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ReactFlow,
   Background,
@@ -195,8 +195,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     }
   }, [])
 
+  const flowRunCtx = useMemo(() => ({ nodeStatuses }), [nodeStatuses])
+
   return (
-    <FlowRunProvider value={{ nodeStatuses }}>
+    <FlowRunProvider value={flowRunCtx}>
     <div className="flex flex-col h-full">
       <FlowEditorToolbar
         flowName={flow.name}

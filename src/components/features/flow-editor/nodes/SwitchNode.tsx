@@ -11,15 +11,16 @@ export function SwitchNode({ id, data, selected }: NodeProps) {
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
-  // Total de handles: cada case + 1 default
-  const totalHandles = cases.length + 1
+  // Limita handles a 4 cases + default (espelhando o display)
+  const visibleCases = cases.slice(0, 4)
+  const totalHandles = visibleCases.length + 1
 
   return (
     <div
       className={`
         relative min-w-[200px] max-w-[260px] rounded-xl border-2 shadow-md transition-shadow
         bg-violet-50 border-violet-300
-        ${selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
+        ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-violet-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
       `}
     >
       <NodeRunOverlay nodeId={id} />
@@ -57,8 +58,8 @@ export function SwitchNode({ id, data, selected }: NodeProps) {
 
       {/* Cases */}
       <div className="px-3 pb-3 space-y-1">
-        {cases.slice(0, 4).map((c, i) => (
-          <div key={`case_${i}`} className="flex items-center justify-between gap-2">
+        {visibleCases.map((c, i) => (
+          <div key={`case_${i}_${c.value}`} className="flex items-center justify-between gap-2">
             <span className="text-[10px] text-violet-700 bg-violet-100 rounded px-2 py-0.5 truncate flex-1">
               {c.label || c.value}
             </span>
@@ -82,9 +83,9 @@ export function SwitchNode({ id, data, selected }: NodeProps) {
         </div>
       </div>
 
-      {/* Handles de saída — um por case + default, espaçados uniformemente */}
-      {[...cases, { value: 'default', label: 'default' }].map((_, i) => {
-        const handleId = i < cases.length ? `case_${i}` : 'default'
+      {/* Handles de saída — limitados a 4 cases + default, espaçados uniformemente */}
+      {[...visibleCases, { value: 'default', label: 'default' }].map((_, i) => {
+        const handleId = i < visibleCases.length ? `case_${i}` : 'default'
         return (
         <Handle
           key={handleId}

@@ -186,8 +186,14 @@ Deno.serve(async (req: Request) => {
         .lte('resume_at', new Date().toISOString())
         .limit(50)
 
-      for (const pendingRun of (pendingRuns ?? [])) {
-        await resumeDelayedRun(supabase, pendingRun).catch(e => console.error('[flow-processor] resumeDelayedRun error:', e))
+      const CHUNK = 10
+      const runs = pendingRuns ?? []
+      for (let i = 0; i < runs.length; i += CHUNK) {
+        await Promise.all(
+          runs.slice(i, i + CHUNK).map(run =>
+            resumeDelayedRun(supabase, run).catch(e => console.error('[flow-processor] resumeDelayedRun error:', e)),
+          ),
+        )
       }
 
       return new Response(JSON.stringify({ ok: true, resumed: (pendingRuns ?? []).length }), {
@@ -452,8 +458,11 @@ async function traverseGraph(
   nodesLog: NodeLog[],
   orgId: string,
   depth: number,
+  visitedPath: Set<string> = new Set(),
 ) {
   if (depth > 10) return
+  if (visitedPath.has(currentNodeId)) return
+  visitedPath.add(currentNodeId)
 
   const currentNode = nodes.find(n => n.id === currentNodeId)
   if (!currentNode) return
@@ -464,7 +473,7 @@ async function traverseGraph(
   if (nodeType.startsWith('trigger_')) {
     const nextEdges = edges.filter(e => e.source === currentNodeId)
     for (const edge of nextEdges) {
-      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, depth + 1)
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, depth + 1, new Set(visitedPath))
     }
     return
   }
@@ -500,7 +509,7 @@ async function traverseGraph(
       : edges.filter(e => e.source === currentNodeId)
 
     for (const edge of nextEdges) {
-      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, depth + 1)
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, depth + 1, new Set(visitedPath))
     }
   } catch (err) {
     // BUG-3 FIX: re-propagar DelayScheduledError em vez de engoli-lo no catch do traverseGraph
@@ -970,6 +979,13 @@ async function finalizeRun(
   // INFO-3 FIX: RPC já atualiza last_run_at; fallback só se RPC falhar
   const { error: rpcError } = await supabase.rpc('increment_flow_run_count', { p_flow_id: flowId })
   if (rpcError) {
-    await supabase.from('flow_automations').update({ last_run_at: new Date(finishedAt).toISOString() }).eq('id', flowId)
+    console.error('[flow-processor] increment_flow_run_count RPC failed:', rpcError)
+    const { error: updateError } = await supabase
+      .from('flow_automations')
+      .update({ last_run_at: new Date(finishedAt).toISOString() })
+      .eq('id', flowId)
+    if (updateError) {
+      console.error('[flow-processor] finalizeRun fallback UPDATE also failed:', updateError)
+    }
   }
 }

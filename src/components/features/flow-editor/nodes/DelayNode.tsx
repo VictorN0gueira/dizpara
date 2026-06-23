@@ -8,8 +8,12 @@ const UNIT_LABELS = { min: 'minuto(s)', hour: 'hora(s)', day: 'dia(s)' }
 
 export function DelayNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as DelayNodeData
-  const amount = nodeData.amount ?? 1
-  const unit = nodeData.unit ?? 'hour'
+  const rawAmount = nodeData.amount ?? 1
+  const amount = typeof rawAmount === 'number' && !isNaN(rawAmount) && rawAmount > 0
+    ? Math.floor(rawAmount)
+    : 1
+  const rawUnit = nodeData.unit ?? 'hour'
+  const unit = rawUnit in UNIT_LABELS ? rawUnit : 'hour'
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
@@ -18,7 +22,7 @@ export function DelayNode({ id, data, selected }: NodeProps) {
       className={`
         relative min-w-[160px] max-w-[220px] rounded-xl border-2 shadow-md transition-shadow
         bg-slate-50 border-slate-300
-        ${selected ? 'ring-2 ring-slate-400 ring-offset-1 shadow-lg' : runStatus ? nodeRunRing(runStatus) : 'hover:shadow-lg'}
+        ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-slate-400 ring-offset-1 shadow-lg' : 'hover:shadow-lg'}
       `}
     >
       <NodeRunOverlay nodeId={id} />
@@ -48,7 +52,7 @@ export function DelayNode({ id, data, selected }: NodeProps) {
       {/* Preview */}
       <div className="px-3 pb-3">
         <p className="text-[12px] text-slate-600 bg-slate-100 rounded-md px-2 py-1 text-center font-medium">
-          ⏱ {amount} {UNIT_LABELS[unit as keyof typeof UNIT_LABELS]}
+          ⏱ {amount} {UNIT_LABELS[unit as keyof typeof UNIT_LABELS] ?? 'hora(s)'}
         </p>
       </div>
 
