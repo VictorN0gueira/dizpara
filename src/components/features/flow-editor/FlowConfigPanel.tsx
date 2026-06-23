@@ -230,11 +230,11 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
 
   if (!selectedNode) {
     return (
-      <aside className="w-72 bg-white border-l border-slate-200 flex items-center justify-center p-4">
+      <div className="flex-1 flex items-center justify-center p-4">
         <p className="text-sm text-slate-400 text-center">
           Selecione um node para configurar
         </p>
-      </aside>
+      </div>
     )
   }
 
@@ -259,7 +259,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
   const nodeColor = (meta as { color?: string })?.color ?? 'text-slate-700'
 
   return (
-    <aside className="w-72 bg-white border-l border-slate-200 flex flex-col overflow-hidden">
+    <div className="flex-1 flex flex-col overflow-hidden">
       {/* Header */}
       <div className="px-4 py-3 border-b border-slate-200">
         <p className="text-xs font-medium text-slate-400 uppercase tracking-wide mb-0.5">
@@ -341,7 +341,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
           />
         )}
       </div>
-    </aside>
+    </div>
   )
 }
 
