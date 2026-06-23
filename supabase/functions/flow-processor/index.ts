@@ -1012,8 +1012,8 @@ async function executeAiAgentNode(
     const MAX_AI_HISTORY_TURNS = 20
     const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), MAX_AI_HISTORY_TURNS)
 
-    if (!credentialId) throw new Error('Credencial de IA não configurada — conecte um nó Modelo de IA')
-    if (!modelId) throw new Error('Modelo de IA não configurado — conecte um nó Modelo de IA')
+    if (!credentialId) throw new Error('Credencial de IA não configurada — selecione uma credencial no nó Modelo de IA e salve o fluxo')
+    if (!modelId) throw new Error('Modelo de IA não selecionado — escolha um modelo no nó Modelo de IA e salve o fluxo')
 
     // Validate credential belongs to this org — prevents cross-org key use
     const { data: apiKeyData } = await supabase.rpc('get_ai_agent_key', {

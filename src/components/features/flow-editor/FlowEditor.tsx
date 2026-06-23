@@ -72,6 +72,8 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   const rfInstanceRef = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null)
   const animateAbortRef = useRef(false)
   const animateClearRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isFirstRenderRef = useRef(true)
   const [portSelector, setPortSelector] = useState<{
     nodeId: string
     portType: PortType
@@ -82,7 +84,27 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     setNodes(flow.nodes as FlowNode[])
     setEdges(flow.edges as FlowEdge[])
     setNodeStatuses({})
+    isFirstRenderRef.current = true
   }, [flow.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-save com debounce de 2s quando nodes ou edges mudam
+  useEffect(() => {
+    // Ignora o render inicial (apenas carregamento do fluxo)
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false
+      return
+    }
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
+    autoSaveTimerRef.current = setTimeout(() => {
+      const triggerNodes = nodes.filter(n => String(n.type).startsWith('trigger_'))
+      if (triggerNodes.length <= 1) {
+        void onSave(nodes, edges, triggerNodes.map(n => String(n.type)))
+      }
+    }, 2000)
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
+    }
+  }, [nodes, edges]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cleanup animation timers on unmount
   useEffect(() => {
