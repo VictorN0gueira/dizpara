@@ -395,6 +395,7 @@ export interface AiAgentPayload {
   system_prompt?: string
   user_message?: string
   max_history_turns?: number
+  use_history?: boolean
 }
 
 export interface LlmModelPayload {

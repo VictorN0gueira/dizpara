@@ -859,6 +859,7 @@ async function executeActionNode(
       const userMessage = interpolate(String(payload.user_message ?? lead.name ?? ''))
       if (!userMessage.trim()) throw new Error('Mensagem do usuário está vazia — configure o campo "Mensagem do lead" no nó')
       const MAX_AI_HISTORY_TURNS = 20
+      const useHistory = payload.use_history === true
       const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), MAX_AI_HISTORY_TURNS)
       const maxTokens = Math.min(Number(payload.max_tokens ?? 1000), 4000)
       const temperature = Math.max(0, Math.min(1, Number(payload.temperature ?? 0.7)))
@@ -874,8 +875,10 @@ async function executeActionNode(
       })
       if (!apiKeyData) throw new Error('Credencial não encontrada para esta organização')
 
-      // Load history — fully isolated per (org_id, flow_id, node_id, lead_id)
-      const history = await loadAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, maxHistoryTurns)
+      // Load history only when enabled — by default each run is independent
+      const history = useHistory
+        ? await loadAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, maxHistoryTurns)
+        : []
 
       // Call provider with timeout — each node gets its own AbortController
       const controller = new AbortController()
@@ -907,8 +910,10 @@ async function executeActionNode(
         throw new Error(`${provider} retornou resposta vazia`)
       }
 
-      // Save history (API key never stored — only messages)
-      await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens)
+      // Save history only when enabled
+      if (useHistory) {
+        await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens)
+      }
 
       // Make ai_response available as a flow variable for downstream nodes
       // We store it in lead context so interpolate() can use it in subsequent nodes
@@ -1010,6 +1015,7 @@ async function executeAiAgentNode(
     if (!userMessage.trim()) throw new Error('Mensagem do usuário está vazia — configure o campo "Mensagem do lead" no nó')
 
     const MAX_AI_HISTORY_TURNS = 20
+    const useHistory = payload.use_history === true
     const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), MAX_AI_HISTORY_TURNS)
 
     if (!credentialId) throw new Error('Credencial de IA não configurada — selecione uma credencial no nó Modelo de IA e salve o fluxo')
@@ -1022,8 +1028,10 @@ async function executeAiAgentNode(
     })
     if (!apiKeyData) throw new Error('Credencial não encontrada para esta organização')
 
-    // Load history — fully isolated per (org_id, flow_id, node_id, lead_id)
-    const history = await loadAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, maxHistoryTurns)
+    // Load history only when enabled — by default each run is independent
+    const history = useHistory
+      ? await loadAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, maxHistoryTurns)
+      : []
 
     // Call provider with timeout — each node gets its own AbortController
     const controller = new AbortController()
@@ -1055,8 +1063,10 @@ async function executeAiAgentNode(
       throw new Error(`${provider} retornou resposta vazia`)
     }
 
-    // Save history (API key never stored — only messages)
-    await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens)
+    // Save history only when enabled
+    if (useHistory) {
+      await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens)
+    }
 
     // Make ai_response available as a flow variable for downstream nodes
     if (lead && typeof lead === 'object') {

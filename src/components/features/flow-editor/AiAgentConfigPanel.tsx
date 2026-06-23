@@ -3,6 +3,8 @@ import { CaretDown, CaretRight } from '@phosphor-icons/react'
 import { VarChips } from './FlowConfigPanel'
 import { FLOW_VARS } from './types'
 import type { AiAgentPayload } from './types'
+import { supabase } from '@/lib/supabase'
+import { useOrg } from '@/contexts/OrgContext'
 
 type FlowVar = typeof FLOW_VARS[number]
 
@@ -10,6 +12,7 @@ type Props = {
   node: { id: string; data: Record<string, unknown> }
   onChangeData: (nodeId: string, newData: Record<string, unknown>) => void
   vars?: FlowVar[]
+  flowId?: string
 }
 
 const inputCls =
@@ -21,9 +24,12 @@ const fieldCls = 'flex flex-col'
 
 const MAX_SYSTEM_PROMPT = 4000
 
-export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS }: Props) {
+export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowId }: Props) {
   const payload = (node.data.payload ?? {}) as AiAgentPayload
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [cleared, setCleared] = useState(false)
+  const { org } = useOrg()
 
   const systemPromptRef = useRef<HTMLTextAreaElement>(null)
   const userMessageRef = useRef<HTMLInputElement>(null)
@@ -32,6 +38,20 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS }: Pro
     onChangeData(node.id, {
       payload: { ...(payload as object), ...fields },
     })
+  }
+
+  async function handleClearHistory() {
+    if (!flowId || !org?.id) return
+    setClearing(true)
+    await supabase
+      .from('ai_agent_messages')
+      .delete()
+      .eq('flow_id', flowId)
+      .eq('node_id', node.id)
+      .eq('org_id', org.id)
+    setClearing(false)
+    setCleared(true)
+    setTimeout(() => setCleared(false), 2000)
   }
 
   return (
@@ -93,30 +113,67 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS }: Pro
 
         {advancedOpen && (
           <div className="flex flex-col gap-3 pt-2 pl-2 border-l-2 border-slate-100">
-            {/* max_history_turns */}
-            <div className={fieldCls}>
-              <div className="flex items-center justify-between mb-1">
-                <label className={labelCls} style={{ marginBottom: 0 }}>
-                  Histórico de turnos
-                </label>
-                <span className="text-[11px] text-slate-500 font-medium">
-                  {payload.max_history_turns ?? 10}
-                </span>
+            {/* use_history toggle */}
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-slate-600">Manter histórico de conversa</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">Por padrão cada execução é independente</p>
               </div>
-              <input
-                type="range"
-                min={1}
-                max={20}
-                step={1}
-                value={payload.max_history_turns ?? 10}
-                onChange={(e) => patchPayload({ max_history_turns: Number(e.target.value) })}
-                className="w-full accent-violet-600"
-              />
-              <div className="flex justify-between text-[10px] text-slate-400">
-                <span>1</span>
-                <span>20</span>
-              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={payload.use_history ?? false}
+                onClick={() => patchPayload({ use_history: !(payload.use_history ?? false) })}
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  (payload.use_history ?? false) ? 'bg-violet-600' : 'bg-slate-200'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                    (payload.use_history ?? false) ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                  }`}
+                />
+              </button>
             </div>
+
+            {/* max_history_turns — only when history is enabled */}
+            {(payload.use_history ?? false) && (
+              <div className={fieldCls}>
+                <div className="flex items-center justify-between mb-1">
+                  <label className={labelCls} style={{ marginBottom: 0 }}>
+                    Histórico de turnos
+                  </label>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {payload.max_history_turns ?? 10}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={20}
+                  step={1}
+                  value={payload.max_history_turns ?? 10}
+                  onChange={(e) => patchPayload({ max_history_turns: Number(e.target.value) })}
+                  className="w-full accent-violet-600"
+                />
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>1</span>
+                  <span>20</span>
+                </div>
+              </div>
+            )}
+
+            {/* Clear history button */}
+            {flowId && (
+              <button
+                type="button"
+                onClick={handleClearHistory}
+                disabled={clearing}
+                className="text-xs text-red-400 hover:text-red-600 flex items-center gap-1 py-0.5 transition-colors disabled:opacity-50 self-start"
+              >
+                {cleared ? '✓ Histórico limpo' : clearing ? 'Limpando...' : '↺ Limpar histórico deste nó'}
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -377,6 +377,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
               node={{ id: selectedNode.id, data: { payload: selectedNode.data?.payload as Record<string, unknown> ?? {} } }}
               onChangeData={onChangeData}
               vars={contextVars}
+              flowId={flowId}
             />
           </div>
         )}
@@ -403,6 +404,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
             patch={patch}
             onChangeData={onChangeData}
             contextVars={contextVars}
+            flowId={flowId}
           />
         )}
 
@@ -680,6 +682,7 @@ type ActionPanelProps = {
   patch: (partial: Partial<FlowNode['data']>) => void
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
   contextVars?: FlowVar[]
+  flowId?: string
 }
 
 // ============================================================
@@ -755,7 +758,7 @@ function KVEditor({
 
 // ============================================================
 
-function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfigs, patch, onChangeData, contextVars = LEAD_VARS }: ActionPanelProps) {
+function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfigs, patch, onChangeData, contextVars = LEAD_VARS, flowId }: ActionPanelProps) {
   const resource = data.resource
   const operation = data.operation
   const payload = data.payload ?? {}
@@ -836,6 +839,7 @@ function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfig
           patchPayload={patchPayload}
           onChangeData={onChangeData}
           contextVars={contextVars}
+          flowId={flowId}
         />
       )}
     </>
@@ -874,6 +878,7 @@ type PayloadFieldsProps = {
   patchPayload: (p: Record<string, unknown>) => void
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
   contextVars?: FlowVar[]
+  flowId?: string
 }
 
 function ActionPayloadFields({
@@ -888,6 +893,7 @@ function ActionPayloadFields({
   patchPayload,
   onChangeData,
   contextVars = LEAD_VARS,
+  flowId,
 }: PayloadFieldsProps) {
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const waRef = useRef<HTMLTextAreaElement>(null)
@@ -1447,6 +1453,7 @@ function ActionPayloadFields({
         node={{ id: nodeId, data: { payload } }}
         onChangeData={onChangeData}
         vars={contextVars}
+        flowId={flowId}
       />
     )
   }
