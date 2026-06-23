@@ -151,17 +151,18 @@ export async function callAiProvider(opts: {
       })),
       { role: 'user', parts: [{ text: userMessage }] },
     ]
-    // Gemini requires the API key as a query parameter (their API design).
-    // This is unavoidable — the key will appear in infrastructure access logs.
-    // Mitigation: never log this URL explicitly; rely on Vault isolation at the application level.
-    // Connectivity errors (DNS/TLS) from Deno may include the URL in the message — sanitize the key out.
+    // Gemini accepts the API key via the x-goog-api-key header — never via URL query param,
+    // which would expose the key in infrastructure access logs and DNS/TLS error messages.
     let res: Response
     try {
       res = await fetch(
-        `${baseUrl}/v1beta/models/${modelId}:generateContent?key=${apiKey}`,
+        `${baseUrl}/v1beta/models/${modelId}:generateContent`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           body: JSON.stringify({
             system_instruction: { parts: [{ text: systemPrompt }] },
             contents,
@@ -173,7 +174,7 @@ export async function callAiProvider(opts: {
       )
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err)
-      throw new Error(raw.replace(/[?&]key=[^&\s"']*/gi, '?key=[oculto]'))
+      throw new Error(raw)
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '')
