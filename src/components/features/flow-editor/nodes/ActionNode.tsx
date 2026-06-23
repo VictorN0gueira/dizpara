@@ -75,6 +75,7 @@ function getOperationLabel(resource: ActionResource, operation: string): string 
     whatsapp: { send_message: 'Enviar Mensagem' },
     email: { send_email: 'Enviar Email' },
     http: { request: 'Requisição HTTP' },
+    ai_agent: { chat: 'Conversar com Agente' },
   }
   return map[resource]?.[operation] ?? operation
 }
@@ -100,6 +101,7 @@ function getOperationIcon(resource: ActionResource, operation: string): React.El
     whatsapp: { send_message: WhatsappLogo },
     email: { send_email: Envelope },
     http: { request: Globe },
+    ai_agent: { chat: Robot },
   }
   return map[resource]?.[operation] ?? PencilSimple
 }
