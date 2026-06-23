@@ -197,18 +197,18 @@ Deno.serve(async (req: Request) => {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         })
       }
-      const { data: member } = await supabase
-        .from('org_members')
+      const { data: profile } = await supabase
+        .from('profiles')
         .select('org_id')
-        .eq('user_id', user.id)
+        .eq('id', user.id)
         .maybeSingle()
-      if (!member?.org_id) {
+      if (!profile?.org_id) {
         return new Response(JSON.stringify({ error: 'Usuário sem organização' }), {
           status: 403,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         })
       }
-      trustedOrgId = member.org_id
+      trustedOrgId = profile.org_id
     }
 
     // Modo cron: retomar todos os runs com delay agendado que venceram
