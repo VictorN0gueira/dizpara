@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
@@ -10,6 +10,7 @@ import { AiAgentConfigPanel } from './AiAgentConfigPanel'
 import { LlmModelConfigPanel } from './LlmModelConfigPanel'
 import {
   type FlowNode,
+  type FlowEdge,
   type ActionResource,
   type ActionOperation,
   type LeadOperation,
@@ -30,6 +31,45 @@ import {
 type Props = {
   selectedNode: FlowNode | null
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
+  nodes?: FlowNode[]
+  edges?: FlowEdge[]
+  flowId?: string
+  orgId?: string
+}
+
+// ============================================================
+// Helpers — upstream graph traversal
+// ============================================================
+
+type FlowVar = typeof FLOW_VARS[number]
+
+const LEAD_VARS: FlowVar[] = FLOW_VARS.filter(v => !v.token.startsWith('{ai_'))
+const AI_VARS: FlowVar[] = FLOW_VARS.filter(v => v.token.startsWith('{ai_'))
+
+function getUpstreamTypes(nodeId: string, nodes: FlowNode[], edges: FlowEdge[]): Set<string> {
+  const types = new Set<string>()
+  const visited = new Set<string>()
+  const queue = [nodeId]
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    if (visited.has(current)) continue
+    visited.add(current)
+    for (const edge of edges) {
+      if (edge.target === current) {
+        const up = nodes.find(n => n.id === edge.source)
+        if (up) {
+          types.add(String(up.type))
+          queue.push(up.id)
+        }
+      }
+    }
+  }
+  return types
+}
+
+function buildContextVars(nodeId: string, nodes: FlowNode[], edges: FlowEdge[]): FlowVar[] {
+  const upstream = getUpstreamTypes(nodeId, nodes, edges)
+  return upstream.has('ai_agent') ? [...LEAD_VARS, ...AI_VARS] : LEAD_VARS
 }
 
 // ============================================================
@@ -109,38 +149,59 @@ const fieldCls = 'flex flex-col'
 // ============================================================
 
 type VarChipsProps = {
-  textareaRef: React.RefObject<HTMLTextAreaElement | null>
+  fieldRef: React.RefObject<HTMLTextAreaElement | HTMLInputElement | null>
   onInsert: (newValue: string) => void
+  vars?: FlowVar[]
 }
 
-function VarChips({ textareaRef, onInsert }: VarChipsProps) {
+export function VarChips({ fieldRef, onInsert, vars = LEAD_VARS }: VarChipsProps) {
   function insert(token: string) {
-    const el = textareaRef.current
+    const el = fieldRef.current
     if (!el) return
     const start = el.selectionStart ?? el.value.length
     const end = el.selectionEnd ?? el.value.length
     const next = el.value.slice(0, start) + token + el.value.slice(end)
     onInsert(next)
-    // restaurar foco e cursor depois do token
     requestAnimationFrame(() => {
       el.focus()
       el.setSelectionRange(start + token.length, start + token.length)
     })
   }
 
+  const leadVars = vars.filter(v => !v.token.startsWith('{ai_'))
+  const aiVars = vars.filter(v => v.token.startsWith('{ai_'))
+
   return (
-    <div className="flex flex-wrap gap-1 mt-1">
-      {FLOW_VARS.map((v) => (
-        <button
-          key={v.token}
-          type="button"
-          onClick={() => insert(v.token)}
-          className="px-2 py-0.5 text-xs rounded bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200"
-          title={v.label}
-        >
-          {v.token}
-        </button>
-      ))}
+    <div className="mt-1 flex flex-col gap-1">
+      <div className="flex flex-wrap gap-1">
+        {leadVars.map((v) => (
+          <button
+            key={v.token}
+            type="button"
+            onClick={() => insert(v.token)}
+            className="px-2 py-0.5 text-xs rounded bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 border border-slate-200 transition-colors"
+            title={v.label}
+          >
+            {v.token}
+          </button>
+        ))}
+      </div>
+      {aiVars.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          <span className="text-[10px] text-violet-500 font-medium self-center mr-1">IA:</span>
+          {aiVars.map((v) => (
+            <button
+              key={v.token}
+              type="button"
+              onClick={() => insert(v.token)}
+              className="px-2 py-0.5 text-xs rounded bg-violet-50 text-violet-700 hover:bg-violet-100 border border-violet-200 transition-colors"
+              title={v.label}
+            >
+              {v.token}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -149,9 +210,35 @@ function VarChips({ textareaRef, onInsert }: VarChipsProps) {
 // Componente principal
 // ============================================================
 
-export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
+export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges = [], flowId, orgId: orgIdProp }: Props) {
   const { org } = useOrg()
-  const orgId = org?.id
+  const orgId = orgIdProp ?? org?.id
+
+  const contextVars = selectedNode ? buildContextVars(selectedNode.id, nodes, edges) : LEAD_VARS
+
+  // ---- Dados do nó anterior (último run bem-sucedido) ----
+  const predecessorIds = selectedNode
+    ? edges.filter(e => e.target === selectedNode.id).map(e => e.source)
+    : []
+
+  const { data: prevNodeOutputs } = useQuery({
+    queryKey: ['flow-prev-outputs', flowId, selectedNode?.id],
+    enabled: !!flowId && !!selectedNode && predecessorIds.length > 0,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data: run } = await supabase
+        .from('flow_automation_runs')
+        .select('nodes_log')
+        .eq('flow_id', flowId!)
+        .eq('status', 'success')
+        .order('started_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (!run?.nodes_log) return []
+      const logs = run.nodes_log as Array<{ node_id: string; type: string; output?: Record<string, unknown> }>
+      return logs.filter(l => predecessorIds.includes(l.node_id) && l.output)
+    },
+  })
 
   // ---- queries ----
 
@@ -289,6 +376,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
             <AiAgentConfigPanel
               node={{ id: selectedNode.id, data: { payload: selectedNode.data?.payload as Record<string, unknown> ?? {} } }}
               onChangeData={onChangeData}
+              vars={contextVars}
             />
           </div>
         )}
@@ -314,6 +402,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
             emailConfigs={emailConfigs as { id: string; name: string }[]}
             patch={patch}
             onChangeData={onChangeData}
+            contextVars={contextVars}
           />
         )}
 
@@ -340,6 +429,89 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
             patch={patch}
           />
         )}
+
+        {/* ---- DADOS DO NÓ ANTERIOR (N8N-style) ---- */}
+        {prevNodeOutputs && prevNodeOutputs.length > 0 && (
+          <PrevNodeOutputPanel outputs={prevNodeOutputs} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ============================================================
+// PrevNodeOutputPanel — mostra o output do nó anterior do último run
+// ============================================================
+
+const NODE_TYPE_LABEL: Record<string, string> = {
+  ai_agent: 'Agente de IA',
+  action: 'Ação',
+  logic_if: 'Condição IF',
+  logic_switch: 'Switch',
+  logic_delay: 'Aguardar',
+  trigger_lead_created: 'Novo Lead',
+  trigger_lead_status_changed: 'Status Lead',
+  trigger_tag_added: 'Tag Adicionada',
+  trigger_message_received: 'Msg Recebida',
+  trigger_form_submitted: 'Formulário',
+  trigger_manual: 'Manual',
+  trigger_scheduled: 'Agendado',
+}
+
+function PrevNodeOutputPanel({
+  outputs,
+}: {
+  outputs: Array<{ node_id: string; type: string; output?: Record<string, unknown> }>
+}) {
+  const [copied, setCopied] = useState<string | null>(null)
+
+  function copyVar(key: string) {
+    const token = `{${key}}`
+    navigator.clipboard.writeText(token).catch(() => {})
+    setCopied(token)
+    setTimeout(() => setCopied(null), 1800)
+  }
+
+  return (
+    <div className="border border-dashed border-slate-200 rounded-lg overflow-hidden">
+      <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5">
+        <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
+          Dados do nó anterior
+        </span>
+        <span className="text-[10px] text-slate-400">• clique para copiar</span>
+      </div>
+      <div className="p-3 flex flex-col gap-3">
+        {outputs.map((item) => (
+          <div key={item.node_id}>
+            <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wide mb-1.5">
+              {NODE_TYPE_LABEL[item.type] ?? item.type}
+            </p>
+            <div className="flex flex-col gap-1">
+              {Object.entries(item.output ?? {}).map(([key, val]) => {
+                const token = `{${key}}`
+                const preview = typeof val === 'string'
+                  ? val.slice(0, 80) + (val.length > 80 ? '…' : '')
+                  : JSON.stringify(val).slice(0, 80)
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => copyVar(key)}
+                    className="flex items-start gap-2 text-left px-2 py-1.5 rounded-md hover:bg-violet-50 border border-transparent hover:border-violet-200 transition-colors group"
+                    title={`Copiar ${token}`}
+                  >
+                    <span className="shrink-0 font-mono text-[11px] text-violet-700 font-semibold mt-0.5 group-hover:text-violet-800">
+                      {copied === token ? '✓ copiado' : token}
+                    </span>
+                    <span className="text-[10px] text-slate-400 leading-relaxed break-all">
+                      {preview}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   )
@@ -507,6 +679,7 @@ type ActionPanelProps = {
   emailConfigs: { id: string; name: string }[]
   patch: (partial: Partial<FlowNode['data']>) => void
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
+  contextVars?: FlowVar[]
 }
 
 // ============================================================
@@ -582,7 +755,7 @@ function KVEditor({
 
 // ============================================================
 
-function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfigs, patch, onChangeData }: ActionPanelProps) {
+function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfigs, patch, onChangeData, contextVars = LEAD_VARS }: ActionPanelProps) {
   const resource = data.resource
   const operation = data.operation
   const payload = data.payload ?? {}
@@ -662,6 +835,7 @@ function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfig
           emailConfigs={emailConfigs}
           patchPayload={patchPayload}
           onChangeData={onChangeData}
+          contextVars={contextVars}
         />
       )}
     </>
@@ -699,6 +873,7 @@ type PayloadFieldsProps = {
   emailConfigs: { id: string; name: string }[]
   patchPayload: (p: Record<string, unknown>) => void
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
+  contextVars?: FlowVar[]
 }
 
 function ActionPayloadFields({
@@ -712,6 +887,7 @@ function ActionPayloadFields({
   emailConfigs,
   patchPayload,
   onChangeData,
+  contextVars = LEAD_VARS,
 }: PayloadFieldsProps) {
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const waRef = useRef<HTMLTextAreaElement>(null)
@@ -762,10 +938,10 @@ function ActionPayloadFields({
           value={(payload.note as string) ?? ''}
           onChange={(e) => patchPayload({ note: e.target.value })}
         />
-        <p className="text-xs text-slate-400 mt-1">Variáveis disponíveis:</p>
         <VarChips
-          textareaRef={noteRef}
+          fieldRef={noteRef}
           onInsert={(val) => patchPayload({ note: val })}
+          vars={contextVars}
         />
       </div>
     )
@@ -984,10 +1160,10 @@ function ActionPayloadFields({
             value={(payload.message as string) ?? ''}
             onChange={(e) => patchPayload({ message: e.target.value })}
           />
-          <p className="text-xs text-slate-400 mt-1">Variáveis disponíveis:</p>
           <VarChips
-            textareaRef={waRef}
+            fieldRef={waRef}
             onInsert={(val) => patchPayload({ message: val })}
+            vars={contextVars}
           />
         </div>
       </>
@@ -1028,10 +1204,10 @@ function ActionPayloadFields({
             value={(payload.body as string) ?? ''}
             onChange={(e) => patchPayload({ body: e.target.value })}
           />
-          <p className="text-xs text-slate-400 mt-1">Variáveis disponíveis:</p>
           <VarChips
-            textareaRef={emailBodyRef}
+            fieldRef={emailBodyRef}
             onInsert={(val) => patchPayload({ body: val })}
+            vars={contextVars}
           />
         </div>
       </>
@@ -1270,6 +1446,7 @@ function ActionPayloadFields({
       <AiAgentConfigPanel
         node={{ id: nodeId, data: { payload } }}
         onChangeData={onChangeData}
+        vars={contextVars}
       />
     )
   }

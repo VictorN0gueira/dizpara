@@ -434,6 +434,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             <FlowConfigPanel
               selectedNode={selectedNode}
               onChangeData={onNodeDataChange}
+              nodes={nodes}
+              edges={edges}
+              flowId={flow.id}
+              orgId={flow.org_id}
             />
           ) : (
             <div className="flex-1 overflow-y-auto p-3">

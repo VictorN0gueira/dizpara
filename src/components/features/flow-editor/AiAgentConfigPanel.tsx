@@ -1,19 +1,16 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CaretDown, CaretRight } from '@phosphor-icons/react'
+import { VarChips } from './FlowConfigPanel'
+import { FLOW_VARS } from './types'
 import type { AiAgentPayload } from './types'
 
-// ============================================================
-// Props
-// ============================================================
+type FlowVar = typeof FLOW_VARS[number]
 
 type Props = {
   node: { id: string; data: Record<string, unknown> }
   onChangeData: (nodeId: string, newData: Record<string, unknown>) => void
+  vars?: FlowVar[]
 }
-
-// ============================================================
-// Helpers de estilo
-// ============================================================
 
 const inputCls =
   'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'
@@ -24,27 +21,18 @@ const fieldCls = 'flex flex-col'
 
 const MAX_SYSTEM_PROMPT = 4000
 
-// ============================================================
-// AiAgentConfigPanel
-// ============================================================
-
-export function AiAgentConfigPanel({ node, onChangeData }: Props) {
+export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS }: Props) {
   const payload = (node.data.payload ?? {}) as AiAgentPayload
-
-  // Advanced section toggle
   const [advancedOpen, setAdvancedOpen] = useState(false)
 
-  // ---- patch helper ----
+  const systemPromptRef = useRef<HTMLTextAreaElement>(null)
+  const userMessageRef = useRef<HTMLInputElement>(null)
 
   function patchPayload(fields: Partial<AiAgentPayload>) {
     onChangeData(node.id, {
       payload: { ...(payload as object), ...fields },
     })
   }
-
-  // ============================================================
-  // Render
-  // ============================================================
 
   return (
     <div className="flex flex-col gap-4">
@@ -59,6 +47,7 @@ export function AiAgentConfigPanel({ node, onChangeData }: Props) {
           </span>
         </div>
         <textarea
+          ref={systemPromptRef}
           className={textareaCls}
           rows={5}
           maxLength={MAX_SYSTEM_PROMPT}
@@ -66,24 +55,29 @@ export function AiAgentConfigPanel({ node, onChangeData }: Props) {
           value={payload.system_prompt ?? ''}
           onChange={(e) => patchPayload({ system_prompt: e.target.value })}
         />
-        <p className="text-[11px] text-slate-400 mt-1">
-          Variáveis disponíveis: {'{nome}'} {'{email}'} {'{telefone}'} {'{status}'} {'{score}'}
-        </p>
+        <VarChips
+          fieldRef={systemPromptRef}
+          onInsert={(val) => patchPayload({ system_prompt: val })}
+          vars={vars}
+        />
       </div>
 
       {/* User Message */}
       <div className={fieldCls}>
         <label className={labelCls}>Mensagem do usuário</label>
         <input
+          ref={userMessageRef}
           className={inputCls}
           type="text"
           placeholder="Ex.: {nome} perguntou: {ultima_mensagem}"
           value={payload.user_message ?? ''}
           onChange={(e) => patchPayload({ user_message: e.target.value })}
         />
-        <p className="text-[11px] text-slate-400 mt-1">
-          Variáveis disponíveis: {'{nome}'} {'{email}'} {'{telefone}'} {'{status}'} {'{score}'}
-        </p>
+        <VarChips
+          fieldRef={userMessageRef as React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>}
+          onInsert={(val) => patchPayload({ user_message: val })}
+          vars={vars}
+        />
       </div>
 
       {/* Advanced section */}
