@@ -789,7 +789,9 @@ async function executeActionNode(
       const modelId = String(payload.model_id ?? '')
       const systemPrompt = interpolate(String(payload.system_prompt ?? ''))
       const userMessage = interpolate(String(payload.user_message ?? lead.name ?? ''))
-      const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), 20)
+      if (!userMessage.trim()) throw new Error('Mensagem do usuário está vazia — configure o campo "Mensagem do lead" no nó')
+      const MAX_AI_HISTORY_TURNS = 20
+      const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), MAX_AI_HISTORY_TURNS)
       const maxTokens = Math.min(Number(payload.max_tokens ?? 1000), 4000)
       const temperature = Math.max(0, Math.min(1, Number(payload.temperature ?? 0.7)))
       const timeoutSec = Math.min(Number(payload.timeout_sec ?? 30), 60)
@@ -831,6 +833,10 @@ async function executeActionNode(
         throw err
       } finally {
         clearTimeout(timer)
+      }
+
+      if (!aiResult.text.trim()) {
+        throw new Error(`${provider} retornou resposta vazia`)
       }
 
       // Save history (API key never stored — only messages)

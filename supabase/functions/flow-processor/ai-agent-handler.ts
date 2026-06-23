@@ -151,6 +151,9 @@ export async function callAiProvider(opts: {
       })),
       { role: 'user', parts: [{ text: userMessage }] },
     ]
+    // Gemini requires the API key as a query parameter (their API design).
+    // This is unavoidable — the key will appear in infrastructure access logs.
+    // Mitigation: never log this URL explicitly; rely on Vault isolation at the application level.
     const res = await fetch(
       `${baseUrl}/v1beta/models/${modelId}:generateContent?key=${apiKey}`,
       {
