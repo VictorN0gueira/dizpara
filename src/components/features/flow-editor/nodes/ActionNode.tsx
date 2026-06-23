@@ -2,7 +2,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo,
   Envelope, Globe, ArrowsClockwise, Star, Trash, Plus,
-  PencilSimple, ChatText, Gauge, Lightning,
+  PencilSimple, ChatText, Gauge, Lightning, Robot,
 } from '@phosphor-icons/react'
 import type { ActionNodeData, ActionResource } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
@@ -16,6 +16,7 @@ const RESOURCE_ICONS: Record<ActionResource, React.ElementType> = {
   whatsapp: WhatsappLogo,
   email: Envelope,
   http: Globe,
+  ai_agent: Robot,
 }
 
 const RESOURCE_LABELS: Record<ActionResource, string> = {
@@ -26,6 +27,7 @@ const RESOURCE_LABELS: Record<ActionResource, string> = {
   whatsapp: 'WhatsApp',
   email: 'Email',
   http: 'HTTP',
+  ai_agent: 'Agente de IA',
 }
 
 const RESOURCE_COLORS: Record<ActionResource, { text: string; bg: string; border: string; iconBg: string; iconText: string }> = {
@@ -36,6 +38,7 @@ const RESOURCE_COLORS: Record<ActionResource, { text: string; bg: string; border
   whatsapp: { text: 'text-green-900', bg: 'bg-green-50', border: 'border-green-300', iconBg: 'bg-green-200', iconText: 'text-green-700' },
   email: { text: 'text-blue-900', bg: 'bg-blue-50', border: 'border-blue-300', iconBg: 'bg-blue-200', iconText: 'text-blue-700' },
   http: { text: 'text-cyan-900', bg: 'bg-cyan-50', border: 'border-cyan-300', iconBg: 'bg-cyan-200', iconText: 'text-cyan-700' },
+  ai_agent: { text: 'text-violet-900', bg: 'bg-violet-50', border: 'border-violet-300', iconBg: 'bg-violet-200', iconText: 'text-violet-700' },
 }
 
 function getOperationLabel(resource: ActionResource, operation: string): string {

@@ -71,6 +71,7 @@ export type ActionResource =
   | 'whatsapp'
   | 'email'
   | 'http'
+  | 'ai_agent'
 
 // Operations por resource
 export type LeadOperation =
@@ -92,6 +93,7 @@ export type CampaignOperation = 'start_for_lead' | 'pause' | 'resume'
 export type WhatsappOperation = 'send_message'
 export type EmailOperation = 'send_email'
 export type HttpOperation = 'request'
+export type AiAgentOperation = 'chat'
 
 export type ActionOperation =
   | LeadOperation
@@ -101,6 +103,7 @@ export type ActionOperation =
   | WhatsappOperation
   | EmailOperation
   | HttpOperation
+  | AiAgentOperation
 
 // Tipos de nodes lógicos
 export type LogicNodeType = 'logic_if' | 'logic_switch' | 'logic_delay'
@@ -304,6 +307,14 @@ export const ACTION_RESOURCES: { resource: ActionResource; label: string; icon: 
   { resource: 'whatsapp', label: 'WhatsApp', icon: 'WhatsappLogo', color: 'text-green-700', bgColor: 'bg-green-50', borderColor: 'border-green-300' },
   { resource: 'email', label: 'Email', icon: 'Envelope', color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-300' },
   { resource: 'http', label: 'HTTP', icon: 'Globe', color: 'text-cyan-700', bgColor: 'bg-cyan-50', borderColor: 'border-cyan-300' },
+  {
+    resource: 'ai_agent' as ActionResource,
+    label: 'Agente de IA',
+    icon: 'Robot',
+    color: 'text-violet-700',
+    bgColor: 'bg-violet-50',
+    borderColor: 'border-violet-300',
+  },
 ]
 
 export const LOGIC_NODES: NodeTypeMeta[] = [
@@ -383,4 +394,18 @@ export const FLOW_VARS = [
   { token: '{score}', label: 'Score' },
   { token: '{tags}', label: 'Tags' },
   { token: '{criado_em}', label: 'Data de Criação' },
+  { token: '{ai_response}', label: 'Resposta do Agente de IA' },
+  { token: '{ai_model}', label: 'Modelo de IA usado' },
 ]
+
+export interface AiAgentPayload {
+  credential_id?: string
+  provider?: string
+  model_id?: string
+  system_prompt?: string
+  user_message?: string
+  max_history_turns?: number
+  max_tokens?: number
+  temperature?: number
+  timeout_sec?: number
+}

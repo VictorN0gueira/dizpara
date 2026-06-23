@@ -4,7 +4,7 @@ import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
 import { CustomSelect } from '@/components/ui/custom-select'
 import {
-  User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe,
+  User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe, Robot,
 } from '@phosphor-icons/react'
 import {
   type FlowNode,
@@ -75,6 +75,7 @@ const OPERATIONS_BY_RESOURCE: Record<ActionResource, { value: string; label: str
   whatsapp: [{ value: 'send_message', label: 'Enviar mensagem' }],
   email: [{ value: 'send_email', label: 'Enviar email' }],
   http: [{ value: 'request', label: 'Requisição HTTP' }],
+  ai_agent: [{ value: 'chat', label: 'Conversar com Agente' }],
 }
 
 const LEAD_UPDATE_FIELDS = [
@@ -640,6 +641,7 @@ const RESOURCE_ICON_MAP: Record<ActionResource, React.ElementType> = {
   whatsapp: WhatsappLogo,
   email: Envelope,
   http: Globe,
+  ai_agent: Robot,
 }
 
 function ResourceIcon({ resource }: { resource: ActionResource }) {

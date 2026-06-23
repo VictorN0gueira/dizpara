@@ -618,6 +618,29 @@ export interface DbFlowAutomationRun {
   nodes_log: unknown[]
 }
 
+export interface DbAiAgentCredential {
+  id: string
+  org_id: string
+  created_by: string | null
+  provider: 'anthropic' | 'openai' | 'gemini' | 'groq' | 'openrouter' | 'deepseek' | 'grok'
+  name: string
+  vault_secret_id: string
+  updated_at: string
+  created_at: string
+}
+
+export interface DbAiAgentMessage {
+  id: string
+  org_id: string
+  flow_id: string
+  node_id: string
+  lead_id: string | null
+  role: 'user' | 'assistant'
+  content: string
+  tokens_used: number | null
+  created_at: string
+}
+
 // ── TableDef helper ───────────────────────────────────────────────────────────
 
 type TableDef<R, I, U> = {
