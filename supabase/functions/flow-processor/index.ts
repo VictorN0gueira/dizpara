@@ -94,6 +94,22 @@ type NodeLog = {
 const MAX_IO_STRING_CHARS = 2000
 const SENSITIVE_KEY_PATTERN = /(api[_\-]?key|token|secret|password|senha|authorization|credential|apikey|bearer|auth_token|auth_key_value|auth_password|private|access_key)/i
 
+// Prefixo injetado em TODOS os nós de IA, todos os flows, todos os orgs.
+// Garante que a IA nunca age como agente conversacional — apenas gera o resultado solicitado.
+const AUTOMATION_SYSTEM_PREFIX =
+  'MODO AUTOMAÇÃO: Você é um processador de dados em um fluxo de automação de negócios. ' +
+  'NUNCA responda como se estivesse em uma conversa. ' +
+  'Sua saída deve ser APENAS o conteúdo final solicitado — sem prefácios como "Entendi", "Claro", "Aqui está", "Olá". ' +
+  'Sem markdown (**, *, #, ---, _). Sem assinatura com placeholders como [Seu Nome] ou [Empresa]. ' +
+  'Responda diretamente com o resultado pronto para uso.'
+
+function buildSystemPrompt(userSystemPrompt: string): string {
+  const custom = userSystemPrompt.trim()
+  return custom
+    ? `${AUTOMATION_SYSTEM_PREFIX}\n\n${custom}`
+    : AUTOMATION_SYSTEM_PREFIX
+}
+
 function truncateStr(s: string, max = MAX_IO_STRING_CHARS): string {
   return s.length > max ? `${s.slice(0, max)}…[truncado ${s.length - max} chars]` : s
 }
@@ -890,7 +906,7 @@ async function executeActionNode(
           provider,
           modelId,
           apiKey: apiKeyData as string,
-          systemPrompt,
+          systemPrompt: buildSystemPrompt(systemPrompt),
           history,
           userMessage,
           maxTokens,
@@ -1043,7 +1059,7 @@ async function executeAiAgentNode(
         provider,
         modelId,
         apiKey: apiKeyData as string,
-        systemPrompt,
+        systemPrompt: buildSystemPrompt(systemPrompt),
         history,
         userMessage,
         maxTokens,
