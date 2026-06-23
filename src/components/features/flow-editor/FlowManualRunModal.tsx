@@ -30,6 +30,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
   const [isSearching, setIsSearching] = useState(false)
   const [isRunning, setIsRunning] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const runningRef = useRef(false)
 
   useEffect(() => {
     if (mode !== 'specific' || query.trim().length < 2) {
@@ -41,7 +42,8 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
 
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true)
-      const q = `%${query.trim()}%`
+      const escaped = query.trim().replace(/[%_\\]/g, '\\$&')
+      const q = `%${escaped}%`
       const { data, error } = await supabase
         .from('leads')
         .select('id, name, email, phone')
@@ -60,7 +62,8 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
 
   async function handleRun() {
     if (mode === 'specific' && !selectedLead) return
-
+    if (runningRef.current) return
+    runningRef.current = true
     setIsRunning(true)
     try {
       const { data: sessionData } = await supabase.auth.getSession()
@@ -99,6 +102,8 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
           .from('flow_automation_runs')
           .select('nodes_log')
           .eq('flow_id', flow.id)
+          .eq('lead_id', selectedLead.id)
+          .eq('org_id', orgId)
           .order('started_at', { ascending: false })
           .limit(1)
           .single()
@@ -115,6 +120,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
       toast.error(msg)
     } finally {
       setIsRunning(false)
+      runningRef.current = false
     }
   }
 
@@ -128,7 +134,8 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
           <h2 className="text-lg font-semibold text-gray-900">Executar Fluxo</h2>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+            disabled={isRunning}
+            className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <X size={18} />
           </button>

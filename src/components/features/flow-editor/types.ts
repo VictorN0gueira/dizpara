@@ -39,8 +39,8 @@ export interface FlowRun {
 export interface FlowNodeLog {
   node_id: string
   type: string
-  status: 'success' | 'error' | 'skipped'
-  duration_ms: number
+  status: 'success' | 'error' | 'skipped' | 'running' | 'pending'
+  duration_ms: number | undefined
   output?: Record<string, unknown>
   error?: string
 }
@@ -155,7 +155,7 @@ export type IfOperator =
 export interface SwitchNodeData {
   label: string
   field: string
-  cases: { value: string; label: string }[]
+  cases: { id?: string; value: string; label: string }[]
 }
 
 export interface DelayNodeData {

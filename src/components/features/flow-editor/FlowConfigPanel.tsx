@@ -81,7 +81,9 @@ const LEAD_UPDATE_FIELDS = [
   { value: 'name', label: 'Nome' },
   { value: 'email', label: 'Email' },
   { value: 'phone', label: 'Telefone' },
-  { value: 'status', label: 'Status' },
+  { value: 'city', label: 'Cidade' },
+  { value: 'category', label: 'Categoria' },
+  { value: 'notes', label: 'Notas' },
 ]
 
 const SCORE_OPERATIONS = [
@@ -975,8 +977,8 @@ function ActionPayloadFields({
             type="number"
             min={1}
             max={30}
-            value={(payload.timeout as number) ?? 10}
-            onChange={(e) => patchPayload({ timeout: Number(e.target.value) })}
+            value={(payload.timeout_sec as number) ?? 10}
+            onChange={(e) => patchPayload({ timeout_sec: Number(e.target.value) })}
           />
         </div>
       </>
@@ -1059,7 +1061,7 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
 
   function addCase() {
     if (cases.length >= MAX_SWITCH_CASES) return
-    patch({ cases: [...cases, { value: '', label: '' }] })
+    patch({ cases: [...cases, { id: crypto.randomUUID(), value: '', label: '' }] })
   }
 
   function removeCase(index: number) {

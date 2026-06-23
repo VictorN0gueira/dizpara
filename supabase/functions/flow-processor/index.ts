@@ -40,7 +40,7 @@ function isSsrfBlocked(url: string): boolean {
 const ALLOWED_LEAD_WRITE_FIELDS = new Set(['name', 'email', 'phone', 'city', 'category', 'notes'])
 
 // Status válidos para leads
-const VALID_LEAD_STATUSES = new Set(['novo', 'em_contato', 'qualificado', 'descartado'])
+const VALID_LEAD_STATUSES = new Set(['novo', 'em_contato', 'qualificado', 'descartado', 'vendido'])
 
 type FlowNode = {
   id: string
@@ -145,6 +145,9 @@ Deno.serve(async (req: Request) => {
       resume_pending?: boolean
       resume_run_id?: string
     }
+
+    const VALID_TRIGGERED_BY = new Set<string>(['system', 'manual', 'cron', 'webhook', 'api'])
+    const safeTriggeredBy = VALID_TRIGGERED_BY.has(triggered_by) ? triggered_by : 'system'
 
     // Para chamadas via Bearer token, derivar org_id a partir do JWT — nunca confiar no payload
     let trustedOrgId: string | null = null
@@ -255,7 +258,7 @@ Deno.serve(async (req: Request) => {
           .limit(100)
 
         for (const lead of (leads ?? [])) {
-          await executeFlow(supabase, flow, lead, triggered_by, event_data).catch(console.error)
+          await executeFlow(supabase, flow, lead, safeTriggeredBy, event_data).catch(console.error)
         }
       } else if (lead_id) {
         // BUG-16 FIX: garantir que o lead pertence ao mesmo org do flow
@@ -267,7 +270,7 @@ Deno.serve(async (req: Request) => {
           .single()
 
         if (lead) {
-          await executeFlow(supabase, flow, lead, triggered_by, event_data)
+          await executeFlow(supabase, flow, lead, safeTriggeredBy, event_data)
         }
       }
     } else if (trigger_type) {
@@ -310,7 +313,7 @@ Deno.serve(async (req: Request) => {
           console.log(`[flow-processor] lead encontrado: ${!!lead}`)
           if (lead) {
             console.log(`[flow-processor] chamando executeFlow para lead=${lead.id}`)
-            await executeFlow(supabase, flow, lead, triggered_by, event_data, trigger_type).catch(console.error)
+            await executeFlow(supabase, flow, lead, safeTriggeredBy, event_data, trigger_type).catch(console.error)
           }
         }
       }
@@ -622,18 +625,29 @@ async function executeActionNode(
       const method = String(payload.method ?? 'GET').toUpperCase()
       if (!ALLOWED_HTTP_METHODS.has(method)) throw new Error(`Método HTTP não permitido: ${method}`)
       const timeout = Math.min(Number(payload.timeout_sec ?? 10), 30) * 1000
-      // Validar que headers é um objeto simples antes de usar
-      const headers = payload.headers && typeof payload.headers === 'object' && !Array.isArray(payload.headers)
-        ? payload.headers as Record<string, string>
-        : {}
+      // Normalizar headers: aceitar tanto object quanto JSON string (painel salva como string)
+      const headers: Record<string, string> = (() => {
+        if (!payload.headers) return {}
+        if (typeof payload.headers === 'object' && !Array.isArray(payload.headers)) return payload.headers as Record<string, string>
+        if (typeof payload.headers === 'string') { try { return JSON.parse(payload.headers) } catch { return {} } }
+        return {}
+      })()
+      // Normalizar body: evitar double-serialization se o painel já serializar como string
+      const bodyValue = (() => {
+        if (!payload.body) return undefined
+        if (typeof payload.body === 'string') { try { return JSON.parse(payload.body) } catch { return payload.body } }
+        return payload.body
+      })()
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), timeout)
       const resp = await fetch(url, {
         method,
         headers,
-        body: ['POST', 'PUT', 'PATCH'].includes(method) ? JSON.stringify(payload.body ?? {}) : undefined,
+        body: ['POST', 'PUT', 'PATCH'].includes(method) ? JSON.stringify(bodyValue ?? {}) : undefined,
         signal: ctrl.signal,
+        redirect: 'manual',
       }).finally(() => clearTimeout(timer))
+      if (resp.type === 'opaqueredirect') throw new Error('SSRF blocked: redirect não permitido')
       const respBody = await resp.text()
       nodesLog.push({ node_id: node.id, type: 'action', status: resp.ok ? 'success' : 'error', duration_ms: Date.now() - nodeStart, output: { status: resp.status, body: respBody.slice(0, 500) } })
       return
@@ -662,48 +676,48 @@ async function executeLeadOperation(
       const key = field.replace('custom_fields.', '').trim()
       if (!key) throw new Error('Chave de custom_field inválida')
       const currentCf = ((lead.custom_fields ?? {}) as Record<string, unknown>)
-      await supabase.from('leads').update({ custom_fields: { ...currentCf, [key]: value } }).eq('id', lead.id)
+      await supabase.from('leads').update({ custom_fields: { ...currentCf, [key]: value } }).eq('id', lead.id).eq('org_id', lead.org_id)
     } else {
       if (!ALLOWED_LEAD_WRITE_FIELDS.has(field)) {
         throw new Error(`Campo não permitido para atualização direta: "${field}"`)
       }
-      await supabase.from('leads').update({ [field]: value }).eq('id', lead.id)
+      await supabase.from('leads').update({ [field]: value }).eq('id', lead.id).eq('org_id', lead.org_id)
     }
   } else if (operation === 'change_status') {
     // BUG-5 FIX: validar status contra enum antes de escrever
     const newStatus = String(payload.status ?? '')
     if (!VALID_LEAD_STATUSES.has(newStatus)) throw new Error(`Status inválido: "${newStatus}"`)
-    await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id)
+    await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id).eq('org_id', lead.org_id)
   } else if (operation === 'update_score') {
     const op = String(payload.operation ?? 'set')
     const val = Number(payload.value ?? 0)
     const current = lead.lead_score ?? 0
     const raw = op === 'set' ? val : op === 'increment' ? current + val : current - val
     const newScore = Math.max(0, Math.min(100, raw))
-    await supabase.from('leads').update({ lead_score: newScore }).eq('id', lead.id)
+    await supabase.from('leads').update({ lead_score: newScore }).eq('id', lead.id).eq('org_id', lead.org_id)
   } else if (operation === 'add_note') {
     // BUG-1 FIX: a tabela lead_notes não existe; notas ficam em leads.notes (coluna text)
     const note = String(payload.note ?? '').trim()
     if (note) {
       const existing = lead.notes ? String(lead.notes) : ''
       const updated = existing ? `${existing}\n\n${note}` : note
-      await supabase.from('leads').update({ notes: updated }).eq('id', lead.id)
+      await supabase.from('leads').update({ notes: updated }).eq('id', lead.id).eq('org_id', lead.org_id)
     }
   } else if (operation === 'favorite') {
-    await supabase.from('leads').update({ is_favorite: true }).eq('id', lead.id)
+    await supabase.from('leads').update({ is_favorite: true }).eq('id', lead.id).eq('org_id', lead.org_id)
   } else if (operation === 'unfavorite') {
-    await supabase.from('leads').update({ is_favorite: false }).eq('id', lead.id)
+    await supabase.from('leads').update({ is_favorite: false }).eq('id', lead.id).eq('org_id', lead.org_id)
   } else if (operation === 'add_tag') {
     const tag = String(payload.tag ?? '').trim()
     if (tag) {
       const tags = Array.from(new Set([...(lead.tags ?? []), tag]))
-      await supabase.from('leads').update({ tags }).eq('id', lead.id)
+      await supabase.from('leads').update({ tags }).eq('id', lead.id).eq('org_id', lead.org_id)
     }
   } else if (operation === 'remove_tag') {
     const tag = String(payload.tag ?? '').trim()
     if (tag) {
       const tags = (lead.tags ?? []).filter(t => t !== tag)
-      await supabase.from('leads').update({ tags }).eq('id', lead.id)
+      await supabase.from('leads').update({ tags }).eq('id', lead.id).eq('org_id', lead.org_id)
     }
   } else if (operation === 'assign_to_group') {
     const groupId = String(payload.group_id ?? '').trim()
@@ -758,19 +772,19 @@ async function executeTagOperation(
       .from('leads').select('id, tags').eq('org_id', orgId).contains('tags', [tag])
     for (const affLead of (affected ?? [])) {
       const newTags = ((affLead.tags ?? []) as string[]).filter(t => t !== tag)
-      await supabase.from('leads').update({ tags: newTags }).eq('id', affLead.id)
+      await supabase.from('leads').update({ tags: newTags }).eq('id', affLead.id).eq('org_id', orgId)
     }
   } else if (operation === 'add_to_lead' || operation === 'add_tag') {
     const tag = String(payload.tag ?? '').trim()
     if (tag) {
       const tags = Array.from(new Set([...(lead.tags ?? []), tag]))
-      await supabase.from('leads').update({ tags }).eq('id', lead.id)
+      await supabase.from('leads').update({ tags }).eq('id', lead.id).eq('org_id', lead.org_id)
     }
   } else if (operation === 'remove_from_lead' || operation === 'remove_tag') {
     const tag = String(payload.tag ?? '').trim()
     if (tag) {
       const tags = (lead.tags ?? []).filter(t => t !== tag)
-      await supabase.from('leads').update({ tags }).eq('id', lead.id)
+      await supabase.from('leads').update({ tags }).eq('id', lead.id).eq('org_id', lead.org_id)
     }
   }
 }
@@ -877,19 +891,19 @@ function evaluateIfNode(node: FlowNode, lead: Lead): boolean {
 function evaluateSwitchNode(node: FlowNode, lead: Lead): string {
   const d = node.data
   const field = String(d.field ?? '')
-  const cases = (d.cases ?? []) as Array<{ value: string; label: string }>
+  const cases = (d.cases ?? []) as Array<{ id?: string; value: string; label: string }>
 
   const actual = getLeadFieldValue(lead, field)
 
   // BUG-13 FIX: campos array (tags) — verificar se o valor do case está contido no array
   if (Array.isArray(actual)) {
     const matchIndex = cases.findIndex(c => actual.includes(c.value))
-    if (matchIndex >= 0) return `case_${matchIndex}`
+    if (matchIndex >= 0) return cases[matchIndex].id ?? `case_${matchIndex}`
     return 'default'
   }
 
   const matchIndex = cases.findIndex(c => String(actual) === String(c.value))
-  if (matchIndex >= 0) return `case_${matchIndex}`
+  if (matchIndex >= 0) return cases[matchIndex].id ?? `case_${matchIndex}`
   return 'default'
 }
 
@@ -909,6 +923,7 @@ async function resumeDelayedRun(
     .from('flow_automations')
     .select('*')
     .eq('id', pendingRun.flow_id)
+    .eq('org_id', pendingRun.org_id)
     .single()
 
   if (!flow || !pendingRun.lead_id || !pendingRun.resume_node_id) return
@@ -917,6 +932,7 @@ async function resumeDelayedRun(
     .from('leads')
     .select(LEAD_SELECT)
     .eq('id', pendingRun.lead_id)
+    .eq('org_id', pendingRun.org_id)
     .single()
 
   if (!lead) return

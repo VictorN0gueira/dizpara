@@ -87,7 +87,13 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      setEdges(eds => addEdge({ ...connection, animated: flow.enabled }, eds))
+      setEdges(eds => {
+        const duplicate = eds.some(
+          e => e.source === connection.source && e.sourceHandle === connection.sourceHandle,
+        )
+        if (duplicate) return eds
+        return addEdge({ ...connection, animated: flow.enabled }, eds)
+      })
     },
     [setEdges, flow.enabled],
   )

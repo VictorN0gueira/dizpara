@@ -162,6 +162,7 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
         ['flow-automations', orgId],
         old => (old ?? []).filter(f => f.id !== id),
       )
+      if (expandedRunsId === id) setExpandedRunsId(null)
       return { previous }
     },
     onError: (_, __, ctx) => {
@@ -328,7 +329,7 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
 
             {/* Stats row */}
             <div className="flex items-center gap-4 text-xs text-slate-500 mb-3">
-              <span>{flow.run_count} execuções</span>
+              <span>{flow.run_count} execu{flow.run_count === 1 ? 'ção' : 'ções'}</span>
               {flow.last_run_at && (
                 <span>Última: {formatDate(flow.last_run_at)}</span>
               )}

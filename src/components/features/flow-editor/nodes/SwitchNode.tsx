@@ -84,8 +84,8 @@ export function SwitchNode({ id, data, selected }: NodeProps) {
       </div>
 
       {/* Handles de saída — limitados a 4 cases + default, espaçados uniformemente */}
-      {[...visibleCases, { value: 'default', label: 'default' }].map((_, i) => {
-        const handleId = i < visibleCases.length ? `case_${i}` : 'default'
+      {[...visibleCases, { id: undefined, value: 'default', label: 'default' }].map((c, i) => {
+        const handleId = i < visibleCases.length ? (c.id ?? `case_${i}`) : 'default'
         return (
         <Handle
           key={handleId}

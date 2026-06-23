@@ -14,15 +14,16 @@ type Props = {
 
 const PAGE_SIZE = 10
 
-function formatDate(iso: string): string {
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
   return new Intl.DateTimeFormat('pt-BR', {
     day: '2-digit', month: '2-digit', year: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit',
   }).format(new Date(iso))
 }
 
-function formatDuration(ms: number | null): string {
-  if (ms === null) return '—'
+function formatDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return '—'
   if (ms < 1000) return `${ms}ms`
   return `${(ms / 1000).toFixed(1)}s`
 }
@@ -190,7 +191,7 @@ export default function FlowRunsLog({ flowId, orgId }: Props) {
   // Listen to both INSERT (new runs) and UPDATE (status changes: running → success/error)
   useEffect(() => {
     const channel = supabase
-      .channel(`flow-runs-${flowId}`)
+      .channel(`flow-runs-${orgId}-${flowId}`)
       .on('postgres_changes', {
         event: '*',
         schema: 'public',

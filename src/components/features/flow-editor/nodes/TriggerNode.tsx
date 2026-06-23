@@ -41,8 +41,12 @@ function getConditionPreview(data: TriggerNodeData, type: string): string | null
     return parts.join(' ')
   }
   if (type === 'trigger_tag_added' && data.tag) return `tag: "${data.tag}"`
+  if (type === 'trigger_form_submitted' && data.form_id) return `formulário: ${String(data.form_id).slice(0, 8)}…`
+  if (type === 'trigger_lead_in_group' && data.group_id) return `grupo: ${String(data.group_id).slice(0, 8)}…`
+  if (type === 'trigger_campaign_sent' && data.campaign_id) return `campanha: ${String(data.campaign_id).slice(0, 8)}…`
+  if (type === 'trigger_campaign_replied' && data.campaign_id) return `campanha: ${String(data.campaign_id).slice(0, 8)}…`
   if (type === 'trigger_scheduled' && data.run_at) {
-    const d = new Date(data.run_at)
+    const d = new Date(data.run_at as string)
     if (isNaN(d.getTime())) return null
     return `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
   }

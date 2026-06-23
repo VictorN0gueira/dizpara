@@ -56,7 +56,7 @@ export function IfNode({ id, data, selected }: NodeProps) {
       {hasCondition && (
         <div className="px-3 pb-2">
           <p className="text-[11px] text-violet-700 bg-violet-100 rounded-md px-2 py-1 text-center truncate">
-            {field} {operatorLabel(operator)}{value !== '' ? ` ${value}` : ''}
+            {field} {operatorLabel(operator)}{value !== '' ? ` ${typeof value === 'boolean' ? (value ? 'Sim' : 'Não') : value}` : ''}
           </p>
         </div>
       )}

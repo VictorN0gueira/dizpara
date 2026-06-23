@@ -127,6 +127,20 @@ function getPayloadPreview(data: ActionNodeData): string | null {
     const op = payload.operation === 'set' ? '=' : payload.operation === 'increment' ? '+' : '-'
     return `score ${op} ${payload.value}`
   }
+  if (resource === 'lead' && operation === 'update_field' && payload.field) {
+    const val = payload.value != null ? ` = ${payload.value}` : ''
+    return `${payload.field}${val}`
+  }
+  if (resource === 'lead' && (operation === 'assign_to_group' || operation === 'remove_from_group') && payload.group_id) {
+    return `grupo: ${String(payload.group_id).slice(0, 8)}…`
+  }
+  if (resource === 'email' && operation === 'send_email' && payload.subject) {
+    const subj = String(payload.subject)
+    return subj.length > 30 ? subj.slice(0, 30) + '…' : subj
+  }
+  if (resource === 'campaign' && payload.campaign_id) {
+    return `campanha: ${String(payload.campaign_id).slice(0, 8)}…`
+  }
   return null
 }
 
