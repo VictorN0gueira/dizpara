@@ -154,7 +154,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData }: Props) {
     queryKey: ['flow-groups', orgId],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('groups')
+        .from('lead_groups')
         .select('id, name')
         .eq('org_id', orgId!)
         .order('name')
