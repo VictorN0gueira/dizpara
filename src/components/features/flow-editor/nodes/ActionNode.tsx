@@ -6,7 +6,8 @@ import {
 } from '@phosphor-icons/react'
 import type { ActionNodeData, ActionResource } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
-import { useFlowRun, nodeRunRing } from '../FlowRunContext'
+import { useFlowRun } from '../FlowRunContext'
+import { NodeCard } from './NodeCard'
 
 const RESOURCE_ICONS: Record<ActionResource, React.ElementType> = {
   lead: User,
@@ -30,15 +31,15 @@ const RESOURCE_LABELS: Record<ActionResource, string> = {
   ai_agent: 'Agente de IA',
 }
 
-const RESOURCE_COLORS: Record<ActionResource, { text: string; bg: string; border: string; iconBg: string; iconText: string }> = {
-  lead: { text: 'text-blue-900', bg: 'bg-blue-50', border: 'border-blue-300', iconBg: 'bg-blue-200', iconText: 'text-blue-700' },
-  tag: { text: 'text-blue-900', bg: 'bg-blue-50', border: 'border-blue-300', iconBg: 'bg-blue-200', iconText: 'text-blue-700' },
-  group: { text: 'text-blue-900', bg: 'bg-blue-50', border: 'border-blue-300', iconBg: 'bg-blue-200', iconText: 'text-blue-700' },
-  campaign: { text: 'text-blue-900', bg: 'bg-blue-50', border: 'border-blue-300', iconBg: 'bg-blue-200', iconText: 'text-blue-700' },
-  whatsapp: { text: 'text-green-900', bg: 'bg-green-50', border: 'border-green-300', iconBg: 'bg-green-200', iconText: 'text-green-700' },
-  email: { text: 'text-blue-900', bg: 'bg-blue-50', border: 'border-blue-300', iconBg: 'bg-blue-200', iconText: 'text-blue-700' },
-  http: { text: 'text-cyan-900', bg: 'bg-cyan-50', border: 'border-cyan-300', iconBg: 'bg-cyan-200', iconText: 'text-cyan-700' },
-  ai_agent: { text: 'text-violet-900', bg: 'bg-violet-50', border: 'border-violet-300', iconBg: 'bg-violet-200', iconText: 'text-violet-700' },
+const RESOURCE_ACCENT: Record<ActionResource, string> = {
+  lead:     '#3b82f6',
+  tag:      '#3b82f6',
+  group:    '#3b82f6',
+  campaign: '#8b5cf6',
+  whatsapp: '#22c55e',
+  email:    '#0ea5e9',
+  http:     '#06b6d4',
+  ai_agent: '#8b5cf6',
 }
 
 function getOperationLabel(resource: ActionResource, operation: string): string {
@@ -56,25 +57,12 @@ function getOperationLabel(resource: ActionResource, operation: string): string 
       remove_from_group: 'Remover de Grupo',
       qualify_ai: 'Qualificar com IA',
     },
-    tag: {
-      create: 'Criar Tag',
-      delete: 'Excluir Tag',
-      add_to_lead: 'Adicionar ao Lead',
-      remove_from_lead: 'Remover do Lead',
-    },
-    group: {
-      add_lead: 'Adicionar Lead',
-      remove_lead: 'Remover Lead',
-      create: 'Criar Grupo',
-    },
-    campaign: {
-      start_for_lead: 'Iniciar para Lead',
-      pause: 'Pausar',
-      resume: 'Retomar',
-    },
+    tag:      { create: 'Criar Tag', delete: 'Excluir Tag', add_to_lead: 'Adicionar ao Lead', remove_from_lead: 'Remover do Lead' },
+    group:    { add_lead: 'Adicionar Lead', remove_lead: 'Remover Lead', create: 'Criar Grupo' },
+    campaign: { start_for_lead: 'Iniciar para Lead', pause: 'Pausar', resume: 'Retomar' },
     whatsapp: { send_message: 'Enviar Mensagem' },
-    email: { send_email: 'Enviar Email' },
-    http: { request: 'Requisição HTTP' },
+    email:    { send_email: 'Enviar Email' },
+    http:     { request: 'Requisição HTTP' },
     ai_agent: { chat: 'Conversar com Agente' },
   }
   return map[resource]?.[operation] ?? operation
@@ -95,12 +83,12 @@ function getOperationIcon(resource: ActionResource, operation: string): React.El
       remove_from_group: UsersThree,
       qualify_ai: Lightning,
     },
-    tag: { create: Plus, delete: Trash, add_to_lead: Plus, remove_from_lead: Trash },
-    group: { add_lead: Plus, remove_lead: Trash, create: Plus },
+    tag:      { create: Plus, delete: Trash, add_to_lead: Plus, remove_from_lead: Trash },
+    group:    { add_lead: Plus, remove_lead: Trash, create: Plus },
     campaign: { start_for_lead: MegaphoneSimple, pause: MegaphoneSimple, resume: MegaphoneSimple },
     whatsapp: { send_message: WhatsappLogo },
-    email: { send_email: Envelope },
-    http: { request: Globe },
+    email:    { send_email: Envelope },
+    http:     { request: Globe },
     ai_agent: { chat: Robot },
   }
   return map[resource]?.[operation] ?? PencilSimple
@@ -109,27 +97,24 @@ function getOperationIcon(resource: ActionResource, operation: string): React.El
 function getPayloadPreview(data: ActionNodeData): string | null {
   const { resource, operation, payload } = data
   if (!payload) return null
-  if (resource === 'lead' && operation === 'change_status' && payload.status) {
+  if (resource === 'lead' && operation === 'change_status' && payload.status)
     return `→ ${payload.status}`
-  }
-  if (resource === 'lead' && (operation === 'add_tag' || operation === 'remove_tag') && payload.tag) {
+  if (resource === 'lead' && (operation === 'add_tag' || operation === 'remove_tag') && payload.tag)
     return `"${payload.tag}"`
-  }
-  if ((resource === 'lead' && operation === 'add_note') && payload.note) {
+  if (resource === 'lead' && operation === 'add_note' && payload.note) {
     const note = String(payload.note)
-    return note.length > 30 ? note.slice(0, 30) + '…' : note
+    return note.length > 34 ? note.slice(0, 34) + '…' : note
   }
   if (resource === 'whatsapp' && payload.message) {
     const msg = String(payload.message)
-    return msg.length > 30 ? msg.slice(0, 30) + '…' : msg
+    return msg.length > 34 ? msg.slice(0, 34) + '…' : msg
   }
   if (resource === 'http' && payload.url) {
     const url = String(payload.url)
-    const auth = payload.auth_mode && payload.auth_mode !== 'none' ? ' 🔐' : ''
-    return `${payload.method ?? 'POST'}${auth} ${url.length > 22 ? url.slice(0, 22) + '…' : url}`
+    const auth = payload.auth_mode && payload.auth_mode !== 'none' ? '🔐 ' : ''
+    return `${auth}${payload.method ?? 'POST'} ${url.length > 20 ? url.slice(0, 20) + '…' : url}`
   }
-  if (resource === 'lead' && operation === 'update_score') {
-    if (payload.operation == null || payload.value == null) return null
+  if (resource === 'lead' && operation === 'update_score' && payload.operation != null && payload.value != null) {
     const op = payload.operation === 'set' ? '=' : payload.operation === 'increment' ? '+' : '-'
     return `score ${op} ${payload.value}`
   }
@@ -137,83 +122,86 @@ function getPayloadPreview(data: ActionNodeData): string | null {
     const val = payload.value != null ? ` = ${payload.value}` : ''
     return `${payload.field}${val}`
   }
-  if (resource === 'lead' && (operation === 'assign_to_group' || operation === 'remove_from_group') && payload.group_id) {
+  if (resource === 'lead' && (operation === 'assign_to_group' || operation === 'remove_from_group') && payload.group_id)
     return `grupo: ${String(payload.group_id).slice(0, 8)}…`
-  }
   if (resource === 'email' && operation === 'send_email' && payload.subject) {
     const subj = String(payload.subject)
-    return subj.length > 30 ? subj.slice(0, 30) + '…' : subj
+    return subj.length > 34 ? subj.slice(0, 34) + '…' : subj
   }
-  if (resource === 'campaign' && payload.campaign_id) {
+  if (resource === 'campaign' && payload.campaign_id)
     return `campanha: ${String(payload.campaign_id).slice(0, 8)}…`
-  }
   return null
 }
 
 export function ActionNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as ActionNodeData
-  const resource = nodeData.resource ?? 'lead'
+  const resource = (nodeData.resource ?? 'lead') as ActionResource
   const operation = nodeData.operation ?? 'update_field'
-  const colors = RESOURCE_COLORS[resource as ActionResource] ?? RESOURCE_COLORS.lead
-  const Icon = RESOURCE_ICONS[resource as ActionResource] ?? User
-  const OpIcon = getOperationIcon(resource as ActionResource, operation)
-  const opLabel = getOperationLabel(resource as ActionResource, operation)
+  const accent = RESOURCE_ACCENT[resource] ?? '#3b82f6'
+  const Icon = RESOURCE_ICONS[resource] ?? User
+  const OpIcon = getOperationIcon(resource, operation)
+  const opLabel = getOperationLabel(resource, operation)
   const preview = getPayloadPreview(nodeData)
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
   return (
-    <div
-      className={`
-        relative min-w-[180px] max-w-[240px] rounded-xl border-2 shadow-md transition-shadow
-        ${colors.bg} ${colors.border}
-        ${runStatus ? nodeRunRing(runStatus) : selected ? 'ring-2 ring-offset-1 shadow-lg ring-blue-400' : 'hover:shadow-lg'}
-      `}
-    >
+    <NodeCard accentColor={accent} selected={selected} runStatus={runStatus}>
       <NodeRunOverlay nodeId={id} />
 
-      {/* Handle de entrada (top) */}
       <Handle
         type="target"
         position={Position.Top}
-        className="!w-3 !h-3 !bg-blue-400 !border-2 !border-white !shadow"
+        className="!w-3 !h-3 !border-2 !border-white dark:!border-slate-900 !shadow"
+        style={{ background: accent }}
       />
 
-      {/* Header: resource */}
-      <div className="flex items-center gap-2 px-3 pt-3 pb-1">
-        <div className={`flex items-center justify-center w-7 h-7 rounded-lg ${colors.iconBg}`}>
-          <Icon size={15} weight="bold" className={colors.iconText} />
+      {/* Header */}
+      <div className="flex items-center gap-2.5 px-3 pt-3 pb-1.5">
+        <div
+          className="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
+          style={{ background: `${accent}14`, border: `1px solid ${accent}28` }}
+        >
+          <Icon size={17} weight="bold" style={{ color: accent }} />
         </div>
-        <p className={`text-[10px] font-semibold uppercase tracking-wide ${colors.iconText}`}>
-          {RESOURCE_LABELS[resource as ActionResource] ?? resource}
-        </p>
+        <div className="flex-1 min-w-0">
+          <p
+            className="text-[9px] font-bold uppercase tracking-[0.12em] leading-none mb-0.5"
+            style={{ color: accent }}
+          >
+            {RESOURCE_LABELS[resource] ?? resource}
+          </p>
+          <div className="flex items-center gap-1 min-w-0">
+            <OpIcon size={12} style={{ color: accent }} className="shrink-0 opacity-70" />
+            <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
+              {opLabel}
+            </p>
+          </div>
+        </div>
       </div>
 
-      {/* Operation */}
-      <div className="flex items-center gap-1.5 px-3 pb-2">
-        <OpIcon size={13} className={colors.iconText} />
-        <p className={`text-sm font-semibold truncate ${colors.text}`}>
-          {opLabel}
-        </p>
-      </div>
+      {/* Divider */}
+      <div className="mx-3 h-px bg-slate-100 dark:bg-slate-700/50" />
 
-      {/* Preview do payload */}
-      {preview && (
-        <div className="px-3 pb-3">
-          <p className={`text-[11px] rounded-md px-2 py-1 truncate ${colors.iconText} ${colors.iconBg}`}>
+      {/* Preview payload */}
+      <div className="px-3 py-2">
+        {preview ? (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate leading-relaxed font-mono">
             {preview}
           </p>
-        </div>
-      )}
+        ) : (
+          <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+            Sem configuração
+          </p>
+        )}
+      </div>
 
-      {!preview && <div className="pb-3" />}
-
-      {/* Handle de saída (bottom) */}
       <Handle
         type="source"
         position={Position.Bottom}
-        className="!w-3 !h-3 !bg-blue-400 !border-2 !border-white !shadow"
+        className="!w-3 !h-3 !border-2 !border-white dark:!border-slate-900 !shadow"
+        style={{ background: accent }}
       />
-    </div>
+    </NodeCard>
   )
 }
