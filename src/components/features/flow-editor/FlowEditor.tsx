@@ -142,13 +142,27 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         data:
           type === 'action'
             ? { label: 'Ação', resource: actionResource, operation: DEFAULT_OP[actionResource] ?? 'update_field', payload: {} }
-            : type === 'logic_if'
-              ? { label: 'IF', field: '', operator: 'eq', value: '' }
-              : type === 'logic_switch'
-                ? { label: 'Switch', field: 'status', cases: [] }
-                : type === 'logic_delay'
-                  ? { label: 'Aguardar', amount: 1, unit: 'hour' }
-                  : { label: '' },
+            : type === 'ai_agent'
+              ? {
+                  label: 'Agente de IA',
+                  payload: {
+                    provider: 'anthropic',
+                    model_id: 'claude-sonnet-4-6',
+                    system_prompt: '',
+                    user_message: '{nome}',
+                    max_history_turns: 10,
+                    max_tokens: 1000,
+                    temperature: 0.7,
+                    timeout_sec: 30,
+                  },
+                }
+              : type === 'logic_if'
+                ? { label: 'IF', field: '', operator: 'eq', value: '' }
+                : type === 'logic_switch'
+                  ? { label: 'Switch', field: 'status', cases: [] }
+                  : type === 'logic_delay'
+                    ? { label: 'Aguardar', amount: 1, unit: 'hour' }
+                    : { label: '' },
       } as FlowNode
 
       setNodes(nds => [...nds, newNode])

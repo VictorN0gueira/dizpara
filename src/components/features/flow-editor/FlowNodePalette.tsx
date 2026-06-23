@@ -2,7 +2,7 @@ import {
   UserPlus, ArrowsLeftRight, Tag, ChatCircle, ClipboardText,
   UsersThree, MegaphoneSimple, ArrowBendUpLeft, Clock, Play,
   User, Envelope, Globe, WhatsappLogo,
-  GitBranch, ArrowsSplit, Timer,
+  GitBranch, ArrowsSplit, Timer, Robot,
 } from '@phosphor-icons/react'
 import { TRIGGER_NODES, LOGIC_NODES, ACTION_RESOURCES } from './types'
 
@@ -10,7 +10,7 @@ const PHOSPHOR_ICONS: Record<string, React.ElementType> = {
   UserPlus, ArrowsLeftRight, Tag, ChatCircle, ClipboardText,
   UsersThree, MegaphoneSimple, ArrowBendUpLeft, Clock, Play,
   User, Envelope, Globe, WhatsappLogo,
-  GitBranch, ArrowsSplit, Timer,
+  GitBranch, ArrowsSplit, Timer, Robot,
 }
 
 function PaletteItem({
@@ -116,6 +116,17 @@ export function FlowNodePalette() {
               borderColor={node.borderColor}
             />
           ))}
+        </Section>
+
+        <Section title="Agente de IA">
+          <PaletteItem
+            type="ai_agent"
+            label="Agente de IA"
+            icon="Robot"
+            color="text-violet-600"
+            bgColor="bg-violet-50"
+            borderColor="border-violet-200"
+          />
         </Section>
       </div>
     </aside>
