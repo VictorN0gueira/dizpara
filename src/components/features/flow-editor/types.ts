@@ -41,6 +41,7 @@ export interface FlowNodeLog {
   type: string
   status: 'success' | 'error' | 'skipped' | 'running' | 'pending'
   duration_ms: number | undefined
+  input?: Record<string, unknown>
   output?: Record<string, unknown>
   error?: string
 }

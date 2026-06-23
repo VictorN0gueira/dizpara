@@ -6,6 +6,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import type { FlowRun, FlowNodeLog } from './types'
+import { FlowNodeIOPanel } from './FlowNodeIOPanel'
 
 type Props = {
   flowId: string
@@ -82,19 +83,36 @@ function NodeStatusIcon({ status }: { status: FlowNodeLog['status'] }) {
 }
 
 function NodeLogRow({ node }: { node: FlowNodeLog }) {
+  const [open, setOpen] = useState(false)
+  const hasDetail = !!node.input || !!node.output || !!node.error
+
   return (
-    <div className="flex items-start gap-2 py-1 text-xs border-b border-slate-100 last:border-0">
-      <NodeStatusIcon status={node.status} />
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="font-mono text-[10px] text-slate-500 truncate max-w-[120px]">{node.node_id}</span>
-          <span className="text-slate-400 text-[10px]">{node.type}</span>
-          <span className="text-slate-400 text-[10px] ml-auto">{formatDuration(node.duration_ms)}</span>
+    <div className="border-b border-slate-100 last:border-0">
+      <button
+        type="button"
+        onClick={() => hasDetail && setOpen(v => !v)}
+        disabled={!hasDetail}
+        className={`w-full flex items-start gap-2 py-1 text-xs text-left transition-colors ${hasDetail ? 'hover:bg-slate-50 cursor-pointer' : 'cursor-default'}`}
+      >
+        <NodeStatusIcon status={node.status} />
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-mono text-[10px] text-slate-500 truncate max-w-[120px]">{node.node_id}</span>
+            <span className="text-slate-400 text-[10px]">{node.type}</span>
+            <span className="text-slate-400 text-[10px] ml-auto">{formatDuration(node.duration_ms)}</span>
+            {hasDetail && (
+              open
+                ? <CaretDown size={9} weight="bold" className="text-slate-400 shrink-0" />
+                : <CaretRight size={9} weight="bold" className="text-slate-400 shrink-0" />
+            )}
+          </div>
         </div>
-        {node.error && (
-          <p className="text-red-500 mt-0.5 break-all text-[10px]">{node.error}</p>
-        )}
-      </div>
+      </button>
+      {open && (
+        <div className="pb-2 pl-5 pr-1">
+          <FlowNodeIOPanel node={node} />
+        </div>
+      )}
     </div>
   )
 }

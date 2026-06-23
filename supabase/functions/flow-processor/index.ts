@@ -86,8 +86,43 @@ type NodeLog = {
   type: string
   status: 'success' | 'error' | 'skipped'
   duration_ms: number
+  input?: unknown
   output?: unknown
   error?: string
+}
+
+const MAX_IO_STRING_CHARS = 2000
+const SENSITIVE_KEY_PATTERN = /(api[_\-]?key|token|secret|password|senha|authorization|credential|apikey|bearer|auth_token|auth_key_value|auth_password|private|access_key)/i
+
+function truncateStr(s: string, max = MAX_IO_STRING_CHARS): string {
+  return s.length > max ? `${s.slice(0, max)}…[truncado ${s.length - max} chars]` : s
+}
+
+function sanitizeIO(value: unknown, depth = 0): unknown {
+  if (depth > 4) return '[profundidade máxima]'
+  if (typeof value === 'string') return truncateStr(value)
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.slice(0, 50).map(v => sanitizeIO(v, depth + 1))
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (SENSITIVE_KEY_PATTERN.test(k)) { out[k] = '[oculto]'; continue }
+    out[k] = sanitizeIO(v, depth + 1)
+  }
+  return out
+}
+
+function buildContextSnapshot(lead: Lead): Record<string, unknown> {
+  const ctx = lead as Record<string, unknown>
+  return {
+    nome: lead.name,
+    email: lead.email ?? '',
+    telefone: lead.phone ?? '',
+    status: lead.status,
+    score: lead.lead_score ?? 0,
+    tags: lead.tags ?? [],
+    ...(ctx.ai_response ? { ai_response: truncateStr(String(ctx.ai_response)) } : {}),
+    ...(ctx.ai_model ? { ai_model: String(ctx.ai_model) } : {}),
+  }
 }
 
 class DelayScheduledError extends Error {
@@ -495,11 +530,23 @@ async function traverseGraph(
       // llm_model nodes are sub-nodes; they don't execute directly in the flow graph
       nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'skipped', duration_ms: Date.now() - nodeStart })
     } else if (nodeType === 'logic_if') {
+      const ifField = String(currentNode.data.field ?? '')
+      const ifFieldValue = getLeadFieldValue(lead, ifField)
       nextHandleId = evaluateIfNode(currentNode, lead) ? 'yes' : 'no'
-      nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, output: { branch: nextHandleId } })
+      nodesLog.push({
+        node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart,
+        input: { evaluated_field: ifField, field_value: ifFieldValue, operator: String(currentNode.data.operator ?? ''), compare_value: currentNode.data.value },
+        output: { branch: nextHandleId },
+      })
     } else if (nodeType === 'logic_switch') {
+      const swField = String(currentNode.data.field ?? '')
+      const swFieldValue = getLeadFieldValue(lead, swField)
       nextHandleId = evaluateSwitchNode(currentNode, lead)
-      nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, output: { branch: nextHandleId } })
+      nodesLog.push({
+        node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart,
+        input: { evaluated_field: swField, field_value: swFieldValue },
+        output: { branch: nextHandleId },
+      })
     } else if (nodeType === 'logic_delay') {
       const amount = Number(currentNode.data.amount ?? 1)
       const unit = String(currentNode.data.unit ?? 'hour')
@@ -507,10 +554,10 @@ async function traverseGraph(
       // BUG-12 FIX: limitar sleep em-memória a 5s para evitar estouro de timeout por empilhamento
       if (ms <= 5_000) {
         await new Promise(r => setTimeout(r, ms))
-        nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart })
+        nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, input: { delay_amount: amount, delay_unit: unit } })
       } else {
         const resumeAt = new Date(Date.now() + ms).toISOString()
-        nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, output: { scheduled: true, resume_at: resumeAt } })
+        nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'success', duration_ms: Date.now() - nodeStart, input: { delay_amount: amount, delay_unit: unit }, output: { scheduled: true, resume_at: resumeAt } })
         throw new DelayScheduledError(currentNodeId, resumeAt, eventData, [...nodesLog])
       }
     }
@@ -544,6 +591,9 @@ async function executeActionNode(
   const operation = String(d.operation ?? '')
   const payload = (d.payload ?? {}) as Record<string, unknown>
 
+  const contextSnapshot = buildContextSnapshot(lead)
+  let nodeInput: Record<string, unknown> = { ...contextSnapshot }
+
   const interpolate = (text: string) => text
     .replace(/\{nome\}/g, lead.name)
     .replace(/\{email\}/g, lead.email ?? '')
@@ -565,6 +615,7 @@ async function executeActionNode(
       await executeCampaignOperation(supabase, lead, operation, payload, orgId)
     } else if (resource === 'whatsapp') {
       const message = interpolate(String(payload.message ?? ''))
+      nodeInput = sanitizeIO({ ...contextSnapshot, interpolated_message: message }) as Record<string, unknown>
       const instanceId = String(payload.instance_id ?? '')
       if (message && instanceId && lead.phone) {
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
@@ -596,7 +647,7 @@ async function executeActionNode(
       const html = interpolate(String(payload.body ?? payload.message ?? ''))
 
       if (!emailConfigId || !lead.email) {
-        nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, output: { reason: 'email_config ou endereço ausente' } })
+        nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'email_config ou endereço ausente' } })
         return
       }
 
@@ -627,7 +678,7 @@ async function executeActionNode(
         html,
       })
 
-      nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, output: { resource, operation, to: lead.email } })
+      nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, input: sanitizeIO({ ...contextSnapshot, interpolated_subject: subject, interpolated_message: html }), output: { resource, operation, to: lead.email } })
       return
     } else if (resource === 'http') {
       const rawUrl = String(payload.url ?? '')
@@ -786,7 +837,8 @@ async function executeActionNode(
         node_id: node.id, type: 'action',
         status: resp.ok ? 'success' : 'error',
         duration_ms: Date.now() - nodeStart,
-        output: { status: resp.status, method, url: rawUrl, body: respBody.slice(0, 500) },
+        input: sanitizeIO({ method, url_final: rawUrl, request_body: fetchBody ? truncateStr(fetchBody) : null, body_type: bodyType }),
+        output: { status: resp.status, method, url: rawUrl, body: respBody.slice(0, MAX_IO_STRING_CHARS) },
       })
       return
     } else if (resource === 'ai_agent') {
@@ -862,17 +914,18 @@ async function executeActionNode(
         type: 'action',
         status: 'success',
         duration_ms: Date.now() - nodeStart,
+        input: sanitizeIO({ provider, model: modelId, system_prompt: systemPrompt, user_message: userMessage, history_turns: history.length }),
         output: {
           resource: 'ai_agent',
           model: aiResult.model,
           tokens_used: aiResult.tokens,
-          ai_response_preview: aiResult.text.slice(0, 100),
+          ai_response: truncateStr(aiResult.text),
         },
       })
       return
     }
 
-    nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, output: { resource, operation } })
+    nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, input: sanitizeIO(nodeInput), output: { resource, operation } })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     nodesLog.push({ node_id: node.id, type: 'action', status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
@@ -1007,15 +1060,16 @@ async function executeAiAgentNode(
       type: 'ai_agent',
       status: 'success',
       duration_ms: Date.now() - nodeStart,
+      input: sanitizeIO({ provider, model: modelId, system_prompt: systemPrompt, user_message: userMessage, history_turns: history.length }),
       output: {
         model: aiResult.model,
         tokens_used: aiResult.tokens,
-        ai_response_preview: aiResult.text.slice(0, 100),
+        ai_response: truncateStr(aiResult.text),
       },
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    nodesLog.push({ node_id: node.id, type: 'ai_agent', status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
+    nodesLog.push({ node_id: node.id, type: 'ai_agent', status: 'error', duration_ms: Date.now() - nodeStart, input: sanitizeIO(buildContextSnapshot(lead)), error: msg })
     throw err
   }
 }
