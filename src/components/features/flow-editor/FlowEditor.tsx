@@ -17,6 +17,7 @@ import '@xyflow/react/dist/style.css'
 import { toast } from 'sonner'
 import { TriggerNode } from './nodes/TriggerNode'
 import { ActionNode } from './nodes/ActionNode'
+import { AiAgentNode } from './nodes/AiAgentNode'
 import { IfNode } from './nodes/IfNode'
 import { SwitchNode } from './nodes/SwitchNode'
 import { DelayNode } from './nodes/DelayNode'
@@ -43,6 +44,7 @@ const NODE_TYPES = {
   trigger_manual: TriggerNode,
   // Actions
   action: ActionNode,
+  ai_agent: AiAgentNode,
   // Logic
   logic_if: IfNode,
   logic_switch: SwitchNode,
