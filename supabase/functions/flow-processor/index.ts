@@ -183,7 +183,13 @@ Deno.serve(async (req: Request) => {
       resume_run_id?: string
     }
 
-    const VALID_TRIGGERED_BY = new Set<string>(['system', 'manual', 'cron', 'webhook', 'api'])
+    const VALID_TRIGGERED_BY = new Set<string>([
+      'system', 'manual', 'cron', 'webhook', 'api',
+      // trigger types — preserva o tipo exato para exibição no histórico
+      'trigger_lead_created', 'trigger_lead_status_changed', 'trigger_tag_added',
+      'trigger_message_received', 'trigger_form_submitted', 'trigger_lead_in_group',
+      'trigger_campaign_sent', 'trigger_campaign_replied', 'trigger_scheduled', 'trigger_manual',
+    ])
     const safeTriggeredBy = VALID_TRIGGERED_BY.has(triggered_by) ? triggered_by : 'system'
 
     // Para chamadas via Bearer token, derivar org_id a partir do JWT — nunca confiar no payload

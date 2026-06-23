@@ -36,7 +36,20 @@ function truncateId(id: string | null): string {
 
 const TRIGGERED_BY_LABELS: Record<string, string> = {
   manual: 'Manual',
-  system: 'Sistema',
+  system: 'Auto',
+  cron: 'Agendado',
+  webhook: 'Webhook',
+  api: 'API',
+  trigger_lead_created: 'Novo Lead',
+  trigger_lead_status_changed: 'Status Lead',
+  trigger_tag_added: 'Tag Adicionada',
+  trigger_message_received: 'Msg Recebida',
+  trigger_form_submitted: 'Formulário',
+  trigger_lead_in_group: 'Grupo',
+  trigger_campaign_sent: 'Campanha',
+  trigger_campaign_replied: 'Resp. Campanha',
+  trigger_scheduled: 'Agendado',
+  trigger_manual: 'Manual',
 }
 
 function StatusBadge({ status }: { status: FlowRun['status'] }) {
