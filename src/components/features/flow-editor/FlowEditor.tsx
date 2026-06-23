@@ -27,6 +27,8 @@ import { FlowConfigPanel } from './FlowConfigPanel'
 import { FlowEditorToolbar } from './FlowEditorToolbar'
 import { FlowManualRunModal } from './FlowManualRunModal'
 import { FlowRunProvider, type NodeRunStatus } from './FlowRunContext'
+import { FlowEditorContext, type PortType } from './FlowEditorContext'
+import { PortNodeSelectorPanel } from './PortNodeSelectorPanel'
 import type { FlowAutomation, FlowNode, FlowEdge, FlowNodeLog } from './types'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -70,6 +72,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   const rfInstanceRef = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null)
   const animateAbortRef = useRef(false)
   const animateClearRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [portSelector, setPortSelector] = useState<{
+    nodeId: string
+    portType: PortType
+  } | null>(null)
 
   // Sync canvas when switching to a different flow
   useEffect(() => {
@@ -228,7 +234,60 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
   const flowRunCtx = useMemo(() => ({ nodeStatuses }), [nodeStatuses])
 
+  const handlePortClick = useCallback((nodeId: string, portType: PortType) => {
+    setPortSelector({ nodeId, portType })
+  }, [])
+
+  const handlePortNodeSelect = useCallback((provider: string) => {
+    if (!portSelector) return
+    const { nodeId, portType } = portSelector
+    const agentNode = nodes.find((n) => n.id === nodeId)
+    if (!agentNode) return
+
+    const PORT_X_OFFSET: Record<PortType, number> = { model: 36, memory: 110, tools: 184 }
+    const nodeWidth = 108
+    const xOffset = PORT_X_OFFSET[portType]
+
+    const newNodeId = `llm-${Date.now()}`
+    const newNode: FlowNode = {
+      id: newNodeId,
+      type: 'llm_model',
+      position: {
+        x: agentNode.position.x + xOffset - nodeWidth / 2,
+        y: agentNode.position.y + 220,
+      },
+      data: {
+        label: provider,
+        payload: {
+          provider,
+          credential_id: '',
+          model_id: '',
+          temperature: 0.7,
+          max_tokens: 1000,
+          timeout_sec: 30,
+        },
+      },
+    } as FlowNode
+
+    const newEdge: FlowEdge = {
+      id: `e-${newNodeId}-${nodeId}`,
+      source: newNodeId,
+      sourceHandle: 'model-out',
+      target: nodeId,
+      targetHandle: portType,
+      type: 'smoothstep',
+      style: { stroke: '#3b82f6', strokeWidth: 1.5 },
+    } as FlowEdge
+
+    setNodes((nds) => [...nds, newNode])
+    setEdges((eds) => [...eds, newEdge])
+    setPortSelector(null)
+  }, [portSelector, nodes, setNodes, setEdges])
+
+  const flowEditorCtx = useMemo(() => ({ onPortClick: handlePortClick }), [handlePortClick])
+
   return (
+    <FlowEditorContext.Provider value={flowEditorCtx}>
     <FlowRunProvider value={flowRunCtx}>
     <div className="flex flex-col h-full">
       <FlowEditorToolbar
@@ -247,6 +306,13 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
         {/* Canvas */}
         <div ref={reactFlowWrapper} className="flex-1 relative bg-slate-100">
+          {portSelector && (
+            <PortNodeSelectorPanel
+              portType={portSelector.portType}
+              onSelect={handlePortNodeSelect}
+              onClose={() => setPortSelector(null)}
+            />
+          )}
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -328,5 +394,6 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       )}
     </div>
     </FlowRunProvider>
+    </FlowEditorContext.Provider>
   )
 }

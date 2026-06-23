@@ -129,15 +129,6 @@ export function FlowNodePalette() {
             bgColor="bg-violet-50"
             borderColor="border-violet-200"
           />
-          <PaletteItem
-            type="llm_model"
-            label="Modelo de IA"
-            description="LLM Provider"
-            icon="Cpu"
-            color="text-blue-600"
-            bgColor="bg-blue-50"
-            borderColor="border-blue-200"
-          />
         </Section>
       </div>
     </aside>

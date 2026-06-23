@@ -2,10 +2,19 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { Robot } from '@phosphor-icons/react'
 import { NodeRunOverlay } from './NodeRunOverlay'
 import { useFlowRun, nodeRunRing } from '../FlowRunContext'
+import { useFlowEditorCtx } from '../FlowEditorContext'
+import type { PortType } from '../FlowEditorContext'
+
+const PORT_CONFIG: Array<{ id: PortType; label: string; required: boolean; color: string; hoverBg: string; border: string }> = [
+  { id: 'model', label: 'Modelo de IA', required: true, color: '#60a5fa', hoverBg: 'rgba(37,99,235,0.25)', border: 'rgba(59,130,246,0.5)' },
+  { id: 'memory', label: 'Memória', required: false, color: '#34d399', hoverBg: 'rgba(4,120,87,0.2)', border: 'rgba(16,185,129,0.4)' },
+  { id: 'tools', label: 'Ferramentas', required: false, color: '#fbbf24', hoverBg: 'rgba(120,53,15,0.2)', border: 'rgba(245,158,11,0.4)' },
+]
 
 export function AiAgentNode({ id, data, selected }: NodeProps) {
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
+  const { onPortClick } = useFlowEditorCtx()
 
   // Suppress unused warning — data is part of NodeProps
   void data
@@ -42,22 +51,27 @@ export function AiAgentNode({ id, data, selected }: NodeProps) {
           </div>
         </div>
 
-        {/* Port labels row */}
-        <div className="grid grid-cols-3 gap-0 px-0 pt-2.5 pb-5">
-          <div className="flex flex-col items-center gap-0.5 px-1">
-            <p className="text-[9px] font-medium text-blue-400 text-center leading-tight">
-              Modelo de IA<span className="text-red-400">*</span>
-            </p>
-            <div className="w-2 h-2 rounded-sm bg-blue-600/60 border border-blue-500/60 mt-0.5" />
-          </div>
-          <div className="flex flex-col items-center gap-0.5 px-1">
-            <p className="text-[9px] font-medium text-emerald-400 text-center leading-tight">Memória</p>
-            <div className="w-2 h-2 rounded-sm bg-emerald-600/40 border border-emerald-500/40 mt-0.5" />
-          </div>
-          <div className="flex flex-col items-center gap-0.5 px-1">
-            <p className="text-[9px] font-medium text-amber-400 text-center leading-tight">Ferramentas</p>
-            <div className="w-2 h-2 rounded-sm bg-amber-600/40 border border-amber-500/40 mt-0.5" />
-          </div>
+        {/* Port buttons row */}
+        <div className="grid grid-cols-3 px-0 pt-2.5 pb-5">
+          {PORT_CONFIG.map((port) => (
+            <div key={port.id} className="flex flex-col items-center gap-1 px-1">
+              <p className="text-[9px] font-medium text-center leading-tight" style={{ color: port.color }}>
+                {port.label}{port.required && <span className="text-red-400">*</span>}
+              </p>
+              <button
+                className="nodrag nopan w-5 h-5 rounded-full flex items-center justify-center text-white font-bold leading-none transition-all mt-0.5 hover:scale-110 active:scale-95"
+                style={{
+                  background: port.hoverBg,
+                  border: `1.5px solid ${port.border}`,
+                  fontSize: '14px',
+                }}
+                onClick={(e) => { e.stopPropagation(); onPortClick(id, port.id) }}
+                title={`Adicionar ${port.label}`}
+              >
+                +
+              </button>
+            </div>
+          ))}
         </div>
       </div>
 

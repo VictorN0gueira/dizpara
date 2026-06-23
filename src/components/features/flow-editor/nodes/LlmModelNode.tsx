@@ -2,6 +2,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { Robot } from '@phosphor-icons/react'
 import { getProvider } from '../ai-providers'
 import { useFlowRun, nodeRunRing } from '../FlowRunContext'
+import { ProviderIcon } from '../ProviderIcon'
 import type { LlmModelPayload } from '../types'
 
 type LlmModelData = {
@@ -9,21 +10,30 @@ type LlmModelData = {
   payload?: LlmModelPayload
 }
 
-const PROVIDER_STYLES: Record<string, { bg: string; text: string; initials: string; ring: string }> = {
-  anthropic:  { bg: 'bg-orange-950', text: 'text-orange-300', initials: 'AN', ring: 'border-orange-700' },
-  openai:     { bg: 'bg-emerald-950', text: 'text-emerald-300', initials: 'AI', ring: 'border-emerald-700' },
-  gemini:     { bg: 'bg-blue-950',   text: 'text-blue-300',   initials: 'GM', ring: 'border-blue-700' },
-  groq:       { bg: 'bg-red-950',    text: 'text-red-300',    initials: 'GQ', ring: 'border-red-700' },
-  openrouter: { bg: 'bg-purple-950', text: 'text-purple-300', initials: 'OR', ring: 'border-purple-700' },
-  deepseek:   { bg: 'bg-teal-950',   text: 'text-teal-300',   initials: 'DS', ring: 'border-teal-700' },
-  grok:       { bg: 'bg-slate-800',  text: 'text-slate-200',  initials: 'XA', ring: 'border-slate-600' },
+const PROVIDER_BG: Record<string, string> = {
+  anthropic:  '#2d1a0e',
+  openai:     '#0a1f1c',
+  gemini:     '#0a1929',
+  groq:       '#1f0800',
+  openrouter: '#110a2e',
+  deepseek:   '#091a30',
+  grok:       '#111111',
+}
+
+const PROVIDER_RING: Record<string, string> = {
+  anthropic:  '#c2410c',
+  openai:     '#166534',
+  gemini:     '#1d4ed8',
+  groq:       '#b91c1c',
+  openrouter: '#6d28d9',
+  deepseek:   '#0f766e',
+  grok:       '#475569',
 }
 
 export function LlmModelNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as LlmModelData
   const payload = nodeData.payload ?? {}
   const provider = payload.provider ? getProvider(payload.provider) : undefined
-  const providerStyle = payload.provider ? PROVIDER_STYLES[payload.provider] : undefined
   const modelShort = payload.model_id
     ? (payload.model_id.split('/').pop()?.split('-').slice(0, 3).join('-') ?? payload.model_id)
     : null
@@ -49,13 +59,23 @@ export function LlmModelNode({ id, data, selected }: NodeProps) {
           ${runStatus ? nodeRunRing(runStatus)
             : selected
               ? 'border-blue-400 ring-2 ring-blue-400/30 ring-offset-1 ring-offset-[#0d1117]'
-              : providerStyle ? `${providerStyle.ring} hover:brightness-110` : 'border-slate-600 hover:border-slate-500'}
+              : 'hover:brightness-110'}
         `}
+        style={!runStatus && !selected && payload.provider
+          ? { borderColor: PROVIDER_RING[payload.provider] ?? '#475569' }
+          : undefined
+        }
       >
         {/* Provider logo circle */}
-        {providerStyle ? (
-          <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${providerStyle.bg} ${providerStyle.text} border ${providerStyle.ring}`}>
-            {providerStyle.initials}
+        {payload.provider ? (
+          <div
+            className="w-10 h-10 rounded-full flex items-center justify-center border"
+            style={{
+              background: PROVIDER_BG[payload.provider] ?? '#1e293b',
+              borderColor: PROVIDER_RING[payload.provider] ?? '#475569',
+            }}
+          >
+            <ProviderIcon provider={payload.provider} size={22} />
           </div>
         ) : (
           <div className="w-10 h-10 rounded-full flex items-center justify-center bg-slate-800 border border-slate-600">
