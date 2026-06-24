@@ -93,6 +93,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     isFirstRenderRef.current = true
   }, [flow.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Ref mantém onSave sempre atualizado sem re-criar o effect (BUG #06)
+  const onSaveRef = useRef(onSave)
+  onSaveRef.current = onSave
+
   // Auto-save com debounce de 2s quando nodes ou edges mudam
   useEffect(() => {
     // Ignora o render inicial (apenas carregamento do fluxo)
@@ -103,7 +107,9 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
     autoSaveTimerRef.current = setTimeout(() => {
       const triggerNodes = nodes.filter(n => String(n.type).startsWith('trigger_'))
-      void onSave(nodes, edges, triggerNodes.map(n => String(n.type)))
+      onSaveRef.current(nodes, edges, triggerNodes.map(n => String(n.type))).catch(() => {
+        toast.error('Erro ao salvar o fluxo automaticamente. Verifique sua conexão.')
+      })
     }, 2000)
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
@@ -125,7 +131,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     (connection: Connection) => {
       setEdges(eds => {
         const duplicate = eds.some(
-          e => e.source === connection.source && e.sourceHandle === connection.sourceHandle,
+          e =>
+            e.source === connection.source &&
+            e.sourceHandle === connection.sourceHandle &&
+            e.target === connection.target,
         )
         if (duplicate) return eds
         return addEdge({ ...connection, animated: flow.enabled }, eds)
@@ -204,7 +213,9 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
                   ? { label: 'Switch', field: 'status', cases: [{ id: crypto.randomUUID(), value: '', label: 'Caso 1' }] }
                   : type === 'logic_delay'
                     ? { label: 'Aguardar', amount: 1, unit: 'hour' }
-                    : { label: '' },
+                    : type === 'simple_memory'
+                      ? { label: 'Memória', payload: { window_size: 10 } }
+                      : { label: '' },
       } as FlowNode
 
       setNodes(nds => [...nds, newNode])
