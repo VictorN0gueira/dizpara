@@ -14,6 +14,8 @@
 //   })
 
 const ALLOWED_ORIGINS = new Set([
+  'https://dizpara.com',
+  'https://www.dizpara.com',
   'https://dizpara.com.br',
   'https://www.dizpara.com.br',
   'https://app.dizpara.com',
