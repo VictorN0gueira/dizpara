@@ -103,9 +103,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
     autoSaveTimerRef.current = setTimeout(() => {
       const triggerNodes = nodes.filter(n => String(n.type).startsWith('trigger_'))
-      if (triggerNodes.length <= 1) {
-        void onSave(nodes, edges, triggerNodes.map(n => String(n.type)))
-      }
+      void onSave(nodes, edges, triggerNodes.map(n => String(n.type)))
     }, 2000)
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)

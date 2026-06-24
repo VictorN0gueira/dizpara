@@ -797,7 +797,7 @@ function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfig
   }
 
   function setOperation(op: ActionOperation) {
-    patch({ operation: op, payload: {} })
+    patch({ operation: op })
   }
 
   // Auto-select 'chat' for ai_agent (only one operation)
@@ -1499,9 +1499,15 @@ const OPERATORS_WITHOUT_VALUE: IfOperator[] = ['is_empty', 'is_not_empty']
 function IfPanel({ data, patch }: IfPanelProps) {
   const operator = data.operator as IfOperator | undefined
   const needsValue = operator ? !OPERATORS_WITHOUT_VALUE.includes(operator) : true
+  const isIncomplete = !data.field || !data.operator
 
   return (
     <>
+      {isIncomplete && (
+        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Configure campo e operador para que a condição funcione na execução.
+        </p>
+      )}
       <div className={fieldCls}>
         <label className={labelCls}>Campo</label>
         <CustomSelect
@@ -1550,6 +1556,7 @@ const MAX_SWITCH_CASES = 5
 
 function SwitchPanel({ data, patch }: SwitchPanelProps) {
   const cases = data.cases ?? []
+  const isIncomplete = !data.field || cases.length === 0
 
   function updateCase(index: number, field: 'value' | 'label', val: string) {
     const next = cases.map((c, i) => (i === index ? { ...c, [field]: val } : c))
@@ -1562,11 +1569,17 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
   }
 
   function removeCase(index: number) {
+    if (cases.length <= 1) return
     patch({ cases: cases.filter((_, i) => i !== index) })
   }
 
   return (
     <>
+      {isIncomplete && (
+        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Configure o campo e ao menos um case para que o Switch funcione na execução.
+        </p>
+      )}
       <div className={fieldCls}>
         <label className={labelCls}>Campo</label>
         <CustomSelect

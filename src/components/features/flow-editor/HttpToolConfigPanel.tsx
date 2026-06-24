@@ -125,14 +125,17 @@ export function HttpToolConfigPanel({ node, onChangeData }: Props) {
       </div>
 
       <div className={fieldCls}>
-        <label className={labelCls}>URL</label>
+        <label className={labelCls}>URL <span className="text-red-500">*</span></label>
         <input
-          className={inputCls}
+          className={`${inputCls} ${!payload.url?.trim() ? 'border-amber-300 focus:ring-amber-300' : ''}`}
           type="text"
           placeholder="https://api.exemplo.com/endpoint"
           value={payload.url ?? ''}
           onChange={(e) => patchPayload({ url: e.target.value })}
         />
+        {!payload.url?.trim() && (
+          <p className="text-[10px] text-amber-600 mt-0.5">URL obrigatória para execução.</p>
+        )}
       </div>
 
       {/* Autenticação */}
