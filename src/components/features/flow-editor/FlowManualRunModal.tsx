@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { toast } from 'sonner'
-import { MagnifyingGlass, X, Play, Users, User } from '@phosphor-icons/react'
+import { MagnifyingGlass, X, Play, Users, User, Warning, CheckCircle } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import type { FlowAutomation, FlowNodeLog } from './types'
+import { validateFlow } from './validateFlow'
 
 type Lead = {
   id: string
@@ -31,6 +32,12 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
   const [isRunning, setIsRunning] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const runningRef = useRef(false)
+
+  const validationIssues = useMemo(
+    () => validateFlow(flow.nodes, flow.edges),
+    [flow.nodes, flow.edges],
+  )
+  const isFlowValid = validationIssues.length === 0
 
   useEffect(() => {
     if (mode !== 'specific' || query.trim().length < 2) {
@@ -129,7 +136,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
     }
   }
 
-  const canRun = mode === 'all' || (mode === 'specific' && selectedLead !== null)
+  const canRun = isFlowValid && (mode === 'all' || (mode === 'specific' && selectedLead !== null))
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
@@ -254,9 +261,39 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
 
         {/* Batch warning */}
         {mode === 'all' && (
-          <p className="mb-5 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+          <p className="mb-4 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
             Até 100 leads serão processados em sequência.
           </p>
+        )}
+
+        {/* Flow validation summary */}
+        {isFlowValid ? (
+          <div className="mb-4 flex items-center gap-2 px-3 py-2.5 bg-green-50 border border-green-200 rounded-xl">
+            <CheckCircle size={15} className="text-green-600 flex-shrink-0" />
+            <span className="text-xs font-medium text-green-700">Fluxo validado — pronto para executar</span>
+          </div>
+        ) : (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 overflow-hidden">
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-red-200">
+              <Warning size={14} className="text-red-600 flex-shrink-0" />
+              <span className="text-xs font-semibold text-red-700">
+                {validationIssues.length} problema{validationIssues.length > 1 ? 's' : ''} encontrado{validationIssues.length > 1 ? 's' : ''}
+              </span>
+            </div>
+            <ul className="px-3 py-2 space-y-1.5">
+              {validationIssues.map((issue, i) => (
+                <li key={i} className="flex items-start gap-1.5">
+                  <span className="text-red-400 mt-0.5 flex-shrink-0">•</span>
+                  <span className="text-xs text-red-700">
+                    {issue.nodeLabel && issue.nodeId
+                      ? <><span className="font-medium">{issue.nodeLabel}:</span> {issue.message}</>
+                      : issue.message
+                    }
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {/* Run button */}
