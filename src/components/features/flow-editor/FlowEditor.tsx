@@ -77,6 +77,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   const rfInstanceRef = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null)
   const animateAbortRef = useRef(false)
   const animateClearRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const animateGenRef = useRef(0)
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isFirstRenderRef = useRef(true)
   const [rightPanel, setRightPanel] = useState<'config' | 'logs'>('config')
@@ -254,18 +255,20 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     if (animateClearRef.current) clearTimeout(animateClearRef.current)
     animateAbortRef.current = false
 
+    const gen = ++animateGenRef.current
+
     const acc: Record<string, NodeRunStatus> = {}
     for (const log of nodesLog) {
-      if (animateAbortRef.current) return
+      if (animateAbortRef.current || animateGenRef.current !== gen) return
       acc[log.node_id] = 'running'
       setNodeStatuses({ ...acc })
       await sleep(600)
-      if (animateAbortRef.current) return
+      if (animateAbortRef.current || animateGenRef.current !== gen) return
       acc[log.node_id] = log.status
       setNodeStatuses({ ...acc })
       await sleep(200)
     }
-    if (!animateAbortRef.current) {
+    if (!animateAbortRef.current && animateGenRef.current === gen) {
       animateClearRef.current = setTimeout(() => setNodeStatuses({}), 4000)
     }
   }, [])
