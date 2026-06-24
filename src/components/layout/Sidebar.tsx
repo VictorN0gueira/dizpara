@@ -210,7 +210,7 @@ export default function Sidebar() {
       className={cn(
         'relative flex-col bg-white dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-in-out select-none flex-shrink-0',
         'hidden md:flex',
-        collapsed ? 'w-[64px]' : 'w-[220px]',
+        collapsed ? 'w-[56px]' : 'w-[220px]',
       )}
     >
       {/* Logo */}
@@ -227,22 +227,37 @@ export default function Sidebar() {
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 overflow-y-auto py-4 space-y-5 px-3">
-        {groups.map((group) => {
+      <nav className={cn(
+        'flex-1 overflow-y-auto overflow-x-hidden py-3',
+        collapsed ? 'px-2 space-y-0' : 'px-3 space-y-4',
+      )}>
+        {groups.map((group, groupIndex) => {
           const isAdminGrp = group.accent === 'purple'
-          // Grupos só colapsam quando a sidebar está expandida (modo icon não tem labels)
           const isGroupCollapsed = !collapsed && collapsedGroups.has(group.label)
 
           return (
-          <div key={group.label} className={isAdminGrp ? 'pt-3 mt-3 border-t border-purple-500/20' : ''}>
+          <div key={group.label} className={cn(!collapsed && isAdminGrp ? 'pt-2 mt-2 border-t border-purple-500/20' : '')}>
+            {/* Separador entre grupos no modo colapsado */}
+            {collapsed && groupIndex > 0 && (
+              <div className={cn(
+                'my-2 mx-1 h-px',
+                isAdminGrp
+                  ? 'bg-purple-200 dark:bg-purple-800/50'
+                  : 'bg-zinc-100 dark:bg-zinc-800',
+              )} />
+            )}
+
+            {/* Label do grupo — só no modo expandido */}
             {!collapsed && (
               <button
                 onClick={() => toggleGroup(group.label)}
                 className={cn(
-                  'w-full text-[10px] font-black uppercase tracking-[0.13em] px-2 mb-1.5',
+                  'w-full text-[10px] font-black uppercase tracking-[0.13em] px-2 mb-1',
                   'flex items-center justify-between gap-1 rounded-md py-0.5',
                   'hover:bg-zinc-100 dark:hover:bg-zinc-800/60 active:opacity-70 transition-colors cursor-pointer',
-                  isAdminGrp ? 'text-purple-500 dark:text-purple-400' : 'text-zinc-400 dark:text-zinc-500',
+                  isAdminGrp
+                    ? 'text-purple-500 dark:text-purple-400'
+                    : 'text-zinc-400 dark:text-zinc-500',
                 )}
               >
                 <span className="flex items-center gap-1">
@@ -251,18 +266,18 @@ export default function Sidebar() {
                 </span>
                 {isGroupCollapsed
                   ? <CaretRight size={10} weight="bold" className={cn(
-                      'flex-shrink-0 transition-transform',
+                      'flex-shrink-0',
                       isAdminGrp ? 'text-purple-400 dark:text-purple-500' : 'text-zinc-400 dark:text-zinc-500',
                     )} />
                   : <CaretDown  size={10} weight="bold" className={cn(
-                      'flex-shrink-0 transition-transform',
+                      'flex-shrink-0',
                       isAdminGrp ? 'text-purple-400 dark:text-purple-500' : 'text-zinc-400 dark:text-zinc-500',
                     )} />
                 }
               </button>
             )}
 
-            {/* Container animado com grid-template-rows — mais suave que max-height */}
+            {/* Container animado — grid-template-rows */}
             <div
               className="overflow-hidden"
               style={{
@@ -272,7 +287,7 @@ export default function Sidebar() {
               }}
             >
               <div className="min-h-0 overflow-hidden">
-                <div className="space-y-0.5">
+                <div className={collapsed ? 'space-y-0.5' : 'space-y-0.5'}>
                   {group.items.map((item) => {
                     const active = isItemActive(item.href, location.pathname, location.search)
                     const isFavoritos = item.href === '/leads?fav=true'
@@ -291,7 +306,10 @@ export default function Sidebar() {
                         onMouseEnter={() => prefetchRoute(item.href)}
                         onFocus={() => prefetchRoute(item.href)}
                         className={cn(
-                          'flex items-center rounded-xl px-2.5 py-2 text-sm font-semibold transition-all duration-150 group',
+                          'flex items-center rounded-lg text-sm font-semibold transition-all duration-150 group',
+                          collapsed
+                            ? 'justify-center w-9 h-9 mx-auto p-0'
+                            : 'px-2.5 py-2',
                           active
                             ? isAdminGrp
                               ? 'bg-purple-600 text-white shadow-sm'
@@ -299,12 +317,11 @@ export default function Sidebar() {
                             : isAdminGrp
                               ? 'text-purple-600/80 dark:text-purple-400/80 hover:bg-purple-500/10 hover:text-purple-600 dark:hover:text-purple-300'
                               : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100',
-                          collapsed && 'justify-center px-0 w-10 h-10 mx-auto',
                         )}
                       >
                         <span className={cn('relative flex-shrink-0', !collapsed && 'mr-2.5')}>
                           <item.icon
-                            size={18}
+                            size={collapsed ? 17 : 18}
                             weight={active || (isFavoritos && favoriteCount > 0) ? 'fill' : 'regular'}
                             className={cn(
                               'transition-colors',
@@ -317,7 +334,6 @@ export default function Sidebar() {
                                     : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
                             )}
                           />
-                          {/* Dot de status WhatsApp — aparece no canto do ícone quando collapsed */}
                           {showWhatsappDot && collapsed && (
                             <span className={cn(
                               'absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border border-white dark:border-zinc-950',
@@ -336,7 +352,6 @@ export default function Sidebar() {
                             {favoriteCount}
                           </span>
                         )}
-                        {/* Dot de status WhatsApp — inline quando sidebar expandida */}
                         {showWhatsappDot && !collapsed && (
                           <span className={cn(
                             'ml-auto w-2 h-2 rounded-full flex-shrink-0',
@@ -380,9 +395,7 @@ export default function Sidebar() {
         </div>
       )}
 
-      {/* CTA dinamico: "Assinar agora" se user nunca assinou (needsPlan),
-          "Fazer upgrade" se ja esta em plano inicial pago.
-          Apenas admins veem (members não gerenciam billing). */}
+      {/* CTA dinamico */}
       {!collapsed && isAdmin && (needsPlan || plan === 'inicial' || plan === 'basico') && (
         <NavLink
           to="/billing"
@@ -405,13 +418,13 @@ export default function Sidebar() {
         </NavLink>
       )}
 
-      {/* Collapse toggle */}
+      {/* Collapse toggle — posicionado na borda direita da sidebar, sem invadir o conteúdo */}
       <button
         onClick={() => setCollapsed(!collapsed)}
-        className="absolute -right-3 top-[68px] w-6 h-6 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shadow-sm z-10"
+        className="absolute -right-[11px] top-[68px] w-[22px] h-[22px] rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shadow-sm z-20"
         title={collapsed ? 'Expandir menu' : 'Recolher menu'}
       >
-        {collapsed ? <CaretRight size={10} /> : <CaretLeft size={10} />}
+        {collapsed ? <CaretRight size={9} /> : <CaretLeft size={9} />}
       </button>
     </aside>
   )
