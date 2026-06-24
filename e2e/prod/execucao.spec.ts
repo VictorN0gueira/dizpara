@@ -63,7 +63,9 @@ test.describe('Execução manual de fluxo', () => {
 
     const hasProblems = await page.getByText(/problema.*encontrado/i).isVisible()
     if (hasProblems) {
-      const executeBtn = page.getByRole('button', { name: /^executar$/i })
+      // O modal não usa role="dialog" — usa .first() para pegar o botão do modal
+      // (evita colisão com o botão "Executar manualmente" da lista de fluxos)
+      const executeBtn = page.getByRole('button', { name: /^executar$/i }).first()
       await expect(executeBtn).toBeDisabled()
     }
   })
