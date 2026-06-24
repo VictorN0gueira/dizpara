@@ -47,6 +47,11 @@ fix_webhook.js
 # Superpowers brainstorm (arquivos temporários de sessão)
 .superpowers/
 
+# Playwright E2E — auth state (contém tokens reais) e relatórios
+e2e/prod/.auth/
+playwright-report-prod/
+test-results/
+
 # Logs
 npm-debug.log*
 yarn-debug.log*
