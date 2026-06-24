@@ -80,6 +80,11 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowI
           onInsert={(val) => patchPayload({ system_prompt: val })}
           vars={vars}
         />
+        {!payload.system_prompt?.trim() && (
+          <p className="text-[10px] text-amber-600 mt-0.5">
+            Prompt vazio. O agente pode ter respostas inconsistentes sem instruções.
+          </p>
+        )}
       </div>
 
       {/* User Message */}

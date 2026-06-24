@@ -138,7 +138,7 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
 
       const result = (await res.json()) as { id?: string }
 
-      await queryClient.invalidateQueries({ queryKey: ['ai-credentials', orgId, provider] })
+      await queryClient.refetchQueries({ queryKey: ['ai-credentials', orgId, provider] })
 
       if (result.id) {
         patchPayload({ credential_id: result.id })
@@ -178,13 +178,18 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
         <div className={fieldCls}>
           <label className={labelCls}>Credencial</label>
           {credentials.length > 0 ? (
-            <CustomSelect
-              value={payload.credential_id ?? ''}
-              onValueChange={(val) => patchPayload({ credential_id: val })}
-              options={credentials.map((c) => ({ value: c.id, label: c.name }))}
-              placeholder="Selecionar credencial…"
-              size="sm"
-            />
+            <>
+              <CustomSelect
+                value={payload.credential_id ?? ''}
+                onValueChange={(val) => patchPayload({ credential_id: val })}
+                options={credentials.map((c) => ({ value: c.id, label: c.name }))}
+                placeholder="Selecionar credencial…"
+                size="sm"
+              />
+              {!payload.credential_id && (
+                <p className="text-[10px] text-amber-600 mt-0.5">Credencial obrigatória para execução.</p>
+              )}
+            </>
           ) : (
             <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2">
               Nenhuma credencial cadastrada para {currentProvider?.label ?? provider}.

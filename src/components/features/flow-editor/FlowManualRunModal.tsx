@@ -98,15 +98,20 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
       }
 
       if (onRunComplete && mode === 'specific' && selectedLead) {
-        const { data: run } = await supabase
-          .from('flow_automation_runs')
-          .select('nodes_log')
-          .eq('flow_id', flow.id)
-          .eq('lead_id', selectedLead.id)
-          .eq('org_id', orgId)
-          .order('started_at', { ascending: false })
-          .limit(1)
-          .single()
+        let run = null
+        for (let attempt = 0; attempt < 3 && !run; attempt++) {
+          if (attempt > 0) await new Promise<void>(resolve => setTimeout(resolve, 700))
+          const { data } = await supabase
+            .from('flow_automation_runs')
+            .select('nodes_log')
+            .eq('flow_id', flow.id)
+            .eq('lead_id', selectedLead.id)
+            .eq('org_id', orgId)
+            .order('started_at', { ascending: false })
+            .limit(1)
+            .single()
+          run = data
+        }
 
         if (run?.nodes_log && Array.isArray(run.nodes_log)) {
           onRunComplete(run.nodes_log as unknown as FlowNodeLog[])

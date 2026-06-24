@@ -195,12 +195,13 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
                     system_prompt: '',
                     user_message: '{nome}',
                     max_history_turns: 10,
+                    use_history: false,
                   },
                 }
               : type === 'logic_if'
                 ? { label: 'IF', field: '', operator: 'eq', value: '' }
                 : type === 'logic_switch'
-                  ? { label: 'Switch', field: 'status', cases: [] }
+                  ? { label: 'Switch', field: 'status', cases: [{ id: crypto.randomUUID(), value: '', label: 'Caso 1' }] }
                   : type === 'logic_delay'
                     ? { label: 'Aguardar', amount: 1, unit: 'hour' }
                     : { label: '' },
