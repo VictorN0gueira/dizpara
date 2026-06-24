@@ -50,6 +50,7 @@ fix_webhook.js
 # Playwright E2E — auth state (contém tokens reais) e relatórios
 e2e/prod/.auth/
 playwright-report-prod/
+playwright-report-local/
 test-results/
 
 # Logs
