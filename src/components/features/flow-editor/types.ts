@@ -109,7 +109,7 @@ export type ActionOperation =
 // Tipos de nodes lógicos
 export type LogicNodeType = 'logic_if' | 'logic_switch' | 'logic_delay'
 
-export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | 'llm_model' | LogicNodeType
+export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | 'llm_model' | 'http_tool' | 'simple_memory' | LogicNodeType
 
 // ============================================================
 // Dados específicos por tipo de node
@@ -406,4 +406,28 @@ export interface LlmModelPayload {
   temperature?: number
   max_tokens?: number
   timeout_sec?: number
+}
+
+export interface HttpToolPayload {
+  tool_name?: string
+  tool_description?: string
+  url?: string
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  headers_kv?: Array<{ key: string; value: string }>
+  query_params?: Array<{ key: string; value: string }>
+  body_type?: 'none' | 'json' | 'form'
+  body_json?: string
+  body_form?: Array<{ key: string; value: string }>
+  body_content_type?: string
+  auth_mode?: 'none' | 'bearer' | 'basic' | 'api_key_header' | 'api_key_query'
+  auth_token?: string
+  auth_username?: string
+  auth_password?: string
+  auth_key_name?: string
+  auth_key_value?: string
+  timeout_sec?: number
+}
+
+export interface SimpleMemoryPayload {
+  window_size?: number
 }

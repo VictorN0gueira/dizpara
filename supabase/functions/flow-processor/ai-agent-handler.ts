@@ -6,6 +6,190 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 export type AiMessage = { role: 'user' | 'assistant'; content: string }
 
+// ============================================================
+// HTTP Tool types
+// ============================================================
+
+type KV = { key: string; value: string }
+
+export type HttpToolPayload = {
+  tool_name?: string
+  tool_description?: string
+  url?: string
+  method?: string
+  headers_kv?: KV[]
+  query_params?: KV[]
+  body_type?: 'none' | 'json' | 'form'
+  body_json?: string
+  body_form?: KV[]
+  auth_mode?: 'none' | 'bearer' | 'basic' | 'api_key_header' | 'api_key_query'
+  auth_token?: string
+  auth_username?: string
+  auth_password?: string
+  auth_key_name?: string
+  auth_key_value?: string
+  timeout_sec?: number
+}
+
+export type HttpToolNode = {
+  id: string
+  payload: HttpToolPayload
+}
+
+// ============================================================
+// SSRF protection — mirrors the blocklist in index.ts
+// Duplicated intentionally so the handler is self-contained.
+// ============================================================
+
+const TOOL_SSRF_BLOCKED_HOSTNAMES = new Set([
+  'localhost', 'metadata.google.internal', '0.0.0.0', '::1', '::',
+])
+const TOOL_SSRF_BLOCKED_PATTERNS = [
+  /^127\./,
+  /^0\./,
+  /^10\./,
+  /^172\.(1[6-9]|2[0-9]|3[01])\./,
+  /^192\.168\./,
+  /^169\.254\./,
+  /^::1$/,           // IPv6 loopback
+  /^::$/,            // IPv6 all-zeros
+  /^fc[0-9a-f]{2}:/i, // ULA fc00::/7
+  /^fd[0-9a-f]{2}:/i, // ULA fd00::/7
+  /^fe80:/i,         // link-local
+  /^::ffff:/i,       // IPv4-mapped IPv6
+]
+
+function isToolSsrfBlocked(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return true
+  try {
+    const { hostname } = new URL(url)
+    const h = hostname.toLowerCase()
+    if (TOOL_SSRF_BLOCKED_HOSTNAMES.has(h)) return true
+    return TOOL_SSRF_BLOCKED_PATTERNS.some(r => r.test(h))
+  } catch {
+    return true
+  }
+}
+
+// ============================================================
+// HTTP tool execution
+// Credentials are NEVER logged — only sanitized output is returned.
+// Retries up to MAX_RETRIES times on 429/5xx/network errors.
+// ============================================================
+
+const TOOL_MAX_RETRIES = 3
+const TOOL_RETRY_DELAYS_MS = [1000, 2000, 4000]
+const TOOL_RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504])
+
+async function executeHttpTool(tool: HttpToolNode, toolArgs: Record<string, unknown>): Promise<string> {
+  const p = tool.payload
+  const rawUrl = p.url ?? ''
+
+  if (!rawUrl || isToolSsrfBlocked(rawUrl)) {
+    return JSON.stringify({ error: 'URL inválida ou bloqueada por segurança (SSRF)' })
+  }
+
+  const method = (p.method ?? 'GET').toUpperCase()
+  const timeoutSec = Math.min(Math.max(Number(p.timeout_sec ?? 10), 1), 30)
+
+  // Build URL, headers and body once — retry only the fetch call.
+  let urlObj: URL
+  try {
+    urlObj = new URL(rawUrl)
+  } catch {
+    return JSON.stringify({ error: 'URL malformada' })
+  }
+
+  // Static query params from config
+  for (const { key, value } of (p.query_params ?? [])) {
+    if (key) urlObj.searchParams.set(key, value)
+  }
+
+  // Dynamic query params from AI (additive — config values take precedence on conflict)
+  const dynParams = (toolArgs.query_params ?? {}) as Record<string, string>
+  for (const [k, v] of Object.entries(dynParams)) {
+    if (k && typeof v === 'string' && !urlObj.searchParams.has(k)) {
+      urlObj.searchParams.set(k, v)
+    }
+  }
+
+  const authMode = p.auth_mode ?? 'none'
+  if (authMode === 'api_key_query' && p.auth_key_name) {
+    urlObj.searchParams.set(p.auth_key_name, p.auth_key_value ?? '')
+  }
+
+  // Build headers
+  const headers: Record<string, string> = { 'User-Agent': 'DizPara-FlowProcessor/1.0' }
+  for (const { key, value } of (p.headers_kv ?? [])) {
+    if (key) headers[key] = value
+  }
+  if (authMode === 'bearer' && p.auth_token) {
+    headers['Authorization'] = `Bearer ${p.auth_token}`
+  } else if (authMode === 'basic' && p.auth_username) {
+    headers['Authorization'] = `Basic ${btoa(`${p.auth_username}:${p.auth_password ?? ''}`)}`
+  } else if (authMode === 'api_key_header' && p.auth_key_name) {
+    headers[p.auth_key_name] = p.auth_key_value ?? ''
+  }
+
+  // Build body — AI-provided body takes priority over static body.
+  // The AI may return body as a string or as an object (both valid per JSON schema).
+  let body: string | undefined
+  if (['POST', 'PUT', 'PATCH'].includes(method)) {
+    if (toolArgs.body) {
+      body = typeof toolArgs.body === 'string' ? toolArgs.body : JSON.stringify(toolArgs.body)
+    } else if (p.body_type === 'json' && p.body_json) {
+      body = p.body_json
+    } else if (p.body_type === 'form' && p.body_form?.length) {
+      const form = new URLSearchParams()
+      for (const { key, value } of p.body_form) {
+        if (key) form.set(key, value)
+      }
+      headers['Content-Type'] = 'application/x-www-form-urlencoded'
+      body = form.toString()
+    }
+    if (body !== undefined && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json'
+    }
+  }
+
+  const finalUrl = urlObj.toString()
+  let lastError = ''
+
+  for (let attempt = 0; attempt <= TOOL_MAX_RETRIES; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutSec * 1000)
+    try {
+      const resp = await fetch(finalUrl, { method, headers, body, signal: controller.signal, redirect: 'manual' })
+      clearTimeout(timer)
+
+      if (resp.type === 'opaqueredirect') {
+        return JSON.stringify({ error: 'SSRF blocked: redirect não permitido' })
+      }
+
+      if (TOOL_RETRYABLE_STATUSES.has(resp.status) && attempt < TOOL_MAX_RETRIES) {
+        lastError = `HTTP ${resp.status}`
+        await new Promise<void>(r => setTimeout(r, TOOL_RETRY_DELAYS_MS[attempt]))
+        continue
+      }
+
+      const respText = await resp.text()
+      const truncated = respText.length > 2000 ? respText.slice(0, 2000) + '…' : respText
+      const result: Record<string, unknown> = { status: resp.status, ok: resp.ok, body: truncated }
+      if (attempt > 0) result.retries = attempt
+      return JSON.stringify(result)
+    } catch (err) {
+      clearTimeout(timer)
+      lastError = err instanceof Error ? err.message : String(err)
+      if (attempt < TOOL_MAX_RETRIES) {
+        await new Promise<void>(r => setTimeout(r, TOOL_RETRY_DELAYS_MS[attempt]))
+        continue
+      }
+    }
+  }
+
+  return JSON.stringify({ error: lastError || 'Número máximo de tentativas atingido' })
+}
+
 const AI_BASE_URLS: Record<string, string> = {
   anthropic:  'https://api.anthropic.com',
   openai:     'https://api.openai.com',
@@ -57,13 +241,171 @@ export async function saveAiHistory(
   userMessage: string,
   assistantReply: string,
   tokensUsed: number,
+  windowSize: number,
 ): Promise<void> {
   if (!leadId) return
+
   await supabase.from('ai_agent_messages').insert([
     { org_id: orgId, flow_id: flowId, node_id: nodeId, lead_id: leadId, role: 'user', content: userMessage, tokens_used: 0 },
     { org_id: orgId, flow_id: flowId, node_id: nodeId, lead_id: leadId, role: 'assistant', content: assistantReply, tokens_used: tokensUsed },
   ])
+
+  // Prune messages beyond the window so the DB stays bounded.
+  // Each "turn" = 1 user + 1 assistant message, so the max row count is windowSize * 2.
+  const { data: allIds } = await supabase
+    .from('ai_agent_messages')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('flow_id', flowId)
+    .eq('node_id', nodeId)
+    .eq('lead_id', leadId)
+    .order('created_at', { ascending: true })
+
+  const maxRows = windowSize * 2
+  if (allIds && allIds.length > maxRows) {
+    const toDelete = (allIds as { id: string }[])
+      .slice(0, allIds.length - maxRows)
+      .map((m) => m.id)
+    await supabase.from('ai_agent_messages').delete().in('id', toDelete).eq('org_id', orgId)
+  }
 }
+
+// ============================================================
+// Tool definitions builders (per provider format)
+// ============================================================
+
+type OpenAiTool = {
+  type: 'function'
+  function: {
+    name: string
+    description: string
+    parameters: { type: 'object'; properties: Record<string, unknown> }
+  }
+}
+
+type AnthropicTool = {
+  name: string
+  description: string
+  input_schema: { type: 'object'; properties: Record<string, unknown> }
+}
+
+type GeminiTool = {
+  function_declarations: Array<{
+    name: string
+    description: string
+    parameters: { type: 'OBJECT'; properties: Record<string, unknown> }
+  }>
+}
+
+const TOOL_PARAMETERS_OPENAI = {
+  type: 'object' as const,
+  properties: {
+    body: { type: 'string', description: 'Corpo da requisição em JSON (para POST/PUT/PATCH)' },
+    query_params: { type: 'object', description: 'Parâmetros extras de query string (key→value)' },
+  },
+}
+
+const TOOL_PARAMETERS_ANTHROPIC = {
+  type: 'object' as const,
+  properties: {
+    body: { type: 'string', description: 'Corpo da requisição em JSON (para POST/PUT/PATCH)' },
+    query_params: { type: 'object', description: 'Parâmetros extras de query string (key→value)' },
+  },
+}
+
+const TOOL_PARAMETERS_GEMINI = {
+  type: 'OBJECT' as const,
+  properties: {
+    body: { type: 'STRING', description: 'Corpo da requisição em JSON (para POST/PUT/PATCH)' },
+    query_params: { type: 'OBJECT', description: 'Parâmetros extras de query string (key→value)' },
+  },
+}
+
+const MAX_TOOL_DESC_LEN = 200
+
+function sanitizeToolText(s: string): string {
+  return s
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\*\*/g, '')
+    .replace(/#{1,6}\s/g, '')
+    .trim()
+    .slice(0, MAX_TOOL_DESC_LEN)
+}
+
+// Sanitize tool name to only allow provider-safe identifier characters.
+// Prevents collisions and prompt injection via tool names.
+function toolName(t: HttpToolNode): string {
+  return (t.payload.tool_name ?? `tool_${t.id}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 64)
+}
+
+// Sanitize description to prevent prompt injection via tool descriptions.
+// Never embed the URL in the fallback (it may contain query-string credentials).
+function toolDesc(t: HttpToolNode): string {
+  if (t.payload.tool_description) return sanitizeToolText(t.payload.tool_description)
+  return `Ferramenta HTTP ${t.payload.method ?? 'GET'}`
+}
+
+// Validates that all tool names are unique after sanitization.
+// Duplicate names cause silent wrong-tool execution.
+function assertUniqueToolNames(toolNodes: HttpToolNode[]): void {
+  const seen = new Set<string>()
+  for (const t of toolNodes) {
+    const name = toolName(t)
+    if (seen.has(name)) throw new Error(`Ferramentas com nomes duplicados após sanitização: "${name}"`)
+    seen.add(name)
+  }
+}
+
+// Injects tool names and descriptions into the system prompt so the model
+// understands which tools are available and when to call each one.
+function buildToolAwareSystemPrompt(systemPrompt: string, toolNodes: HttpToolNode[]): string {
+  if (!toolNodes.length) return systemPrompt
+
+  const toolList = toolNodes
+    .map(t => `- **${toolName(t)}**: ${toolDesc(t)}`)
+    .join('\n')
+
+  return `${systemPrompt}
+
+## Ferramentas HTTP disponíveis
+Você tem acesso às seguintes ferramentas. Chame-as quantas vezes for necessário antes de formular a resposta final. Se uma ferramenta retornar erro ou rate limit, tente novamente — a ferramenta possui retry automático:
+
+${toolList}
+
+Regra obrigatória: colete todas as informações necessárias usando as ferramentas antes de responder ao usuário. Não formule a resposta final antes de ter consultado as ferramentas relevantes.`
+}
+
+function buildOpenAiTools(toolNodes: HttpToolNode[]): OpenAiTool[] {
+  return toolNodes.map(t => ({
+    type: 'function',
+    function: { name: toolName(t), description: toolDesc(t), parameters: TOOL_PARAMETERS_OPENAI },
+  }))
+}
+
+function buildAnthropicTools(toolNodes: HttpToolNode[]): AnthropicTool[] {
+  return toolNodes.map(t => ({
+    name: toolName(t),
+    description: toolDesc(t),
+    input_schema: TOOL_PARAMETERS_ANTHROPIC,
+  }))
+}
+
+function buildGeminiTools(toolNodes: HttpToolNode[]): GeminiTool[] {
+  return [{
+    function_declarations: toolNodes.map(t => ({
+      name: toolName(t),
+      description: toolDesc(t),
+      parameters: TOOL_PARAMETERS_GEMINI,
+    })),
+  }]
+}
+
+// ============================================================
+// Main provider caller
+// ============================================================
 
 export async function callAiProvider(opts: {
   provider: string
@@ -75,120 +417,251 @@ export async function callAiProvider(opts: {
   maxTokens: number
   temperature: number
   signal: AbortSignal
+  toolNodes?: HttpToolNode[]
 }): Promise<{ text: string; model: string; tokens: number }> {
-  const { provider, modelId, apiKey, systemPrompt, history, userMessage, maxTokens, temperature, signal } = opts
+  const { provider, modelId, apiKey, systemPrompt, history, userMessage, maxTokens, temperature, signal, toolNodes } = opts
   const baseUrl = AI_BASE_URLS[provider]
   const format = AI_FORMAT[provider]
   if (!baseUrl || !format) throw new Error(`Provider desconhecido: ${provider}`)
 
+  const hasTools = (toolNodes?.length ?? 0) > 0
+  if (hasTools) assertUniqueToolNames(toolNodes!)
+
+  // ============================================================
+  // OpenAI-compatible (openai, groq, openrouter, deepseek, grok)
+  // Multi-turn tool loop: runs until the model stops requesting tools
+  // or until MAX_TOOL_ITERATIONS is reached, then forces a text response.
+  // ============================================================
   if (format === 'openai') {
-    const messages = [
-      { role: 'system', content: systemPrompt },
+    const MAX_TOOL_ITERATIONS = 8
+    const effectiveSystemPrompt = hasTools
+      ? buildToolAwareSystemPrompt(systemPrompt, toolNodes!)
+      : systemPrompt
+
+    type OpenAiToolCall = { id: string; type: string; function: { name: string; arguments: string } }
+    type OpenAiChoice = {
+      message: { content: string | null; tool_calls?: OpenAiToolCall[] }
+      finish_reason: string
+    }
+    type OpenAiResponse = { choices: OpenAiChoice[]; model: string; usage?: { total_tokens?: number } }
+
+    let messages: unknown[] = [
+      { role: 'system', content: effectiveSystemPrompt },
       ...history,
       { role: 'user', content: userMessage },
     ]
-    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: modelId, messages, max_tokens: maxTokens, temperature }),
-      signal,
-      redirect: 'manual',
-    })
-    if (!res.ok) {
-      const body = await res.text().catch(() => '')
-      throw new Error(`${provider} error ${res.status}: ${body.slice(0, 200)}`)
+    let totalTokens = 0
+    let lastModel = modelId
+
+    for (let iter = 0; iter <= MAX_TOOL_ITERATIONS; iter++) {
+      const isLastIter = iter === MAX_TOOL_ITERATIONS
+      const reqBody: Record<string, unknown> = { model: modelId, messages, max_tokens: maxTokens, temperature }
+      if (hasTools && !isLastIter) {
+        reqBody.tools = buildOpenAiTools(toolNodes!)
+        reqBody.tool_choice = 'auto'
+      }
+
+      const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(reqBody),
+        signal,
+        redirect: 'manual',
+      })
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '')
+        throw new Error(`${provider} error ${res.status}: ${errBody.slice(0, 200)}`)
+      }
+
+      const data = await res.json() as OpenAiResponse
+      totalTokens += data.usage?.total_tokens ?? 0
+      lastModel = data.model ?? modelId
+      const choice = data.choices[0]
+
+      // No tool calls (or last iteration) → final text response
+      if (!hasTools || isLastIter || choice?.finish_reason !== 'tool_calls' || !choice.message.tool_calls?.length) {
+        return { text: choice?.message?.content ?? '', model: lastModel, tokens: totalTokens }
+      }
+
+      // Process all tool calls the model requested in this iteration (may be >1 with parallel tool calling)
+      const assistantMsg: unknown = {
+        role: 'assistant',
+        content: choice.message.content ?? null,
+        tool_calls: choice.message.tool_calls,
+      }
+      const toolResultMsgs: unknown[] = []
+      for (const tc of choice.message.tool_calls) {
+        let args: Record<string, unknown>
+        try { args = JSON.parse(tc.function.arguments || '{}') } catch { args = {} }
+        const matchedTool = toolNodes!.find(t => toolName(t) === tc.function.name)
+        const toolResult = matchedTool
+          ? await executeHttpTool(matchedTool, args)
+          : JSON.stringify({ error: `Ferramenta '${tc.function.name}' não encontrada` })
+        toolResultMsgs.push({ role: 'tool', tool_call_id: tc.id, content: toolResult })
+      }
+
+      messages = [...messages, assistantMsg, ...toolResultMsgs]
     }
-    const data = await res.json() as {
-      choices: Array<{ message: { content: string } }>
-      model: string
-      usage?: { total_tokens?: number }
-    }
-    return {
-      text: data.choices[0]?.message?.content ?? '',
-      model: data.model ?? modelId,
-      tokens: data.usage?.total_tokens ?? 0,
-    }
+
+    return { text: '', model: lastModel, tokens: totalTokens }
   }
 
+  // ============================================================
+  // Anthropic
+  // Multi-turn tool loop: Anthropic supports multiple tool_use blocks
+  // per response; we process all of them before the next AI call.
+  // ============================================================
   if (format === 'anthropic') {
-    const res = await fetch(`${baseUrl}/v1/messages`, {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: modelId,
-        system: systemPrompt,
-        messages: [...history, { role: 'user', content: userMessage }],
-        max_tokens: maxTokens,
-      }),
-      signal,
-      redirect: 'manual',
-    })
-    if (!res.ok) {
-      const body = await res.text().catch(() => '')
-      throw new Error(`Anthropic error ${res.status}: ${body.slice(0, 200)}`)
-    }
-    const data = await res.json() as {
-      content: Array<{ text: string }>
+    const MAX_TOOL_ITERATIONS = 8
+    const effectiveSystemPrompt = hasTools
+      ? buildToolAwareSystemPrompt(systemPrompt, toolNodes!)
+      : systemPrompt
+
+    type AnthContentBlock = { type: string; text?: string; id?: string; name?: string; input?: unknown }
+    type AnthResponse = {
+      content: AnthContentBlock[]
       model: string
+      stop_reason: string
       usage?: { input_tokens?: number; output_tokens?: number }
     }
-    return {
-      text: data.content[0]?.text ?? '',
-      model: data.model ?? modelId,
-      tokens: (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0),
+
+    const anthHeaders = { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' }
+    let anthMsgs: unknown[] = [...history, { role: 'user', content: userMessage }]
+    let totalTokens = 0
+    let lastModel = modelId
+
+    for (let iter = 0; iter <= MAX_TOOL_ITERATIONS; iter++) {
+      const isLastIter = iter === MAX_TOOL_ITERATIONS
+      const reqBody: Record<string, unknown> = {
+        model: modelId, system: effectiveSystemPrompt, messages: anthMsgs, max_tokens: maxTokens,
+      }
+      if (hasTools && !isLastIter) reqBody.tools = buildAnthropicTools(toolNodes!)
+
+      const res = await fetch(`${baseUrl}/v1/messages`, {
+        method: 'POST', headers: anthHeaders, body: JSON.stringify(reqBody), signal, redirect: 'manual',
+      })
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '')
+        throw new Error(`Anthropic error ${res.status}: ${errBody.slice(0, 200)}`)
+      }
+
+      const data = await res.json() as AnthResponse
+      totalTokens += (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0)
+      lastModel = data.model ?? modelId
+
+      // No tool_use (or last iteration) → final text response
+      if (!hasTools || isLastIter || data.stop_reason !== 'tool_use') {
+        const textBlock = data.content.find(b => b.type === 'text')
+        return { text: textBlock?.text ?? '', model: lastModel, tokens: totalTokens }
+      }
+
+      const toolUseBlocks = data.content.filter(b => b.type === 'tool_use')
+      if (!toolUseBlocks.length) {
+        const textBlock = data.content.find(b => b.type === 'text')
+        return { text: textBlock?.text ?? '', model: lastModel, tokens: totalTokens }
+      }
+
+      // Push assistant turn (may contain both text and tool_use blocks)
+      anthMsgs = [...anthMsgs, { role: 'assistant', content: data.content }]
+
+      // Execute all tool_use blocks in parallel then push tool results in one user turn
+      const toolResults = await Promise.all(
+        toolUseBlocks.map(async (tuBlock) => {
+          const args = (tuBlock.input ?? {}) as Record<string, unknown>
+          const matchedTool = toolNodes!.find(t => toolName(t) === tuBlock.name)
+          const toolResult = matchedTool
+            ? await executeHttpTool(matchedTool, args)
+            : JSON.stringify({ error: `Ferramenta '${tuBlock.name!}' não encontrada` })
+          return { type: 'tool_result', tool_use_id: tuBlock.id!, content: toolResult }
+        })
+      )
+      anthMsgs = [...anthMsgs, { role: 'user', content: toolResults }]
     }
+
+    return { text: '', model: lastModel, tokens: totalTokens }
   }
 
+  // ============================================================
+  // Gemini
+  // Multi-turn tool loop: Gemini may return multiple functionCall parts
+  // in one response; all are processed before the next AI call.
+  // API key sent via x-goog-api-key header — never via URL query param.
+  // ============================================================
   if (format === 'gemini') {
-    const contents = [
+    const MAX_TOOL_ITERATIONS = 8
+    const effectiveSystemPrompt = hasTools
+      ? buildToolAwareSystemPrompt(systemPrompt, toolNodes!)
+      : systemPrompt
+
+    type GeminiPart = { text?: string; functionCall?: { name: string; args: Record<string, unknown> } }
+    type GeminiResponse = {
+      candidates: Array<{ content: { parts: GeminiPart[] }; finishReason?: string }>
+      usageMetadata?: { totalTokenCount?: number }
+    }
+
+    const geminiBaseBody: Record<string, unknown> = {
+      system_instruction: { parts: [{ text: effectiveSystemPrompt }] },
+      generationConfig: { maxOutputTokens: maxTokens, temperature },
+    }
+    const geminiHeaders = { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }
+    const geminiEndpoint = `${baseUrl}/v1beta/models/${modelId}:generateContent`
+
+    let contents: unknown[] = [
       ...history.map(m => ({
         role: m.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: m.content }],
       })),
       { role: 'user', parts: [{ text: userMessage }] },
     ]
-    // Gemini accepts the API key via the x-goog-api-key header — never via URL query param,
-    // which would expose the key in infrastructure access logs and DNS/TLS error messages.
-    let res: Response
-    try {
-      res = await fetch(
-        `${baseUrl}/v1beta/models/${modelId}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: JSON.stringify({
-            system_instruction: { parts: [{ text: systemPrompt }] },
-            contents,
-            generationConfig: { maxOutputTokens: maxTokens, temperature },
-          }),
-          signal,
-          redirect: 'manual',
-        }
+    let totalTokens = 0
+
+    for (let iter = 0; iter <= MAX_TOOL_ITERATIONS; iter++) {
+      const isLastIter = iter === MAX_TOOL_ITERATIONS
+      const reqBody: Record<string, unknown> = {
+        ...geminiBaseBody,
+        contents,
+        ...(hasTools && !isLastIter ? { tools: buildGeminiTools(toolNodes!) } : {}),
+      }
+
+      let res: Response
+      try {
+        res = await fetch(geminiEndpoint, { method: 'POST', headers: geminiHeaders, body: JSON.stringify(reqBody), signal, redirect: 'manual' })
+      } catch (err) {
+        throw new Error(err instanceof Error ? err.message : String(err))
+      }
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '')
+        throw new Error(`Gemini error ${res.status}: ${errBody.slice(0, 200)}`)
+      }
+
+      const data = await res.json() as GeminiResponse
+      totalTokens += data.usageMetadata?.totalTokenCount ?? 0
+      const candidate = data.candidates[0]
+      const parts = candidate?.content?.parts ?? []
+      const fcParts = parts.filter(p => p.functionCall)
+
+      // No function calls (or last iteration) → final text response
+      if (!hasTools || isLastIter || !fcParts.length) {
+        return { text: parts.find(p => p.text)?.text ?? '', model: modelId, tokens: totalTokens }
+      }
+
+      // Append model turn with all function calls, then execute and append user turn with all results
+      contents = [...contents, { role: 'model', parts }]
+
+      const toolResultParts = await Promise.all(
+        fcParts.map(async (part) => {
+          const fc = part.functionCall!
+          const matchedTool = toolNodes!.find(t => toolName(t) === fc.name)
+          const toolResult = matchedTool
+            ? await executeHttpTool(matchedTool, fc.args ?? {})
+            : JSON.stringify({ error: `Ferramenta '${fc.name}' não encontrada` })
+          return { functionResponse: { name: fc.name, response: { content: toolResult } } }
+        })
       )
-    } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err)
-      throw new Error(raw)
+      contents = [...contents, { role: 'user', parts: toolResultParts }]
     }
-    if (!res.ok) {
-      const body = await res.text().catch(() => '')
-      throw new Error(`Gemini error ${res.status}: ${body.slice(0, 200)}`)
-    }
-    const data = await res.json() as {
-      candidates: Array<{ content: { parts: Array<{ text: string }> } }>
-      usageMetadata?: { totalTokenCount?: number }
-    }
-    return {
-      text: data.candidates[0]?.content?.parts[0]?.text ?? '',
-      model: modelId,
-      tokens: data.usageMetadata?.totalTokenCount ?? 0,
-    }
+
+    return { text: '', model: modelId, tokens: totalTokens }
   }
 
   throw new Error(`Formato de API desconhecido: ${format}`)

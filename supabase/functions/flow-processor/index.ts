@@ -928,7 +928,7 @@ async function executeActionNode(
 
       // Save history only when enabled
       if (useHistory) {
-        await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens)
+        await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens, maxHistoryTurns)
       }
 
       // Make ai_response available as a flow variable for downstream nodes
@@ -994,6 +994,24 @@ async function executeAiAgentNode(
       (e: FlowEdge) => e.target === node.id && e.targetHandle === 'model'
     )
 
+    // Find connected http_tool nodes via edges (targetHandle === 'tools')
+    const toolEdges = edges.filter(
+      (e: FlowEdge) => e.target === node.id && e.targetHandle === 'tools'
+    )
+    const toolNodes = toolEdges
+      .map((e: FlowEdge) => nodes.find((n: FlowNode) => n.id === e.source && n.type === 'http_tool'))
+      .filter(Boolean)
+      .map((n: FlowNode) => ({ id: n.id, payload: (n.data?.payload ?? {}) as Record<string, unknown> }))
+
+    // Find connected simple_memory node via edges (targetHandle === 'memory')
+    const memoryEdge = edges.find(
+      (e: FlowEdge) => e.target === node.id && e.targetHandle === 'memory'
+    )
+    const memoryNode = memoryEdge
+      ? nodes.find((n: FlowNode) => n.id === memoryEdge.source && n.type === 'simple_memory')
+      : undefined
+    const memoryPayload = (memoryNode?.data?.payload ?? {}) as { window_size?: number }
+
     // Fallback: support legacy ai_agent nodes (pre-refactor) that store model config in own payload
     let provider: string
     let credentialId: string
@@ -1030,9 +1048,12 @@ async function executeAiAgentNode(
     const userMessage = interpolate(String(payload.user_message ?? lead.name ?? ''))
     if (!userMessage.trim()) throw new Error('Mensagem do usuário está vazia — configure o campo "Mensagem do lead" no nó')
 
-    const MAX_AI_HISTORY_TURNS = 20
-    const useHistory = payload.use_history === true
-    const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), MAX_AI_HISTORY_TURNS)
+    const MAX_AI_HISTORY_TURNS = 30
+    // simple_memory node takes priority over the AI agent's own history settings
+    const useHistory = memoryNode ? true : payload.use_history === true
+    const maxHistoryTurns = memoryNode
+      ? Math.min(Number(memoryPayload.window_size ?? 10), MAX_AI_HISTORY_TURNS)
+      : Math.min(Number(payload.max_history_turns ?? 10), MAX_AI_HISTORY_TURNS)
 
     if (!credentialId) throw new Error('Credencial de IA não configurada — selecione uma credencial no nó Modelo de IA e salve o fluxo')
     if (!modelId) throw new Error('Modelo de IA não selecionado — escolha um modelo no nó Modelo de IA e salve o fluxo')
@@ -1065,6 +1086,7 @@ async function executeAiAgentNode(
         maxTokens,
         temperature,
         signal: controller.signal,
+        toolNodes: toolNodes.length > 0 ? toolNodes : undefined,
       })
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
@@ -1081,7 +1103,7 @@ async function executeAiAgentNode(
 
     // Save history only when enabled
     if (useHistory) {
-      await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens)
+      await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens, maxHistoryTurns)
     }
 
     // Make ai_response available as a flow variable for downstream nodes

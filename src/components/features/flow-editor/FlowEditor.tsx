@@ -19,6 +19,8 @@ import { TriggerNode } from './nodes/TriggerNode'
 import { ActionNode } from './nodes/ActionNode'
 import { AiAgentNode } from './nodes/AiAgentNode'
 import { LlmModelNode } from './nodes/LlmModelNode'
+import { HttpToolNode } from './nodes/HttpToolNode'
+import { SimpleMemoryNode } from './nodes/SimpleMemoryNode'
 import { IfNode } from './nodes/IfNode'
 import { SwitchNode } from './nodes/SwitchNode'
 import { DelayNode } from './nodes/DelayNode'
@@ -50,6 +52,8 @@ const NODE_TYPES = {
   action: ActionNode,
   ai_agent: AiAgentNode,
   llm_model: LlmModelNode,
+  http_tool: HttpToolNode,
+  simple_memory: SimpleMemoryNode,
   // Logic
   logic_if: IfNode,
   logic_switch: SwitchNode,
@@ -272,15 +276,37 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     const nodeWidth = 108
     const xOffset = PORT_X_OFFSET[portType]
 
-    const newNodeId = `llm-${Date.now()}`
-    const newNode: FlowNode = {
-      id: newNodeId,
-      type: 'llm_model',
-      position: {
-        x: agentNode.position.x + xOffset - nodeWidth / 2,
-        y: agentNode.position.y + 220,
-      },
-      data: {
+    let newNodeType: FlowNode['type']
+    let newNodeData: FlowNode['data']
+    let edgeSourceHandle: string
+    let edgeColor: string
+
+    if (portType === 'tools' && provider === 'http') {
+      newNodeType = 'http_tool'
+      newNodeData = {
+        label: 'HTTP Tool',
+        payload: {
+          tool_name: 'http_request',
+          tool_description: 'Realiza uma requisição HTTP externa',
+          url: '',
+          method: 'GET',
+          auth_mode: 'none',
+          timeout_sec: 10,
+        },
+      }
+      edgeSourceHandle = 'tool-out'
+      edgeColor = '#06b6d4'
+    } else if (portType === 'memory' && provider === 'simple_memory') {
+      newNodeType = 'simple_memory'
+      newNodeData = {
+        label: 'Memória Simples',
+        payload: { window_size: 10 },
+      }
+      edgeSourceHandle = 'memory-out'
+      edgeColor = '#8b5cf6'
+    } else {
+      newNodeType = 'llm_model'
+      newNodeData = {
         label: provider,
         payload: {
           provider,
@@ -290,17 +316,30 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
           max_tokens: 1000,
           timeout_sec: 30,
         },
+      }
+      edgeSourceHandle = 'model-out'
+      edgeColor = '#3b82f6'
+    }
+
+    const newNodeId = `${portType}-${Date.now()}`
+    const newNode: FlowNode = {
+      id: newNodeId,
+      type: newNodeType,
+      position: {
+        x: agentNode.position.x + xOffset - nodeWidth / 2,
+        y: agentNode.position.y + 220,
       },
+      data: newNodeData,
     } as FlowNode
 
     const newEdge: FlowEdge = {
       id: `e-${newNodeId}-${nodeId}`,
       source: newNodeId,
-      sourceHandle: 'model-out',
+      sourceHandle: edgeSourceHandle,
       target: nodeId,
       targetHandle: portType,
       type: 'smoothstep',
-      style: { stroke: '#3b82f6', strokeWidth: 1.5 },
+      style: { stroke: edgeColor, strokeWidth: 1.5 },
     } as FlowEdge
 
     setNodes((nds) => [...nds, newNode])

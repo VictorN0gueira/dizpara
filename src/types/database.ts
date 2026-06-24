@@ -624,8 +624,7 @@ export interface DbAiAgentCredential {
   created_by: string | null
   provider: 'anthropic' | 'openai' | 'gemini' | 'groq' | 'openrouter' | 'deepseek' | 'grok'
   name: string
-  vault_secret_id: string
-  updated_at: string
+  vault_key: string
   created_at: string
 }
 

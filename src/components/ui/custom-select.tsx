@@ -62,7 +62,7 @@ export function CustomSelect({
             'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
           )}
         >
-          <SelectPrimitive.Viewport className="p-1.5">
+          <SelectPrimitive.Viewport className="p-1.5 max-h-64 overflow-y-auto">
             {options.length === 0 && (
               <div className="px-3 py-4 text-center text-xs text-muted-foreground">
                 Nenhuma opção disponível

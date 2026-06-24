@@ -105,18 +105,16 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'O campo "api_key" deve ter pelo menos 10 caracteres' }, 400, origin)
   }
 
-  // ── 5. Armazenar a API key no Vault ───────────────────────────────────────
-  // vault.create_secret(secret, name, description) → uuid
-  // Chamamos via rpc com schema 'vault'. O service_role tem permissão para isso.
-  // O nome do secret é único por org + provider + timestamp para evitar colisões.
+  // ── 5. Armazenar a API key no Vault via wrapper público ──────────────────
+  // O schema 'vault' não é exposto pelo PostgREST, então usamos a função
+  // SECURITY DEFINER create_ai_vault_secret() no schema public (migration 233).
   const vaultSecretName = `ai_${provider}_${orgId}_${Date.now()}`
 
   const { data: vaultSecretId, error: vaultErr } = await supabase
-    .schema('vault')
-    .rpc('create_secret', {
-      secret: apiKey,
-      name: vaultSecretName,
-      description: `AI credential: ${provider} — org ${orgId}`,
+    .rpc('create_ai_vault_secret', {
+      p_secret:      apiKey,
+      p_name:        vaultSecretName,
+      p_description: `AI credential: ${provider} — org ${orgId}`,
     })
 
   if (vaultErr || !vaultSecretId) {
@@ -125,15 +123,15 @@ Deno.serve(async (req: Request) => {
   }
 
   // ── 6. Inserir metadados na tabela ai_agent_credentials ───────────────────
-  // A API key nunca é salva aqui — apenas o UUID do Vault
+  // A API key nunca é salva aqui — vault_key armazena o nome do secret no Vault
   const { data: cred, error: insertErr } = await supabase
     .from('ai_agent_credentials')
     .insert({
-      org_id:          orgId,
-      created_by:      user.id,
+      org_id:     orgId,
+      created_by: user.id,
       provider,
       name,
-      vault_secret_id: vaultSecretId as string,
+      vault_key:  vaultSecretName,
     })
     .select('id')
     .single()
@@ -141,8 +139,7 @@ Deno.serve(async (req: Request) => {
   if (insertErr || !cred) {
     // Tentar reverter o secret do Vault em best-effort para não deixar órfão
     await supabase
-      .schema('vault')
-      .rpc('delete_secret', { secret_id: vaultSecretId })
+      .rpc('delete_ai_vault_secret', { p_secret_id: vaultSecretId })
       .catch(() => { /* ignora erro de rollback */ })
 
     console.error('[save-ai-credential] insert error:', insertErr?.message)

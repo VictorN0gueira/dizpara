@@ -59,7 +59,7 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('ai_agent_credentials')
-        .select('id, org_id, created_by, provider, name, vault_secret_id, updated_at, created_at')
+        .select('id, org_id, created_by, provider, name, vault_key, created_at')
         .eq('org_id', orgId!)
         .eq('provider', provider)
         .order('name')
@@ -87,11 +87,7 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
 
   // ---- model selection ----
 
-  const isCustomModel = payload.model_id
-    ? !models.some((m) => m.id === payload.model_id)
-    : false
-
-  const modelSelectValue = isCustomModel ? '__custom__' : (payload.model_id ?? '')
+  const modelSelectValue = payload.model_id ?? ''
 
   // ---- save credential ----
 
@@ -171,10 +167,8 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
         <CustomSelect
           value={provider}
           onValueChange={handleProviderChange}
-          options={[
-            { value: '', label: 'Selecionar provedor…' },
-            ...AI_PROVIDERS.map((p) => ({ value: p.key, label: p.label })),
-          ]}
+          options={AI_PROVIDERS.map((p) => ({ value: p.key, label: p.label }))}
+          placeholder="Selecionar provedor…"
           size="sm"
         />
       </div>
@@ -187,10 +181,8 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
             <CustomSelect
               value={payload.credential_id ?? ''}
               onValueChange={(val) => patchPayload({ credential_id: val })}
-              options={[
-                { value: '', label: 'Selecionar credencial…' },
-                ...credentials.map((c) => ({ value: c.id, label: c.name })),
-              ]}
+              options={credentials.map((c) => ({ value: c.id, label: c.name }))}
+              placeholder="Selecionar credencial…"
               size="sm"
             />
           ) : (
@@ -276,29 +268,11 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
           <label className={labelCls}>Modelo</label>
           <CustomSelect
             value={modelSelectValue}
-            onValueChange={(val) => {
-              if (val === '__custom__') {
-                patchPayload({ model_id: '' })
-              } else {
-                patchPayload({ model_id: val })
-              }
-            }}
-            options={[
-              ...models.map((m) => ({ value: m.id, label: m.label })),
-              { value: '__custom__', label: 'Outro (inserir ID…)' },
-            ]}
+            onValueChange={(val) => patchPayload({ model_id: val })}
+            options={models.map((m) => ({ value: m.id, label: m.label }))}
             placeholder="Selecione…"
             size="sm"
           />
-          {(isCustomModel || modelSelectValue === '__custom__') && (
-            <input
-              className={`${inputCls} mt-1`}
-              type="text"
-              placeholder="ID do modelo (ex.: gpt-4o-mini)"
-              value={payload.model_id ?? ''}
-              onChange={(e) => patchPayload({ model_id: e.target.value })}
-            />
-          )}
         </div>
       )}
 

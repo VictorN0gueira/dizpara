@@ -8,6 +8,8 @@ import {
 } from '@phosphor-icons/react'
 import { AiAgentConfigPanel } from './AiAgentConfigPanel'
 import { LlmModelConfigPanel } from './LlmModelConfigPanel'
+import { HttpToolConfigPanel } from './HttpToolConfigPanel'
+import { SimpleMemoryConfigPanel } from './SimpleMemoryConfigPanel'
 import {
   type FlowNode,
   type FlowEdge,
@@ -338,6 +340,8 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
     (type === 'action' ? { label: 'Ação', color: 'text-blue-700' } : null) ??
     (type === 'ai_agent' ? { label: 'Agente de IA', color: 'text-violet-700' } : null) ??
     (type === 'llm_model' ? { label: 'Modelo de IA', color: 'text-blue-600' } : null) ??
+    (type === 'http_tool' ? { label: 'Ferramenta HTTP', color: 'text-cyan-600' } : null) ??
+    (type === 'simple_memory' ? { label: 'Memória Simples', color: 'text-violet-600' } : null) ??
     [...[{ type: 'logic_if', label: 'IF / Condição', color: 'text-violet-700' },
           { type: 'logic_switch', label: 'Switch', color: 'text-violet-700' },
           { type: 'logic_delay', label: 'Aguardar', color: 'text-slate-600' }]].find((n) => n.type === type)
@@ -387,6 +391,26 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
           <div className="p-4">
             <LlmModelConfigPanel
               node={{ id: selectedNode.id, data: { payload: selectedNode.data?.payload as Record<string, unknown> ?? {} } }}
+              onChangeData={onChangeData}
+            />
+          </div>
+        )}
+
+        {/* ---- SIMPLE MEMORY node ---- */}
+        {type === 'simple_memory' && (
+          <div className="p-4">
+            <SimpleMemoryConfigPanel
+              node={{ id: selectedNode.id, data: selectedNode.data as Record<string, unknown> }}
+              onChangeData={onChangeData}
+            />
+          </div>
+        )}
+
+        {/* ---- HTTP TOOL node ---- */}
+        {type === 'http_tool' && (
+          <div className="p-4">
+            <HttpToolConfigPanel
+              node={{ id: selectedNode.id, data: selectedNode.data as Record<string, unknown> }}
               onChangeData={onChangeData}
             />
           </div>
