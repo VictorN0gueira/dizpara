@@ -16,9 +16,11 @@
 
 -- ── 1. vault_key → vault_secret_id (text → uuid) ─────────────────────────────
 -- Renomeia e converte a coluna para uuid, alinhando com smtp_vault_id / evolution_vault_id.
--- Dados existentes: a coluna era text (nome do secret). Se houver linhas, o cast vai falhar
--- caso o valor não seja um UUID válido — nesse caso o DBA deve limpar antes de aplicar.
--- Em produção nova (sem linhas ainda), a migração aplica sem conflito.
+-- Limpa linhas existentes com vault_key em formato de nome (não-UUID) antes do cast.
+-- Os secrets no vault permanecem mas ficam órfãos; usuários precisam re-cadastrar credenciais.
+DELETE FROM public.ai_agent_credentials
+  WHERE vault_key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+
 ALTER TABLE public.ai_agent_credentials
   RENAME COLUMN vault_key TO vault_secret_id;
 
