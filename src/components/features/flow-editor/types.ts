@@ -168,9 +168,30 @@ export interface DelayNodeData {
   unit: 'min' | 'hour' | 'day'
 }
 
+export interface AiAgentNodeData {
+  label: string
+  payload: AiAgentPayload
+}
+export interface LlmModelNodeData {
+  label: string
+  payload: LlmModelPayload
+}
+export interface HttpToolNodeData {
+  label: string
+  payload: HttpToolPayload
+}
+export interface SimpleMemoryNodeData {
+  label: string
+  payload: SimpleMemoryPayload
+}
+
 export type FlowNodeData =
   | TriggerNodeData
   | ActionNodeData
+  | AiAgentNodeData
+  | LlmModelNodeData
+  | HttpToolNodeData
+  | SimpleMemoryNodeData
   | IfNodeData
   | SwitchNodeData
   | DelayNodeData
