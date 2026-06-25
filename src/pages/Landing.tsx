@@ -1574,9 +1574,7 @@ export default function LandingPage() {
               </p>
               <div className="space-y-1 text-xs text-muted-foreground mb-4">
                 <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 hover:opacity-70 transition-opacity">
-                  <span className="inline-flex items-center justify-center rounded bg-zinc-900 px-1 py-0.5">
-                    <img src="/vn-one-logo.png" alt="VN One" className="h-3.5 w-auto object-contain" />
-                  </span>
+                  <img src="/vn-one-logo.png" alt="VN One" className="h-4 w-auto object-contain" style={{ filter: 'invert(1)' }} />
                   <span className="font-semibold">VN One</span>
                 </a>
                 <p>CNPJ 62.924.262/0001-08</p>
