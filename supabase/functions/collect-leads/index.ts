@@ -164,7 +164,7 @@ async function fetchDetails(places: PlaceBasic[], mapsKey: string): Promise<Plac
     places.map(async (p) => {
       const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
       url.searchParams.set('place_id', p.place_id)
-      url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos,address_component')
+      url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos,address_components')
       url.searchParams.set('key', mapsKey)
       url.searchParams.set('language', 'pt-BR')
 
