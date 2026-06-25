@@ -1053,7 +1053,7 @@ export default function BillingPage() {
             const isDark = p.highlight
             const planOrder: Record<string, number> = { basico: 0, inicial: 1, pro: 2, business: 3 }
             const isUpgradeTo = planOrder[p.key] > planOrder[plan]
-            const ctaLabel = isUpgradeTo ? 'Fazer upgrade' : 'Fazer downgrade'
+            const ctaLabel = isAwaitingFirstSubscription ? 'Assinar' : (isUpgradeTo ? 'Fazer upgrade' : 'Fazer downgrade')
 
             return (
               <div
