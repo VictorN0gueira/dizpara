@@ -69,8 +69,8 @@ Deno.serve(async (req) => {
     }).eq('org_id', profile.org_id)
 
     await supabase.from('organizations').update({
-      plan: 'inicial',
-      leads_limit: PLAN_LIMITS['inicial'],
+      plan: 'basico',
+      leads_limit: PLAN_LIMITS['basico'],
     }).eq('id', profile.org_id)
 
     return json({
@@ -184,8 +184,8 @@ Deno.serve(async (req) => {
   }).eq('org_id', profile.org_id)
 
   await supabase.from('organizations').update({
-    plan: 'inicial',
-    leads_limit: PLAN_LIMITS['inicial'],
+    plan: 'basico',
+    leads_limit: PLAN_LIMITS['basico'],
   }).eq('id', profile.org_id)
 
   return json({

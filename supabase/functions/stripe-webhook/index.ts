@@ -108,7 +108,7 @@ async function disableExcessFlows(
     .select('id')
     .eq('org_id', orgId)
     .eq('enabled', true)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: false })
 
   const excessCount = (activeFlows?.length ?? 0) - newFlowLimit
   if (excessCount <= 0) return
@@ -739,11 +739,11 @@ Deno.serve(async (req) => {
         }).eq('stripe_subscription_id', invoice.subscription as string)
 
         await supabase.from('organizations').update({
-          plan: 'inicial',
-          leads_limit: PLAN_LIMITS['inicial'],
+          plan: 'basico',
+          leads_limit: PLAN_LIMITS['basico'],
         }).eq('id', existing.org_id)
 
-        console.log(`[stripe-webhook] charge.refunded (subscription): org ${existing.org_id} downgraded para inicial`)
+        console.log(`[stripe-webhook] charge.refunded (subscription): org ${existing.org_id} downgraded para basico`)
         break
       }
 
@@ -834,8 +834,8 @@ Deno.serve(async (req) => {
           }).eq('stripe_subscription_id', subscriptionId)
 
           await supabase.from('organizations').update({
-            plan: 'inicial',
-            leads_limit: PLAN_LIMITS['inicial'],
+            plan: 'basico',
+            leads_limit: PLAN_LIMITS['basico'],
           }).eq('id', existing.org_id)
 
           console.warn(`[stripe-webhook] CHARGEBACK dispute=${dispute.id} org=${existing.org_id} valor=${dispute.amount/100} — acesso suspenso`)
