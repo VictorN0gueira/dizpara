@@ -46,10 +46,9 @@ Deno.serve(async (req) => {
     }
 
     // Valida sessão com chave pública (anon)
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
-    })
-    const { data: { user }, error: authError } = await userClient.auth.getUser()
+    const jwt = authHeader.replace(/^Bearer\s+/i, '')
+    const userClient = createClient(supabaseUrl, anonKey)
+    const { data: { user }, error: authError } = await userClient.auth.getUser(jwt)
     if (authError || !user) {
       return new Response(JSON.stringify({ error: 'Sessão inválida' }), {
         status: 401,

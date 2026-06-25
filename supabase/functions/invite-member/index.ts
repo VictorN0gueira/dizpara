@@ -102,14 +102,14 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   )
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
   const supabaseUser = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_ANON_KEY')!,
-    { global: { headers: { Authorization: authHeader } } },
   )
 
   // ── Valida JWT do caller ───────────────────────────────────────────────────
-  const { data: { user }, error: authError } = await supabaseUser.auth.getUser()
+  const { data: { user }, error: authError } = await supabaseUser.auth.getUser(jwt)
   if (authError || !user) return json({ error: 'Não autorizado' }, 401, origin)
 
   // ── Valida papel do caller (deve ser owner ou admin) ──────────────────────

@@ -27,12 +27,12 @@ Deno.serve(async (req) => {
   )
 
   // Valida o JWT do usuário e busca o org_id
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
   const supabaseUser = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_ANON_KEY')!,
-    { global: { headers: { Authorization: authHeader } } },
   )
-  const { data: { user }, error: authError } = await supabaseUser.auth.getUser()
+  const { data: { user }, error: authError } = await supabaseUser.auth.getUser(jwt)
   if (authError || !user) return json({ error: 'Não autorizado' }, 401)
 
   const { data: profile } = await supabase

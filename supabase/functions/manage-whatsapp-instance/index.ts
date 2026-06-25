@@ -39,10 +39,9 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
 
-  const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
-    global: { headers: { Authorization: authHeader } },
-  })
-  const { data: { user }, error: authErr } = await anonClient.auth.getUser()
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
+  const anonClient = createClient(SUPABASE_URL, ANON_KEY)
+  const { data: { user }, error: authErr } = await anonClient.auth.getUser(jwt)
   if (authErr || !user) {
     return new Response(JSON.stringify({ error: 'Token inválido' }), {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },

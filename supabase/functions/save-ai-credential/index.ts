@@ -53,11 +53,10 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
 
   // Anon client com JWT do usuário: valida o token via auth.getUser()
-  const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
-    global: { headers: { Authorization: authHeader } },
-  })
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
+  const anonClient = createClient(SUPABASE_URL, ANON_KEY)
 
-  const { data: { user }, error: authErr } = await anonClient.auth.getUser()
+  const { data: { user }, error: authErr } = await anonClient.auth.getUser(jwt)
   if (authErr || !user) {
     return json({ error: 'Token inválido' }, 401, origin)
   }

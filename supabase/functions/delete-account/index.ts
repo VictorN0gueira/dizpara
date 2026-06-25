@@ -31,10 +31,9 @@ Deno.serve(async (req) => {
     if (!authHeader) throw new Error('Não autorizado')
 
     // Valida sessão do usuário com chave pública (anon)
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
-    })
-    const { data: { user }, error: authError } = await userClient.auth.getUser()
+    const jwt = authHeader.replace(/^Bearer\s+/i, '')
+    const userClient = createClient(supabaseUrl, anonKey)
+    const { data: { user }, error: authError } = await userClient.auth.getUser(jwt)
     if (authError || !user) throw new Error('Sessão inválida')
 
     // Reautenticação obrigatória — exige senha atual para prevenir deleção

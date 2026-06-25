@@ -23,10 +23,9 @@ Deno.serve(async (req) => {
   }
 
   // Usar ANON_KEY para validar JWT de usuário (nunca SERVICE_KEY para esse fim)
-  const userClient = createClient(SUPABASE_URL, ANON_KEY, {
-    global: { headers: { Authorization: authHeader } },
-  })
-  const { data: { user }, error: authErr } = await userClient.auth.getUser()
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
+  const userClient = createClient(SUPABASE_URL, ANON_KEY)
+  const { data: { user }, error: authErr } = await userClient.auth.getUser(jwt)
   if (authErr || !user) {
     return new Response(JSON.stringify({ error: 'Token inválido' }), {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -36,10 +35,10 @@ Deno.serve(async (req) => {
   // Gate de plano — o gerador com IA é exclusivo dos planos Pro e Business.
   // Backend é o árbitro: bloqueia mesmo que alguém chame a função direto.
   const adminClient = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-  const { data: profile } = await userClient
+  const { data: profile } = await adminClient
     .from('profiles').select('org_id').eq('id', user.id).single()
   const { data: org } = profile
-    ? await userClient.from('organizations').select('plan').eq('id', profile.org_id).single()
+    ? await adminClient.from('organizations').select('plan').eq('id', profile.org_id).single()
     : { data: null }
   if (!org || !['pro', 'business'].includes(org.plan ?? '')) {
     return new Response(JSON.stringify({ error: 'O gerador com IA está disponível apenas nos planos Pro e Business.' }), {

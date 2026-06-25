@@ -57,13 +57,15 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const _authHdr = req.headers.get('Authorization')!
+    const _jwt = _authHdr.replace(/^Bearer\s+/i, '')
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_ANON_KEY')!,
-      { global: { headers: { Authorization: req.headers.get('Authorization')! } } },
+      { global: { headers: { Authorization: _authHdr } } },
     )
 
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await supabase.auth.getUser(_jwt)
     if (!user) {
       return new Response(JSON.stringify({ error: 'Não autenticado' }), {
         status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },

@@ -467,7 +467,8 @@ Deno.serve(async (req) => {
       }
       orgId = body.org_id
     } else {
-      const { data: { user }, error: authError } = await supabase.auth.getUser()
+      const _jwt = authHeader.replace(/^Bearer\s+/i, '')
+      const { data: { user }, error: authError } = await supabase.auth.getUser(_jwt)
       if (authError || !user) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },

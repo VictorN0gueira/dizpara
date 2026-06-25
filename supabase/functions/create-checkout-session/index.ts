@@ -85,12 +85,12 @@ Deno.serve(async (req) => {
   // para prevenir Open Redirect via parâmetros controlados pelo atacante
 
   // Valida JWT e busca org_id
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
   const supabaseUser = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_ANON_KEY')!,
-    { global: { headers: { Authorization: authHeader } } },
   )
-  const { data: { user }, error: authError } = await supabaseUser.auth.getUser()
+  const { data: { user }, error: authError } = await supabaseUser.auth.getUser(jwt)
   if (authError || !user) return json({ error: 'Não autorizado' }, 401)
 
   const supabase = createClient(

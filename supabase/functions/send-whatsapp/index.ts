@@ -184,10 +184,8 @@ Deno.serve(async (req) => {
   let callerUserId: string | null = null
 
   if (token !== SERVICE_KEY) {
-    const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
-      global: { headers: { Authorization: authHeader } },
-    })
-    const { data: { user }, error: authErr } = await anonClient.auth.getUser()
+    const anonClient = createClient(SUPABASE_URL, ANON_KEY)
+    const { data: { user }, error: authErr } = await anonClient.auth.getUser(token)
     if (authErr || !user) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },

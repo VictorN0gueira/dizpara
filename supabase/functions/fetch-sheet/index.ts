@@ -31,10 +31,9 @@ Deno.serve(async (req) => {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
-  const userClient = createClient(SUPABASE_URL, SUPABASE_ANON, {
-    global: { headers: { Authorization: authHeader } },
-  })
-  const { data: { user }, error: authErr } = await userClient.auth.getUser()
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
+  const userClient = createClient(SUPABASE_URL, SUPABASE_ANON)
+  const { data: { user }, error: authErr } = await userClient.auth.getUser(jwt)
   if (authErr || !user) {
     return new Response(JSON.stringify({ error: 'Sessão inválida' }), {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },

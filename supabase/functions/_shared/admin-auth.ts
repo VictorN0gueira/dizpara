@@ -30,7 +30,7 @@ export async function requireAdmin(req: Request): Promise<AdminContext> {
   const userClient = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: `Bearer ${jwt}` } },
   })
-  const { data: { user }, error: userErr } = await userClient.auth.getUser()
+  const { data: { user }, error: userErr } = await userClient.auth.getUser(jwt)
   if (userErr || !user) throw new AdminAuthError(401, 'Sessão inválida')
 
   // 2) Checa is_platform_admin via RPC (SECURITY DEFINER)
