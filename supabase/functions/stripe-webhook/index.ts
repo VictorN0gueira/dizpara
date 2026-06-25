@@ -329,6 +329,12 @@ Deno.serve(async (req) => {
           break
         }
 
+        // Rejeita cobranças com valor zero — previne uso de códigos promocionais 100% off
+        if ((session.amount_total ?? 0) <= 0) {
+          console.warn(`[stripe-webhook] lead_topup rejeitado: amount_total=${session.amount_total} org=${orgId}`)
+          break
+        }
+
         // Audit trail incluso na RPC
         const { data: newTotal, error: rpcErr } = await supabase.rpc('add_extra_leads', {
           p_org_id: orgId,
@@ -570,12 +576,12 @@ Deno.serve(async (req) => {
         cancel_at_period_end: sub.cancel_at_period_end,
       }
 
-      // Se o plano mudou (troca de plano), limpa qualquer inadimplência anterior
+      // Limpa grace_period_end quando plano mudou OU quando assinatura voltou a 'active'
       const prevItems = prevAttr?.items as { data?: { price?: { id?: string } }[] } | undefined
       const prevPriceId = prevItems?.data?.[0]?.price?.id
       const prevPlan = prevPriceId ? planFromPriceId(prevPriceId) : null
       const planChanged = !!prevPlan && prevPlan !== plan
-      if (prevPriceId && prevPriceId !== priceId) {
+      if ((prevPriceId && prevPriceId !== priceId) || sub.status === 'active') {
         updatePayload.grace_period_end = null
       }
 
@@ -733,6 +739,8 @@ Deno.serve(async (req) => {
         if (!existing) break
 
         // Reembolso total da fatura = pagamento desfeito → downgrade imediato
+        await disableExcessFlows(supabase, existing.org_id, 'basico')
+
         await supabase.from('subscriptions').update({
           status: 'unpaid',
           grace_period_end: null,

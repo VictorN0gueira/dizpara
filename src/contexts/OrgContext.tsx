@@ -303,11 +303,12 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   async function acceptTerms() {
     if (!user) return
     const now = new Date().toISOString()
-    setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: '2026-05-accept' } : p)
-    await supabase.from('profiles').update({
+    const { error } = await supabase.from('profiles').update({
       accepted_terms_at: now,
       terms_version: '2026-05-accept',
     }).eq('id', user.id)
+    if (error) throw error
+    setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: '2026-05-accept' } : p)
   }
 
   const extraAiQualifications = (org as DbOrganization & { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0

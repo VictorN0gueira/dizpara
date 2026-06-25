@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { CheckSquare, Square, ArrowRight, ShieldCheck, Lock, FileText } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 import { Logo } from '@/components/ui/Logo'
 import { useOrg } from '@/contexts/OrgContext'
 
@@ -37,6 +38,8 @@ export function TermsGate() {
     try {
       await acceptTerms()
       setAccepted(true)
+    } catch {
+      toast.error('Não foi possível registrar seu aceite. Tente novamente.')
     } finally {
       setAccepting(false)
     }

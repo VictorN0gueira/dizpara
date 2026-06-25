@@ -173,6 +173,14 @@ Deno.serve(async (req) => {
       console.error('[cancel-subscription] reembolso falhou após cancelamento confirmado:', refundErr)
       // Continua para atualizar o banco e retornar sucesso (sem reembolso)
     }
+  } else if (refundAmountCents > 0 && !paymentIntentId) {
+    // Fatura sem payment_intent (open, pagamento externo, trial recente) — reembolso não processado.
+    // Nunca retornar amount > 0 ao frontend quando o reembolso não foi emitido.
+    console.warn('[cancel-subscription] reembolso calculado mas paymentIntentId ausente', {
+      org_id: profile.org_id,
+      refundAmountCents,
+      stripe_subscription_id: subscription.stripe_subscription_id,
+    })
   }
 
   // O webhook customer.subscription.deleted vai atualizar o banco automaticamente,
@@ -188,10 +196,11 @@ Deno.serve(async (req) => {
     leads_limit: PLAN_LIMITS['basico'],
   }).eq('id', profile.org_id)
 
+  const processedRefundCents = refundId ? refundAmountCents : 0
   return json({
     canceled: true,
-    refund_amount_cents: refundAmountCents,
-    refund_amount_brl: refundAmountCents / 100,
+    refund_amount_cents: processedRefundCents,
+    refund_amount_brl: processedRefundCents / 100,
     refund_id: refundId,
     days_remaining: Math.ceil(remainingMs / (1000 * 60 * 60 * 24)),
   })

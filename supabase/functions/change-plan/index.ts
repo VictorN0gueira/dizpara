@@ -1,7 +1,46 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
+import { FLOW_AUTOMATIONS_LIMITS } from '../_shared/plan-limits.ts'
 import { corsApp } from '../_shared/cors.ts'
+
+// Mantido em sync com PRICE_TO_PLAN em stripe-webhook/index.ts
+const PRICE_TO_PLAN: Record<string, string> = {
+  'price_1Tl9ZqDEIM6JilOtIjoS0x3j': 'basico',
+  'price_1Tl9ZrDEIM6JilOtrlWNIOUr': 'basico',
+  'price_1Tl9ZrDEIM6JilOtK8jbYxBG': 'inicial',
+  'price_1Tl9ZsDEIM6JilOtprB7mASo': 'inicial',
+  'price_1TfMqGDEIM6JilOtU2yyXUSH': 'basico',
+  'price_1TfMqHDEIM6JilOtr4uXlrSm': 'basico',
+  'price_1TfMqIDEIM6JilOtCLlJY8z2': 'inicial',
+  'price_1TfMqIDEIM6JilOtZ2paDik8': 'inicial',
+  'price_1TcGEuDEIM6JilOtaha8WM2h': 'basico',
+  'price_1TcGEuDEIM6JilOtEPWeqHdf': 'basico',
+  'price_1TcFXuDEIM6JilOtl6mUUtJx': 'inicial',
+  'price_1TcFbuDEIM6JilOt1wbpjZvm': 'inicial',
+  'price_1TcFaDDEIM6JilOtGkTue6md': 'pro',
+  'price_1TcFbvDEIM6JilOt9xDHS7mP': 'pro',
+  'price_1TZDtsDEIM6JilOt59WiBkxB': 'inicial',
+  'price_1TZDuODEIM6JilOtpGL4MZcE': 'inicial',
+  'price_1TZDuEDEIM6JilOtpOyxhWPC': 'pro',
+  'price_1TZDudDEIM6JilOt5yz2WmZ4': 'pro',
+  'price_1TYxlhDEIM6JilOt94SFUW8A': 'inicial',
+  'price_1TYxlhDEIM6JilOt9nVgXq5H': 'pro',
+  'price_1TY6WlDEIM6JilOtABykzgoK': 'inicial',
+  'price_1TY6XFDEIM6JilOtv1CQgbJy': 'pro',
+  'price_1TY6XHDEIM6JilOtpAQy6e0S': 'business',
+}
+
+const PLAN_LIMITS: Record<string, number> = {
+  basico: 200,
+  inicial: 450,
+  pro: 1300,
+  business: 15000,
+}
+
+const PLAN_RANK: Record<string, number> = {
+  basico: 1, inicial: 2, pro: 3, business: 4,
+}
 
 Deno.serve(async (req) => {
   const cors = corsApp(req)
@@ -79,7 +118,7 @@ Deno.serve(async (req) => {
 
   const { data: subscription } = await supabase
     .from('subscriptions')
-    .select('stripe_subscription_id, status')
+    .select('stripe_subscription_id, status, grace_period_end')
     .eq('org_id', profile.org_id)
     .single()
 
@@ -87,7 +126,10 @@ Deno.serve(async (req) => {
   // e assinaturas canceladas não podem ser atualizadas — devem usar checkout.
   const subId = subscription?.stripe_subscription_id
   const isRealSub = !!subId && !subId.startsWith('admin_trial_')
-  const isActive = ['active', 'past_due'].includes(subscription?.status ?? '')
+  const graceExpired = subscription?.grace_period_end
+    ? new Date(subscription.grace_period_end) < new Date()
+    : false
+  const isActive = ['active', 'past_due'].includes(subscription?.status ?? '') && !graceExpired
 
   if (!isRealSub || !isActive) {
     return new Response(
@@ -124,6 +166,36 @@ Deno.serve(async (req) => {
       items: [{ id: currentItemId, price: priceId }],
       proration_behavior: 'create_prorations',
     })
+
+    // Aplica mudanças locais imediatamente — não depende apenas do webhook
+    // (customer.subscription.updated confirma depois de forma idempotente)
+    const newPlan = PRICE_TO_PLAN[priceId]
+    const oldPlan = PRICE_TO_PLAN[currentPriceId ?? '']
+    if (newPlan) {
+      await supabase.from('organizations').update({
+        plan: newPlan,
+        leads_limit: PLAN_LIMITS[newPlan],
+      }).eq('id', profile.org_id)
+
+      // Downgrade: desativar flows excedentes imediatamente
+      if (oldPlan && (PLAN_RANK[newPlan] ?? 0) < (PLAN_RANK[oldPlan] ?? 0)) {
+        const newFlowLimit = FLOW_AUTOMATIONS_LIMITS[newPlan] ?? 1
+        const { data: activeFlows } = await supabase
+          .from('flow_automations')
+          .select('id')
+          .eq('org_id', profile.org_id)
+          .eq('enabled', true)
+          .order('created_at', { ascending: false })
+        const excessCount = (activeFlows?.length ?? 0) - newFlowLimit
+        if (excessCount > 0) {
+          const toDisable = activeFlows!.slice(0, excessCount)
+          await supabase.from('flow_automations')
+            .update({ enabled: false })
+            .in('id', toDisable.map((f: { id: string }) => f.id))
+            .eq('org_id', profile.org_id)
+        }
+      }
+    }
 
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...cors, 'Content-Type': 'application/json' },
