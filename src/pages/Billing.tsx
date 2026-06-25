@@ -34,6 +34,7 @@ import {
   FunnelSimple,
   Kanban,
   CircleNotch,
+  Lock,
 } from '@phosphor-icons/react'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -907,54 +908,67 @@ export default function BillingPage() {
             )}
           </div>
 
-          {/* Quota stat — sempre visível à direita */}
+          {/* Quota stat — bloqueado antes da primeira assinatura */}
           <div className="flex flex-col justify-center gap-3 lg:border-l lg:pl-6">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground font-medium">Leads este mês</span>
-              <span className="text-xs font-bold tabular-nums">
-                {leadsPercent}%
-              </span>
-            </div>
-
-            {/* Ring SVG compacto */}
-            <div className="flex items-center gap-4">
-              <svg width="72" height="72" viewBox="0 0 72 72" className="flex-shrink-0">
-                <circle cx="36" cy="36" r="28" fill="none" stroke="hsl(var(--muted))" strokeWidth="7" />
-                <circle
-                  cx="36" cy="36" r="28"
-                  fill="none"
-                  stroke={ringColor}
-                  strokeWidth="7"
-                  strokeLinecap="round"
-                  strokeDasharray={`${(leadsPercent / 100) * 2 * Math.PI * 28} ${2 * Math.PI * 28}`}
-                  transform="rotate(-90 36 36)"
-                  style={{ transition: 'stroke-dasharray 0.8s ease' }}
-                />
-                <text x="36" y="40" textAnchor="middle" fill="currentColor" fontSize="13" fontWeight="800" fontFamily="Montserrat, sans-serif">
-                  {leadsPercent}%
-                </text>
-              </svg>
-              <div className="min-w-0">
-                <p className="text-xl font-extrabold tabular-nums leading-tight">
-                  {leadsUsed.toLocaleString('pt-BR')}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  de {leadsLimit.toLocaleString('pt-BR')} leads
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {leadsLimit - leadsUsed > 0
-                    ? `${(leadsLimit - leadsUsed).toLocaleString('pt-BR')} disponíveis`
-                    : 'Cota atingida'}
+            {isAwaitingFirstSubscription ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-2 text-center">
+                <div className="flex items-center justify-center w-14 h-14 rounded-full bg-muted/60">
+                  <Lock size={22} className="text-muted-foreground" weight="bold" />
+                </div>
+                <p className="text-xs font-semibold text-muted-foreground leading-snug max-w-[120px]">
+                  Disponível após assinar um plano
                 </p>
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-muted-foreground font-medium">Leads este mês</span>
+                  <span className="text-xs font-bold tabular-nums">
+                    {leadsPercent}%
+                  </span>
+                </div>
 
-            <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all duration-700"
-                style={{ width: `${leadsPercent}%`, background: ringColor }}
-              />
-            </div>
+                {/* Ring SVG compacto */}
+                <div className="flex items-center gap-4">
+                  <svg width="72" height="72" viewBox="0 0 72 72" className="flex-shrink-0">
+                    <circle cx="36" cy="36" r="28" fill="none" stroke="hsl(var(--muted))" strokeWidth="7" />
+                    <circle
+                      cx="36" cy="36" r="28"
+                      fill="none"
+                      stroke={ringColor}
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      strokeDasharray={`${(leadsPercent / 100) * 2 * Math.PI * 28} ${2 * Math.PI * 28}`}
+                      transform="rotate(-90 36 36)"
+                      style={{ transition: 'stroke-dasharray 0.8s ease' }}
+                    />
+                    <text x="36" y="40" textAnchor="middle" fill="currentColor" fontSize="13" fontWeight="800" fontFamily="Montserrat, sans-serif">
+                      {leadsPercent}%
+                    </text>
+                  </svg>
+                  <div className="min-w-0">
+                    <p className="text-xl font-extrabold tabular-nums leading-tight">
+                      {leadsUsed.toLocaleString('pt-BR')}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      de {leadsLimit.toLocaleString('pt-BR')} leads
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {leadsLimit - leadsUsed > 0
+                        ? `${(leadsLimit - leadsUsed).toLocaleString('pt-BR')} disponíveis`
+                        : 'Cota atingida'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-700"
+                    style={{ width: `${leadsPercent}%`, background: ringColor }}
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1034,7 +1048,7 @@ export default function BillingPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
           {plans.filter(p => p.key !== 'business').map(p => {
-            const isCurrent = plan === p.key
+            const isCurrent = !isAwaitingFirstSubscription && plan === p.key
             const Icon = p.icon
             const isDark = p.highlight
             const planOrder: Record<string, number> = { basico: 0, inicial: 1, pro: 2, business: 3 }
