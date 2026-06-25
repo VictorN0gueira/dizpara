@@ -55,7 +55,7 @@ export default function SobrePage() {
             <div>
               <h2 className="text-2xl font-bold text-foreground mb-4">Como tudo começou</h2>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
-                A <strong className="text-foreground">VN One</strong> é uma empresa de tecnologia fundada por Victor Nogueira, especializada em automação de processos, criação de sites e desenvolvimento de sistemas para PMEs e MEIs brasileiros.
+                A <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="font-bold text-foreground hover:underline">VN One</a> é uma empresa de tecnologia fundada por Victor Nogueira, especializada em automação de processos, criação de sites e desenvolvimento de sistemas para PMEs e MEIs brasileiros.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
                 Em 2025, a equipe percebeu que pequenas empresas perdiam horas capturando leads manualmente no Google Maps e depois copiando para planilhas antes de enviar e-mails um a um.
@@ -64,7 +64,7 @@ export default function SobrePage() {
                 A solução existia para grandes corporações — cara, complexa e em inglês. Para o mercado brasileiro de PMEs e MEIs, o gap era enorme.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed">
-                O <strong className="text-foreground">DizPara</strong> nasceu em 2026 como produto da VN One para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
+                O <strong className="text-foreground">DizPara</strong> nasceu em 2026 como produto da <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="font-semibold text-foreground hover:underline">VN One</a> para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">

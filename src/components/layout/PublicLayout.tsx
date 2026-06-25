@@ -76,10 +76,12 @@ function PublicFooter() {
               Plataforma de captura de leads e disparo de campanhas por e-mail e WhatsApp.
             </p>
             <div className="space-y-1 text-xs text-muted-foreground mb-4">
-              <div className="flex items-center gap-1.5">
-                <img src="/vn-one-logo.png" alt="VN One" className="h-4 w-auto object-contain" />
+              <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 hover:opacity-70 transition-opacity">
+                <span className="inline-flex items-center justify-center rounded bg-zinc-900 px-1 py-0.5">
+                  <img src="/vn-one-logo.png" alt="VN One" className="h-3.5 w-auto object-contain" />
+                </span>
                 <span className="font-semibold">VN One</span>
-              </div>
+              </a>
               <p>CNPJ 62.924.262/0001-08</p>
             </div>
             <div className="space-y-1 text-xs text-muted-foreground">
@@ -131,7 +133,8 @@ function PublicFooter() {
 
         <div className="border-t border-border/40 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} DizPara — VN One. Todos os direitos reservados.
+            © {new Date().getFullYear()} DizPara —{' '}
+              <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="hover:underline">VN One</a>. Todos os direitos reservados.
           </p>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
