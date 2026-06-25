@@ -23,70 +23,81 @@ interface Payload {
 }
 
 Deno.serve(async (req) => {
+  const cors = corsHeaders(req)
+
+  // Garante que TODA resposta — incluindo erros de sub-funções que não têm
+  // acesso a `req` — carregue os headers CORS corretos. Sem isso, qualquer
+  // path de erro retorna sem Access-Control-Allow-Origin e o browser bloqueia.
+  const withCors = (r: Response): Response => {
+    const h = new Headers(r.headers)
+    for (const [k, v] of Object.entries(cors)) h.set(k, v)
+    return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h })
+  }
+
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders(req) })
+    return new Response('ok', { headers: cors })
   }
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Método não permitido' }, 405, req)
+    return withCors(jsonResponse({ error: 'Método não permitido' }, 405))
   }
 
   let ctx
   try {
     ctx = await requireAdmin(req)
   } catch (e) {
-    if (e instanceof AdminAuthError) return jsonResponse({ error: e.message }, e.status)
+    if (e instanceof AdminAuthError) return withCors(jsonResponse({ error: e.message }, e.status))
     console.error('[admin-actions] auth error:', e)
-    return jsonResponse({ error: 'Erro de autenticação' }, 500)
+    return withCors(jsonResponse({ error: 'Erro de autenticação' }, 500))
   }
 
   let body: Payload
   try {
     body = await req.json()
   } catch {
-    return jsonResponse({ error: 'JSON inválido' }, 400)
+    return withCors(jsonResponse({ error: 'JSON inválido' }, 400))
   }
 
   const { action, payload = {} } = body
   if (!action || typeof action !== 'string') {
-    return jsonResponse({ error: 'Campo "action" obrigatório' }, 400)
+    return withCors(jsonResponse({ error: 'Campo "action" obrigatório' }, 400))
   }
 
   try {
     switch (action) {
-      case 'update_org_plan':         return await updateOrgPlan(ctx, payload)
-      case 'update_org_leads':        return await updateOrgLeads(ctx, payload)
-      case 'create_user_org':         return await createUserOrg(ctx, payload)
-      case 'suspend_org':             return await suspendOrg(ctx, payload)
-      case 'unsuspend_org':           return await unsuspendOrg(ctx, payload)
-      case 'grant_admin':             return await grantAdmin(ctx, payload)
-      case 'revoke_admin':            return await revokeAdmin(ctx, payload)
-      case 'rename_org':              return await renameOrg(ctx, payload)
-      case 'reset_org_leads_cycle':   return await resetOrgLeadsCycle(ctx, payload)
-      case 'delete_org':              return await deleteOrg(ctx, payload)
-      case 'update_user_profile':     return await updateUserProfile(ctx, payload)
-      case 'reset_user_password':     return await resetUserPassword(ctx, payload)
-      case 'delete_user':             return await deleteUser(ctx, payload)
-      case 'create_org_member':       return await createOrgMember(ctx, payload)
+      case 'update_org_plan':         return withCors(await updateOrgPlan(ctx, payload))
+      case 'update_org_leads':        return withCors(await updateOrgLeads(ctx, payload))
+      case 'create_user_org':         return withCors(await createUserOrg(ctx, payload))
+      case 'suspend_org':             return withCors(await suspendOrg(ctx, payload))
+      case 'unsuspend_org':           return withCors(await unsuspendOrg(ctx, payload))
+      case 'grant_admin':             return withCors(await grantAdmin(ctx, payload))
+      case 'revoke_admin':            return withCors(await revokeAdmin(ctx, payload))
+      case 'rename_org':              return withCors(await renameOrg(ctx, payload))
+      case 'reset_org_leads_cycle':   return withCors(await resetOrgLeadsCycle(ctx, payload))
+      case 'delete_org':              return withCors(await deleteOrg(ctx, payload))
+      case 'update_user_profile':     return withCors(await updateUserProfile(ctx, payload))
+      case 'reset_user_password':     return withCors(await resetUserPassword(ctx, payload))
+      case 'delete_user':             return withCors(await deleteUser(ctx, payload))
+      case 'create_org_member':       return withCors(await createOrgMember(ctx, payload))
       // ── Novas ações admin ────────────────────────────────────────────────────
-      case 'extend_grace_period':     return await extendGracePeriod(ctx, payload)
-      case 'reset_ai_quota':          return await resetAiQuota(ctx, payload)
-      case 'disconnect_wa_instances': return await disconnectWaInstances(ctx, payload)
-      case 'grant_trial':             return await grantTrial(ctx, payload)
+      case 'extend_grace_period':     return withCors(await extendGracePeriod(ctx, payload))
+      case 'reset_ai_quota':          return withCors(await resetAiQuota(ctx, payload))
+      case 'disconnect_wa_instances': return withCors(await disconnectWaInstances(ctx, payload))
+      case 'grant_trial':             return withCors(await grantTrial(ctx, payload))
       // Ações de leitura cross-org (sem audit log — somente consulta via service_role)
-      case 'get_org_stats':             return await getOrgStats(ctx, payload)
-      case 'list_org_users_with_email': return await listOrgUsersWithEmail(ctx, payload)
-      case 'list_all_users_with_email': return await listAllUsersWithEmail(ctx)
-      case 'get_org_wa_instances':      return await getOrgWaInstances(ctx, payload)
-      case 'get_org_email_configs':     return await getOrgEmailConfigs(ctx, payload)
-      case 'get_org_audit_log':         return await getOrgAuditLog(ctx, payload)
-      case 'get_org_ai_quota':          return await getOrgAiQuota(ctx, payload)
+      case 'get_org_stats':             return withCors(await getOrgStats(ctx, payload))
+      case 'list_org_users_with_email': return withCors(await listOrgUsersWithEmail(ctx, payload))
+      case 'list_all_users_with_email': return withCors(await listAllUsersWithEmail(ctx))
+      case 'get_org_wa_instances':      return withCors(await getOrgWaInstances(ctx, payload))
+      case 'get_org_email_configs':     return withCors(await getOrgEmailConfigs(ctx, payload))
+      case 'get_org_audit_log':         return withCors(await getOrgAuditLog(ctx, payload))
+      case 'get_org_ai_quota':          return withCors(await getOrgAiQuota(ctx, payload))
       default:
-        return jsonResponse({ error: `Action desconhecida: ${action}` }, 400)
+        return withCors(jsonResponse({ error: `Action desconhecida: ${action}` }, 400))
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Erro interno'
     console.error(`[admin-actions] ${action} erro:`, e)
-    return jsonResponse({ error: msg }, 500)
+    return withCors(jsonResponse({ error: msg }, 500))
   }
 })
 
