@@ -1,195 +1,320 @@
-import { useEffect, useState } from 'react'
-import {
-  WhatsappLogo, EnvelopeSimple, MapPin, CreditCard,
-  Sparkle, Robot,
-} from '@phosphor-icons/react'
+import React from 'react'
+import { MapPin, Sparkle, WhatsappLogo } from '@phosphor-icons/react'
 
-/**
- * IntegrationHub — visual hub-and-spoke inspirado no Fluxconversa.
- * DizPara no centro, integracoes orbitando, conexoes pontilhadas + glow
- * rotativo no node ativo.
- *
- * Stack: SVG puro + CSS animations + 1 setInterval pra alternar destaque.
- * Sem dependencia externa (sem react-flow). ~3kb gzipped.
- */
-
-interface Node {
-  key: string
-  label: string
-  icon: React.ElementType
-  color: string  // hex pra glow
-  angle: number  // em graus (0 = direita, 90 = baixo)
-}
-
-const NODES: Node[] = [
-  { key: 'whatsapp',  label: 'WhatsApp',   icon: WhatsappLogo,   color: '#25D366', angle: 0 },
-  { key: 'gmail',     label: 'Gmail',      icon: EnvelopeSimple, color: '#EA4335', angle: 60 },
-  { key: 'smtp',      label: 'SMTP',       icon: EnvelopeSimple, color: '#008BFE', angle: 120 },
-  { key: 'maps',      label: 'Google Maps',icon: MapPin,         color: '#4285F4', angle: 180 },
-  { key: 'ai',        label: 'IA',         icon: Sparkle,        color: '#BCE34F', angle: 240 },
-  { key: 'stripe',    label: 'Stripe',     icon: CreditCard,     color: '#635BFF', angle: 300 },
+const BADGES = [
+  { label: 'Google Maps',      color: '#4285F4' },
+  { label: 'WhatsApp',         color: '#25D366' },
+  { label: 'Gmail',            color: '#EA4335' },
+  { label: 'SMTP',             color: '#008BFE' },
+  { label: 'Qualificação IA',  color: '#BCE34F' },
+  { label: 'Stripe',           color: '#635BFF' },
 ]
 
-export function IntegrationHub({
-  className = '',
-  autoplayMs = 2200,
-  size = 480,
+export function IntegrationHub({ className = '' }: { className?: string }) {
+  return (
+    <>
+      <style>{`
+        @keyframes hubTravel {
+          0%   { left: 0%;            opacity: 0; }
+          8%   { opacity: 1; }
+          92%  { opacity: 1; }
+          100% { left: calc(100% - 6px); opacity: 0; }
+        }
+        @keyframes hubBreathe {
+          0%, 100% {
+            box-shadow:
+              0 0 28px rgba(0,139,254,0.18),
+              0 0 60px rgba(9,192,224,0.07),
+              inset 0 1px 0 rgba(255,255,255,0.10);
+          }
+          50% {
+            box-shadow:
+              0 0 44px rgba(0,139,254,0.30),
+              0 0 90px rgba(9,192,224,0.14),
+              inset 0 1px 0 rgba(255,255,255,0.10);
+          }
+        }
+      `}</style>
+
+      <div
+        className={`relative rounded-3xl overflow-hidden ${className}`}
+        style={{ background: '#040418', border: '1px solid rgba(9,192,224,0.14)' }}
+        role="region"
+        aria-label="Como funciona o DizPara"
+      >
+        {/* Grid de linhas sutis — mais "infra/dashboard" que dots */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage:
+              'linear-gradient(rgba(255,255,255,0.028) 1px, transparent 1px), ' +
+              'linear-gradient(90deg, rgba(255,255,255,0.028) 1px, transparent 1px)',
+            backgroundSize: '44px 44px',
+          }}
+        />
+
+        {/* Glows ambientes */}
+        <div
+          aria-hidden="true"
+          className="absolute pointer-events-none"
+          style={{
+            top: -80, right: -80, width: 360, height: 360,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(0,139,254,0.13) 0%, transparent 65%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute pointer-events-none"
+          style={{
+            bottom: -100, left: -60, width: 300, height: 300,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(188,227,79,0.07) 0%, transparent 65%)',
+          }}
+        />
+
+        <div className="relative z-10 p-8 sm:p-10">
+
+          {/* ── Header ───────────────────────────────────────── */}
+          <div className="mb-8">
+            <span
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-4"
+              style={{
+                background: 'rgba(188,227,79,0.1)',
+                color: '#BCE34F',
+                border: '1px solid rgba(188,227,79,0.28)',
+              }}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                style={{ background: '#BCE34F' }}
+              />
+              Como funciona
+            </span>
+
+            <h2
+              className="text-2xl sm:text-3xl font-extrabold text-white leading-tight tracking-tight"
+              style={{ textWrap: 'balance' } as React.CSSProperties}
+            >
+              Capture, qualifique e dispare —{' '}
+              <span style={{ color: '#09C0E0' }}>tudo em automático</span>
+            </h2>
+
+            <p
+              className="text-sm leading-relaxed mt-2.5 max-w-lg"
+              style={{ color: 'rgba(255,255,255,0.45)' }}
+            >
+              DizPara orquestra suas ferramentas favoritas num único fluxo.
+              Você define as regras, a plataforma executa.
+            </p>
+          </div>
+
+          {/* ── Pipeline 3-atos ──────────────────────────────── */}
+          <div className="flex items-stretch mb-7 overflow-x-auto pb-1 -mx-1 px-1">
+
+            {/* Ato 1: Captura */}
+            <FlowCard
+              icon={<MapPin size={20} weight="fill" style={{ color: '#4285F4' }} />}
+              iconBg="rgba(66,133,244,0.12)"
+              iconBorder="rgba(66,133,244,0.25)"
+              step="01"
+              label="Captura"
+              title="Leads do Google Maps"
+              desc="Encontra e importa negócios por cidade ou categoria automaticamente"
+              chips={[{ label: 'Google Maps', color: '#4285F4' }]}
+            />
+
+            {/* Conector 1 */}
+            <Connector animDelay="0s" />
+
+            {/* Ato 2: Hub central DizPara */}
+            <div
+              className="flex-1 flex flex-col items-center text-center gap-2.5 px-5 py-6 rounded-2xl min-w-[160px]"
+              style={{
+                background: 'linear-gradient(150deg, rgba(10,10,147,0.85) 0%, rgba(0,100,200,0.55) 100%)',
+                border: '1px solid rgba(9,192,224,0.4)',
+                animation: 'hubBreathe 4s ease-in-out infinite',
+                position: 'relative',
+                zIndex: 2,
+              }}
+            >
+              <div
+                className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
+                style={{
+                  background: 'rgba(9,192,224,0.15)',
+                  border: '1px solid rgba(9,192,224,0.35)',
+                }}
+              >
+                <Sparkle size={22} weight="fill" style={{ color: '#09C0E0' }} />
+              </div>
+              <span
+                className="text-[10px] font-bold uppercase tracking-[0.09em]"
+                style={{ color: 'rgba(9,192,224,0.8)' }}
+              >
+                02 — Hub central
+              </span>
+              <div className="text-sm font-bold text-white leading-tight">IA DizPara</div>
+              <p
+                className="text-[11.5px] leading-[1.55] max-w-[150px]"
+                style={{ color: 'rgba(255,255,255,0.42)' }}
+              >
+                Score automático + enriquecimento de perfil em tempo real
+              </p>
+            </div>
+
+            {/* Conector 2 */}
+            <Connector animDelay="1.2s" />
+
+            {/* Ato 3: Disparo */}
+            <FlowCard
+              icon={<WhatsappLogo size={20} weight="fill" style={{ color: '#25D366' }} />}
+              iconBg="rgba(37,211,102,0.12)"
+              iconBorder="rgba(37,211,102,0.25)"
+              step="03"
+              label="Disparo"
+              title="Mensagens e campanhas"
+              desc="WhatsApp, e-mail e sequências automáticas no momento certo"
+              chips={[
+                { label: 'WhatsApp', color: '#25D366' },
+                { label: 'E-mail', color: '#EA4335' },
+              ]}
+            />
+
+          </div>
+
+          {/* ── Badges de integração ─────────────────────────── */}
+          <div
+            className="flex flex-wrap gap-2 pt-4"
+            style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}
+          >
+            {BADGES.map(b => (
+              <span
+                key={b.label}
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium"
+                style={{
+                  background: 'rgba(255,255,255,0.04)',
+                  border: '1px solid rgba(255,255,255,0.075)',
+                  color: 'rgba(255,255,255,0.55)',
+                }}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                  style={{ background: b.color }}
+                />
+                {b.label}
+              </span>
+            ))}
+          </div>
+
+        </div>
+      </div>
+    </>
+  )
+}
+
+// ── Sub-componentes ───────────────────────────────────────
+
+function FlowCard({
+  icon, iconBg, iconBorder, step, label, title, desc, chips,
 }: {
-  className?: string
-  autoplayMs?: number
-  size?: number
+  icon: React.ReactNode
+  iconBg: string
+  iconBorder: string
+  step: string
+  label: string
+  title: string
+  desc: string
+  chips: { label: string; color: string }[]
 }) {
-  const [activeIdx, setActiveIdx] = useState(0)
-
-  useEffect(() => {
-    const rm = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (rm.matches) return // respeita acessibilidade
-
-    const id = setInterval(() => {
-      setActiveIdx(prev => (prev + 1) % NODES.length)
-    }, autoplayMs)
-    return () => clearInterval(id)
-  }, [autoplayMs])
-
-  const radius = size * 0.36
-  const centerX = size / 2
-  const centerY = size / 2
-
   return (
     <div
-      className={`relative ${className}`}
-      style={{ width: size, height: size }}
-      role="img"
-      aria-label="DizPara integra com WhatsApp, Gmail, SMTP, Google Maps, IA e Stripe"
+      className="flex-1 flex flex-col items-center text-center gap-2.5 px-4 py-5 rounded-2xl min-w-[140px]"
+      style={{
+        background: 'rgba(255,255,255,0.04)',
+        border: '1px solid rgba(255,255,255,0.085)',
+      }}
     >
-      {/* SVG das linhas conectoras (atrás dos nodes) */}
-      <svg
-        viewBox={`0 0 ${size} ${size}`}
-        className="absolute inset-0 w-full h-full pointer-events-none"
+      <div
+        className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+        style={{ background: iconBg, border: `1px solid ${iconBorder}` }}
       >
-        <defs>
-          {/* Gradient pra linha ativa */}
-          <linearGradient id="hub-line-active" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#008BFE" stopOpacity="0.9" />
-            <stop offset="100%" stopColor="#09C0E0" stopOpacity="0.4" />
-          </linearGradient>
-        </defs>
+        {icon}
+      </div>
 
-        {NODES.map((node, idx) => {
-          const rad = (node.angle * Math.PI) / 180
-          const x = centerX + Math.cos(rad) * radius
-          const y = centerY + Math.sin(rad) * radius
-          const isActive = idx === activeIdx
-          return (
-            <line
-              key={`line-${node.key}`}
-              x1={centerX}
-              y1={centerY}
-              x2={x}
-              y2={y}
-              stroke={isActive ? 'url(#hub-line-active)' : 'rgba(148, 163, 184, 0.25)'}
-              strokeWidth={isActive ? 2 : 1}
-              strokeDasharray={isActive ? '0' : '4 4'}
-              className="transition-all duration-700"
-              style={isActive ? { filter: `drop-shadow(0 0 8px ${node.color}aa)` } : undefined}
-            />
-          )
-        })}
-      </svg>
+      <span
+        className="text-[10px] font-bold uppercase tracking-[0.08em]"
+        style={{ color: 'rgba(255,255,255,0.35)' }}
+      >
+        {step} — {label}
+      </span>
 
-      {/* Nodes orbitando */}
-      {NODES.map((node, idx) => {
-        const rad = (node.angle * Math.PI) / 180
-        const x = centerX + Math.cos(rad) * radius
-        const y = centerY + Math.sin(rad) * radius
-        const isActive = idx === activeIdx
-        const Icon = node.icon
-        return (
-          <div
-            key={node.key}
-            className="absolute flex flex-col items-center gap-1.5 transition-all duration-700"
+      <div className="text-sm font-bold text-white leading-tight">{title}</div>
+
+      <p
+        className="text-[11.5px] leading-[1.55] max-w-[150px]"
+        style={{ color: 'rgba(255,255,255,0.42)' }}
+      >
+        {desc}
+      </p>
+
+      <div className="flex flex-wrap items-center justify-center gap-1.5 mt-auto pt-1">
+        {chips.map(c => (
+          <span
+            key={c.label}
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
             style={{
-              left: x,
-              top: y,
-              transform: 'translate(-50%, -50%)',
-              zIndex: isActive ? 10 : 5,
+              background: 'rgba(255,255,255,0.06)',
+              border: '1px solid rgba(255,255,255,0.08)',
+              color: 'rgba(255,255,255,0.55)',
             }}
           >
-            <div
-              className={`w-14 h-14 rounded-2xl flex items-center justify-center border transition-all duration-700 ${
-                isActive
-                  ? 'scale-110 shadow-xl'
-                  : 'scale-100 bg-zinc-900/60 border-white/10'
-              }`}
-              style={
-                isActive
-                  ? {
-                      background: `linear-gradient(135deg, ${node.color}33, ${node.color}11)`,
-                      borderColor: `${node.color}66`,
-                      boxShadow: `0 0 24px ${node.color}55, 0 0 48px ${node.color}33, inset 0 0 12px ${node.color}22`,
-                    }
-                  : undefined
-              }
-            >
-              <Icon
-                size={24}
-                weight={isActive ? 'fill' : 'regular'}
-                style={{ color: isActive ? node.color : '#a1a1aa' }}
-              />
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-2xl animate-ping"
-                  style={{
-                    background: `${node.color}22`,
-                    animationDuration: '2s',
-                  }}
-                />
-              )}
-            </div>
             <span
-              className={`text-[10px] font-semibold uppercase tracking-wider transition-colors duration-500 whitespace-nowrap ${
-                isActive ? 'text-foreground' : 'text-zinc-500'
-              }`}
-            >
-              {node.label}
-            </span>
-          </div>
-        )
-      })}
+              className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+              style={{ background: c.color }}
+            />
+            {c.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
 
-      {/* Centro: DizPara logo */}
-      <div
-        className="absolute flex flex-col items-center justify-center"
-        style={{
-          left: centerX,
-          top: centerY,
-          transform: 'translate(-50%, -50%)',
-          width: size * 0.32,
-          height: size * 0.32,
-          zIndex: 20,
-        }}
-      >
+function Connector({ animDelay }: { animDelay: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex-shrink-0 flex items-center justify-center"
+      style={{ width: 48, alignSelf: 'center' }}
+    >
+      <div className="relative w-full" style={{ height: 2 }}>
+        {/* Linha */}
         <div
-          className="relative w-full h-full rounded-3xl flex flex-col items-center justify-center text-white px-4"
+          className="absolute inset-0"
           style={{
-            background: 'linear-gradient(135deg, #0A0A93 0%, #008BFE 100%)',
-            boxShadow: '0 12px 40px rgba(10, 10, 147, 0.55), 0 0 24px rgba(0, 139, 254, 0.3), inset 0 1px 0 rgba(255,255,255,0.18)',
+            background:
+              'linear-gradient(90deg, rgba(9,192,224,0.1), rgba(9,192,224,0.4), rgba(9,192,224,0.1))',
           }}
+        />
+        {/* Dot que percorre */}
+        <div
+          className="absolute top-1/2 -translate-y-1/2"
+          style={{
+            width: 6, height: 6,
+            background: '#09C0E0',
+            borderRadius: '50%',
+            boxShadow: '0 0 8px rgba(9,192,224,0.9)',
+            animation: `hubTravel 2.4s ease-in-out ${animDelay} infinite`,
+          }}
+        />
+        {/* Seta */}
+        <span
+          className="absolute -right-1 text-[11px] font-bold leading-none select-none"
+          style={{ color: 'rgba(9,192,224,0.5)', top: '50%', transform: 'translateY(-60%)' }}
         >
-          {/* Glow halo girando sutilmente */}
-          <div
-            aria-hidden="true"
-            className="absolute -inset-1 rounded-3xl opacity-50 blur-lg -z-10"
-            style={{
-              background: 'conic-gradient(from 0deg, #008BFE, #09C0E0, #BCE34F, #008BFE)',
-              animation: 'spin 8s linear infinite',
-            }}
-          />
-          <Robot size={28} weight="fill" />
-          <p className="text-[10px] font-black uppercase tracking-wider mt-1.5 leading-none">DizPara</p>
-          <p className="text-[8px] opacity-75 leading-none mt-0.5">Hub central</p>
-        </div>
+          ›
+        </span>
       </div>
     </div>
   )

@@ -975,40 +975,7 @@ export default function BillingPage() {
 
       {/* ── Hub visual de integracoes (so mostra pra users que ainda nao assinaram —
           serve de explicacao do produto antes da decisao de compra) ── */}
-      {isAwaitingFirstSubscription && (
-        <div
-          className="relative rounded-3xl overflow-hidden p-8 sm:p-12"
-          style={{
-            background: 'radial-gradient(ellipse at top, rgba(10,10,147,0.95) 0%, rgba(5,5,80,1) 60%, #02022d 100%)',
-          }}
-        >
-          {/* Padrao de pontos sutil no fundo */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 opacity-30"
-            style={{
-              backgroundImage: 'radial-gradient(rgba(255,255,255,0.15) 1px, transparent 1px)',
-              backgroundSize: '24px 24px',
-            }}
-          />
-          <div className="relative z-10 flex flex-col lg:flex-row items-center gap-8">
-            <div className="flex-1 text-white max-w-lg">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-4" style={{ background: 'rgba(188,227,79,0.2)', color: '#BCE34F', border: '1px solid rgba(188,227,79,0.4)' }}>
-                <Sparkle size={10} weight="fill" /> Tudo conectado
-              </span>
-              <h2 className="text-3xl sm:text-4xl font-extrabold leading-tight mb-3">
-                Capture, qualifique e dispare — <span style={{ color: '#09C0E0' }}>tudo em um só lugar</span>
-              </h2>
-              <p className="text-base text-white/70 leading-relaxed">
-                DizPara conecta Google Maps, WhatsApp, Gmail, SMTP e Stripe automaticamente. Você só escolhe o plano e começa a prospectar.
-              </p>
-            </div>
-            <div className="flex-shrink-0">
-              <IntegrationHub size={420} autoplayMs={2000} />
-            </div>
-          </div>
-        </div>
-      )}
+      {isAwaitingFirstSubscription && <IntegrationHub />}
 
       {/* ── Cards de planos ── */}
       <div>
