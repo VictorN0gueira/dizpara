@@ -809,7 +809,7 @@ export default function LeadsPage() {
 
       // Query de dados com cursor keyset
       // Campos explícitos: exclui notes, custom_fields e outros campos pesados não exibidos na tabela
-      let q = supabase.from('leads').select('id,name,email,phone,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,radar_status,photo_url')
+      let q = supabase.from('leads').select('id,name,email,phone,website,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,radar_status,photo_url')
 
       // Radar de Oportunidades: oculta da lista principal os leads em triagem
       // (radar_status 'pendente') e os recusados ('arquivado'). Leads normais
