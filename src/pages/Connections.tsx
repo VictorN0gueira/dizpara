@@ -22,6 +22,7 @@ import {
   CaretRight,
   Eye,
   EyeSlash,
+  PencilSimple,
 } from '@phosphor-icons/react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -76,7 +77,7 @@ const smtpSchema = z.object({
   smtp_host: z.string().trim().min(1, 'Obrigatório'),
   smtp_port: z.coerce.number().int().min(1).max(65535),
   smtp_user: z.string().email('Email inválido'),
-  smtp_password: z.string().min(1, 'Obrigatório'),
+  smtp_password: z.string(),
   from_name: z.string().trim().min(1, 'Obrigatório'),
   from_email: z.string().email('Email inválido'),
 })
@@ -89,6 +90,7 @@ function EmailSection() {
   const [showForm, setShowForm] = useState(false)
   const [showGmailWizard, setShowGmailWizard] = useState(false)
   const [testingId, setTestingId] = useState<string | null>(null)
+  const [editingConfig, setEditingConfig] = useState<DbEmailConfig | null>(null)
   const { confirm, dialog } = useAlertDialog()
 
   const { data: configs } = useQuery<DbEmailConfig[]>({
@@ -101,7 +103,7 @@ function EmailSection() {
     enabled: !!org?.id,
   })
 
-  const { register, handleSubmit, formState: { errors, isSubmitting }, reset } = useForm<SmtpForm>({
+  const { register, handleSubmit, formState: { errors, isSubmitting }, reset, setError } = useForm<SmtpForm>({
     resolver: zodResolver(smtpSchema),
     defaultValues: { smtp_port: 587 },
   })
@@ -118,7 +120,53 @@ function EmailSection() {
     onError: () => toast.error('Erro ao remover conta'),
   })
 
+  function startEdit(c: DbEmailConfig) {
+    setEditingConfig(c)
+    setShowForm(true)
+    reset({
+      name: c.name,
+      smtp_host: c.smtp_host ?? '',
+      smtp_port: c.smtp_port ?? 587,
+      smtp_user: c.smtp_user ?? '',
+      smtp_password: '',
+      from_name: c.from_name ?? '',
+      from_email: c.from_email ?? '',
+    })
+  }
+
   async function onSubmit(data: SmtpForm) {
+    if (editingConfig) {
+      // UPDATE — senha é opcional; se vazia, mantém a atual
+      const updateData: Record<string, unknown> = {
+        name: data.name,
+        smtp_host: data.smtp_host,
+        smtp_port: data.smtp_port,
+        smtp_user: data.smtp_user,
+        from_name: data.from_name,
+        from_email: data.from_email,
+        is_verified: false,
+      }
+      if (data.smtp_password.trim()) {
+        updateData.smtp_password = data.smtp_password
+      }
+      const { error } = await supabase.from('email_configs').update(updateData).eq('id', editingConfig.id)
+      if (error) {
+        toast.error(friendlyLimitError(error))
+        return
+      }
+      qc.invalidateQueries({ queryKey: ['email-configs'] })
+      reset()
+      setShowForm(false)
+      setEditingConfig(null)
+      toast.success('Conta atualizada. Clique em "Testar" para verificar a conexão.')
+      return
+    }
+
+    // CREATE
+    if (!data.smtp_password.trim()) {
+      setError('smtp_password', { message: 'Obrigatório' })
+      return
+    }
     const userLower = data.smtp_user.trim().toLowerCase()
     if (configs?.some(c => c.smtp_user?.toLowerCase() === userLower)) {
       toast.error('Esta conta de email já está conectada nesta organização.')
@@ -137,9 +185,6 @@ function EmailSection() {
       is_verified: false,
     })
     if (error) {
-      // Pode ser limite do plano (trigger 031) ou qualquer outro erro do DB.
-      // react-hook-form descarta exceptions throwed dentro do handler — entao
-      // mostra toast manualmente em vez de jogar o erro.
       toast.error(friendlyLimitError(error))
       return
     }
@@ -215,9 +260,13 @@ function EmailSection() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setShowForm(v => !v)}
-            disabled={atLimit}
-            title={atLimit ? `Limite de ${emailLimit} conta${emailLimit !== 1 ? 's' : ''} atingido para o plano ${PLAN_LABELS[plan] ?? plan}` : 'Adicionar conta SMTP manual'}
+            onClick={() => {
+              setEditingConfig(null)
+              reset({ smtp_port: 587 })
+              setShowForm(v => !v)
+            }}
+            disabled={atLimit && !showForm}
+            title={atLimit && !showForm ? `Limite de ${emailLimit} conta${emailLimit !== 1 ? 's' : ''} atingido para o plano ${PLAN_LABELS[plan] ?? plan}` : 'Adicionar conta SMTP manual'}
           >
             <Plus size={14} />
             SMTP manual
@@ -309,6 +358,15 @@ function EmailSection() {
             <Button
               variant="ghost"
               size="sm"
+              className="h-8 px-2 text-muted-foreground hover:text-foreground"
+              onClick={() => startEdit(c)}
+              title="Editar conexão"
+            >
+              <PencilSimple size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
               className="h-8 px-2 text-muted-foreground hover:text-destructive"
               onClick={() => confirm({
                 title: `Remover "${c.name}"?`,
@@ -333,7 +391,7 @@ function EmailSection() {
 
         {showForm && (
           <form onSubmit={handleSubmit(onSubmit)} className="border rounded-xl p-4 space-y-3 bg-muted/20">
-            <p className="text-sm font-semibold">Nova conta SMTP</p>
+            <p className="text-sm font-semibold">{editingConfig ? `Editar: ${editingConfig.name}` : 'Nova conta SMTP'}</p>
 
             <div className="space-y-1.5">
               <Label htmlFor="name">Nome da conta</Label>
@@ -374,19 +432,22 @@ function EmailSection() {
                 {errors.smtp_user && <p className="text-xs text-destructive">{errors.smtp_user.message}</p>}
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="smtp_password">Senha / App Password</Label>
-                <Input id="smtp_password" type="password" autoComplete="new-password" {...register('smtp_password')} placeholder="••••••••" />
+                <Label htmlFor="smtp_password">
+                  Senha / App Password
+                  {editingConfig && <span className="ml-1 text-muted-foreground font-normal">(deixe em branco para manter)</span>}
+                </Label>
+                <Input id="smtp_password" type="password" autoComplete="new-password" {...register('smtp_password')} placeholder={editingConfig ? '••••••••' : '••••••••'} />
                 {errors.smtp_password && <p className="text-xs text-destructive">{errors.smtp_password.message}</p>}
               </div>
             </div>
 
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" size="sm" onClick={() => { setShowForm(false); reset() }} className="flex-1">
+              <Button type="button" variant="outline" size="sm" onClick={() => { setShowForm(false); setEditingConfig(null); reset() }} className="flex-1">
                 Cancelar
               </Button>
               <Button type="submit" size="sm" disabled={isSubmitting} className="flex-1">
                 {isSubmitting ? <CircleNotch size={14} className="animate-spin" /> : null}
-                Salvar conta
+                {editingConfig ? 'Salvar alterações' : 'Salvar conta'}
               </Button>
             </div>
           </form>
