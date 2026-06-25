@@ -340,16 +340,6 @@ const testimonials = [
     logoBg: '#000000',
   },
   {
-    name: 'Micael Santiago',
-    role: 'Desenvolvedor Freelancer',
-    company: '',
-    segment: '',
-    quote: 'Como freelancer eu perdia muito tempo procurando novos projetos. Com o DizPara mapeio empresas que precisam de desenvolvimento e entro em contato de forma profissional. Triplicou minha taxa de proposta aceita.',
-    stars: 5,
-    logo: '/logos/logo-Micaelsantiago.svg',
-    logoBg: '#ffffff',
-  },
-  {
     name: 'Wellington Leite',
     role: 'CEO',
     company: 'Criativa Marketing',
@@ -1583,7 +1573,10 @@ export default function LandingPage() {
                 Plataforma de captura de leads e disparo de campanhas por e-mail e WhatsApp.
               </p>
               <div className="space-y-1 text-xs text-muted-foreground mb-4">
-                <p className="font-semibold">ns.lab</p>
+                <div className="flex items-center gap-1.5">
+                  <img src="/vn-one-logo.png" alt="VN One" className="h-4 w-auto object-contain" />
+                  <span className="font-semibold">VN One</span>
+                </div>
                 <p>CNPJ 62.924.262/0001-08</p>
               </div>
               <div className="space-y-1 text-xs text-muted-foreground">
@@ -1653,8 +1646,8 @@ export default function LandingPage() {
               {/* Social links */}
               <div className="flex items-center gap-3 mt-6">
                 {[
-                  { icon: InstagramLogo, label: 'Instagram', href: 'https://www.instagram.com/nslab.ia/' },
-                  { icon: LinkedinLogo, label: 'LinkedIn', href: 'https://www.linkedin.com/company/ns-lab-ai/about/' },
+                  { icon: InstagramLogo, label: 'Instagram', href: 'https://www.instagram.com/victornogueira._/' },
+                  { icon: LinkedinLogo, label: 'LinkedIn', href: 'https://www.linkedin.com/in/victornogueira-vn/' },
                 ].map(({ icon: Icon, label, href }) => (
                   <a
                     key={label}
@@ -1674,7 +1667,7 @@ export default function LandingPage() {
           {/* Bottom bar */}
           <div className="border-t border-border/40 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              © {new Date().getFullYear()} DizPara — ns.lab. Todos os direitos reservados.
+              © {new Date().getFullYear()} DizPara — VN One. Todos os direitos reservados.
             </p>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />

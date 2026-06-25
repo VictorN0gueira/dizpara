@@ -5,7 +5,7 @@ import { useMeta } from '@/hooks/useMeta'
 const sections = [
   {
     title: '1. Aceitação dos Termos',
-    body: `Ao criar uma conta ou acessar a plataforma DizPara, operada pela ns.lab (CNPJ 62.924.262/0001-08), doravante denominada "DizPara", você concorda com estes Termos de Uso. Se você representar uma empresa, declara ter poderes para aceitar estes termos em nome da organização.
+    body: `Ao criar uma conta ou acessar a plataforma DizPara, operada pela VN One (CNPJ 62.924.262/0001-08), doravante denominada "DizPara", você concorda com estes Termos de Uso. Se você representar uma empresa, declara ter poderes para aceitar estes termos em nome da organização.
 
 Estes termos devem ser lidos em conjunto com nossa Política de Privacidade e com a Política de LGPD, que integram o presente instrumento por referência.`,
   },
@@ -50,7 +50,7 @@ Os preços podem ser alterados com aviso de 30 dias. O uso continuado após a vi
   },
   {
     title: '6. Propriedade Intelectual',
-    body: `O DizPara e todos os seus elementos (código-fonte, design, marca, documentação) são propriedade exclusiva da ns.lab. A assinatura concede uma licença limitada, não exclusiva e intransferível para usar a plataforma.
+    body: `O DizPara e todos os seus elementos (código-fonte, design, marca, documentação) são propriedade exclusiva da VN One. A assinatura concede uma licença limitada, não exclusiva e intransferível para usar a plataforma.
 
 Seus dados (leads capturados, conteúdo de campanhas, configurações) permanecem de sua propriedade. Ao encerrar a conta, você tem 30 dias para exportar seus dados.`,
   },

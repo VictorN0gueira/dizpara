@@ -10,19 +10,9 @@ const team = [
     photo: '/victor-prof.jpg',
     photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 15%', transform: 'scale(1.25)', transformOrigin: 'top center' },
     initials: 'VN',
-    bio: 'Fundador da ns.lab e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
+    bio: 'Fundador da VN One e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
     linkedin: 'https://www.linkedin.com/in/victornogueira-vn/',
     instagram: 'https://www.instagram.com/victornogueira._/',
-  },
-  {
-    name: 'Micael Santiago',
-    role: 'Co-fundador e Desenvolvedor',
-    photo: '/micael.png',
-    photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 20%' },
-    initials: 'MS',
-    bio: 'Co-fundador da ns.lab e especialista em IA e automação de processos. Ajudou a criar o DizPara para tornar a prospecção digital acessível para MEIs e PMEs no Brasil.',
-    linkedin: 'https://www.linkedin.com/in/micaelsantiago/',
-    instagram: 'https://www.instagram.com/m.santiago._/',
   },
 ]
 
@@ -65,7 +55,7 @@ export default function SobrePage() {
             <div>
               <h2 className="text-2xl font-bold text-foreground mb-4">Como tudo começou</h2>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
-                A <strong className="text-foreground">ns.lab</strong> é uma empresa de tecnologia fundada por Victor Nogueira e Micael Santiago, especializada em automação de processos, criação de sites e desenvolvimento de sistemas para PMEs e MEIs brasileiros.
+                A <strong className="text-foreground">VN One</strong> é uma empresa de tecnologia fundada por Victor Nogueira, especializada em automação de processos, criação de sites e desenvolvimento de sistemas para PMEs e MEIs brasileiros.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
                 Em 2025, a equipe percebeu que pequenas empresas perdiam horas capturando leads manualmente no Google Maps e depois copiando para planilhas antes de enviar e-mails um a um.
@@ -74,7 +64,7 @@ export default function SobrePage() {
                 A solução existia para grandes corporações — cara, complexa e em inglês. Para o mercado brasileiro de PMEs e MEIs, o gap era enorme.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed">
-                O <strong className="text-foreground">DizPara</strong> nasceu em 2026 como produto da ns.lab para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
+                O <strong className="text-foreground">DizPara</strong> nasceu em 2026 como produto da VN One para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">

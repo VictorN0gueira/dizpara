@@ -5,7 +5,7 @@ import { useMeta } from '@/hooks/useMeta'
 const sections = [
   {
     title: '1. Quem somos',
-    body: `A ns.lab (CNPJ 62.924.262/0001-08), com sede em Recife/PE, é a operadora da plataforma DizPara e controladora dos dados pessoais processados através do serviço.
+    body: `A VN One (CNPJ 62.924.262/0001-08), com sede em Recife/PE, é a operadora da plataforma DizPara e controladora dos dados pessoais processados através do serviço.
 
 Encarregado de Dados (DPO): contato@vnone.com.br`,
   },
