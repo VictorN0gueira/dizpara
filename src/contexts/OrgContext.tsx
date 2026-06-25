@@ -221,7 +221,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     return () => { supabase.removeChannel(channel) }
   }, [org?.id])
 
-  const plan: Plan = org?.plan ?? 'inicial'
+  const plan: Plan = org?.plan ?? 'basico'
   const leadsUsed = org?.leads_used ?? 0           // consumidos do PLANO (reseta no ciclo)
   const leadsLimit = org?.leads_limit ?? PLAN_LIMITS[plan]
   // Extras: saldo persistente (migration 034 — nao reseta no ciclo).

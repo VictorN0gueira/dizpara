@@ -623,8 +623,8 @@ Deno.serve(async (req) => {
       // Captura o plano ANTES de mudar pra inicial — email precisa do nome real
       const canceledPlan = existing.plan ?? 'pro'
 
-      // Desativar flows excedentes antes de rebaixar o plano para inicial (limite=5)
-      await disableExcessFlows(supabase, existing.org_id, 'inicial')
+      // Desativar flows excedentes antes de rebaixar o plano para basico (limite=1)
+      await disableExcessFlows(supabase, existing.org_id, 'basico')
 
       await supabase.from('subscriptions').update({
         status: 'canceled',
@@ -634,8 +634,8 @@ Deno.serve(async (req) => {
 
       // Volta para o plano mínimo ao cancelar
       await supabase.from('organizations').update({
-        plan: 'inicial',
-        leads_limit: PLAN_LIMITS['inicial'],
+        plan: 'basico',
+        leads_limit: PLAN_LIMITS['basico'],
       }).eq('id', existing.org_id)
 
       // Email de cancelamento confirmado

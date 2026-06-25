@@ -840,7 +840,9 @@ export default function BillingPage() {
           <div className="lg:col-span-2">
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Plano atual</p>
             <div className="flex flex-wrap items-center gap-3 mb-1">
-              <h3 className="text-3xl font-extrabold text-foreground">{planLabels[plan]}</h3>
+              <h3 className="text-3xl font-extrabold text-foreground">
+                {isAwaitingFirstSubscription ? 'Sem plano ativo' : (planLabels[plan] ?? plan)}
+              </h3>
               {currentStatus && (
                 <span
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border"
