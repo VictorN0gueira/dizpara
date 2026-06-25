@@ -785,12 +785,17 @@ export function CampaignCreateModal({
     return Array.from(set).sort()
   }, [leads])
 
-  // Lista exibida após aplicar o filtro de tag
+  // Lista exibida após aplicar o filtro de tag, com leads que têm contato primeiro
   const displayLeads = useMemo(() => {
     if (!leads) return []
-    if (leadTagFilter === 'todos') return leads
-    return leads.filter(l => l.tags?.includes(leadTagFilter))
-  }, [leads, leadTagFilter])
+    const filtered = leadTagFilter === 'todos' ? leads : leads.filter(l => l.tags?.includes(leadTagFilter))
+    return [...filtered].sort((a, b) => {
+      const aHas = channel === 'email' ? !!a.email : !!a.phone
+      const bHas = channel === 'email' ? !!b.email : !!b.phone
+      if (aHas === bHas) return 0
+      return aHas ? -1 : 1
+    })
+  }, [leads, leadTagFilter, channel])
 
   // ── Aviso de variáveis sem dados ─────────────────────────────────────────────
   // Detecta quais variáveis ({empresa}, {cidade}, etc.) o template usa e verifica
@@ -843,21 +848,30 @@ export function CampaignCreateModal({
   })
 
   function toggleAll() {
-    const allDisplayedSelected = displayLeads.length > 0 && displayLeads.every(l => selectedLeads.has(l.id))
-    if (allDisplayedSelected) {
-      // Desmarca apenas os atualmente exibidos
+    // Só opera em leads que têm o contato necessário para o canal da campanha
+    const contactLeads = displayLeads.filter(l => channel === 'email' ? !!l.email : !!l.phone)
+    const allSelected = contactLeads.length > 0 && contactLeads.every(l => selectedLeads.has(l.id))
+    if (allSelected) {
       const next = new Set(selectedLeads)
-      displayLeads.forEach(l => next.delete(l.id))
+      contactLeads.forEach(l => next.delete(l.id))
       setSelectedLeads(next)
     } else {
       const next = new Set(selectedLeads)
-      displayLeads.forEach(l => next.add(l.id))
+      contactLeads.forEach(l => next.add(l.id))
       setSelectedLeads(next)
     }
   }
 
   function toggleGroup(group: GroupWithMemberIds) {
-    const groupLeadIds = group.lead_group_members.map(m => m.lead_id)
+    // Ao adicionar membros do grupo, inclui apenas quem tem o contato do canal
+    const leadsById = new Map((leads ?? []).map(l => [l.id, l]))
+    const groupLeadIds = group.lead_group_members
+      .map(m => m.lead_id)
+      .filter(id => {
+        const lead = leadsById.get(id)
+        if (!lead) return true // lead fora dos 500 carregados: inclui para não perder
+        return channel === 'email' ? !!lead.email : !!lead.phone
+      })
     setSelectedGroups(prev => {
       const next = new Set(prev)
       if (next.has(group.id)) {
@@ -2340,13 +2354,14 @@ export function CampaignCreateModal({
                           Selecione os leads que receberão esta campanha.
                         </p>
                         <div className="flex items-center gap-3">
-                          {displayLeads.some(l => (l.lead_score ?? 0) >= 71) && (
+                          {displayLeads.some(l => (l.lead_score ?? 0) >= 71 && (channel === 'email' ? !!l.email : !!l.phone)) && (
                             <button
                               type="button"
                               onClick={() => {
                                 const next = new Set(selectedLeads)
                                 displayLeads.forEach(l => {
-                                  if ((l.lead_score ?? 0) >= 71) next.add(l.id)
+                                  const hasContact = channel === 'email' ? !!l.email : !!l.phone
+                                  if ((l.lead_score ?? 0) >= 71 && hasContact) next.add(l.id)
                                 })
                                 setSelectedLeads(next)
                               }}
@@ -2357,7 +2372,10 @@ export function CampaignCreateModal({
                             </button>
                           )}
                           <button type="button" onClick={toggleAll} className="text-xs text-brand-blue hover:underline font-semibold whitespace-nowrap">
-                            {displayLeads.length > 0 && displayLeads.every(l => selectedLeads.has(l.id)) ? 'Desmarcar todos' : 'Selecionar todos'}
+                            {(() => {
+                              const contactLeads = displayLeads.filter(l => channel === 'email' ? !!l.email : !!l.phone)
+                              return contactLeads.length > 0 && contactLeads.every(l => selectedLeads.has(l.id)) ? 'Desmarcar todos' : 'Selecionar todos'
+                            })()}
                           </button>
                         </div>
                       </div>
@@ -2475,7 +2493,15 @@ export function CampaignCreateModal({
                               try {
                                 const { resolveSmartList } = await import('@/pages/SmartLists')
                                 const ids = await resolveSmartList(org!.id, sl.filters)
-                                setSelectedLeads(new Set(ids))
+                                // Filtra apenas leads que têm o contato necessário para o canal
+                                const leadsById = new Map((leads ?? []).map(l => [l.id, l]))
+                                const col = channel === 'email' ? 'email' : 'phone'
+                                const filtered = ids.filter(id => {
+                                  const lead = leadsById.get(id)
+                                  if (!lead) return true // fora dos 500: inclui
+                                  return !!lead[col]
+                                })
+                                setSelectedLeads(new Set(filtered))
                               } catch {
                                 // ignore
                               } finally {
