@@ -42,4 +42,8 @@ export const SUBSCRIPTION_PRICES = new Set<string>([
   // Prices 2026 v1 — retrocompat
   'price_1TYxlhDEIM6JilOt94SFUW8A',
   'price_1TYxlhDEIM6JilOt9nVgXq5H',
+  // Prices antigos arquivados — retrocompat (assinantes pré-v1)
+  'price_1TY6WlDEIM6JilOtABykzgoK', // inicial antigo
+  'price_1TY6XFDEIM6JilOtv1CQgbJy', // pro antigo
+  'price_1TY6XHDEIM6JilOtpAQy6e0S', // business antigo
 ])

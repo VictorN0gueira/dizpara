@@ -627,7 +627,7 @@ Deno.serve(async (req) => {
       if (!existing) break
 
       // Captura o plano ANTES de mudar pra inicial — email precisa do nome real
-      const canceledPlan = existing.plan ?? 'pro'
+      const canceledPlan = existing.plan ?? 'desconhecido'
 
       // Desativar flows excedentes antes de rebaixar o plano para basico (limite=1)
       await disableExcessFlows(supabase, existing.org_id, 'basico')

@@ -86,17 +86,31 @@ Deno.serve(async (req) => {
   // 'active' quando o status original era 'past_due', 'unpaid', etc.)
   const originalStatus = subscription.status
 
-  // Marcar como "canceling" atomicamente antes de chamar o Stripe
-  // Previne que duas requisições simultâneas emitam dois reembolsos
-  const { count: lockCount } = await supabase
+  // Marcar como "canceling" atomicamente antes de chamar o Stripe.
+  // Previne que duas requisições simultâneas emitam dois reembolsos.
+  // canceling_since permite roubar locks expirados (crash após adquirir o lock).
+  const lockNow = new Date().toISOString()
+  const { count: freshLockCount } = await supabase
     .from('subscriptions')
-    .update({ status: 'canceling' } as Record<string, unknown>)
+    .update({ status: 'canceling', canceling_since: lockNow } as Record<string, unknown>)
     .eq('org_id', profile.org_id)
     .not('status', 'in', '("canceled","canceling")')
     .select('*', { count: 'exact', head: true })
 
-  if (!lockCount || lockCount === 0) {
-    return json({ error: 'Cancelamento já está em andamento. Aguarde.' }, 409)
+  if (!freshLockCount || freshLockCount === 0) {
+    // Tenta roubar lock expirado (> 10 min — indica crash anterior que nunca liberou)
+    const staleThreshold = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+    const { count: staleLockCount } = await supabase
+      .from('subscriptions')
+      .update({ status: 'canceling', canceling_since: lockNow } as Record<string, unknown>)
+      .eq('org_id', profile.org_id)
+      .eq('status', 'canceling')
+      .lt('canceling_since', staleThreshold)
+      .select('*', { count: 'exact', head: true })
+
+    if (!staleLockCount || staleLockCount === 0) {
+      return json({ error: 'Cancelamento já está em andamento. Aguarde.' }, 409)
+    }
   }
 
   const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
@@ -163,7 +177,7 @@ Deno.serve(async (req) => {
       } else {
         const refund = await stripe.refunds.create(
           { payment_intent: paymentIntentId, amount: refundAmountCents, reason: 'requested_by_customer' },
-          { idempotencyKey: `refund-${subscription.stripe_subscription_id}` },
+          { idempotencyKey: `refund-${paymentIntentId}-${stripeSub.current_period_start}` },
         )
         refundId = refund.id
       }

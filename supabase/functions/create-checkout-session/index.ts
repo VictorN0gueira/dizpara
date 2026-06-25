@@ -146,90 +146,106 @@ Deno.serve(async (req) => {
 
   let customerId = subscription?.stripe_customer_id ?? undefined
 
-  if (!customerId) {
-    const customer = await stripe.customers.create({
-      email: user.email,
-      metadata: { org_id: profile.org_id, user_id: user.id },
-    })
-    customerId = customer.id
+  try {
+    if (!customerId) {
+      const customer = await stripe.customers.create({
+        email: user.email,
+        metadata: { org_id: profile.org_id, user_id: user.id },
+      })
+      const createdCustomerId = customer.id
 
-    // UPDATE condicional: só grava se stripe_customer_id ainda for null.
-    // Previne race condition onde duas requisições simultâneas criam dois customers.
-    await supabase.from('subscriptions')
-      .update({ stripe_customer_id: customerId })
-      .eq('org_id', profile.org_id)
-      .is('stripe_customer_id', null)
-  }
+      // UPDATE condicional: só grava se stripe_customer_id ainda for null.
+      // Previne race condition onde duas requisições simultâneas criam dois customers.
+      await supabase.from('subscriptions')
+        .update({ stripe_customer_id: createdCustomerId })
+        .eq('org_id', profile.org_id)
+        .is('stripe_customer_id', null)
 
-  // Bloqueia topup para orgs sem assinatura ativa ou em trial.
-  // Créditos extras só fazem sentido com plano pago.
-  if (mode === 'payment') {
-    const allowedStatuses = ['active', 'past_due']
-    if (!subscription || !allowedStatuses.includes(subscription.status ?? '')) {
-      return json({
-        error: 'Pacotes extras requerem uma assinatura ativa. Assine um plano primeiro.',
-      }, 403)
+      // RACE-001: Re-lê o customer_id real após o UPDATE condicional.
+      // Se outra requisição venceu a corrida, o UPDATE foi no-op — usar o ID dela
+      // em vez do ID órfão criado localmente (que nunca foi persistido).
+      const { data: freshSub } = await supabase
+        .from('subscriptions')
+        .select('stripe_customer_id')
+        .eq('org_id', profile.org_id)
+        .single()
+      customerId = freshSub?.stripe_customer_id ?? createdCustomerId
     }
-  }
 
-  // Guard adicional: AI topup só para planos com IA (inicial, pro, business).
-  // Básico não tem qualificação por IA — comprar extras seria inútil e confuso.
-  if (purpose === 'ai_topup') {
-    const { data: org } = await supabase
-      .from('organizations')
-      .select('plan')
-      .eq('id', profile.org_id)
-      .single()
-    if (!org || !['inicial', 'pro', 'business'].includes(org.plan ?? '')) {
-      return json({
-        error: 'Pacotes extras de IA disponíveis apenas nos planos Inicial, Pro e Business.',
-      }, 403)
+    // Bloqueia topup para orgs sem assinatura ativa ou em trial.
+    // Créditos extras só fazem sentido com plano pago.
+    if (mode === 'payment') {
+      const allowedStatuses = ['active', 'past_due']
+      if (!subscription || !allowedStatuses.includes(subscription.status ?? '')) {
+        return json({
+          error: 'Pacotes extras requerem uma assinatura ativa. Assine um plano primeiro.',
+        }, 403)
+      }
     }
-  }
 
-  const appUrl = Deno.env.get('APP_URL') ?? 'http://localhost:5175'
+    // Guard adicional: AI topup só para planos com IA (inicial, pro, business).
+    // Básico não tem qualificação por IA — comprar extras seria inútil e confuso.
+    if (purpose === 'ai_topup') {
+      const { data: org } = await supabase
+        .from('organizations')
+        .select('plan')
+        .eq('id', profile.org_id)
+        .single()
+      if (!org || !['inicial', 'pro', 'business'].includes(org.plan ?? '')) {
+        return json({
+          error: 'Pacotes extras de IA disponíveis apenas nos planos Inicial, Pro e Business.',
+        }, 403)
+      }
+    }
 
-  // Em mode=payment, metadata.purpose discrimina o tipo de topup para o webhook.
-  const resolvedPurpose = purpose === 'ai_topup' ? 'ai_topup' : 'lead_topup'
-  const successUrl = purpose === 'ai_topup'
-    ? `${appUrl}/billing?ai_topup_success=true`
-    : `${appUrl}/billing?topup_success=true`
+    const appUrl = Deno.env.get('APP_URL') ?? 'http://localhost:5175'
 
-  const stripeSession = mode === 'payment'
-    ? await stripe.checkout.sessions.create({
-        customer: customerId,
-        mode: 'payment',
-        line_items: [{ price: priceId, quantity: 1 }],
-        success_url: successUrl,
-        cancel_url: `${appUrl}/billing`,
-        metadata: {
-          org_id: profile.org_id,
-          purpose: resolvedPurpose,
-          price_id: priceId,
-        },
-        payment_intent_data: {
+    // Em mode=payment, metadata.purpose discrimina o tipo de topup para o webhook.
+    const resolvedPurpose = purpose === 'ai_topup' ? 'ai_topup' : 'lead_topup'
+    const successUrl = purpose === 'ai_topup'
+      ? `${appUrl}/billing?ai_topup_success=true`
+      : `${appUrl}/billing?topup_success=true`
+
+    const stripeSession = mode === 'payment'
+      ? await stripe.checkout.sessions.create({
+          customer: customerId,
+          mode: 'payment',
+          line_items: [{ price: priceId, quantity: 1 }],
+          success_url: successUrl,
+          cancel_url: `${appUrl}/billing`,
           metadata: {
             org_id: profile.org_id,
             purpose: resolvedPurpose,
             price_id: priceId,
           },
-        },
-        allow_promotion_codes: true,
-        billing_address_collection: 'auto',
-      })
-    : await stripe.checkout.sessions.create({
-        customer: customerId,
-        mode: 'subscription',
-        line_items: [{ price: priceId, quantity: 1 }],
-        success_url: `${appUrl}/billing?success=true`,
-        cancel_url: `${appUrl}/billing`,
-        metadata: { org_id: profile.org_id },
-        subscription_data: {
+          payment_intent_data: {
+            metadata: {
+              org_id: profile.org_id,
+              purpose: resolvedPurpose,
+              price_id: priceId,
+            },
+          },
+          allow_promotion_codes: true,
+          billing_address_collection: 'auto',
+        })
+      : await stripe.checkout.sessions.create({
+          customer: customerId,
+          mode: 'subscription',
+          line_items: [{ price: priceId, quantity: 1 }],
+          success_url: `${appUrl}/billing?success=true`,
+          cancel_url: `${appUrl}/billing`,
           metadata: { org_id: profile.org_id },
-        },
-        allow_promotion_codes: true,
-        billing_address_collection: 'auto',
-      })
+          subscription_data: {
+            metadata: { org_id: profile.org_id },
+          },
+          allow_promotion_codes: true,
+          billing_address_collection: 'auto',
+        })
 
-  return json({ url: stripeSession.url })
+    return json({ url: stripeSession.url })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    console.error('[create-checkout-session] Stripe error:', msg)
+    return json({ error: 'Erro ao processar pagamento. Tente novamente.' }, 502)
+  }
 })
