@@ -52,6 +52,7 @@ import { CustomSelect } from '@/components/ui/custom-select'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction } from '@/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
+import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
 
 // ── Sequence step definition ──────────────────────────────────────────────────
 export interface SequenceStep {
@@ -713,6 +714,10 @@ export function CampaignCreateModal({
     },
     enabled: step === 2 && !!org?.id,
   })
+
+  // Enriquece emails via RDAP para leads .br sem email, em background.
+  // Garante que leads mostrados aqui tenham email mesmo sem passar pela tela de leads.
+  useAutoEnrichLeadEmails(step === 2 ? leads : undefined)
 
   const { data: smartLists } = useQuery<{ id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]>({
     queryKey: ['smart-lists-modal', org?.id],
