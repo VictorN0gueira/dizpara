@@ -502,7 +502,7 @@ export function CampaignCreateModal({
   const [dailyLimitEnabled, setDailyLimitEnabled] = useState(prefill?.daily_limit != null)
   const [dailyLimit, setDailyLimit] = useState(prefill?.daily_limit ?? 100)
   const [randomInterval, setRandomInterval] = useState(prefill?.random_interval ?? false)
-  const [workHoursEnabled, setWorkHoursEnabled] = useState(prefill?.work_hours_start != null)
+  const [workHoursEnabled, setWorkHoursEnabled] = useState(prefill ? prefill.work_hours_start != null : true)
   const [workHoursStart, setWorkHoursStart] = useState(prefill?.work_hours_start ?? '08:00')
   const [workHoursEnd, setWorkHoursEnd] = useState(prefill?.work_hours_end ?? '18:00')
   const [endAtEnabled, setEndAtEnabled] = useState(prefill?.end_at != null)
