@@ -60,6 +60,7 @@ function AddLeadsDialog({
   const [filterRegion, setFilterRegion]   = useState('todos')
   const [filterTag, setFilterTag]         = useState('todos')
   const [filterGroupId, setFilterGroupId] = useState('todos')
+  const [filterCategory, setFilterCategory] = useState('todos')
   const [customQty, setCustomQty]         = useState('')
   const [imgFailedIds, setImgFailedIds]   = useState<Set<string>>(new Set())
 
@@ -136,6 +137,12 @@ function AddLeadsDialog({
     return Array.from(set).sort()
   }, [availableLeads])
 
+  const uniqueCategories = useMemo(() => {
+    const set = new Set<string>()
+    availableLeads.forEach(l => l.category && set.add(l.category))
+    return Array.from(set).sort()
+  }, [availableLeads])
+
   const groupMembershipOptions = useMemo(() => [
     { value: 'todos', label: 'Todos os leads' },
     { value: 'sem_grupo', label: 'Sem grupo' },
@@ -164,8 +171,9 @@ function AddLeadsDialog({
       const inGroup = leadsInGroupMap.get(filterGroupId) ?? new Set()
       list = list.filter(l => !inGroup.has(l.id))
     }
+    if (filterCategory !== 'todos') list = list.filter(l => l.category === filterCategory)
     return list
-  }, [availableLeads, search, filterStatus, filterRegion, filterTag, filterGroupId, leadsInAnyGroup, leadsInGroupMap])
+  }, [availableLeads, search, filterStatus, filterRegion, filterTag, filterGroupId, filterCategory, leadsInAnyGroup, leadsInGroupMap])
 
   const toggleAll = useCallback(() => {
     setSelected(prev =>
@@ -245,7 +253,7 @@ function AddLeadsDialog({
               </button>
             )}
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
             <CustomSelect
               value={filterStatus}
               onValueChange={setFilterStatus}
@@ -282,6 +290,16 @@ function AddLeadsDialog({
               onValueChange={setFilterGroupId}
               options={groupMembershipOptions}
               className="h-10 w-full"
+            />
+            <CustomSelect
+              value={filterCategory}
+              onValueChange={setFilterCategory}
+              options={[
+                { value: 'todos', label: 'Todas as categorias' },
+                ...uniqueCategories.map(c => ({ value: c, label: c })),
+              ]}
+              className="h-10 w-full"
+              disabled={uniqueCategories.length === 0}
             />
           </div>
         </div>

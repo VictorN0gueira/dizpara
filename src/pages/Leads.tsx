@@ -29,6 +29,7 @@ import {
   DownloadSimple,
   Info,
   UserPlus,
+  Buildings,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -680,6 +681,8 @@ export default function LeadsPage() {
   const [showTagDropdown, setShowTagDropdown] = useState(false)
   const [formFilter, setFormFilter] = useState<string | null>(null)
   const [showFormDropdown, setShowFormDropdown] = useState(false)
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null)
+  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false)
   const [minScore, setMinScore] = useState(0)               // 0 = sem filtro
   // sortBy default segue o filtro: vindo de Favoritos -> ordena favoritos primeiro
   const [sortBy, setSortBy] = useState<'recent' | 'score' | 'favorites'>(
@@ -747,6 +750,23 @@ export default function LeadsPage() {
     enabled: !!org?.id,
   })
 
+  const { data: allCategoriesData = [] } = useQuery<string[]>({
+    queryKey: ['leads-categories', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('leads')
+        .select('category')
+        .not('category', 'is', null)
+        .neq('category', '')
+        .limit(500)
+      const cats = new Set<string>()
+      ;(data ?? []).forEach((r: { category: string | null }) => r.category && cats.add(r.category))
+      return Array.from(cats).sort()
+    },
+    staleTime: 60_000,
+    enabled: !!org?.id,
+  })
+
   const { data: teamMembers = [] } = useTeamMembers()
 
   const { data: captureFormsData } = useQuery<{ id: string; title: string }[]>({
@@ -783,7 +803,7 @@ export default function LeadsPage() {
   )
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, categoryFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey],
     queryFn: async () => {
       // Favoritos: retorna vazio imediatamente sem chamada ao banco
       if (favoriteFilter && userFavSet.size === 0) {
@@ -803,6 +823,7 @@ export default function LeadsPage() {
       if (favoriteFilter) countQ = countQ.in('id', [...userFavSet])
       if (minScore > 0) countQ = countQ.gte('lead_score', minScore)
       if (isAdmin && myLeadsFilter && user?.id) countQ = countQ.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
+      if (categoryFilter) countQ = countQ.eq('category', categoryFilter)
 
       const { count, error: countErr } = await countQ
       if (countErr) throw countErr
@@ -853,6 +874,7 @@ export default function LeadsPage() {
       if (favoriteFilter) q = q.in('id', [...userFavSet])
       if (minScore > 0) q = q.gte('lead_score', minScore)
       if (isAdmin && myLeadsFilter && user?.id) q = q.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
+      if (categoryFilter) q = q.eq('category', categoryFilter)
 
       // Busca PAGE_SIZE+1 para detectar se há próxima página sem query extra
       q = q.limit(PAGE_SIZE + 1)
@@ -1461,6 +1483,53 @@ export default function LeadsPage() {
                         >
                           <FileText size={11} className={formFilter === form.id ? 'text-white/70' : 'text-brand-blue'} />
                           <span className="truncate">{form.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Category filter */}
+            {allCategoriesData.length > 0 && (
+              <div className="relative">
+                <button
+                  onClick={() => setShowCategoryDropdown(v => !v)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
+                    categoryFilter
+                      ? 'bg-brand-navy/10 text-brand-navy border-brand-navy/30'
+                      : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
+                  }`}
+                >
+                  <Buildings size={12} />
+                  {categoryFilter ?? 'Categoria'}
+                  {categoryFilter && (
+                    <span
+                      className="ml-0.5 hover:text-destructive"
+                      onClick={e => { e.stopPropagation(); setCategoryFilter(null); setShowCategoryDropdown(false); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
+                    >
+                      <X size={11} />
+                    </span>
+                  )}
+                  {!categoryFilter && <CaretDown size={10} />}
+                </button>
+                {showCategoryDropdown && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setShowCategoryDropdown(false)} />
+                    <div className="absolute top-full left-0 mt-1.5 z-20 bg-card border border-border rounded-xl shadow-lg py-1.5 min-w-[180px] max-h-56 overflow-y-auto">
+                      {allCategoriesData.map(cat => (
+                        <button
+                          key={cat}
+                          onClick={() => { setCategoryFilter(cat); setShowCategoryDropdown(false); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
+                          className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
+                            categoryFilter === cat
+                              ? 'bg-brand-navy text-white font-semibold'
+                              : 'text-foreground hover:bg-muted/60'
+                          }`}
+                        >
+                          <Buildings size={11} className={categoryFilter === cat ? 'text-white/70' : 'text-brand-navy/50'} />
+                          <span className="truncate">{cat}</span>
                         </button>
                       ))}
                     </div>
