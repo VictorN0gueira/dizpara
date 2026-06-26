@@ -37,6 +37,10 @@ const LONG_DELAY_THRESHOLD_MS = 90_000
 // continuar disparando só piora. Reseta a cada envio bem-sucedido.
 const CIRCUIT_BREAKER_THRESHOLD = 5
 
+// Intervalo de verificação cooperativa de pausa: a cada N mensagens o loop
+// relê o status da campanha para detectar pausa manual do admin.
+const PAUSE_CHECK_INTERVAL = 5
+
 // Simula o tempo de "digitando..." (composing) proporcional ao tamanho da mensagem.
 // A Evolution API mostra a presença "digitando" durante o `delay` antes de enviar
 // (o delay é "presence time before sending message"). Um delay fixo curto (1s) parece
@@ -1307,10 +1311,7 @@ Deno.serve(async (req) => {
   // já que batchSize=1). Circuit-breaker de saúde do número.
   let consecFailures = ((campaign as Record<string, unknown>).consecutive_failures as number) ?? 0
 
-  // Número de mensagens enviadas/tentadas desde o último status-check.
-  // A cada PAUSE_CHECK_INTERVAL mensagens, relemos o status do banco para
-  // detectar se o admin pausou a campanha enquanto o batch estava rodando.
-  const PAUSE_CHECK_INTERVAL = 5
+
   let msgsSinceLastCheck = 0
 
   const sentLeadIdsLegacy: string[] = []

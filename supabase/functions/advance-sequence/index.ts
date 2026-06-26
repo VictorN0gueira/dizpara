@@ -200,7 +200,7 @@ async function processStep(supabase: any, step: {
       .eq('campaign_id', step.campaign_id)
       .eq('org_id', step.org_id)
       .eq('step_id', step.id)
-      .eq('status', 'pendente')
+      .in('status', ['pendente', 'processando'])
 
     // Controle de retentativas: após MAX_STEP_RETRIES falhas consecutivas o step
     // é marcado como 'error' e o usuário é notificado. Entre tentativas volta para
