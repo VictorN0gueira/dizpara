@@ -735,6 +735,7 @@ export function CampaignCreateModal({
       const { data, error } = await supabase
         .from('lead_groups')
         .select('id, name, color, icon, description, lead_group_members(lead_id)')
+        .eq('org_id', org!.id)
         .order('name')
       if (error) throw error
       return (data ?? []) as unknown as GroupWithMemberIds[]
@@ -2352,6 +2353,14 @@ export function CampaignCreateModal({
                       <FunnelSimple size={13} /> Smart list
                     </button>
                   </div>
+
+                  {/* Aviso quando o carregamento de leads atingiu o limite de 500 */}
+                  {(leads?.length ?? 0) >= 500 && (
+                    <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl text-xs text-amber-700 dark:text-amber-400">
+                      <Warning size={14} className="mt-0.5 shrink-0" />
+                      <span>Exibindo apenas os 500 primeiros leads. Use <strong>Por grupo</strong> ou <strong>Smart list</strong> para selecionar leads além desse limite.</span>
+                    </div>
+                  )}
 
                   {/* Contador de selecionados */}
                   {selectedLeads.size > 0 && (

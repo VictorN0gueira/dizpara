@@ -7,11 +7,18 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
+const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com']
 const APP_SECRET = Deno.env.get('APP_AUTH_SECRET') ?? ''
 
+function isAllowedOrigin(origin: string | null): boolean {
+  if (!origin) return false
+  if (ALLOWED_ORIGINS.includes(origin)) return true
+  // Aceita qualquer porta localhost para dev local
+  return /^http:\/\/localhost(:\d+)?$/.test(origin)
+}
+
 function corsHeaders(origin: string | null) {
-  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
+  const allowed = isAllowedOrigin(origin) ? origin! : ALLOWED_ORIGINS[0]
   return {
     'Access-Control-Allow-Origin': allowed,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-app-key',
