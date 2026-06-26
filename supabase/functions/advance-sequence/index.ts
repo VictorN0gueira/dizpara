@@ -73,12 +73,11 @@ async function processStep(supabase: any, step: {
     .from('campaign_recipients')
     .select('lead_id, status')
     .eq('campaign_id', step.campaign_id)
-    .eq('org_id', step.org_id)
     .is('step_id', null)
     .limit(5000)
 
   if (!allRecipients?.length) {
-    await supabase.from('campaign_steps').update({ status: 'skipped' }).eq('id', step.id)
+    await supabase.from('campaign_steps').update({ status: 'skipped', completed_at: new Date().toISOString() }).eq('id', step.id)
     return
   }
 
@@ -102,7 +101,6 @@ async function processStep(supabase: any, step: {
         .from('campaign_recipients')
         .select('lead_id')
         .eq('campaign_id', step.campaign_id)
-        .eq('org_id', step.org_id)
         .eq('step_id', prevStep.id)
         .in('status', ['abriu', 'clicou'])
       openedOrClickedIds = new Set((engaged ?? []).map((r: { lead_id: string }) => r.lead_id))
@@ -123,7 +121,6 @@ async function processStep(supabase: any, step: {
         .from('campaign_recipients')
         .select('lead_id')
         .eq('campaign_id', step.campaign_id)
-        .eq('org_id', step.org_id)
         .eq('step_id', prevStep.id)
         .eq('status', 'clicou')
       clickedIds = new Set((clicked ?? []).map((r: { lead_id: string }) => r.lead_id))
@@ -132,21 +129,21 @@ async function processStep(supabase: any, step: {
       .filter((r: { lead_id: string }) => !clickedIds.has(r.lead_id))
       .map((r: { lead_id: string }) => r.lead_id)
   } else if (step.delay_condition === 'if_not_replied') {
-    // Buscar data de conclusão do step anterior como corte temporal
-    // para não excluir leads que responderam antes desta campanha começar
-    let cutoffDate = new Date(0).toISOString()
-    if (step.step_order > 1) {
+    let cutoffDate: string
+    if (step.step_order <= 1) {
+      // Para o primeiro step, usar created_at da campanha — epoch excluiria leads que responderam anos atrás
+      const { data: campaignRow } = await supabase
+        .from('campaigns').select('created_at').eq('id', step.campaign_id).single()
+      cutoffDate = campaignRow?.created_at ?? new Date().toISOString()
+    } else {
       const { data: prevStep } = await supabase
         .from('campaign_steps')
         .select('completed_at')
         .eq('campaign_id', step.campaign_id)
         .eq('step_order', step.step_order - 1)
         .single()
-      if (prevStep?.completed_at) cutoffDate = prevStep.completed_at
+      cutoffDate = prevStep?.completed_at ?? new Date().toISOString()
     }
-    // LIMIT + filtro por lead_id: evita carregar todas as mensagens inbound da org em memória.
-    // A cláusula .in() restringe ao conjunto de destinatários da campanha; o .limit() é
-    // proteção adicional contra orgs com volume muito alto dentro desse conjunto.
     const { data: replies } = await supabase
       .from('whatsapp_messages')
       .select('lead_id')
@@ -198,7 +195,6 @@ async function processStep(supabase: any, step: {
     await supabase.from('campaign_recipients')
       .delete()
       .eq('campaign_id', step.campaign_id)
-      .eq('org_id', step.org_id)
       .eq('step_id', step.id)
       .in('status', ['pendente', 'processando'])
 
@@ -242,7 +238,6 @@ async function processStep(supabase: any, step: {
     .from('campaign_recipients')
     .select('*', { count: 'exact', head: true })
     .eq('campaign_id', step.campaign_id)
-    .eq('org_id', step.org_id)
     .eq('step_id', step.id)
     .in('status', ['pendente', 'processando'])
 
@@ -251,7 +246,6 @@ async function processStep(supabase: any, step: {
       .from('campaign_recipients')
       .select('*', { count: 'exact', head: true })
       .eq('campaign_id', step.campaign_id)
-      .eq('org_id', step.org_id)
       .eq('step_id', step.id)
       .eq('status', 'enviado')
 

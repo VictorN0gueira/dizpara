@@ -252,11 +252,12 @@ export default function CampaignsPage() {
         if (session) {
           const fn = campaign.channel === 'email' ? 'send-email' : 'send-whatsapp'
           const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-          fetch(`${supabaseUrl}/functions/v1/${fn}`, {
+          const res = await fetch(`${supabaseUrl}/functions/v1/${fn}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
             body: JSON.stringify({ campaign_id: campaign.id }),
-          }).catch(() => {})
+          })
+          if (!res.ok) throw new Error(`Erro ao retomar campanha (${res.status})`)
         }
       }
     },
@@ -769,7 +770,7 @@ const CampaignRow = memo(function CampaignRow({
 }) {
   const s = statusConfig[c.status]
   const isEmail = c.channel === 'email'
-  const canEdit = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'agendada' || c.status === 'enviando'
+  const canEdit = c.status === 'rascunho' || c.status === 'pausada' || c.status === 'agendada' || c.status === 'enviando' || c.status === 'erro'
   const isCompleted = c.status === 'concluida'
   const completionRate = c.total_recipients > 0
     ? Math.round(((c.sent_count + c.failed_count) / c.total_recipients) * 100)

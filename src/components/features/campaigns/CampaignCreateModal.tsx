@@ -490,6 +490,7 @@ export function CampaignCreateModal({
   const [smartListId, setSmartListId] = useState<string>('')
   const [smartListLoading, setSmartListLoading] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [isStepping, setIsStepping] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [leadSearch, setLeadSearch] = useState('')
   const [leadTagFilter, setLeadTagFilter] = useState<string>('todos')
@@ -932,6 +933,9 @@ export function CampaignCreateModal({
   }
 
   async function goNext() {
+    if (isStepping) return
+    setIsStepping(true)
+    try {
     setError(null)
     if (step === 0) {
       setStep(1)
@@ -939,6 +943,10 @@ export function CampaignCreateModal({
       if (isSequence) {
         const ok = await trigger(['name'])
         if (!ok) return
+        if (sequenceSteps.length === 0) {
+          setError('Adicione pelo menos 1 passo à sequência.')
+          return
+        }
         // Validate each step
         for (let i = 0; i < sequenceSteps.length; i++) {
           const s = sequenceSteps[i]
@@ -987,6 +995,10 @@ export function CampaignCreateModal({
           setFieldError('email_config_id', { message: 'Selecione uma configuração de email' })
           return
         }
+        if (channel === 'email' && !watch('subject')?.trim()) {
+          setFieldError('subject', { message: 'Assunto é obrigatório para campanhas de email' })
+          return
+        }
         if (channel === 'whatsapp' && instanceSplitEntries.length >= 2) {
           const hasEmpty = instanceSplitEntries.some(e => !e.instance_id)
           if (hasEmpty) {
@@ -1009,6 +1021,9 @@ export function CampaignCreateModal({
       // Sequences don't use the form's body_text — set a placeholder to pass Zod min(1)
       if (isSequence) setValue('body_text', '_')
       handleSubmit(onSubmit)()
+    }
+    } finally {
+      setIsStepping(false)
     }
   }
 
@@ -1271,70 +1286,64 @@ export function CampaignCreateModal({
             }
           }
 
+          // Pre-validate multi-instance entries before any DB writes
           for (let stepIdx = 0; stepIdx < sequenceSteps.length; stepIdx++) {
             const s = sequenceSteps[stepIdx]
-            const { data: stepRow, error: stepErr } = await supabase
-              .from('campaign_steps')
-              .insert({
-                campaign_id: campaignId,
-                org_id: org!.id,
-                step_order: stepIdx + 1,
-                channel: s.channel,
-                subject: s.subject || null,
-                body_text: s.body_text,
-                email_config_id: s.email_config_id || null,
-                whatsapp_instance_id: s.whatsapp_instance_id || null,
-                delay_hours: stepIdx === 0 ? 0 : s.delay_hours,
-                delay_condition: stepIdx === 0 ? 'always' : s.delay_condition,
-                status: 'pending',
-                media_url: stepMediaUrls[stepIdx]?.url ?? null,
-                media_type: stepMediaUrls[stepIdx]?.type ?? null,
-              })
-              .select()
-              .single()
-            if (stepErr) throw stepErr
-
-            // Multi-instância no step de sequência
-            const isStepMultiInstance = (s.instance_split_entries?.length ?? 0) >= 2
-
-            if (isStepMultiInstance && stepRow) {
-              const hasEmptyStepInstance = (s.instance_split_entries ?? []).some(e => !e.instance_id)
-              if (hasEmptyStepInstance) {
-                setError(`Step ${stepIdx + 1}: selecione uma conexão WhatsApp para todas as entradas de split.`)
-                setLoading(false)
-                return
-              }
-
-              const totalPct = (s.instance_split_entries ?? []).reduce((acc, e) => acc + e.split_pct, 0)
-              if (totalPct !== 100) {
-                setError(`Step ${stepIdx + 1}: a soma dos percentuais deve ser 100%. Atual: ${totalPct}%`)
-                setLoading(false)
-                return
-              }
-
-              const stepConfigRows = (s.instance_split_entries ?? []).map((entry, sortIdx) => ({
-                campaign_id: campaign!.id,
-                step_id: stepRow.id,
-                instance_id: entry.instance_id,
-                split_pct: entry.split_pct,
-                sort_order: sortIdx,
-                on_limit_action: s.instance_limit_action ?? 'wait',
-              }))
-
-              const { error: stepConfigErr } = await supabase
-                .from('campaign_instance_configs')
-                .insert(stepConfigRows)
-
-              if (stepConfigErr) {
-                setError(`Erro ao salvar conexões do step ${stepIdx + 1}.`)
-                setLoading(false)
-                return
-              }
-
-              // Limpar whatsapp_instance_id do step em modo multi-instância
-              const { error: clearStepErr } = await supabase.from('campaign_steps').update({ whatsapp_instance_id: null }).eq('id', stepRow.id)
-              if (clearStepErr) throw clearStepErr
+            if ((s.instance_split_entries?.length ?? 0) < 2) continue
+            if ((s.instance_split_entries ?? []).some(e => !e.instance_id)) {
+              setError(`Step ${stepIdx + 1}: selecione uma conexão WhatsApp para todas as entradas de split.`)
+              setLoading(false)
+              return
             }
+            const totalPct = (s.instance_split_entries ?? []).reduce((acc, e) => acc + e.split_pct, 0)
+            if (totalPct !== 100) {
+              setError(`Step ${stepIdx + 1}: a soma dos percentuais deve ser 100%. Atual: ${totalPct}%`)
+              setLoading(false)
+              return
+            }
+          }
+
+          // Bulk insert all steps atomically
+          const stepPayloads = sequenceSteps.map((s, stepIdx) => ({
+            campaign_id: campaignId,
+            org_id: org!.id,
+            step_order: stepIdx + 1,
+            channel: s.channel,
+            subject: s.subject || null,
+            body_text: s.body_text,
+            email_config_id: s.email_config_id || null,
+            whatsapp_instance_id: (s.instance_split_entries?.length ?? 0) >= 2 ? null : (s.whatsapp_instance_id || null),
+            delay_hours: stepIdx === 0 ? 0 : s.delay_hours,
+            delay_condition: (stepIdx === 0 ? 'always' : s.delay_condition) as import('@/types/database').StepDelayCondition,
+            status: 'pending' as import('@/types/database').CampaignStepStatus,
+            media_url: stepMediaUrls[stepIdx]?.url ?? null,
+            media_type: stepMediaUrls[stepIdx]?.type ?? null,
+          }))
+
+          const { data: insertedSteps, error: stepsErr } = await supabase
+            .from('campaign_steps')
+            .insert(stepPayloads)
+            .select('id, step_order')
+          if (stepsErr) throw stepsErr
+
+          // Insert campaign_instance_configs for multi-instance steps
+          for (let stepIdx = 0; stepIdx < sequenceSteps.length; stepIdx++) {
+            const s = sequenceSteps[stepIdx]
+            if ((s.instance_split_entries?.length ?? 0) < 2) continue
+            const stepRow = (insertedSteps ?? []).find(r => r.step_order === stepIdx + 1)
+            if (!stepRow) continue
+            const stepConfigRows = (s.instance_split_entries ?? []).map((entry, sortIdx) => ({
+              campaign_id: campaignId,
+              step_id: stepRow.id,
+              instance_id: entry.instance_id,
+              split_pct: entry.split_pct,
+              sort_order: sortIdx,
+              on_limit_action: s.instance_limit_action ?? 'wait',
+            }))
+            const { error: stepConfigErr } = await supabase
+              .from('campaign_instance_configs')
+              .insert(stepConfigRows)
+            if (stepConfigErr) throw stepConfigErr
           }
         }
 
@@ -2199,8 +2208,10 @@ export function CampaignCreateModal({
                           <button
                             type="button"
                             onClick={() => {
-                              setVariantBodies(prev => prev.filter((_, i) => i !== activeVariant))
+                              const newVariants = variantBodies.filter((_, i) => i !== activeVariant)
+                              setVariantBodies(newVariants)
                               setActiveVariant(Math.max(0, activeVariant - 1))
+                              setValue('body_text', newVariants[0] ?? '')
                             }}
                             className="ml-auto text-[10px] text-destructive/60 hover:text-destructive transition-colors"
                           >
@@ -3206,7 +3217,7 @@ export function CampaignCreateModal({
                 </Button>
               )}
               {step < STEPS.length - 1 ? (
-                <Button type="button" onClick={goNext} className="btn-shimmer">
+                <Button type="button" onClick={goNext} disabled={isStepping} className="btn-shimmer">
                   Próximo →
                 </Button>
               ) : (

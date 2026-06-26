@@ -1321,6 +1321,7 @@ Deno.serve(async (req) => {
       name: string; phone: string | null; email?: string | null
       city?: string | null; category?: string | null
       unsubscribed_whatsapp?: boolean; status?: string
+      whatsapp_valid?: boolean | null; whatsapp_validated_at?: string | null
     } | null
 
     // Lead foi deletado entre o claim e o envio (FK CASCADE removeu a linha,
