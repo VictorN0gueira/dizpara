@@ -174,7 +174,7 @@ export default function SobrePage() {
                 <Phone size={18} weight="fill" style={{ color: '#09C0E0' }} />
                 <div>
                   <p className="text-xs font-semibold text-foreground">WhatsApp</p>
-                  <p className="text-sm text-muted-foreground">(81) 98734-8633</p>
+                  <p className="text-sm text-muted-foreground">(81) 98445-1243</p>
                 </div>
               </div>
             </div>

@@ -87,7 +87,7 @@ const aiTopups: { key: string; amount: number; price: string; priceCents: number
 ]
 
 // Contato comercial pra plano Business (sob consulta)
-const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // Victor — comercial DizPara
+const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
 
 // ─── Dados dos planos ─────────────────────────────────────────────────────────
 const plans: Plan[] = [
@@ -1371,7 +1371,7 @@ export default function BillingPage() {
             </p>
           </div>
           <a
-            href="https://wa.me/558184451243?text=Ol%C3%A1%21+Preciso+de+ajuda+com+minha+conta+no+DizPara."
+            href="https://wa.me/5581984451243?text=Ol%C3%A1%21+Preciso+de+ajuda+com+minha+conta+no+DizPara."
             target="_blank"
             rel="noopener noreferrer"
             className="mt-auto inline-flex items-center gap-2 text-sm font-bold transition-colors"

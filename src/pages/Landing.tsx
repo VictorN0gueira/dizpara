@@ -88,7 +88,7 @@ const KanbanDemo = lazy(() => import('@/components/landing/KanbanDemo').then(m =
 // IntegrationHub eh importado quando incluirmos o hub visual na landing
 
 // Contato comercial pro plano Business — mesma constante usada no app autenticado.
-const BUSINESS_CONTACT_WHATSAPP = '5581987348633' // comercial DizPara
+const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
 
 // ─── Lottie animation files (bundled locally — evita dependência de CDN + CSP)
 const LOTTIE_ROCKET = '/animations/rocket.json'
@@ -1596,7 +1596,7 @@ export default function LandingPage() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Phone size={11} />
-                  <span>(81) 98734-8633</span>
+                  <span>(81) 98445-1243</span>
                 </div>
               </div>
             </div>
@@ -1656,7 +1656,7 @@ export default function LandingPage() {
               {/* Social links */}
               <div className="flex items-center gap-3 mt-6">
                 {[
-                  { icon: InstagramLogo, label: 'Instagram', href: 'https://www.instagram.com/victornogueira._/' },
+                  { icon: InstagramLogo, label: 'Instagram', href: 'https://www.instagram.com/vn.one_/' },
                   { icon: LinkedinLogo, label: 'LinkedIn', href: 'https://www.linkedin.com/in/victornogueira-vn/' },
                 ].map(({ icon: Icon, label, href }) => (
                   <a

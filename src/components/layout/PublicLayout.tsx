@@ -109,7 +109,7 @@ function PublicFooter() {
               {title === 'Empresa' && (
                 <div className="flex items-center gap-3 mt-6">
                   {[
-                    { icon: InstagramLogo, label: 'Instagram', href: 'https://www.instagram.com/victornogueira._/' },
+                    { icon: InstagramLogo, label: 'Instagram', href: 'https://www.instagram.com/vn.one_/' },
                     { icon: LinkedinLogo, label: 'LinkedIn', href: 'https://www.linkedin.com/in/victornogueira-vn/' },
                   ].map(({ icon: Icon, label, href }) => (
                     <a

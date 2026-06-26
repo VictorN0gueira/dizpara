@@ -1174,7 +1174,7 @@ export default function AjudaPage() {
           <Envelope size={13} /> contato@vnone.com.br
         </a>
         <a
-          href="https://wa.me/5581987348633"
+          href="https://wa.me/5581984451243"
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-2 text-xs text-green-600 hover:text-green-700 transition-colors"
@@ -1343,7 +1343,7 @@ export default function AjudaPage() {
                   Enviar e-mail
                 </a>
                 <a
-                  href="https://wa.me/5581987348633"
+                  href="https://wa.me/5581984451243"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg font-semibold text-xs border-2 transition-all"
