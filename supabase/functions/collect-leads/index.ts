@@ -18,6 +18,7 @@ interface PlaceBasic {
   rating?: number
   types?: string[]
   photo_reference?: string
+  searchQuery?: string  // termo da busca que encontrou este lead (ex: "Agência de Marketing")
 }
 interface PlaceFull extends PlaceBasic {
   formatted_phone_number?: string
@@ -693,7 +694,8 @@ Deno.serve(async (req) => {
       const remaining = maxResults - newPlacesToInsert.length
       const entriesLeft = (isMulti && i < initialEntries.length) ? initialEntries.length - i : 1
       const slotForEntry = Math.ceil(remaining / entriesLeft)
-      newPlacesToInsert.push(...trueNew.slice(0, slotForEntry))
+      const searchQuery = entry.queryText.charAt(0).toUpperCase() + entry.queryText.slice(1)
+      newPlacesToInsert.push(...trueNew.slice(0, slotForEntry).map(p => ({ ...p, searchQuery })))
 
       // Modo multi (nicho ou cidade): segue para a próxima entrada — sem expansão, sem break
       if (isMulti) continue
@@ -737,7 +739,7 @@ Deno.serve(async (req) => {
       phone: p.international_phone_number ?? p.formatted_phone_number ?? null,
       website: p.website ?? null,
       rating: p.rating ?? null,
-      category: p.types?.[0]?.replace(/_/g, ' ') ?? null,
+      category: p.searchQuery ?? p.types?.[0]?.replace(/_/g, ' ') ?? null,
       // source permanece 'google_maps' mesmo no modo Radar — assim o índice de
       // dedup (org_id, source, source_id) impede recapturar um negócio já trazido
       // manualmente ou por outro monitor. O que distingue o Radar é radar_status.
