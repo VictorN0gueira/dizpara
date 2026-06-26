@@ -764,7 +764,6 @@ export default function LeadsPage() {
       ;(data ?? []).forEach((r: { category: string | null }) => r.category && cats.add(r.category))
       return Array.from(cats).sort()
     },
-    staleTime: 60_000,
     enabled: !!org?.id,
   })
 

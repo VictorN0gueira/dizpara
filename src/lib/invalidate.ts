@@ -18,6 +18,7 @@ export function invalidateCampaigns(qc: QueryClient) {
 export function invalidateLeads(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['leads'] })                   // lista paginada
   qc.invalidateQueries({ queryKey: ['leads-tags'] })              // dropdown de tags
+  qc.invalidateQueries({ queryKey: ['leads-categories'] })        // dropdown de categorias
   qc.invalidateQueries({ queryKey: ['leads-by-day'] })            // Dashboard — gráfico 30d
   qc.invalidateQueries({ queryKey: ['leads-by-state'] })          // Dashboard — por estado
   qc.invalidateQueries({ queryKey: ['leads-score-distribution'] }) // Dashboard — distribuição de score
