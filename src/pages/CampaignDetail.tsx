@@ -291,6 +291,12 @@ export default function CampaignDetailPage() {
   }, [id, qc])  // sem campaign?.status — o canal fica ativo enquanto a página estiver aberta
 
   const dispatchMutation = useMutation({
+    onMutate: () => {
+      // Atualização otimista imediata: esconde o botão "Disparar" antes mesmo do fetch
+      // para fechar a janela de duplo-clique (isPending volta a false quase imediatamente
+      // pois o fetch é fire-and-forget).
+      qc.setQueryData<DbCampaign>(['campaign', id], old => old ? { ...old, status: 'enviando' } : old)
+    },
     mutationFn: async () => {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Não autenticado')
@@ -321,11 +327,13 @@ export default function CampaignDetailPage() {
     },
     onSuccess: () => {
       toast.success('Campanha disparada!')
-      // Atualização otimista: mostra 'enviando' imediatamente sem aguardar refetch
-      qc.setQueryData<DbCampaign>(['campaign', id], old => old ? { ...old, status: 'enviando' } : old)
       invalidateCampaigns(qc)
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => {
+      // Reverter atualização otimista em caso de erro de validação
+      qc.invalidateQueries({ queryKey: ['campaign', id] })
+      toast.error(err.message)
+    },
   })
 
   const { confirm, dialog: confirmDialog } = useAlertDialog()
@@ -451,10 +459,13 @@ export default function CampaignDetailPage() {
     : null
 
   // Métricas de engajamento (apenas email — requer tracking pixel ativo)
+  // allRecipientsLoaded: se chegou no limite de 3000, pode haver recipients 'abriu'
+  // não carregados — as taxas seriam subestimadas.
+  const allRecipientsLoaded = (recipients?.length ?? 0) < 3000
   const openedCount  = isEmail ? (recipients?.filter(r => r.status === 'abriu' || r.status === 'clicou').length ?? 0) : 0
   const clickedCount = isEmail ? (recipients?.filter(r => r.status === 'clicou').length ?? 0) : 0
-  const openRate  = isEmail && campaign.sent_count > 0 ? Math.round((openedCount  / campaign.sent_count) * 100) : null
-  const clickRate = isEmail && campaign.sent_count > 0 ? Math.round((clickedCount / campaign.sent_count) * 100) : null
+  const openRate  = isEmail && campaign.sent_count > 0 && allRecipientsLoaded ? Math.round((openedCount  / campaign.sent_count) * 100) : null
+  const clickRate = isEmail && campaign.sent_count > 0 && allRecipientsLoaded ? Math.round((clickedCount / campaign.sent_count) * 100) : null
 
   const isMultiInstance = (instanceConfigs?.length ?? 0) > 0
 
