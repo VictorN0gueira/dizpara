@@ -60,7 +60,11 @@ async function sha256hex(text: string): Promise<string> {
 // Resolve photo_reference → URL permanente no Supabase Storage.
 // As URLs do Google CDN (lh3.googleusercontent.com) expiram em horas.
 // Estratégia: baixar a imagem e fazer upload no bucket lead-photos.
-async function resolvePhotoUrl(photoRef: string, mapsKey: string): Promise<string | null> {
+async function resolvePhotoUrl(
+  photoRef: string,
+  mapsKey: string,
+  svcClient: ReturnType<typeof createClient>,
+): Promise<string | null> {
   const photoApiUrl = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`
   try {
     const res = await fetch(photoApiUrl, { redirect: 'follow' })
@@ -68,20 +72,18 @@ async function resolvePhotoUrl(photoRef: string, mapsKey: string): Promise<strin
 
     const contentType = res.headers.get('content-type') ?? 'image/jpeg'
     const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg'
-    // Nome único baseado no photo_reference (40 chars) para deduplicar uploads
     const fileName = `${photoRef.replace(/[^a-zA-Z0-9_-]/g, '').substring(0, 60)}.${ext}`
 
     const imageBytes = await res.arrayBuffer()
     if (imageBytes.byteLength === 0) return null
 
-    const svc = createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
-    const { error: uploadErr } = await svc.storage
+    const { error: uploadErr } = await svcClient.storage
       .from('lead-photos')
       .upload(fileName, imageBytes, { contentType, upsert: true })
 
     if (uploadErr) return null
 
-    const { data: urlData } = svc.storage.from('lead-photos').getPublicUrl(fileName)
+    const { data: urlData } = svcClient.storage.from('lead-photos').getPublicUrl(fileName)
     return urlData?.publicUrl ?? null
   } catch {
     return null
@@ -160,33 +162,43 @@ async function textSearch(searchQuery: string, mapsKey: string): Promise<PlaceBa
   return places
 }
 
-async function fetchDetails(places: PlaceBasic[], mapsKey: string): Promise<PlaceFull[]> {
-  const results = await Promise.allSettled(
-    places.map(async (p) => {
-      const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
-      url.searchParams.set('place_id', p.place_id)
-      url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos,address_components')
-      url.searchParams.set('key', mapsKey)
-      url.searchParams.set('language', 'pt-BR')
+const FETCH_DETAILS_BATCH = 25
 
-      const [detailRes, photoUrl] = await Promise.all([
-        fetch(url).then(r => r.json()),
-        p.photo_reference ? resolvePhotoUrl(p.photo_reference, mapsKey) : Promise.resolve(null),
-      ])
+async function fetchDetails(
+  places: PlaceBasic[],
+  mapsKey: string,
+  svcClient: ReturnType<typeof createClient>,
+): Promise<PlaceFull[]> {
+  const all: PlaceFull[] = []
+  for (let i = 0; i < places.length; i += FETCH_DETAILS_BATCH) {
+    const chunk = places.slice(i, i + FETCH_DETAILS_BATCH)
+    const results = await Promise.allSettled(
+      chunk.map(async (p) => {
+        const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
+        url.searchParams.set('place_id', p.place_id)
+        url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos,address_components')
+        url.searchParams.set('key', mapsKey)
+        url.searchParams.set('language', 'pt-BR')
 
-      const detail = detailRes.result ?? {}
-      // Se a busca básica não trouxe photo_reference, tenta pegar do detalhe
-      const fallbackRef = detail.photos?.[0]?.photo_reference
-      const resolvedPhoto = photoUrl ?? (fallbackRef ? await resolvePhotoUrl(fallbackRef, mapsKey) : null)
+        const [detailRes, photoUrl] = await Promise.all([
+          fetch(url).then(r => r.json()),
+          p.photo_reference ? resolvePhotoUrl(p.photo_reference, mapsKey, svcClient) : Promise.resolve(null),
+        ])
 
-      const { city, state } = extractCityState(detail.address_components, p.formatted_address)
+        const detail = detailRes.result ?? {}
+        const fallbackRef = detail.photos?.[0]?.photo_reference
+        const resolvedPhoto = photoUrl ?? (fallbackRef ? await resolvePhotoUrl(fallbackRef, mapsKey, svcClient) : null)
 
-      return { ...p, ...detail, photo_url: resolvedPhoto, city, state } as PlaceFull
-    }),
-  )
-  return results
-    .filter((r): r is PromiseFulfilledResult<PlaceFull> => r.status === 'fulfilled')
-    .map(r => r.value)
+        const { city, state } = extractCityState(detail.address_components, p.formatted_address)
+
+        return { ...p, ...detail, photo_url: resolvedPhoto, city, state } as PlaceFull
+      }),
+    )
+    all.push(...results
+      .filter((r): r is PromiseFulfilledResult<PlaceFull> => r.status === 'fulfilled')
+      .map(r => r.value))
+  }
+  return all
 }
 
 // Geocoding: resolve city → state name (used for smart expansion)
@@ -719,7 +731,7 @@ Deno.serve(async (req) => {
 
     // ── Fetch details ONLY for new places that will be inserted ───────────────
     const detailedPlaces = newPlacesToInsert.length > 0
-      ? await fetchDetails(newPlacesToInsert, mapsKey)
+      ? await fetchDetails(newPlacesToInsert, mapsKey, serviceClient)
       : []
 
     // Resolve geocoding result (Promise already resolved — no extra HTTP call)
