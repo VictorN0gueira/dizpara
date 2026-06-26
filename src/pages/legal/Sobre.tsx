@@ -99,9 +99,9 @@ export default function SobrePage() {
           {/* Team */}
           <div className="mb-20">
             <h2 className="text-2xl font-bold text-foreground mb-8">Quem faz acontecer</h2>
-            <div className="grid sm:grid-cols-2 gap-6">
+            <div className="flex justify-center">
               {team.map(m => (
-                <div key={m.name} className="flex gap-4 bg-white border border-border/60 rounded-2xl p-6">
+                <div key={m.name} className="flex gap-4 bg-white border border-border/60 rounded-2xl p-6 w-full max-w-md">
                   <div className="w-16 h-16 rounded-2xl flex-shrink-0 overflow-hidden ring-2 ring-border/40 bg-zinc-100">
                     <img
                       src={m.photo}

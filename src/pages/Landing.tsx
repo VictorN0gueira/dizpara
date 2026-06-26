@@ -325,7 +325,7 @@ const tableFeatures = [
   { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
   { label: 'Analytics avançados', basico: false, inicial: false, pro: true, business: true },
   { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
-  { label: 'Suporte', basico: 'E-mail', inicial: 'E-mail', pro: 'Prioritário', business: 'Dedicado' },
+  { label: 'Suporte', basico: 'E-mail', inicial: 'WhatsApp', pro: 'Prioritário', business: 'Dedicado' },
 ]
 
 const testimonials = [
@@ -348,6 +348,16 @@ const testimonials = [
     stars: 5,
     logo: '/logos/logo-criativamarketing.svg',
     logoBg: '#ffffff',
+  },
+  {
+    name: 'Julia Gabrielly',
+    role: 'Fisioterapeuta',
+    company: '',
+    segment: 'Saúde & Bem-estar',
+    quote: 'Uso o DizPara para enviar novidades e dicas de saúde para os meus pacientes por WhatsApp. É simples, rápido e a taxa de leitura é muito maior do que qualquer e-mail. Meus pacientes adoram e o engajamento melhorou muito.',
+    stars: 5,
+    logo: '/logos/logo-juliagabrielly.svg',
+    logoBg: '#e8f5f0',
   },
 ]
 
