@@ -1515,7 +1515,8 @@ Deno.serve(async (req) => {
       // Circuit-breaker: envio OK zera a contagem de falhas consecutivas
       if (consecFailures !== 0) {
         consecFailures = 0
-        supabase.from('campaigns').update({ consecutive_failures: 0 }).eq('id', campaign_id).then().catch(() => {})
+        const { error: cbResetErr } = await supabase.from('campaigns').update({ consecutive_failures: 0 }).eq('id', campaign_id)
+        if (cbResetErr) console.warn('[send-whatsapp][legacy] falha ao resetar consecutive_failures:', cbResetErr.message)
       }
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)

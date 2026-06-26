@@ -81,7 +81,7 @@ export default function CampaignDetailPage() {
   const [filter, setFilter] = useState<FilterTab>('todos')
   const [search, setSearch] = useState('')
 
-  const { data: campaign, isLoading: loadingCampaign } = useQuery<DbCampaign>({
+  const { data: campaign, isLoading: loadingCampaign, error: campaignError } = useQuery<DbCampaign>({
     queryKey: ['campaign', id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -594,6 +594,18 @@ export default function CampaignDetailPage() {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="w-8 h-8 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  if (campaignError) {
+    return (
+      <div className="text-center py-20">
+        <p className="text-muted-foreground">Erro ao carregar campanha.</p>
+        <p className="text-sm text-destructive mt-1">{campaignError instanceof Error ? campaignError.message : 'Erro desconhecido'}</p>
+        <Link to="/campaigns">
+          <Button variant="outline" className="mt-4">Voltar para campanhas</Button>
+        </Link>
       </div>
     )
   }

@@ -1032,6 +1032,13 @@ export function CampaignCreateModal({
         }
       }
 
+      // Validate work hours window
+      if (workHoursEnabled && workHoursStart >= workHoursEnd) {
+        setError('O horário de término deve ser posterior ao horário de início.')
+        setLoading(false)
+        return
+      }
+
       // Upload media if selected
       let uploadedMediaUrl: string | null = null
       let uploadedMediaType: string | null = null

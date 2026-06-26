@@ -648,7 +648,7 @@ Deno.serve(async (req) => {
             original_url: l.original,
           })),
           { onConflict: 'id', ignoreDuplicates: true }
-        ).then().catch(() => {})
+        ).then(({ error }) => { if (error) console.warn('[send-email] tracking links upsert falhou (métricas de A/B podem estar incompletas):', error.message) })
       }
 
       await sendSmtp({
@@ -697,11 +697,12 @@ Deno.serve(async (req) => {
 
       // Hard bounce → auto-blacklist so future campaigns skip this lead
       if (classified.kind === 'recipient_inexistent' || classified.kind === 'recipient_blocked') {
-        supabase.from('leads').update({
+        const { error: hbErr } = await supabase.from('leads').update({
           unsubscribed_email: true,
           unsubscribed_at: new Date().toISOString(),
           unsubscribed_reason: 'hard_bounce',
-        }).eq('id', recipient.lead_id).then().catch(() => {})
+        }).eq('id', recipient.lead_id)
+        if (hbErr) console.error('[send-email] falha ao registrar hard bounce — lead pode receber emails futuros:', hbErr.message)
       }
     }
 
