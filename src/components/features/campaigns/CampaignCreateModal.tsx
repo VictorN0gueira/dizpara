@@ -1390,7 +1390,8 @@ export function CampaignCreateModal({
       }
       onSuccess()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      const msg = err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err)
+      setError(msg)
     } finally {
       setLoading(false)
     }
