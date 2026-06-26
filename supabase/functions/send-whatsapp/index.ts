@@ -684,7 +684,7 @@ Deno.serve(async (req) => {
 
           if (skipIds.length > 0) {
             await supabase.from('campaign_recipients')
-              .update({ status: 'falhou', error_msg: 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).', error_kind: 'deduped_today' })
+              .update({ status: 'pulado', error_msg: 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).', error_kind: 'deduped_today' })
               .in('id', skipIds)
           }
 
@@ -1150,7 +1150,7 @@ Deno.serve(async (req) => {
 
       if (skipIdsLegacy.length > 0) {
         await supabase.from('campaign_recipients')
-          .update({ status: 'falhou', error_msg: 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).', error_kind: 'deduped_today' })
+          .update({ status: 'pulado', error_msg: 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).', error_kind: 'deduped_today' })
           .in('id', skipIdsLegacy)
       }
 

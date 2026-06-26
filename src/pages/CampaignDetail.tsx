@@ -67,6 +67,7 @@ const recipientStatusConfig: Record<RecipientStatus, { label: string; icon: Reac
   processando:  { label: 'Pendente',    icon: <Clock size={12} />,       color: 'text-muted-foreground' },
   enviado:      { label: 'Enviado',     icon: <CheckCircle size={12} />, color: 'text-green-500' },
   falhou:       { label: 'Falhou',      icon: <XCircle size={12} />,     color: 'text-destructive' },
+  pulado:       { label: 'Pulado',      icon: <Prohibit size={12} />,    color: 'text-muted-foreground' },
   abriu:        { label: 'Abriu',       icon: <CheckCircle size={12} />, color: 'text-brand-cyan' },
   clicou:       { label: 'Clicou',      icon: <CheckCircle size={12} />, color: 'text-brand-blue' },
 }
@@ -466,7 +467,7 @@ export default function CampaignDetailPage() {
       if (r.variant_index == null) continue
       const vi = r.variant_index
       if (!stats[vi]) stats[vi] = { sent: 0, opened: 0, clicked: 0 }
-      if (r.status !== 'pendente' && r.status !== 'falhou') stats[vi].sent++
+      if (r.status === 'enviado' || r.status === 'abriu' || r.status === 'clicou') stats[vi].sent++
       if (r.status === 'abriu' || r.status === 'clicou') stats[vi].opened++
       if (r.status === 'clicou') stats[vi].clicked++
     }
