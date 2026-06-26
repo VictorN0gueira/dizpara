@@ -1,17 +1,11 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
-  CaretLeft,
-  CaretRight,
-  EnvelopeSimple,
-  WhatsappLogo,
-  CalendarBlank,
-  MegaphoneSimple,
-  CheckCircle,
-  Clock,
-  ArrowClockwise,
-  XCircle,
+  CaretLeft, CaretRight,
+  EnvelopeSimple, WhatsappLogo,
+  CalendarBlank, MegaphoneSimple,
+  CheckCircle, Clock, ArrowClockwise, XCircle,
   Plus,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
@@ -33,50 +27,75 @@ interface CalendarCampaign {
 }
 
 const MONTHS_PT = [
-  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+  'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
+  'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
 ]
 const DAYS_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
-const STATUS_META: Record<CampaignStatus, { label: string; icon: React.ReactNode; color: string; bg: string }> = {
-  rascunho:     { label: 'Rascunho',  icon: <Clock size={11} />,       color: 'text-muted-foreground', bg: 'bg-muted/60' },
-  agendada:     { label: 'Agendada',  icon: <CalendarBlank size={11} />, color: 'text-amber-600',        bg: 'bg-amber-50 dark:bg-amber-950/30' },
-  enviando:     { label: 'Enviando',  icon: <ArrowClockwise size={11} className="animate-spin" />, color: 'text-brand-cyan', bg: 'bg-brand-cyan/10' },
-  concluida:    { label: 'Concluída', icon: <CheckCircle size={11} />, color: 'text-green-600',        bg: 'bg-green-50 dark:bg-green-950/30' },
-  pausada:      { label: 'Pausada',   icon: <Clock size={11} />,       color: 'text-amber-600',        bg: 'bg-amber-50/60' },
-  erro:         { label: 'Erro',      icon: <XCircle size={11} />,     color: 'text-destructive',      bg: 'bg-destructive/8' },
+const STATUS_META: Record<CampaignStatus, {
+  label: string; icon: React.ReactNode; color: string; bg: string; borderColor: string
+}> = {
+  rascunho:  { label: 'Rascunho',  icon: <Clock size={11} />,                                  color: 'text-muted-foreground', bg: 'bg-muted/60',                         borderColor: '#94a3b8' },
+  agendada:  { label: 'Agendada',  icon: <CalendarBlank size={11} />,                           color: 'text-amber-600',        bg: 'bg-amber-50 dark:bg-amber-950/30',   borderColor: '#f59e0b' },
+  enviando:  { label: 'Enviando',  icon: <ArrowClockwise size={11} className="animate-spin" />, color: 'text-brand-cyan',       bg: 'bg-brand-cyan/10',                   borderColor: '#09C0E0' },
+  concluida: { label: 'Concluída', icon: <CheckCircle size={11} />,                             color: 'text-green-600',        bg: 'bg-green-50 dark:bg-green-950/30',   borderColor: '#22c55e' },
+  pausada:   { label: 'Pausada',   icon: <Clock size={11} />,                                   color: 'text-amber-600',        bg: 'bg-amber-50/60',                     borderColor: '#fbbf24' },
+  erro:      { label: 'Erro',      icon: <XCircle size={11} />,                                 color: 'text-destructive',      bg: 'bg-destructive/8',                   borderColor: '#ef4444' },
+}
+
+// Retorna data em timezone local (evita offset UTC causando dia errado em BRT)
+function localDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 function campaignDate(c: CalendarCampaign): string {
-  const d = c.scheduled_at ? new Date(c.scheduled_at) : new Date(c.created_at)
-  // Usar hora local (BRT) — toISOString() retorna UTC e pode colocar a campanha no dia errado
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
+  return localDateStr(c.scheduled_at ? new Date(c.scheduled_at) : new Date(c.created_at))
 }
 
 function buildGrid(year: number, month: number): (Date | null)[] {
   const first = new Date(year, month, 1)
-  const last = new Date(year, month + 1, 0)
-  const startDow = first.getDay() // 0=Sun
+  const last  = new Date(year, month + 1, 0)
   const days: (Date | null)[] = []
-  for (let i = 0; i < startDow; i++) days.push(null)
+  for (let i = 0; i < first.getDay(); i++) days.push(null)
   for (let d = 1; d <= last.getDate(); d++) days.push(new Date(year, month, d))
-  // pad to full weeks
   while (days.length % 7 !== 0) days.push(null)
   return days
 }
+
+// Status de maior prioridade do dia para exibir o dot de cor
+function dominantStatus(list: CalendarCampaign[]): CampaignStatus | null {
+  if (!list.length) return null
+  const priority: CampaignStatus[] = ['erro', 'enviando', 'agendada', 'pausada', 'concluida', 'rascunho']
+  for (const s of priority) {
+    if (list.some(c => c.status === s)) return s
+  }
+  return list[0].status
+}
+
+// Formata hora de scheduled_at quando não é meia-noite (hora real foi definida)
+function formatTime(iso: string | null): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (d.getHours() === 0 && d.getMinutes() === 0) return null
+  return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+}
+
+type FilterChannel = 'all' | 'email' | 'whatsapp'
+type FilterStatus  = 'all' | 'agendada' | 'concluida' | 'erro'
+type PanelTab      = 'all' | 'email' | 'whatsapp'
 
 export default function CalendarPage() {
   const { org } = useOrg()
   const qc = useQueryClient()
   const today = new Date()
-  const [year, setYear] = useState(today.getFullYear())
-  const [month, setMonth] = useState(today.getMonth())
-  const [selectedDate, setSelectedDate] = useState<string | null>(null)
-  const [showCreate, setShowCreate] = useState(false)
+  const [year, setYear]                   = useState(today.getFullYear())
+  const [month, setMonth]                 = useState(today.getMonth())
+  const [selectedDate, setSelectedDate]   = useState<string | null>(null)
+  const [showCreate, setShowCreate]       = useState(false)
   const [createPrefill, setCreatePrefill] = useState<CampaignPrefill | undefined>()
+  const [filterChannel, setFilterChannel] = useState<FilterChannel>('all')
+  const [filterStatus,  setFilterStatus]  = useState<FilterStatus>('all')
+  const [panelTab,      setPanelTab]      = useState<PanelTab>('all')
 
   const { data: campaigns = [], isLoading } = useQuery<CalendarCampaign[]>({
     queryKey: ['campaigns-calendar', org?.id],
@@ -92,45 +111,95 @@ export default function CalendarPage() {
     enabled: !!org?.id,
   })
 
+  const monthStart = `${year}-${String(month + 1).padStart(2, '0')}-01`
+  const monthEnd   = `${year}-${String(month + 1).padStart(2, '0')}-${String(new Date(year, month + 1, 0).getDate()).padStart(2, '0')}`
+
+  // Campanhas do mês sem filtro — usadas para stats (mostra totais reais)
+  const monthCampaigns = useMemo(
+    () => campaigns.filter(c => { const d = campaignDate(c); return d >= monthStart && d <= monthEnd }),
+    [campaigns, monthStart, monthEnd],
+  )
+
+  const statsThisMonth = useMemo(() => ({
+    total:      monthCampaigns.length,
+    agendadas:  monthCampaigns.filter(c => c.status === 'agendada').length,
+    concluidas: monthCampaigns.filter(c => c.status === 'concluida').length,
+    erros:      monthCampaigns.filter(c => c.status === 'erro').length,
+  }), [monthCampaigns])
+
+  // Campanhas filtradas por canal + status — usadas para o grid
+  const filteredCampaigns = useMemo(
+    () => campaigns.filter(c => {
+      if (filterChannel !== 'all' && c.channel !== filterChannel) return false
+      if (filterStatus  !== 'all' && c.status  !== filterStatus)  return false
+      return true
+    }),
+    [campaigns, filterChannel, filterStatus],
+  )
+
+  // byDate usa filteredCampaigns (responde aos filtros do grid)
   const byDate = useMemo(() => {
     const map = new Map<string, CalendarCampaign[]>()
-    campaigns.forEach(c => {
-      const key = campaignDate(c)
-      const arr = map.get(key) ?? []
-      map.set(key, [...arr, c])
-    })
+    filteredCampaigns.forEach(c => { const k = campaignDate(c); map.set(k, [...(map.get(k) ?? []), c]) })
+    return map
+  }, [filteredCampaigns])
+
+  // rawByDate usa campaigns sem filtro (painel lateral mostra tudo no dia)
+  const rawByDate = useMemo(() => {
+    const map = new Map<string, CalendarCampaign[]>()
+    campaigns.forEach(c => { const k = campaignDate(c); map.set(k, [...(map.get(k) ?? []), c]) })
     return map
   }, [campaigns])
 
   const grid = useMemo(() => buildGrid(year, month), [year, month])
 
   function prevMonth() {
-    if (month === 0) { setMonth(11); setYear(y => y - 1) }
-    else setMonth(m => m - 1)
+    if (month === 0) { setMonth(11); setYear(y => y - 1) } else setMonth(m => m - 1)
   }
   function nextMonth() {
-    if (month === 11) { setMonth(0); setYear(y => y + 1) }
-    else setMonth(m => m + 1)
+    if (month === 11) { setMonth(0); setYear(y => y + 1) } else setMonth(m => m + 1)
   }
   function goToday() { setYear(today.getFullYear()); setMonth(today.getMonth()) }
 
-  const todayStr = today.toISOString().slice(0, 10)
-  const selectedCampaigns = selectedDate ? (byDate.get(selectedDate) ?? []) : []
+  // Reseta filtros do grid ao trocar de mês
+  useEffect(() => { setFilterChannel('all'); setFilterStatus('all') }, [month, year])
 
-  // Total campaigns this month (last day via Date arithmetic, works for Feb/Apr/Jun/Sep/Nov)
-  const monthStart = `${year}-${String(month + 1).padStart(2, '0')}-01`
-  const lastDay = new Date(year, month + 1, 0).getDate()
-  const monthEnd = `${year}-${String(month + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-  const monthCampaigns = campaigns.filter(c => {
-    const d = campaignDate(c)
-    return d >= monthStart && d <= monthEnd
-  })
+  // Reseta tab do painel ao trocar data selecionada
+  useEffect(() => { setPanelTab('all') }, [selectedDate])
+
+  // Navegação por teclado: ← → mudam mês, Esc fecha painel
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return
+      if (e.key === 'ArrowLeft')  prevMonth()
+      if (e.key === 'ArrowRight') nextMonth()
+      if (e.key === 'Escape')     setSelectedDate(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [month, year]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const todayStr             = localDateStr(today)
+  const allSelectedCampaigns = selectedDate ? (rawByDate.get(selectedDate) ?? []) : []
+  const selectedCampaigns    = panelTab === 'all'
+    ? allSelectedCampaigns
+    : allSelectedCampaigns.filter(c => c.channel === panelTab)
+  const MAX_CHIPS = 2
+
+  type StatItem = { label: string; value: number; color: string; bg: string }
+  const statsItems: StatItem[] = [
+    { label: 'Total',      value: statsThisMonth.total,      color: '#64748b', bg: 'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700/50' },
+    { label: 'Agendadas',  value: statsThisMonth.agendadas,  color: '#f59e0b', bg: 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/40' },
+    { label: 'Concluídas', value: statsThisMonth.concluidas, color: '#22c55e', bg: 'bg-green-50 dark:bg-green-950/20 border-green-200 dark:border-green-800/40' },
+    { label: 'Erros',      value: statsThisMonth.erros,      color: '#ef4444', bg: 'bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-800/40' },
+  ]
 
   return (
     <div className="flex gap-5 h-[calc(100vh-88px)] min-h-0">
 
       {/* ── Main calendar ── */}
-      <div className={`flex flex-col min-w-0 space-y-4 transition-all duration-300 ${selectedDate ? 'flex-1' : 'w-full'}`}>
+      <div className={`flex flex-col min-w-0 space-y-3 transition-all duration-300 ${selectedDate ? 'flex-1' : 'w-full'}`}>
 
         {/* Header */}
         <div className="flex items-center justify-between flex-shrink-0">
@@ -140,7 +209,6 @@ export default function CalendarPage() {
               {monthCampaigns.length} campanha{monthCampaigns.length !== 1 ? 's' : ''} em {MONTHS_PT[month]} {year}
             </p>
           </div>
-
           <div className="flex items-center gap-2">
             <button
               onClick={goToday}
@@ -168,9 +236,70 @@ export default function CalendarPage() {
           </div>
         </div>
 
+        {/* Stats Strip */}
+        <div className="flex items-center gap-3 flex-shrink-0">
+          {statsItems.map(s => (
+            <div key={s.label} className={`flex items-center gap-2.5 px-4 py-2 rounded-xl border ${s.bg}`}>
+              <span
+                className="text-xl font-black tabular-nums leading-none"
+                style={{ color: s.value > 0 ? s.color : '#94a3b8' }}
+              >
+                {s.value}
+              </span>
+              <span className="text-xs text-muted-foreground font-medium">{s.label}</span>
+            </div>
+          ))}
+          <div className="flex-1" />
+          <span className="text-[10px] text-muted-foreground/40 hidden lg:block select-none">← → para navegar</span>
+        </div>
+
+        {/* Filter Bar */}
+        <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap">
+          <span className="text-[11px] text-muted-foreground font-semibold mr-0.5">Canal:</span>
+          {(['all', 'email', 'whatsapp'] as const).map(ch => (
+            <button
+              key={ch}
+              onClick={() => setFilterChannel(ch)}
+              className={[
+                'flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all border',
+                filterChannel === ch
+                  ? 'bg-foreground text-background border-transparent'
+                  : 'text-muted-foreground border-border hover:text-foreground hover:border-foreground/30',
+              ].join(' ')}
+            >
+              {ch === 'email' && <EnvelopeSimple size={10} />}
+              {ch === 'whatsapp' && <WhatsappLogo size={10} />}
+              {ch === 'all' ? 'Todos' : ch === 'email' ? 'Email' : 'WhatsApp'}
+            </button>
+          ))}
+          <div className="w-px h-4 bg-border mx-1" />
+          <span className="text-[11px] text-muted-foreground font-semibold mr-0.5">Status:</span>
+          {(['all', 'agendada', 'concluida', 'erro'] as const).map(st => (
+            <button
+              key={st}
+              onClick={() => setFilterStatus(st)}
+              className={[
+                'flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all border',
+                filterStatus === st
+                  ? 'bg-foreground text-background border-transparent'
+                  : 'text-muted-foreground border-border hover:text-foreground hover:border-foreground/30',
+              ].join(' ')}
+            >
+              {st === 'all' ? 'Todos' : STATUS_META[st].label}
+            </button>
+          ))}
+          {(filterChannel !== 'all' || filterStatus !== 'all') && (
+            <button
+              onClick={() => { setFilterChannel('all'); setFilterStatus('all') }}
+              className="ml-1 text-[10px] text-muted-foreground hover:text-foreground px-2 py-1 rounded-lg border border-dashed hover:border-foreground/30 transition-all"
+            >
+              Limpar
+            </button>
+          )}
+        </div>
+
         {/* Calendar grid */}
         <div className="flex-1 flex flex-col min-h-0 rounded-2xl border bg-card shadow-sm overflow-hidden">
-
           {/* Weekday headers */}
           <div className="grid grid-cols-7 border-b flex-shrink-0">
             {DAYS_PT.map(d => (
@@ -180,7 +309,6 @@ export default function CalendarPage() {
             ))}
           </div>
 
-          {/* Days */}
           {isLoading ? (
             <div className="flex-1 flex items-center justify-center">
               <div className="w-8 h-8 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
@@ -188,16 +316,15 @@ export default function CalendarPage() {
           ) : (
             <div className="flex-1 grid grid-cols-7 min-h-0" style={{ gridAutoRows: '1fr' }}>
               {grid.map((day, i) => {
-                if (!day) {
-                  return <div key={`empty-${i}`} className="border-r border-b last:border-r-0 bg-muted/10" />
-                }
+                if (!day) return <div key={`empty-${i}`} className="border-r border-b last:border-r-0 bg-muted/10" />
 
-                const dateStr = day.toISOString().slice(0, 10)
+                const dateStr      = localDateStr(day)
                 const dayCampaigns = byDate.get(dateStr) ?? []
-                const isToday = dateStr === todayStr
-                const isSelected = dateStr === selectedDate
+                const isToday      = dateStr === todayStr
+                const isSelected   = dateStr === selectedDate
                 const isCurrentMonth = day.getMonth() === month
-                const MAX_CHIPS = 2
+                const dot          = dominantStatus(dayCampaigns)
+                const hasCampaigns = dayCampaigns.length > 0
 
                 return (
                   <div
@@ -205,51 +332,60 @@ export default function CalendarPage() {
                     onClick={() => setSelectedDate(isSelected ? null : dateStr)}
                     className={[
                       'border-r border-b last:border-r-0 p-1.5 flex flex-col gap-1 cursor-pointer transition-all',
-                      isSelected ? 'bg-brand-blue/5 ring-1 ring-inset ring-brand-blue/30' : 'hover:bg-muted/30',
+                      isSelected    ? 'bg-brand-blue/5 ring-1 ring-inset ring-brand-blue/30'
+                        : hasCampaigns ? 'hover:bg-muted/40 bg-brand-blue/[0.015]'
+                        : 'hover:bg-muted/30',
                       !isCurrentMonth ? 'opacity-40' : '',
                     ].join(' ')}
                   >
-                    {/* Day number */}
+                    {/* Day number + status dot */}
                     <div className="flex items-center justify-between">
-                      <span className={[
-                        'w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold flex-shrink-0',
-                        isToday
-                          ? 'text-white font-black'
-                          : isSelected
-                            ? 'text-brand-blue'
+                      <span
+                        className={[
+                          'w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold flex-shrink-0',
+                          isToday    ? 'text-white font-black'
+                            : isSelected ? 'text-brand-blue'
                             : 'text-foreground',
-                      ].join(' ')}
+                        ].join(' ')}
                         style={isToday ? { background: 'linear-gradient(135deg, #008BFE, #09C0E0)' } : undefined}
                       >
                         {day.getDate()}
                       </span>
-
-                      {dayCampaigns.length > 0 && (
-                        <span className="text-[9px] font-black text-muted-foreground">
-                          {dayCampaigns.length > MAX_CHIPS ? `+${dayCampaigns.length - MAX_CHIPS}` : ''}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {dayCampaigns.length > MAX_CHIPS && (
+                          <span className="text-[9px] font-black text-muted-foreground">
+                            +{dayCampaigns.length - MAX_CHIPS}
+                          </span>
+                        )}
+                        {dot && (
+                          <div
+                            className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                            style={{ background: STATUS_META[dot].borderColor }}
+                          />
+                        )}
+                      </div>
                     </div>
 
-                    {/* Campaign chips */}
+                    {/* Campaign chips com borda de status + horário */}
                     <div className="flex flex-col gap-0.5 overflow-hidden">
-                      {dayCampaigns.slice(0, MAX_CHIPS).map(c => (
-                        <div
-                          key={c.id}
-                          className={[
-                            'flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold truncate',
-                            c.channel === 'email'
-                              ? 'bg-brand-blue/10 text-brand-blue'
-                              : 'bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400',
-                          ].join(' ')}
-                        >
-                          {c.channel === 'email'
-                            ? <EnvelopeSimple size={9} weight="fill" className="flex-shrink-0" />
-                            : <WhatsappLogo size={9} weight="fill" className="flex-shrink-0" />
-                          }
-                          <span className="truncate">{c.name}</span>
-                        </div>
-                      ))}
+                      {dayCampaigns.slice(0, MAX_CHIPS).map(c => {
+                        const sm   = STATUS_META[c.status]
+                        const time = formatTime(c.scheduled_at)
+                        return (
+                          <div
+                            key={c.id}
+                            className="flex items-center gap-1 px-1 py-0.5 rounded-sm text-[9px] font-semibold bg-muted/50 border-l-2 overflow-hidden"
+                            style={{ borderLeftColor: sm.borderColor }}
+                          >
+                            {c.channel === 'email'
+                              ? <EnvelopeSimple size={8} weight="fill" className="flex-shrink-0 text-brand-blue" />
+                              : <WhatsappLogo   size={8} weight="fill" className="flex-shrink-0 text-green-600" />
+                            }
+                            <span className="truncate flex-1 text-foreground/80">{c.name}</span>
+                            {time && <span className="flex-shrink-0 text-muted-foreground font-mono">{time}</span>}
+                          </div>
+                        )
+                      })}
                     </div>
                   </div>
                 )
@@ -259,13 +395,14 @@ export default function CalendarPage() {
         </div>
       </div>
 
-      {/* ── Side panel — only when date selected ── */}
+      {/* ── Side panel ── */}
       {selectedDate && (
         <div className="w-72 flex-shrink-0 flex flex-col animate-fade-in">
           <div className="flex flex-col h-full rounded-2xl border bg-card overflow-hidden">
-            {/* Panel header */}
+
+            {/* Header */}
             <div className="px-5 py-4 border-b flex-shrink-0">
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between">
                 <div>
                   <p className="font-semibold text-sm capitalize">
                     {new Date(selectedDate + 'T12:00:00').toLocaleDateString('pt-BR', {
@@ -273,7 +410,7 @@ export default function CalendarPage() {
                     })}
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {selectedCampaigns.length} campanha{selectedCampaigns.length !== 1 ? 's' : ''}
+                    {allSelectedCampaigns.length} campanha{allSelectedCampaigns.length !== 1 ? 's' : ''}
                   </p>
                 </div>
                 <button
@@ -285,23 +422,57 @@ export default function CalendarPage() {
               </div>
             </div>
 
-            {/* Campaigns list */}
+            {/* Channel tabs — só aparece quando há campanhas */}
+            {allSelectedCampaigns.length > 0 && (
+              <div className="px-3 pt-2.5 pb-0 flex gap-1 flex-shrink-0">
+                {(['all', 'email', 'whatsapp'] as const).map(tab => {
+                  const count = tab === 'all'
+                    ? allSelectedCampaigns.length
+                    : allSelectedCampaigns.filter(c => c.channel === tab).length
+                  if (tab !== 'all' && count === 0) return null
+                  return (
+                    <button
+                      key={tab}
+                      onClick={() => setPanelTab(tab)}
+                      className={[
+                        'flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all',
+                        panelTab === tab
+                          ? 'bg-foreground text-background'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-muted',
+                      ].join(' ')}
+                    >
+                      {tab === 'email'    && <EnvelopeSimple size={10} />}
+                      {tab === 'whatsapp' && <WhatsappLogo   size={10} />}
+                      {tab === 'all' ? 'Todos' : tab === 'email' ? 'Email' : 'WhatsApp'}
+                      <span className="ml-0.5 opacity-60">{count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {/* Campaign list */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2 scrollbar-thin">
               {selectedCampaigns.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full py-10 text-center">
                   <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mb-3">
                     <MegaphoneSimple size={20} className="text-muted-foreground opacity-40" />
                   </div>
-                  <p className="text-sm text-muted-foreground font-medium">Nenhuma campanha</p>
+                  <p className="text-sm text-muted-foreground font-medium">
+                    {panelTab === 'all'
+                      ? 'Nenhuma campanha'
+                      : `Nenhuma campanha de ${panelTab === 'email' ? 'email' : 'WhatsApp'}`}
+                  </p>
                   <p className="text-[11px] text-muted-foreground/60 mt-1">neste dia</p>
                 </div>
               ) : (
                 selectedCampaigns.map(c => {
-                  const sm = STATUS_META[c.status]
+                  const sm      = STATUS_META[c.status]
                   const isEmail = c.channel === 'email'
-                  const rate = c.total_recipients > 0
+                  const rate    = c.total_recipients > 0
                     ? Math.round((c.sent_count / c.total_recipients) * 100)
                     : null
+                  const time = formatTime(c.scheduled_at)
 
                   return (
                     <Link key={c.id} to={`/campaigns/${c.id}`}>
@@ -313,34 +484,33 @@ export default function CalendarPage() {
                           ].join(' ')}>
                             {isEmail
                               ? <EnvelopeSimple size={14} className="text-brand-blue" weight="fill" />
-                              : <WhatsappLogo size={14} className="text-green-600" weight="fill" />
+                              : <WhatsappLogo   size={14} className="text-green-600"   weight="fill" />
                             }
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold truncate group-hover:text-brand-blue transition-colors">
-                              {c.name}
-                            </p>
+                            <div className="flex items-start justify-between gap-1">
+                              <p className="text-sm font-semibold truncate group-hover:text-brand-blue transition-colors">
+                                {c.name}
+                              </p>
+                              {time && (
+                                <span className="text-[10px] text-muted-foreground font-mono flex-shrink-0 mt-0.5">
+                                  {time}
+                                </span>
+                              )}
+                            </div>
                             <span className={`flex items-center gap-1 text-[10px] font-medium mt-0.5 ${sm.color}`}>
                               {sm.icon} {sm.label}
                             </span>
-
                             {c.total_recipients > 0 && (
                               <div className="mt-2">
                                 <div className="flex items-center justify-between mb-1">
-                                  <span className="text-[10px] text-muted-foreground">
-                                    {c.sent_count}/{c.total_recipients}
-                                  </span>
-                                  {rate !== null && (
-                                    <span className="text-[10px] font-bold text-green-600">{rate}%</span>
-                                  )}
+                                  <span className="text-[10px] text-muted-foreground">{c.sent_count}/{c.total_recipients}</span>
+                                  {rate !== null && <span className="text-[10px] font-bold text-green-600">{rate}%</span>}
                                 </div>
                                 <div className="h-1 bg-muted rounded-full overflow-hidden">
                                   <div
-                                    className="h-full rounded-full"
-                                    style={{
-                                      width: `${rate ?? 0}%`,
-                                      background: rate === 100 ? '#22c55e' : '#008BFE',
-                                    }}
+                                    className="h-full rounded-full transition-all duration-500"
+                                    style={{ width: `${rate ?? 0}%`, background: rate === 100 ? '#22c55e' : '#008BFE' }}
                                   />
                                 </div>
                               </div>
