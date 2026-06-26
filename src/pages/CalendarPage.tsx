@@ -83,6 +83,7 @@ function formatTime(iso: string | null): string | null {
 type FilterChannel = 'all' | 'email' | 'whatsapp'
 type FilterStatus  = 'all' | 'agendada' | 'concluida' | 'erro'
 type PanelTab      = 'all' | 'email' | 'whatsapp'
+type StatItem      = { label: string; value: number; color: string; bg: string }
 
 export default function CalendarPage() {
   const { org } = useOrg()
@@ -159,7 +160,11 @@ export default function CalendarPage() {
   function nextMonth() {
     if (month === 11) { setMonth(0); setYear(y => y + 1) } else setMonth(m => m + 1)
   }
-  function goToday() { setYear(today.getFullYear()); setMonth(today.getMonth()) }
+  function goToday() {
+    const now = new Date()
+    setYear(now.getFullYear())
+    setMonth(now.getMonth())
+  }
 
   // Reseta filtros do grid ao trocar de mês
   useEffect(() => { setFilterChannel('all'); setFilterStatus('all') }, [month, year])
@@ -172,13 +177,17 @@ export default function CalendarPage() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return
-      if (e.key === 'ArrowLeft')  prevMonth()
-      if (e.key === 'ArrowRight') nextMonth()
-      if (e.key === 'Escape')     setSelectedDate(null)
+      if (e.key === 'ArrowLeft') {
+        setMonth(m => { if (m === 0) { setYear(y => y - 1); return 11 } return m - 1 })
+      }
+      if (e.key === 'ArrowRight') {
+        setMonth(m => { if (m === 11) { setYear(y => y + 1); return 0 } return m + 1 })
+      }
+      if (e.key === 'Escape') setSelectedDate(null)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [month, year]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   const todayStr             = localDateStr(today)
   const allSelectedCampaigns = selectedDate ? (rawByDate.get(selectedDate) ?? []) : []
@@ -187,7 +196,6 @@ export default function CalendarPage() {
     : allSelectedCampaigns.filter(c => c.channel === panelTab)
   const MAX_CHIPS = 2
 
-  type StatItem = { label: string; value: number; color: string; bg: string }
   const statsItems: StatItem[] = [
     { label: 'Total',      value: statsThisMonth.total,      color: '#64748b', bg: 'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700/50' },
     { label: 'Agendadas',  value: statsThisMonth.agendadas,  color: '#f59e0b', bg: 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/40' },
@@ -219,6 +227,7 @@ export default function CalendarPage() {
             <div className="flex items-center gap-1 bg-muted rounded-xl p-1">
               <button
                 onClick={prevMonth}
+                aria-label="Mês anterior"
                 className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-background hover:shadow-sm transition-all"
               >
                 <CaretLeft size={14} weight="bold" />
@@ -228,6 +237,7 @@ export default function CalendarPage() {
               </span>
               <button
                 onClick={nextMonth}
+                aria-label="Próximo mês"
                 className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-background hover:shadow-sm transition-all"
               >
                 <CaretRight size={14} weight="bold" />
@@ -415,6 +425,7 @@ export default function CalendarPage() {
                 </div>
                 <button
                   onClick={() => setSelectedDate(null)}
+                  aria-label="Fechar painel lateral"
                   className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                 >
                   <Plus size={14} className="rotate-45" />
@@ -548,7 +559,7 @@ export default function CalendarPage() {
           onSuccess={() => {
             setShowCreate(false)
             setCreatePrefill(undefined)
-            qc.invalidateQueries({ queryKey: ['campaigns-calendar'] })
+            qc.invalidateQueries({ queryKey: ['campaigns-calendar', org?.id] })
           }}
           prefill={createPrefill}
         />
