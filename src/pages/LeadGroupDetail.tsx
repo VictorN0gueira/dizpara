@@ -5,7 +5,7 @@ import {
   ArrowLeft, MagnifyingGlass, Plus, X, Check,
   EnvelopeSimple, Phone, MapPin, Tag, UserMinus,
   CheckSquare, Square, UsersThree, PencilSimple,
-  WarningCircle, CaretLeft, CaretRight,
+  WarningCircle, CaretLeft, CaretRight, CaretDown,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateGroups } from '@/lib/invalidate'
@@ -60,7 +60,8 @@ function AddLeadsDialog({
   const [filterRegion, setFilterRegion]   = useState('todos')
   const [filterTag, setFilterTag]         = useState('todos')
   const [filterGroupId, setFilterGroupId] = useState('todos')
-  const [filterCategory, setFilterCategory] = useState('todos')
+  const [filterCategory, setFilterCategory] = useState<string[]>([])
+  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false)
   const [customQty, setCustomQty]         = useState('')
   const [imgFailedIds, setImgFailedIds]   = useState<Set<string>>(new Set())
 
@@ -171,7 +172,7 @@ function AddLeadsDialog({
       const inGroup = leadsInGroupMap.get(filterGroupId) ?? new Set()
       list = list.filter(l => !inGroup.has(l.id))
     }
-    if (filterCategory !== 'todos') list = list.filter(l => l.category === filterCategory)
+    if (filterCategory.length > 0) list = list.filter(l => l.category && filterCategory.includes(l.category))
     return list
   }, [availableLeads, search, filterStatus, filterRegion, filterTag, filterGroupId, filterCategory, leadsInAnyGroup, leadsInGroupMap])
 
@@ -214,7 +215,7 @@ function AddLeadsDialog({
   function handleClose() {
     setSelected(new Set()); setSearch('')
     setFilterStatus('todos'); setFilterRegion('todos'); setFilterTag('todos')
-    setFilterGroupId('todos'); setCustomQty('')
+    setFilterGroupId('todos'); setFilterCategory([]); setShowCategoryDropdown(false); setCustomQty('')
     onClose()
   }
 
@@ -291,16 +292,64 @@ function AddLeadsDialog({
               options={groupMembershipOptions}
               className="h-10 w-full"
             />
-            <CustomSelect
-              value={filterCategory}
-              onValueChange={setFilterCategory}
-              options={[
-                { value: 'todos', label: 'Todas as categorias' },
-                ...uniqueCategories.map(c => ({ value: c, label: c })),
-              ]}
-              className="h-10 w-full"
-              disabled={uniqueCategories.length === 0}
-            />
+            <div className="relative h-10 w-full">
+              <button
+                type="button"
+                onClick={() => uniqueCategories.length > 0 && setShowCategoryDropdown(v => !v)}
+                disabled={uniqueCategories.length === 0}
+                className={`flex w-full h-full items-center justify-between rounded-xl border px-3 text-xs font-medium transition-colors ${
+                  uniqueCategories.length === 0
+                    ? 'border-input bg-background text-muted-foreground opacity-50 cursor-not-allowed'
+                    : filterCategory.length > 0
+                      ? 'border-brand-navy/40 bg-background text-brand-navy'
+                      : 'border-input bg-background text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground'
+                }`}
+              >
+                <span className="truncate">
+                  {filterCategory.length === 0
+                    ? 'Todas as categorias'
+                    : filterCategory.length === 1
+                      ? filterCategory[0]
+                      : `${filterCategory.length} categorias`}
+                </span>
+                <CaretDown size={10} weight="bold" className="text-muted-foreground flex-shrink-0 ml-1" />
+              </button>
+              {showCategoryDropdown && (
+                <>
+                  <div className="fixed inset-0 z-[200]" onClick={() => setShowCategoryDropdown(false)} />
+                  <div className="absolute top-full left-0 mt-1 z-[201] bg-card border border-border rounded-xl shadow-lg py-1.5 min-w-full max-h-52 overflow-y-auto">
+                    {uniqueCategories.map(cat => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setFilterCategory(prev =>
+                          prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]
+                        )}
+                        className="w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 hover:bg-muted/60"
+                      >
+                        <span className={`w-3.5 h-3.5 rounded flex-shrink-0 border flex items-center justify-center ${
+                          filterCategory.includes(cat) ? 'bg-brand-navy border-brand-navy' : 'border-border'
+                        }`}>
+                          {filterCategory.includes(cat) && <Check size={9} weight="bold" className="text-white" />}
+                        </span>
+                        <span className="truncate">{cat}</span>
+                      </button>
+                    ))}
+                    {filterCategory.length > 0 && (
+                      <div className="border-t border-border mt-1 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => { setFilterCategory([]); setShowCategoryDropdown(false) }}
+                          className="w-full text-left px-3 py-2 text-xs text-muted-foreground hover:text-destructive transition-colors"
+                        >
+                          Limpar filtro
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
 

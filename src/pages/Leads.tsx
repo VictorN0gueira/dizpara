@@ -30,6 +30,7 @@ import {
   Info,
   UserPlus,
   Buildings,
+  Check,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -681,7 +682,7 @@ export default function LeadsPage() {
   const [showTagDropdown, setShowTagDropdown] = useState(false)
   const [formFilter, setFormFilter] = useState<string | null>(null)
   const [showFormDropdown, setShowFormDropdown] = useState(false)
-  const [categoryFilter, setCategoryFilter] = useState<string | null>(null)
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([])
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false)
   const [minScore, setMinScore] = useState(0)               // 0 = sem filtro
   // sortBy default segue o filtro: vindo de Favoritos -> ordena favoritos primeiro
@@ -823,7 +824,7 @@ export default function LeadsPage() {
       if (favoriteFilter) countQ = countQ.in('id', [...userFavSet])
       if (minScore > 0) countQ = countQ.gte('lead_score', minScore)
       if (isAdmin && myLeadsFilter && user?.id) countQ = countQ.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
-      if (categoryFilter) countQ = countQ.eq('category', categoryFilter)
+      if (categoryFilter.length > 0) countQ = countQ.in('category', categoryFilter)
 
       const { count, error: countErr } = await countQ
       if (countErr) throw countErr
@@ -874,7 +875,7 @@ export default function LeadsPage() {
       if (favoriteFilter) q = q.in('id', [...userFavSet])
       if (minScore > 0) q = q.gte('lead_score', minScore)
       if (isAdmin && myLeadsFilter && user?.id) q = q.or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
-      if (categoryFilter) q = q.eq('category', categoryFilter)
+      if (categoryFilter.length > 0) q = q.in('category', categoryFilter)
 
       // Busca PAGE_SIZE+1 para detectar se há próxima página sem query extra
       q = q.limit(PAGE_SIZE + 1)
@@ -1497,22 +1498,26 @@ export default function LeadsPage() {
                 <button
                   onClick={() => setShowCategoryDropdown(v => !v)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
-                    categoryFilter
+                    categoryFilter.length > 0
                       ? 'bg-brand-navy/10 text-brand-navy border-brand-navy/30'
                       : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
                   }`}
                 >
                   <Buildings size={12} />
-                  {categoryFilter ?? 'Categoria'}
-                  {categoryFilter && (
+                  {categoryFilter.length === 0
+                    ? 'Categoria'
+                    : categoryFilter.length === 1
+                      ? categoryFilter[0]
+                      : `${categoryFilter.length} categorias`}
+                  {categoryFilter.length > 0 && (
                     <span
                       className="ml-0.5 hover:text-destructive"
-                      onClick={e => { e.stopPropagation(); setCategoryFilter(null); setShowCategoryDropdown(false); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
+                      onClick={e => { e.stopPropagation(); setCategoryFilter([]); setShowCategoryDropdown(false); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
                     >
                       <X size={11} />
                     </span>
                   )}
-                  {!categoryFilter && <CaretDown size={10} />}
+                  {categoryFilter.length === 0 && <CaretDown size={10} />}
                 </button>
                 {showCategoryDropdown && (
                   <>
@@ -1521,17 +1526,27 @@ export default function LeadsPage() {
                       {allCategoriesData.map(cat => (
                         <button
                           key={cat}
-                          onClick={() => { setCategoryFilter(cat); setShowCategoryDropdown(false); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
-                          className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
-                            categoryFilter === cat
-                              ? 'bg-brand-navy text-white font-semibold'
-                              : 'text-foreground hover:bg-muted/60'
-                          }`}
+                          onClick={() => { setCategoryFilter(prev => prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
+                          className="w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 hover:bg-muted/60"
                         >
-                          <Buildings size={11} className={categoryFilter === cat ? 'text-white/70' : 'text-brand-navy/50'} />
+                          <span className={`w-3.5 h-3.5 rounded flex-shrink-0 border flex items-center justify-center ${
+                            categoryFilter.includes(cat) ? 'bg-brand-navy border-brand-navy' : 'border-border'
+                          }`}>
+                            {categoryFilter.includes(cat) && <Check size={9} weight="bold" className="text-white" />}
+                          </span>
                           <span className="truncate">{cat}</span>
                         </button>
                       ))}
+                      {categoryFilter.length > 0 && (
+                        <div className="border-t border-border mt-1 pt-1">
+                          <button
+                            onClick={() => { setCategoryFilter([]); setShowCategoryDropdown(false); setCursor(null); setPrevCursors([]); setPageIndex(0); setSelected(new Set()) }}
+                            className="w-full text-left px-3 py-2 text-xs text-muted-foreground hover:text-destructive transition-colors"
+                          >
+                            Limpar filtro
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </>
                 )}
