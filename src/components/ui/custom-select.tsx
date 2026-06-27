@@ -56,7 +56,7 @@ export function CustomSelect({
           position="popper"
           sideOffset={6}
           className={cn(
-            'z-[200] min-w-[var(--radix-select-trigger-width)] overflow-hidden',
+            'z-[10000] min-w-[var(--radix-select-trigger-width)] overflow-hidden',
             'rounded-xl border border-border bg-card shadow-xl shadow-black/10',
             'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
             'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
