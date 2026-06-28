@@ -931,9 +931,20 @@ function WhatsAppSection() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => callManage('delete', id),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
       toast.success('Número removido com sucesso')
+      // Fecha o painel de QR e para o polling se pertenciam à instância removida
+      setQrState(prev => {
+        if (prev?.instance_id === id) {
+          if (pollingIntervalRef.current) {
+            clearInterval(pollingIntervalRef.current)
+            pollingIntervalRef.current = null
+          }
+          return null
+        }
+        return prev
+      })
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao remover instância'),
   })
@@ -1169,7 +1180,13 @@ function WhatsAppSection() {
                 </p>
               </div>
               <button
-                onClick={() => setQrState(null)}
+                onClick={() => {
+                  setQrState(null)
+                  if (pollingIntervalRef.current) {
+                    clearInterval(pollingIntervalRef.current)
+                    pollingIntervalRef.current = null
+                  }
+                }}
                 className="text-xs text-muted-foreground hover:text-foreground"
               >
                 Fechar
@@ -1458,7 +1475,7 @@ function WhatsAppSection() {
             </div>
 
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" size="sm" onClick={() => { setShowForm(false); reset() }} className="flex-1">
+              <Button type="button" variant="outline" size="sm" disabled={isSubmitting} onClick={() => { setShowForm(false); reset() }} className="flex-1">
                 Cancelar
               </Button>
               <Button type="submit" size="sm" disabled={isSubmitting} className="flex-1 bg-green-600 hover:bg-green-700 text-white">

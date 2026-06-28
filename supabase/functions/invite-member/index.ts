@@ -94,6 +94,17 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(origin) })
   if (req.method !== 'POST') return json({ error: 'Método não permitido' }, 405, origin)
 
+  try {
+    return await handleInvite(req, origin)
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err)
+    console.error('[invite-member] erro não capturado:', msg)
+    return json({ error: 'Erro interno do servidor', detail: msg }, 500, origin)
+  }
+})
+
+async function handleInvite(req: Request, origin: string | null): Promise<Response> {
+
   const authHeader = req.headers.get('Authorization')
   if (!authHeader) return json({ error: 'Não autorizado' }, 401, origin)
 
@@ -258,4 +269,4 @@ Deno.serve(async (req) => {
   }).catch((e: unknown) => console.error('[invite-member] falha ao enviar email:', e))
 
   return json({ invite_url: inviteUrl }, 200, origin)
-})
+}
