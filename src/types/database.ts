@@ -77,6 +77,13 @@ export interface DbAdminAuditLog {
   created_at: string
 }
 
+export type PermissionKey =
+  | 'can_access_connections'
+  | 'can_access_billing'
+  | 'can_access_automations'
+  | 'can_manage_campaigns'
+  | 'can_manage_forms'
+
 export interface DbProfile {
   id: string
   org_id: string
@@ -85,6 +92,7 @@ export interface DbProfile {
   avatar_url: string | null
   accepted_terms_at: string | null
   terms_version: string | null
+  permissions: Partial<Record<PermissionKey, boolean>>
   created_at: string
   updated_at: string
 }
@@ -485,6 +493,7 @@ export interface DbOrgMember {
   role: OrgRole
   avatar_url: string | null
   created_at: string
+  permissions: Partial<Record<PermissionKey, boolean>>
 }
 
 // Convites de equipe (tabela org_invites)

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
 import { Sentry } from '@/lib/sentry'
-import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan } from '@/types/database'
+import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan, PermissionKey } from '@/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
   basico: 200,
@@ -67,6 +67,7 @@ interface OrgContextValue {
   isAdmin: boolean           // owner ou admin — acesso total
   memberLimit: number        // limite de membros para o plano atual
   flowAutomationsLimit: number // limite de Fluxos PLUS para o plano atual
+  hasPermission: (key: PermissionKey) => boolean
 }
 
 const OrgContext = createContext<OrgContextValue | null>(null)
@@ -317,6 +318,15 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const memberLimit = MEMBER_LIMITS[plan]
   const flowAutomationsLimit = FLOW_AUTOMATIONS_LIMITS[plan]
 
+  function hasPermission(key: PermissionKey): boolean {
+    if (currentRole === 'owner') return true
+    const perms = (profile?.permissions ?? {}) as Partial<Record<PermissionKey, boolean>>
+    const explicit = perms[key]
+    if (explicit !== undefined) return explicit
+    if (currentRole === 'admin') return true
+    return key === 'can_manage_campaigns' || key === 'can_manage_forms'
+  }
+
   return (
     <OrgContext.Provider value={{
       org,
@@ -353,6 +363,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       isAdmin,
       memberLimit,
       flowAutomationsLimit,
+      hasPermission,
     }}>
       {children}
     </OrgContext.Provider>

@@ -14,7 +14,8 @@ import { CustomSelect } from '@/components/ui/custom-select'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getInitials } from '@/lib/utils'
-import type { DbOrgMember, DbOrgInvite } from '@/types/database'
+import { MemberPermissionsPanel } from './MemberPermissionsPanel'
+import type { DbOrgMember, DbOrgInvite, PermissionKey } from '@/types/database'
 
 const ROLE_LABELS: Record<string, string> = {
   owner: 'Dono',
@@ -62,6 +63,7 @@ export function TeamSection() {
   const [manualRole,  setManualRole]  = useState<'admin' | 'member'>('member')
   const [showPass,    setShowPass]    = useState(false)
   const [creating,    setCreating]    = useState(false)
+  const [openPermissionsId, setOpenPermissionsId] = useState<string | null>(null)
 
   const loadTeam = useCallback(async () => {
     if (!org) return
@@ -91,6 +93,22 @@ export function TeamSection() {
   }, [org?.id])
 
   useEffect(() => { loadTeam() }, [loadTeam])
+
+  async function savePermissions(memberId: string, permissions: Partial<Record<PermissionKey, boolean>>) {
+    const { error } = await (supabase.rpc as any)('update_member_permissions', {
+      p_member_id: memberId,
+      p_permissions: permissions,
+    })
+    if (error) {
+      toast.error('Não foi possível salvar as permissões')
+      return
+    }
+    setMembers(prev => prev.map(m =>
+      m.id === memberId ? { ...m, permissions } : m
+    ))
+    setOpenPermissionsId(null)
+    toast.success('Permissões atualizadas')
+  }
 
   function resetForm() {
     setInviteEmail('')
@@ -457,58 +475,81 @@ export function TeamSection() {
               const canChangeRole = !isOwner && !isMe && currentRole === 'owner'
               const canRemove = !isOwner && !isMe && currentRole === 'owner'
 
-              return (
-                <div
-                  key={m.id}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl border bg-background"
-                >
-                  <Avatar className="h-8 w-8 flex-shrink-0">
-                    {m.avatar_url && <AvatarImage src={m.avatar_url} alt={m.name} className="object-cover" />}
-                    <AvatarFallback className="bg-gradient-to-br from-brand-navy to-brand-blue text-white text-xs font-bold">
-                      {getInitials(m.name || m.email || 'U')}
-                    </AvatarFallback>
-                  </Avatar>
+              const permissionsOpen = openPermissionsId === m.id
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-semibold truncate">{m.name || 'Sem nome'}</p>
-                      {isMe && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-brand-navy/8 text-brand-navy font-semibold">você</span>
-                      )}
+              return (
+                <div key={m.id}>
+                  <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl border bg-background">
+                    <Avatar className="h-8 w-8 flex-shrink-0">
+                      {m.avatar_url && <AvatarImage src={m.avatar_url} alt={m.name} className="object-cover" />}
+                      <AvatarFallback className="bg-gradient-to-br from-brand-navy to-brand-blue text-white text-xs font-bold">
+                        {getInitials(m.name || m.email || 'U')}
+                      </AvatarFallback>
+                    </Avatar>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-sm font-semibold truncate">{m.name || 'Sem nome'}</p>
+                        {isMe && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-brand-navy/8 text-brand-navy font-semibold">você</span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground truncate">{m.email}</p>
                     </div>
-                    <p className="text-xs text-muted-foreground truncate">{m.email}</p>
+
+                    {/* Badge de papel */}
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${ROLE_COLORS[m.role]}`}>
+                      {isOwner && <Crown size={9} className="inline mr-0.5 -mt-0.5" weight="fill" />}
+                      {ROLE_LABELS[m.role] ?? m.role}
+                    </span>
+
+                    {/* Ações */}
+                    {(canChangeRole || canRemove || (!isOwner && currentRole === 'owner')) && (
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        {/* Botão de permissões — apenas dono, para membros não-dono */}
+                        {currentRole === 'owner' && !isOwner && (
+                          <button
+                            onClick={() => setOpenPermissionsId(permissionsOpen ? null : m.id)}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              permissionsOpen
+                                ? 'text-brand-blue bg-brand-blue/10'
+                                : 'text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/8'
+                            }`}
+                            title="Permissões"
+                          >
+                            <LockKey size={13} weight={permissionsOpen ? 'fill' : 'regular'} />
+                          </button>
+                        )}
+                        {canChangeRole && (
+                          <CustomSelect
+                            value={m.role}
+                            onValueChange={val => changeRole(m.id, val)}
+                            size="sm"
+                            options={[
+                              { value: 'member', label: 'Vendedor' },
+                              { value: 'admin', label: 'Admin' },
+                            ]}
+                          />
+                        )}
+                        {canRemove && (
+                          <button
+                            onClick={() => removeMember(m.id, m.name || m.email)}
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
+                            title="Remover membro"
+                          >
+                            <Trash size={13} />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Badge de papel */}
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${ROLE_COLORS[m.role]}`}>
-                    {isOwner && <Crown size={9} className="inline mr-0.5 -mt-0.5" weight="fill" />}
-                    {ROLE_LABELS[m.role] ?? m.role}
-                  </span>
-
-                  {/* Ações */}
-                  {(canChangeRole || canRemove) && (
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      {canChangeRole && (
-                        <CustomSelect
-                          value={m.role}
-                          onValueChange={val => changeRole(m.id, val)}
-                          size="sm"
-                          options={[
-                            { value: 'member', label: 'Vendedor' },
-                            { value: 'admin', label: 'Admin' },
-                          ]}
-                        />
-                      )}
-                      {canRemove && (
-                        <button
-                          onClick={() => removeMember(m.id, m.name || m.email)}
-                          className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
-                          title="Remover membro"
-                        >
-                          <Trash size={13} />
-                        </button>
-                      )}
-                    </div>
+                  {permissionsOpen && (
+                    <MemberPermissionsPanel
+                      member={m}
+                      onSave={savePermissions}
+                      onClose={() => setOpenPermissionsId(null)}
+                    />
                   )}
                 </div>
               )
