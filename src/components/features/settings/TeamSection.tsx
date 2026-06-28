@@ -38,7 +38,7 @@ const PLAN_MEMBER_LABELS: Record<string, string> = {
 type InviteMode = 'link' | 'manual'
 
 export function TeamSection() {
-  const { org, isAdmin, currentRole, plan, memberLimit } = useOrg()
+  const { org, currentRole, plan, memberLimit } = useOrg()
   const { user } = useAuth()
   const { confirm, dialog } = useAlertDialog()
 
