@@ -50,8 +50,8 @@ Deno.serve(async (req) => {
     .single()
 
   if (!callerProfile) return json({ error: 'Perfil não encontrado' }, 404, origin)
-  if (!['owner', 'admin'].includes(callerProfile.role)) {
-    return json({ error: 'Apenas administradores podem criar membros' }, 403, origin)
+  if (callerProfile.role !== 'owner') {
+    return json({ error: 'Apenas o dono da organização pode criar membros' }, 403, origin)
   }
 
   const orgId = callerProfile.org_id  // org_id vem do banco, NÃO do client

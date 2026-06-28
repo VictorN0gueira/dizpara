@@ -262,7 +262,7 @@ export function TeamSection() {
             {members.length} de {memberLimit === 9999 ? '∞' : memberLimit} membro{memberLimit !== 1 ? 's' : ''} · {PLAN_MEMBER_LABELS[plan] ?? plan}
           </p>
         </div>
-        {isAdmin && (
+        {currentRole === 'owner' && (
           <Button
             size="sm"
             variant="outline"
@@ -278,7 +278,7 @@ export function TeamSection() {
 
       <div className="px-6 py-4 space-y-4">
         {/* Alerta de limite */}
-        {atLimit && isAdmin && (
+        {atLimit && currentRole === 'owner' && (
           <div className="flex items-start gap-2.5 rounded-xl bg-amber-500/8 border border-amber-500/20 px-3.5 py-3">
             <Warning size={14} className="text-amber-600 flex-shrink-0 mt-0.5" weight="fill" />
             <p className="text-xs text-amber-800">
@@ -289,7 +289,7 @@ export function TeamSection() {
         )}
 
         {/* Formulário de adição */}
-        {showForm && isAdmin && (
+        {showForm && currentRole === 'owner' && (
           <div className="border rounded-xl p-4 bg-muted/30 space-y-3">
             {/* Tabs: Link vs Manual */}
             <div className="flex gap-1 p-0.5 bg-muted rounded-lg">
@@ -453,14 +453,9 @@ export function TeamSection() {
             {members.map(m => {
               const isMe = m.id === user?.id
               const isOwner = m.role === 'owner'
-              // Admins podem alterar papel de qualquer não-owner (select só oferece member/admin, nunca owner)
-              const canChangeRole = isAdmin && !isOwner && !isMe && (
-                currentRole === 'owner' || currentRole === 'admin'
-              )
-              // Admins podem remover qualquer não-owner (inclusive outros admins)
-              const canRemove = isAdmin && !isOwner && !isMe && (
-                currentRole === 'owner' || currentRole === 'admin'
-              )
+              // Apenas o dono da org pode alterar papéis ou remover membros
+              const canChangeRole = !isOwner && !isMe && currentRole === 'owner'
+              const canRemove = !isOwner && !isMe && currentRole === 'owner'
 
               return (
                 <div
@@ -545,7 +540,7 @@ export function TeamSection() {
                   <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${ROLE_COLORS[inv.role]}`}>
                     {ROLE_LABELS[inv.role]}
                   </span>
-                  {isAdmin && (
+                  {currentRole === 'owner' && (
                     <button
                       onClick={() => cancelInvite(inv.id, inv.email)}
                       className="flex-shrink-0 p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
@@ -560,11 +555,11 @@ export function TeamSection() {
           </div>
         )}
 
-        {/* Info para membros (não-admin) */}
-        {!isAdmin && (
+        {/* Info para não-donos */}
+        {currentRole !== 'owner' && (
           <div className="py-4 text-center">
             <p className="text-sm text-muted-foreground">
-              Apenas administradores podem gerenciar membros da equipe.
+              Apenas o dono da organização pode gerenciar membros da equipe.
             </p>
           </div>
         )}
