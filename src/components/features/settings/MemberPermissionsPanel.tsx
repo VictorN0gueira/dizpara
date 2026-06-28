@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CircleNotch, Link, CreditCard, Lightning, Megaphone, ClipboardText } from '@phosphor-icons/react'
+import { CircleNotch, Link, CreditCard, Lightning, Megaphone, ClipboardText, Crosshair, Kanban, Calendar, Funnel, Export, Trash } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import type { DbOrgMember, PermissionKey } from '@/types/database'
 
@@ -37,6 +37,34 @@ const PERMISSION_GROUPS: Array<{
         icon: Lightning,
         memberDefault: false,
       },
+      {
+        key: 'can_access_radar',
+        label: 'Radar',
+        description: 'Monitorar oportunidades de negócio',
+        icon: Crosshair,
+        memberDefault: true,
+      },
+      {
+        key: 'can_access_pipeline',
+        label: 'Pipeline',
+        description: 'Visualizar e mover leads no kanban',
+        icon: Kanban,
+        memberDefault: true,
+      },
+      {
+        key: 'can_access_calendar',
+        label: 'Calendário',
+        description: 'Ver e gerenciar agendamentos',
+        icon: Calendar,
+        memberDefault: true,
+      },
+      {
+        key: 'can_access_smart_lists',
+        label: 'Listas Inteligentes',
+        description: 'Criar e usar segmentações de leads',
+        icon: Funnel,
+        memberDefault: true,
+      },
     ],
   },
   {
@@ -58,9 +86,28 @@ const PERMISSION_GROUPS: Array<{
       },
     ],
   },
+  {
+    label: 'Ações em leads',
+    items: [
+      {
+        key: 'can_export_leads',
+        label: 'Exportar leads',
+        description: 'Baixar leads em CSV',
+        icon: Export,
+        memberDefault: false,
+      },
+      {
+        key: 'can_delete_leads',
+        label: 'Excluir leads',
+        description: 'Deletar leads individualmente ou em massa',
+        icon: Trash,
+        memberDefault: false,
+      },
+    ],
+  },
 ]
 
-function effectiveDefault(key: PermissionKey, role: string, memberDefault: boolean): boolean {
+function effectiveDefault(role: string, memberDefault: boolean): boolean {
   if (role === 'admin') return true
   return memberDefault
 }
@@ -72,7 +119,7 @@ function buildInitialState(member: DbOrgMember): Record<PermissionKey, boolean> 
       const explicit = member.permissions?.[item.key]
       result[item.key] = explicit !== undefined
         ? explicit
-        : effectiveDefault(item.key, member.role, item.memberDefault)
+        : effectiveDefault(member.role, item.memberDefault)
     }
   }
   return result

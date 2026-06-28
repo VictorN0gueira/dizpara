@@ -652,7 +652,7 @@ function SortDropdown({ value, onChange }: { value: string; onChange: (v: 'recen
 }
 
 export default function LeadsPage() {
-  const { org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg, isAdmin } = useOrg()
+  const { org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg, isAdmin, hasPermission } = useOrg()
   const { user } = useAuth()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
@@ -1619,6 +1619,7 @@ export default function LeadsPage() {
               </div>
             )}
 
+            {hasPermission('can_export_leads') && (
             <Button
               variant="outline"
               size="sm"
@@ -1640,6 +1641,7 @@ export default function LeadsPage() {
                 : `Exportar CSV${total > 0 ? ` (${total.toLocaleString('pt-BR')})` : ''}`
               }
             </Button>
+            )}
             </div>{/* end flex-wrap filters row */}
           </div>
 
@@ -1714,6 +1716,7 @@ export default function LeadsPage() {
                   <Tag size={13} />
                   Remover tag
                 </Button>
+                {hasPermission('can_delete_leads') && (
                 <Button
                   variant="destructive"
                   size="sm"
@@ -1728,6 +1731,7 @@ export default function LeadsPage() {
                   <Trash size={13} />
                   Excluir
                 </Button>
+                )}
                 <button onClick={() => setSelected(new Set())} className="ml-1 text-muted-foreground hover:text-foreground">
                   <X size={16} />
                 </button>
@@ -1839,12 +1843,12 @@ export default function LeadsPage() {
                     onView={() => setViewingLead(lead)}
                     onEdit={() => setEditingLead(lead)}
                     onToggleFavorite={() => toggleFavMutation.mutate(lead.id)}
-                    onDelete={() => confirm({
+                    onDelete={hasPermission('can_delete_leads') ? () => confirm({
                       title: `Excluir "${lead.name}"?`,
                       description: 'Esta ação não pode ser desfeita.',
                       confirmLabel: 'Excluir',
                       onConfirm: () => deleteMutation.mutate([lead.id]),
-                    })}
+                    }) : undefined}
                   />
                 ))}
               </div>
@@ -2044,7 +2048,7 @@ function LeadRow({
   onToggle: () => void
   onView: () => void
   onEdit: () => void
-  onDelete: () => void
+  onDelete?: () => void
   onToggleFavorite: () => void
 }) {
   const s = statusConfig[lead.status]
@@ -2187,6 +2191,7 @@ function LeadRow({
         >
           <PencilSimple size={14} />
         </button>
+        {onDelete && (
         <button
           onClick={onDelete}
           className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
@@ -2194,6 +2199,7 @@ function LeadRow({
         >
           <Trash size={14} />
         </button>
+        )}
       </div>
     </div>
   )

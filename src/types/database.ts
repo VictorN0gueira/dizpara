@@ -83,6 +83,12 @@ export type PermissionKey =
   | 'can_access_automations'
   | 'can_manage_campaigns'
   | 'can_manage_forms'
+  | 'can_access_radar'
+  | 'can_access_pipeline'
+  | 'can_access_calendar'
+  | 'can_access_smart_lists'
+  | 'can_export_leads'
+  | 'can_delete_leads'
 
 export interface DbProfile {
   id: string

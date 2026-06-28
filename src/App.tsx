@@ -200,13 +200,6 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
-function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
-  const { isAdmin, loading } = useOrg()
-  if (loading) return <AppLoadingScreen />
-  if (!isAdmin) return <Navigate to="/dashboard" replace />
-  return <>{children}</>
-}
-
 function PermissionRoute({ permissionKey, children }: { permissionKey: import('@/types/database').PermissionKey; children: React.ReactNode }) {
   const { hasPermission, loading } = useOrg()
   if (loading) return <AppLoadingScreen />
@@ -272,14 +265,14 @@ export default function App() {
         >
           <Route path="/dashboard" element={<Suspense fallback={<PageLoadingFallback />}><DashboardPage /></Suspense>} />
           <Route path="/leads" element={<Suspense fallback={<PageLoadingFallback />}><LeadsPage /></Suspense>} />
-          <Route path="/radar" element={<Suspense fallback={<PageLoadingFallback />}><RadarPage /></Suspense>} />
-          <Route path="/pipeline" element={<Suspense fallback={<PageLoadingFallback />}><PipelinePage /></Suspense>} />
+          <Route path="/radar" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_radar"><RadarPage /></PermissionRoute></Suspense>} />
+          <Route path="/pipeline" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_pipeline"><PipelinePage /></PermissionRoute></Suspense>} />
           <Route path="/groups" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupsPage /></Suspense>} />
           <Route path="/groups/:id" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupDetailPage /></Suspense>} />
-          <Route path="/smart-lists" element={<Suspense fallback={<PageLoadingFallback />}><SmartListsPage /></Suspense>} />
+          <Route path="/smart-lists" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_smart_lists"><SmartListsPage /></PermissionRoute></Suspense>} />
           <Route path="/campaigns" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns"><CampaignsPage /></PermissionRoute></Suspense>} />
           <Route path="/campaigns/:id" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns"><CampaignDetailPage /></PermissionRoute></Suspense>} />
-          <Route path="/calendar" element={<Suspense fallback={<PageLoadingFallback />}><CalendarPage /></Suspense>} />
+          <Route path="/calendar" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_calendar"><CalendarPage /></PermissionRoute></Suspense>} />
           <Route path="/connections" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_connections"><ConnectionsPage /></PermissionRoute></Suspense>} />
           <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_billing"><BillingPage /></PermissionRoute></Suspense>} />
           <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />

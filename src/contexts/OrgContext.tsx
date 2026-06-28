@@ -324,7 +324,14 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     const explicit = perms[key]
     if (explicit !== undefined) return explicit
     if (currentRole === 'admin') return true
-    return key === 'can_manage_campaigns' || key === 'can_manage_forms'
+    return (
+      key === 'can_manage_campaigns' ||
+      key === 'can_manage_forms' ||
+      key === 'can_access_radar' ||
+      key === 'can_access_pipeline' ||
+      key === 'can_access_calendar' ||
+      key === 'can_access_smart_lists'
+    )
   }
 
   return (
