@@ -356,7 +356,7 @@ const testimonials = [
     segment: 'Saúde & Bem-estar',
     quote: 'Uso o DizPara para enviar novidades e dicas de saúde para os meus pacientes por WhatsApp. É simples, rápido e a taxa de leitura é muito maior do que qualquer e-mail. Meus pacientes adoram e o engajamento melhorou muito.',
     stars: 5,
-    logo: '/logos/logo-juliagabrielly.svg',
+    logo: '',
     logoBg: '#e8f5f0',
   },
 ]
@@ -639,12 +639,13 @@ function ScrollTopButton() {
 // ─── Testimonial avatar with React-controlled fallback (avoids DOM mutation) ──
 function TestimonialAvatar({ logo, logoBg, name, company }: { logo: string; logoBg: string; name: string; company: string }) {
   const [failed, setFailed] = useState(false)
+  const showFallback = !logo || failed
   return (
     <div
       className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden border border-border/40"
-      style={{ background: failed ? 'linear-gradient(135deg, #0A0A93, #09C0E0)' : logoBg }}
+      style={{ background: showFallback ? 'linear-gradient(135deg, #0A0A93, #09C0E0)' : logoBg }}
     >
-      {failed ? (
+      {showFallback ? (
         <span style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>{name.charAt(0)}</span>
       ) : (
         <img
