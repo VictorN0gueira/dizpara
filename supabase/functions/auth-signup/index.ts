@@ -92,7 +92,7 @@ Deno.serve(async (req: Request) => {
       'Content-Type': 'application/json',
       'apikey': Deno.env.get('SUPABASE_ANON_KEY')!,
     },
-    body: JSON.stringify({ email, password, data: { name, company } }),
+    body: JSON.stringify({ email, password, data: { name, company_name: company } }),
   })
 
   const authData = await authRes.json()
