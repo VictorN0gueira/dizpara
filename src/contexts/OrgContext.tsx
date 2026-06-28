@@ -183,6 +183,25 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     return () => { ignore = true }
   }, [user, tick])
 
+  // Realtime — atualiza permissões do perfil em tempo real
+  // Necessário para que um membro veja mudanças de permissão imediatamente,
+  // sem precisar recarregar, quando o dono altera via painel de permissões.
+  useEffect(() => {
+    if (!user?.id) return
+    const channel = supabase
+      .channel(`profile-perms-${user.id}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'profiles',
+        filter: `id=eq.${user.id}`,
+      }, (payload) => {
+        setProfile(prev => prev ? { ...prev, ...(payload.new as DbProfile) } : payload.new as DbProfile)
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [user?.id])
+
   // Realtime — mantém org e subscription sincronizados sem reload
   // Crítico para: troca de plano via Stripe, downgrade/upgrade, grace period
   useEffect(() => {

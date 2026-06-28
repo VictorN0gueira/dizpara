@@ -5,28 +5,35 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
+import { useOrg } from '@/contexts/OrgContext'
 import { cn } from '@/lib/utils'
 import { createPortal } from 'react-dom'
+import type { PermissionKey } from '@/types/database'
 
 interface MobileDrawerProps {
   open: boolean
   onClose: () => void
 }
 
-const secondaryItems = [
-  { label: 'Automações',  href: '/automations',  icon: Robot },
-  { label: 'Calendário',  href: '/calendar',     icon: CalendarBlank },
+const allSecondaryItems: Array<{ label: string; href: string; icon: React.ElementType; permissionKey?: PermissionKey }> = [
+  { label: 'Automações',  href: '/automations',  icon: Robot,          permissionKey: 'can_access_automations' },
+  { label: 'Calendário',  href: '/calendar',     icon: CalendarBlank,  permissionKey: 'can_access_calendar' },
   { label: 'Grupos',      href: '/groups',       icon: UsersThree },
-  { label: 'Smart Lists', href: '/smart-lists',  icon: Funnel },
-  { label: 'Formulários', href: '/forms',        icon: FileText },
-  { label: 'Conexões',    href: '/connections',  icon: PlugsConnected },
-  { label: 'Planos',      href: '/billing',      icon: CreditCard },
+  { label: 'Smart Lists', href: '/smart-lists',  icon: Funnel,         permissionKey: 'can_access_smart_lists' },
+  { label: 'Formulários', href: '/forms',        icon: FileText,       permissionKey: 'can_manage_forms' },
+  { label: 'Conexões',    href: '/connections',  icon: PlugsConnected, permissionKey: 'can_access_connections' },
+  { label: 'Planos',      href: '/billing',      icon: CreditCard,     permissionKey: 'can_access_billing' },
   { label: 'Config.',     href: '/settings',     icon: Gear },
 ]
 
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
   const { user } = useAuth()
+  const { hasPermission } = useOrg()
   const navigate = useNavigate()
+
+  const visibleItems = allSecondaryItems.filter(item =>
+    item.permissionKey === undefined || hasPermission(item.permissionKey)
+  )
 
   async function handleSignOut() {
     onClose()
@@ -66,7 +73,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
         </div>
 
         <div className="grid grid-cols-4 gap-2 mb-4">
-          {secondaryItems.map((item) => (
+          {visibleItems.map((item) => (
             <NavLink
               key={item.href}
               to={item.href}

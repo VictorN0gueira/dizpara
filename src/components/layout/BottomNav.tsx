@@ -1,22 +1,29 @@
 import { NavLink } from 'react-router-dom'
 import { ChartBar, Users, Kanban, MegaphoneSimple, List } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
+import { useOrg } from '@/contexts/OrgContext'
+import type { PermissionKey } from '@/types/database'
 
 interface BottomNavProps {
   onMoreClick: () => void
 }
 
-const mainItems = [
+const allMainItems: Array<{ label: string; href: string; icon: React.ElementType; permissionKey?: PermissionKey }> = [
   { label: 'Dashboard', href: '/dashboard', icon: ChartBar },
   { label: 'Leads',     href: '/leads',     icon: Users },
-  { label: 'Pipeline',  href: '/pipeline',  icon: Kanban },
-  { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple },
+  { label: 'Pipeline',  href: '/pipeline',  icon: Kanban,          permissionKey: 'can_access_pipeline' },
+  { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple, permissionKey: 'can_manage_campaigns' },
 ]
 
 export function BottomNav({ onMoreClick }: BottomNavProps) {
+  const { hasPermission } = useOrg()
+  const visibleItems = allMainItems.filter(item =>
+    item.permissionKey === undefined || hasPermission(item.permissionKey)
+  )
+
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white dark:bg-zinc-950 border-t border-zinc-200 dark:border-zinc-800 flex items-stretch h-16">
-      {mainItems.map((item) => (
+      {visibleItems.map((item) => (
         <NavLink
           key={item.href}
           to={item.href}

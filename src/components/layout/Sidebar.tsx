@@ -32,11 +32,13 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
 import { Logo } from '@/components/ui/Logo'
 import { prefetchRoute } from '@/lib/prefetchRoutes'
+import type { PermissionKey } from '@/types/database'
 
 interface NavItem {
   label: string
   href: string
   icon: React.ElementType
+  permissionKey?: PermissionKey
 }
 
 interface NavGroup {
@@ -56,27 +58,27 @@ const navGroups: NavGroup[] = [
     label: 'Prospecção',
     items: [
       { label: 'Leads', href: '/leads', icon: Users },
-      { label: 'Radar', href: '/radar', icon: Broadcast },
-      { label: 'Pipeline', href: '/pipeline', icon: Kanban },
+      { label: 'Radar', href: '/radar', icon: Broadcast, permissionKey: 'can_access_radar' },
+      { label: 'Pipeline', href: '/pipeline', icon: Kanban, permissionKey: 'can_access_pipeline' },
       { label: 'Favoritos', href: '/leads?fav=true', icon: Star },
       { label: 'Grupos', href: '/groups', icon: UsersThree },
-      { label: 'Smart Lists', href: '/smart-lists', icon: Funnel },
-      { label: 'Formulários', href: '/forms', icon: FileText },
+      { label: 'Smart Lists', href: '/smart-lists', icon: Funnel, permissionKey: 'can_access_smart_lists' },
+      { label: 'Formulários', href: '/forms', icon: FileText, permissionKey: 'can_manage_forms' },
     ],
   },
   {
     label: 'Campanhas',
     items: [
-      { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple },
-      { label: 'Calendário', href: '/calendar', icon: CalendarBlank },
-      { label: 'Automações', href: '/automations', icon: Robot },
+      { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple, permissionKey: 'can_manage_campaigns' },
+      { label: 'Calendário', href: '/calendar', icon: CalendarBlank, permissionKey: 'can_access_calendar' },
+      { label: 'Automações', href: '/automations', icon: Robot, permissionKey: 'can_access_automations' },
     ],
   },
   {
     label: 'Sistema',
     items: [
-      { label: 'Conexões', href: '/connections', icon: PlugsConnected },
-      { label: 'Planos', href: '/billing', icon: CreditCard },
+      { label: 'Conexões', href: '/connections', icon: PlugsConnected, permissionKey: 'can_access_connections' },
+      { label: 'Planos', href: '/billing', icon: CreditCard, permissionKey: 'can_access_billing' },
       { label: 'Configurações', href: '/settings', icon: Gear },
     ],
   },
@@ -121,7 +123,7 @@ export default function Sidebar() {
     }
   })
   const location = useLocation()
-  const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan, isAdmin } = useOrg()
+  const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan, isAdmin, hasPermission } = useOrg()
   const { user } = useAuth()
   const { data: isPlatformAdmin } = usePlatformAdmin()
 
@@ -160,16 +162,13 @@ export default function Sidebar() {
     enabled: !!org?.id && isAdmin,
   })
   const whatsappConnected = whatsappStatus?.connected ?? null
-  // Members (vendedores) não veem Planos, Conexões nem painel Admin
+  // Filtra itens do menu com base nas permissões granulares do usuário.
+  // Itens sem permissionKey são sempre visíveis (Dashboard, Leads, Grupos, Config.).
   const filteredNavGroups = navGroups.map(group => ({
     ...group,
-    items: group.items.filter(item => {
-      if (!isAdmin && item.href === '/billing') return false
-      if (!isAdmin && item.href === '/connections') return false
-      if (!isAdmin && item.href === '/automations') return false
-      // Settings é visível para todos — vendedor acessa perfil/avatar lá
-      return true
-    }),
+    items: group.items.filter(item =>
+      item.permissionKey === undefined || hasPermission(item.permissionKey)
+    ),
   }))
   const groups = isPlatformAdmin ? [...filteredNavGroups, adminGroup] : filteredNavGroups
 
