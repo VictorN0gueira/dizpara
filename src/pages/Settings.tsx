@@ -547,7 +547,7 @@ function LgpdExportSection() {
 
 export default function SettingsPage() {
   const { user, signOut } = useAuth()
-  const { org, refetch, isAdmin } = useOrg()
+  const { org, refetch, currentRole } = useOrg()
   const { confirm, dialog } = useAlertDialog()
   const qc = useQueryClient()
 
@@ -822,7 +822,7 @@ export default function SettingsPage() {
             </form>
           </SettingRow>
 
-          <SettingRow label="Segmento de atuação" description={isAdmin ? "Usado para sugerir templates e personalizar sua experiência. Você pode alterar quando quiser." : "Definido pelo administrador da conta."}>
+          <SettingRow label="Segmento de atuação" description={currentRole === 'owner' ? "Usado para sugerir templates e personalizar sua experiência. Você pode alterar quando quiser." : "Definido pelo dono da conta."}>
             <div className="space-y-2">
               <div className="flex flex-wrap gap-2">
                 {NICHES.map(({ key, label, Icon }) => {
@@ -831,13 +831,13 @@ export default function SettingsPage() {
                     <button
                       key={key}
                       type="button"
-                      disabled={!isAdmin || nicheSaving}
-                      onClick={() => isAdmin && saveNiche(key)}
+                      disabled={currentRole !== 'owner' || nicheSaving}
+                      onClick={() => currentRole === 'owner' && saveNiche(key)}
                       className={[
                         'flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50',
                         active
                           ? 'bg-brand-blue text-white border-brand-blue'
-                          : isAdmin
+                          : currentRole === 'owner'
                             ? 'bg-background border-border hover:border-brand-blue hover:text-brand-blue'
                             : 'bg-background border-border cursor-default',
                       ].join(' ')}
@@ -854,8 +854,8 @@ export default function SettingsPage() {
               {!currentNiche && (
                 <p className="text-xs text-muted-foreground">Nenhum segmento selecionado.</p>
               )}
-              {!isAdmin && (
-                <p className="text-xs text-muted-foreground">Apenas administradores podem alterar o segmento.</p>
+              {currentRole !== 'owner' && (
+                <p className="text-xs text-muted-foreground">Apenas o dono da organização pode alterar o segmento.</p>
               )}
             </div>
           </SettingRow>
@@ -872,8 +872,8 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Empresa — apenas admins */}
-      {isAdmin && <div className="bg-card border rounded-2xl overflow-hidden">
+      {/* Empresa — apenas dono */}
+      {currentRole === 'owner' && <div className="bg-card border rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b">
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Empresa</p>
         </div>
@@ -902,14 +902,14 @@ export default function SettingsPage() {
       {/* Equipe */}
       <TeamSection />
 
-      {/* Campos Personalizados — apenas admins */}
-      {isAdmin && <CustomFieldsSection />}
+      {/* Campos Personalizados — apenas dono */}
+      {currentRole === 'owner' && <CustomFieldsSection />}
 
-      {/* Tags — apenas admins */}
-      {isAdmin && <TagsSection />}
+      {/* Tags — apenas dono */}
+      {currentRole === 'owner' && <TagsSection />}
 
-      {/* Lead Scoring — apenas admins */}
-      {isAdmin && <LeadScoringSection />}
+      {/* Lead Scoring — apenas dono */}
+      {currentRole === 'owner' && <LeadScoringSection />}
 
       {/* Segurança */}
       <div className="bg-card border rounded-2xl overflow-hidden">
@@ -932,17 +932,17 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Retenção de Dados — apenas admins */}
-      {isAdmin && <DataRetentionSection />}
+      {/* Retenção de Dados — apenas dono */}
+      {currentRole === 'owner' && <DataRetentionSection />}
 
-      {/* Histórico de Atividades — apenas admins */}
-      {isAdmin && <ActivityLogSection />}
+      {/* Histórico de Atividades — apenas dono */}
+      {currentRole === 'owner' && <ActivityLogSection />}
 
       {/* LGPD — Portabilidade de dados (visível para todos os membros) */}
       <LgpdExportSection />
 
-      {/* Zona de risco — apenas admins */}
-      {isAdmin && <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">
+      {/* Zona de risco — apenas dono */}
+      {currentRole === 'owner' && <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b border-destructive/10 bg-destructive/5">
           <p className="text-xs font-semibold text-destructive uppercase tracking-wider">Zona de risco</p>
         </div>
