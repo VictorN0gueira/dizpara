@@ -447,16 +447,38 @@ async function handleConnectionUpdate(
   const newStatus = statusMap[state.toLowerCase()]
   if (!newStatus) return
 
+  const { data: inst } = await supabase
+    .from('whatsapp_instances')
+    .select('org_id, instance_name, status')
+    .eq('id', instanceId)
+    .maybeSingle()
+
   const update: Record<string, unknown> = { status: newStatus }
   if (newStatus === 'disconnected') {
     update.qr_code = null
     update.phone_number = null
+    // Alinha com check-whatsapp-status/manage-whatsapp-instance, que já
+    // limpam webhook_registered ao desconectar.
+    update.webhook_registered = false
   }
 
   await supabase
     .from('whatsapp_instances')
     .update(update)
     .eq('id', instanceId)
+
+  // Notifica o usuário só na transição PARA desconectado (evita spam se o
+  // mesmo evento chegar mais de uma vez) — antes a queda era silenciosa até
+  // o usuário abrir Conexões ou disparar uma campanha.
+  if (newStatus === 'disconnected' && inst && inst.status !== 'disconnected') {
+    await supabase.from('notifications').insert({
+      org_id: inst.org_id,
+      title: `WhatsApp "${inst.instance_name}" desconectado`,
+      body: `A instância "${inst.instance_name}" caiu. Reconecte em "Conexões" para continuar enviando mensagens.`,
+      type: 'error',
+      link: '/connections',
+    })
+  }
 
   console.log(`Instance ${instanceId} status updated to ${newStatus} (state: ${state})`)
 }
