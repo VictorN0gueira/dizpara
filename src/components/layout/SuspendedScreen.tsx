@@ -31,10 +31,10 @@ export function SuspendedScreen({ reason }: Props) {
             Entre em contato para regularizar:
           </p>
           <a
-            href="mailto:contabil.ia@contadordepadaria.com.br"
+            href="mailto:contato@vnone.com.br"
             className="text-sm text-brand-cyan hover:underline font-medium"
           >
-            contabil.ia@contadordepadaria.com.br
+            contato@vnone.com.br
           </a>
         </div>
         <Button variant="outline" className="w-full bg-white/5 border-white/20 text-white hover:bg-white/10" onClick={signOut}>
