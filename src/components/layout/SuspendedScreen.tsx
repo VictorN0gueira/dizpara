@@ -17,7 +17,7 @@ export function SuspendedScreen({ reason }: Props) {
         <div>
           <h1 className="text-xl font-bold mb-2">Conta suspensa</h1>
           <p className="text-sm text-white/70">
-            Sua conta foi suspensa por um administrador da plataforma.
+            Sua conta foi suspensa e o acesso está temporariamente bloqueado.
           </p>
         </div>
         {reason && (

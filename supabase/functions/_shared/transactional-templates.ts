@@ -237,7 +237,7 @@ export function accountSuspendedTemplate(opts: {
 }): { subject: string; html: string } {
   const body = `
     <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
-      Olá <strong>${escapeHtml(opts.userName)}</strong>. Sua conta no DizPara foi <strong>suspensa por um administrador da plataforma</strong> e o acesso está temporariamente bloqueado.
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Sua conta no DizPara foi <strong>suspensa</strong> e o acesso está temporariamente bloqueado.
     </p>
     <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3f2;border:1px solid #fecdca;border-radius:12px;margin:0 0 24px">
       <tr><td style="padding:18px 22px">
