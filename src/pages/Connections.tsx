@@ -1056,6 +1056,10 @@ function WhatsAppSection() {
       if (attempts > MAX) {
         clearInterval(pollingIntervalRef.current!)
         pollingIntervalRef.current = null
+        // Sem isso, o painel ficava em "Aguardando conexão..." pra sempre,
+        // sem nenhum aviso — o usuário não sabia que o polling tinha parado.
+        setQrState(null)
+        toast.error('Tempo esgotado aguardando a leitura do QR Code. Tente conectar novamente.')
         return
       }
       try {
