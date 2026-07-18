@@ -42,7 +42,7 @@ Deno.serve(async (req: Request) => {
   // Validar segredo compartilhado — bloqueia chamadas diretas ao Supabase
   // que bypassam o Cloudflare (bots que leram a URL do supabase.co diretamente)
   const appKey = req.headers.get('x-app-key') ?? ''
-  if (APP_SECRET && appKey !== APP_SECRET) {
+  if (!APP_SECRET || appKey !== APP_SECRET) {
     return json({ error: 'Unauthorized' }, 401, origin)
   }
 

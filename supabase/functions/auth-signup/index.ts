@@ -32,7 +32,7 @@ Deno.serve(async (req: Request) => {
 
   // Validar segredo compartilhado — bloqueia chamadas diretas ao Supabase
   const appKey = req.headers.get('x-app-key') ?? ''
-  if (APP_SECRET && appKey !== APP_SECRET) {
+  if (!APP_SECRET || appKey !== APP_SECRET) {
     return json({ error: 'Unauthorized' }, 401, origin)
   }
 
