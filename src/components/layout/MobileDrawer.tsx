@@ -3,7 +3,6 @@ import {
   Robot, CalendarBlank, UsersThree, Funnel, FileText,
   PlugsConnected, CreditCard, Gear, SignOut, X,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
 import { cn } from '@/lib/utils'
@@ -27,7 +26,7 @@ const allSecondaryItems: Array<{ label: string; href: string; icon: React.Elemen
 ]
 
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
-  const { user } = useAuth()
+  const { user, signOut } = useAuth()
   const { hasPermission } = useOrg()
   const navigate = useNavigate()
 
@@ -37,8 +36,11 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
 
   async function handleSignOut() {
     onClose()
-    await supabase.auth.signOut()
-    navigate('/login')
+    // Usa o signOut do AuthContext (limpa React Query cache + canais Realtime),
+    // nao supabase.auth.signOut() direto — senao o cache/Realtime do usuario
+    // anterior persistia ate um reload.
+    await signOut()
+    navigate('/auth')
   }
 
   const displayName = (user?.user_metadata?.name as string | undefined) ?? user?.email ?? ''
