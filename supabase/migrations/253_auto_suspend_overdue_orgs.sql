@@ -38,6 +38,7 @@ declare
   v_request_id     bigint;
   v_payload        jsonb;
   v_has_admin      boolean;
+  v_secrets_ok     boolean;
   v_reason         text := 'Suspensa automaticamente por inadimplência (mais de 14 dias sem pagamento desde o fim do período de tolerância)';
 begin
   select decrypted_secret into v_url
@@ -45,8 +46,13 @@ begin
   select decrypted_secret into v_internal_token
   from vault.decrypted_secrets where name = 'internal_function_token' limit 1;
 
-  if v_url is null or v_internal_token is null or length(v_url) = 0 or length(v_internal_token) = 0 then
-    raise exception 'Vault secret "transactional_url" ou "internal_function_token" ausente. Crie via vault.create_secret(...)';
+  v_secrets_ok := (v_url is not null and v_internal_token is not null and length(v_url) > 0 and length(v_internal_token) > 0);
+
+  if not v_secrets_ok then
+    -- Nao aborta o cron: suspender orgs inadimplentes eh a acao de negocio
+    -- principal e nao pode ficar bloqueada por uma dependencia de notificacao.
+    -- Loud em log via WARNING, mas o loop abaixo segue suspendendo normalmente.
+    raise warning 'Vault secret "transactional_url" ou "internal_function_token" ausente. Crie via vault.create_secret(...)';
   end if;
 
   for v_sub in
@@ -78,24 +84,30 @@ begin
         suspended_by = null
     where id = v_sub.org_id;
 
-    v_payload := jsonb_build_object(
-      'type', 'account_suspended',
-      'org_id', v_sub.org_id,
-      'reason', v_reason
-    );
+    if v_secrets_ok then
+      v_payload := jsonb_build_object(
+        'type', 'account_suspended',
+        'org_id', v_sub.org_id,
+        'reason', v_reason
+      );
 
-    select net.http_post(
-      url := v_url,
-      headers := jsonb_build_object(
-        'Content-Type', 'application/json',
-        'X-Internal-Token', v_internal_token
-      ),
-      body := v_payload,
-      timeout_milliseconds := 15000
-    ) into v_request_id;
+      select net.http_post(
+        url := v_url,
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'X-Internal-Token', v_internal_token
+        ),
+        body := v_payload,
+        timeout_milliseconds := 15000
+      ) into v_request_id;
 
-    org_id := v_sub.org_id;
-    sent := v_request_id is not null;
+      org_id := v_sub.org_id;
+      sent := v_request_id is not null;
+    else
+      org_id := v_sub.org_id;
+      sent := false;
+    end if;
+
     return next;
   end loop;
 
