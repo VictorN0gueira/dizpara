@@ -187,28 +187,24 @@ Deno.serve(async (req) => {
 
   // ── Idempotencia: dedup por event.id ─────────────────────────────────────
   // Stripe pode reentregar o mesmo evento (delivery_attempts > 1) quando nosso
-  // 200 demora ou perde rede. Se ja processamos, retorna 200 sem rodar de novo.
+  // 200 demora ou perde rede. Verifica ANTES de processar; so MARCA como
+  // processado DEPOIS que o switch completar sem erro (ver insert apos o
+  // switch). Assim, uma falha de DB no meio do processamento (ex.: :410/:428)
+  // retorna antes do insert e o Stripe pode reentregar o evento, em vez dele
+  // ficar marcado 'duplicate' para sempre sem nunca ter sido aplicado.
   // Tabela criada na migration 034.
+  const eventKey = `event:${event.id}`
   {
-    const eventKey = `event:${event.id}`
-    const { error: dedupErr } = await supabase
+    const { data: alreadyProcessed } = await supabase
       .from('stripe_processed_events')
-      .insert({
-        event_key: eventKey,
-        metadata: { type: event.type, livemode: event.livemode },
+      .select('event_key')
+      .eq('event_key', eventKey)
+      .maybeSingle()
+    if (alreadyProcessed) {
+      console.log(`[stripe-webhook] event ${event.id} ja processado — skip`)
+      return new Response(JSON.stringify({ received: true, duplicate: true }), {
+        headers: { 'Content-Type': 'application/json' },
       })
-    if (dedupErr) {
-      // Unique violation -> ja processou este event antes. Responde 200 pro
-      // Stripe parar de reentregar.
-      if (dedupErr.code === '23505') {
-        console.log(`[stripe-webhook] event ${event.id} ja processado — skip`)
-        return new Response(JSON.stringify({ received: true, duplicate: true }), {
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      // Outro erro de DB — loga mas processa mesmo assim (melhor reentregar
-      // do que ignorar uma compra de verdade)
-      console.error(`[stripe-webhook] dedup insert error nao-unique:`, dedupErr)
     }
   }
 
@@ -878,6 +874,18 @@ Deno.serve(async (req) => {
       })
       console.log(`[stripe-webhook] trial_will_end notificação enviada para org ${existing.org_id}`)
       break
+    }
+  }
+
+  // Marca como processado somente apos o switch completar sem erro. Falhas de
+  // DB dentro dos cases (ver :410/:428) retornam antes de chegar aqui, entao
+  // o evento nunca e marcado 'duplicate' e o Stripe pode reentrega-lo.
+  {
+    const { error: dedupErr } = await supabase
+      .from('stripe_processed_events')
+      .insert({ event_key: eventKey, metadata: { type: event.type, livemode: event.livemode } })
+    if (dedupErr && dedupErr.code !== '23505') {
+      console.error(`[stripe-webhook] dedup insert error apos processamento:`, dedupErr)
     }
   }
 
