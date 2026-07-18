@@ -8,7 +8,11 @@ const CORS = {
 
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://evo.vnone.com.br').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
-const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? ''
+// Mesmo fallback usado em whatsapp-webhook: se so EVOLUTION_API_KEY estiver
+// configurada (sem EVOLUTION_WEBHOOK_SECRET), o webhook e registrado com o
+// mesmo valor que a funcao whatsapp-webhook aceita — evita registrar sem
+// token quando ha um secret valido disponivel via fallback.
+const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL_BASE = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 
 function buildWebhookUrl(): string {
