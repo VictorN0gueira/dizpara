@@ -266,6 +266,37 @@ export function accountSuspendedTemplate(opts: {
   }
 }
 
+// ─── 3c. CONTA REATIVADA (pagamento recuperado automaticamente) ───
+export function accountReactivatedTemplate(opts: {
+  userName: string
+}): { subject: string; html: string } {
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Seu pagamento foi confirmado e sua conta no DizPara foi <strong>reativada automaticamente</strong>.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0;color:#166534;font-size:15px;font-weight:600">Acesso liberado — pode usar normalmente</p>
+      </td></tr>
+    </table>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Todos os seus dados e configurações foram preservados durante o período de suspensão.
+    </p>
+  `
+
+  return {
+    subject: `Sua conta foi reativada — DizPara`,
+    html: wrap({
+      preheader: `Pagamento confirmado — acesso à sua conta liberado novamente.`,
+      heading: `Conta reativada`,
+      bodyHtml: body,
+      ctaLabel: 'Acessar o DizPara',
+      ctaUrl: `${APP_URL}/dashboard`,
+      accent: 'lime',
+    }),
+  }
+}
+
 // ─── 4. COMPRA DE PACOTE EXTRA DE LEADS ────────────────────────────
 export function topupPurchaseTemplate(opts: {
   userName: string
