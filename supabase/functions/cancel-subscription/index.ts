@@ -113,13 +113,15 @@ Deno.serve(async (req) => {
     }
   }
 
-  const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
-
   // Busca a subscription no Stripe para obter o período e último pagamento.
-  // CRÍTICO: Qualquer falha aqui (outage, timeout) reverteria o lock 'canceling'
-  // sem este try-catch, deixando a org permanentemente bloqueada.
+  // CRÍTICO: Qualquer falha aqui (secret ausente, outage, timeout) reverteria o
+  // lock 'canceling' sem este try-catch, deixando a org permanentemente bloqueada.
+  // A construção do cliente Stripe entra no mesmo try — um throw síncrono do SDK
+  // (ex.: secret ausente/inválida) não deve escapar sem reverter o lock.
   let stripeSub: Stripe.Subscription & { latest_invoice?: (Stripe.Invoice & { payment_intent: Stripe.PaymentIntent | null }) | null }
+  let stripe: Stripe
   try {
+    stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
     stripeSub = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id, {
       expand: ['latest_invoice.payment_intent'],
     }) as typeof stripeSub
