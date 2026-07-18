@@ -83,8 +83,13 @@ async function resolvePhotoUrl(
 
     if (uploadErr) return null
 
-    const { data: urlData } = svcClient.storage.from('lead-photos').getPublicUrl(fileName)
-    return urlData?.publicUrl ?? null
+    // getPublicUrl() do SDK constrói a URL a partir do SUPABASE_URL com que o
+    // client foi criado — nesta função é a URL INTERNA do Docker (kong:8000),
+    // usada function-to-Kong. Isso gera um link que só resolve dentro do
+    // container e nunca carrega no navegador. Usa SUPABASE_PUBLIC_URL (o
+    // domínio público) pra montar a URL manualmente.
+    const publicBase = (Deno.env.get('SUPABASE_PUBLIC_URL') ?? SUPABASE_URL_ENV).replace(/\/$/, '')
+    return `${publicBase}/storage/v1/object/public/lead-photos/${fileName}`
   } catch {
     return null
   }
