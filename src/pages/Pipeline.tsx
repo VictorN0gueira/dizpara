@@ -1,5 +1,6 @@
 ﻿import { useState, useEffect, useCallback } from 'react'
 import { useQueryClient, useQuery } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { MagnifyingGlass, Gear, UserPlus } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
@@ -167,7 +168,13 @@ export default function Pipeline() {
 
   const moveLead = useCallback(async (lead: DbLead, newStatus: LeadStatus) => {
     const oldStatus = lead.status
-    await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id)
+    const { error } = await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id)
+    if (error) {
+      // Sem isso, o card "voltava" silenciosamente pra coluna original em
+      // falha de RLS/rede — o invalidateQueries refaz o fetch e reverte a
+      // UI sem nenhuma explicação pro usuário.
+      toast.error('Não foi possível mover o lead. Tente novamente.')
+    }
     invalidateLeads(qc)
     // Invalida as colunas afetadas especificamente
     qc.invalidateQueries({ queryKey: ['pipeline', org?.id, oldStatus] })
