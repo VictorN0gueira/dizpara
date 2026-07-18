@@ -256,7 +256,7 @@ export function accountSuspendedTemplate(opts: {
   return {
     subject: `Sua conta foi suspensa — DizPara`,
     html: wrap({
-      preheader: `Sua conta foi suspensa por um administrador. Entre em contato pra regularizar.`,
+      preheader: `Sua conta foi suspensa. Entre em contato pra regularizar.`,
       heading: `Conta suspensa`,
       bodyHtml: body,
       ctaLabel: 'Falar com o suporte',
