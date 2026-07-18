@@ -128,12 +128,30 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     .single()
   if (uErr) throw uErr
 
-  // Também atualiza a subscription pra refletir o plano (sem mexer em Stripe — ação admin)
-  // Falha aqui não é fatal (org já tem plan novo), mas registramos no metadata.
-  const { error: subErr } = await ctx.adminClient
-    .from('subscriptions')
-    .update({ plan: newPlan, status: 'active' })
-    .eq('org_id', orgId)
+  // Atualiza a subscription para refletir o plano e desbloquear o acesso (sem mexer em Stripe).
+  // Usa check-then-update-or-insert porque UPDATE silencioso não cria linha quando não existe.
+  const { data: existingSub } = await ctx.adminClient
+    .from('subscriptions').select('id').eq('org_id', orgId).maybeSingle()
+
+  let subErr: { message: string } | null = null
+  if (existingSub) {
+    const { error } = await ctx.adminClient
+      .from('subscriptions')
+      .update({ plan: newPlan, status: 'active' })
+      .eq('org_id', orgId)
+    subErr = error ?? null
+  } else {
+    // Org não tem subscription — cria com sentinel admin_grant para manter consistência com createUserOrg
+    const { error } = await ctx.adminClient
+      .from('subscriptions')
+      .insert({
+        org_id: String(orgId),
+        plan: newPlan,
+        status: 'active',
+        stripe_subscription_id: `admin_grant_${String(orgId).slice(0, 8)}`,
+      })
+    subErr = error ?? null
+  }
 
   const auditId = await auditLog(ctx, {
     action: 'update_org_plan',
@@ -254,6 +272,32 @@ async function createUserOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
   })
 }
 
+// Mesmo padrao usado em stripe-webhook/delete-account: chamada
+// server-to-server via X-Internal-Token, fire-and-forget (nao bloqueia
+// a resposta da action esperando o SMTP).
+async function sendTransactionalEmail(type: string, payload: Record<string, unknown>): Promise<void> {
+  const url = Deno.env.get('SUPABASE_URL')!
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const internalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+  try {
+    const res = await fetch(`${url}/functions/v1/send-transactional-email`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${serviceKey}`,
+        'X-Internal-Token': internalToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ type, ...payload }),
+    })
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '')
+      console.error(`[admin-actions] email ${type} falhou: HTTP ${res.status} ${txt}`)
+    }
+  } catch (e) {
+    console.error(`[admin-actions] email ${type} erro:`, e)
+  }
+}
+
 async function suspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
   if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
   const orgId  = p.org_id
@@ -296,6 +340,10 @@ async function suspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
     before, after,
     metadata: { reason },
   })
+
+  // Fire-and-forget: nao bloqueia a resposta da action esperando o SMTP.
+  sendTransactionalEmail('account_suspended', { org_id: orgId, reason })
+
   return jsonResponse({ ok: true, audit_id: auditId, after })
 }
 

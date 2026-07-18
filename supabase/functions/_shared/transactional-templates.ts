@@ -230,6 +230,42 @@ export function cancellationTemplate(opts: {
   }
 }
 
+// ─── 3b. CONTA SUSPENSA (ação administrativa) ──────────────────────
+export function accountSuspendedTemplate(opts: {
+  userName: string
+  reason: string
+}): { subject: string; html: string } {
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Sua conta no DizPara foi <strong>suspensa por um administrador da plataforma</strong> e o acesso está temporariamente bloqueado.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3f2;border:1px solid #fecdca;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#b42318;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Motivo informado</p>
+        <p style="margin:0;color:#7f1d1d;font-size:14px;line-height:1.6">${escapeHtml(opts.reason)}</p>
+      </td></tr>
+    </table>
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 8px;font-size:14px">
+      Seus dados e configurações continuam preservados — nada é apagado durante a suspensão.
+    </p>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Pra regularizar e recuperar o acesso, entre em contato conosco respondendo este e-mail ou escrevendo pra <a href="mailto:contato@vnone.com.br" style="color:#008BFE">contato@vnone.com.br</a>.
+    </p>
+  `
+
+  return {
+    subject: `Sua conta foi suspensa — DizPara`,
+    html: wrap({
+      preheader: `Sua conta foi suspensa por um administrador. Entre em contato pra regularizar.`,
+      heading: `Conta suspensa`,
+      bodyHtml: body,
+      ctaLabel: 'Falar com o suporte',
+      ctaUrl: 'mailto:contato@vnone.com.br',
+      accent: 'red',
+    }),
+  }
+}
+
 // ─── 4. COMPRA DE PACOTE EXTRA DE LEADS ────────────────────────────
 export function topupPurchaseTemplate(opts: {
   userName: string
@@ -499,6 +535,119 @@ export function aiQuotaExhaustedTemplate(opts: {
       ctaLabel: 'Comprar qualificações extras',
       ctaUrl: `${APP_URL}/billing?section=ai-quota`,
       accent: 'amber',
+    }),
+  }
+}
+
+// ─── 7. RELATÓRIO SEMANAL ───────────────────────────────────────────
+export function weeklyReportTemplate(opts: {
+  userName: string
+  orgName: string
+  weekStart: string
+  weekEnd: string
+  leadsCapturados: number
+  campanhasEnviadas: number
+  whatsappEnviados: number
+  emailsEnviados: number
+  leadsQualificados: number
+  taxaResposta: number
+}): { subject: string; html: string } {
+  const startFormatted = formatBrazilianDate(opts.weekStart)
+  const endFormatted = formatBrazilianDate(opts.weekEnd)
+
+  function statBox(value: string, label: string, color: string): string {
+    return `<td style="width:50%;padding:5px">
+      <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f4f4f5;border-radius:10px">
+        <tr><td style="padding:14px 16px">
+          <p style="margin:0;color:${color};font-size:22px;font-weight:800;line-height:1">${escapeHtml(value)}</p>
+          <p style="margin:4px 0 0;color:#71717a;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.4px">${escapeHtml(label)}</p>
+        </td></tr>
+      </table>
+    </td>`
+  }
+
+  const leadsStr = opts.leadsCapturados.toLocaleString('pt-BR')
+  const qualStr  = opts.leadsQualificados.toLocaleString('pt-BR')
+  const whatsStr = opts.whatsappEnviados.toLocaleString('pt-BR')
+  const emailStr = opts.emailsEnviados.toLocaleString('pt-BR')
+  const campStr  = opts.campanhasEnviadas.toLocaleString('pt-BR')
+  const taxaStr  = `${opts.taxaResposta.toFixed(1)}%`
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Aqui está o resumo semanal de <strong>${startFormatted}</strong> a <strong>${endFormatted}</strong> para <strong>${escapeHtml(opts.orgName)}</strong>.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 6px">
+      <tr>${statBox(leadsStr, 'Leads capturados', '#0A0A93')}${statBox(qualStr, 'Qualificados por IA', '#7c3aed')}</tr>
+    </table>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 6px">
+      <tr>${statBox(whatsStr, 'WhatsApp enviados', '#16a34a')}${statBox(emailStr, 'E-mails enviados', '#0369a1')}</tr>
+    </table>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px">
+      <tr>${statBox(campStr, 'Campanhas ativas', '#b45309')}${statBox(taxaStr, 'Taxa de resposta', '#0A0A93')}</tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
+      Acesse a plataforma para ver o relatório completo com análise de leads, funil de conversão e oportunidades do Radar de Oportunidades.
+    </p>
+  `
+
+  return {
+    subject: `Relatório semanal DizPara — ${startFormatted} a ${endFormatted}`,
+    html: wrap({
+      preheader: `${leadsStr} leads capturados e ${whatsStr} mensagens enviadas esta semana. Confira o resumo.`,
+      heading: `Relatório semanal 📊`,
+      bodyHtml: body,
+      ctaLabel: 'Ver relatório completo',
+      ctaUrl: `${APP_URL}/analytics`,
+      accent: 'blue',
+    }),
+  }
+}
+
+// ─── 8. CONVITE DE EQUIPE ────────────────────────────────────────────
+export function teamInviteTemplate(opts: {
+  inviterName: string
+  orgName: string
+  role: string
+  inviteUrl: string
+  expiresInHours?: number
+}): { subject: string; html: string } {
+  const roleLabels: Record<string, string> = {
+    admin: 'Administrador',
+    member: 'Membro',
+    viewer: 'Visualizador',
+  }
+  const roleLabel = roleLabels[opts.role] ?? opts.role
+  const expiryNote = opts.expiresInHours
+    ? `Link expira em <strong>${opts.expiresInHours} horas</strong>.`
+    : 'Link expira em <strong>48 horas</strong>.'
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      <strong>${escapeHtml(opts.inviterName)}</strong> convidou você para fazer parte da organização <strong>${escapeHtml(opts.orgName)}</strong> no DizPara — plataforma de prospecção B2B com leads do Google Maps, campanhas por WhatsApp e qualificação com IA.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f4f4f5;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Detalhes do convite</p>
+        <p style="margin:0;color:#0A0A93;font-size:18px;font-weight:800">${escapeHtml(opts.orgName)}</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">Perfil de acesso: <strong>${escapeHtml(roleLabel)}</strong></p>
+        <p style="margin:4px 0 0;color:#71717a;font-size:12px">Convidado por ${escapeHtml(opts.inviterName)}</p>
+      </td></tr>
+    </table>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Se você não esperava este convite, pode ignorar este e-mail com segurança. ${expiryNote}
+    </p>
+  `
+
+  return {
+    subject: `${opts.inviterName} convidou você para o DizPara — ${opts.orgName}`,
+    html: wrap({
+      preheader: `Você foi convidado para ${opts.orgName} com perfil de ${roleLabel}. Aceite para começar.`,
+      heading: `Convite para a equipe 🎉`,
+      bodyHtml: body,
+      ctaLabel: 'Aceitar convite',
+      ctaUrl: opts.inviteUrl,
+      accent: 'blue',
     }),
   }
 }

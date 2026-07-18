@@ -21,6 +21,7 @@ import {
   accountDeletionTemplate,
   aiTopupPurchaseTemplate,
   aiQuotaExhaustedTemplate,
+  accountSuspendedTemplate,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -41,7 +42,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended'
 
 interface Payload {
   type: EmailType
@@ -68,6 +69,8 @@ interface Payload {
   // estar sendo removido) — se vier, pula o lookup org -> profile -> auth user.
   to_email?: string
   user_name?: string
+  // account_suspended specific
+  reason?: string
 }
 
 Deno.serve(async (req) => {
@@ -95,7 +98,7 @@ Deno.serve(async (req) => {
   if (!type || !org_id) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
@@ -218,6 +221,12 @@ Deno.serve(async (req) => {
       break
     case 'account_deletion':
       rendered = accountDeletionTemplate({ userName })
+      break
+    case 'account_suspended':
+      rendered = accountSuspendedTemplate({
+        userName,
+        reason: body.reason ?? 'Suspensa por administrador',
+      })
       break
   }
 
