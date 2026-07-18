@@ -581,13 +581,28 @@ Deno.serve(async (req) => {
         updatePayload.grace_period_end = null
       }
 
-      await supabase.from('subscriptions').update(updatePayload)
+      const { error: subUpdateErr } = await supabase.from('subscriptions').update(updatePayload)
         .eq('stripe_subscription_id', sub.id)
+      if (subUpdateErr) {
+        console.error(`[stripe-webhook] customer.subscription.updated: erro ao atualizar subscriptions:`, subUpdateErr)
+        return new Response('Database error', { status: 500 })
+      }
 
-      await supabase.from('organizations').update({
-        plan,
-        leads_limit: PLAN_LIMITS[plan],
-      }).eq('id', existing.org_id)
+      // Só concede o plano/limite pago quando a assinatura está de fato ativa
+      // (ou em trial). Status como past_due/unpaid/incomplete não devem manter
+      // acesso pago — esses casos são tratados por invoice.payment_failed
+      // (grace period) e customer.subscription.deleted (downgrade completo).
+      const hasAccess = sub.status === 'active' || sub.status === 'trialing'
+      if (hasAccess) {
+        const { error: orgUpdateErr } = await supabase.from('organizations').update({
+          plan,
+          leads_limit: PLAN_LIMITS[plan],
+        }).eq('id', existing.org_id)
+        if (orgUpdateErr) {
+          console.error(`[stripe-webhook] customer.subscription.updated: erro ao atualizar organizations:`, orgUpdateErr)
+          return new Response('Database error', { status: 500 })
+        }
+      }
 
       // Email de troca de plano (upgrade/downgrade) — só quando o plano mudou de fato
       if (planChanged) {
