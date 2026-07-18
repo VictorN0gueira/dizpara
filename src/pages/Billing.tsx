@@ -1316,18 +1316,31 @@ export default function BillingPage() {
             <button
               disabled={portalLoading}
               onClick={async () => {
+                // Abre a aba ANTES dos awaits — alguns navegadores bloqueiam
+                // window.open() chamado depois de operações assíncronas,
+                // pois o gesto do usuário já não está mais no topo da pilha.
+                const portalWindow = window.open('', '_blank', 'noopener,noreferrer')
                 setPortalLoading(true)
                 try {
                   const { data: { session } } = await supabase.auth.getSession()
-                  if (!session) { toast.error('Sessão expirada. Faça login novamente.'); return }
+                  if (!session) {
+                    portalWindow?.close()
+                    toast.error('Sessão expirada. Faça login novamente.')
+                    return
+                  }
                   const res = await fetch(
                     `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-portal-session`,
                     { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } },
                   )
                   const json = await res.json()
                   if (!res.ok || !json.url) throw new Error(json.error ?? 'Erro ao abrir portal')
-                  window.open(json.url, '_blank', 'noopener,noreferrer')
+                  if (portalWindow) {
+                    portalWindow.location.href = json.url
+                  } else {
+                    toast.error('Pop-up bloqueado. Permita pop-ups para este site e tente novamente.')
+                  }
                 } catch (err) {
+                  portalWindow?.close()
                   toast.error('Erro ao abrir portal', { description: err instanceof Error ? err.message : 'Tente novamente.' })
                 } finally {
                   setPortalLoading(false)
