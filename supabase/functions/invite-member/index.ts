@@ -138,11 +138,62 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
   const orgId = callerProfile.org_id  // org_id vem do banco, NÃO do client
 
   // ── Valida payload ─────────────────────────────────────────────────────────
-  let body: { email?: string; role?: string }
+  let body: { email?: string; role?: string; action?: string; invite_id?: string }
   try {
     body = await req.json()
   } catch {
     return json({ error: 'Payload inválido' }, 400, origin)
+  }
+
+  const action = body.action ?? 'invite'
+
+  // ── Ações sobre um convite pendente existente: copiar link ou reenviar ─────
+  if (action === 'get_link' || action === 'resend') {
+    const inviteId = body.invite_id
+    if (!inviteId) return json({ error: 'invite_id obrigatório' }, 400, origin)
+
+    const { data: invite, error: fetchErr } = await supabase
+      .from('org_invites')
+      .select('id, token, expires_at, email, role')
+      .eq('id', inviteId)
+      .eq('org_id', orgId)
+      .is('accepted_at', null)
+      .maybeSingle()
+
+    if (fetchErr || !invite) {
+      return json({ error: 'Convite não encontrado ou já aceito' }, 404, origin)
+    }
+
+    let token = invite.token
+    const isExpired = new Date(invite.expires_at).getTime() < Date.now()
+
+    if (action === 'resend' && isExpired) {
+      const { data: refreshed, error: refreshErr } = await supabase
+        .from('org_invites')
+        .update({ token: crypto.randomUUID(), expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString() })
+        .eq('id', inviteId)
+        .select('token')
+        .single()
+      if (refreshErr || !refreshed) {
+        return json({ error: 'Erro ao renovar convite expirado' }, 500, origin)
+      }
+      token = refreshed.token
+    }
+
+    const inviteUrl = `${SITE_URL}/accept-invite?token=${token}`
+
+    if (action === 'resend') {
+      const { data: orgForResend } = await supabase
+        .from('organizations').select('name').eq('id', orgId).single()
+      await sendInviteEmail({
+        to: invite.email,
+        orgName: orgForResend?.name ?? 'sua organização',
+        inviteUrl,
+        role: invite.role,
+      }).catch((e: unknown) => console.error('[invite-member] falha ao reenviar email:', e))
+    }
+
+    return json({ invite_url: inviteUrl }, 200, origin)
   }
 
   const email = (body.email ?? '').trim().toLowerCase()
@@ -194,32 +245,22 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
   }
 
   // ── Verifica se já existe convite pendente para este email ─────────────────
+  // Bloqueia em vez de reenviar em silêncio — reenvio/cópia de link agora são
+  // ações explícitas (action: 'resend' | 'get_link') na lista de pendentes.
   const { data: existingInvite } = await supabase
     .from('org_invites')
-    .select('id, token')
+    .select('id')
     .eq('org_id', orgId)
     .eq('email', email)
     .is('accepted_at', null)
-    .gt('expires_at', new Date().toISOString())
     .maybeSingle()
 
   if (existingInvite) {
-    // Convite já existe: estende validade e reenvia email em vez de retornar erro
-    const newExpiry = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString()
-    await supabase
-      .from('org_invites')
-      .update({ expires_at: newExpiry, role })
-      .eq('id', existingInvite.id)
-
-    const inviteUrl = `${SITE_URL}/accept-invite?token=${existingInvite.token}`
-    const { data: orgData2 } = await supabase
-      .from('organizations').select('name').eq('id', orgId).single()
-
-    // fire-and-forget: não bloqueia a resposta esperando o SMTP
-    sendInviteEmail({ to: email, orgName: orgData2?.name ?? 'sua organização', inviteUrl, role })
-      .catch((e: unknown) => console.warn('[invite-member] reenvio de email falhou:', e))
-
-    return json({ invite_url: inviteUrl, resent: true }, 200, origin)
+    return json({
+      error: 'already_pending',
+      message: 'Este e-mail já tem um convite pendente. Use "Reenviar" ou "Copiar link" na lista de convites.',
+      invite_id: existingInvite.id,
+    }, 409, origin)
   }
 
   // ── Busca nome da org para o email ─────────────────────────────────────────
