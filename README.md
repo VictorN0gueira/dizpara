@@ -161,7 +161,7 @@ npx supabase secrets set \
   STRIPE_WEBHOOK_SECRET=whsec_... \
   SUPABASE_SERVICE_ROLE_KEY=eyJhbG... \
   APP_ENCRYPTION_KEY=$(openssl rand -hex 32) \
-  EVOLUTION_API_URL=https://evo.vnone.com.br \
+  EVOLUTION_API_URL=https://api-evolution-api.d1bqam.easypanel.host \
   EVOLUTION_API_KEY=429683C4... \
   ANTHROPIC_API_KEY=sk-ant-... \
   APP_URL=https://dizpara.com \
@@ -604,7 +604,7 @@ Cancela a subscription no Stripe imediatamente ou ao fim do período.
 
 O sistema usa a Evolution API como gateway WhatsApp. Cada organização conecta sua própria instância.
 
-- **URL global:** `https://evo.vnone.com.br`
+- **URL global:** `https://api-evolution-api.d1bqam.easypanel.host`
 - Cada instância tem sua própria `evolution_key` armazenada no banco
 - O frontend **nunca acessa a Evolution API diretamente** — todas as chamadas passam pelas Edge Functions
 - O webhook de recebimento é registrado automaticamente ao conectar uma instância
