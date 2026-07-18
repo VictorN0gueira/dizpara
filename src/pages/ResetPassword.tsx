@@ -10,8 +10,17 @@ import { useAuth } from '@/contexts/AuthContext'
 import { Logo } from '@/components/ui/Logo'
 import { BrandLoader } from '@/components/ui/BrandLoader'
 
+// Mesma política de força usada no cadastro (Auth.tsx) — sem isso, o fluxo
+// de reset permitia contornar a exigência de complexidade do signup.
+const passwordRule = z
+  .string()
+  .min(8, 'Mínimo 8 caracteres')
+  .regex(/[A-Z]/, 'Deve conter pelo menos 1 letra maiúscula')
+  .regex(/[0-9]/, 'Deve conter pelo menos 1 número')
+  .regex(/[^A-Za-z0-9]/, 'Deve conter pelo menos 1 símbolo (ex: @, #, !)')
+
 const resetSchema = z.object({
-  password: z.string().min(8, 'Mínimo 8 caracteres'),
+  password: passwordRule,
   confirmPassword: z.string().min(8, 'Mínimo 8 caracteres'),
 }).refine(data => data.password === data.confirmPassword, {
   message: 'As senhas não coincidem',
