@@ -283,7 +283,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
         .eq('id', orgId)
         .maybeSingle()
       if (data) {
-        setOrg(prev => prev ? { ...prev, ...data } : prev)
+        setOrg(prev => prev && prev.id === orgId ? { ...prev, ...data } : prev)
       }
     }, 45_000)
     return () => clearInterval(interval)
