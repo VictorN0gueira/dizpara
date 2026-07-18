@@ -455,7 +455,11 @@ Deno.serve(async (req) => {
 
     // ── Auth: usuário (JWT) ou chamada interna (INTERNAL_FUNCTION_TOKEN + org_id no body) ──
     const internalToken = req.headers.get('X-Internal-Token')
-    const isInternalCall = internalToken === Deno.env.get('INTERNAL_FUNCTION_TOKEN')
+    const expectedInternalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN')
+    // Fail-closed explicito: sem essa checagem de truthiness, um operador que
+    // configure INTERNAL_FUNCTION_TOKEN="" por engano faria qualquer chamador
+    // sem header (internalToken=null) casar com '' via coerção de tipos.
+    const isInternalCall = !!expectedInternalToken && internalToken === expectedInternalToken
 
     // Lê o body cedo para captar org_id no caso de chamada interna
     const body: CollectRequest & { org_id?: string } = await req.json()
