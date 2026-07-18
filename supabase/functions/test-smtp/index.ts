@@ -125,7 +125,16 @@ Deno.serve(async (req) => {
     })
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
-    return new Response(JSON.stringify({ error: msg }), {
+    console.error('[test-smtp] erro inesperado:', msg)
+    // Mensagens lançadas deliberadamente neste arquivo (validação de entrada,
+    // auth) são seguras para o cliente. Qualquer outra coisa (erro de driver,
+    // RPC do Vault, etc.) pode vazar detalhes internos — não repassa ao cliente.
+    const knownSafeMessages = new Set([
+      'Não autorizado', 'Sessão inválida', 'Perfil não encontrado',
+      'config_id obrigatório', 'Configuração não encontrada',
+    ])
+    const safeMsg = knownSafeMessages.has(msg) ? msg : 'Erro ao testar conexão SMTP.'
+    return new Response(JSON.stringify({ error: safeMsg }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
