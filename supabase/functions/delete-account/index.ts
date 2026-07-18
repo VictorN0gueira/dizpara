@@ -90,27 +90,33 @@ Deno.serve(async (req) => {
     }
 
     // Cancela a assinatura Stripe ANTES de deletar os dados.
-    // Stripe é idempotente — se o cancel falhar e o Stripe webhook chegar depois, ok.
+    // Ao contrário de antes: se o cancelamento falhar (secret ausente, outage),
+    // BLOQUEIA a exclusão em vez de prosseguir — senão a org é apagada e a
+    // assinatura Stripe segue ativa cobrando um cliente sem registro local
+    // (o webhook subscription.deleted não encontra org pra reconciliar).
     if (profile?.org_id) {
-      try {
-        const { data: sub } = await adminClient
-          .from('subscriptions')
-          .select('stripe_subscription_id, status')
-          .eq('org_id', profile.org_id)
-          .maybeSingle()
+      const { data: sub } = await adminClient
+        .from('subscriptions')
+        .select('stripe_subscription_id, status')
+        .eq('org_id', profile.org_id)
+        .maybeSingle()
 
-        if (sub?.stripe_subscription_id &&
-            !sub.stripe_subscription_id.startsWith('admin_trial_') &&
-            sub.status !== 'canceled' && sub.status !== 'canceling') {
-          const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
-          if (stripeKey) {
-            const stripe = new Stripe(stripeKey, { apiVersion: '2024-06-20' })
-            await stripe.subscriptions.cancel(sub.stripe_subscription_id)
-            console.log(`[delete-account] subscription ${sub.stripe_subscription_id} cancelada no Stripe`)
-          }
+      if (sub?.stripe_subscription_id &&
+          !sub.stripe_subscription_id.startsWith('admin_trial_') &&
+          sub.status !== 'canceled' && sub.status !== 'canceling') {
+        const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
+        if (!stripeKey) {
+          console.error('[delete-account] STRIPE_SECRET_KEY ausente — bloqueando exclusão para evitar cobrança órfã')
+          throw new Error('Não foi possível cancelar sua assinatura no momento. Tente novamente em instantes ou contate o suporte.')
         }
-      } catch (stripeErr) {
-        console.error('[delete-account] falha ao cancelar subscription no Stripe (continua deleção):', stripeErr)
+        try {
+          const stripe = new Stripe(stripeKey, { apiVersion: '2024-11-20.acacia' })
+          await stripe.subscriptions.cancel(sub.stripe_subscription_id)
+          console.log(`[delete-account] subscription ${sub.stripe_subscription_id} cancelada no Stripe`)
+        } catch (stripeErr) {
+          console.error('[delete-account] falha ao cancelar subscription no Stripe — bloqueando exclusão:', stripeErr)
+          throw new Error('Não foi possível cancelar sua assinatura no momento. Tente novamente em instantes ou contate o suporte.')
+        }
       }
     }
 
