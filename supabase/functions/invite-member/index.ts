@@ -250,13 +250,18 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
     return json({ error: 'Erro ao criar convite' }, 500, origin)
   }
 
-  await supabase.rpc('log_org_event', {
+  // NAO encadear .catch() direto no builder do .rpc() — esta versao do SDK
+  // (via esm.sh) nao implementa .catch() no builder retornado, o que lança
+  // "supabase.rpc(...).catch is not a function" e derruba toda a função com
+  // 500 mesmo após o convite já ter sido inserido com sucesso acima.
+  const { error: logErr } = await supabase.rpc('log_org_event', {
     p_org_id:      orgId,
     p_actor_id:    user.id,
     p_event_type:  'member_invited',
     p_entity_name: email,
     p_metadata:    { role },
-  }).catch((e: unknown) => console.warn('[invite-member] log_org_event falhou:', e))
+  })
+  if (logErr) console.warn('[invite-member] log_org_event falhou:', logErr)
 
   const inviteUrl = `${SITE_URL}/accept-invite?token=${token}`
 

@@ -136,10 +136,12 @@ Deno.serve(async (req: Request) => {
     .single()
 
   if (insertErr || !cred) {
-    // Tentar reverter o secret do Vault em best-effort para não deixar órfão
-    await supabase
+    // Tentar reverter o secret do Vault em best-effort para não deixar órfão.
+    // NAO encadear .catch() no builder do .rpc() — esta versao do SDK nao
+    // implementa .catch() nele, o que lançaria por cima do erro original.
+    const { error: rollbackErr } = await supabase
       .rpc('delete_ai_vault_secret', { p_secret_id: vaultSecretId })
-      .catch(() => { /* ignora erro de rollback */ })
+    if (rollbackErr) console.warn('[save-ai-credential] rollback do vault falhou:', rollbackErr)
 
     console.error('[save-ai-credential] insert error:', insertErr?.message)
     return json({ error: 'Erro ao salvar credencial' }, 500, origin)

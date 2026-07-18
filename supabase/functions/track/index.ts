@@ -224,9 +224,12 @@ Deno.serve(async (req) => {
             const existingNotes = ((lead.notes as string | null) ?? '').trim()
             const updatedNotes  = existingNotes ? `${existingNotes}\n${noteText}` : noteText
 
-            // Decrementa score: opt-out explícito é sinal negativo forte
+            // Decrementa score: opt-out explícito é sinal negativo forte.
+            // .then() sem args converte o builder em Promise nativa antes do
+            // .catch() — esta versão do SDK não implementa .catch() direto no
+            // builder do .rpc() (mesmo padrão já usado abaixo para .from()).
             sb.rpc('increment_lead_score', { p_lead_id: leadIdStr, p_delta: -30, p_factor: 'email_unsubscribed' })
-              .catch((e: unknown) => console.error('[track/unsub] score decrement error:', e))
+              .then().catch((e: unknown) => console.error('[track/unsub] score decrement error:', e))
 
             sb.from('leads').update({ tags: newTags, notes: updatedNotes })
               .eq('id', leadIdStr)
