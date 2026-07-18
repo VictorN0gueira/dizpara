@@ -96,7 +96,15 @@ Deno.serve(async (req) => {
   const subGuard = await requireActiveSubscription(supabase, profile.org_id)
   if (subGuard) return subGuard
 
-  const body = await req.json()
+  // deno-lint-ignore no-explicit-any
+  let body: any
+  try {
+    body = await req.json()
+  } catch {
+    return new Response(JSON.stringify({ error: 'JSON inválido' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
   const instance_id = body.instance_id
   const force_register = body.force_register === true // strict boolean — rejeita "yes", 1, truthy
   if (!instance_id) {
@@ -132,7 +140,20 @@ Deno.serve(async (req) => {
           message: 'Instância não existe mais no Evolution (apagada externamente). Removida da plataforma.',
         }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
-      // Outros erros (ex: 5xx transiente) — marca como desconectada
+      // 401/403 = falha de autenticação com a Evolution (apikey ausente/incorreta),
+      // e 5xx = erro transiente do servidor Evolution — nenhum dos dois indica que
+      // a instância de fato caiu. Marcar como 'disconnected' nesses casos gera
+      // falso-positivo (ex.: instância real segue conectada no aparelho). Mantém
+      // o status atual e reporta que a verificação falhou, em vez de presumir queda.
+      if (res.status === 401 || res.status === 403 || res.status >= 500) {
+        console.error(`[check-whatsapp-status] Evolution respondeu ${res.status} para instância ${instance_id} — nao e sinal confiavel de desconexao`)
+        return new Response(JSON.stringify({
+          status: inst.status,
+          reason: `evolution_${res.status}`,
+          message: `Não foi possível verificar a conexão (Evolution respondeu ${res.status}). Status mantido.`,
+        }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+      // Demais erros — de fato indicam problema com a instância, marca como desconectada
       await supabase.from('whatsapp_instances').update({
         status: 'disconnected',
         webhook_registered: false,
