@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { toast } from 'sonner'
 import {
   UserPlus, Copy, Check, CircleNotch, Trash, Crown,
-  UserCircle, UsersThree, Warning, Link, LockKey, Eye, EyeSlash,
+  UserCircle, UsersThree, Warning, Link, LockKey, Eye, EyeSlash, ArrowClockwise,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -64,6 +64,7 @@ export function TeamSection() {
   const [showPass,    setShowPass]    = useState(false)
   const [creating,    setCreating]    = useState(false)
   const [openPermissionsId, setOpenPermissionsId] = useState<string | null>(null)
+  const [inviteActionId, setInviteActionId] = useState<string | null>(null)
 
   const loadTeam = useCallback(async () => {
     if (!org) return
@@ -143,7 +144,11 @@ export function TeamSection() {
       )
       const json = await res.json()
       if (!res.ok) {
-        toast.error(json.error ?? 'Erro ao criar convite')
+        if (json.error === 'already_pending') {
+          toast.error(json.message ?? 'Este e-mail já tem um convite pendente. Use "Reenviar" ou "Copiar link" na lista abaixo.')
+        } else {
+          toast.error(json.error ?? 'Erro ao criar convite')
+        }
         return
       }
 
@@ -156,6 +161,44 @@ export function TeamSection() {
       toast.error('Erro de conexão. Tente novamente.')
     } finally {
       setSending(false)
+    }
+  }
+
+  async function callInviteAction(inviteId: string, action: 'get_link' | 'resend') {
+    setInviteActionId(inviteId)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) { toast.error('Sessão expirada'); return }
+
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/invite-member`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+            apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          },
+          body: JSON.stringify({ action, invite_id: inviteId }),
+        },
+      )
+      const json = await res.json()
+      if (!res.ok) {
+        toast.error(json.message ?? json.error ?? 'Erro ao processar convite')
+        return
+      }
+
+      if (action === 'get_link') {
+        await navigator.clipboard.writeText(json.invite_url)
+        toast.success('Link copiado!')
+      } else {
+        toast.success('Convite reenviado!')
+        await loadTeam()
+      }
+    } catch {
+      toast.error('Erro de conexão. Tente novamente.')
+    } finally {
+      setInviteActionId(null)
     }
   }
 
@@ -582,13 +625,31 @@ export function TeamSection() {
                     {ROLE_LABELS[inv.role]}
                   </span>
                   {currentRole === 'owner' && (
-                    <button
-                      onClick={() => cancelInvite(inv.id, inv.email)}
-                      className="flex-shrink-0 p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
-                      title="Cancelar convite"
-                    >
-                      <Trash size={13} />
-                    </button>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <button
+                        onClick={() => callInviteAction(inv.id, 'get_link')}
+                        disabled={inviteActionId === inv.id}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                        title="Copiar link do convite"
+                      >
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        onClick={() => callInviteAction(inv.id, 'resend')}
+                        disabled={inviteActionId === inv.id}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                        title="Reenviar e-mail de convite"
+                      >
+                        <ArrowClockwise size={13} className={inviteActionId === inv.id ? 'animate-spin' : ''} />
+                      </button>
+                      <button
+                        onClick={() => cancelInvite(inv.id, inv.email)}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
+                        title="Cancelar convite"
+                      >
+                        <Trash size={13} />
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
