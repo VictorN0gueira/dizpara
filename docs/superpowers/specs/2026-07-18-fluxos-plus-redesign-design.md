@@ -80,7 +80,33 @@ Orquestrador com 3 portas de entrada (`model` obrigatória, `memory` e `tools` o
 
 ## Referência: padrões do n8n
 
-*(Seção preenchida a partir da pesquisa dedicada do repositório `n8n-io/n8n` — atualizada assim que a pesquisa em andamento retornar. Direção geral já validada com o usuário: nós compactos com ícone grande, formato distinto para triggers, edges com botão "+" de inserção, badges de erro/validação no nó, painel de execução com input/output lado a lado.)*
+Pesquisa feita diretamente no código-fonte do repositório `n8n-io/n8n` (canvas Vue Flow em `packages/frontend/editor-ui/src/features/workflows/canvas/`, tokens em `packages/frontend/@n8n/design-system/src/css/`). Achados concretos e reaproveitáveis para React Flow:
+
+**Nós:**
+- Nó padrão: **96×96px, quadrado**, ícone grande centralizado, label FORA do nó (abaixo, `position: absolute; top: 100%`), `border-radius: 20px`, borda 1.5px (preto 10% alpha no light / branco 15% no dark).
+- Sub-nós de IA (Modelo/Memória): **80×80px, circulares**.
+- Nó "configurável" (Agente de IA): mais largo (256×96 base), cresce com o nº de portas não-principais.
+- Estados por borda/anel: `selected` → anel `box-shadow` de 6px numa cor neutra translúcida; `success` → borda 2px verde; `error` → borda vermelha; `warning`/dirty → borda 2px dourada; `pinned` → borda 2px roxa; `disabled` → borda cinza + risco horizontal atravessando o nó; **`running`/`waiting` → SEM animação na edge — o feedback é um anel de gradiente cônico girando ao redor do próprio nó**, na cor laranja característica do n8n.
+- Triggers: `border-radius` assimétrico (cantos esquerdos bem mais arredondados que os direitos — formato "meio-pílula"), ícone de raio fixo à esquerda que desliza/some no hover dando lugar a um botão "Executar a partir daqui".
+- Badge de status no canto inferior direito do nó (não preso ao header): prioridade não-instalado → desabilitado → erro de execução → **erro de validação** → pinned → dirty → sucesso; tooltip lista os problemas.
+- Toolbar flutuante acima do nó no hover/seleção: executar, ativar/desativar, deletar, focar, menu de contexto.
+
+**Edges:**
+- Bezier padrão, 2px, cor neutra que escurece no hover; conexões que "voltam" (target à esquerda do source) quebram em segmentos retos contornando por baixo do nó em vez de cruzar por cima.
+- Conexões não-principais (Modelo/Memória/Ferramenta) tracejadas, sem seta — já é o padrão que usamos hoje nessas portas.
+- **Botão "+" no ponto médio da edge aparece só no hover, com ~600ms de delay para sumir** (evita piscar ao mover o mouse) — detalhe de UX a replicar.
+
+**Canvas:** fundo de pontos com espaçamento 16px; minimap pequeno (200×120) no canto inferior, com fade-in/out, visível só durante interação; seleção múltipla por arrasto no fundo vazio.
+
+**Undo/redo — mudança de abordagem recomendada:** o n8n **não usa snapshots do grafo inteiro** (o que planejamos na Fase 2). Usa **Command Pattern**: cada ação vira um objeto (`AddNodeCommand`, `RemoveConnectionCommand`, `MoveNodeCommand`...) com seu próprio `revert()`; um "bulk command" agrupa várias ações relacionadas (ex.: deletar uma seleção inteira vira 1 undo). É mais preciso, mais barato em memória para grafos grandes, e evita o problema de snapshots reaplicarem posição de nós que o usuário não tocou. **Recomendo adotar esse padrão na Fase 2** em vez de snapshots — ver ajuste no plano da Fase 2 abaixo.
+
+**Validação de nós:** calculada nas definições de parâmetros do próprio tipo de nó (obrigatório vazio/inválido) + credenciais faltando; nós desabilitados ou com dado fixado ("pin") **não reportam problemas** — regra de UX a considerar para nós de teste. Botão de executar usa tooltip explicando por que está bloqueado, em vez de simplesmente desabilitar sem explicação.
+
+**Inserção de nó:** confirma o padrão já planejado — "+" na saída do nó, "+" no meio da edge (insere reconectando as duas pontas), soltar uma conexão no vazio abre a mesma busca.
+
+**Variáveis/picker:** o picker visual é a própria visualização "Schema" do painel de input — árvore dos campos de saída dos nós anteriores, arrastável para o campo de destino (pill verde sobre alvo válido, laranja fora dele). Confirma a direção aprovada (picker em árvore com valores reais).
+
+**Testar nó:** NDV em 3 painéis — Input (esquerda) | Configuração (centro, largura fixa) | Output (direita), redimensionáveis. Execução parcial reaproveita dados de runs anteriores para os nós a montante em vez de reexecutá-los — nós "dirty" (parâmetro mudou desde o último run) são a exceção e reexecutam.
 
 ## Plano de implementação — visão geral em 4 fases
 
@@ -96,7 +122,7 @@ Cada fase é entregável e implantável isoladamente. Ordem definida com o usuá
 **Fundação visual:**
 4. Criar `flow-editor/theme.ts` com os tokens de design únicos do editor: cor por categoria de nó (gatilho, ação, lógica, IA, e sub-categorias como WhatsApp/Email/HTTP), cor por estado (default, hover, selected, running, success, error, disabled, configuração incompleta), dimensões padrão de nó, espessura/estilo de edge. Consolidar as cores hoje espalhadas e hardcoded em cada arquivo de nó.
 5. Redesenhar a renderização dos nós seguindo o padrão n8n: cartão compacto (quase quadrado) com ícone grande centralizado, label e subtítulo (operação/resource) posicionados fora do cartão, embaixo — não mais dentro dele. Gatilhos ganham formato visualmente distinto (pílula/borda arredondada assimétrica) para se diferenciarem de ações à primeira vista. O nó Agente de IA mantém as 3 portas, mas os sub-nós (Modelo/Memória/Ferramenta) ficam visualmente menores e subordinados. Refatorar `NodeCard.tsx` (wrapper compartilhado) e todos os `nodes/*.tsx`.
-6. Padronizar edges: curva bezier padrão do React Flow (`type: 'default'`), 2px, cor neutra que ganha destaque no hover/seleção. A animação tracejada passa a ocorrer **somente durante a execução real** do fluxo (hoje fica ligada o tempo todo quando o fluxo está `enabled`, o que é enganoso).
+6. Padronizar edges: curva bezier padrão do React Flow (`type: 'default'`), 2px, cor neutra que ganha destaque no hover/seleção. Remove a animação tracejada permanente (hoje fica ligada o tempo todo quando o fluxo está `enabled`, o que é enganoso). Seguindo o padrão n8n confirmado na pesquisa: o feedback de "executando" passa a ser um **anel/glow no próprio nó em execução** (já existe uma base disso em `NodeRunOverlay`/`nodeRunRing`), não uma animação na edge.
 7. Canvas com suporte a dark mode: fundo, dots, `Controls`, `MiniMap` e paleta lateral passam a seguir o tema do app (hoje fixos em tons claros). Paleta lateral ganha campo de busca no topo e nós agrupados por categoria.
 8. Persistir `viewport` (posição/zoom da câmera) no save — a coluna já existe na tabela `flow_automations` e no tipo `FlowAutomation`; falta só `handleSaveFlow` gravar e `handleOpenFlow`/`FlowEditor` restaurar em vez de sempre chamar `fitView`.
 9. Incorporar os tokens de design e padrões de interação extraídos da pesquisa do repositório n8n (dimensões de nó, paleta de cores por estado, comportamento do botão de inserção na edge) como referência direta para os itens 4–7 acima.
@@ -104,7 +130,7 @@ Cada fase é entregável e implantável isoladamente. Ordem definida com o usuá
 ### Fase 2 — UX de edição (mudança só no frontend)
 
 1. **Validação declarativa visual**: novo `flow-editor/nodeValidation.ts` com a lista de campos obrigatórios por tipo de nó / resource / operation. `getNodeIssues(node, edges)` retorna as pendências; um badge de alerta aparece diretamente no nó (sem precisar abrir o painel), a lista de pendências aparece no painel de configuração, e os botões "Executar"/"Ativar" ficam bloqueados com o motivo explícito. Expande o `validateFlow.ts` existente (mantendo os testes atuais válidos).
-2. **Undo/redo**: hook `useFlowHistory` baseado em snapshots de `{nodes, edges}` (histórico limitado, ~50 entradas), capturando pontos de mudança significativos (adicionar/remover nó, conectar/desconectar, fim de um arrasto, edição de configuração já debounced) — não cada frame de movimento. Atalhos Ctrl+Z / Ctrl+Shift+Z (e Ctrl+Y).
+2. **Undo/redo por Command Pattern** (ajustado após pesquisa do n8n — mais preciso que snapshots do grafo inteiro): cada ação vira um comando reversível (`AddNodeCommand`, `RemoveNodeCommand`, `MoveNodeCommand`, `AddEdgeCommand`, `RemoveEdgeCommand`, `ChangeNodeDataCommand`...) com seu próprio `revert()`; ações compostas (ex.: deletar uma seleção com vários nós e edges) agrupam em um `BulkCommand` para virarem 1 único undo. Pilhas `undoStack`/`redoStack` (limite ~100), push de novo comando limpa o redo stack. Atalhos Ctrl+Z / Ctrl+Shift+Z (e Ctrl+Y).
 3. **Copy/paste/duplicar**: Ctrl+C/V/X/D geram nós com IDs novos e leve deslocamento de posição, preservando as edges internas da seleção copiada. Seleção múltipla via selection-box do próprio React Flow e Shift+clique.
 4. **Inserir nó na conexão**: botão "+" que aparece no ponto médio de uma edge ao passar o mouse, abrindo um popover de busca rápida de nós (reaproveitando a paleta existente) — selecionar um nó o insere no meio, reconectando as duas pontas automaticamente. Um "×" no mesmo hover remove a edge. Arrastar uma nova conexão e soltar no vazio do canvas abre a mesma busca (drop-to-add), criando o nó já conectado.
 5. Atalhos adicionais: Ctrl+A (selecionar tudo), F (fit view), setas do teclado para ajuste fino de posição.
