@@ -73,7 +73,7 @@ interface OrgContextValue {
 const OrgContext = createContext<OrgContextValue | null>(null)
 
 export function OrgProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth()
+  const { user, handleRemovedAccount } = useAuth()
   const qc = useQueryClient()
   const [org, setOrg] = useState<DbOrganization | null>(null)
   const [subscription, setSubscription] = useState<DbSubscription | null>(null)
@@ -82,6 +82,11 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const [tick, setTick] = useState(0)
   const prevUserIdRef = React.useRef<string | undefined>(undefined)
   const prevPlanRef = React.useRef<Plan | undefined>(undefined)
+  // true assim que o perfil carrega com sucesso pela primeira vez nesta
+  // sessão — nunca volta a false. Distingue "conta nova, perfil ainda não
+  // criado pelo trigger" (hadProfileRef=false, não faz nada) de "sessão já
+  // tinha perfil e agora sumiu" (hadProfileRef=true → conta removida).
+  const hadProfileRef = React.useRef(false)
   const [planChangeEvent, setPlanChangeEvent] = useState<{ from: Plan; to: Plan } | null>(null)
 
   useEffect(() => {
@@ -152,9 +157,18 @@ export function OrgProvider({ children }: { children: ReactNode }) {
 
         if (!profile) {
           setLoading(false)
+          if (hadProfileRef.current) {
+            // Sessão já tinha perfil carregado nesta sessão e agora sumiu —
+            // a conta foi removida/deletada enquanto a pessoa estava logada.
+            setProfile(null)
+            setOrg(null)
+            setSubscription(null)
+            handleRemovedAccount()
+          }
           return
         }
 
+        hadProfileRef.current = true
         setProfile(profile)
         setOrg(orgData ?? null)
         setSubscription(subData ?? null)
@@ -182,6 +196,19 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     load()
     return () => { ignore = true }
   }, [user, tick])
+
+  // Revalida o perfil sempre que a aba volta a ficar em foco — cobre o caso
+  // de alguém que estava com o app aberto no momento em que foi removido.
+  useEffect(() => {
+    if (!user) return
+    function handleVisibility() {
+      if (document.visibilityState === 'visible') {
+        setTick(t => t + 1)
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => document.removeEventListener('visibilitychange', handleVisibility)
+  }, [user])
 
   // Realtime — atualiza permissões do perfil em tempo real
   // Necessário para que um membro veja mudanças de permissão imediatamente,

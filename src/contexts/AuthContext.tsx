@@ -10,6 +10,7 @@ interface AuthContextValue {
   loading: boolean
   isRecoverySession: boolean
   signOut: () => Promise<void>
+  handleRemovedAccount: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -99,8 +100,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear()
   }
 
+  // Conta removida/deletada enquanto a sessão estava ativa (ver OrgContext,
+  // que detecta a transição perfil-existia → perfil-sumiu e chama isto).
+  // Redirect via window.location (não useNavigate) — é um evento de
+  // segurança, queremos um reload completo que limpe qualquer estado
+  // residual de componente, e não depende do AuthProvider estar dentro
+  // do Router.
+  async function handleRemovedAccount() {
+    await signOut()
+    window.location.href = '/auth?removed=1&tab=signup'
+  }
+
   return (
-    <AuthContext.Provider value={{ user, session, loading, isRecoverySession, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, isRecoverySession, signOut, handleRemovedAccount }}>
       {children}
     </AuthContext.Provider>
   )

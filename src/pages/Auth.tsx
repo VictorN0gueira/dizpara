@@ -221,6 +221,13 @@ export default function AuthPage() {
   const [emailSent, setEmailSent] = useState<'signup' | 'forgot' | null>(null)
   const [termsAccepted, setTermsAccepted] = useState(false)
 
+  useEffect(() => {
+    if (searchParams.get('removed') === '1') {
+      toast.error('Sua conta foi removida desta organização. Você pode criar sua própria conta abaixo.', { duration: 8000 })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const loginForm = useForm<LoginForm>({ resolver: zodResolver(loginSchema) })
   const signupForm = useForm<SignupForm>({ resolver: zodResolver(signupSchema) })
   const forgotForm = useForm<ForgotForm>({ resolver: zodResolver(forgotSchema) })
