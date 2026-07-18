@@ -314,8 +314,9 @@ export default function CampaignDetailPage() {
       const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 
-      // Fire-and-forget: a edge function gerencia os erros internamente (pausa campanha +
-      // notificação). Não aguardar o lote completo — o botão ficaria travado por minutos.
+      // Não aguarda o lote completo (levaria minutos) — mas trata a resposta
+      // quando chegar, para não mostrar "sucesso" numa falha imediata (ex.:
+      // 500/503 por secret de envio ausente/outage), que antes era silenciada.
       fetch(`${supabaseUrl}/functions/v1/${fn}`, {
         method: 'POST',
         headers: {
@@ -323,7 +324,16 @@ export default function CampaignDetailPage() {
           'Authorization': `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ campaign_id: id }),
-      }).catch(() => {})
+      }).then(res => {
+        if (!res.ok) {
+          console.error(`[CampaignDetail] disparo falhou (${res.status})`)
+          toast.error(`Falha ao disparar a campanha (erro ${res.status}). Verifique a conexão de envio.`)
+          qc.invalidateQueries({ queryKey: ['campaign', id] })
+        }
+      }).catch(() => {
+        toast.error('Não foi possível iniciar o disparo — verifique sua conexão.')
+        qc.invalidateQueries({ queryKey: ['campaign', id] })
+      })
     },
     onSuccess: () => {
       toast.success('Campanha disparada!')
@@ -374,7 +384,16 @@ export default function CampaignDetailPage() {
             'Authorization': `Bearer ${session.access_token}`,
           },
           body: JSON.stringify({ campaign_id: id }),
-        }).catch(() => {})
+        }).then(res => {
+          if (!res.ok) {
+            console.error(`[CampaignDetail] retomada falhou (${res.status})`)
+            toast.error(`Falha ao retomar o envio (erro ${res.status}). Verifique a conexão de envio.`)
+            qc.invalidateQueries({ queryKey: ['campaign', id] })
+          }
+        }).catch(() => {
+          toast.error('Não foi possível retomar o envio — verifique sua conexão.')
+          qc.invalidateQueries({ queryKey: ['campaign', id] })
+        })
       }
     },
     onSuccess: () => {
@@ -441,7 +460,16 @@ export default function CampaignDetailPage() {
             'Authorization': `Bearer ${session.access_token}`,
           },
           body: JSON.stringify({ campaign_id: id }),
-        }).catch(() => {})
+        }).then(res => {
+          if (!res.ok) {
+            console.error(`[CampaignDetail] reenvio falhou (${res.status})`)
+            toast.error(`Falha ao reenviar (erro ${res.status}). Verifique a conexão de envio.`)
+            qc.invalidateQueries({ queryKey: ['campaign', id] })
+          }
+        }).catch(() => {
+          toast.error('Não foi possível iniciar o reenvio — verifique sua conexão.')
+          qc.invalidateQueries({ queryKey: ['campaign', id] })
+        })
       }
     },
     onSuccess: () => {
