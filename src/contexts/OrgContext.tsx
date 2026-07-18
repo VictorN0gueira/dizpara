@@ -268,6 +268,27 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     return () => { supabase.removeChannel(channel) }
   }, [org?.id])
 
+  // Rede de segurança pro Realtime de suspensão: o Realtime self-hosted não
+  // tem replay/retry — um evento postgres_changes ocasionalmente perdido
+  // deixa o usuário com acesso liberado numa org já suspensa até recarregar
+  // a página. Poll leve (só as 2 colunas de suspensão, não o contexto
+  // inteiro) fecha essa lacuna em no máximo ~45s sem depender do Realtime.
+  useEffect(() => {
+    if (!org?.id) return
+    const orgId = org.id
+    const interval = setInterval(async () => {
+      const { data } = await supabase
+        .from('organizations')
+        .select('suspended_at, suspended_reason')
+        .eq('id', orgId)
+        .maybeSingle()
+      if (data) {
+        setOrg(prev => prev ? { ...prev, ...data } : prev)
+      }
+    }, 45_000)
+    return () => clearInterval(interval)
+  }, [org?.id])
+
   const plan: Plan = org?.plan ?? 'basico'
   const leadsUsed = org?.leads_used ?? 0           // consumidos do PLANO (reseta no ciclo)
   const leadsLimit = org?.leads_limit ?? PLAN_LIMITS[plan]
