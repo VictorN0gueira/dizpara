@@ -13,10 +13,14 @@ export function usePlatformAdmin() {
     queryKey: ['platform-admin', user?.id],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('is_platform_admin')
-      if (error) return false
+      // Propaga o erro em vez de tratar como "não é admin" — uma falha
+      // transitória de rede/RPC não deve redirecionar um admin real para
+      // fora da área administrativa (ver RequireAdmin, que trata isError).
+      if (error) throw error
       return data === true
     },
     enabled: !!user?.id,
     staleTime: 60_000,
+    retry: 2,
   })
 }
