@@ -198,7 +198,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    const appUrl = Deno.env.get('APP_URL') ?? 'http://localhost:5175'
+    const appUrl = Deno.env.get('APP_URL') ?? 'https://dizpara.com'
 
     // Em mode=payment, metadata.purpose discrimina o tipo de topup para o webhook.
     const resolvedPurpose = purpose === 'ai_topup' ? 'ai_topup' : 'lead_topup'
