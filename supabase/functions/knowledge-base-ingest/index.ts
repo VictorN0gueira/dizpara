@@ -66,9 +66,17 @@ Deno.serve(async (req: Request) => {
     }
     const orgId: string = profile.org_id
 
-    const body = await req.json()
-    const { title, content, credential_id } = body as { title?: string; content?: string; credential_id?: string }
-    if (!title?.trim() || !content?.trim() || !credential_id) {
+    let body: { title?: unknown; content?: unknown; credential_id?: unknown }
+    try {
+      body = await req.json()
+    } catch {
+      return json({ error: 'Payload JSON inválido' }, 400, origin)
+    }
+
+    const title = typeof body.title === 'string' ? body.title.trim() : ''
+    const content = typeof body.content === 'string' ? body.content.trim() : ''
+    const credentialId = typeof body.credential_id === 'string' ? body.credential_id : ''
+    if (!title || !content || !credentialId) {
       return json({ error: 'title, content e credential_id são obrigatórios' }, 400, origin)
     }
 
@@ -76,7 +84,7 @@ Deno.serve(async (req: Request) => {
     const { data: credential } = await supabase
       .from('ai_agent_credentials')
       .select('id, provider')
-      .eq('id', credential_id)
+      .eq('id', credentialId)
       .eq('org_id', orgId)
       .single()
     if (!credential) return json({ error: 'Credencial não encontrada para esta organização' }, 404, origin)
@@ -85,7 +93,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const { data: apiKey } = await supabase.rpc('get_ai_agent_key', {
-      p_credential_id: credential_id,
+      p_credential_id: credentialId,
       p_org_id: orgId,
     })
     if (!apiKey) return json({ error: 'Não foi possível obter a chave da credencial' }, 400, origin)
@@ -97,10 +105,13 @@ Deno.serve(async (req: Request) => {
 
     const { data: doc, error: docErr } = await supabase
       .from('knowledge_base_documents')
-      .insert({ org_id: orgId, created_by: user.id, title: title.trim(), content: content.trim() })
+      .insert({ org_id: orgId, created_by: user.id, title, content })
       .select('id')
       .single()
-    if (docErr || !doc) throw new Error(docErr?.message ?? 'Falha ao criar documento')
+    if (docErr || !doc) {
+      console.error('[knowledge-base-ingest] document insert error:', docErr?.message)
+      return json({ error: 'Erro ao salvar o documento' }, 500, origin)
+    }
 
     const chunkRows = chunks.map((chunk_text, i) => ({
       document_id: doc.id,
@@ -110,11 +121,16 @@ Deno.serve(async (req: Request) => {
       embedding: embeddings[i],
     }))
     const { error: chunksErr } = await supabase.from('knowledge_base_chunks').insert(chunkRows)
-    if (chunksErr) throw new Error(chunksErr.message)
+    if (chunksErr) {
+      const { error: rollbackErr } = await supabase.from('knowledge_base_documents').delete().eq('id', doc.id)
+      if (rollbackErr) console.warn('[knowledge-base-ingest] rollback do documento falhou:', rollbackErr)
+      console.error('[knowledge-base-ingest] chunks insert error:', chunksErr.message)
+      return json({ error: 'Erro ao salvar os pedaços do documento' }, 500, origin)
+    }
 
     return json({ document_id: doc.id, chunks_created: chunks.length }, 201, origin)
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return json({ error: msg }, 500, origin)
+    console.error('[knowledge-base-ingest] unexpected error:', err)
+    return json({ error: 'Erro ao processar documento' }, 500, origin)
   }
 })
