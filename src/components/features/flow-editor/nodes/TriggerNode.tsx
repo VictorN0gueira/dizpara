@@ -7,8 +7,9 @@ import type { TriggerNodeData } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
+import { NODE_ACCENT } from '../theme'
 
-const ACCENT = '#f59e0b'
+const ACCENT = NODE_ACCENT.trigger
 
 const ICONS: Record<string, React.ElementType> = {
   trigger_lead_created: UserPlus,
@@ -69,7 +70,7 @@ export function TriggerNode({ id, data, type, selected }: NodeProps) {
   const runStatus = nodeStatuses[id]
 
   return (
-    <NodeCard accentColor={ACCENT} selected={selected} runStatus={runStatus}>
+    <NodeCard accentColor={ACCENT} selected={selected} runStatus={runStatus} shape="trigger">
       <NodeRunOverlay nodeId={id} />
 
       {/* Header */}
