@@ -10,6 +10,7 @@ import { AiAgentConfigPanel } from './AiAgentConfigPanel'
 import { LlmModelConfigPanel } from './LlmModelConfigPanel'
 import { HttpToolConfigPanel } from './HttpToolConfigPanel'
 import { SimpleMemoryConfigPanel } from './SimpleMemoryConfigPanel'
+import { TestNodeModal } from './TestNodeModal'
 import {
   type FlowNode,
   type FlowEdge,
@@ -240,6 +241,7 @@ export function VarChips({ fieldRef, onInsert, vars = LEAD_VARS }: VarChipsProps
 export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges = [], flowId, orgId: orgIdProp }: Props) {
   const { org } = useOrg()
   const orgId = orgIdProp ?? org?.id
+  const [showTestModal, setShowTestModal] = useState(false)
 
   const contextVars = selectedNode ? buildContextVars(selectedNode.id, nodes, edges) : LEAD_VARS
   const nodeIssues = selectedNode ? getNodeIssues(selectedNode, edges) : []
@@ -355,6 +357,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
   }
 
   const { id, type, data } = selectedNode
+  const TESTABLE_TYPES = new Set(['action', 'ai_agent', 'logic_if', 'logic_switch', 'logic_delay'])
 
   function patch(partial: Partial<FlowNode['data']>) {
     onChangeData(id, partial)
@@ -394,6 +397,15 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
               className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 w-24 focus:outline-none focus:ring-1 focus:ring-blue-400"
             />
           </div>
+        )}
+        {TESTABLE_TYPES.has(String(type)) && flowId && orgId && (
+          <button
+            type="button"
+            onClick={() => setShowTestModal(true)}
+            className="mt-2 text-[11px] font-medium text-blue-600 hover:text-blue-700 hover:underline"
+          >
+            Testar nó
+          </button>
         )}
       </div>
 
@@ -517,6 +529,15 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
           <PrevNodeOutputPanel outputs={prevNodeOutputs} />
         )}
       </div>
+
+      {showTestModal && flowId && orgId && (
+        <TestNodeModal
+          flowId={flowId}
+          nodeId={id}
+          orgId={orgId}
+          onClose={() => setShowTestModal(false)}
+        />
+      )}
     </div>
   )
 }
