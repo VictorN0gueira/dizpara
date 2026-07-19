@@ -1050,15 +1050,14 @@ function ActionPayloadFields({
     )
   }
 
-  // lead + favorite / unfavorite / qualify_ai
+  // lead + favorite / unfavorite
   if (
     resource === 'lead' &&
-    (operation === 'favorite' || operation === 'unfavorite' || operation === 'qualify_ai')
+    (operation === 'favorite' || operation === 'unfavorite')
   ) {
     const msg: Record<string, string> = {
       favorite: 'O lead será marcado como favorito.',
       unfavorite: 'O lead terá o favorito removido.',
-      qualify_ai: 'O lead será qualificado automaticamente pela IA.',
     }
     return (
       <p className="text-sm text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
