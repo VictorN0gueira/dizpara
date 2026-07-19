@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { loadAiHistory, saveAiHistory, callAiProvider } from './ai-agent-handler.ts'
 import { resolveTokens } from './tokens.ts'
+import { shouldSkipRealEffect } from './actionDryRun.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -613,6 +614,7 @@ async function executeActionNode(
   flowId: string,
   nodesLog: NodeLog[],
   nodeStart: number,
+  dryRun = false,
 ) {
   const d = node.data
   const resource = String(d.resource ?? 'lead')
@@ -624,13 +626,13 @@ async function executeActionNode(
 
   try {
     if (resource === 'lead') {
-      await executeLeadOperation(supabase, lead, operation, payload)
+      if (!shouldSkipRealEffect(resource, !dryRun)) await executeLeadOperation(supabase, lead, operation, payload)
     } else if (resource === 'tag') {
-      await executeTagOperation(supabase, lead, operation, payload, orgId)
+      if (!shouldSkipRealEffect(resource, !dryRun)) await executeTagOperation(supabase, lead, operation, payload, orgId)
     } else if (resource === 'group') {
-      await executeGroupOperation(supabase, lead, operation, payload)
+      if (!shouldSkipRealEffect(resource, !dryRun)) await executeGroupOperation(supabase, lead, operation, payload)
     } else if (resource === 'campaign') {
-      await executeCampaignOperation(supabase, lead, operation, payload, orgId)
+      if (!shouldSkipRealEffect(resource, !dryRun)) await executeCampaignOperation(supabase, lead, operation, payload, orgId)
     } else if (resource === 'whatsapp') {
       const message = resolveTokens(String(payload.message ?? ''), lead, nodes, nodesLog)
       nodeInput = sanitizeIO({ ...contextSnapshot, interpolated_message: message }) as Record<string, unknown>
@@ -653,11 +655,13 @@ async function executeActionNode(
         const { data: vaultKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instanceId })
         const apiKey = (vaultKey as string | null) || EVO_KEY
 
-        await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
-          body: JSON.stringify({ number: phone, textMessage: { text: message } }),
-        })
+        if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
+          await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
+            body: JSON.stringify({ number: phone, textMessage: { text: message } }),
+          })
+        }
       }
     } else if (resource === 'email') {
       const emailConfigId = String(payload.email_config_id ?? '')
@@ -689,14 +693,20 @@ async function executeActionNode(
         auth: { user: config.smtp_user, pass: smtpPassword as string },
       })
 
-      await transporter.sendMail({
-        from: `${config.from_name} <${config.from_email}>`,
-        to: lead.email,
-        subject,
-        html,
-      })
+      if (!shouldSkipRealEffect('email', !dryRun)) {
+        await transporter.sendMail({
+          from: `${config.from_name} <${config.from_email}>`,
+          to: lead.email,
+          subject,
+          html,
+        })
+      }
 
-      nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, input: sanitizeIO({ ...contextSnapshot, interpolated_subject: subject, interpolated_message: html }), output: { resource, operation, to: lead.email } })
+      nodesLog.push({
+        node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart,
+        input: sanitizeIO({ ...contextSnapshot, interpolated_subject: subject, interpolated_message: html }),
+        output: { resource, operation, to: lead.email, ...(dryRun ? { simulated: true } : {}) },
+      })
       return
     } else if (resource === 'http') {
       const rawUrl = resolveTokens(String(payload.url ?? ''), lead, nodes, nodesLog)
@@ -866,7 +876,11 @@ async function executeActionNode(
       throw new Error('ai_agent via node de ação não é mais suportado — use o node dedicado "Agente de IA"')
     }
 
-    nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, input: sanitizeIO(nodeInput), output: { resource, operation } })
+    nodesLog.push({
+      node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart,
+      input: sanitizeIO(nodeInput),
+      output: { resource, operation, ...(dryRun && resource !== 'http' ? { simulated: true } : {}) },
+    })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     nodesLog.push({ node_id: node.id, type: 'action', status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
