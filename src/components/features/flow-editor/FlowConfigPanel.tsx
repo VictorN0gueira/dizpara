@@ -50,30 +50,54 @@ type FlowVar = typeof FLOW_VARS[number]
 const LEAD_VARS: FlowVar[] = FLOW_VARS.filter(v => !v.token.startsWith('{ai_'))
 const AI_VARS: FlowVar[] = FLOW_VARS.filter(v => v.token.startsWith('{ai_'))
 
-function getUpstreamTypes(nodeId: string, nodes: FlowNode[], edges: FlowEdge[]): Set<string> {
-  const types = new Set<string>()
-  const visited = new Set<string>()
+export function getUpstreamNodes(nodeId: string, nodes: FlowNode[], edges: FlowEdge[]): FlowNode[] {
+  const result: FlowNode[] = []
+  const visited = new Set<string>([nodeId])
   const queue = [nodeId]
   while (queue.length > 0) {
     const current = queue.shift()!
-    if (visited.has(current)) continue
-    visited.add(current)
     for (const edge of edges) {
       if (edge.target === current) {
         const up = nodes.find(n => n.id === edge.source)
-        if (up) {
-          types.add(String(up.type))
+        if (up && !visited.has(up.id)) {
+          visited.add(up.id)
+          result.push(up)
           queue.push(up.id)
         }
       }
     }
   }
-  return types
+  return result
 }
 
-function buildContextVars(nodeId: string, nodes: FlowNode[], edges: FlowEdge[]): FlowVar[] {
-  const upstream = getUpstreamTypes(nodeId, nodes, edges)
-  return upstream.has('ai_agent') ? [...LEAD_VARS, ...AI_VARS] : LEAD_VARS
+// Campos conhecidos e úteis no `output` gravado pelo motor por tipo de nó (ver flow-processor/index.ts nodesLog.push).
+const NODE_OUTPUT_FIELDS: Partial<Record<string, Array<{ field: string; label: string }>>> = {
+  ai_agent: [{ field: 'ai_response', label: 'Resposta da IA' }],
+}
+function actionOutputFields(resource: unknown): Array<{ field: string; label: string }> {
+  return resource === 'http'
+    ? [{ field: 'status', label: 'Status HTTP' }, { field: 'body', label: 'Corpo da resposta' }]
+    : []
+}
+
+export function buildContextVars(nodeId: string, nodes: FlowNode[], edges: FlowEdge[]): FlowVar[] {
+  const upstreamNodes = getUpstreamNodes(nodeId, nodes, edges)
+  const upstreamTypes = new Set(upstreamNodes.map(n => String(n.type)))
+  const base = upstreamTypes.has('ai_agent') ? [...LEAD_VARS, ...AI_VARS] : LEAD_VARS
+
+  const nodeVars: FlowVar[] = []
+  for (const up of upstreamNodes) {
+    const alias = String((up.data as Record<string, unknown> | undefined)?.alias ?? '')
+    if (!alias) continue
+    const fields = up.type === 'action'
+      ? actionOutputFields((up.data as Record<string, unknown> | undefined)?.resource)
+      : NODE_OUTPUT_FIELDS[String(up.type)] ?? []
+    for (const { field, label } of fields) {
+      nodeVars.push({ token: `{no:${alias}.${field}}`, label: `${label} (${alias})` })
+    }
+  }
+
+  return [...base, ...nodeVars]
 }
 
 // ============================================================
@@ -220,14 +244,13 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
   const contextVars = selectedNode ? buildContextVars(selectedNode.id, nodes, edges) : LEAD_VARS
   const nodeIssues = selectedNode ? getNodeIssues(selectedNode, edges) : []
 
-  // ---- Dados do nó anterior (último run bem-sucedido) ----
-  const predecessorIds = selectedNode
-    ? edges.filter(e => e.target === selectedNode.id).map(e => e.source)
-    : []
+  // ---- Dados dos nós a montante (último run bem-sucedido) ----
+  const upstreamNodes = selectedNode ? getUpstreamNodes(selectedNode.id, nodes, edges) : []
+  const upstreamIds = upstreamNodes.map(n => n.id)
 
   const { data: prevNodeOutputs } = useQuery({
-    queryKey: ['flow-prev-outputs', flowId, selectedNode?.id],
-    enabled: !!flowId && !!selectedNode && predecessorIds.length > 0,
+    queryKey: ['flow-prev-outputs', flowId, selectedNode?.id, upstreamIds.join(',')],
+    enabled: !!flowId && !!selectedNode && upstreamIds.length > 0,
     staleTime: 30_000,
     queryFn: async () => {
       const { data: run } = await supabase
@@ -240,7 +263,9 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
         .maybeSingle()
       if (!run?.nodes_log) return []
       const logs = run.nodes_log as Array<{ node_id: string; type: string; output?: Record<string, unknown> }>
-      return logs.filter(l => predecessorIds.includes(l.node_id) && l.output)
+      return logs
+        .filter(l => upstreamIds.includes(l.node_id) && l.output)
+        .map(l => ({ ...l, alias: String((upstreamNodes.find(n => n.id === l.node_id)?.data as Record<string, unknown> | undefined)?.alias ?? '') }))
     },
   })
 
@@ -442,6 +467,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
             <HttpToolConfigPanel
               node={{ id: selectedNode.id, data: selectedNode.data as Record<string, unknown> }}
               onChangeData={onChangeData}
+              vars={contextVars}
             />
           </div>
         )}
@@ -517,12 +543,11 @@ const NODE_TYPE_LABEL: Record<string, string> = {
 function PrevNodeOutputPanel({
   outputs,
 }: {
-  outputs: Array<{ node_id: string; type: string; output?: Record<string, unknown> }>
+  outputs: Array<{ node_id: string; type: string; alias?: string; output?: Record<string, unknown> }>
 }) {
   const [copied, setCopied] = useState<string | null>(null)
 
-  function copyVar(key: string) {
-    const token = `{${key}}`
+  function copyVar(token: string) {
     navigator.clipboard.writeText(token).catch(() => {})
     setCopied(token)
     setTimeout(() => setCopied(null), 1800)
@@ -532,7 +557,7 @@ function PrevNodeOutputPanel({
     <div className="border border-dashed border-slate-200 rounded-lg overflow-hidden">
       <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5">
         <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
-          Dados do nó anterior
+          Dados dos nós anteriores
         </span>
         <span className="text-[10px] text-slate-400">• clique para copiar</span>
       </div>
@@ -540,11 +565,11 @@ function PrevNodeOutputPanel({
         {outputs.map((item) => (
           <div key={item.node_id}>
             <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wide mb-1.5">
-              {NODE_TYPE_LABEL[item.type] ?? item.type}
+              {NODE_TYPE_LABEL[item.type] ?? item.type}{item.alias ? ` (${item.alias})` : ''}
             </p>
             <div className="flex flex-col gap-1">
-              {Object.entries(item.output ?? {}).map(([key, val]) => {
-                const token = `{${key}}`
+              {item.alias && Object.entries(item.output ?? {}).map(([key, val]) => {
+                const token = `{no:${item.alias}.${key}}`
                 const preview = typeof val === 'string'
                   ? val.slice(0, 80) + (val.length > 80 ? '…' : '')
                   : JSON.stringify(val).slice(0, 80)
@@ -552,7 +577,7 @@ function PrevNodeOutputPanel({
                   <button
                     key={key}
                     type="button"
-                    onClick={() => copyVar(key)}
+                    onClick={() => copyVar(token)}
                     className="flex items-start gap-2 text-left px-2 py-1.5 rounded-md hover:bg-violet-50 border border-transparent hover:border-violet-200 transition-colors group"
                     title={`Copiar ${token}`}
                   >
@@ -952,6 +977,8 @@ function ActionPayloadFields({
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const waRef = useRef<HTMLTextAreaElement>(null)
   const emailBodyRef = useRef<HTMLTextAreaElement>(null)
+  const emailSubjectRef = useRef<HTMLInputElement>(null)
+  const httpUrlRef = useRef<HTMLInputElement>(null)
 
   // lead + change_status
   if (resource === 'lead' && operation === 'change_status') {
@@ -1246,11 +1273,17 @@ function ActionPayloadFields({
         <div className={fieldCls}>
           <label className={labelCls}>Assunto</label>
           <input
+            ref={emailSubjectRef}
             className={inputCls}
             type="text"
             placeholder="Assunto do email"
             value={(payload.subject as string) ?? ''}
             onChange={(e) => patchPayload({ subject: e.target.value })}
+          />
+          <VarChips
+            fieldRef={emailSubjectRef}
+            onInsert={(val) => patchPayload({ subject: val })}
+            vars={contextVars}
           />
         </div>
         <div className={fieldCls}>
@@ -1300,11 +1333,17 @@ function ActionPayloadFields({
         <div className={fieldCls}>
           <label className={labelCls}>URL</label>
           <input
+            ref={httpUrlRef}
             className={inputCls}
             type="text"
             placeholder="https://api.exemplo.com/endpoint"
             value={(payload.url as string) ?? ''}
             onChange={(e) => patchPayload({ url: e.target.value })}
+          />
+          <VarChips
+            fieldRef={httpUrlRef}
+            onInsert={(val) => patchPayload({ url: val })}
+            vars={contextVars}
           />
         </div>
 

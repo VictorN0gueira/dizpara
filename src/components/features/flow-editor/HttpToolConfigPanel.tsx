@@ -1,12 +1,16 @@
 import { useRef, useState } from 'react'
 import { CaretDown, CaretRight } from '@phosphor-icons/react'
 import { CustomSelect } from '@/components/ui/custom-select'
-import { HTTP_METHODS } from './types'
+import { VarChips } from './FlowConfigPanel'
+import { HTTP_METHODS, FLOW_VARS } from './types'
 import type { HttpToolPayload } from './types'
+
+type FlowVar = typeof FLOW_VARS[number]
 
 type Props = {
   node: { id: string; data: Record<string, unknown> }
   onChangeData: (nodeId: string, newData: Record<string, unknown>) => void
+  vars?: FlowVar[]
 }
 
 const inputCls = 'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'
@@ -67,9 +71,10 @@ function KVEditor({
   )
 }
 
-export function HttpToolConfigPanel({ node, onChangeData }: Props) {
+export function HttpToolConfigPanel({ node, onChangeData, vars = FLOW_VARS }: Props) {
   const payload = ((node.data?.payload ?? {}) as HttpToolPayload) ?? ({} as HttpToolPayload)
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const urlRef = useRef<HTMLInputElement>(null)
 
   function patchPayload(fields: Partial<HttpToolPayload>) {
     onChangeData(node.id, {
@@ -127,11 +132,17 @@ export function HttpToolConfigPanel({ node, onChangeData }: Props) {
       <div className={fieldCls}>
         <label className={labelCls}>URL <span className="text-red-500">*</span></label>
         <input
+          ref={urlRef}
           className={`${inputCls} ${!payload.url?.trim() ? 'border-amber-300 focus:ring-amber-300' : ''}`}
           type="text"
           placeholder="https://api.exemplo.com/endpoint"
           value={payload.url ?? ''}
           onChange={(e) => patchPayload({ url: e.target.value })}
+        />
+        <VarChips
+          fieldRef={urlRef}
+          onInsert={(val) => patchPayload({ url: val })}
+          vars={vars}
         />
         {!payload.url?.trim() && (
           <p className="text-[10px] text-amber-600 mt-0.5">URL obrigatória para execução.</p>
