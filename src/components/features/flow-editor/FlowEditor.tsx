@@ -449,12 +449,12 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             onDrop={onDrop}
             onDragOver={onDragOver}
             nodeTypes={NODE_TYPES}
-            deleteKeyCode="Delete"
+            deleteKeyCode={null}
             onKeyDown={e => {
               const tag = (e.target as HTMLElement).tagName.toLowerCase()
               const isTypingTarget = tag === 'input' || tag === 'textarea' || (e.target as HTMLElement).isContentEditable
 
-              if (e.key === 'Backspace') {
+              if (e.key === 'Backspace' || e.key === 'Delete') {
                 if (isTypingTarget) return
                 e.preventDefault()
                 e.stopPropagation()
