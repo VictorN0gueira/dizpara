@@ -868,92 +868,10 @@ async function executeActionNode(
       })
       return
     } else if (resource === 'ai_agent') {
-      const credentialId = String(payload.credential_id ?? '')
-      const provider = String(payload.provider ?? 'anthropic')
-      const modelId = String(payload.model_id ?? '')
-      const systemPrompt = interpolate(String(payload.system_prompt ?? ''))
-      const userMessage = interpolate(String(payload.user_message ?? lead.name ?? ''))
-      if (!userMessage.trim()) throw new Error('Mensagem do usuário está vazia — configure o campo "Mensagem do lead" no nó')
-      const MAX_AI_HISTORY_TURNS = 20
-      const useHistory = payload.use_history === true
-      const maxHistoryTurns = Math.min(Number(payload.max_history_turns ?? 10), MAX_AI_HISTORY_TURNS)
-      const maxTokens = Math.min(Number(payload.max_tokens ?? 1000), 4000)
-      const temperature = Math.max(0, Math.min(1, Number(payload.temperature ?? 0.7)))
-      const timeoutSec = Math.min(Number(payload.timeout_sec ?? 30), 60)
-
-      if (!credentialId) throw new Error('Credencial de IA não configurada no nó')
-      if (!modelId) throw new Error('Modelo de IA não configurado no nó')
-
-      // Validate credential belongs to this org — prevents cross-org key use
-      const { data: apiKeyData } = await supabase.rpc('get_ai_agent_key', {
-        p_credential_id: credentialId,
-        p_org_id: orgId,
-      })
-      if (!apiKeyData) throw new Error('Credencial não encontrada para esta organização')
-
-      // Load history only when enabled — by default each run is independent
-      const history = useHistory
-        ? await loadAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, maxHistoryTurns)
-        : []
-
-      // Call provider with timeout — each node gets its own AbortController
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), timeoutSec * 1000)
-
-      let aiResult: { text: string; model: string; tokens: number }
-      try {
-        aiResult = await callAiProvider({
-          provider,
-          modelId,
-          apiKey: apiKeyData as string,
-          systemPrompt: buildSystemPrompt(systemPrompt),
-          history,
-          userMessage,
-          maxTokens,
-          temperature,
-          signal: controller.signal,
-        })
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') {
-          throw new Error(`AI Agent timeout após ${timeoutSec}s`)
-        }
-        throw err
-      } finally {
-        clearTimeout(timer)
-      }
-
-      if (!aiResult.text.trim()) {
-        throw new Error(`${provider} retornou resposta vazia`)
-      }
-
-      // Save history only when enabled
-      if (useHistory) {
-        await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens, maxHistoryTurns)
-      }
-
-      // Make ai_response available as a flow variable for downstream nodes
-      // We store it in lead context so interpolate() can use it in subsequent nodes
-      // Note: {ai_response} and {ai_model} tokens are injected into the lead object
-      if (lead && typeof lead === 'object') {
-        (lead as Record<string, unknown>).ai_response = aiResult.text
-        ;(lead as Record<string, unknown>).ai_model = aiResult.model
-      }
-
-      // Log — NEVER include apiKey in nodesLog output
-      nodesLog.push({
-        node_id: node.id,
-        type: 'action',
-        status: 'success',
-        duration_ms: Date.now() - nodeStart,
-        input: sanitizeIO({ provider, model: modelId, system_prompt: systemPrompt, user_message: userMessage, history_turns: history.length }),
-        output: {
-          resource: 'ai_agent',
-          model: aiResult.model,
-          tokens_used: aiResult.tokens,
-          ai_response: truncateStr(aiResult.text),
-        },
-      })
-      return
+      // Caminho legado removido (2026-07-18): configurar IA como resource de um node
+      // "action" genérico não é mais suportado. Use o node dedicado "Agente de IA"
+      // (tipo `ai_agent`, executado por executeAiAgentNode).
+      throw new Error('ai_agent via node de ação não é mais suportado — use o node dedicado "Agente de IA"')
     }
 
     nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, input: sanitizeIO(nodeInput), output: { resource, operation } })
