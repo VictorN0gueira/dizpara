@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
-import { loadAiHistory, saveAiHistory, callAiProvider } from './ai-agent-handler.ts'
+import { loadAiHistory, saveAiHistory, callAiProvider, type ToolNode } from './ai-agent-handler.ts'
 import { resolveTokens } from './tokens.ts'
 import { shouldSkipRealEffect } from './actionDryRun.ts'
 
@@ -1051,7 +1051,7 @@ async function executeAiAgentNode(
     const toolNodes = toolEdges
       .map((e: FlowEdge) => nodes.find((n: FlowNode) => n.id === e.source && (n.type === 'http_tool' || n.type === 'calculator_tool' || n.type === 'knowledge_base_tool')))
       .filter(Boolean)
-      .map((n: FlowNode) => ({ id: n.id, type: n.type as 'http_tool' | 'calculator_tool' | 'knowledge_base_tool', payload: (n.data?.payload ?? {}) as Record<string, unknown> }))
+      .map((n: FlowNode) => ({ id: n.id, type: n.type as 'http_tool' | 'calculator_tool' | 'knowledge_base_tool', payload: (n.data?.payload ?? {}) as Record<string, unknown> })) as ToolNode[]
 
     // Find connected simple_memory node via edges (targetHandle === 'memory')
     const memoryEdge = edges.find(
