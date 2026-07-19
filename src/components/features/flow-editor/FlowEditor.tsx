@@ -34,6 +34,7 @@ import { FlowEditorContext, type PortType } from './FlowEditorContext'
 import { PortNodeSelectorPanel } from './PortNodeSelectorPanel'
 import FlowRunsLog from './FlowRunsLog'
 import type { FlowAutomation, FlowNode, FlowEdge, FlowNodeLog } from './types'
+import { NODE_ACCENT } from './theme'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -139,10 +140,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             e.target === connection.target,
         )
         if (duplicate) return eds
-        return addEdge({ ...connection, animated: flow.enabled }, eds)
+        return addEdge({ ...connection }, eds)
       })
     },
-    [setEdges, flow.enabled],
+    [setEdges],
   )
 
   const onInit = useCallback((instance: ReactFlowInstance<FlowNode, FlowEdge>) => {
@@ -352,7 +353,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       sourceHandle: edgeSourceHandle,
       target: nodeId,
       targetHandle: portType,
-      type: 'smoothstep',
+      type: 'default',
       style: { stroke: edgeColor, strokeWidth: 1.5 },
     } as FlowEdge
 
@@ -382,7 +383,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         <FlowNodePalette />
 
         {/* Canvas */}
-        <div ref={reactFlowWrapper} className="flex-1 relative bg-slate-100">
+        <div ref={reactFlowWrapper} className="flex-1 relative bg-slate-100 dark:bg-slate-950">
           {portSelector && (
             <PortNodeSelectorPanel
               portType={portSelector.portType}
@@ -412,10 +413,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
               }
             }}
             defaultEdgeOptions={{
-              animated: flow.enabled,
+              type: 'default',
               style: { strokeWidth: 2, stroke: '#94a3b8' },
             }}
-            connectionLineStyle={{ strokeWidth: 2, stroke: '#6366f1' }}
+            connectionLineStyle={{ strokeWidth: 2, stroke: NODE_ACCENT.logic_if }}
           >
             <Background
               variant={BackgroundVariant.Dots}
@@ -423,9 +424,9 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
               size={1.5}
               color="#cbd5e1"
             />
-            <Controls className="!shadow-md !rounded-lg !border !border-slate-200" />
+            <Controls className="!shadow-md !rounded-lg !border !border-slate-200 dark:!border-slate-700 dark:!bg-slate-900" />
             <MiniMap
-              className="!shadow-md !rounded-lg !border !border-slate-200"
+              className="!shadow-md !rounded-lg !border !border-slate-200 dark:!border-slate-700 dark:!bg-slate-900"
               nodeColor={node => {
                 const t = String(node.type)
                 if (t.startsWith('trigger_')) return '#fbbf24'
@@ -440,12 +441,12 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             {/* Hint quando canvas vazio */}
             {nodes.length === 0 && (
               <Panel position="top-center" className="mt-16">
-                <div className="bg-white rounded-xl shadow-md border border-slate-200 px-6 py-5 text-center max-w-xs">
-                  <p className="text-slate-400 text-2xl mb-2">⚡</p>
-                  <p className="text-slate-600 font-semibold text-sm">
+                <div className="bg-white dark:bg-slate-900 rounded-xl shadow-md border border-slate-200 dark:border-slate-700 px-6 py-5 text-center max-w-xs">
+                  <p className="text-slate-400 dark:text-slate-500 text-2xl mb-2">⚡</p>
+                  <p className="text-slate-600 dark:text-slate-300 font-semibold text-sm">
                     Arraste um gatilho para começar
                   </p>
-                  <p className="text-slate-400 text-xs mt-1">
+                  <p className="text-slate-400 dark:text-slate-500 text-xs mt-1">
                     Use a paleta à esquerda para adicionar nodes
                   </p>
                 </div>
@@ -455,16 +456,16 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         </div>
 
         {/* Painel direito — Config | Logs */}
-        <div className="w-72 shrink-0 flex flex-col border-l border-slate-200 bg-white overflow-hidden">
+        <div className="w-72 shrink-0 flex flex-col border-l border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
           {/* Abas */}
-          <div className="flex border-b border-slate-200 shrink-0">
+          <div className="flex border-b border-slate-200 dark:border-slate-700 shrink-0">
             <button
               type="button"
               onClick={() => setRightPanel('config')}
               className={`flex-1 py-2 text-xs font-medium transition-colors ${
                 rightPanel === 'config'
-                  ? 'text-slate-800 border-b-2 border-slate-800 -mb-px'
-                  : 'text-slate-400 hover:text-slate-600'
+                  ? 'text-slate-800 dark:text-slate-100 border-b-2 border-slate-800 dark:border-slate-100 -mb-px'
+                  : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
               }`}
             >
               Configurar
@@ -474,8 +475,8 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
               onClick={() => setRightPanel('logs')}
               className={`flex-1 py-2 text-xs font-medium transition-colors ${
                 rightPanel === 'logs'
-                  ? 'text-slate-800 border-b-2 border-slate-800 -mb-px'
-                  : 'text-slate-400 hover:text-slate-600'
+                  ? 'text-slate-800 dark:text-slate-100 border-b-2 border-slate-800 dark:border-slate-100 -mb-px'
+                  : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
               }`}
             >
               Logs
