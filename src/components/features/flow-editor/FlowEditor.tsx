@@ -76,7 +76,7 @@ const EDGE_TYPES = {
 
 type Props = {
   flow: FlowAutomation
-  onSave: (nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[], viewport: Viewport) => Promise<void>
+  onSave: (nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[], viewport: Viewport, isManual?: boolean) => Promise<void>
   onToggleEnable: (enabled: boolean) => Promise<void>
   onBack: () => void
   isSaving: boolean
@@ -360,7 +360,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       return
     }
 
-    await onSave(nodes, edges, triggerNodes.map(n => String(n.type)), viewportRef.current)
+    await onSave(nodes, edges, triggerNodes.map(n => String(n.type)), viewportRef.current, true)
   }, [nodes, edges, onSave])
 
   const handleDeleteSelected = useCallback(() => {

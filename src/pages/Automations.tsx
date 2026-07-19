@@ -952,7 +952,7 @@ export default function AutomationsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [org?.id])
 
-  async function handleSaveFlow(nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[], viewport: FlowAutomation['viewport']) {
+  async function handleSaveFlow(nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[], viewport: FlowAutomation['viewport'], isManual = false) {
     if (!editingFlow) return
     setIsSavingFlow(true)
     try {
@@ -965,7 +965,7 @@ export default function AutomationsPage() {
       if (error) throw error
       setEditingFlow(prev => prev ? { ...prev, nodes, edges, viewport, trigger_type: triggerType, trigger_types: triggerTypesValue } : null)
       qc.invalidateQueries({ queryKey: ['flow-automations', org?.id] })
-      toast.success('Fluxo salvo!')
+      if (isManual) toast.success('Fluxo salvo!')
     } catch {
       toast.error('Erro ao salvar fluxo')
     } finally {
