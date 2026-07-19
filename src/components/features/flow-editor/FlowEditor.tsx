@@ -36,6 +36,8 @@ import { PortNodeSelectorPanel } from './PortNodeSelectorPanel'
 import FlowRunsLog from './FlowRunsLog'
 import type { FlowAutomation, FlowNode, FlowEdge, FlowNodeLog } from './types'
 import { NODE_ACCENT } from './theme'
+import { getNodeIssues } from './nodeValidation'
+import { FlowValidationProvider } from './FlowValidationContext'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -295,6 +297,14 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
   const flowRunCtx = useMemo(() => ({ nodeStatuses }), [nodeStatuses])
 
+  const flowValidationCtx = useMemo(() => {
+    const nodeIssues: Record<string, string[]> = {}
+    for (const node of nodes) {
+      nodeIssues[node.id] = getNodeIssues(node, edges)
+    }
+    return { nodeIssues }
+  }, [nodes, edges])
+
   const handlePortClick = useCallback((nodeId: string, portType: PortType) => {
     setPortSelector({ nodeId, portType })
   }, [])
@@ -384,6 +394,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
   return (
     <FlowEditorContext.Provider value={flowEditorCtx}>
+    <FlowValidationProvider value={flowValidationCtx}>
     <FlowRunProvider value={flowRunCtx}>
     <div className="flex flex-col h-full">
       <FlowEditorToolbar
@@ -529,6 +540,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       )}
     </div>
     </FlowRunProvider>
+    </FlowValidationProvider>
     </FlowEditorContext.Provider>
   )
 }
