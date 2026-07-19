@@ -35,7 +35,7 @@ export function AiAgentNode({ id, data, selected }: NodeProps) {
     : null
 
   return (
-    <div className="relative w-[230px]">
+    <div className={`relative w-[230px] rounded-xl ${runStatus === 'running' ? 'flow-node-running' : ''}`}>
       <NodeRunOverlay nodeId={id} />
 
       <Handle
@@ -52,7 +52,7 @@ export function AiAgentNode({ id, data, selected }: NodeProps) {
           bg-[#16213e] dark:bg-[#0f172a]
           transition-all duration-150
           ${runStatus === 'running'
-            ? 'flow-node-running'
+            ? ''
             : runStatus
               ? nodeRunRing(runStatus)
               : selected

@@ -32,66 +32,69 @@ export function HttpToolNode({ data, selected, id }: NodeProps) {
 
   return (
     <div
-      className={`rounded-xl overflow-hidden ${ringClass} ${isRunning ? 'flow-node-running' : ''}`}
-      style={{
-        minWidth: 140,
-        maxWidth: 180,
-        background: '#0a1628',
-        border: selected
-          ? `2px solid ${ACCENT}`
-          : `1px solid rgba(6,182,212,0.25)`,
-        boxShadow: selected
-          ? `0 0 0 1px ${ACCENT}33, 0 8px 24px rgba(0,0,0,0.5)`
-          : '0 4px 16px rgba(0,0,0,0.35)',
-      }}
+      className={`rounded-xl ${ringClass} ${isRunning ? 'flow-node-running' : ''}`}
+      style={{ minWidth: 140, maxWidth: 180 }}
     >
-      <Handle
-        type="source"
-        position={Position.Top}
-        id="tool-out"
+      <div
+        className="rounded-xl overflow-hidden"
         style={{
-          top: -5,
-          width: 10,
-          height: 10,
-          background: ACCENT,
-          border: '2px solid #1e293b',
-          boxShadow: `0 0 6px ${ACCENT}80`,
+          background: '#0a1628',
+          border: selected
+            ? `2px solid ${ACCENT}`
+            : `1px solid rgba(6,182,212,0.25)`,
+          boxShadow: selected
+            ? `0 0 0 1px ${ACCENT}33, 0 8px 24px rgba(0,0,0,0.5)`
+            : '0 4px 16px rgba(0,0,0,0.35)',
         }}
-      />
-
-      {/* Header */}
-      <div className="flex items-center gap-2 px-3 pt-3 pb-2">
-        <div
-          className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+      >
+        <Handle
+          type="source"
+          position={Position.Top}
+          id="tool-out"
           style={{
-            background: 'rgba(6,182,212,0.12)',
-            border: '1px solid rgba(6,182,212,0.25)',
+            top: -5,
+            width: 10,
+            height: 10,
+            background: ACCENT,
+            border: '2px solid #1e293b',
+            boxShadow: `0 0 6px ${ACCENT}80`,
           }}
-        >
-          <Globe size={14} color={ACCENT} weight="bold" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-[9px] font-medium uppercase tracking-wider" style={{ color: 'rgba(6,182,212,0.6)' }}>
-            Ferramenta
+        />
+
+        {/* Header */}
+        <div className="flex items-center gap-2 px-3 pt-3 pb-2">
+          <div
+            className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+            style={{
+              background: 'rgba(6,182,212,0.12)',
+              border: '1px solid rgba(6,182,212,0.25)',
+            }}
+          >
+            <Globe size={14} color={ACCENT} weight="bold" />
           </div>
-          <div className="text-[11px] font-semibold text-white truncate">{toolName}</div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[9px] font-medium uppercase tracking-wider" style={{ color: 'rgba(6,182,212,0.6)' }}>
+              Ferramenta
+            </div>
+            <div className="text-[11px] font-semibold text-white truncate">{toolName}</div>
+          </div>
         </div>
-      </div>
 
-      {/* Method + URL */}
-      <div className="px-3 pb-3 flex items-center gap-1.5">
-        <span
-          className="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0"
-          style={{
-            background: `${METHOD_COLOR[method] ?? ACCENT}18`,
-            color: METHOD_COLOR[method] ?? ACCENT,
-          }}
-        >
-          {method}
-        </span>
-        <span className="text-[10px] text-slate-400 truncate font-mono">
-          {domain || 'sem URL'}
-        </span>
+        {/* Method + URL */}
+        <div className="px-3 pb-3 flex items-center gap-1.5">
+          <span
+            className="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0"
+            style={{
+              background: `${METHOD_COLOR[method] ?? ACCENT}18`,
+              color: METHOD_COLOR[method] ?? ACCENT,
+            }}
+          >
+            {method}
+          </span>
+          <span className="text-[10px] text-slate-400 truncate font-mono">
+            {domain || 'sem URL'}
+          </span>
+        </div>
       </div>
     </div>
   )
