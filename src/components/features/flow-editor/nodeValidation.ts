@@ -1,0 +1,98 @@
+import type { FlowNode, FlowEdge, ActionResource } from './types'
+
+// ============================================================
+// Validação de campos obrigatórios por tipo de node / resource / operation
+// (não depende do grafo — só do próprio node)
+// ============================================================
+
+export function getNodeFieldIssues(node: FlowNode): string[] {
+  const issues: string[] = []
+  const data = node.data as Record<string, unknown>
+  const payload = (data?.payload ?? {}) as Record<string, unknown>
+
+  if (node.type === 'action') {
+    const resource = data?.resource as ActionResource | undefined
+    const operation = String(data?.operation ?? '')
+
+    if (resource === 'whatsapp' && operation === 'send_message') {
+      if (!String(payload.message ?? '').trim()) issues.push('Mensagem não configurada')
+      if (!String(payload.instance_id ?? '').trim()) issues.push('Instância do WhatsApp não selecionada')
+    }
+
+    if (resource === 'email' && operation === 'send_email') {
+      if (!String(payload.email_config_id ?? '').trim()) issues.push('Configuração de email não selecionada')
+      if (!String(payload.subject ?? '').trim()) issues.push('Assunto do email não configurado')
+    }
+
+    if (resource === 'lead') {
+      if (operation === 'update_field' && !String(payload.field ?? '').trim()) {
+        issues.push('Campo do lead não selecionado')
+      }
+      if (operation === 'change_status' && !String(payload.status ?? '').trim()) {
+        issues.push('Status não selecionado')
+      }
+      if ((operation === 'add_tag' || operation === 'remove_tag') && !String(payload.tag ?? '').trim()) {
+        issues.push('Tag não configurada')
+      }
+      if ((operation === 'assign_to_group' || operation === 'remove_from_group') && !String(payload.group_id ?? '').trim()) {
+        issues.push('Grupo não selecionado')
+      }
+    }
+
+    if (resource === 'tag' && (operation === 'create' || operation === 'delete') && !String(payload.tag ?? '').trim()) {
+      issues.push('Nome da tag não configurado')
+    }
+
+    if (resource === 'group' && operation === 'create' && !String(payload.name ?? '').trim()) {
+      issues.push('Nome do grupo não configurado')
+    }
+
+    if (resource === 'campaign' && operation === 'start_for_lead' && !String(payload.campaign_id ?? '').trim()) {
+      issues.push('Campanha não selecionada')
+    }
+  }
+
+  if (node.type === 'http_tool') {
+    if (!String(payload.url ?? '').trim()) issues.push('URL não configurada')
+  }
+
+  if (node.type === 'logic_if') {
+    const field = String(data?.field ?? '').trim()
+    const operator = String(data?.operator ?? '').trim()
+    if (!field || !operator) issues.push('Campo ou operador da condição não definidos')
+  }
+
+  if (node.type === 'logic_switch') {
+    const cases = data?.cases as unknown[]
+    if (!cases || cases.length === 0) issues.push('Nenhum caso configurado')
+  }
+
+  if (node.type === 'ai_agent') {
+    if (!String(payload.system_prompt ?? '').trim()) issues.push('Prompt de sistema vazio')
+  }
+
+  if (node.type === 'llm_model') {
+    if (!String(payload.credential_id ?? '').trim()) issues.push('Credencial não selecionada')
+  }
+
+  return issues
+}
+
+// ============================================================
+// Validação completa de um node: campos + conectividade
+// ============================================================
+
+export function getNodeIssues(node: FlowNode, edges: FlowEdge[]): string[] {
+  const issues = getNodeFieldIssues(node)
+  const isTrigger = typeof node.type === 'string' && node.type.startsWith('trigger_')
+
+  if (isTrigger) {
+    const hasOutgoing = edges.some(e => e.source === node.id)
+    if (!hasOutgoing) issues.push('Gatilho não está conectado a nenhum nó')
+  } else {
+    const connected = edges.some(e => e.source === node.id || e.target === node.id)
+    if (!connected) issues.push('Nó sem conexões (órfão)')
+  }
+
+  return issues
+}
