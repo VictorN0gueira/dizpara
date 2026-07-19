@@ -97,6 +97,32 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     )
   }, [setNodes, history])
 
+  // Arrastar uma seleção com vários nós dispara onSelectionDrag* (não
+  // onNodeDrag*) — precisa de handlers próprios para o undo cobrir o
+  // movimento em grupo, não só o de um nó isolado.
+  const selectionDragStartRef = useRef<Map<string, { x: number; y: number }> | null>(null)
+
+  const onSelectionDragStart = useCallback((_event: React.MouseEvent, draggedNodes: FlowNode[]) => {
+    const positions = new Map<string, { x: number; y: number }>()
+    for (const n of draggedNodes) positions.set(n.id, { ...n.position })
+    selectionDragStartRef.current = positions
+  }, [])
+
+  const onSelectionDragStop = useCallback((_event: React.MouseEvent, draggedNodes: FlowNode[]) => {
+    const startPositions = selectionDragStartRef.current
+    selectionDragStartRef.current = null
+    if (!startPositions) return
+    const commands = draggedNodes
+      .map(node => {
+        const start = startPositions.get(node.id)
+        if (!start || (start.x === node.position.x && start.y === node.position.y)) return null
+        return createUpdateNodeCommand(node.id, { position: start }, { position: node.position }, setNodes)
+      })
+      .filter((c): c is NonNullable<typeof c> => c !== null)
+    if (commands.length === 0) return
+    history.runBulkCommand(commands)
+  }, [setNodes, history])
+
   const [nodeStatuses, setNodeStatuses] = useState<Record<string, NodeRunStatus>>({})
   const [showRunModal, setShowRunModal] = useState(false)
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
@@ -547,6 +573,8 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             onMoveEnd={onMoveEnd}
             onNodeDragStart={onNodeDragStart}
             onNodeDragStop={onNodeDragStop}
+            onSelectionDragStart={onSelectionDragStart}
+            onSelectionDragStop={onSelectionDragStop}
             onDrop={onDrop}
             onDragOver={onDragOver}
             nodeTypes={NODE_TYPES}
