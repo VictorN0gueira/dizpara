@@ -1,21 +1,31 @@
 import { useState } from 'react'
 import { ArrowLeft, FloppyDisk, Play, Power } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 
 type Props = {
   flowName: string
   enabled: boolean
   isSaving: boolean
+  validationIssueCount: number
   onBack: () => void
   onSave: () => Promise<void>
   onToggleEnable: (enabled: boolean) => Promise<void>
   onRun?: () => void
 }
 
-export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave, onToggleEnable, onRun }: Props) {
+export function FlowEditorToolbar({ flowName, enabled, isSaving, validationIssueCount, onBack, onSave, onToggleEnable, onRun }: Props) {
   const [isToggling, setIsToggling] = useState(false)
 
   async function handleToggle() {
     if (isToggling) return
+    if (!enabled && validationIssueCount > 0) {
+      toast.error(
+        validationIssueCount === 1
+          ? 'O fluxo tem 1 pendência de configuração — corrija antes de ativar.'
+          : `O fluxo tem ${validationIssueCount} pendências de configuração — corrija antes de ativar.`,
+      )
+      return
+    }
     setIsToggling(true)
     try {
       await onToggleEnable(!enabled)
@@ -54,10 +64,13 @@ export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave,
       <button
         onClick={handleToggle}
         disabled={isToggling}
+        title={!enabled && validationIssueCount > 0 ? 'Corrija as pendências de configuração antes de ativar' : undefined}
         className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition-all disabled:opacity-50
           ${enabled
             ? 'border-red-200 text-red-600 hover:bg-red-50'
-            : 'border-green-200 text-green-600 hover:bg-green-50'
+            : !enabled && validationIssueCount > 0
+              ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 cursor-not-allowed hover:bg-transparent'
+              : 'border-green-200 text-green-600 hover:bg-green-50'
           }`}
       >
         <Power size={14} />

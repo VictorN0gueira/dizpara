@@ -38,6 +38,7 @@ import type { FlowAutomation, FlowNode, FlowEdge, FlowNodeLog } from './types'
 import { NODE_ACCENT } from './theme'
 import { getNodeIssues } from './nodeValidation'
 import { FlowValidationProvider } from './FlowValidationContext'
+import { validateFlow } from './validateFlow'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -305,6 +306,11 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     return { nodeIssues }
   }, [nodes, edges])
 
+  const validationIssueCount = useMemo(
+    () => validateFlow(nodes, edges).length,
+    [nodes, edges],
+  )
+
   const handlePortClick = useCallback((nodeId: string, portType: PortType) => {
     setPortSelector({ nodeId, portType })
   }, [])
@@ -401,6 +407,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         flowName={flow.name}
         enabled={flow.enabled}
         isSaving={isSaving}
+        validationIssueCount={validationIssueCount}
         onBack={onBack}
         onSave={handleSave}
         onToggleEnable={onToggleEnable}
