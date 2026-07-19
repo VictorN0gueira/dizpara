@@ -85,11 +85,13 @@ export function LlmModelNode({ id, data, selected }: NodeProps) {
         className={`
           rounded-full flex items-center justify-center
           transition-all duration-200 cursor-default
-          ${runStatus
-            ? nodeRunRing(runStatus)
-            : selected
-              ? 'ring-2 ring-blue-400 ring-offset-2 ring-offset-[#0d1117]'
-              : 'hover:scale-[1.05] hover:brightness-110'
+          ${runStatus === 'running'
+            ? 'flow-node-running'
+            : runStatus
+              ? nodeRunRing(runStatus)
+              : selected
+                ? 'ring-2 ring-blue-400 ring-offset-2 ring-offset-[#0d1117]'
+                : 'hover:scale-[1.05] hover:brightness-110'
           }
         `}
         style={{

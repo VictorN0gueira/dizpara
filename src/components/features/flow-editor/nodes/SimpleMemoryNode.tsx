@@ -8,14 +8,15 @@ const ACCENT = '#8b5cf6'
 export function SimpleMemoryNode({ data, selected, id }: NodeProps) {
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id] ?? null
-  const ringClass = runStatus ? nodeRunRing(runStatus) : ''
+  const isRunning = runStatus === 'running'
+  const ringClass = runStatus && !isRunning ? nodeRunRing(runStatus) : ''
 
   const payload = ((data as Record<string, unknown>).payload ?? {}) as SimpleMemoryPayload
   const windowSize = payload.window_size ?? 10
 
   return (
     <div
-      className={`rounded-xl overflow-hidden ${ringClass}`}
+      className={`rounded-xl overflow-hidden ${ringClass} ${isRunning ? 'flow-node-running' : ''}`}
       style={{
         minWidth: 130,
         maxWidth: 170,

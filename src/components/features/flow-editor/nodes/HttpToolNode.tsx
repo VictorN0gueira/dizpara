@@ -2,8 +2,9 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { Globe } from '@phosphor-icons/react'
 import { useFlowRun, nodeRunRing } from '../FlowRunContext'
 import type { HttpToolPayload } from '../types'
+import { NODE_ACCENT } from '../theme'
 
-const ACCENT = '#06b6d4'
+const ACCENT = NODE_ACCENT.http
 
 const METHOD_COLOR: Record<string, string> = {
   GET: '#22c55e',
@@ -16,7 +17,8 @@ const METHOD_COLOR: Record<string, string> = {
 export function HttpToolNode({ data, selected, id }: NodeProps) {
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id] ?? null
-  const ringClass = runStatus ? nodeRunRing(runStatus) : ''
+  const isRunning = runStatus === 'running'
+  const ringClass = runStatus && !isRunning ? nodeRunRing(runStatus) : ''
 
   const payload = ((data as Record<string, unknown>).payload ?? {}) as HttpToolPayload
   const method = payload.method ?? 'GET'
@@ -30,7 +32,7 @@ export function HttpToolNode({ data, selected, id }: NodeProps) {
 
   return (
     <div
-      className={`rounded-xl overflow-hidden ${ringClass}`}
+      className={`rounded-xl overflow-hidden ${ringClass} ${isRunning ? 'flow-node-running' : ''}`}
       style={{
         minWidth: 140,
         maxWidth: 180,

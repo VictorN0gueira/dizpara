@@ -5,8 +5,9 @@ import { useFlowRun, nodeRunRing } from '../FlowRunContext'
 import { useFlowEditorCtx } from '../FlowEditorContext'
 import type { PortType } from '../FlowEditorContext'
 import type { AiAgentPayload } from '../types'
+import { NODE_ACCENT } from '../theme'
 
-const ACCENT = '#8b5cf6'
+const ACCENT = NODE_ACCENT.ai_agent
 
 type AiAgentData = { payload?: AiAgentPayload }
 
@@ -50,11 +51,13 @@ export function AiAgentNode({ id, data, selected }: NodeProps) {
           rounded-xl overflow-hidden
           bg-[#16213e] dark:bg-[#0f172a]
           transition-all duration-150
-          ${runStatus
-            ? nodeRunRing(runStatus)
-            : selected
-              ? 'shadow-[0_0_20px_rgba(139,92,246,0.35)]'
-              : 'shadow-[0_4px_20px_rgba(0,0,0,0.5)] hover:shadow-[0_6px_28px_rgba(0,0,0,0.6)]'
+          ${runStatus === 'running'
+            ? 'flow-node-running'
+            : runStatus
+              ? nodeRunRing(runStatus)
+              : selected
+                ? 'shadow-[0_0_20px_rgba(139,92,246,0.35)]'
+                : 'shadow-[0_4px_20px_rgba(0,0,0,0.5)] hover:shadow-[0_6px_28px_rgba(0,0,0,0.6)]'
           }
         `}
         style={{
