@@ -9,6 +9,7 @@ import {
 import { AiAgentConfigPanel } from './AiAgentConfigPanel'
 import { LlmModelConfigPanel } from './LlmModelConfigPanel'
 import { HttpToolConfigPanel } from './HttpToolConfigPanel'
+import { KnowledgeBaseToolConfigPanel } from './KnowledgeBaseToolConfigPanel'
 import { SimpleMemoryConfigPanel } from './SimpleMemoryConfigPanel'
 import { TestNodeModal } from './TestNodeModal'
 import {
@@ -18,6 +19,7 @@ import {
   type ActionOperation,
   type LeadOperation,
   type IfOperator,
+  type KnowledgeBaseToolPayload,
   TRIGGER_NODES,
   ACTION_RESOURCES,
   LEAD_FIELDS,
@@ -371,6 +373,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
     (type === 'ai_agent' ? { label: 'Agente de IA', color: 'text-violet-700' } : null) ??
     (type === 'llm_model' ? { label: 'Modelo de IA', color: 'text-blue-600' } : null) ??
     (type === 'http_tool' ? { label: 'Ferramenta HTTP', color: 'text-cyan-600' } : null) ??
+    (type === 'knowledge_base_tool' ? { label: 'Base de Conhecimento', color: 'text-green-600' } : null) ??
     (type === 'simple_memory' ? { label: 'Memória Simples', color: 'text-violet-600' } : null) ??
     [...[{ type: 'logic_if', label: 'IF / Condição', color: 'text-violet-700' },
           { type: 'logic_switch', label: 'Switch', color: 'text-violet-700' },
@@ -480,6 +483,18 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
               node={{ id: selectedNode.id, data: selectedNode.data as Record<string, unknown> }}
               onChangeData={onChangeData}
               vars={contextVars}
+            />
+          </div>
+        )}
+
+        {/* ---- KNOWLEDGE BASE TOOL node — credencial OpenAI (embeddings) ---- */}
+        {type === 'knowledge_base_tool' && (
+          <div className="p-4">
+            <KnowledgeBaseToolConfigPanel
+              nodeId={id}
+              payload={(data as Record<string, unknown>)?.payload as KnowledgeBaseToolPayload ?? {}}
+              orgId={orgId}
+              onChangeData={onChangeData}
             />
           </div>
         )}

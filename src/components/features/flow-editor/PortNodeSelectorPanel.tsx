@@ -1,4 +1,4 @@
-import { X, Globe, Brain, Calculator } from '@phosphor-icons/react'
+import { X, Globe, Brain, Calculator, Books } from '@phosphor-icons/react'
 import { ProviderIcon } from './ProviderIcon'
 import { AI_PROVIDERS } from './ai-providers'
 import type { PortType } from './FlowEditorContext'
@@ -13,10 +13,11 @@ interface Props {
 const TOOLS_AVAILABLE: Array<{ id: string; label: string; description: string }> = [
   { id: 'http', label: 'HTTP Request', description: 'Requisição HTTP externa' },
   { id: 'calculator', label: 'Calculadora', description: 'Avalia expressões matemáticas (+ − × ÷)' },
+  { id: 'knowledge_base', label: 'Base de Conhecimento', description: 'Busca em documentos da empresa (RAG)' },
 ]
 
-const TOOL_ICON: Record<string, React.ElementType> = { http: Globe, calculator: Calculator }
-const TOOL_ACCENT: Record<string, string> = { http: NODE_ACCENT.http, calculator: '#eab308' }
+const TOOL_ICON: Record<string, React.ElementType> = { http: Globe, calculator: Calculator, knowledge_base: Books }
+const TOOL_ACCENT: Record<string, string> = { http: NODE_ACCENT.http, calculator: '#eab308', knowledge_base: '#22c55e' }
 
 const MEMORY_AVAILABLE: Array<{ id: string; label: string; description: string }> = [
   { id: 'simple_memory', label: 'Memória Simples', description: 'Histórico das últimas N mensagens do lead' },

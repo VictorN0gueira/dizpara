@@ -22,6 +22,7 @@ import { AiAgentNode } from './nodes/AiAgentNode'
 import { LlmModelNode } from './nodes/LlmModelNode'
 import { HttpToolNode } from './nodes/HttpToolNode'
 import { CalculatorToolNode } from './nodes/CalculatorToolNode'
+import { KnowledgeBaseToolNode } from './nodes/KnowledgeBaseToolNode'
 import { SimpleMemoryNode } from './nodes/SimpleMemoryNode'
 import { IfNode } from './nodes/IfNode'
 import { SwitchNode } from './nodes/SwitchNode'
@@ -65,6 +66,7 @@ const NODE_TYPES = {
   llm_model: LlmModelNode,
   http_tool: HttpToolNode,
   calculator_tool: CalculatorToolNode,
+  knowledge_base_tool: KnowledgeBaseToolNode,
   simple_memory: SimpleMemoryNode,
   // Logic
   logic_if: IfNode,
@@ -462,6 +464,17 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
       }
       edgeSourceHandle = 'tool-out'
       edgeColor = '#eab308'
+    } else if (portType === 'tools' && provider === 'knowledge_base') {
+      newNodeType = 'knowledge_base_tool'
+      newNodeData = {
+        label: 'Base de Conhecimento',
+        payload: {
+          tool_name: 'base_de_conhecimento',
+          tool_description: 'Busca informações nos documentos cadastrados da empresa',
+        },
+      }
+      edgeSourceHandle = 'tool-out'
+      edgeColor = '#22c55e'
     } else if (portType === 'memory' && provider === 'simple_memory') {
       newNodeType = 'simple_memory'
       newNodeData = {
