@@ -4,8 +4,9 @@ import type { SwitchNodeData } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
+import { NODE_ACCENT } from '../theme'
 
-const ACCENT = '#7c3aed'
+const ACCENT = NODE_ACCENT.logic_switch
 
 export function SwitchNode({ id, data, selected }: NodeProps) {
   const nodeData = data as unknown as SwitchNodeData

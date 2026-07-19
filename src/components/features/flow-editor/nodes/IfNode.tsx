@@ -5,8 +5,9 @@ import { IF_OPERATORS } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
+import { NODE_ACCENT } from '../theme'
 
-const ACCENT = '#7c3aed'
+const ACCENT = NODE_ACCENT.logic_if
 
 function operatorLabel(op: IfOperator): string {
   return IF_OPERATORS.find(o => o.value === op)?.label ?? op

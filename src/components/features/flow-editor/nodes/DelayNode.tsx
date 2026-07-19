@@ -4,8 +4,9 @@ import type { DelayNodeData } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
+import { NODE_ACCENT } from '../theme'
 
-const ACCENT = '#64748b'
+const ACCENT = NODE_ACCENT.logic_delay
 
 const UNIT_DISPLAY: Record<string, { singular: string; plural: string }> = {
   min:  { singular: 'minuto',  plural: 'minutos'  },
