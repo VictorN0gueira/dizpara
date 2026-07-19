@@ -33,9 +33,9 @@ describe('buildContextVars', () => {
 
   it('nó a jusante de uma ação HTTP ganha o token de status e body', () => {
     const nodes = [node('t1', 'trigger_manual'), node('h1', 'action', 'http1'), node('w1', 'action', 'whats1')]
-    // h1 é uma ação do tipo HTTP: o brief original omite `resource` no helper `node()`,
-    // mas buildContextVars só gera {status}/{body} para resource === 'http' (ver actionOutputFields) —
-    // sem isso o teste não reflete o cenário que descreve. Ver desvio documentado no relatório da tarefa.
+    // h1 é uma ação do tipo HTTP: o helper `node()` não seta `resource`, mas
+    // buildContextVars só gera {status}/{body} para resource === 'http' (ver actionOutputFields) —
+    // sem isso o teste não reflete o cenário que descreve.
     nodes[1].data = { ...nodes[1].data, resource: 'http' }
     const edges = [edge('t1', 'h1'), edge('h1', 'w1')]
     const vars = buildContextVars('w1', nodes, edges)
