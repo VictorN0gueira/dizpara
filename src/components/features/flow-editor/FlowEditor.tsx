@@ -102,13 +102,9 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   const onSaveRef = useRef(onSave)
   onSaveRef.current = onSave
 
-  // Auto-save com debounce de 2s quando nodes ou edges mudam
-  useEffect(() => {
-    // Ignora o render inicial (apenas carregamento do fluxo)
-    if (isFirstRenderRef.current) {
-      isFirstRenderRef.current = false
-      return
-    }
+  // Dispara o auto-save com debounce de 2s (compartilhado entre mudanças de
+  // grafo e mudanças de viewport — mover/zoom sozinho também precisa salvar)
+  const scheduleAutosave = useCallback(() => {
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
     autoSaveTimerRef.current = setTimeout(() => {
       const triggerNodes = nodes.filter(n => String(n.type).startsWith('trigger_'))
@@ -116,6 +112,16 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         toast.error('Erro ao salvar o fluxo automaticamente. Verifique sua conexão.')
       })
     }, 2000)
+  }, [nodes, edges])
+
+  // Auto-save quando nodes ou edges mudam
+  useEffect(() => {
+    // Ignora o render inicial (apenas carregamento do fluxo)
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false
+      return
+    }
+    scheduleAutosave()
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
     }
@@ -160,7 +166,8 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
   const onMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
     viewportRef.current = viewport
-  }, [])
+    scheduleAutosave()
+  }, [scheduleAutosave])
 
   // Drag & drop da palette para o canvas
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -413,7 +420,6 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             onDrop={onDrop}
             onDragOver={onDragOver}
             nodeTypes={NODE_TYPES}
-            fitView
             deleteKeyCode="Delete"
             onKeyDown={e => {
               if (e.key === 'Backspace') {
