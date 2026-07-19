@@ -26,6 +26,7 @@ import {
   FLOW_VARS,
 } from './types'
 import { getNodeIssues } from './nodeValidation'
+import { ALIAS_ELIGIBLE_TYPES } from './nodeDefaults'
 
 // ============================================================
 // Props
@@ -358,6 +359,17 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
           Configurar node
         </p>
         <p className={`text-sm font-semibold ${nodeColor}`}>{nodeLabel}</p>
+        {ALIAS_ELIGIBLE_TYPES.has(type as FlowNode['type']) && (
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <span className="text-[10px] text-slate-400">Apelido (usado em {'{no:apelido.campo}'}):</span>
+            <input
+              type="text"
+              value={String((data as Record<string, unknown>)?.alias ?? '')}
+              onChange={(e) => patch({ alias: e.target.value.trim().replace(/[^a-zA-Z0-9_-]/g, '') })}
+              className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 w-24 focus:outline-none focus:ring-1 focus:ring-blue-400"
+            />
+          </div>
+        )}
       </div>
 
       {/* Body */}

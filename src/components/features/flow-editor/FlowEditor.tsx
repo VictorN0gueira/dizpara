@@ -38,7 +38,7 @@ import FlowRunsLog from './FlowRunsLog'
 import type { FlowAutomation, FlowNode, FlowEdge, FlowNodeLog } from './types'
 import { NODE_ACCENT } from './theme'
 import { getNodeIssues } from './nodeValidation'
-import { getDefaultNodeData } from './nodeDefaults'
+import { getDefaultNodeData, generateNodeAlias, ALIAS_ELIGIBLE_TYPES } from './nodeDefaults'
 import { FlowValidationProvider } from './FlowValidationContext'
 import { validateFlow } from './validateFlow'
 import { useFlowHistory } from './history/useFlowHistory'
@@ -258,9 +258,13 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         data: getDefaultNodeData(type as FlowNode['type'], resource),
       } as FlowNode
 
+      if (ALIAS_ELIGIBLE_TYPES.has(newNode.type as FlowNode['type'])) {
+        newNode.data = { ...newNode.data, alias: generateNodeAlias(newNode.type as FlowNode['type'], resource, nodes) }
+      }
+
       history.runCommand(createAddNodeCommand(newNode, setNodes))
     },
-    [setNodes, history],
+    [nodes, setNodes, history],
   )
 
   const nodesRef = useRef(nodes)
@@ -525,6 +529,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       },
       data: getDefaultNodeData(type, resource),
     } as FlowNode
+
+    if (ALIAS_ELIGIBLE_TYPES.has(type)) {
+      newNode.data = { ...newNode.data, alias: generateNodeAlias(type, resource, nodes) }
+    }
 
     const edgeToNew: FlowEdge = {
       id: `edge_${crypto.randomUUID()}`,
