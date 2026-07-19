@@ -85,6 +85,7 @@ export function KnowledgeBaseSection() {
       toast.success(`Documento adicionado (${json.chunks_created} pedaços indexados)`)
       setTitle('')
       setContent('')
+      setCredentialId('')
       setShowForm(false)
       qc.invalidateQueries({ queryKey: ['kb-documents', org?.id] })
     } catch {
