@@ -980,6 +980,7 @@ export default function AutomationsPage() {
           trigger_type: triggerType,
           trigger_types: triggerTypesValue,
         } as never)
+        qc.invalidateQueries({ queryKey: ['flow-versions', editingFlow.id] })
       }
       if (isManual) toast.success('Fluxo salvo!')
     } catch {
