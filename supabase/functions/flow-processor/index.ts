@@ -307,10 +307,21 @@ Deno.serve(async (req: Request) => {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         })
       }
+      // Invariante local (defesa em profundidade): test_node exige isUserAuth acima, então
+      // trustedOrgId nunca deveria ser nulo aqui — mas não depender só desse guard remoto.
+      if (!trustedOrgId) {
+        return new Response(JSON.stringify({ error: 'Forbidden' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
 
-      let testFlowQuery = supabase.from('flow_automations').select('*').eq('id', flow_id)
-      if (trustedOrgId) testFlowQuery = testFlowQuery.eq('org_id', trustedOrgId)
-      const { data: testFlow } = await testFlowQuery.single()
+      const { data: testFlow } = await supabase
+        .from('flow_automations')
+        .select('*')
+        .eq('id', flow_id)
+        .eq('org_id', trustedOrgId)
+        .single()
       if (!testFlow) {
         return new Response(JSON.stringify({ error: 'Flow not found' }), {
           status: 404,
