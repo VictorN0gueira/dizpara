@@ -276,7 +276,9 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   nodesRef.current = nodes
 
   const dataEditBeforeRef = useRef<Map<string, FlowNode['data']>>(new Map())
-  const dataEditTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Timer por nó (não compartilhado) — editar o nó A e trocar para o nó B
+  // dentro dos 800ms não pode cancelar o flush pendente de A.
+  const dataEditTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
 
   const onNodeDataChange = useCallback(
     (nodeId: string, newData: Partial<FlowNode['data']>) => {
@@ -289,8 +291,10 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         nds.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, ...newData } } : n)),
       )
 
-      if (dataEditTimerRef.current) clearTimeout(dataEditTimerRef.current)
-      dataEditTimerRef.current = setTimeout(() => {
+      const existingTimer = dataEditTimersRef.current.get(nodeId)
+      if (existingTimer) clearTimeout(existingTimer)
+      dataEditTimersRef.current.set(nodeId, setTimeout(() => {
+        dataEditTimersRef.current.delete(nodeId)
         const beforeData = dataEditBeforeRef.current.get(nodeId)
         dataEditBeforeRef.current.delete(nodeId)
         const current = nodesRef.current.find(n => n.id === nodeId)
@@ -299,7 +303,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
           createUpdateNodeCommand(nodeId, { data: beforeData }, { data: current.data }, setNodes),
           { skipExecute: true },
         )
-      }, 800)
+      }, 800))
     },
     [setNodes, history],
   )
