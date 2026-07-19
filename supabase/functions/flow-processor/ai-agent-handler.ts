@@ -666,3 +666,149 @@ export async function callAiProvider(opts: {
 
   throw new Error(`Formato de API desconhecido: ${format}`)
 }
+
+// ============================================================
+// Calculator Tool — parser matemático seguro (sem eval/Function/lib externa)
+// ============================================================
+
+export type CalculatorToolPayload = {
+  tool_name?: string
+  tool_description?: string
+}
+
+export type CalculatorToolNode = {
+  id: string
+  type: 'calculator_tool'
+  payload: CalculatorToolPayload
+}
+
+type Token = { kind: 'num' | 'op' | 'lparen' | 'rparen'; value: string }
+
+const MATH_ALLOWED_CHARS = /^[0-9+\-*/^().\s]+$/
+
+function tokenizeMathExpression(expr: string): Token[] {
+  if (!MATH_ALLOWED_CHARS.test(expr)) {
+    throw new Error('Expressão contém caracteres não permitidos — só dígitos e + - * / ^ ( ) são aceitos')
+  }
+  const tokens: Token[] = []
+  let i = 0
+  while (i < expr.length) {
+    const c = expr[i]
+    if (/\s/.test(c)) { i++; continue }
+    if (/[0-9.]/.test(c)) {
+      let numStr = ''
+      while (i < expr.length && /[0-9.]/.test(expr[i])) { numStr += expr[i]; i++ }
+      if ((numStr.match(/\./g) ?? []).length > 1) throw new Error(`Número malformado: "${numStr}"`)
+      tokens.push({ kind: 'num', value: numStr })
+      continue
+    }
+    if (c === '(') { tokens.push({ kind: 'lparen', value: c }); i++; continue }
+    if (c === ')') { tokens.push({ kind: 'rparen', value: c }); i++; continue }
+    if ('+-*/^'.includes(c)) { tokens.push({ kind: 'op', value: c }); i++; continue }
+    throw new Error(`Caractere inesperado: "${c}"`)
+  }
+  if (tokens.length === 0) throw new Error('Expressão vazia')
+  return tokens
+}
+
+// Recursive-descent parser. Gramática (precedência crescente):
+//   expr   := term (('+' | '-') term)*
+//   term   := power (('*' | '/') power)*
+//   power  := unary ('^' power)?        -- associa à direita
+//   unary  := '-' unary | primary
+//   primary := NUMBER | '(' expr ')'
+function parseMathTokens(tokens: Token[]): number {
+  let pos = 0
+
+  function peek(): Token | undefined { return tokens[pos] }
+  function consume(): Token {
+    const t = tokens[pos]
+    if (!t) throw new Error('Expressão incompleta')
+    pos++
+    return t
+  }
+
+  function parseExpr(): number {
+    let value = parseTerm()
+    while (peek() && peek()!.kind === 'op' && (peek()!.value === '+' || peek()!.value === '-')) {
+      const op = consume().value
+      const rhs = parseTerm()
+      value = op === '+' ? value + rhs : value - rhs
+    }
+    return value
+  }
+
+  function parseTerm(): number {
+    let value = parsePower()
+    while (peek() && peek()!.kind === 'op' && (peek()!.value === '*' || peek()!.value === '/')) {
+      const op = consume().value
+      const rhs = parsePower()
+      if (op === '/') {
+        if (rhs === 0) throw new Error('Divisão por zero')
+        value = value / rhs
+      } else {
+        value = value * rhs
+      }
+    }
+    return value
+  }
+
+  function parsePower(): number {
+    const base = parseUnary()
+    if (peek() && peek()!.kind === 'op' && peek()!.value === '^') {
+      consume()
+      const exponent = parsePower() // associa à direita: recursão, não loop
+      return Math.pow(base, exponent)
+    }
+    return base
+  }
+
+  function parseUnary(): number {
+    if (peek() && peek()!.kind === 'op' && peek()!.value === '-') {
+      consume()
+      return -parseUnary()
+    }
+    return parsePrimary()
+  }
+
+  function parsePrimary(): number {
+    const t = peek()
+    if (!t) throw new Error('Expressão incompleta')
+    if (t.kind === 'num') {
+      consume()
+      return parseFloat(t.value)
+    }
+    if (t.kind === 'lparen') {
+      consume()
+      const value = parseExpr()
+      const closing = peek()
+      if (!closing || closing.kind !== 'rparen') throw new Error('Parênteses desbalanceados')
+      consume()
+      return value
+    }
+    throw new Error(`Token inesperado: "${t.value}"`)
+  }
+
+  const result = parseExpr()
+  if (pos < tokens.length) throw new Error(`Token inesperado após o fim da expressão: "${tokens[pos].value}"`)
+  return result
+}
+
+export function evaluateMathExpression(expr: string): number {
+  const tokens = tokenizeMathExpression(expr)
+  return parseMathTokens(tokens)
+}
+
+export async function executeCalculatorTool(
+  _tool: CalculatorToolNode,
+  toolArgs: Record<string, unknown>,
+): Promise<string> {
+  const expression = String(toolArgs.expression ?? '')
+  try {
+    const result = evaluateMathExpression(expression)
+    return JSON.stringify({ result })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return JSON.stringify({ error: msg })
+  }
+}
