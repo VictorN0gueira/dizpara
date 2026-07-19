@@ -33,6 +33,7 @@ export type HttpToolPayload = {
 
 export type HttpToolNode = {
   id: string
+  type: 'http_tool'
   payload: HttpToolPayload
 }
 
@@ -321,6 +322,30 @@ const TOOL_PARAMETERS_GEMINI = {
   },
 }
 
+const CALCULATOR_PARAMETERS_OPENAI = {
+  type: 'object' as const,
+  properties: {
+    expression: { type: 'string', description: 'Expressão matemática usando apenas dígitos e os operadores + - * / ^ ( ). Ex: "340 * 0.15 + 23.9"' },
+  },
+  required: ['expression'],
+}
+
+const CALCULATOR_PARAMETERS_ANTHROPIC = {
+  type: 'object' as const,
+  properties: {
+    expression: { type: 'string', description: 'Expressão matemática usando apenas dígitos e os operadores + - * / ^ ( ). Ex: "340 * 0.15 + 23.9"' },
+  },
+  required: ['expression'],
+}
+
+const CALCULATOR_PARAMETERS_GEMINI = {
+  type: 'OBJECT' as const,
+  properties: {
+    expression: { type: 'STRING', description: 'Expressão matemática usando apenas dígitos e os operadores + - * / ^ ( ). Ex: "340 * 0.15 + 23.9"' },
+  },
+  required: ['expression'],
+}
+
 const MAX_TOOL_DESC_LEN = 200
 
 function sanitizeToolText(s: string): string {
@@ -334,7 +359,7 @@ function sanitizeToolText(s: string): string {
 
 // Sanitize tool name to only allow provider-safe identifier characters.
 // Prevents collisions and prompt injection via tool names.
-function toolName(t: HttpToolNode): string {
+function toolName(t: ToolNode): string {
   return (t.payload.tool_name ?? `tool_${t.id}`)
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .replace(/_+/g, '_')
@@ -343,14 +368,15 @@ function toolName(t: HttpToolNode): string {
 
 // Sanitize description to prevent prompt injection via tool descriptions.
 // Never embed the URL in the fallback (it may contain query-string credentials).
-function toolDesc(t: HttpToolNode): string {
+function toolDesc(t: ToolNode): string {
   if (t.payload.tool_description) return sanitizeToolText(t.payload.tool_description)
-  return `Ferramenta HTTP ${t.payload.method ?? 'GET'}`
+  if (t.type === 'calculator_tool') return 'Calculadora — avalia expressões matemáticas'
+  return `Ferramenta HTTP ${(t as HttpToolNode).payload.method ?? 'GET'}`
 }
 
 // Validates that all tool names are unique after sanitization.
 // Duplicate names cause silent wrong-tool execution.
-function assertUniqueToolNames(toolNodes: HttpToolNode[]): void {
+function assertUniqueToolNames(toolNodes: ToolNode[]): void {
   const seen = new Set<string>()
   for (const t of toolNodes) {
     const name = toolName(t)
@@ -361,7 +387,7 @@ function assertUniqueToolNames(toolNodes: HttpToolNode[]): void {
 
 // Injects tool names and descriptions into the system prompt so the model
 // understands which tools are available and when to call each one.
-function buildToolAwareSystemPrompt(systemPrompt: string, toolNodes: HttpToolNode[]): string {
+function buildToolAwareSystemPrompt(systemPrompt: string, toolNodes: ToolNode[]): string {
   if (!toolNodes.length) return systemPrompt
 
   const toolList = toolNodes
@@ -378,27 +404,31 @@ ${toolList}
 Regra obrigatória: colete todas as informações necessárias usando as ferramentas antes de responder ao usuário. Não formule a resposta final antes de ter consultado as ferramentas relevantes.`
 }
 
-function buildOpenAiTools(toolNodes: HttpToolNode[]): OpenAiTool[] {
+function buildOpenAiTools(toolNodes: ToolNode[]): OpenAiTool[] {
   return toolNodes.map(t => ({
     type: 'function',
-    function: { name: toolName(t), description: toolDesc(t), parameters: TOOL_PARAMETERS_OPENAI },
+    function: {
+      name: toolName(t),
+      description: toolDesc(t),
+      parameters: t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_OPENAI : TOOL_PARAMETERS_OPENAI,
+    },
   }))
 }
 
-function buildAnthropicTools(toolNodes: HttpToolNode[]): AnthropicTool[] {
+function buildAnthropicTools(toolNodes: ToolNode[]): AnthropicTool[] {
   return toolNodes.map(t => ({
     name: toolName(t),
     description: toolDesc(t),
-    input_schema: TOOL_PARAMETERS_ANTHROPIC,
+    input_schema: t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_ANTHROPIC : TOOL_PARAMETERS_ANTHROPIC,
   }))
 }
 
-function buildGeminiTools(toolNodes: HttpToolNode[]): GeminiTool[] {
+function buildGeminiTools(toolNodes: ToolNode[]): GeminiTool[] {
   return [{
     function_declarations: toolNodes.map(t => ({
       name: toolName(t),
       description: toolDesc(t),
-      parameters: TOOL_PARAMETERS_GEMINI,
+      parameters: t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_GEMINI : TOOL_PARAMETERS_GEMINI,
     })),
   }]
 }
@@ -417,7 +447,7 @@ export async function callAiProvider(opts: {
   maxTokens: number
   temperature: number
   signal: AbortSignal
-  toolNodes?: HttpToolNode[]
+  toolNodes?: ToolNode[]
 }): Promise<{ text: string; model: string; tokens: number }> {
   const { provider, modelId, apiKey, systemPrompt, history, userMessage, maxTokens, temperature, signal, toolNodes } = opts
   const baseUrl = AI_BASE_URLS[provider]
@@ -495,7 +525,9 @@ export async function callAiProvider(opts: {
         try { args = JSON.parse(tc.function.arguments || '{}') } catch { args = {} }
         const matchedTool = toolNodes!.find(t => toolName(t) === tc.function.name)
         const toolResult = matchedTool
-          ? await executeHttpTool(matchedTool, args)
+          ? matchedTool.type === 'calculator_tool'
+            ? await executeCalculatorTool(matchedTool, args)
+            : await executeHttpTool(matchedTool, args)
           : JSON.stringify({ error: `Ferramenta '${tc.function.name}' não encontrada` })
         toolResultMsgs.push({ role: 'tool', tool_call_id: tc.id, content: toolResult })
       }
@@ -570,7 +602,9 @@ export async function callAiProvider(opts: {
           const args = (tuBlock.input ?? {}) as Record<string, unknown>
           const matchedTool = toolNodes!.find(t => toolName(t) === tuBlock.name)
           const toolResult = matchedTool
-            ? await executeHttpTool(matchedTool, args)
+            ? matchedTool.type === 'calculator_tool'
+              ? await executeCalculatorTool(matchedTool, args)
+              : await executeHttpTool(matchedTool, args)
             : JSON.stringify({ error: `Ferramenta '${tuBlock.name!}' não encontrada` })
           return { type: 'tool_result', tool_use_id: tuBlock.id!, content: toolResult }
         })
@@ -653,7 +687,9 @@ export async function callAiProvider(opts: {
           const fc = part.functionCall!
           const matchedTool = toolNodes!.find(t => toolName(t) === fc.name)
           const toolResult = matchedTool
-            ? await executeHttpTool(matchedTool, fc.args ?? {})
+            ? matchedTool.type === 'calculator_tool'
+              ? await executeCalculatorTool(matchedTool, fc.args ?? {})
+              : await executeHttpTool(matchedTool, fc.args ?? {})
             : JSON.stringify({ error: `Ferramenta '${fc.name}' não encontrada` })
           return { functionResponse: { name: fc.name, response: { content: toolResult } } }
         })
@@ -681,6 +717,8 @@ export type CalculatorToolNode = {
   type: 'calculator_tool'
   payload: CalculatorToolPayload
 }
+
+export type ToolNode = HttpToolNode | CalculatorToolNode
 
 type Token = { kind: 'num' | 'op' | 'lparen' | 'rparen'; value: string }
 
