@@ -48,3 +48,8 @@ Deno.test('evaluateMathExpression - expressão vazia lança erro', () => {
   assertThrows(() => evaluateMathExpression(''), Error)
   assertThrows(() => evaluateMathExpression('   '), Error)
 })
+
+Deno.test('evaluateMathExpression - overflow (resultado não-finito) lança erro em vez de retornar Infinity/NaN', () => {
+  assertThrows(() => evaluateMathExpression('2 ^ 99999'), Error)
+  assertThrows(() => evaluateMathExpression('.'), Error)
+})

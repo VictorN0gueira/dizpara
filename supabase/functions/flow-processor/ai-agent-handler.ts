@@ -796,7 +796,9 @@ function parseMathTokens(tokens: Token[]): number {
 
 export function evaluateMathExpression(expr: string): number {
   const tokens = tokenizeMathExpression(expr)
-  return parseMathTokens(tokens)
+  const result = parseMathTokens(tokens)
+  if (!Number.isFinite(result)) throw new Error('Resultado inválido (overflow ou expressão malformada)')
+  return result
 }
 
 export async function executeCalculatorTool(
