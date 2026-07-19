@@ -1049,9 +1049,9 @@ async function executeAiAgentNode(
       (e: FlowEdge) => e.target === node.id && e.targetHandle === 'tools'
     )
     const toolNodes = toolEdges
-      .map((e: FlowEdge) => nodes.find((n: FlowNode) => n.id === e.source && (n.type === 'http_tool' || n.type === 'calculator_tool')))
+      .map((e: FlowEdge) => nodes.find((n: FlowNode) => n.id === e.source && (n.type === 'http_tool' || n.type === 'calculator_tool' || n.type === 'knowledge_base_tool')))
       .filter(Boolean)
-      .map((n: FlowNode) => ({ id: n.id, type: n.type as 'http_tool' | 'calculator_tool', payload: (n.data?.payload ?? {}) as Record<string, unknown> }))
+      .map((n: FlowNode) => ({ id: n.id, type: n.type as 'http_tool' | 'calculator_tool' | 'knowledge_base_tool', payload: (n.data?.payload ?? {}) as Record<string, unknown> }))
 
     // Find connected simple_memory node via edges (targetHandle === 'memory')
     const memoryEdge = edges.find(
@@ -1137,6 +1137,8 @@ async function executeAiAgentNode(
         temperature,
         signal: controller.signal,
         toolNodes: toolNodes.length > 0 ? toolNodes : undefined,
+        supabase,
+        orgId,
       })
     } catch (err) {
       if ((err as Error).name === 'AbortError') {

@@ -346,6 +346,30 @@ const CALCULATOR_PARAMETERS_GEMINI = {
   required: ['expression'],
 }
 
+const KB_PARAMETERS_OPENAI = {
+  type: 'object' as const,
+  properties: {
+    query: { type: 'string', description: 'A pergunta ou termo de busca para consultar a base de conhecimento' },
+  },
+  required: ['query'],
+}
+
+const KB_PARAMETERS_ANTHROPIC = {
+  type: 'object' as const,
+  properties: {
+    query: { type: 'string', description: 'A pergunta ou termo de busca para consultar a base de conhecimento' },
+  },
+  required: ['query'],
+}
+
+const KB_PARAMETERS_GEMINI = {
+  type: 'OBJECT' as const,
+  properties: {
+    query: { type: 'STRING', description: 'A pergunta ou termo de busca para consultar a base de conhecimento' },
+  },
+  required: ['query'],
+}
+
 const MAX_TOOL_DESC_LEN = 200
 
 function sanitizeToolText(s: string): string {
@@ -371,6 +395,7 @@ function toolName(t: ToolNode): string {
 function toolDesc(t: ToolNode): string {
   if (t.payload.tool_description) return sanitizeToolText(t.payload.tool_description)
   if (t.type === 'calculator_tool') return 'Calculadora — avalia expressões matemáticas'
+  if (t.type === 'knowledge_base_tool') return 'Busca informações na base de conhecimento da empresa'
   return `Ferramenta HTTP ${(t as HttpToolNode).payload.method ?? 'GET'}`
 }
 
@@ -410,7 +435,10 @@ function buildOpenAiTools(toolNodes: ToolNode[]): OpenAiTool[] {
     function: {
       name: toolName(t),
       description: toolDesc(t),
-      parameters: t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_OPENAI : TOOL_PARAMETERS_OPENAI,
+      parameters:
+        t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_OPENAI :
+        t.type === 'knowledge_base_tool' ? KB_PARAMETERS_OPENAI :
+        TOOL_PARAMETERS_OPENAI,
     },
   }))
 }
@@ -419,7 +447,10 @@ function buildAnthropicTools(toolNodes: ToolNode[]): AnthropicTool[] {
   return toolNodes.map(t => ({
     name: toolName(t),
     description: toolDesc(t),
-    input_schema: t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_ANTHROPIC : TOOL_PARAMETERS_ANTHROPIC,
+    input_schema:
+      t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_ANTHROPIC :
+      t.type === 'knowledge_base_tool' ? KB_PARAMETERS_ANTHROPIC :
+      TOOL_PARAMETERS_ANTHROPIC,
   }))
 }
 
@@ -428,7 +459,10 @@ function buildGeminiTools(toolNodes: ToolNode[]): GeminiTool[] {
     function_declarations: toolNodes.map(t => ({
       name: toolName(t),
       description: toolDesc(t),
-      parameters: t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_GEMINI : TOOL_PARAMETERS_GEMINI,
+      parameters:
+        t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_GEMINI :
+        t.type === 'knowledge_base_tool' ? KB_PARAMETERS_GEMINI :
+        TOOL_PARAMETERS_GEMINI,
     })),
   }]
 }
@@ -448,8 +482,10 @@ export async function callAiProvider(opts: {
   temperature: number
   signal: AbortSignal
   toolNodes?: ToolNode[]
+  supabase: ReturnType<typeof createClient>
+  orgId: string
 }): Promise<{ text: string; model: string; tokens: number }> {
-  const { provider, modelId, apiKey, systemPrompt, history, userMessage, maxTokens, temperature, signal, toolNodes } = opts
+  const { provider, modelId, apiKey, systemPrompt, history, userMessage, maxTokens, temperature, signal, toolNodes, supabase, orgId } = opts
   const baseUrl = AI_BASE_URLS[provider]
   const format = AI_FORMAT[provider]
   if (!baseUrl || !format) throw new Error(`Provider desconhecido: ${provider}`)
@@ -527,7 +563,9 @@ export async function callAiProvider(opts: {
         const toolResult = matchedTool
           ? matchedTool.type === 'calculator_tool'
             ? await executeCalculatorTool(matchedTool, args)
-            : await executeHttpTool(matchedTool, args)
+            : matchedTool.type === 'knowledge_base_tool'
+              ? await executeKnowledgeBaseTool(matchedTool, args, supabase, orgId)
+              : await executeHttpTool(matchedTool, args)
           : JSON.stringify({ error: `Ferramenta '${tc.function.name}' não encontrada` })
         toolResultMsgs.push({ role: 'tool', tool_call_id: tc.id, content: toolResult })
       }
@@ -604,7 +642,9 @@ export async function callAiProvider(opts: {
           const toolResult = matchedTool
             ? matchedTool.type === 'calculator_tool'
               ? await executeCalculatorTool(matchedTool, args)
-              : await executeHttpTool(matchedTool, args)
+              : matchedTool.type === 'knowledge_base_tool'
+                ? await executeKnowledgeBaseTool(matchedTool, args, supabase, orgId)
+                : await executeHttpTool(matchedTool, args)
             : JSON.stringify({ error: `Ferramenta '${tuBlock.name!}' não encontrada` })
           return { type: 'tool_result', tool_use_id: tuBlock.id!, content: toolResult }
         })
@@ -689,7 +729,9 @@ export async function callAiProvider(opts: {
           const toolResult = matchedTool
             ? matchedTool.type === 'calculator_tool'
               ? await executeCalculatorTool(matchedTool, fc.args ?? {})
-              : await executeHttpTool(matchedTool, fc.args ?? {})
+              : matchedTool.type === 'knowledge_base_tool'
+                ? await executeKnowledgeBaseTool(matchedTool, fc.args ?? {}, supabase, orgId)
+                : await executeHttpTool(matchedTool, fc.args ?? {})
             : JSON.stringify({ error: `Ferramenta '${fc.name}' não encontrada` })
           return { functionResponse: { name: fc.name, response: { content: toolResult } } }
         })
@@ -718,7 +760,7 @@ export type CalculatorToolNode = {
   payload: CalculatorToolPayload
 }
 
-export type ToolNode = HttpToolNode | CalculatorToolNode
+export type ToolNode = HttpToolNode | CalculatorToolNode | KnowledgeBaseToolNode
 
 type Token = { kind: 'num' | 'op' | 'lparen' | 'rparen'; value: string }
 
@@ -847,6 +889,74 @@ export async function executeCalculatorTool(
   try {
     const result = evaluateMathExpression(expression)
     return JSON.stringify({ result })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return JSON.stringify({ error: msg })
+  }
+}
+
+// ============================================================
+// Knowledge Base Tool — busca por similaridade via pgvector
+// ============================================================
+
+export type KnowledgeBaseToolPayload = {
+  tool_name?: string
+  tool_description?: string
+  credential_id: string
+}
+
+export type KnowledgeBaseToolNode = {
+  id: string
+  type: 'knowledge_base_tool'
+  payload: KnowledgeBaseToolPayload
+}
+
+export function formatKnowledgeBaseMatches(matches: Array<{ chunk_text: string; similarity: number }>): string {
+  if (matches.length === 0) return 'Nenhum conteúdo relevante encontrado na base de conhecimento.'
+  return matches.map((m, i) => `[Trecho ${i + 1}]\n${m.chunk_text}`).join('\n\n')
+}
+
+async function embedQuery(query: string, apiKey: string): Promise<number[]> {
+  const res = await fetch('https://api.openai.com/v1/embeddings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ input: query, model: 'text-embedding-3-small' }),
+  })
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '')
+    throw new Error(`OpenAI embeddings error ${res.status}: ${errBody.slice(0, 300)}`)
+  }
+  const data = await res.json() as { data: Array<{ embedding: number[] }> }
+  return data.data[0].embedding
+}
+
+export async function executeKnowledgeBaseTool(
+  tool: KnowledgeBaseToolNode,
+  toolArgs: Record<string, unknown>,
+  supabase: ReturnType<typeof createClient>,
+  orgId: string,
+): Promise<string> {
+  const query = String(toolArgs.query ?? '')
+  if (!query.trim()) return JSON.stringify({ error: 'Nenhuma pergunta fornecida' })
+
+  try {
+    const { data: apiKey } = await supabase.rpc('get_ai_agent_key', {
+      p_credential_id: tool.payload.credential_id,
+      p_org_id: orgId,
+    })
+    if (!apiKey) return JSON.stringify({ error: 'Credencial da base de conhecimento não encontrada' })
+
+    const embedding = await embedQuery(query, apiKey as string)
+
+    const { data: matches, error } = await supabase.rpc('match_knowledge_base_chunks', {
+      p_org_id: orgId,
+      p_query_embedding: embedding,
+      p_match_count: 5,
+    })
+    if (error) throw new Error(error.message)
+
+    const context = formatKnowledgeBaseMatches((matches ?? []) as Array<{ chunk_text: string; similarity: number }>)
+    return JSON.stringify({ result: context })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return JSON.stringify({ error: msg })
