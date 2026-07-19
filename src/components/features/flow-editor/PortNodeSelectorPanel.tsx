@@ -2,6 +2,7 @@ import { X, Globe, Brain } from '@phosphor-icons/react'
 import { ProviderIcon } from './ProviderIcon'
 import { AI_PROVIDERS } from './ai-providers'
 import type { PortType } from './FlowEditorContext'
+import { NODE_ACCENT } from './theme'
 
 interface Props {
   portType: PortType
@@ -74,7 +75,7 @@ export function PortNodeSelectorPanel({ portType, onSelect, onClose }: Props) {
                   onClick={() => onSelect(tool.id)}
                 >
                   <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-slate-900 border border-cyan-700/40">
-                    <Globe size={20} color="#06b6d4" weight="bold" />
+                    <Globe size={20} color={NODE_ACCENT.http} weight="bold" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-white truncate">{tool.label}</p>
