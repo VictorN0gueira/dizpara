@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { Robot, Brain, Wrench } from '@phosphor-icons/react'
 import { NodeRunOverlay } from './NodeRunOverlay'
+import { NodeIssuesBadge } from './NodeIssuesBadge'
 import { useFlowRun, nodeRunRing } from '../FlowRunContext'
 import { useFlowEditorCtx } from '../FlowEditorContext'
 import type { PortType } from '../FlowEditorContext'
@@ -37,6 +38,7 @@ export function AiAgentNode({ id, data, selected }: NodeProps) {
   return (
     <div className={`relative w-[230px] rounded-xl ${runStatus === 'running' ? 'flow-node-running' : ''}`}>
       <NodeRunOverlay nodeId={id} />
+      <NodeIssuesBadge nodeId={id} />
 
       <Handle
         type="target"

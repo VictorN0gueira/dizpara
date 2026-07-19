@@ -3,6 +3,7 @@ import { GitBranch } from '@phosphor-icons/react'
 import type { IfNodeData, IfOperator } from '../types'
 import { IF_OPERATORS } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
+import { NodeIssuesBadge } from './NodeIssuesBadge'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
 import { NODE_ACCENT } from '../theme'
@@ -30,6 +31,7 @@ export function IfNode({ id, data, selected }: NodeProps) {
   return (
     <NodeCard accentColor={ACCENT} selected={selected} runStatus={runStatus}>
       <NodeRunOverlay nodeId={id} />
+      <NodeIssuesBadge nodeId={id} />
 
       <Handle
         type="target"

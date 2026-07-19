@@ -5,6 +5,7 @@ import {
 } from '@phosphor-icons/react'
 import type { TriggerNodeData } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
+import { NodeIssuesBadge } from './NodeIssuesBadge'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
 import { NODE_ACCENT } from '../theme'
@@ -72,6 +73,7 @@ export function TriggerNode({ id, data, type, selected }: NodeProps) {
   return (
     <NodeCard accentColor={ACCENT} selected={selected} runStatus={runStatus} shape="trigger">
       <NodeRunOverlay nodeId={id} />
+      <NodeIssuesBadge nodeId={id} />
 
       {/* Header */}
       <div className="flex items-center gap-2.5 px-3 pt-3 pb-2.5">

@@ -2,6 +2,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { Timer } from '@phosphor-icons/react'
 import type { DelayNodeData } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
+import { NodeIssuesBadge } from './NodeIssuesBadge'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
 import { NODE_ACCENT } from '../theme'
@@ -29,6 +30,7 @@ export function DelayNode({ id, data, selected }: NodeProps) {
   return (
     <NodeCard accentColor={ACCENT} selected={selected} runStatus={runStatus} minWidth={160} maxWidth={220}>
       <NodeRunOverlay nodeId={id} />
+      <NodeIssuesBadge nodeId={id} />
 
       <Handle
         type="target"

@@ -6,6 +6,7 @@ import {
 } from '@phosphor-icons/react'
 import type { ActionNodeData, ActionResource } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
+import { NodeIssuesBadge } from './NodeIssuesBadge'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
 import { NODE_ACCENT } from '../theme'
@@ -138,6 +139,7 @@ export function ActionNode({ id, data, selected }: NodeProps) {
   return (
     <NodeCard accentColor={accent} selected={selected} runStatus={runStatus}>
       <NodeRunOverlay nodeId={id} />
+      <NodeIssuesBadge nodeId={id} />
 
       <Handle
         type="target"
