@@ -25,26 +25,26 @@ export function FlowEditorToolbar({ flowName, enabled, isSaving, onBack, onSave,
   }
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3 bg-white border-b border-slate-200 shadow-sm z-10">
+    <div className="flex items-center gap-3 px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 shadow-sm z-10">
       {/* Voltar */}
       <button
         onClick={onBack}
-        className="flex items-center gap-1.5 text-slate-500 hover:text-slate-700 transition-colors text-sm font-medium"
+        className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors text-sm font-medium"
       >
         <ArrowLeft size={16} />
         <span className="hidden sm:inline">Fluxos</span>
       </button>
 
-      <span className="text-slate-300">|</span>
+      <span className="text-slate-300 dark:text-slate-700">|</span>
 
       {/* Nome do fluxo */}
-      <h1 className="text-slate-800 font-semibold text-sm flex-1 truncate">
+      <h1 className="text-slate-800 dark:text-slate-100 font-semibold text-sm flex-1 truncate">
         {flowName}
       </h1>
 
       {/* Status */}
       <div className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full
-        ${enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'}`}
+        ${enabled ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}`}
       >
         <span className={`w-1.5 h-1.5 rounded-full ${enabled ? 'bg-green-500 animate-pulse' : 'bg-slate-400'}`} />
         {enabled ? 'Ativo' : 'Inativo'}
