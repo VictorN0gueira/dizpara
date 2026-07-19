@@ -108,7 +108,7 @@ export type ActionOperation =
 // Tipos de nodes lógicos
 export type LogicNodeType = 'logic_if' | 'logic_switch' | 'logic_delay'
 
-export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | 'llm_model' | 'http_tool' | 'simple_memory' | LogicNodeType
+export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | 'llm_model' | 'http_tool' | 'calculator_tool' | 'simple_memory' | LogicNodeType
 
 // ============================================================
 // Dados específicos por tipo de node
@@ -179,6 +179,10 @@ export interface HttpToolNodeData {
   label: string
   payload: HttpToolPayload
 }
+export interface CalculatorToolNodeData {
+  label: string
+  payload: CalculatorToolPayload
+}
 export interface SimpleMemoryNodeData {
   label: string
   payload: SimpleMemoryPayload
@@ -190,6 +194,7 @@ export type FlowNodeData =
   | AiAgentNodeData
   | LlmModelNodeData
   | HttpToolNodeData
+  | CalculatorToolNodeData
   | SimpleMemoryNodeData
   | IfNodeData
   | SwitchNodeData
@@ -450,4 +455,9 @@ export interface HttpToolPayload {
 
 export interface SimpleMemoryPayload {
   window_size?: number
+}
+
+export type CalculatorToolPayload = {
+  tool_name?: string
+  tool_description?: string
 }

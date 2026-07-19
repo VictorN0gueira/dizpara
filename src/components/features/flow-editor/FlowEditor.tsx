@@ -21,6 +21,7 @@ import { ActionNode } from './nodes/ActionNode'
 import { AiAgentNode } from './nodes/AiAgentNode'
 import { LlmModelNode } from './nodes/LlmModelNode'
 import { HttpToolNode } from './nodes/HttpToolNode'
+import { CalculatorToolNode } from './nodes/CalculatorToolNode'
 import { SimpleMemoryNode } from './nodes/SimpleMemoryNode'
 import { IfNode } from './nodes/IfNode'
 import { SwitchNode } from './nodes/SwitchNode'
@@ -63,6 +64,7 @@ const NODE_TYPES = {
   ai_agent: AiAgentNode,
   llm_model: LlmModelNode,
   http_tool: HttpToolNode,
+  calculator_tool: CalculatorToolNode,
   simple_memory: SimpleMemoryNode,
   // Logic
   logic_if: IfNode,
@@ -449,6 +451,17 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
       }
       edgeSourceHandle = 'tool-out'
       edgeColor = '#06b6d4'
+    } else if (portType === 'tools' && provider === 'calculator') {
+      newNodeType = 'calculator_tool'
+      newNodeData = {
+        label: 'Calculadora',
+        payload: {
+          tool_name: 'calculadora',
+          tool_description: 'Avalia expressões matemáticas básicas (+ − × ÷ e parênteses)',
+        },
+      }
+      edgeSourceHandle = 'tool-out'
+      edgeColor = '#eab308'
     } else if (portType === 'memory' && provider === 'simple_memory') {
       newNodeType = 'simple_memory'
       newNodeData = {

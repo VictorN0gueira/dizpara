@@ -1,4 +1,4 @@
-import { X, Globe, Brain } from '@phosphor-icons/react'
+import { X, Globe, Brain, Calculator } from '@phosphor-icons/react'
 import { ProviderIcon } from './ProviderIcon'
 import { AI_PROVIDERS } from './ai-providers'
 import type { PortType } from './FlowEditorContext'
@@ -12,7 +12,11 @@ interface Props {
 
 const TOOLS_AVAILABLE: Array<{ id: string; label: string; description: string }> = [
   { id: 'http', label: 'HTTP Request', description: 'Requisição HTTP externa' },
+  { id: 'calculator', label: 'Calculadora', description: 'Avalia expressões matemáticas (+ − × ÷)' },
 ]
+
+const TOOL_ICON: Record<string, React.ElementType> = { http: Globe, calculator: Calculator }
+const TOOL_ACCENT: Record<string, string> = { http: NODE_ACCENT.http, calculator: '#eab308' }
 
 const MEMORY_AVAILABLE: Array<{ id: string; label: string; description: string }> = [
   { id: 'simple_memory', label: 'Memória Simples', description: 'Histórico das últimas N mensagens do lead' },
@@ -68,21 +72,25 @@ export function PortNodeSelectorPanel({ portType, onSelect, onClose }: Props) {
 
           {portType === 'tools' && (
             <div className="space-y-2">
-              {TOOLS_AVAILABLE.map((tool) => (
-                <button
-                  key={tool.id}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl bg-slate-800/60 border border-cyan-700/40 hover:border-cyan-500/60 hover:bg-slate-800 transition-all text-left"
-                  onClick={() => onSelect(tool.id)}
-                >
-                  <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-slate-900 border border-cyan-700/40">
-                    <Globe size={20} color={NODE_ACCENT.http} weight="bold" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{tool.label}</p>
-                    <p className="text-[10px] text-slate-400 truncate">{tool.description}</p>
-                  </div>
-                </button>
-              ))}
+              {TOOLS_AVAILABLE.map((tool) => {
+                const Icon = TOOL_ICON[tool.id] ?? Globe
+                const accent = TOOL_ACCENT[tool.id] ?? NODE_ACCENT.http
+                return (
+                  <button
+                    key={tool.id}
+                    className="w-full flex items-center gap-3 p-3 rounded-xl bg-slate-800/60 border border-cyan-700/40 hover:border-cyan-500/60 hover:bg-slate-800 transition-all text-left"
+                    onClick={() => onSelect(tool.id)}
+                  >
+                    <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-slate-900 border border-cyan-700/40">
+                      <Icon size={20} color={accent} weight="bold" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-white truncate">{tool.label}</p>
+                      <p className="text-[10px] text-slate-400 truncate">{tool.description}</p>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
           )}
 
