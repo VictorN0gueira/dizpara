@@ -86,7 +86,6 @@ export type LeadOperation =
   | 'remove_tag'
   | 'assign_to_group'
   | 'remove_from_group'
-  | 'qualify_ai'
 
 export type TagOperation = 'create' | 'delete' | 'add_to_lead' | 'remove_from_lead'
 export type GroupOperation = 'add_lead' | 'remove_lead' | 'create'

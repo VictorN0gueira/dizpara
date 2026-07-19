@@ -2,7 +2,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo,
   Envelope, Globe, ArrowsClockwise, Star, Trash, Plus,
-  PencilSimple, ChatText, Gauge, Lightning, Robot,
+  PencilSimple, ChatText, Gauge, Robot,
 } from '@phosphor-icons/react'
 import type { ActionNodeData, ActionResource } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
@@ -55,7 +55,6 @@ function getOperationLabel(resource: ActionResource, operation: string): string 
       remove_tag: 'Remover Tag',
       assign_to_group: 'Adicionar a Grupo',
       remove_from_group: 'Remover de Grupo',
-      qualify_ai: 'Qualificar com IA',
     },
     tag:      { create: 'Criar Tag', delete: 'Excluir Tag', add_to_lead: 'Adicionar ao Lead', remove_from_lead: 'Remover do Lead' },
     group:    { add_lead: 'Adicionar Lead', remove_lead: 'Remover Lead', create: 'Criar Grupo' },
@@ -81,7 +80,6 @@ function getOperationIcon(resource: ActionResource, operation: string): React.El
       remove_tag: Trash,
       assign_to_group: UsersThree,
       remove_from_group: UsersThree,
-      qualify_ai: Lightning,
     },
     tag:      { create: Plus, delete: Trash, add_to_lead: Plus, remove_from_lead: Trash },
     group:    { add_lead: Plus, remove_lead: Trash, create: Plus },

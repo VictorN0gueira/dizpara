@@ -89,7 +89,6 @@ const LEAD_OPERATIONS: { value: LeadOperation; label: string }[] = [
   { value: 'remove_from_group', label: 'Remover de grupo' },
   { value: 'favorite', label: 'Favoritar' },
   { value: 'unfavorite', label: 'Desfavoritar' },
-  { value: 'qualify_ai', label: 'Qualificar com IA' },
 ]
 
 const TAG_OPERATIONS: { value: string; label: string }[] = [
