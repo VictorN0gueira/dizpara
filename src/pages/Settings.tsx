@@ -47,6 +47,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { AvatarCropModal } from '@/components/features/settings/AvatarCropModal'
 import { TagsSection } from '@/components/features/settings/TagsSection'
 import { LeadScoringSection } from '@/components/features/settings/LeadScoringSection'
+import { KnowledgeBaseSection } from '@/components/features/settings/KnowledgeBaseSection'
 import { TeamSection } from '@/components/features/settings/TeamSection'
 import { ActivityLogSection } from '@/components/features/settings/ActivityLogSection'
 import { getInitials } from '@/lib/utils'
@@ -910,6 +911,9 @@ export default function SettingsPage() {
 
       {/* Lead Scoring — apenas dono */}
       {currentRole === 'owner' && <LeadScoringSection />}
+
+      {/* Base de Conhecimento (RAG) — apenas dono */}
+      {currentRole === 'owner' && <KnowledgeBaseSection />}
 
       {/* Segurança */}
       <div className="bg-card border rounded-2xl overflow-hidden">
