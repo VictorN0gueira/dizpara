@@ -32,10 +32,13 @@ import { FlowManualRunModal } from './FlowManualRunModal'
 import { FlowRunProvider, type NodeRunStatus } from './FlowRunContext'
 import { FlowEditorContext, type PortType } from './FlowEditorContext'
 import { PortNodeSelectorPanel } from './PortNodeSelectorPanel'
+import { EdgeInsertPanel } from './EdgeInsertPanel'
+import { InsertableEdge } from './edges/InsertableEdge'
 import FlowRunsLog from './FlowRunsLog'
 import type { FlowAutomation, FlowNode, FlowEdge, FlowNodeLog } from './types'
 import { NODE_ACCENT } from './theme'
 import { getNodeIssues } from './nodeValidation'
+import { getDefaultNodeData } from './nodeDefaults'
 import { FlowValidationProvider } from './FlowValidationContext'
 import { validateFlow } from './validateFlow'
 import { useFlowHistory } from './history/useFlowHistory'
@@ -65,6 +68,10 @@ const NODE_TYPES = {
   logic_if: IfNode,
   logic_switch: SwitchNode,
   logic_delay: DelayNode,
+}
+
+const EDGE_TYPES = {
+  default: InsertableEdge,
 }
 
 type Props = {
@@ -138,6 +145,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     nodeId: string
     portType: PortType
   } | null>(null)
+  const [edgeInsertTargetId, setEdgeInsertTargetId] = useState<string | null>(null)
 
   // Sync canvas when switching to a different flow
   useEffect(() => {
@@ -243,54 +251,11 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         y: event.clientY,
       })
 
-      const DEFAULT_OP: Record<string, string> = {
-        lead: 'update_field',
-        tag: 'add_to_lead',
-        group: 'add_lead',
-        campaign: 'start_for_lead',
-        whatsapp: 'send_message',
-        email: 'send_email',
-        http: 'request',
-      }
-      const actionResource = resource || 'lead'
       const newNode: FlowNode = {
         id: `${type}_${crypto.randomUUID()}`,
         type: type as FlowNode['type'],
         position,
-        data:
-          type === 'action'
-            ? { label: 'Ação', resource: actionResource, operation: DEFAULT_OP[actionResource] ?? 'update_field', payload: {} }
-            : type === 'llm_model'
-              ? {
-                  label: 'Modelo de IA',
-                  payload: {
-                    provider: '',
-                    credential_id: '',
-                    model_id: '',
-                    temperature: 0.7,
-                    max_tokens: 1000,
-                    timeout_sec: 30,
-                  },
-                }
-            : type === 'ai_agent'
-              ? {
-                  label: 'Agente de IA',
-                  payload: {
-                    system_prompt: '',
-                    user_message: '{nome}',
-                    max_history_turns: 10,
-                    use_history: false,
-                  },
-                }
-              : type === 'logic_if'
-                ? { label: 'IF', field: '', operator: 'eq', value: '' }
-                : type === 'logic_switch'
-                  ? { label: 'Switch', field: 'status', cases: [{ id: crypto.randomUUID(), value: '', label: 'Caso 1' }] }
-                  : type === 'logic_delay'
-                    ? { label: 'Aguardar', amount: 1, unit: 'hour' }
-                    : type === 'simple_memory'
-                      ? { label: 'Memória', payload: { window_size: 10 } }
-                      : { label: '' },
+        data: getDefaultNodeData(type as FlowNode['type'], resource),
       } as FlowNode
 
       history.runCommand(createAddNodeCommand(newNode, setNodes))
@@ -532,7 +497,67 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     setPortSelector(null)
   }, [portSelector, nodes, setNodes, setEdges, history])
 
-  const flowEditorCtx = useMemo(() => ({ onPortClick: handlePortClick }), [handlePortClick])
+  const handleEdgeInsertClick = useCallback((edgeId: string) => {
+    setEdgeInsertTargetId(edgeId)
+  }, [])
+
+  const handleEdgeInsertSelect = useCallback((type: FlowNode['type'], resource?: string) => {
+    const edgeId = edgeInsertTargetId
+    setEdgeInsertTargetId(null)
+    if (!edgeId) return
+    const edge = edges.find(e => e.id === edgeId)
+    if (!edge) return
+    const sourceNode = nodes.find(n => n.id === edge.source)
+    const targetNode = nodes.find(n => n.id === edge.target)
+    if (!sourceNode || !targetNode) return
+
+    const NODE_TARGET_HANDLE: Partial<Record<FlowNode['type'], string>> = { ai_agent: 'input' }
+    const NODE_SOURCE_HANDLE: Partial<Record<FlowNode['type'], string>> = { ai_agent: 'output' }
+    const MULTI_OUTPUT_TYPES = new Set<FlowNode['type']>(['logic_if', 'logic_switch'])
+
+    const newNodeId = `${type}_${crypto.randomUUID()}`
+    const newNode: FlowNode = {
+      id: newNodeId,
+      type,
+      position: {
+        x: (sourceNode.position.x + targetNode.position.x) / 2,
+        y: (sourceNode.position.y + targetNode.position.y) / 2,
+      },
+      data: getDefaultNodeData(type, resource),
+    } as FlowNode
+
+    const edgeToNew: FlowEdge = {
+      id: `edge_${crypto.randomUUID()}`,
+      source: edge.source,
+      sourceHandle: edge.sourceHandle,
+      target: newNodeId,
+      targetHandle: NODE_TARGET_HANDLE[type],
+    } as FlowEdge
+
+    const commands = [
+      createRemoveNodesAndEdgesCommand([], [edge], setNodes, setEdges),
+      createAddNodeCommand(newNode, setNodes),
+      createAddEdgeCommand(edgeToNew, setEdges),
+    ]
+
+    if (!MULTI_OUTPUT_TYPES.has(type)) {
+      const edgeFromNew: FlowEdge = {
+        id: `edge_${crypto.randomUUID()}`,
+        source: newNodeId,
+        sourceHandle: NODE_SOURCE_HANDLE[type],
+        target: edge.target,
+        targetHandle: edge.targetHandle,
+      } as FlowEdge
+      commands.push(createAddEdgeCommand(edgeFromNew, setEdges))
+    }
+
+    history.runBulkCommand(commands)
+  }, [edgeInsertTargetId, edges, nodes, setNodes, setEdges, history])
+
+  const flowEditorCtx = useMemo(
+    () => ({ onPortClick: handlePortClick, onEdgeInsertClick: handleEdgeInsertClick }),
+    [handlePortClick, handleEdgeInsertClick],
+  )
 
   return (
     <FlowEditorContext.Provider value={flowEditorCtx}>
@@ -563,6 +588,12 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
               onClose={() => setPortSelector(null)}
             />
           )}
+          {edgeInsertTargetId && (
+            <EdgeInsertPanel
+              onSelect={handleEdgeInsertSelect}
+              onClose={() => setEdgeInsertTargetId(null)}
+            />
+          )}
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -578,6 +609,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             onDrop={onDrop}
             onDragOver={onDragOver}
             nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
             multiSelectionKeyCode="Shift"
             deleteKeyCode={null}
             onKeyDown={e => {
