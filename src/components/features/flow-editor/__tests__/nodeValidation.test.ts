@@ -97,6 +97,21 @@ describe('getNodeFieldIssues — action: tag, group, campaign', () => {
   })
 })
 
+describe('getNodeFieldIssues — action: http', () => {
+  it('request sem URL configurada retorna erro', () => {
+    const node = makeNode('a1', 'action', { resource: 'http', operation: 'request', payload: {} })
+    expect(getNodeFieldIssues(node).some(i => i.includes('URL'))).toBe(true)
+  })
+
+  it('request com URL configurada não retorna erro', () => {
+    const node = makeNode('a1', 'action', {
+      resource: 'http', operation: 'request',
+      payload: { url: 'https://example.com', method: 'POST' },
+    })
+    expect(getNodeFieldIssues(node)).toHaveLength(0)
+  })
+})
+
 describe('getNodeFieldIssues — nós não-action (paridade com validateFlow atual)', () => {
   it('http_tool sem URL retorna erro', () => {
     expect(getNodeFieldIssues(makeNode('h1', 'http_tool', { payload: { url: '' } })).some(i => i.includes('URL'))).toBe(true)

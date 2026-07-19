@@ -50,6 +50,10 @@ export function getNodeFieldIssues(node: FlowNode): string[] {
     if (resource === 'campaign' && operation === 'start_for_lead' && !String(payload.campaign_id ?? '').trim()) {
       issues.push('Campanha não selecionada')
     }
+
+    if (resource === 'http' && operation === 'request' && !String(payload.url ?? '').trim()) {
+      issues.push('URL não configurada')
+    }
   }
 
   if (node.type === 'http_tool') {
