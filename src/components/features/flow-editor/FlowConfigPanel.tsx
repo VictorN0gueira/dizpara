@@ -25,6 +25,7 @@ import {
   HTTP_METHODS,
   FLOW_VARS,
 } from './types'
+import { getNodeIssues } from './nodeValidation'
 
 // ============================================================
 // Props
@@ -216,6 +217,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
   const orgId = orgIdProp ?? org?.id
 
   const contextVars = selectedNode ? buildContextVars(selectedNode.id, nodes, edges) : LEAD_VARS
+  const nodeIssues = selectedNode ? getNodeIssues(selectedNode, edges) : []
 
   // ---- Dados do nó anterior (último run bem-sucedido) ----
   const predecessorIds = selectedNode
@@ -360,6 +362,23 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+        {/* ---- Pendências de configuração ---- */}
+        {nodeIssues.length > 0 && (
+          <div className="rounded-lg border border-amber-300 dark:border-amber-700/50 bg-amber-50 dark:bg-amber-900/20 px-3 py-2">
+            <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mb-1">
+              {nodeIssues.length === 1 ? '1 pendência' : `${nodeIssues.length} pendências`}
+            </p>
+            <ul className="space-y-0.5">
+              {nodeIssues.map((issue, i) => (
+                <li key={i} className="text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-1">
+                  <span className="mt-0.5">•</span>
+                  <span>{issue}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* ---- TRIGGER nodes ---- */}
         {typeof type === 'string' && type.startsWith('trigger_') && (
           <TriggerPanel
