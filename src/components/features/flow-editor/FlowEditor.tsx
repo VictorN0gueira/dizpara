@@ -39,7 +39,7 @@ import { getNodeIssues } from './nodeValidation'
 import { FlowValidationProvider } from './FlowValidationContext'
 import { validateFlow } from './validateFlow'
 import { useFlowHistory } from './history/useFlowHistory'
-import { createAddNodeCommand, createAddEdgeCommand, createRemoveNodesAndEdgesCommand } from './history/commands'
+import { createAddNodeCommand, createAddEdgeCommand, createRemoveNodesAndEdgesCommand, createUpdateNodeCommand } from './history/commands'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -79,6 +79,24 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(flow.nodes as FlowNode[])
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(flow.edges as FlowEdge[])
   const history = useFlowHistory()
+
+  const dragStartPositionRef = useRef<{ id: string; position: { x: number; y: number } } | null>(null)
+
+  const onNodeDragStart = useCallback((_event: MouseEvent | TouchEvent, node: FlowNode) => {
+    dragStartPositionRef.current = { id: node.id, position: { ...node.position } }
+  }, [])
+
+  const onNodeDragStop = useCallback((_event: MouseEvent | TouchEvent, node: FlowNode) => {
+    const start = dragStartPositionRef.current
+    dragStartPositionRef.current = null
+    if (!start || start.id !== node.id) return
+    if (start.position.x === node.position.x && start.position.y === node.position.y) return
+    history.runCommand(
+      createUpdateNodeCommand(node.id, { position: start.position }, { position: node.position }, setNodes),
+      { skipExecute: true },
+    )
+  }, [setNodes, history])
+
   const [nodeStatuses, setNodeStatuses] = useState<Record<string, NodeRunStatus>>({})
   const [showRunModal, setShowRunModal] = useState(false)
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
@@ -254,13 +272,36 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     [setNodes, history],
   )
 
+  const nodesRef = useRef(nodes)
+  nodesRef.current = nodes
+
+  const dataEditBeforeRef = useRef<Map<string, FlowNode['data']>>(new Map())
+  const dataEditTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const onNodeDataChange = useCallback(
     (nodeId: string, newData: Partial<FlowNode['data']>) => {
+      if (!dataEditBeforeRef.current.has(nodeId)) {
+        const current = nodesRef.current.find(n => n.id === nodeId)
+        if (current) dataEditBeforeRef.current.set(nodeId, current.data)
+      }
+
       setNodes(nds =>
         nds.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, ...newData } } : n)),
       )
+
+      if (dataEditTimerRef.current) clearTimeout(dataEditTimerRef.current)
+      dataEditTimerRef.current = setTimeout(() => {
+        const beforeData = dataEditBeforeRef.current.get(nodeId)
+        dataEditBeforeRef.current.delete(nodeId)
+        const current = nodesRef.current.find(n => n.id === nodeId)
+        if (!beforeData || !current) return
+        history.runCommand(
+          createUpdateNodeCommand(nodeId, { data: beforeData }, { data: current.data }, setNodes),
+          { skipExecute: true },
+        )
+      }, 800)
     },
-    [setNodes],
+    [setNodes, history],
   )
 
   const handleSave = useCallback(async () => {
@@ -446,6 +487,8 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             onConnect={onConnect}
             onInit={onInit}
             onMoveEnd={onMoveEnd}
+            onNodeDragStart={onNodeDragStart}
+            onNodeDragStop={onNodeDragStop}
             onDrop={onDrop}
             onDragOver={onDragOver}
             nodeTypes={NODE_TYPES}
