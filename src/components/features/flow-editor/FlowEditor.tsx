@@ -5,7 +5,6 @@ import {
   Controls,
   MiniMap,
   BackgroundVariant,
-  addEdge,
   type Connection,
   type ReactFlowInstance,
   useNodesState,
@@ -39,6 +38,8 @@ import { NODE_ACCENT } from './theme'
 import { getNodeIssues } from './nodeValidation'
 import { FlowValidationProvider } from './FlowValidationContext'
 import { validateFlow } from './validateFlow'
+import { useFlowHistory } from './history/useFlowHistory'
+import { createAddNodeCommand, createAddEdgeCommand, createRemoveNodesAndEdgesCommand } from './history/commands'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -77,6 +78,7 @@ type Props = {
 export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(flow.nodes as FlowNode[])
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(flow.edges as FlowEdge[])
+  const history = useFlowHistory()
   const [nodeStatuses, setNodeStatuses] = useState<Record<string, NodeRunStatus>>({})
   const [showRunModal, setShowRunModal] = useState(false)
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
@@ -143,18 +145,23 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      setEdges(eds => {
-        const duplicate = eds.some(
-          e =>
-            e.source === connection.source &&
-            e.sourceHandle === connection.sourceHandle &&
-            e.target === connection.target,
-        )
-        if (duplicate) return eds
-        return addEdge({ ...connection }, eds)
-      })
+      const duplicate = edges.some(
+        e =>
+          e.source === connection.source &&
+          e.sourceHandle === connection.sourceHandle &&
+          e.target === connection.target,
+      )
+      if (duplicate) return
+      const newEdge: FlowEdge = {
+        id: `edge_${crypto.randomUUID()}`,
+        source: connection.source!,
+        target: connection.target!,
+        sourceHandle: connection.sourceHandle,
+        targetHandle: connection.targetHandle,
+      } as FlowEdge
+      history.runCommand(createAddEdgeCommand(newEdge, setEdges))
     },
-    [setEdges],
+    [edges, setEdges, history],
   )
 
   const onInit = useCallback((instance: ReactFlowInstance<FlowNode, FlowEdge>) => {
@@ -242,9 +249,9 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
                       : { label: '' },
       } as FlowNode
 
-      setNodes(nds => [...nds, newNode])
+      history.runCommand(createAddNodeCommand(newNode, setNodes))
     },
-    [setNodes],
+    [setNodes, history],
   )
 
   const onNodeDataChange = useCallback(
@@ -269,9 +276,11 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
   const handleDeleteSelected = useCallback(() => {
     const selectedIds = new Set(nodes.filter(n => n.selected).map(n => n.id))
-    setNodes(nds => nds.filter(n => !n.selected))
-    setEdges(eds => eds.filter(e => !e.selected && !selectedIds.has(e.source) && !selectedIds.has(e.target)))
-  }, [nodes, setNodes, setEdges])
+    const removedNodes = nodes.filter(n => selectedIds.has(n.id))
+    const removedEdges = edges.filter(e => e.selected || selectedIds.has(e.source) || selectedIds.has(e.target))
+    if (removedNodes.length === 0 && removedEdges.length === 0) return
+    history.runCommand(createRemoveNodesAndEdgesCommand(removedNodes, removedEdges, setNodes, setEdges))
+  }, [nodes, edges, setNodes, setEdges, history])
 
   const animateNodesLog = useCallback(async (nodesLog: FlowNodeLog[]) => {
     animateAbortRef.current = true
@@ -391,10 +400,12 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       style: { stroke: edgeColor, strokeWidth: 1.5 },
     } as FlowEdge
 
-    setNodes((nds) => [...nds, newNode])
-    setEdges((eds) => [...eds, newEdge])
+    history.runBulkCommand([
+      createAddNodeCommand(newNode, setNodes),
+      createAddEdgeCommand(newEdge, setEdges),
+    ])
     setPortSelector(null)
-  }, [portSelector, nodes, setNodes, setEdges])
+  }, [portSelector, nodes, setNodes, setEdges, history])
 
   const flowEditorCtx = useMemo(() => ({ onPortClick: handlePortClick }), [handlePortClick])
 
@@ -440,12 +451,28 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             nodeTypes={NODE_TYPES}
             deleteKeyCode="Delete"
             onKeyDown={e => {
+              const tag = (e.target as HTMLElement).tagName.toLowerCase()
+              const isTypingTarget = tag === 'input' || tag === 'textarea' || (e.target as HTMLElement).isContentEditable
+
               if (e.key === 'Backspace') {
-                const tag = (e.target as HTMLElement).tagName.toLowerCase()
-                if (tag === 'input' || tag === 'textarea' || (e.target as HTMLElement).isContentEditable) return
+                if (isTypingTarget) return
                 e.preventDefault()
                 e.stopPropagation()
                 handleDeleteSelected()
+                return
+              }
+
+              const isMac = navigator.platform.toUpperCase().includes('MAC')
+              const mod = isMac ? e.metaKey : e.ctrlKey
+              if (isTypingTarget || !mod) return
+
+              if (e.key.toLowerCase() === 'z') {
+                e.preventDefault()
+                if (e.shiftKey) history.redo()
+                else history.undo()
+              } else if (e.key.toLowerCase() === 'y') {
+                e.preventDefault()
+                history.redo()
               }
             }}
             defaultEdgeOptions={{
