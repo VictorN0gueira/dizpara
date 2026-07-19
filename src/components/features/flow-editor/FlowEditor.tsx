@@ -280,6 +280,55 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   // dentro dos 800ms não pode cancelar o flush pendente de A.
   const dataEditTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
 
+  const clipboardRef = useRef<{ nodes: FlowNode[]; edges: FlowEdge[] } | null>(null)
+
+  const handleCopy = useCallback(() => {
+    const selectedNodes = nodes.filter(n => n.selected)
+    if (selectedNodes.length === 0) return
+    const selectedIds = new Set(selectedNodes.map(n => n.id))
+    const internalEdges = edges.filter(e => selectedIds.has(e.source) && selectedIds.has(e.target))
+    clipboardRef.current = { nodes: selectedNodes, edges: internalEdges }
+  }, [nodes, edges])
+
+  const handlePaste = useCallback(() => {
+    const clipboard = clipboardRef.current
+    if (!clipboard || clipboard.nodes.length === 0) return
+
+    const idMap = new Map<string, string>()
+    const PASTE_OFFSET = 40
+
+    const newNodes: FlowNode[] = clipboard.nodes.map(n => {
+      const newId = `${String(n.type)}_${crypto.randomUUID()}`
+      idMap.set(n.id, newId)
+      return {
+        ...n,
+        id: newId,
+        position: { x: n.position.x + PASTE_OFFSET, y: n.position.y + PASTE_OFFSET },
+        selected: true,
+        data: { ...n.data },
+      } as FlowNode
+    })
+
+    const newEdges: FlowEdge[] = clipboard.edges.map(e => ({
+      ...e,
+      id: `edge_${crypto.randomUUID()}`,
+      source: idMap.get(e.source) ?? e.source,
+      target: idMap.get(e.target) ?? e.target,
+      selected: false,
+    } as FlowEdge))
+
+    setNodes(nds => nds.map(n => (n.selected ? { ...n, selected: false } : n)))
+    history.runBulkCommand([
+      ...newNodes.map(n => createAddNodeCommand(n, setNodes)),
+      ...newEdges.map(e => createAddEdgeCommand(e, setEdges)),
+    ])
+  }, [setNodes, setEdges, history])
+
+  const handleDuplicate = useCallback(() => {
+    handleCopy()
+    handlePaste()
+  }, [handleCopy, handlePaste])
+
   const onNodeDataChange = useCallback(
     (nodeId: string, newData: Partial<FlowNode['data']>) => {
       if (!dataEditBeforeRef.current.has(nodeId)) {
@@ -326,6 +375,11 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     if (removedNodes.length === 0 && removedEdges.length === 0) return
     history.runCommand(createRemoveNodesAndEdgesCommand(removedNodes, removedEdges, setNodes, setEdges))
   }, [nodes, edges, setNodes, setEdges, history])
+
+  const handleCut = useCallback(() => {
+    handleCopy()
+    handleDeleteSelected()
+  }, [handleCopy, handleDeleteSelected])
 
   const animateNodesLog = useCallback(async (nodesLog: FlowNodeLog[]) => {
     animateAbortRef.current = true
@@ -496,6 +550,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             onDrop={onDrop}
             onDragOver={onDragOver}
             nodeTypes={NODE_TYPES}
+            multiSelectionKeyCode="Shift"
             deleteKeyCode={null}
             onKeyDown={e => {
               const tag = (e.target as HTMLElement).tagName.toLowerCase()
@@ -520,6 +575,18 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
               } else if (e.key.toLowerCase() === 'y') {
                 e.preventDefault()
                 history.redo()
+              } else if (e.key.toLowerCase() === 'c') {
+                e.preventDefault()
+                handleCopy()
+              } else if (e.key.toLowerCase() === 'v') {
+                e.preventDefault()
+                handlePaste()
+              } else if (e.key.toLowerCase() === 'x') {
+                e.preventDefault()
+                handleCut()
+              } else if (e.key.toLowerCase() === 'd') {
+                e.preventDefault()
+                handleDuplicate()
               }
             }}
             defaultEdgeOptions={{
