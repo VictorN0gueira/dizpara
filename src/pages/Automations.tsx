@@ -952,7 +952,7 @@ export default function AutomationsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [org?.id])
 
-  async function handleSaveFlow(nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[]) {
+  async function handleSaveFlow(nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[], viewport: FlowAutomation['viewport']) {
     if (!editingFlow) return
     setIsSavingFlow(true)
     try {
@@ -960,10 +960,10 @@ export default function AutomationsPage() {
       const triggerTypesValue = triggerTypes.length > 0 ? triggerTypes : null
       const { error } = await supabase
         .from('flow_automations')
-        .update({ nodes, edges, trigger_type: triggerType, trigger_types: triggerTypesValue, updated_at: new Date().toISOString() } as never)
+        .update({ nodes, edges, viewport, trigger_type: triggerType, trigger_types: triggerTypesValue, updated_at: new Date().toISOString() } as never)
         .eq('id', editingFlow.id)
       if (error) throw error
-      setEditingFlow(prev => prev ? { ...prev, nodes, edges, trigger_type: triggerType, trigger_types: triggerTypesValue } : null)
+      setEditingFlow(prev => prev ? { ...prev, nodes, edges, viewport, trigger_type: triggerType, trigger_types: triggerTypesValue } : null)
       qc.invalidateQueries({ queryKey: ['flow-automations', org?.id] })
       toast.success('Fluxo salvo!')
     } catch {

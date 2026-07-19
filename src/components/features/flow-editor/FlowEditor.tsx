@@ -11,6 +11,7 @@ import {
   useNodesState,
   useEdgesState,
   Panel,
+  type Viewport,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import './canvas.css'
@@ -64,7 +65,7 @@ const NODE_TYPES = {
 
 type Props = {
   flow: FlowAutomation
-  onSave: (nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[]) => Promise<void>
+  onSave: (nodes: FlowNode[], edges: FlowEdge[], triggerTypes: string[], viewport: Viewport) => Promise<void>
   onToggleEnable: (enabled: boolean) => Promise<void>
   onBack: () => void
   isSaving: boolean
@@ -77,6 +78,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
   const [showRunModal, setShowRunModal] = useState(false)
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
   const rfInstanceRef = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null)
+  const viewportRef = useRef<Viewport>(flow.viewport ?? { x: 0, y: 0, zoom: 1 })
   const animateAbortRef = useRef(false)
   const animateClearRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const animateGenRef = useRef(0)
@@ -110,7 +112,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
     autoSaveTimerRef.current = setTimeout(() => {
       const triggerNodes = nodes.filter(n => String(n.type).startsWith('trigger_'))
-      onSaveRef.current(nodes, edges, triggerNodes.map(n => String(n.type))).catch(() => {
+      onSaveRef.current(nodes, edges, triggerNodes.map(n => String(n.type)), viewportRef.current).catch(() => {
         toast.error('Erro ao salvar o fluxo automaticamente. Verifique sua conexão.')
       })
     }, 2000)
@@ -148,7 +150,16 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
 
   const onInit = useCallback((instance: ReactFlowInstance<FlowNode, FlowEdge>) => {
     rfInstanceRef.current = instance
-    instance.fitView({ padding: 0.2 })
+    const saved = flow.viewport
+    if (saved && (saved.x !== 0 || saved.y !== 0 || saved.zoom !== 1)) {
+      instance.setViewport(saved)
+    } else {
+      instance.fitView({ padding: 0.2 })
+    }
+  }, [flow.viewport])
+
+  const onMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
+    viewportRef.current = viewport
   }, [])
 
   // Drag & drop da palette para o canvas
@@ -243,7 +254,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
       return
     }
 
-    await onSave(nodes, edges, triggerNodes.map(n => String(n.type)))
+    await onSave(nodes, edges, triggerNodes.map(n => String(n.type)), viewportRef.current)
   }, [nodes, edges, onSave])
 
   const handleDeleteSelected = useCallback(() => {
@@ -398,6 +409,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onInit={onInit}
+            onMoveEnd={onMoveEnd}
             onDrop={onDrop}
             onDragOver={onDragOver}
             nodeTypes={NODE_TYPES}
