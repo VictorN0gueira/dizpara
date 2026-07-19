@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { loadAiHistory, saveAiHistory, callAiProvider } from './ai-agent-handler.ts'
+import { resolveTokens } from './tokens.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -549,7 +550,7 @@ async function traverseGraph(
     let nextHandleId: string | null = null
 
     if (nodeType === 'action') {
-      await executeActionNode(supabase, currentNode, lead, orgId, flowId, nodesLog, nodeStart)
+      await executeActionNode(supabase, currentNode, nodes, lead, orgId, flowId, nodesLog, nodeStart)
     } else if (nodeType === 'ai_agent') {
       await executeAiAgentNode(supabase, currentNode, nodes, edges, lead, orgId, flowId, nodesLog, nodeStart)
     } else if (nodeType === 'llm_model') {
@@ -606,6 +607,7 @@ async function traverseGraph(
 async function executeActionNode(
   supabase: ReturnType<typeof createClient>,
   node: FlowNode,
+  nodes: FlowNode[],
   lead: Lead,
   orgId: string,
   flowId: string,
@@ -620,16 +622,6 @@ async function executeActionNode(
   const contextSnapshot = buildContextSnapshot(lead)
   let nodeInput: Record<string, unknown> = { ...contextSnapshot }
 
-  const interpolate = (text: string) => text
-    .replace(/\{nome\}/g, lead.name)
-    .replace(/\{email\}/g, lead.email ?? '')
-    .replace(/\{telefone\}/g, lead.phone ?? '')
-    .replace(/\{status\}/g, lead.status)
-    .replace(/\{score\}/g, String(lead.lead_score ?? 0))
-    .replace(/\{tags\}/g, (lead.tags ?? []).join(', '))
-    .replace(/\{ai_response\}/g, ((lead as Record<string, unknown>).ai_response as string) ?? '')
-    .replace(/\{ai_model\}/g, ((lead as Record<string, unknown>).ai_model as string) ?? '')
-
   try {
     if (resource === 'lead') {
       await executeLeadOperation(supabase, lead, operation, payload)
@@ -640,7 +632,7 @@ async function executeActionNode(
     } else if (resource === 'campaign') {
       await executeCampaignOperation(supabase, lead, operation, payload, orgId)
     } else if (resource === 'whatsapp') {
-      const message = interpolate(String(payload.message ?? ''))
+      const message = resolveTokens(String(payload.message ?? ''), lead, nodes, nodesLog)
       nodeInput = sanitizeIO({ ...contextSnapshot, interpolated_message: message }) as Record<string, unknown>
       const instanceId = String(payload.instance_id ?? '')
       if (message && instanceId && lead.phone) {
@@ -669,8 +661,8 @@ async function executeActionNode(
       }
     } else if (resource === 'email') {
       const emailConfigId = String(payload.email_config_id ?? '')
-      const subject = interpolate(String(payload.subject ?? ''))
-      const html = interpolate(String(payload.body ?? payload.message ?? ''))
+      const subject = resolveTokens(String(payload.subject ?? ''), lead, nodes, nodesLog)
+      const html = resolveTokens(String(payload.body ?? payload.message ?? ''), lead, nodes, nodesLog)
 
       if (!emailConfigId || !lead.email) {
         nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'email_config ou endereço ausente' } })
@@ -707,7 +699,7 @@ async function executeActionNode(
       nodesLog.push({ node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart, input: sanitizeIO({ ...contextSnapshot, interpolated_subject: subject, interpolated_message: html }), output: { resource, operation, to: lead.email } })
       return
     } else if (resource === 'http') {
-      const rawUrl = String(payload.url ?? '')
+      const rawUrl = resolveTokens(String(payload.url ?? ''), lead, nodes, nodesLog)
       if (!rawUrl) throw new Error('URL obrigatória não fornecida')
       const ALLOWED_HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
       const method = String(payload.method ?? 'GET').toUpperCase()
@@ -896,16 +888,6 @@ async function executeAiAgentNode(
   const d = node.data
   const payload = (d.payload ?? {}) as Record<string, unknown>
 
-  const interpolate = (text: string) => text
-    .replace(/\{nome\}/g, lead.name)
-    .replace(/\{email\}/g, lead.email ?? '')
-    .replace(/\{telefone\}/g, lead.phone ?? '')
-    .replace(/\{status\}/g, lead.status)
-    .replace(/\{score\}/g, String(lead.lead_score ?? 0))
-    .replace(/\{tags\}/g, (lead.tags ?? []).join(', '))
-    .replace(/\{ai_response\}/g, ((lead as Record<string, unknown>).ai_response as string) ?? '')
-    .replace(/\{ai_model\}/g, ((lead as Record<string, unknown>).ai_model as string) ?? '')
-
   try {
     // Find connected llm_model node via edges (targetHandle === 'model')
     const modelEdge = edges.find(
@@ -962,8 +944,8 @@ async function executeAiAgentNode(
       timeoutSec = Math.min(Number(payload.timeout_sec ?? 30), 60)
     }
 
-    const systemPrompt = interpolate(String(payload.system_prompt ?? ''))
-    const userMessage = interpolate(String(payload.user_message ?? lead.name ?? ''))
+    const systemPrompt = resolveTokens(String(payload.system_prompt ?? ''), lead, nodes, nodesLog)
+    const userMessage = resolveTokens(String(payload.user_message ?? lead.name ?? ''), lead, nodes, nodesLog)
     if (!userMessage.trim()) throw new Error('Mensagem do usuário está vazia — configure o campo "Mensagem do lead" no nó')
 
     const MAX_AI_HISTORY_TURNS = 30

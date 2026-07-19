@@ -1,0 +1,47 @@
+import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
+import { resolveTokens } from './tokens.ts'
+
+const lead = {
+  name: 'Maria', email: 'maria@x.com', phone: '11999999999',
+  status: 'novo', lead_score: 80, tags: ['vip', 'quente'],
+  ai_response: 'Olá, tudo bem?', ai_model: 'gpt-4o',
+}
+
+Deno.test('resolveTokens - mantém os 8 tokens de lead funcionando', () => {
+  const text = '{nome} <{email}> {telefone} {status} {score} {tags} | {ai_response} / {ai_model}'
+  const result = resolveTokens(text, lead, [], [])
+  assertEquals(result, 'Maria <maria@x.com> 11999999999 novo 80 vip, quente | Olá, tudo bem? / gpt-4o')
+})
+
+Deno.test('resolveTokens - resolve {no:alias.campo} simples via nodesLog', () => {
+  const nodes = [{ id: 'n1', data: { alias: 'http1' } }]
+  const nodesLog = [{ node_id: 'n1', output: { status: 200, body: 'ok' } }]
+  assertEquals(resolveTokens('Status: {no:http1.status}', lead, nodes, nodesLog), 'Status: 200')
+})
+
+Deno.test('resolveTokens - resolve campo aninhado dentro de body JSON (string)', () => {
+  const nodes = [{ id: 'n1', data: { alias: 'http1' } }]
+  const nodesLog = [{ node_id: 'n1', output: { status: 200, body: '{"cliente":{"nome":"Ana"}}' } }]
+  assertEquals(resolveTokens('{no:http1.body.cliente.nome}', lead, nodes, nodesLog), 'Ana')
+})
+
+Deno.test('resolveTokens - alias sem node correspondente mantém token literal', () => {
+  assertEquals(resolveTokens('{no:inexistente.campo}', lead, [], []), '{no:inexistente.campo}')
+})
+
+Deno.test('resolveTokens - alias existe mas nó ainda não rodou (sem log) mantém token literal', () => {
+  const nodes = [{ id: 'n1', data: { alias: 'http1' } }]
+  assertEquals(resolveTokens('{no:http1.status}', lead, nodes, []), '{no:http1.status}')
+})
+
+Deno.test('resolveTokens - nó rodou mas campo pedido não existe no output vira string vazia', () => {
+  const nodes = [{ id: 'n1', data: { alias: 'http1' } }]
+  const nodesLog = [{ node_id: 'n1', output: { status: 200 } }]
+  assertEquals(resolveTokens('[{no:http1.body}]', lead, nodes, nodesLog), '[]')
+})
+
+Deno.test('resolveTokens - resposta do agente de IA via alias', () => {
+  const nodes = [{ id: 'a1', data: { alias: 'agente1' } }]
+  const nodesLog = [{ node_id: 'a1', output: { model: 'gpt-4o', tokens_used: 12, ai_response: 'Resposta gerada' } }]
+  assertEquals(resolveTokens('{no:agente1.ai_response}', lead, nodes, nodesLog), 'Resposta gerada')
+})
