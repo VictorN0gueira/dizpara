@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft, FloppyDisk, Play, Power } from '@phosphor-icons/react'
+import { ArrowLeft, ClockCounterClockwise, FloppyDisk, Play, Power } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 
 type Props = {
@@ -11,9 +11,10 @@ type Props = {
   onSave: () => Promise<void>
   onToggleEnable: (enabled: boolean) => Promise<void>
   onRun?: () => void
+  onOpenHistory: () => void
 }
 
-export function FlowEditorToolbar({ flowName, enabled, isSaving, validationIssueCount, onBack, onSave, onToggleEnable, onRun }: Props) {
+export function FlowEditorToolbar({ flowName, enabled, isSaving, validationIssueCount, onBack, onSave, onToggleEnable, onRun, onOpenHistory }: Props) {
   const [isToggling, setIsToggling] = useState(false)
 
   async function handleToggle() {
@@ -88,6 +89,17 @@ export function FlowEditorToolbar({ flowName, enabled, isSaving, validationIssue
           Executar
         </button>
       )}
+
+      {/* Histórico */}
+      <button
+        onClick={onOpenHistory}
+        className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg
+          border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300
+          hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+      >
+        <ClockCounterClockwise size={14} />
+        Histórico
+      </button>
 
       {/* Salvar */}
       <button

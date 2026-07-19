@@ -45,6 +45,7 @@ import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbW
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/data/automationTemplates'
 import FlowAutomationsList from '@/components/features/flow-editor/FlowAutomationsList'
 import { FlowEditor } from '@/components/features/flow-editor/FlowEditor'
+import { FlowVersionHistoryPanel } from '@/components/features/flow-editor/FlowVersionHistoryPanel'
 import type { FlowAutomation, FlowNode, FlowEdge } from '@/components/features/flow-editor/types'
 
 // ── Configuração de eventos ────────────────────────────────────────────────────
@@ -929,6 +930,8 @@ export default function AutomationsPage() {
   // Fluxo sendo editado no canvas
   const [editingFlow, setEditingFlow] = useState<FlowAutomation | null>(null)
   const [isSavingFlow, setIsSavingFlow] = useState(false)
+  const [showVersionHistory, setShowVersionHistory] = useState(false)
+  const [restoreNonce, setRestoreNonce] = useState(0)
   const [searchParams, setSearchParams] = useSearchParams()
 
   // Restaura o editor de fluxo ao recarregar a página com ?flow=<id> na URL
@@ -965,12 +968,33 @@ export default function AutomationsPage() {
       if (error) throw error
       setEditingFlow(prev => prev ? { ...prev, nodes, edges, viewport, trigger_type: triggerType, trigger_types: triggerTypesValue } : null)
       qc.invalidateQueries({ queryKey: ['flow-automations', org?.id] })
+      if (isManual) {
+        const { data: { user } } = await supabase.auth.getUser()
+        await supabase.from('flow_automation_versions').insert({
+          flow_id: editingFlow.id,
+          org_id: org!.id,
+          created_by: user?.id ?? null,
+          nodes,
+          edges,
+          viewport,
+          trigger_type: triggerType,
+          trigger_types: triggerTypesValue,
+        } as never)
+      }
       if (isManual) toast.success('Fluxo salvo!')
     } catch {
       toast.error('Erro ao salvar fluxo')
     } finally {
       setIsSavingFlow(false)
     }
+  }
+
+  async function handleRestoreVersion(version: { nodes: FlowNode[]; edges: FlowEdge[]; viewport: FlowAutomation['viewport']; trigger_type: string | null; trigger_types: string[] | null }) {
+    if (!editingFlow) return
+    await handleSaveFlow(version.nodes, version.edges, version.trigger_types ?? (version.trigger_type ? [version.trigger_type] : []), version.viewport, true)
+    setShowVersionHistory(false)
+    setRestoreNonce(n => n + 1)
+    toast.success('Versão restaurada!')
   }
 
   async function handleOpenFlow(flow: FlowAutomation) {
@@ -1068,7 +1092,7 @@ export default function AutomationsPage() {
     return (
       <div className="fixed inset-0 z-40 bg-white flex flex-col" style={{ top: 0, left: 0 }}>
         <FlowEditor
-          key={editingFlow.id}
+          key={`${editingFlow.id}-${restoreNonce}`}
           flow={editingFlow}
           onSave={handleSaveFlow}
           onToggleEnable={handleToggleEnableFlow}
@@ -1077,7 +1101,15 @@ export default function AutomationsPage() {
             setSearchParams(prev => { prev.delete('flow'); return prev }, { replace: true })
           }}
           isSaving={isSavingFlow}
+          onOpenHistory={() => setShowVersionHistory(true)}
         />
+        {showVersionHistory && (
+          <FlowVersionHistoryPanel
+            flowId={editingFlow.id}
+            onClose={() => setShowVersionHistory(false)}
+            onRestore={handleRestoreVersion}
+          />
+        )}
       </div>
     )
   }

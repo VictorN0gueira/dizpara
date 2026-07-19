@@ -80,9 +80,10 @@ type Props = {
   onToggleEnable: (enabled: boolean) => Promise<void>
   onBack: () => void
   isSaving: boolean
+  onOpenHistory: () => void
 }
 
-export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: Props) {
+export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onOpenHistory }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(flow.nodes as FlowNode[])
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(flow.edges as FlowEdge[])
   const history = useFlowHistory()
@@ -581,6 +582,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
         onSave={handleSave}
         onToggleEnable={onToggleEnable}
         onRun={() => setShowRunModal(true)}
+        onOpenHistory={onOpenHistory}
       />
 
       <div className="flex flex-1 overflow-hidden">
