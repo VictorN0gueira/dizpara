@@ -13,6 +13,7 @@ import {
   Panel,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
+import './canvas.css'
 
 import { toast } from 'sonner'
 import { TriggerNode } from './nodes/TriggerNode'

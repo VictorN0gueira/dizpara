@@ -1,0 +1,40 @@
+/* Anel de gradiente cônico girando — feedback visual de "nó em execução"
+   (padrão adotado do n8n: a edge não anima, o nó em execução é que ganha
+   este anel; ver docs/superpowers/specs/2026-07-18-fluxos-plus-redesign-design.md) */
+
+@property --flow-gradient-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.flow-node-running {
+  position: relative;
+}
+
+.flow-node-running::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  z-index: -1;
+  background: conic-gradient(
+    from var(--flow-gradient-angle),
+    transparent 0%,
+    rgba(245, 158, 11, 0.85) 15%,
+    transparent 30%
+  );
+  animation: flow-border-rotate 1.5s linear infinite;
+}
+
+@keyframes flow-border-rotate {
+  to {
+    --flow-gradient-angle: 360deg;
+  }
+}
+
+/* Raio assimétrico dos nós de gatilho — cantos esquerdos bem arredondados,
+   formato "meio-pílula" que diferencia triggers de ações à primeira vista. */
+.flow-node-trigger-shape {
+  border-radius: 9999px 20px 20px 9999px !important;
+}
