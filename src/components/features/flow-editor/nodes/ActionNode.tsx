@@ -8,6 +8,7 @@ import type { ActionNodeData, ActionResource } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
 import { useFlowRun } from '../FlowRunContext'
 import { NodeCard } from './NodeCard'
+import { NODE_ACCENT } from '../theme'
 
 const RESOURCE_ICONS: Record<ActionResource, React.ElementType> = {
   lead: User,
@@ -31,16 +32,7 @@ const RESOURCE_LABELS: Record<ActionResource, string> = {
   ai_agent: 'Agente de IA',
 }
 
-const RESOURCE_ACCENT: Record<ActionResource, string> = {
-  lead:     '#3b82f6',
-  tag:      '#3b82f6',
-  group:    '#3b82f6',
-  campaign: '#8b5cf6',
-  whatsapp: '#22c55e',
-  email:    '#0ea5e9',
-  http:     '#06b6d4',
-  ai_agent: '#8b5cf6',
-}
+const RESOURCE_ACCENT: Record<ActionResource, string> = NODE_ACCENT
 
 function getOperationLabel(resource: ActionResource, operation: string): string {
   const map: Record<string, Record<string, string>> = {
