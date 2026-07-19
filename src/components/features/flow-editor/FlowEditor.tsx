@@ -592,11 +592,47 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving }: P
                 return
               }
 
+              if (!isTypingTarget && e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey) {
+                e.preventDefault()
+                rfInstanceRef.current?.fitView({ padding: 0.2, duration: 300 })
+                return
+              }
+
+              if (
+                !isTypingTarget &&
+                (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+              ) {
+                const selectedNodes = nodes.filter(n => n.selected)
+                if (selectedNodes.length > 0) {
+                  e.preventDefault()
+                  const step = e.shiftKey ? 10 : 1
+                  const [dx, dy] =
+                    e.key === 'ArrowUp' ? [0, -step]
+                    : e.key === 'ArrowDown' ? [0, step]
+                    : e.key === 'ArrowLeft' ? [-step, 0]
+                    : [step, 0]
+                  history.runBulkCommand(
+                    selectedNodes.map(n =>
+                      createUpdateNodeCommand(
+                        n.id,
+                        { position: n.position },
+                        { position: { x: n.position.x + dx, y: n.position.y + dy } },
+                        setNodes,
+                      ),
+                    ),
+                  )
+                  return
+                }
+              }
+
               const isMac = navigator.platform.toUpperCase().includes('MAC')
               const mod = isMac ? e.metaKey : e.ctrlKey
               if (isTypingTarget || !mod) return
 
-              if (e.key.toLowerCase() === 'z') {
+              if (e.key.toLowerCase() === 'a') {
+                e.preventDefault()
+                setNodes(nds => nds.map(n => (n.selected ? n : { ...n, selected: true })))
+              } else if (e.key.toLowerCase() === 'z') {
                 e.preventDefault()
                 if (e.shiftKey) history.redo()
                 else history.undo()
