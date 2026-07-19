@@ -189,6 +189,8 @@ Deno.serve(async (req: Request) => {
       event_data = {},
       resume_pending = false,
       resume_run_id,
+      test_node = false,
+      node_id,
     } = body as {
       flow_id?: string
       trigger_type?: string
@@ -199,6 +201,8 @@ Deno.serve(async (req: Request) => {
       event_data?: Record<string, unknown>
       resume_pending?: boolean
       resume_run_id?: string
+      test_node?: boolean
+      node_id?: string
     }
 
     const VALID_TRIGGERED_BY = new Set<string>([
@@ -285,6 +289,127 @@ Deno.serve(async (req: Request) => {
       }
 
       return new Response(JSON.stringify({ ok: true }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Modo teste de nó individual — nunca grava em flow_automation_runs.
+    if (test_node) {
+      if (!isUserAuth) {
+        return new Response(JSON.stringify({ error: 'Forbidden' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      if (!flow_id || !node_id || !lead_id) {
+        return new Response(JSON.stringify({ error: 'flow_id, node_id e lead_id são obrigatórios' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      let testFlowQuery = supabase.from('flow_automations').select('*').eq('id', flow_id)
+      if (trustedOrgId) testFlowQuery = testFlowQuery.eq('org_id', trustedOrgId)
+      const { data: testFlow } = await testFlowQuery.single()
+      if (!testFlow) {
+        return new Response(JSON.stringify({ error: 'Flow not found' }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const { data: testLead } = await supabase
+        .from('leads')
+        .select(LEAD_SELECT)
+        .eq('id', lead_id)
+        .eq('org_id', testFlow.org_id)
+        .single()
+      if (!testLead) {
+        return new Response(JSON.stringify({ error: 'Lead not found' }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const testNodes = (testFlow.nodes ?? []) as FlowNode[]
+      const testEdges = (testFlow.edges ?? []) as FlowEdge[]
+      const targetNode = testNodes.find(n => n.id === node_id)
+      if (!targetNode) {
+        return new Response(JSON.stringify({ error: 'Node not found neste flow' }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      // Contexto de tokens {no:alias.campo} para nós a montante: reaproveita o último
+      // run bem-sucedido do fluxo, se existir. Sem run ainda: array vazio, tokens {no:...}
+      // referenciando nós a montante ficam literais no resultado (mesmo comportamento
+      // de resolveTokens para alias sem log disponível, já coberto na Fase 3).
+      const { data: lastRun } = await supabase
+        .from('flow_automation_runs')
+        .select('nodes_log')
+        .eq('flow_id', flow_id)
+        .eq('status', 'success')
+        .order('started_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      const testNodesLog: NodeLog[] = lastRun?.nodes_log ? [...(lastRun.nodes_log as NodeLog[])] : []
+      const captureFrom = testNodesLog.length
+      const testNodeStart = Date.now()
+
+      try {
+        const nodeType = String(targetNode.type)
+        if (nodeType === 'action') {
+          await executeActionNode(supabase, targetNode, testNodes, testLead, testFlow.org_id, flow_id, testNodesLog, testNodeStart, true)
+        } else if (nodeType === 'ai_agent') {
+          await executeAiAgentNode(supabase, targetNode, testNodes, testEdges, testLead, testFlow.org_id, flow_id, testNodesLog, testNodeStart)
+        } else if (nodeType === 'logic_if') {
+          const field = String(targetNode.data.field ?? '')
+          const branch = evaluateIfNode(targetNode, testLead) ? 'yes' : 'no'
+          testNodesLog.push({
+            node_id: targetNode.id, type: nodeType, status: 'success', duration_ms: Date.now() - testNodeStart,
+            input: { evaluated_field: field, field_value: getLeadFieldValue(testLead, field), operator: String(targetNode.data.operator ?? ''), compare_value: targetNode.data.value },
+            output: { branch },
+          })
+        } else if (nodeType === 'logic_switch') {
+          const field = String(targetNode.data.field ?? '')
+          const branch = evaluateSwitchNode(targetNode, testLead)
+          testNodesLog.push({
+            node_id: targetNode.id, type: nodeType, status: 'success', duration_ms: Date.now() - testNodeStart,
+            input: { evaluated_field: field, field_value: getLeadFieldValue(testLead, field) },
+            output: { branch },
+          })
+        } else if (nodeType === 'logic_delay') {
+          const amount = Number(targetNode.data.amount ?? 1)
+          const unit = String(targetNode.data.unit ?? 'hour')
+          testNodesLog.push({
+            node_id: targetNode.id, type: nodeType, status: 'success', duration_ms: Date.now() - testNodeStart,
+            input: { delay_amount: amount, delay_unit: unit },
+            output: { simulated: true },
+          })
+        } else {
+          return new Response(JSON.stringify({ error: `Nó do tipo "${nodeType}" não é testável individualmente` }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          })
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        testNodesLog.push({ node_id: targetNode.id, type: String(targetNode.type), status: 'error', duration_ms: Date.now() - testNodeStart, error: msg })
+      }
+
+      const resultEntry = testNodesLog[captureFrom]
+      const simulated = typeof resultEntry?.output === 'object' && resultEntry.output !== null && 'simulated' in resultEntry.output
+        ? Boolean((resultEntry.output as Record<string, unknown>).simulated)
+        : false
+
+      return new Response(JSON.stringify({
+        input: resultEntry?.input ?? null,
+        output: resultEntry?.output ?? null,
+        error: resultEntry?.error ?? null,
+        simulated,
+      }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
