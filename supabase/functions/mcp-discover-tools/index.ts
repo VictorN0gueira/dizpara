@@ -1,0 +1,82 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { mcpListTools } from '../_shared/mcpClient.ts'
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
+
+const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
+
+function corsHeaders(origin: string | null): Record<string, string> {
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Vary': 'Origin',
+  }
+}
+
+function json(body: unknown, status: number, origin: string | null): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders(origin), 'Content-Type': 'application/json' },
+  })
+}
+
+Deno.serve(async (req: Request) => {
+  const origin = req.headers.get('origin')
+
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) })
+  if (req.method !== 'POST') return json({ error: 'Método não permitido' }, 405, origin)
+
+  const authHeader = req.headers.get('Authorization')
+  if (!authHeader) return json({ error: 'Não autorizado' }, 401, origin)
+
+  const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
+  const anonClient = createClient(SUPABASE_URL, ANON_KEY)
+
+  const { data: { user }, error: authErr } = await anonClient.auth.getUser(jwt)
+  if (authErr || !user) return json({ error: 'Token inválido' }, 401, origin)
+
+  const { data: profile, error: profileErr } = await supabase
+    .from('profiles')
+    .select('org_id')
+    .eq('id', user.id)
+    .single()
+  if (profileErr || !profile) return json({ error: 'Perfil não encontrado' }, 404, origin)
+  const orgId: string = profile.org_id
+
+  let body: { mcp_server_id?: unknown }
+  try {
+    body = await req.json()
+  } catch {
+    return json({ error: 'Payload JSON inválido' }, 400, origin)
+  }
+  const serverId = typeof body.mcp_server_id === 'string' ? body.mcp_server_id : ''
+  if (!serverId) return json({ error: 'mcp_server_id é obrigatório' }, 400, origin)
+
+  const { data: server, error: serverErr } = await supabase
+    .from('mcp_servers')
+    .select('id, url')
+    .eq('id', serverId)
+    .eq('org_id', orgId)
+    .single()
+  if (serverErr || !server) return json({ error: 'Servidor MCP não encontrado para esta organização' }, 404, origin)
+
+  let token: string | undefined
+  const { data: keyData } = await supabase.rpc('get_mcp_server_key', {
+    p_server_id: serverId,
+    p_org_id: orgId,
+  })
+  if (keyData) token = keyData as string
+
+  try {
+    const tools = await mcpListTools(server.url, token)
+    return json({ tools }, 200, origin)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    console.error('[mcp-discover-tools] handshake error:', msg)
+    return json({ error: `Não foi possível conectar ao servidor MCP: ${msg}` }, 502, origin)
+  }
+})
