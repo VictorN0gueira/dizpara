@@ -4,6 +4,7 @@ import { getWarmupState, clampSpeed } from '../_shared/warmup.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
+import { resolveSpintax } from '../_shared/spintax.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -799,6 +800,7 @@ Deno.serve(async (req) => {
               : Math.floor(Math.random() * bodyVariants.length)
             rawBody = bodyVariants[variantIdx].body
           }
+          rawBody = resolveSpintax(rawBody)
           const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
           const bodyRaw = rawBody
             .replace(/\{nome\}/g, esc(lead.name))
@@ -1432,6 +1434,7 @@ Deno.serve(async (req) => {
           : Math.floor(Math.random() * bodyVariants.length)
         rawBody = bodyVariants[variantIdx].body
       }
+      rawBody = resolveSpintax(rawBody)
       // Escapa $ porque .replace() trata $$, $&, $1 etc. como padrões especiais no replacement
       const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
       const bodyRaw = rawBody
