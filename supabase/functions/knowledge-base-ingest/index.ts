@@ -7,6 +7,14 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
+// Wrapper não genérico: `ReturnType<typeof createClient>` diretamente perde a
+// inferência concreta dos generics (Database/Schema colapsam para `never`),
+// então capturamos o tipo através desta função concreta.
+function createServiceClient() {
+  return createClient(SUPABASE_URL, SERVICE_KEY)
+}
+type SupabaseServiceClient = ReturnType<typeof createServiceClient>
+
 const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
 const MAX_DOCUMENTS_PER_ORG = 20
 const MAX_TEXT_LENGTH = 50000
@@ -36,11 +44,15 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(origin) })
   if (req.method !== 'POST') return json({ error: 'Método não permitido' }, 405, origin)
 
+  let storagePath = ''
+  let fileName = ''
+  let supabase: SupabaseServiceClient | null = null
+
   try {
     const authHeader = req.headers.get('Authorization')
     if (!authHeader) return json({ error: 'Não autorizado' }, 401, origin)
 
-    const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+    supabase = createServiceClient()
     const jwt = authHeader.replace(/^Bearer\s+/i, '')
     const anonClient = createClient(SUPABASE_URL, ANON_KEY)
 
@@ -67,8 +79,8 @@ Deno.serve(async (req: Request) => {
 
     const title = typeof body.title === 'string' ? body.title.trim() : ''
     const content = typeof body.content === 'string' ? body.content.trim() : ''
-    const storagePath = typeof body.storage_path === 'string' ? body.storage_path.trim() : ''
-    const fileName = typeof body.file_name === 'string' ? body.file_name.trim() : ''
+    storagePath = typeof body.storage_path === 'string' ? body.storage_path.trim() : ''
+    fileName = typeof body.file_name === 'string' ? body.file_name.trim() : ''
     const credentialId = typeof body.credential_id === 'string' ? body.credential_id : ''
 
     if (!title || !credentialId) {
@@ -82,6 +94,9 @@ Deno.serve(async (req: Request) => {
     }
     if (storagePath && !fileName) {
       return json({ error: 'file_name é obrigatório quando storage_path é informado' }, 400, origin)
+    }
+    if (storagePath && !storagePath.startsWith(`${orgId}/`)) {
+      return json({ error: 'Caminho de arquivo inválido' }, 403, origin)
     }
 
     // Limite de documentos por org — antes de qualquer chamada cara (Storage/embeddings)
@@ -132,6 +147,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: fileBlob, error: downloadErr } = await supabase.storage.from(KB_FILES_BUCKET).download(storagePath)
       if (downloadErr || !fileBlob) {
+        await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
         console.error('[knowledge-base-ingest] storage download error:', downloadErr?.message)
         return json({ error: 'Erro ao baixar o arquivo enviado' }, 500, origin)
       }
@@ -225,6 +241,13 @@ Deno.serve(async (req: Request) => {
 
     return json({ document_id: doc.id, chunks_created: chunks.length }, 201, origin)
   } catch (err) {
+    if (storagePath && supabase) {
+      try {
+        await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
+      } catch {
+        // best-effort cleanup, ignore secondary failure
+      }
+    }
     console.error('[knowledge-base-ingest] unexpected error:', err)
     return json({ error: 'Erro ao processar documento' }, 500, origin)
   }
