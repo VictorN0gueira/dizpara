@@ -3,6 +3,7 @@
 // different nodes NEVER share history, even in the same flow with the same lead.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { mcpCallTool } from '../_shared/mcpClient.ts'
 
 export type AiMessage = { role: 'user' | 'assistant'; content: string }
 
@@ -396,6 +397,7 @@ function toolDesc(t: ToolNode): string {
   if (t.payload.tool_description) return sanitizeToolText(t.payload.tool_description)
   if (t.type === 'calculator_tool') return 'Calculadora — avalia expressões matemáticas'
   if (t.type === 'knowledge_base_tool') return 'Busca informações na base de conhecimento da empresa'
+  if (t.type === 'mcp_tool') return `Ferramenta MCP: ${t.payload.mcp_tool_name}`
   return `Ferramenta HTTP ${(t as HttpToolNode).payload.method ?? 'GET'}`
 }
 
@@ -438,6 +440,7 @@ function buildOpenAiTools(toolNodes: ToolNode[]): OpenAiTool[] {
       parameters:
         t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_OPENAI :
         t.type === 'knowledge_base_tool' ? KB_PARAMETERS_OPENAI :
+        t.type === 'mcp_tool' ? t.payload.mcp_input_schema :
         TOOL_PARAMETERS_OPENAI,
     },
   }))
@@ -450,6 +453,7 @@ function buildAnthropicTools(toolNodes: ToolNode[]): AnthropicTool[] {
     input_schema:
       t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_ANTHROPIC :
       t.type === 'knowledge_base_tool' ? KB_PARAMETERS_ANTHROPIC :
+      t.type === 'mcp_tool' ? t.payload.mcp_input_schema :
       TOOL_PARAMETERS_ANTHROPIC,
   }))
 }
@@ -462,6 +466,7 @@ function buildGeminiTools(toolNodes: ToolNode[]): GeminiTool[] {
       parameters:
         t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_GEMINI :
         t.type === 'knowledge_base_tool' ? KB_PARAMETERS_GEMINI :
+        t.type === 'mcp_tool' ? translateJsonSchemaToGeminiSchema(t.payload.mcp_input_schema) :
         TOOL_PARAMETERS_GEMINI,
     })),
   }]
@@ -565,7 +570,9 @@ export async function callAiProvider(opts: {
             ? await executeCalculatorTool(matchedTool, args)
             : matchedTool.type === 'knowledge_base_tool'
               ? await executeKnowledgeBaseTool(matchedTool, args, supabase, orgId)
-              : await executeHttpTool(matchedTool, args)
+              : matchedTool.type === 'mcp_tool'
+                ? await executeMcpTool(matchedTool, args, supabase, orgId)
+                : await executeHttpTool(matchedTool, args)
           : JSON.stringify({ error: `Ferramenta '${tc.function.name}' não encontrada` })
         toolResultMsgs.push({ role: 'tool', tool_call_id: tc.id, content: toolResult })
       }
@@ -644,7 +651,9 @@ export async function callAiProvider(opts: {
               ? await executeCalculatorTool(matchedTool, args)
               : matchedTool.type === 'knowledge_base_tool'
                 ? await executeKnowledgeBaseTool(matchedTool, args, supabase, orgId)
-                : await executeHttpTool(matchedTool, args)
+                : matchedTool.type === 'mcp_tool'
+                  ? await executeMcpTool(matchedTool, args, supabase, orgId)
+                  : await executeHttpTool(matchedTool, args)
             : JSON.stringify({ error: `Ferramenta '${tuBlock.name!}' não encontrada` })
           return { type: 'tool_result', tool_use_id: tuBlock.id!, content: toolResult }
         })
@@ -731,7 +740,9 @@ export async function callAiProvider(opts: {
               ? await executeCalculatorTool(matchedTool, fc.args ?? {})
               : matchedTool.type === 'knowledge_base_tool'
                 ? await executeKnowledgeBaseTool(matchedTool, fc.args ?? {}, supabase, orgId)
-                : await executeHttpTool(matchedTool, fc.args ?? {})
+                : matchedTool.type === 'mcp_tool'
+                  ? await executeMcpTool(matchedTool, fc.args ?? {}, supabase, orgId)
+                  : await executeHttpTool(matchedTool, fc.args ?? {})
             : JSON.stringify({ error: `Ferramenta '${fc.name}' não encontrada` })
           return { functionResponse: { name: fc.name, response: { content: toolResult } } }
         })
@@ -760,7 +771,7 @@ export type CalculatorToolNode = {
   payload: CalculatorToolPayload
 }
 
-export type ToolNode = HttpToolNode | CalculatorToolNode | KnowledgeBaseToolNode
+export type ToolNode = HttpToolNode | CalculatorToolNode | KnowledgeBaseToolNode | McpToolNode
 
 type Token = { kind: 'num' | 'op' | 'lparen' | 'rparen'; value: string }
 
@@ -957,6 +968,90 @@ export async function executeKnowledgeBaseTool(
 
     const context = formatKnowledgeBaseMatches((matches ?? []) as Array<{ chunk_text: string; similarity: number }>)
     return JSON.stringify({ result: context })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return JSON.stringify({ error: msg })
+  }
+}
+
+// ============================================================
+// MCP Tool — conecta a um servidor MCP remoto e chama uma ferramenta específica
+// ============================================================
+
+export type McpToolPayload = {
+  tool_name?: string
+  tool_description?: string
+  mcp_server_id: string
+  mcp_tool_name: string
+  mcp_input_schema: Record<string, unknown>
+}
+
+export type McpToolNode = {
+  id: string
+  type: 'mcp_tool'
+  payload: McpToolPayload
+}
+
+export function formatMcpToolResult(content: Array<{ type: string; text?: string }>): string {
+  const textBlocks = content.filter((c) => c.type === 'text' && c.text).map((c) => c.text as string)
+  if (textBlocks.length === 0) return 'A ferramenta MCP não retornou conteúdo de texto.'
+  return textBlocks.join('\n\n')
+}
+
+const JSON_SCHEMA_TYPE_TO_GEMINI: Record<string, string> = {
+  string: 'STRING',
+  number: 'NUMBER',
+  integer: 'INTEGER',
+  boolean: 'BOOLEAN',
+  object: 'OBJECT',
+  array: 'ARRAY',
+}
+
+export function translateJsonSchemaToGeminiSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  const schemaType = schema.type
+  if (typeof schemaType === 'string' && JSON_SCHEMA_TYPE_TO_GEMINI[schemaType]) {
+    result.type = JSON_SCHEMA_TYPE_TO_GEMINI[schemaType]
+  }
+  if (typeof schema.description === 'string') result.description = schema.description
+  if (schema.properties && typeof schema.properties === 'object') {
+    result.properties = Object.fromEntries(
+      Object.entries(schema.properties as Record<string, Record<string, unknown>>).map(([key, value]) => [
+        key,
+        translateJsonSchemaToGeminiSchema(value),
+      ]),
+    )
+  }
+  if (schema.items && typeof schema.items === 'object') {
+    result.items = translateJsonSchemaToGeminiSchema(schema.items as Record<string, unknown>)
+  }
+  if (Array.isArray(schema.required)) result.required = schema.required
+  return result
+}
+
+export async function executeMcpTool(
+  tool: McpToolNode,
+  toolArgs: Record<string, unknown>,
+  supabase: ReturnType<typeof createClient>,
+  orgId: string,
+): Promise<string> {
+  try {
+    const { data: server, error: serverErr } = await supabase
+      .from('mcp_servers')
+      .select('url')
+      .eq('id', tool.payload.mcp_server_id)
+      .eq('org_id', orgId)
+      .single()
+    if (serverErr || !server) return JSON.stringify({ error: 'Servidor MCP não encontrado' })
+
+    const { data: keyData } = await supabase.rpc('get_mcp_server_key', {
+      p_server_id: tool.payload.mcp_server_id,
+      p_org_id: orgId,
+    })
+    const token = keyData ? (keyData as string) : undefined
+
+    const content = await mcpCallTool(server.url, token, tool.payload.mcp_tool_name, toolArgs)
+    return JSON.stringify({ result: formatMcpToolResult(content) })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return JSON.stringify({ error: msg })

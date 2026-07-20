@@ -1049,9 +1049,9 @@ async function executeAiAgentNode(
       (e: FlowEdge) => e.target === node.id && e.targetHandle === 'tools'
     )
     const toolNodes = toolEdges
-      .map((e: FlowEdge) => nodes.find((n: FlowNode) => n.id === e.source && (n.type === 'http_tool' || n.type === 'calculator_tool' || n.type === 'knowledge_base_tool')))
+      .map((e: FlowEdge) => nodes.find((n: FlowNode) => n.id === e.source && (n.type === 'http_tool' || n.type === 'calculator_tool' || n.type === 'knowledge_base_tool' || n.type === 'mcp_tool')))
       .filter(Boolean)
-      .map((n: FlowNode) => ({ id: n.id, type: n.type as 'http_tool' | 'calculator_tool' | 'knowledge_base_tool', payload: (n.data?.payload ?? {}) as Record<string, unknown> })) as ToolNode[]
+      .map((n: FlowNode) => ({ id: n.id, type: n.type as 'http_tool' | 'calculator_tool' | 'knowledge_base_tool' | 'mcp_tool', payload: (n.data?.payload ?? {}) as Record<string, unknown> })) as ToolNode[]
 
     // Find connected simple_memory node via edges (targetHandle === 'memory')
     const memoryEdge = edges.find(
