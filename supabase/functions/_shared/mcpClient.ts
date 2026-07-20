@@ -82,12 +82,20 @@ export async function buildAuthHeaders(auth: McpServerAuth): Promise<Record<stri
   }
 
   if (auth.authType === 'basic') {
-    return auth.secret ? { Authorization: `Basic ${btoa(auth.secret)}` } : {}
+    if (!auth.secret) return {}
+    const bytes = new TextEncoder().encode(auth.secret)
+    const b64 = btoa(String.fromCharCode(...bytes))
+    return { Authorization: `Basic ${b64}` }
   }
 
   if (auth.authType === 'custom_headers') {
     if (!auth.secret) return {}
-    const pairs = JSON.parse(auth.secret) as Array<{ name: string; value: string }>
+    let pairs: Array<{ name: string; value: string }>
+    try {
+      pairs = JSON.parse(auth.secret) as Array<{ name: string; value: string }>
+    } catch {
+      throw new Error('Configuração de custom_headers inválida (JSON malformado)')
+    }
     const headers: Record<string, string> = {}
     for (const pair of pairs) headers[pair.name] = pair.value
     return headers
