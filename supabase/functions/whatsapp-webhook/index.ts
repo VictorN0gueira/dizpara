@@ -368,6 +368,33 @@ async function handleMessages(
       continue // Não disparar automações sem mensagem no histórico
     }
 
+    // Marca a mensagem como lida na Evolution API com um delay aleatório
+    // (2-8s) para simular tempo humano de leitura — sinal de conta ativa e
+    // engajada, em vez de silêncio total do lado do número. Best-effort:
+    // só quando temos o id real da Evolution (rawExternalId) — o fallback
+    // SHA-256 usado para dedup nunca é um id reconhecido pela Evolution.
+    // Fire-and-forget: uma falha aqui nunca deve interromper o processamento
+    // do webhook.
+    if (rawExternalId) {
+      const remoteJid = msg.key?.remoteJid ?? ''
+      const readDelayMs = 2000 + Math.floor(Math.random() * 6000)
+      ;(async () => {
+        await new Promise(r => setTimeout(r, readDelayMs))
+        try {
+          await fetch(`${EVO_URL}/chat/markMessageAsRead/${instanceName}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
+            body: JSON.stringify({
+              read_messages: [{ remoteJid, fromMe: false, id: rawExternalId }],
+            }),
+            signal: AbortSignal.timeout(10_000),
+          })
+        } catch {
+          // Best-effort — nunca deve afetar o processamento do webhook
+        }
+      })().catch(() => {})
+    }
+
     // Busca mensagens das últimas 72h desta instância.
     // Exclui mensagens com lead_id null (leads deletados/recriados) para não
     // contaminar o histórico da IA com sinais de sessões órfãs.
