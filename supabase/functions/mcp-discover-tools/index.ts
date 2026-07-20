@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { mcpListTools } from '../_shared/mcpClient.ts'
+import { mcpListTools, type McpServerAuth } from '../_shared/mcpClient.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -58,21 +58,26 @@ Deno.serve(async (req: Request) => {
 
   const { data: server, error: serverErr } = await supabase
     .from('mcp_servers')
-    .select('id, url')
+    .select('id, url, auth_type, oauth_token_url, oauth_client_id, oauth_scope')
     .eq('id', serverId)
     .eq('org_id', orgId)
     .single()
   if (serverErr || !server) return json({ error: 'Servidor MCP não encontrado para esta organização' }, 404, origin)
 
-  let token: string | undefined
   const { data: keyData } = await supabase.rpc('get_mcp_server_key', {
     p_server_id: serverId,
     p_org_id: orgId,
   })
-  if (keyData) token = keyData as string
+  const auth: McpServerAuth = {
+    authType: server.auth_type as McpServerAuth['authType'],
+    secret: keyData ? (keyData as string) : undefined,
+    oauthTokenUrl: server.oauth_token_url ?? undefined,
+    oauthClientId: server.oauth_client_id ?? undefined,
+    oauthScope: server.oauth_scope ?? undefined,
+  }
 
   try {
-    const tools = await mcpListTools(server.url, token)
+    const tools = await mcpListTools(server.url, auth)
     return json({ tools }, 200, origin)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

@@ -3,7 +3,7 @@
 // different nodes NEVER share history, even in the same flow with the same lead.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { mcpCallTool } from '../_shared/mcpClient.ts'
+import { mcpCallTool, type McpServerAuth } from '../_shared/mcpClient.ts'
 import { embedTexts, type EmbeddingProvider } from '../_shared/embeddings.ts'
 
 export type AiMessage = { role: 'user' | 'assistant'; content: string }
@@ -1050,7 +1050,7 @@ export async function executeMcpTool(
   try {
     const { data: server, error: serverErr } = await supabase
       .from('mcp_servers')
-      .select('url')
+      .select('url, auth_type, oauth_token_url, oauth_client_id, oauth_scope')
       .eq('id', tool.payload.mcp_server_id)
       .eq('org_id', orgId)
       .single()
@@ -1060,9 +1060,15 @@ export async function executeMcpTool(
       p_server_id: tool.payload.mcp_server_id,
       p_org_id: orgId,
     })
-    const token = keyData ? (keyData as string) : undefined
+    const auth: McpServerAuth = {
+      authType: server.auth_type as McpServerAuth['authType'],
+      secret: keyData ? (keyData as string) : undefined,
+      oauthTokenUrl: server.oauth_token_url ?? undefined,
+      oauthClientId: server.oauth_client_id ?? undefined,
+      oauthScope: server.oauth_scope ?? undefined,
+    }
 
-    const content = await mcpCallTool(server.url, token, tool.payload.mcp_tool_name, toolArgs)
+    const content = await mcpCallTool(server.url, auth, tool.payload.mcp_tool_name, toolArgs)
     return JSON.stringify({ result: formatMcpToolResult(content) })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
