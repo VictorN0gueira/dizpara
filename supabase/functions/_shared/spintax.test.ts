@@ -33,10 +33,19 @@ Deno.test('resolveSpintax - chaves desbalanceadas passam intactas (nunca lança)
   assertEquals(resolveSpintax('{a|b'), '{a|b')
 })
 
+Deno.test('resolveSpintax - chave externa desbalanceada com grupo spintax resolvível dentro não deve vazar sintaxe parcial', () => {
+  assertEquals(resolveSpintax('{a|{b|c}', () => 0), '{a|{b|c}')
+})
+
+Deno.test('resolveSpintax - rand() retornando 1 deve escolher a última opção, nunca "undefined"', () => {
+  assertEquals(resolveSpintax('{a|b|c}', () => 1), 'c')
+})
+
 Deno.test('resolveSpintax - distribuição aproximadamente uniforme com Math.random real', () => {
   const counts: Record<string, number> = { a: 0, b: 0, c: 0 }
   for (let i = 0; i < 300; i++) {
     counts[resolveSpintax('{a|b|c}')]++
   }
   assertEquals(counts.a > 0 && counts.b > 0 && counts.c > 0, true)
+  assertEquals(counts.a >= 50 && counts.b >= 50 && counts.c >= 50, true)
 })

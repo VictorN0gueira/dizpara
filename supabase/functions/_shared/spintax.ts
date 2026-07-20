@@ -11,13 +11,27 @@
 // contendo "|" nunca sejam interpretados como spintax (a substituição de
 // variáveis acontece depois, sobre o resultado já resolvido).
 export function resolveSpintax(text: string, rand: () => number = Math.random): string {
+  // Chaves desbalanceadas nunca lançam nem resolvem parcialmente: valida
+  // ANTES de tentar qualquer resolução. Sem essa checagem, um grupo válido
+  // aninhado dentro de uma chave externa desbalanceada (ex: "{a|{b|c}")
+  // seria resolvido e vazaria sintaxe parcial ("{a|b") no texto final.
+  if (!hasBalancedBraces(text)) {
+    return text
+  }
+
   let result = text
   const placeholders: Map<string, string> = new Map()
   let placeholderCount = 0
 
   // Processa do grupo mais interno para o mais externo, repetindo até não
   // haver mais nenhum grupo resolvível — permite aninhamento arbitrário.
-  for (let guard = 0; guard < 100; guard++) {
+  // O guard é um limite generoso de grupos {} totais (spintax + variáveis
+  // de template), não de profundidade de aninhamento: templates reais usam
+  // poucas variáveis (nome, email, telefone, cidade, empresa, data, hora)
+  // mais alguns grupos spintax, então 500 é uma margem folgada acima de
+  // qualquer caso real, evitando que um template incomum exaura o budget
+  // antes de resolver um grupo spintax verdadeiro.
+  for (let guard = 0; guard < 500; guard++) {
     const match = findInnermostGroup(result)
     if (!match) break
     const { start, end, content } = match
@@ -31,7 +45,13 @@ export function resolveSpintax(text: string, rand: () => number = Math.random): 
       result = result.slice(0, start) + placeholder + result.slice(end)
       placeholderCount++
     } else {
-      const chosen = options[Math.floor(rand() * options.length)]
+      // Clampeia o índice: um rand() injetado retornando exatamente 1
+      // (valor válido para o parâmetro, mesmo que Math.random nunca o
+      // produza) faria Math.floor(1 * options.length) === options.length,
+      // fora dos limites do array — resultando em "undefined" literal na
+      // mensagem enviada ao cliente.
+      const index = Math.min(options.length - 1, Math.floor(rand() * options.length))
+      const chosen = options[index]
       result = result.slice(0, start) + chosen + result.slice(end)
     }
   }
@@ -42,6 +62,23 @@ export function resolveSpintax(text: string, rand: () => number = Math.random): 
   }
 
   return result
+}
+
+// Verifica se as chaves do texto estão totalmente balanceadas: mesma
+// quantidade de '{' e '}', e cada '}' encontrado tem um '{' aberto e ainda
+// não fechado antes dele. Usado como guarda de entrada — se falhar, o texto
+// original é devolvido sem nenhuma tentativa de resolução parcial.
+function hasBalancedBraces(text: string): boolean {
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') {
+      depth++
+    } else if (text[i] === '}') {
+      depth--
+      if (depth < 0) return false
+    }
+  }
+  return depth === 0
 }
 
 // Encontra o grupo {…} mais interno (sem chaves aninhadas dentro dele) e
