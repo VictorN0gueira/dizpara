@@ -18,6 +18,13 @@ CREATE INDEX IF NOT EXISTS idx_campaign_recipients_replied_at
 ALTER TABLE public.campaigns
   ADD COLUMN IF NOT EXISTS sentinel_baseline_sent int NOT NULL DEFAULT 0;
 
+-- Momento em que a janela do sentinela foi armada. NULL = ainda não armada
+-- (campanhas criadas antes desta feature, ou campanhas novas na primeira
+-- invocação) — a checagem de respostas é sempre relativa a este timestamp,
+-- nunca "desde sempre", senão respostas antigas mascaram um shadow-ban novo.
+ALTER TABLE public.campaigns
+  ADD COLUMN IF NOT EXISTS sentinel_baseline_at timestamptz DEFAULT NULL;
+
 -- Recria o CHECK de pause_reason incluindo 'no_engagement'. Localiza o
 -- constraint dinamicamente (nunca por nome fixo — o nome real nunca foi
 -- confirmado contra o banco em produção).
@@ -75,7 +82,8 @@ BEGIN
       pause_reason        = NULL,
       next_batch_at       = NULL,
       next_batch_step_id  = NULL,
-      sentinel_baseline_sent = CASE WHEN v_pause_reason = 'no_engagement' THEN v_sent_count ELSE sentinel_baseline_sent END
+      sentinel_baseline_sent = CASE WHEN v_pause_reason = 'no_engagement' THEN v_sent_count ELSE sentinel_baseline_sent END,
+      sentinel_baseline_at   = CASE WHEN v_pause_reason = 'no_engagement' THEN now() ELSE sentinel_baseline_at END
   WHERE id = p_id;
 
   RETURN 'ok';

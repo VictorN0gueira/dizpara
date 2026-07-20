@@ -315,7 +315,10 @@ async function handleMessages(
         .update({ replied_at: new Date().toISOString() })
         .eq('id', recipientId)
         .is('replied_at', null)
-        .then(() => {}, () => {})
+        .then(
+          () => {},
+          (e: unknown) => console.error(`[whatsapp-webhook] falha ao gravar replied_at — recipient=${recipientId}:`, e),
+        )
     }
 
     const isMarketingCampaign =
