@@ -1,6 +1,6 @@
-import { useState } from 'react'
+﻿import { useState, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Trash, Plus, Eye, EyeSlash, Lock } from '@phosphor-icons/react'
+import { Trash, Plus, Eye, EyeSlash, Lock, Download } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -12,6 +12,10 @@ const labelCls = 'block text-xs font-medium text-slate-600 mb-1'
 const fieldCls = 'flex flex-col'
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
+const KB_FILES_BUCKET = 'knowledge-base-files'
+const MAX_TEXT_LENGTH = 50000
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
+const ALLOWED_EXTENSIONS = ['pdf', 'txt', 'md']
 
 const EMBEDDING_PROVIDERS = [
   { key: 'openai', label: 'OpenAI' },
@@ -21,7 +25,7 @@ const EMBEDDING_PROVIDERS = [
   { key: 'deepseek', label: 'DeepSeek' },
 ]
 
-type KbDocument = { id: string; title: string; created_at: string; chunk_count: number }
+type KbDocument = { id: string; title: string; created_at: string; chunk_count: number; storage_path: string | null }
 type KbCredential = { id: string; name: string }
 
 export function KnowledgeBaseSection() {
@@ -30,6 +34,8 @@ export function KnowledgeBaseSection() {
   const [showForm, setShowForm] = useState(false)
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [provider, setProvider] = useState('')
   const [credentialId, setCredentialId] = useState('')
   const [isSaving, setIsSaving] = useState(false)
@@ -130,7 +136,7 @@ export function KnowledgeBaseSection() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('knowledge_base_documents')
-        .select('id, title, created_at, knowledge_base_chunks(count)')
+        .select('id, title, created_at, storage_path, knowledge_base_chunks(count)')
         .eq('org_id', org!.id)
         .order('created_at', { ascending: false })
       if (error) throw error
@@ -138,6 +144,7 @@ export function KnowledgeBaseSection() {
         id: string
         title: string
         created_at: string
+        storage_path: string | null
         knowledge_base_chunks: Array<{ count: number }>
       }>
       return rows.map((d) => ({
@@ -145,14 +152,60 @@ export function KnowledgeBaseSection() {
         title: d.title,
         created_at: d.created_at,
         chunk_count: d.knowledge_base_chunks?.[0]?.count ?? 0,
+        storage_path: d.storage_path,
       }))
     },
     enabled: !!org?.id,
   })
 
+  function handleContentChange(value: string) {
+    setContent(value)
+    if (value && file) {
+      setFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const selected = e.target.files?.[0] ?? null
+    if (!selected) {
+      setFile(null)
+      return
+    }
+    const ext = selected.name.split('.').pop()?.toLowerCase() ?? ''
+    if (!ALLOWED_EXTENSIONS.includes(ext)) {
+      toast.error('Tipo de arquivo não suportado. Use PDF, TXT ou MD.')
+      e.target.value = ''
+      return
+    }
+    if (selected.size > MAX_FILE_SIZE_BYTES) {
+      toast.error('Arquivo excede o limite de 5MB.')
+      e.target.value = ''
+      return
+    }
+    setFile(selected)
+    setContent('')
+  }
+
   async function handleSave() {
-    if (!title.trim() || !content.trim() || !credentialId) {
-      toast.error('Preencha título, conteúdo e selecione uma credencial')
+    if (!title.trim()) {
+      toast.error('Informe um título')
+      return
+    }
+    if (!content.trim() && !file) {
+      toast.error('Cole um texto ou selecione um arquivo')
+      return
+    }
+    if (content.length > MAX_TEXT_LENGTH) {
+      toast.error(`Texto excede o limite de ${MAX_TEXT_LENGTH} caracteres`)
+      return
+    }
+    if (!credentialId) {
+      toast.error('Selecione uma credencial')
+      return
+    }
+    if (!org?.id) {
+      toast.error('Organização não encontrada')
       return
     }
     setIsSaving(true)
@@ -163,10 +216,30 @@ export function KnowledgeBaseSection() {
         toast.error('Sessão expirada. Faça login novamente.')
         return
       }
+
+      let storagePath: string | undefined
+      let fileName: string | undefined
+      if (file) {
+        const path = `${org.id}/${crypto.randomUUID()}-${file.name}`
+        const { error: uploadErr } = await supabase.storage
+          .from(KB_FILES_BUCKET)
+          .upload(path, file, { contentType: file.type || 'application/octet-stream' })
+        if (uploadErr) {
+          toast.error(`Erro ao enviar arquivo: ${uploadErr.message}`)
+          return
+        }
+        storagePath = path
+        fileName = file.name
+      }
+
       const res = await fetch(`${SUPABASE_URL}/functions/v1/knowledge-base-ingest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ title, content, credential_id: credentialId }),
+        body: JSON.stringify(
+          file
+            ? { title, storage_path: storagePath, file_name: fileName, credential_id: credentialId }
+            : { title, content, credential_id: credentialId },
+        ),
       })
       const json = await res.json()
       if (!res.ok) {
@@ -176,6 +249,8 @@ export function KnowledgeBaseSection() {
       toast.success(`Documento adicionado (${json.chunks_created} pedaços indexados)`)
       setTitle('')
       setContent('')
+      setFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
       setCredentialId('')
       setShowForm(false)
       qc.invalidateQueries({ queryKey: ['kb-documents', org?.id] })
@@ -187,14 +262,26 @@ export function KnowledgeBaseSection() {
     }
   }
 
-  async function handleDelete(id: string) {
+  async function handleDelete(id: string, storagePath: string | null) {
     const { error } = await supabase.from('knowledge_base_documents').delete().eq('id', id)
     if (error) {
       toast.error('Erro ao apagar documento')
       return
     }
+    if (storagePath) {
+      await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
+    }
     qc.invalidateQueries({ queryKey: ['kb-documents', org?.id] })
     qc.invalidateQueries({ queryKey: ['kb-locked-provider', org?.id] })
+  }
+
+  async function handleDownload(storagePath: string) {
+    const { data, error } = await supabase.storage.from(KB_FILES_BUCKET).createSignedUrl(storagePath, 60)
+    if (error || !data?.signedUrl) {
+      toast.error('Erro ao gerar link de download')
+      return
+    }
+    window.open(data.signedUrl, '_blank')
   }
 
   return (
@@ -222,13 +309,32 @@ export function KnowledgeBaseSection() {
             placeholder="Título do documento"
             className="w-full px-3 py-2 text-sm rounded-lg border"
           />
-          <textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="Cole o texto do documento aqui…"
-            rows={8}
-            className="w-full px-3 py-2 text-sm rounded-lg border"
-          />
+          <div className={fieldCls}>
+            <textarea
+              value={content}
+              onChange={(e) => handleContentChange(e.target.value)}
+              placeholder="Cole o texto do documento aqui…"
+              rows={8}
+              disabled={!!file}
+              className="w-full px-3 py-2 text-sm rounded-lg border disabled:bg-slate-50 disabled:text-slate-400"
+            />
+            <p className={`text-[11px] mt-1 self-end ${content.length > MAX_TEXT_LENGTH ? 'text-red-600' : 'text-slate-400'}`}>
+              {content.length.toLocaleString('pt-BR')}/{MAX_TEXT_LENGTH.toLocaleString('pt-BR')} caracteres
+            </p>
+          </div>
+
+          <div className={fieldCls}>
+            <label className={labelCls}>Ou envie um arquivo (PDF, TXT ou MD, até 5MB)</label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.txt,.md"
+              onChange={handleFileSelect}
+              disabled={!!content}
+              className="text-xs disabled:opacity-50"
+            />
+            {file && <p className="text-[11px] text-slate-500 mt-1">{file.name} ({(file.size / 1024).toFixed(0)} KB)</p>}
+          </div>
 
           <div className={fieldCls}>
             <label className={labelCls}>Provedor de embeddings</label>
@@ -361,9 +467,25 @@ export function KnowledgeBaseSection() {
               <p className="text-sm font-medium">{doc.title}</p>
               <p className="text-xs text-muted-foreground">{doc.chunk_count} pedaços indexados</p>
             </div>
-            <button onClick={() => handleDelete(doc.id)} className="text-red-500 hover:text-red-600">
-              <Trash size={16} />
-            </button>
+            <div className="flex items-center gap-2">
+              {doc.storage_path && (
+                <button
+                  onClick={() => handleDownload(doc.storage_path!)}
+                  className="text-slate-400 hover:text-slate-600"
+                  aria-label="Baixar arquivo original"
+                  title="Baixar arquivo original"
+                >
+                  <Download size={16} />
+                </button>
+              )}
+              <button
+                onClick={() => handleDelete(doc.id, doc.storage_path)}
+                className="text-red-500 hover:text-red-600"
+                aria-label="Apagar documento"
+              >
+                <Trash size={16} />
+              </button>
+            </div>
           </div>
         ))}
       </div>
