@@ -110,7 +110,10 @@ async function maybeScheduleRest(
 
 // Calcula o próximo início de horário comercial em UTC para agendamento via next_batch_at.
 // BRT é UTC-3, então sh:sm BRT = (sh+3):sm UTC no mesmo dia BRT.
-function calcNextWorkStart(start: string): Date {
+// Jitter de 0-20min determinístico por (chave, dia): a campanha não começa
+// todo santo dia exatamente no minuto 0 do horário comercial — outro padrão
+// redondo e facilmente detectável.
+function calcNextWorkStart(start: string, jitterSeedKey?: string): Date {
   const [sh, sm] = start.split(':').map(Number)
   const brtMs = Date.now() - 3 * 60 * 60 * 1000
   const brt = new Date(brtMs)
@@ -118,10 +121,27 @@ function calcNextWorkStart(start: string): Date {
   const startMinutes = sh * 60 + (sm || 0)
   // Se já passou do início do trabalho hoje (ou é exatamente durante), agenda pra amanhã
   const dayOffset = currentMinutes < startMinutes ? 0 : 1
+  const dateKey = new Date(Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate() + dayOffset))
+    .toISOString().slice(0, 10)
+  const jitterMinutes = jitterSeedKey ? jitterMinutesForDay(jitterSeedKey, dateKey) : 0
+  const totalMinutes = (sm || 0) + jitterMinutes
   return new Date(Date.UTC(
     brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate() + dayOffset,
-    sh + 3, sm || 0, 0, 0,
+    sh + 3, totalMinutes, 0, 0,
   ))
+}
+
+// Offset determinístico de 0-20min por (chave, dia) — mesma técnica de hash
+// do cap-jitter, mas mapeando para minutos em vez de fração de teto.
+function jitterMinutesForDay(seedKey: string, dateKey: string): number {
+  let hash = 0x811c9dc5
+  const input = `worktime:${seedKey}:${dateKey}`
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  const unit = (hash >>> 0) / 0xffffffff
+  return Math.floor(unit * 21) // 0-20
 }
 
 // ─── Horário de funcionamento (UTC-3, Brasília) ───────────────────────────────
@@ -467,7 +487,7 @@ Deno.serve(async (req) => {
     // Fora do horário — agenda next_batch_at para o início do próximo período comercial.
     // Sem isso, uma campanha disparada fora do horário ficaria presa em 'rascunho':
     // o cron next_batch só retoma status='enviando' com next_batch_at definido.
-    const nextWorkAt = calcNextWorkStart(workStart ?? DEFAULT_WORK_START)
+    const nextWorkAt = calcNextWorkStart(workStart ?? DEFAULT_WORK_START, campaign_id)
     if (campaign.status !== 'enviando') {
       await supabase.from('campaigns').update({
         status: 'enviando',
