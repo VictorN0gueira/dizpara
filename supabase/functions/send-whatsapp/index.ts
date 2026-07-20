@@ -680,12 +680,20 @@ Deno.serve(async (req) => {
       let filteredRecipientsMulti = recipientsMulti
 
       if (dedupeLeadIds.length > 0) {
-        const { data: alreadyContacted } = await supabase
+        // Cooldown global: um lead contatado hoje por QUALQUER chip da empresa é
+        // pulado — reduz o volume total de contatos "novos" por dia por lead,
+        // sinal que pesa no anti-spam do WhatsApp. Exceção: follow-up de
+        // sequência (step_id presente) mantém o filtro por instância, pois a
+        // sequência já escolheu deliberadamente qual chip usar em cada etapa.
+        const dedupQueryMulti = supabase
           .from('lead_instance_contacted')
           .select('lead_id')
-          .eq('instance_id', config.instance_id)
           .eq('contact_date', today)
           .in('lead_id', dedupeLeadIds)
+        if (step_id) {
+          dedupQueryMulti.eq('instance_id', config.instance_id)
+        }
+        const { data: alreadyContacted } = await dedupQueryMulti
 
         const contactedSet = new Set(
           (alreadyContacted ?? []).map(r => r.lead_id as string)
@@ -698,7 +706,13 @@ Deno.serve(async (req) => {
 
           if (skipIds.length > 0) {
             await supabase.from('campaign_recipients')
-              .update({ status: 'pulado', error_msg: 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).', error_kind: 'deduped_today' })
+              .update({
+                status: 'pulado',
+                error_msg: step_id
+                  ? 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).'
+                  : 'Lead já contatado hoje por outra instância da empresa (cooldown global anti-ban).',
+                error_kind: 'deduped_today',
+              })
               .in('id', skipIds)
           }
 
@@ -1147,12 +1161,16 @@ Deno.serve(async (req) => {
 
   if (legacyInstanceId && legacyClaimedWithLeads.length > 0) {
     const legacyLeadIds = legacyClaimedWithLeads.map(r => r.lead_id)
-    const { data: alreadyContactedLegacy } = await supabase
+    // Cooldown global (ver comentário equivalente no modo multi-instância acima).
+    const dedupQueryLegacy = supabase
       .from('lead_instance_contacted')
       .select('lead_id')
-      .eq('instance_id', legacyInstanceId)
       .eq('contact_date', today)
       .in('lead_id', legacyLeadIds)
+    if (step_id) {
+      dedupQueryLegacy.eq('instance_id', legacyInstanceId)
+    }
+    const { data: alreadyContactedLegacy } = await dedupQueryLegacy
 
     const contactedSetLegacy = new Set(
       (alreadyContactedLegacy ?? []).map(r => r.lead_id as string)
@@ -1165,7 +1183,13 @@ Deno.serve(async (req) => {
 
       if (skipIdsLegacy.length > 0) {
         await supabase.from('campaign_recipients')
-          .update({ status: 'pulado', error_msg: 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).', error_kind: 'deduped_today' })
+          .update({
+            status: 'pulado',
+            error_msg: step_id
+              ? 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).'
+              : 'Lead já contatado hoje por outra instância da empresa (cooldown global anti-ban).',
+            error_kind: 'deduped_today',
+          })
           .in('id', skipIdsLegacy)
       }
 
