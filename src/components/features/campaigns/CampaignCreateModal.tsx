@@ -3160,6 +3160,12 @@ export function CampaignCreateModal({
                           </div>
                         </div>
 
+                        {/* Isenção de responsabilidade por banimento — permanente, não dispensável */}
+                        <p className="text-[10px] text-muted-foreground/80 leading-relaxed pt-2 border-t">
+                          O envio em massa pode resultar em banimento do seu número pelo WhatsApp/Meta, mesmo com as proteções acima ativas. O DizPara não se responsabiliza por banimentos — veja os{' '}
+                          <a href="/termos" target="_blank" rel="noopener noreferrer" className="underline font-medium">Termos de Uso</a>.
+                        </p>
+
                       </div>
                     </div>
                   )}
