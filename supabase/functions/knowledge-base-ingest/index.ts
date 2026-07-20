@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { chunkText } from './chunk.ts'
+import { embedTexts, getEmbeddingDimension, checkProviderLock, type EmbeddingProvider } from '../_shared/embeddings.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -21,21 +22,6 @@ function json(body: unknown, status: number, origin: string | null): Response {
     status,
     headers: { ...corsHeaders(origin), 'Content-Type': 'application/json' },
   })
-}
-
-async function embedBatch(texts: string[], apiKey: string): Promise<number[][]> {
-  const res = await fetch('https://api.openai.com/v1/embeddings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ input: texts, model: 'text-embedding-3-small' }),
-  })
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '')
-    throw new Error(`OpenAI embeddings error ${res.status}: ${errBody.slice(0, 300)}`)
-  }
-  const data = await res.json() as { data: Array<{ embedding: number[]; index: number }> }
-  // A API retorna na mesma ordem do input, mas ordena por `index` por garantia.
-  return data.data.sort((a, b) => a.index - b.index).map(d => d.embedding)
 }
 
 Deno.serve(async (req: Request) => {
@@ -80,7 +66,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: 'title, content e credential_id são obrigatórios' }, 400, origin)
     }
 
-    // Valida que a credencial pertence a esta org e é OpenAI (única suportada pra embeddings na v1)
+    // Valida que a credencial pertence a esta org e é de um provider com suporte a embeddings
     const { data: credential } = await supabase
       .from('ai_agent_credentials')
       .select('id, provider')
@@ -88,9 +74,22 @@ Deno.serve(async (req: Request) => {
       .eq('org_id', orgId)
       .single()
     if (!credential) return json({ error: 'Credencial não encontrada para esta organização' }, 404, origin)
-    if (credential.provider !== 'openai') {
-      return json({ error: 'Só credenciais OpenAI são suportadas para embeddings nesta versão' }, 400, origin)
+    const EMBEDDING_PROVIDERS = new Set(['openai', 'gemini', 'groq', 'openrouter', 'deepseek'])
+    if (!EMBEDDING_PROVIDERS.has(credential.provider)) {
+      return json({ error: 'Este provider não suporta embeddings. Use OpenAI, Gemini, Groq, OpenRouter ou DeepSeek.' }, 400, origin)
     }
+    const provider = credential.provider as EmbeddingProvider
+
+    // Trava a organização num único provider por vez (embeddings de dimensões
+    // diferentes não são comparáveis entre si).
+    const { data: existingDocs } = await supabase
+      .from('knowledge_base_documents')
+      .select('embedding_provider')
+      .eq('org_id', orgId)
+      .limit(1)
+    const existingProvider = existingDocs && existingDocs.length > 0 ? existingDocs[0].embedding_provider : null
+    const lockCheck = checkProviderLock(existingProvider, provider)
+    if (!lockCheck.allowed) return json({ error: lockCheck.message }, 400, origin)
 
     const { data: apiKey } = await supabase.rpc('get_ai_agent_key', {
       p_credential_id: credentialId,
@@ -101,11 +100,18 @@ Deno.serve(async (req: Request) => {
     const chunks = chunkText(content)
     if (chunks.length === 0) return json({ error: 'Conteúdo vazio após processamento' }, 400, origin)
 
-    const embeddings = await embedBatch(chunks, apiKey as string)
+    const embeddings = await embedTexts(provider, apiKey as string, chunks)
 
     const { data: doc, error: docErr } = await supabase
       .from('knowledge_base_documents')
-      .insert({ org_id: orgId, created_by: user.id, title, content })
+      .insert({
+        org_id: orgId,
+        created_by: user.id,
+        title,
+        content,
+        embedding_provider: provider,
+        embedding_dimension: getEmbeddingDimension(provider),
+      })
       .select('id')
       .single()
     if (docErr || !doc) {
