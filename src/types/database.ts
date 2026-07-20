@@ -233,7 +233,7 @@ export interface DbCampaign {
   end_at: string | null
   sent_today: number
   sent_today_date: string | null
-  pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | null
+  pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | 'no_engagement' | null
   body_variants: { body: string }[] | null
   ab_winner_variant: number | null
   ab_test_sample_pct: number
