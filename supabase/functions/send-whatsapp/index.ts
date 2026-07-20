@@ -544,7 +544,19 @@ Deno.serve(async (req) => {
     // desta campanha nova) — arma agora e não avalia nesta invocação, já que
     // a janela está apenas começando. Mesmo padrão de lazy-arm usado em
     // maybeScheduleRest para rest_threshold.
-    await supabase.from('campaigns').update({ sentinel_baseline_at: new Date().toISOString() }).eq('id', campaign_id)
+    //
+    // CRÍTICO: também grava sentinel_baseline_sent = sent_count atual (não só
+    // sentinel_baseline_at). Sem isso, uma campanha pré-existente já com
+    // sent_count alto (ex: 500) armaria só o timestamp e manteria
+    // sentinel_baseline_sent no default da migration (0) — a PRÓXIMA
+    // invocação calcularia sentSinceBaseline = 500 - 0 = 500 >= 30 e pausaria
+    // a campanha como 'no_engagement' na hora do deploy, mesmo que ela
+    // estivesse recebendo respostas normalmente. Mesma lógica que
+    // resume_campaign() já usa corretamente ao rearmar após retomada.
+    await supabase.from('campaigns').update({
+      sentinel_baseline_at: new Date().toISOString(),
+      sentinel_baseline_sent: sentinelCampaign?.sent_count ?? 0,
+    }).eq('id', campaign_id)
   } else {
     const sentSinceBaseline = (sentinelCampaign?.sent_count ?? 0) - (sentinelCampaign?.sentinel_baseline_sent ?? 0)
     if (sentSinceBaseline >= 30) {
