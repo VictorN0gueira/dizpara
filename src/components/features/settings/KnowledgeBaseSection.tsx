@@ -1,9 +1,15 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Trash, Plus } from '@phosphor-icons/react'
+import { Trash, Plus, Eye, EyeSlash, Lock } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
+import { CustomSelect } from '@/components/ui/custom-select'
+
+const inputCls =
+  'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'
+const labelCls = 'block text-xs font-medium text-slate-600 mb-1'
+const fieldCls = 'flex flex-col'
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
 
@@ -19,7 +25,14 @@ export function KnowledgeBaseSection() {
   const [credentialId, setCredentialId] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
-  const { data: credentials = [] } = useQuery<KbCredential[]>({
+  // Inline credential form state (mirrors LlmModelConfigPanel.tsx)
+  const [showAddCred, setShowAddCred] = useState(false)
+  const [credName, setCredName] = useState('')
+  const [apiKeyVisible, setApiKeyVisible] = useState(false)
+  const [savingCred, setSavingCred] = useState(false)
+  const [apiKeyFieldId] = useState(() => `kb-api-key-${crypto.randomUUID()}`)
+
+  const { data: credentials = [], refetch: refetchCredentials } = useQuery<KbCredential[]>({
     queryKey: ['ai-credentials', org?.id, 'openai'],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -33,6 +46,53 @@ export function KnowledgeBaseSection() {
     },
     enabled: !!org?.id,
   })
+
+  async function handleSaveCredential() {
+    if (!credName.trim()) {
+      toast.error('Informe um nome para a credencial')
+      return
+    }
+    const apiKeyInput = document.getElementById(apiKeyFieldId) as HTMLInputElement | null
+    const apiKeyValue = apiKeyInput?.value ?? ''
+    if (!apiKeyValue.trim()) {
+      toast.error('Informe a chave de API')
+      return
+    }
+    if (!org?.id) {
+      toast.error('Organização não encontrada')
+      return
+    }
+    setSavingCred(true)
+    try {
+      const { data: sessionData } = await supabase.auth.getSession()
+      const token = sessionData.session?.access_token
+      if (!token) {
+        toast.error('Sessão expirada. Faça login novamente.')
+        return
+      }
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/save-ai-credential`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'openai', name: credName.trim(), api_key: apiKeyValue }),
+      })
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string }
+        toast.error(body.error ?? 'Erro ao salvar credencial')
+        return
+      }
+      const result = (await res.json()) as { id?: string }
+      await refetchCredentials()
+      if (result.id) setCredentialId(result.id)
+      setCredName('')
+      if (apiKeyInput) apiKeyInput.value = ''
+      setShowAddCred(false)
+      toast.success('Credencial salva com segurança no Vault')
+    } catch {
+      toast.error('Erro ao salvar credencial')
+    } finally {
+      setSavingCred(false)
+    }
+  }
 
   const { data: documents = [], isLoading } = useQuery<KbDocument[]>({
     queryKey: ['kb-documents', org?.id],
@@ -136,16 +196,91 @@ export function KnowledgeBaseSection() {
             rows={8}
             className="w-full px-3 py-2 text-sm rounded-lg border"
           />
-          <select
-            value={credentialId}
-            onChange={(e) => setCredentialId(e.target.value)}
-            className="w-full px-3 py-2 text-sm rounded-lg border"
-          >
-            <option value="">Selecionar credencial OpenAI…</option>
-            {credentials.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
+          <div className={fieldCls}>
+            <label className={labelCls}>Credencial OpenAI</label>
+            {credentials.length > 0 ? (
+              <CustomSelect
+                value={credentialId}
+                onValueChange={setCredentialId}
+                options={credentials.map((c) => ({ value: c.id, label: c.name }))}
+                placeholder="Selecionar credencial OpenAI…"
+                size="sm"
+              />
+            ) : (
+              <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2">
+                Nenhuma credencial OpenAI cadastrada.
+              </p>
+            )}
+
+            {!showAddCred && (
+              <button
+                type="button"
+                onClick={() => setShowAddCred(true)}
+                className="mt-1.5 text-xs text-blue-600 hover:text-blue-800 self-start"
+              >
+                + Adicionar credencial
+              </button>
+            )}
+
+            {showAddCred && (
+              <div className="mt-2 flex flex-col gap-2 border border-slate-200 rounded-lg p-3 bg-slate-50">
+                <div className={fieldCls}>
+                  <label className={labelCls}>Nome da credencial</label>
+                  <input
+                    className={inputCls}
+                    type="text"
+                    placeholder="Ex.: Minha chave OpenAI"
+                    value={credName}
+                    onChange={(e) => setCredName(e.target.value)}
+                  />
+                </div>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Chave de API</label>
+                  <div className="relative">
+                    <input
+                      id={apiKeyFieldId}
+                      className={`${inputCls} pr-10`}
+                      type={apiKeyVisible ? 'text' : 'password'}
+                      placeholder="sk-…"
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setApiKeyVisible((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={apiKeyVisible ? 'Ocultar chave' : 'Mostrar chave'}
+                    >
+                      {apiKeyVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                  <p className="flex items-center gap-1 mt-1 text-[11px] text-slate-400">
+                    <Lock size={11} />
+                    Chave armazenada com segurança (Vault). Nunca aparece nos logs.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveCredential}
+                    disabled={savingCred}
+                    className="flex-1 text-xs bg-blue-600 text-white rounded-lg py-1.5 hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                  >
+                    {savingCred ? 'Salvando…' : 'Salvar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddCred(false)
+                      setCredName('')
+                    }}
+                    className="flex-1 text-xs border border-slate-200 rounded-lg py-1.5 hover:bg-slate-100 transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           <button
             onClick={handleSave}
             disabled={isSaving}
