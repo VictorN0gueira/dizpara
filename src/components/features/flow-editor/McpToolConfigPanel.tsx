@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Eye, EyeSlash, Lock } from '@phosphor-icons/react'
+import { Eye, EyeSlash, Lock, Plus, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { CustomSelect } from '@/components/ui/custom-select'
@@ -20,14 +20,35 @@ type Props = {
 
 type McpServer = { id: string; name: string }
 type McpTool = { name: string; description?: string; inputSchema: Record<string, unknown> }
+type AuthType = 'none' | 'bearer' | 'basic' | 'custom_headers' | 'oauth_client_credentials'
+
+const AUTH_TYPES: Array<{ key: AuthType; label: string }> = [
+  { key: 'none', label: 'Sem autenticação' },
+  { key: 'bearer', label: 'Bearer token' },
+  { key: 'basic', label: 'Basic' },
+  { key: 'custom_headers', label: 'Headers custom' },
+  { key: 'oauth_client_credentials', label: 'OAuth' },
+]
 
 export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Props) {
   const [showAddServer, setShowAddServer] = useState(false)
   const [serverName, setServerName] = useState('')
   const [serverUrl, setServerUrl] = useState('')
-  const [tokenVisible, setTokenVisible] = useState(false)
+  const [authType, setAuthType] = useState<AuthType>('none')
+
+  const [bearerToken, setBearerToken] = useState('')
+  const [bearerVisible, setBearerVisible] = useState(false)
+  const [basicUsername, setBasicUsername] = useState('')
+  const [basicPassword, setBasicPassword] = useState('')
+  const [basicPasswordVisible, setBasicPasswordVisible] = useState(false)
+  const [customHeaders, setCustomHeaders] = useState<Array<{ name: string; value: string }>>([{ name: '', value: '' }])
+  const [oauthClientId, setOauthClientId] = useState('')
+  const [oauthClientSecret, setOauthClientSecret] = useState('')
+  const [oauthSecretVisible, setOauthSecretVisible] = useState(false)
+  const [oauthTokenUrl, setOauthTokenUrl] = useState('')
+  const [oauthScope, setOauthScope] = useState('')
+
   const [savingServer, setSavingServer] = useState(false)
-  const [tokenFieldId] = useState(() => `mcp-token-${crypto.randomUUID()}`)
 
   const [tools, setTools] = useState<McpTool[]>([])
   const [discovering, setDiscovering] = useState(false)
@@ -105,6 +126,18 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
     })
   }
 
+  function addCustomHeaderRow() {
+    setCustomHeaders((rows) => [...rows, { name: '', value: '' }])
+  }
+
+  function removeCustomHeaderRow(index: number) {
+    setCustomHeaders((rows) => rows.filter((_, i) => i !== index))
+  }
+
+  function updateCustomHeaderRow(index: number, field: 'name' | 'value', value: string) {
+    setCustomHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
+  }
+
   async function handleSaveServer() {
     if (!serverName.trim()) {
       toast.error('Informe um nome para o servidor')
@@ -126,12 +159,23 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
         toast.error('Sessão expirada. Faça login novamente.')
         return
       }
-      const tokenInput = document.getElementById(tokenFieldId) as HTMLInputElement | null
       const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
       const res = await fetch(`${SUPABASE_URL}/functions/v1/save-mcp-server`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: serverName.trim(), url: serverUrl.trim(), auth_token: tokenInput?.value ?? '' }),
+        body: JSON.stringify({
+          name: serverName.trim(),
+          url: serverUrl.trim(),
+          auth_type: authType,
+          bearer_token: bearerToken,
+          basic_username: basicUsername,
+          basic_password: basicPassword,
+          custom_headers: customHeaders.filter((h) => h.name.trim() && h.value.trim()),
+          oauth_client_id: oauthClientId,
+          oauth_client_secret: oauthClientSecret,
+          oauth_token_url: oauthTokenUrl,
+          oauth_scope: oauthScope,
+        }),
       })
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string }
@@ -145,7 +189,15 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
       }
       setServerName('')
       setServerUrl('')
-      if (tokenInput) tokenInput.value = ''
+      setAuthType('none')
+      setBearerToken('')
+      setBasicUsername('')
+      setBasicPassword('')
+      setCustomHeaders([{ name: '', value: '' }])
+      setOauthClientId('')
+      setOauthClientSecret('')
+      setOauthTokenUrl('')
+      setOauthScope('')
       setShowAddServer(false)
       toast.success('Servidor MCP salvo com segurança')
     } catch {
@@ -203,30 +255,168 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                 onChange={(e) => setServerUrl(e.target.value)}
               />
             </div>
+
             <div className={fieldCls}>
-              <label htmlFor={tokenFieldId} className={labelCls}>Token de autenticação (opcional)</label>
-              <div className="relative">
-                <input
-                  id={tokenFieldId}
-                  className={`${inputCls} pr-10`}
-                  type={tokenVisible ? 'text' : 'password'}
-                  placeholder="Deixe em branco se o servidor não exigir"
-                  autoComplete="off"
-                />
+              <label className={labelCls}>Autenticação</label>
+              <div className="flex flex-wrap gap-1">
+                {AUTH_TYPES.map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setAuthType(t.key)}
+                    className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors ${
+                      authType === t.key
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {authType === 'none' && (
+              <p className="text-[11px] text-slate-400">Endpoint público — não envia credencial.</p>
+            )}
+
+            {authType === 'bearer' && (
+              <div className={fieldCls}>
+                <label className={labelCls}>Token</label>
+                <div className="relative">
+                  <input
+                    className={`${inputCls} pr-10`}
+                    type={bearerVisible ? 'text' : 'password'}
+                    value={bearerToken}
+                    onChange={(e) => setBearerToken(e.target.value)}
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setBearerVisible((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label={bearerVisible ? 'Ocultar token' : 'Mostrar token'}
+                  >
+                    {bearerVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {authType === 'basic' && (
+              <>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Usuário</label>
+                  <input className={inputCls} type="text" value={basicUsername} onChange={(e) => setBasicUsername(e.target.value)} />
+                </div>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Senha</label>
+                  <div className="relative">
+                    <input
+                      className={`${inputCls} pr-10`}
+                      type={basicPasswordVisible ? 'text' : 'password'}
+                      value={basicPassword}
+                      onChange={(e) => setBasicPassword(e.target.value)}
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setBasicPasswordVisible((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={basicPasswordVisible ? 'Ocultar senha' : 'Mostrar senha'}
+                    >
+                      {basicPasswordVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {authType === 'custom_headers' && (
+              <div className={fieldCls}>
+                <label className={labelCls}>Headers</label>
+                <div className="flex flex-col gap-1.5">
+                  {customHeaders.map((row, i) => (
+                    <div key={i} className="flex gap-1.5">
+                      <input
+                        className={inputCls}
+                        type="text"
+                        placeholder="Nome (ex.: X-Api-Key)"
+                        value={row.name}
+                        onChange={(e) => updateCustomHeaderRow(i, 'name', e.target.value)}
+                      />
+                      <input
+                        className={inputCls}
+                        type="text"
+                        placeholder="Valor"
+                        value={row.value}
+                        onChange={(e) => updateCustomHeaderRow(i, 'value', e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeCustomHeaderRow(i)}
+                        className="text-slate-400 hover:text-red-600 px-1"
+                        aria-label="Remover header"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
                 <button
                   type="button"
-                  onClick={() => setTokenVisible((v) => !v)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  aria-label={tokenVisible ? 'Ocultar token' : 'Mostrar token'}
+                  onClick={addCustomHeaderRow}
+                  className="mt-1.5 flex items-center gap-1 text-[11px] text-blue-600 hover:text-blue-800 self-start"
                 >
-                  {tokenVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
+                  <Plus size={12} /> Adicionar header
                 </button>
               </div>
+            )}
+
+            {authType === 'oauth_client_credentials' && (
+              <>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Client ID</label>
+                  <input className={inputCls} type="text" value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} />
+                </div>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Client Secret</label>
+                  <div className="relative">
+                    <input
+                      className={`${inputCls} pr-10`}
+                      type={oauthSecretVisible ? 'text' : 'password'}
+                      value={oauthClientSecret}
+                      onChange={(e) => setOauthClientSecret(e.target.value)}
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setOauthSecretVisible((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={oauthSecretVisible ? 'Ocultar client secret' : 'Mostrar client secret'}
+                    >
+                      {oauthSecretVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Token URL</label>
+                  <input className={inputCls} type="text" placeholder="https://…/oauth/token" value={oauthTokenUrl} onChange={(e) => setOauthTokenUrl(e.target.value)} />
+                </div>
+                <div className={fieldCls}>
+                  <label className={labelCls}>Scope (opcional)</label>
+                  <input className={inputCls} type="text" value={oauthScope} onChange={(e) => setOauthScope(e.target.value)} />
+                </div>
+              </>
+            )}
+
+            {authType !== 'none' && (
               <p className="flex items-center gap-1 mt-1 text-[11px] text-slate-400">
                 <Lock size={11} />
-                Token armazenado com segurança (Vault). Nunca aparece nos logs.
+                Credenciais armazenadas com segurança (Vault). Nunca aparecem nos logs.
               </p>
-            </div>
+            )}
+
             <div className="flex gap-2">
               <button
                 type="button"
