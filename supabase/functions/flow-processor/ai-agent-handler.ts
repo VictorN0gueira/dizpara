@@ -4,6 +4,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { mcpCallTool } from '../_shared/mcpClient.ts'
+import { embedTexts, type EmbeddingProvider } from '../_shared/embeddings.ts'
 
 export type AiMessage = { role: 'user' | 'assistant'; content: string }
 
@@ -927,20 +928,6 @@ export function formatKnowledgeBaseMatches(matches: Array<{ chunk_text: string; 
   return matches.map((m, i) => `[Trecho ${i + 1}]\n${m.chunk_text}`).join('\n\n')
 }
 
-async function embedQuery(query: string, apiKey: string): Promise<number[]> {
-  const res = await fetch('https://api.openai.com/v1/embeddings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ input: query, model: 'text-embedding-3-small' }),
-  })
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '')
-    throw new Error(`OpenAI embeddings error ${res.status}: ${errBody.slice(0, 300)}`)
-  }
-  const data = await res.json() as { data: Array<{ embedding: number[] }> }
-  return data.data[0].embedding
-}
-
 export async function executeKnowledgeBaseTool(
   tool: KnowledgeBaseToolNode,
   toolArgs: Record<string, unknown>,
@@ -951,13 +938,21 @@ export async function executeKnowledgeBaseTool(
   if (!query.trim()) return JSON.stringify({ error: 'Nenhuma pergunta fornecida' })
 
   try {
+    const { data: credential } = await supabase
+      .from('ai_agent_credentials')
+      .select('provider')
+      .eq('id', tool.payload.credential_id)
+      .eq('org_id', orgId)
+      .single()
+    if (!credential) return JSON.stringify({ error: 'Credencial da base de conhecimento não encontrada' })
+
     const { data: apiKey } = await supabase.rpc('get_ai_agent_key', {
       p_credential_id: tool.payload.credential_id,
       p_org_id: orgId,
     })
     if (!apiKey) return JSON.stringify({ error: 'Credencial da base de conhecimento não encontrada' })
 
-    const embedding = await embedQuery(query, apiKey as string)
+    const [embedding] = await embedTexts(credential.provider as EmbeddingProvider, apiKey as string, [query])
 
     const { data: matches, error } = await supabase.rpc('match_knowledge_base_chunks', {
       p_org_id: orgId,
