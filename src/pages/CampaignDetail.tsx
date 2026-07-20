@@ -826,6 +826,20 @@ export default function CampaignDetailPage() {
         </div>
       )}
 
+      {campaign.status === 'pausada' && campaign.pause_reason === 'no_engagement' && (
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 p-4 flex items-start gap-3">
+          <WarningCircle size={20} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+              Campanha pausada — nenhuma resposta detectada
+            </p>
+            <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1 leading-relaxed">
+              Um número alto de mensagens foi enviado sem nenhuma resposta dos destinatários — um sinal forte de restrição silenciosa (shadow-ban) pelo WhatsApp/Meta. Revise a mensagem e a lista de leads antes de usar <strong>"Retomar"</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
       {isWaitingForWorkHours && (
         <div className="rounded-xl border border-blue-200 dark:border-blue-800/50 bg-blue-50 dark:bg-blue-950/30 p-4 flex items-start gap-3">
           <Hourglass size={20} className="text-blue-500 dark:text-blue-400 flex-shrink-0 mt-0.5" weight="fill" />
