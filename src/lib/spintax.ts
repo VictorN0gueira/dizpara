@@ -57,8 +57,10 @@ export function resolveSpintax(text: string, rand: () => number = Math.random): 
   }
 
   // Restaura placeholders de variáveis de template
+  // (split+join em vez de replaceAll: o lib target deste projeto no
+  // frontend é anterior ao ES2021, onde String.prototype.replaceAll não existe)
   for (const [placeholder, original] of placeholders.entries()) {
-    result = result.replaceAll(placeholder, original)
+    result = result.split(placeholder).join(original)
   }
 
   return result
