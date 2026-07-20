@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from './AuthContext'
 import { Sentry } from '@/lib/sentry'
+import { TERMS_VERSION } from '@/lib/termsVersion'
 import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan, PermissionKey } from '@/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
@@ -354,9 +355,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     ? Math.max(0, Math.ceil((gracePeriodEnd.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
     : 0
 
-  // '2026-05-accept' = aceite explícito pelo usuário
-  // '2026-05' (sem sufixo) = backfill retroativo da migration 093 — exige aceite
-  const termsAccepted = !loading && profile?.terms_version === '2026-05-accept'
+  // TERMS_VERSION (ex: '2026-07-accept') = aceite explícito pelo usuário
+  // '<ano>-<mes>' (sem sufixo '-accept') = backfill retroativo da migration 093 — exige aceite
+  const termsAccepted = !loading && profile?.terms_version === TERMS_VERSION
 
   function dismissPlanChangeEvent() {
     setPlanChangeEvent(null)
@@ -373,10 +374,10 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     const now = new Date().toISOString()
     const { error } = await supabase.from('profiles').update({
       accepted_terms_at: now,
-      terms_version: '2026-05-accept',
+      terms_version: TERMS_VERSION,
     }).eq('id', user.id)
     if (error) throw error
-    setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: '2026-05-accept' } : p)
+    setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: TERMS_VERSION } : p)
   }
 
   const extraAiQualifications = (org as DbOrganization & { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0

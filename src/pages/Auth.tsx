@@ -17,6 +17,7 @@ import {
   CheckCircle,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
+import { TERMS_VERSION } from '@/lib/termsVersion'
 import { Logo } from '@/components/ui/Logo'
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
@@ -281,7 +282,7 @@ export default function AuthPage() {
       if (body.user?.id) {
         await supabase.from('profiles').update({
           accepted_terms_at: new Date().toISOString(),
-          terms_version: '2026-05-accept',
+          terms_version: TERMS_VERSION,
         }).eq('id', body.user.id)
       }
       // Confirmação de e-mail está desabilitada (enable_confirmations=false): o
