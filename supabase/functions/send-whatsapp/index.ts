@@ -140,7 +140,7 @@ function jitterMinutesForDay(seedKey: string, dateKey: string): number {
     hash ^= input.charCodeAt(i)
     hash = Math.imul(hash, 0x01000193)
   }
-  const unit = (hash >>> 0) / 0xffffffff
+  const unit = (hash >>> 0) / 0x100000000 // [0, 1) — evita unit===1.0 quando hash===0xffffffff
   return Math.floor(unit * 21) // 0-20
 }
 
