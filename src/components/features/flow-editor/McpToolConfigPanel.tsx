@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Eye, EyeSlash, Lock, Plus, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
@@ -31,6 +31,16 @@ const AUTH_TYPES: Array<{ key: AuthType; label: string }> = [
 ]
 
 export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Props) {
+  const serverNameId = useId()
+  const serverUrlId = useId()
+  const bearerTokenId = useId()
+  const basicUsernameId = useId()
+  const basicPasswordId = useId()
+  const oauthClientIdId = useId()
+  const oauthClientSecretId = useId()
+  const oauthTokenUrlId = useId()
+  const oauthScopeId = useId()
+
   const [showAddServer, setShowAddServer] = useState(false)
   const [serverName, setServerName] = useState('')
   const [serverUrl, setServerUrl] = useState('')
@@ -41,7 +51,9 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
   const [basicUsername, setBasicUsername] = useState('')
   const [basicPassword, setBasicPassword] = useState('')
   const [basicPasswordVisible, setBasicPasswordVisible] = useState(false)
-  const [customHeaders, setCustomHeaders] = useState<Array<{ name: string; value: string }>>([{ name: '', value: '' }])
+  const [customHeaders, setCustomHeaders] = useState<Array<{ id: string; name: string; value: string }>>([
+    { id: crypto.randomUUID(), name: '', value: '' },
+  ])
   const [oauthClientId, setOauthClientId] = useState('')
   const [oauthClientSecret, setOauthClientSecret] = useState('')
   const [oauthSecretVisible, setOauthSecretVisible] = useState(false)
@@ -58,7 +70,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
     if (payload.mcp_server_id) {
       discoverTools(payload.mcp_server_id)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- roda só na montagem para descobrir ferramentas de um nó já configurado; discoverTools é intencionalmente omitido
   }, [])
 
   const { data: servers = [], refetch: refetchServers } = useQuery<McpServer[]>({
@@ -127,15 +139,15 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
   }
 
   function addCustomHeaderRow() {
-    setCustomHeaders((rows) => [...rows, { name: '', value: '' }])
+    setCustomHeaders((rows) => [...rows, { id: crypto.randomUUID(), name: '', value: '' }])
   }
 
-  function removeCustomHeaderRow(index: number) {
-    setCustomHeaders((rows) => rows.filter((_, i) => i !== index))
+  function removeCustomHeaderRow(id: string) {
+    setCustomHeaders((rows) => rows.filter((row) => row.id !== id))
   }
 
-  function updateCustomHeaderRow(index: number, field: 'name' | 'value', value: string) {
-    setCustomHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
+  function updateCustomHeaderRow(id: string, field: 'name' | 'value', value: string) {
+    setCustomHeaders((rows) => rows.map((row) => (row.id === id ? { ...row, [field]: value } : row)))
   }
 
   async function handleSaveServer() {
@@ -170,7 +182,9 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
           bearer_token: bearerToken,
           basic_username: basicUsername,
           basic_password: basicPassword,
-          custom_headers: customHeaders.filter((h) => h.name.trim() && h.value.trim()),
+          custom_headers: customHeaders
+            .filter((h) => h.name.trim() && h.value.trim())
+            .map((h) => ({ name: h.name, value: h.value })),
           oauth_client_id: oauthClientId,
           oauth_client_secret: oauthClientSecret,
           oauth_token_url: oauthTokenUrl,
@@ -193,7 +207,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
       setBearerToken('')
       setBasicUsername('')
       setBasicPassword('')
-      setCustomHeaders([{ name: '', value: '' }])
+      setCustomHeaders([{ id: crypto.randomUUID(), name: '', value: '' }])
       setOauthClientId('')
       setOauthClientSecret('')
       setOauthTokenUrl('')
@@ -236,8 +250,9 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
         {showAddServer && (
           <div className="mt-2 flex flex-col gap-2 border border-slate-200 rounded-lg p-3 bg-slate-50">
             <div className={fieldCls}>
-              <label className={labelCls}>Nome do servidor</label>
+              <label className={labelCls} htmlFor={serverNameId}>Nome do servidor</label>
               <input
+                id={serverNameId}
                 className={inputCls}
                 type="text"
                 placeholder="Ex.: Servidor MCP de suporte"
@@ -246,8 +261,9 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
               />
             </div>
             <div className={fieldCls}>
-              <label className={labelCls}>URL do servidor</label>
+              <label className={labelCls} htmlFor={serverUrlId}>URL do servidor</label>
               <input
+                id={serverUrlId}
                 className={inputCls}
                 type="text"
                 placeholder="https://…"
@@ -257,12 +273,14 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
             </div>
 
             <div className={fieldCls}>
-              <label className={labelCls}>Autenticação</label>
-              <div className="flex flex-wrap gap-1">
+              <label className={labelCls} id={`${serverNameId}-auth-label`}>Autenticação</label>
+              <div className="flex flex-wrap gap-1" role="radiogroup" aria-labelledby={`${serverNameId}-auth-label`}>
                 {AUTH_TYPES.map((t) => (
                   <button
                     key={t.key}
                     type="button"
+                    role="radio"
+                    aria-checked={authType === t.key}
                     onClick={() => setAuthType(t.key)}
                     className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors ${
                       authType === t.key
@@ -282,9 +300,10 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
 
             {authType === 'bearer' && (
               <div className={fieldCls}>
-                <label className={labelCls}>Token</label>
+                <label className={labelCls} htmlFor={bearerTokenId}>Token</label>
                 <div className="relative">
                   <input
+                    id={bearerTokenId}
                     className={`${inputCls} pr-10`}
                     type={bearerVisible ? 'text' : 'password'}
                     value={bearerToken}
@@ -306,13 +325,14 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
             {authType === 'basic' && (
               <>
                 <div className={fieldCls}>
-                  <label className={labelCls}>Usuário</label>
-                  <input className={inputCls} type="text" value={basicUsername} onChange={(e) => setBasicUsername(e.target.value)} />
+                  <label className={labelCls} htmlFor={basicUsernameId}>Usuário</label>
+                  <input id={basicUsernameId} className={inputCls} type="text" value={basicUsername} onChange={(e) => setBasicUsername(e.target.value)} />
                 </div>
                 <div className={fieldCls}>
-                  <label className={labelCls}>Senha</label>
+                  <label className={labelCls} htmlFor={basicPasswordId}>Senha</label>
                   <div className="relative">
                     <input
+                      id={basicPasswordId}
                       className={`${inputCls} pr-10`}
                       type={basicPasswordVisible ? 'text' : 'password'}
                       value={basicPassword}
@@ -336,25 +356,27 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
               <div className={fieldCls}>
                 <label className={labelCls}>Headers</label>
                 <div className="flex flex-col gap-1.5">
-                  {customHeaders.map((row, i) => (
-                    <div key={i} className="flex gap-1.5">
+                  {customHeaders.map((row) => (
+                    <div key={row.id} className="flex gap-1.5">
                       <input
                         className={inputCls}
                         type="text"
                         placeholder="Nome (ex.: X-Api-Key)"
+                        aria-label="Nome do header"
                         value={row.name}
-                        onChange={(e) => updateCustomHeaderRow(i, 'name', e.target.value)}
+                        onChange={(e) => updateCustomHeaderRow(row.id, 'name', e.target.value)}
                       />
                       <input
                         className={inputCls}
                         type="text"
                         placeholder="Valor"
+                        aria-label="Valor do header"
                         value={row.value}
-                        onChange={(e) => updateCustomHeaderRow(i, 'value', e.target.value)}
+                        onChange={(e) => updateCustomHeaderRow(row.id, 'value', e.target.value)}
                       />
                       <button
                         type="button"
-                        onClick={() => removeCustomHeaderRow(i)}
+                        onClick={() => removeCustomHeaderRow(row.id)}
                         className="text-slate-400 hover:text-red-600 px-1"
                         aria-label="Remover header"
                       >
@@ -376,13 +398,14 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
             {authType === 'oauth_client_credentials' && (
               <>
                 <div className={fieldCls}>
-                  <label className={labelCls}>Client ID</label>
-                  <input className={inputCls} type="text" value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} />
+                  <label className={labelCls} htmlFor={oauthClientIdId}>Client ID</label>
+                  <input id={oauthClientIdId} className={inputCls} type="text" value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} />
                 </div>
                 <div className={fieldCls}>
-                  <label className={labelCls}>Client Secret</label>
+                  <label className={labelCls} htmlFor={oauthClientSecretId}>Client Secret</label>
                   <div className="relative">
                     <input
+                      id={oauthClientSecretId}
                       className={`${inputCls} pr-10`}
                       type={oauthSecretVisible ? 'text' : 'password'}
                       value={oauthClientSecret}
@@ -400,12 +423,12 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                   </div>
                 </div>
                 <div className={fieldCls}>
-                  <label className={labelCls}>Token URL</label>
-                  <input className={inputCls} type="text" placeholder="https://…/oauth/token" value={oauthTokenUrl} onChange={(e) => setOauthTokenUrl(e.target.value)} />
+                  <label className={labelCls} htmlFor={oauthTokenUrlId}>Token URL</label>
+                  <input id={oauthTokenUrlId} className={inputCls} type="text" placeholder="https://…/oauth/token" value={oauthTokenUrl} onChange={(e) => setOauthTokenUrl(e.target.value)} />
                 </div>
                 <div className={fieldCls}>
-                  <label className={labelCls}>Scope (opcional)</label>
-                  <input className={inputCls} type="text" value={oauthScope} onChange={(e) => setOauthScope(e.target.value)} />
+                  <label className={labelCls} htmlFor={oauthScopeId}>Scope (opcional)</label>
+                  <input id={oauthScopeId} className={inputCls} type="text" value={oauthScope} onChange={(e) => setOauthScope(e.target.value)} />
                 </div>
               </>
             )}
