@@ -505,6 +505,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
         {type === 'mcp_tool' && (
           <div className="p-4">
             <McpToolConfigPanel
+              key={id}
               nodeId={id}
               payload={(data as Record<string, unknown>)?.payload as McpToolPayload ?? {}}
               orgId={orgId}

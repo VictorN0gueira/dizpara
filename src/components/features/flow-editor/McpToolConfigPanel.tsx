@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Eye, EyeSlash, Lock } from '@phosphor-icons/react'
 import { toast } from 'sonner'
@@ -32,6 +32,13 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
   const [tools, setTools] = useState<McpTool[]>([])
   const [discovering, setDiscovering] = useState(false)
   const [discoverError, setDiscoverError] = useState('')
+
+  useEffect(() => {
+    if (payload.mcp_server_id) {
+      discoverTools(payload.mcp_server_id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const { data: servers = [], refetch: refetchServers } = useQuery<McpServer[]>({
     queryKey: ['mcp-servers', orgId],
@@ -197,7 +204,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
               />
             </div>
             <div className={fieldCls}>
-              <label className={labelCls}>Token de autenticação (opcional)</label>
+              <label htmlFor={tokenFieldId} className={labelCls}>Token de autenticação (opcional)</label>
               <div className="relative">
                 <input
                   id={tokenFieldId}
