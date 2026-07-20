@@ -583,7 +583,7 @@ const SECTIONS: Section[] = [
         keywords: ['whatsapp', 'campanha whatsapp', 'disparo whatsapp', 'mensagem', 'qr code'],
         body: (
           <>
-            <P>Campanhas de WhatsApp enviam mensagens personalizadas para os telefones dos seus leads usando uma instância WhatsApp conectada. O envio respeita intervalos automáticos para evitar banimentos.</P>
+            <P>Campanhas de WhatsApp enviam mensagens personalizadas para os telefones dos seus leads usando uma instância WhatsApp conectada. O envio respeita intervalos automáticos, variação de conteúdo (spintax) e pausas de descanso para reduzir o risco de banimento.</P>
 
             <H2>Pré-requisito: instância WhatsApp conectada</H2>
             <P>Antes de criar uma campanha de WhatsApp, conecte pelo menos uma instância em <strong>Conexões → WhatsApp</strong>. A instância deve estar com status "Conectado" (ícone verde).</P>
@@ -601,7 +601,7 @@ const SECTIONS: Section[] = [
             ]} />
 
             <Callout type="warning">
-              O WhatsApp monitora comportamento de disparo em massa. Recomendamos: mensagens curtas e naturais, volume gradual (máx. 200/dia por número), sempre incluir opt-out ("Responda SAIR para não receber mais").
+              O WhatsApp monitora comportamento de disparo em massa. Recomendamos: mensagens curtas e naturais, volume gradual (máx. 200/dia por número), sempre incluir opt-out ("Responda SAIR para não receber mais"). O DizPara pausa automaticamente a campanha se detectar um número alto de mensagens sem nenhuma resposta — sinal de possível restrição silenciosa pelo WhatsApp. Ainda assim, banimentos podem ocorrer mesmo seguindo as boas práticas — veja os Termos de Uso.
             </Callout>
           </>
         ),
