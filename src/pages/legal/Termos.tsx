@@ -41,7 +41,15 @@ Cada conta está vinculada a uma única organização. Você é responsável por
 O DizPara pode suspender contas que violem estas diretrizes sem aviso prévio.`,
   },
   {
-    title: '5. Planos e Pagamento',
+    title: '5. Riscos do WhatsApp e Isenção de Responsabilidade por Banimentos',
+    body: `O envio de mensagens em massa via WhatsApp está sujeito às políticas de uso e aos algoritmos de detecção de spam da Meta/WhatsApp, que estão fora do controle do DizPara. Banimentos, suspensões temporárias ou restrições de número podem ocorrer mesmo quando as boas práticas da plataforma são seguidas integralmente.
+
+O DizPara oferece mecanismos de mitigação de risco (aquecimento gradual de número, controle de velocidade de envio, limites diários, variação de conteúdo, pausas automáticas, entre outros) como cortesia técnica, mas NÃO GARANTE a ausência de banimento e NÃO SE RESPONSABILIZA por banimentos, suspensões, restrições ou qualquer penalidade aplicada pelo WhatsApp/Meta ao número do usuário, nem por perdas financeiras, comerciais ou de qualquer natureza decorrentes dessas ações.
+
+O usuário é o único responsável pela decisão de uso do seu número de WhatsApp para disparo em massa, pelo conteúdo enviado e pelo volume de envio escolhido, e declara estar ciente do risco inerente a essa atividade.`,
+  },
+  {
+    title: '6. Planos e Pagamento',
     body: `Os planos de assinatura são cobrados mensalmente via cartão de crédito processado pelo Stripe. As cobranças são automáticas na data de renovação.
 
 Não há reembolso por períodos não utilizados, exceto quando exigido por lei. O downgrade de plano entra em vigor no próximo ciclo. O upgrade é imediato com ajuste proporcional (pro-rata).
@@ -49,36 +57,36 @@ Não há reembolso por períodos não utilizados, exceto quando exigido por lei.
 Os preços podem ser alterados com aviso de 30 dias. O uso continuado após a vigência do reajuste implica aceitação.`,
   },
   {
-    title: '6. Propriedade Intelectual',
+    title: '7. Propriedade Intelectual',
     body: `O DizPara e todos os seus elementos (código-fonte, design, marca, documentação) são propriedade exclusiva da VN One. A assinatura concede uma licença limitada, não exclusiva e intransferível para usar a plataforma.
 
 Seus dados (leads capturados, conteúdo de campanhas, configurações) permanecem de sua propriedade. Ao encerrar a conta, você tem 30 dias para exportar seus dados.`,
   },
   {
-    title: '7. Limitação de Responsabilidade',
-    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas do Meta; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps.
+    title: '8. Limitação de Responsabilidade',
+    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas do Meta — ver seção 5 acima para o tratamento específico deste risco; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps.
 
 A responsabilidade máxima do DizPara está limitada ao valor pago nos últimos 3 meses de assinatura.`,
   },
   {
-    title: '8. Privacidade e LGPD',
+    title: '9. Privacidade e LGPD',
     body: `O tratamento de dados pessoais pelo DizPara segue nossa Política de Privacidade e as disposições da Lei nº 13.709/2018 (LGPD). Dados de leads capturados ficam armazenados nos servidores do Supabase (AWS São Paulo - sa-east-1) e nunca são compartilhados com terceiros para fins comerciais.
 
 Consulte nossa Política de LGPD para detalhes sobre seus direitos como titular de dados.`,
   },
   {
-    title: '9. Rescisão',
+    title: '10. Rescisão',
     body: `Você pode cancelar a assinatura a qualquer momento pelo painel de Faturamento. O acesso permanece ativo até o fim do período já pago. O DizPara pode encerrar contas que violem estes termos, com ou sem aviso prévio.
 
 Após o encerramento, os dados são mantidos por 90 dias em backup antes da exclusão definitiva.`,
   },
   {
-    title: '10. Disposições Gerais',
+    title: '11. Disposições Gerais',
     body: `Estes termos são regidos pela legislação brasileira. O foro eleito para dirimir eventuais conflitos é o da Comarca de Recife/PE, com renúncia a qualquer outro.
 
 Caso alguma disposição destes termos seja considerada inválida ou inexequível, as demais permanecem em plena vigência.
 
-Última atualização: 16 de maio de 2026.`,
+Última atualização: 20 de julho de 2026.`,
   },
 ]
 
@@ -106,7 +114,7 @@ export default function TermosPage() {
               <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 16 de maio de 2026</p>
+          <p className="text-white/60">Última atualização: 20 de julho de 2026</p>
         </div>
       </section>
 
@@ -115,7 +123,7 @@ export default function TermosPage() {
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-10">
             <p className="text-amber-800 text-sm">
-              <strong>Resumo rápido:</strong> O DizPara é uma ferramenta de prospecção. Você é responsável pelo conteúdo das campanhas que dispara e pelo cumprimento das leis anti-spam e da LGPD. Não é permitido usar a plataforma para fins ilícitos.
+              <strong>Resumo rápido:</strong> O DizPara é uma ferramenta de prospecção. Você é responsável pelo conteúdo das campanhas que dispara e pelo cumprimento das leis anti-spam e da LGPD. Não é permitido usar a plataforma para fins ilícitos. Disparos em massa via WhatsApp podem resultar em banimento do número pela Meta — o DizPara oferece proteções de mitigação, mas não garante nem se responsabiliza por banimentos (seção 5).
             </p>
           </div>
 
