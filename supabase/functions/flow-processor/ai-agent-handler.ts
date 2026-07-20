@@ -440,7 +440,7 @@ function buildOpenAiTools(toolNodes: ToolNode[]): OpenAiTool[] {
       parameters:
         t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_OPENAI :
         t.type === 'knowledge_base_tool' ? KB_PARAMETERS_OPENAI :
-        t.type === 'mcp_tool' ? t.payload.mcp_input_schema :
+        t.type === 'mcp_tool' ? (t.payload.mcp_input_schema as { type: 'object'; properties: Record<string, unknown> }) :
         TOOL_PARAMETERS_OPENAI,
     },
   }))
@@ -453,7 +453,7 @@ function buildAnthropicTools(toolNodes: ToolNode[]): AnthropicTool[] {
     input_schema:
       t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_ANTHROPIC :
       t.type === 'knowledge_base_tool' ? KB_PARAMETERS_ANTHROPIC :
-      t.type === 'mcp_tool' ? t.payload.mcp_input_schema :
+      t.type === 'mcp_tool' ? (t.payload.mcp_input_schema as { type: 'object'; properties: Record<string, unknown> }) :
       TOOL_PARAMETERS_ANTHROPIC,
   }))
 }
@@ -466,7 +466,7 @@ function buildGeminiTools(toolNodes: ToolNode[]): GeminiTool[] {
       parameters:
         t.type === 'calculator_tool' ? CALCULATOR_PARAMETERS_GEMINI :
         t.type === 'knowledge_base_tool' ? KB_PARAMETERS_GEMINI :
-        t.type === 'mcp_tool' ? translateJsonSchemaToGeminiSchema(t.payload.mcp_input_schema) :
+        t.type === 'mcp_tool' ? (translateJsonSchemaToGeminiSchema(t.payload.mcp_input_schema) as { type: 'OBJECT'; properties: Record<string, unknown> }) :
         TOOL_PARAMETERS_GEMINI,
     })),
   }]
