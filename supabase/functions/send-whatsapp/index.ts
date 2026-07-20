@@ -85,6 +85,7 @@ async function maybeScheduleRest(
   // deno-lint-ignore no-explicit-any
   supabase: any,
   campaignId: string,
+  stepId: string | null,
   sendsSinceRest: number,
   restThreshold: number | null,
 ): Promise<boolean> {
@@ -100,6 +101,7 @@ async function maybeScheduleRest(
   const nextAt = new Date(Date.now() + restMs)
   await supabase.from('campaigns').update({
     next_batch_at: nextAt.toISOString(),
+    next_batch_step_id: stepId,
     sends_since_rest: 0,
     rest_threshold: null, // re-rola no próximo ciclo
   }).eq('id', campaignId)
@@ -1142,7 +1144,7 @@ Deno.serve(async (req) => {
         .eq('id', campaign_id)
         .single()
       const tookRestMulti = restCampaignMulti
-        ? await maybeScheduleRest(supabase, campaign_id, restCampaignMulti.sends_since_rest ?? 0, restCampaignMulti.rest_threshold ?? null)
+        ? await maybeScheduleRest(supabase, campaign_id, step_id ?? null, restCampaignMulti.sends_since_rest ?? 0, restCampaignMulti.rest_threshold ?? null)
         : false
       if (tookRestMulti) {
         console.log('[send-whatsapp/multi] pausa de descanso agendada')
@@ -1807,7 +1809,7 @@ Deno.serve(async (req) => {
         .eq('id', campaign_id)
         .single()
       return restCampaignLegacy
-        ? maybeScheduleRest(supabase, campaign_id, restCampaignLegacy.sends_since_rest ?? 0, restCampaignLegacy.rest_threshold ?? null)
+        ? maybeScheduleRest(supabase, campaign_id, step_id ?? null, restCampaignLegacy.sends_since_rest ?? 0, restCampaignLegacy.rest_threshold ?? null)
         : false
     })()) {
       console.log('[send-whatsapp] pausa de descanso agendada')
