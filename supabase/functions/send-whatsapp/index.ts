@@ -5,6 +5,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
 import { resolveSpintax } from '../_shared/spintax.ts'
+import { jitterDailyCap } from '../_shared/cap-jitter.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -358,6 +359,11 @@ Deno.serve(async (req) => {
   // Velocidade efetiva: nunca mais rápida que o teto do warm-up.
   const sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
   const speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
+  // Jitter ±10% no teto diário do warm-up: evita que o mesmo número dispare
+  // sempre o mesmo volume redondo todo dia (padrão detectável de anti-spam).
+  const jitteredMaxPerDay = Number.isFinite(warmup.maxPerDay)
+    ? jitterDailyCap(warmup.maxPerDay, instance?.id ?? campaign_id, today)
+    : warmup.maxPerDay
 
   // ─── Check de warmup por instância (multi-campanha) ──────────────────────
   // Se warmup ativo, soma o sent_today de todas as outras campanhas ativas na
@@ -381,16 +387,16 @@ Deno.serve(async (req) => {
 
   // Limite diário efetivo: o MENOR entre o da campanha e o teto do warm-up/maduro.
   // Usa instanceSentToday (total da instância), não só desta campanha.
-  const instanceCapHit = Number.isFinite(warmup.maxPerDay) && instanceSentToday >= warmup.maxPerDay
+  const instanceCapHit = Number.isFinite(warmup.maxPerDay) && instanceSentToday >= jitteredMaxPerDay
   const campaignLimitHit = campaignDailyLimit !== null && sentToday >= campaignDailyLimit
   const dailyLimit: number | null = (() => {
     const campLimit = campaignDailyLimit ?? Infinity
-    const eff = Math.min(campLimit, warmup.maxPerDay)
+    const eff = Math.min(campLimit, jitteredMaxPerDay)
     return Number.isFinite(eff) ? eff : null
   })()
   // Distingue: o limite que vai bater é o do warm-up? (pra notificação certa)
   const limitIsWarmup = warmup.isWarmup &&
-    warmup.maxPerDay <= (campaignDailyLimit ?? Infinity)
+    jitteredMaxPerDay <= (campaignDailyLimit ?? Infinity)
 
   // Pausa cooperativa: se o admin pausou a campanha, interrompemos sem
   // mexer em status. As próximas re-invocações (manual ou self-recurse)
@@ -558,6 +564,9 @@ Deno.serve(async (req) => {
 
       // Verificar warmup desta instância (mesmo contrato que modo legado)
       const warmupInst = getWarmupState(instData.connected_at)
+      const jitteredInstMaxPerDay = Number.isFinite(warmupInst.maxPerDay)
+        ? jitterDailyCap(warmupInst.maxPerDay, config.instance_id, today)
+        : warmupInst.maxPerDay
 
       // Verificar sent_today desta instância em outras campanhas
       const { data: instSentOthers } = await supabase.rpc('get_instance_sent_today', {
@@ -582,7 +591,7 @@ Deno.serve(async (req) => {
       }
       const { count: instSentThisCampaign } = await instCountQuery
       const instTotalToday = (instSentThisCampaign ?? 0) + (typeof instSentOthers === 'number' ? instSentOthers : 0)
-      const instCapHit = Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= warmupInst.maxPerDay
+      const instCapHit = Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= jitteredInstMaxPerDay
 
       if (instCapHit) {
         if (config.on_limit_action === 'redistribute') {
@@ -615,7 +624,7 @@ Deno.serve(async (req) => {
       }
 
       // Claim de recipients para esta instância específica
-      const instDailyLimit = Number.isFinite(warmupInst.maxPerDay) ? warmupInst.maxPerDay : null
+      const instDailyLimit = Number.isFinite(warmupInst.maxPerDay) ? jitteredInstMaxPerDay : null
       const { data: claimedRowsMulti } = await supabase.rpc('claim_campaign_recipients', {
         p_campaign_id: campaign_id,
         p_batch_size: batchSize,
@@ -1704,7 +1713,7 @@ Deno.serve(async (req) => {
 
   // Verificar se atingiu limite diário neste lote
   const hitDailyLimit = (campaignDailyLimit !== null && newSentToday >= campaignDailyLimit)
-    || (Number.isFinite(warmup.maxPerDay) && (instanceSentToday + sent) >= warmup.maxPerDay)
+    || (Number.isFinite(warmup.maxPerDay) && (instanceSentToday + sent) >= jitteredMaxPerDay)
 
   if (pendingCount && pendingCount > 0) {
     if (hitDailyLimit) {
