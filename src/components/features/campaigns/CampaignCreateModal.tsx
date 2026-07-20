@@ -3116,6 +3116,16 @@ export function CampaignCreateModal({
                           </div>
                         </div>
 
+                        {/* Aviso: link/mídia na mensagem — pesa no spam score de leads frios */}
+                        {(/https?:\/\/|www\./i.test(activeBody) || mediaFile) && (
+                          <div className="flex items-start gap-2 py-2 border-t">
+                            <Warning size={13} className="text-amber-500 flex-shrink-0 mt-0.5" />
+                            <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-relaxed">
+                              Links e mídia na primeira mensagem aumentam o risco de spam/banimento. Considere enviar o link só depois da primeira resposta do lead.
+                            </p>
+                          </div>
+                        )}
+
                         {/* Encerramento automático */}
                         <div className="flex items-start justify-between py-2 border-t gap-3">
                           <div className="flex items-center gap-2">
