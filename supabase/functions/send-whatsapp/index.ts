@@ -508,6 +508,36 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Sentinela de engajamento (A5): se a campanha já enviou 30+ mensagens desde
+  // a última vez que a janela foi armada e nenhuma teve resposta, isso é um
+  // sinal forte de shadow-ban — pausa em vez de continuar queimando o número.
+  const { data: sentinelCampaign } = await supabase
+    .from('campaigns')
+    .select('sent_count, sentinel_baseline_sent')
+    .eq('id', campaign_id)
+    .single()
+  const sentSinceBaseline = (sentinelCampaign?.sent_count ?? 0) - (sentinelCampaign?.sentinel_baseline_sent ?? 0)
+  if (sentSinceBaseline >= 30) {
+    const { count: replyCount } = await supabase
+      .from('campaign_recipients')
+      .select('id', { count: 'exact', head: true })
+      .eq('campaign_id', campaign_id)
+      .not('replied_at', 'is', null)
+    if (!replyCount || replyCount === 0) {
+      await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'no_engagement' }).eq('id', campaign_id)
+      await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: `Campanha "${campaign.name}" pausada — nenhuma resposta em ${sentSinceBaseline} mensagens`,
+        body: `Taxa de resposta zero é um sinal forte de restrição silenciosa (shadow-ban) pelo WhatsApp/Meta. Revise a mensagem e a lista de leads antes de usar "Retomar".`,
+        type: 'warning',
+        link: `/campaigns/${campaign_id}`,
+      })
+      return new Response(JSON.stringify({ sent: 0, message: 'Paused — no engagement detected', paused: true }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+  }
+
   // Tamanho do lote: respeita velocidade e saldo diário restante
   const remainingToday = dailyLimit !== null ? dailyLimit - sentToday : Infinity
   const batchSize = Math.min(speedCfg.batchSize, remainingToday === Infinity ? speedCfg.batchSize : remainingToday)

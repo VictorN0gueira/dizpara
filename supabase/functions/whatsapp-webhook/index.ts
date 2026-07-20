@@ -277,7 +277,7 @@ async function handleMessages(
     // 2) recipient com step_id (sequência): filtra pela instância do step
     const { data: lastRecipientSimple } = await supabase
       .from('campaign_recipients')
-      .select('sent_at, campaign_id, campaigns!inner(id, campaign_type, whatsapp_instance_id)')
+      .select('id, sent_at, campaign_id, campaigns!inner(id, campaign_type, whatsapp_instance_id)')
       .eq('lead_id', leadId)
       .eq('campaigns.whatsapp_instance_id', instanceId)
       .is('step_id', null)
@@ -288,7 +288,7 @@ async function handleMessages(
 
     const { data: lastRecipientStep } = await supabase
       .from('campaign_recipients')
-      .select('sent_at, campaign_id, campaigns!inner(id, campaign_type), campaign_steps!inner(whatsapp_instance_id)')
+      .select('id, sent_at, campaign_id, campaigns!inner(id, campaign_type), campaign_steps!inner(whatsapp_instance_id)')
       .eq('lead_id', leadId)
       .eq('campaign_steps.whatsapp_instance_id', instanceId)
       .not('step_id', 'is', null)
@@ -298,11 +298,25 @@ async function handleMessages(
       .maybeSingle()
 
     // Determina qual recipient é mais recente entre os dois resultados
-    type RecipientSimple = { sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string } } | null
-    type RecipientStep   = { sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string } } | null
+    type RecipientSimple = { id?: string; sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string } } | null
+    type RecipientStep   = { id?: string; sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string } } | null
     const sentAtSimple = (lastRecipientSimple as RecipientSimple)?.sent_at ?? ''
     const sentAtStep   = (lastRecipientStep   as RecipientStep)?.sent_at   ?? ''
     const lastRecipient = sentAtSimple >= sentAtStep ? lastRecipientSimple : lastRecipientStep
+
+    // Sentinela de engajamento (A5): grava replied_at no recipient
+    // correspondente à resposta do lead — feito ANTES do early-continue de
+    // campanhas 'marketing' logo abaixo, pois são exatamente essas campanhas
+    // de disparo em massa que a sentinela protege contra shadow-ban.
+    const recipientId = (lastRecipient as { id?: string } | null)?.id ?? null
+    if (recipientId) {
+      supabase
+        .from('campaign_recipients')
+        .update({ replied_at: new Date().toISOString() })
+        .eq('id', recipientId)
+        .is('replied_at', null)
+        .then(() => {}, () => {})
+    }
 
     const isMarketingCampaign =
       (lastRecipient as { campaigns?: { campaign_type?: string } } | null)?.campaigns?.campaign_type === 'marketing'
