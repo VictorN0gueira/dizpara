@@ -106,9 +106,13 @@ BEGIN
     AND cr.sent_at >= (CURRENT_TIMESTAMP - INTERVAL '7 days');
 
   -- Taxa de resposta nos últimos 7 dias (novo — migration 263)
+  -- Ambos os lados filtrados por status='enviado' — sem isso, um recipient
+  -- com replied_at preenchido mas status != 'enviado' (não ocorre hoje via
+  -- WhatsApp, mas seria uma assimetria silenciosa) infla reply_rate_pct e
+  -- mascara exatamente o chip que este sinal deve capturar.
   SELECT
     COUNT(*) FILTER (WHERE cr.status = 'enviado'),
-    COUNT(*) FILTER (WHERE cr.replied_at IS NOT NULL)
+    COUNT(*) FILTER (WHERE cr.status = 'enviado' AND cr.replied_at IS NOT NULL)
   INTO v_sent_7d, v_replied_7d
   FROM campaign_recipients cr
   JOIN campaigns c ON c.id = cr.campaign_id
