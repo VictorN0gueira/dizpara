@@ -378,7 +378,7 @@ async function handleMessages(
     if (rawExternalId) {
       const remoteJid = msg.key?.remoteJid ?? ''
       const readDelayMs = 2000 + Math.floor(Math.random() * 6000)
-      ;(async () => {
+      const markAsReadTask = (async () => {
         await new Promise(r => setTimeout(r, readDelayMs))
         try {
           await fetch(`${EVO_URL}/chat/markMessageAsRead/${instanceName}`, {
@@ -392,7 +392,17 @@ async function handleMessages(
         } catch {
           // Best-effort — nunca deve afetar o processamento do webhook
         }
-      })().catch(() => {})
+      })()
+      // EdgeRuntime.waitUntil mantém o background task rodando após a
+      // resposta HTTP já ter sido enviada (sem isso, o runtime pode
+      // derrubar o isolate e matar o timer/fetch antes de completar).
+      // deno-lint-ignore no-explicit-any
+      const edgeRuntime = (globalThis as any).EdgeRuntime as { waitUntil?: (p: Promise<unknown>) => void } | undefined
+      if (edgeRuntime?.waitUntil) {
+        edgeRuntime.waitUntil(markAsReadTask)
+      } else {
+        markAsReadTask.catch(() => {})
+      }
     }
 
     // Busca mensagens das últimas 72h desta instância.
