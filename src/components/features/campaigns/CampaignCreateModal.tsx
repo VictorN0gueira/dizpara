@@ -38,6 +38,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
+import { InstanceHealthBadge } from '@/components/features/connections/InstanceHealthBadge'
 import { AiMessageGenerator } from './AiMessageGenerator'
 import { CampaignContactHealth } from './CampaignContactHealth'
 import { CAMPAIGN_TEMPLATES, TEMPLATE_CATEGORIES } from '@/data/campaignTemplates'
@@ -2104,19 +2105,24 @@ export function CampaignCreateModal({
 
                       {(whatsappInstances?.length ?? 0) <= 1 ? (
                         <>
-                          <CustomSelect
-                            value={watch('whatsapp_instance_id') ?? ''}
-                            onValueChange={v => {
-                              setValue('whatsapp_instance_id', v, { shouldValidate: true })
-                              setInstanceSplitEntries([{ id: crypto.randomUUID(), instance_id: v, split_pct: 100 }])
-                            }}
-                            placeholder="Selecione uma instância..."
-                            options={(whatsappInstances ?? []).map(i => ({
-                              value: i.id,
-                              label: i.instance_name,
-                              sublabel: i.phone_number ?? undefined,
-                            }))}
-                          />
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1">
+                              <CustomSelect
+                                value={watch('whatsapp_instance_id') ?? ''}
+                                onValueChange={v => {
+                                  setValue('whatsapp_instance_id', v, { shouldValidate: true })
+                                  setInstanceSplitEntries([{ id: crypto.randomUUID(), instance_id: v, split_pct: 100 }])
+                                }}
+                                placeholder="Selecione uma instância..."
+                                options={(whatsappInstances ?? []).map(i => ({
+                                  value: i.id,
+                                  label: i.instance_name,
+                                  sublabel: i.phone_number ?? undefined,
+                                }))}
+                              />
+                            </div>
+                            {_selectedInstanceId && <InstanceHealthBadge instanceId={_selectedInstanceId} />}
+                          </div>
                           {whatsappInstances?.length === 0 && (
                             <p className="text-xs text-amber-600">Nenhuma instância conectada. Configure em Conexões.</p>
                           )}
