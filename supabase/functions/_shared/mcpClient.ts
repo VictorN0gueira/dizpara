@@ -2,7 +2,8 @@
 // HTTP": JSON-RPC 2.0 via POST, resposta em JSON puro ou em um unico evento
 // SSE. Sem cache de sessao entre chamadas — cada chamada roda o handshake
 // completo (initialize -> notifications/initialized -> tools/list|tools/call)
-// do zero, coerente com uma Edge Function sem estado.
+// do zero, coerente com uma Edge Function sem estado. Mesmo principio se
+// aplica ao token OAuth (Task de auth): busca um novo a cada chamada.
 
 export type McpToolDef = {
   name: string
@@ -13,6 +14,16 @@ export type McpToolDef = {
 export type McpContentBlock = {
   type: string
   text?: string
+}
+
+export type McpAuthType = 'none' | 'bearer' | 'basic' | 'custom_headers' | 'oauth_client_credentials'
+
+export type McpServerAuth = {
+  authType: McpAuthType
+  secret?: string
+  oauthTokenUrl?: string
+  oauthClientId?: string
+  oauthScope?: string
 }
 
 export function parseJsonRpcResponse(
@@ -38,9 +49,58 @@ export function parseJsonRpcResponse(
   return { result: parsed.result }
 }
 
+async function fetchOAuthAccessToken(auth: McpServerAuth): Promise<string> {
+  if (!auth.secret || !auth.oauthTokenUrl || !auth.oauthClientId) {
+    throw new Error('Configuração OAuth incompleta (token URL, client ID ou client secret ausente)')
+  }
+  const { client_secret } = JSON.parse(auth.secret) as { client_secret: string }
+  const params = new URLSearchParams({
+    grant_type: 'client_credentials',
+    client_id: auth.oauthClientId,
+    client_secret,
+  })
+  if (auth.oauthScope) params.set('scope', auth.oauthScope)
+
+  const res = await fetch(auth.oauthTokenUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: params.toString(),
+  })
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '')
+    throw new Error(`Erro ao obter access token OAuth: ${res.status} ${errBody.slice(0, 300)}`)
+  }
+  const data = await res.json() as { access_token: string }
+  return data.access_token
+}
+
+export async function buildAuthHeaders(auth: McpServerAuth): Promise<Record<string, string>> {
+  if (auth.authType === 'none') return {}
+
+  if (auth.authType === 'bearer') {
+    return auth.secret ? { Authorization: `Bearer ${auth.secret}` } : {}
+  }
+
+  if (auth.authType === 'basic') {
+    return auth.secret ? { Authorization: `Basic ${btoa(auth.secret)}` } : {}
+  }
+
+  if (auth.authType === 'custom_headers') {
+    if (!auth.secret) return {}
+    const pairs = JSON.parse(auth.secret) as Array<{ name: string; value: string }>
+    const headers: Record<string, string> = {}
+    for (const pair of pairs) headers[pair.name] = pair.value
+    return headers
+  }
+
+  // oauth_client_credentials
+  const accessToken = await fetchOAuthAccessToken(auth)
+  return { Authorization: `Bearer ${accessToken}` }
+}
+
 async function mcpRequest(
   url: string,
-  token: string | undefined,
+  authHeaders: Record<string, string>,
   method: string,
   params: unknown,
   id: number | null,
@@ -49,8 +109,8 @@ async function mcpRequest(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept': 'application/json, text/event-stream',
+    ...authHeaders,
   }
-  if (token) headers['Authorization'] = `Bearer ${token}`
   if (sessionId) headers['Mcp-Session-Id'] = sessionId
 
   const body: Record<string, unknown> = { jsonrpc: '2.0', method, params: params ?? {} }
@@ -76,32 +136,34 @@ async function mcpRequest(
   return { result, sessionId: returnedSessionId }
 }
 
-async function mcpHandshake(url: string, token?: string): Promise<string | undefined> {
-  const initResult = await mcpRequest(url, token, 'initialize', {
+async function mcpHandshake(url: string, authHeaders: Record<string, string>): Promise<string | undefined> {
+  const initResult = await mcpRequest(url, authHeaders, 'initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
     clientInfo: { name: 'DizPara', version: '1.0.0' },
   }, 1)
   const sessionId = initResult.sessionId
-  await mcpRequest(url, token, 'notifications/initialized', {}, null, sessionId)
+  await mcpRequest(url, authHeaders, 'notifications/initialized', {}, null, sessionId)
   return sessionId
 }
 
-export async function mcpListTools(url: string, token?: string): Promise<McpToolDef[]> {
-  const sessionId = await mcpHandshake(url, token)
-  const { result } = await mcpRequest(url, token, 'tools/list', {}, 2, sessionId)
+export async function mcpListTools(url: string, auth: McpServerAuth): Promise<McpToolDef[]> {
+  const authHeaders = await buildAuthHeaders(auth)
+  const sessionId = await mcpHandshake(url, authHeaders)
+  const { result } = await mcpRequest(url, authHeaders, 'tools/list', {}, 2, sessionId)
   const tools = (result as { tools?: McpToolDef[] } | undefined)?.tools ?? []
   return tools
 }
 
 export async function mcpCallTool(
   url: string,
-  token: string | undefined,
+  auth: McpServerAuth,
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<McpContentBlock[]> {
-  const sessionId = await mcpHandshake(url, token)
-  const { result } = await mcpRequest(url, token, 'tools/call', { name: toolName, arguments: args }, 2, sessionId)
+  const authHeaders = await buildAuthHeaders(auth)
+  const sessionId = await mcpHandshake(url, authHeaders)
+  const { result } = await mcpRequest(url, authHeaders, 'tools/call', { name: toolName, arguments: args }, 2, sessionId)
   const content = (result as { content?: McpContentBlock[] } | undefined)?.content ?? []
   return content
 }

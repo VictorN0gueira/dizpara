@@ -36,3 +36,31 @@ Deno.test('parseJsonRpcResponse - SSE sem linha data: lança erro', () => {
   }
   assertEquals(threw, true)
 })
+
+import { buildAuthHeaders } from './mcpClient.ts'
+
+Deno.test('buildAuthHeaders - none não adiciona nenhum header', async () => {
+  const headers = await buildAuthHeaders({ authType: 'none' })
+  assertEquals(headers, {})
+})
+
+Deno.test('buildAuthHeaders - bearer monta Authorization Bearer', async () => {
+  const headers = await buildAuthHeaders({ authType: 'bearer', secret: 'meu-token' })
+  assertEquals(headers, { Authorization: 'Bearer meu-token' })
+})
+
+Deno.test('buildAuthHeaders - basic codifica usuário:senha em base64', async () => {
+  const headers = await buildAuthHeaders({ authType: 'basic', secret: 'user:pass' })
+  assertEquals(headers, { Authorization: `Basic ${btoa('user:pass')}` })
+})
+
+Deno.test('buildAuthHeaders - custom_headers aplica todos os pares do JSON', async () => {
+  const secret = JSON.stringify([{ name: 'X-Api-Key', value: 'abc123' }, { name: 'X-Client', value: 'dizpara' }])
+  const headers = await buildAuthHeaders({ authType: 'custom_headers', secret })
+  assertEquals(headers, { 'X-Api-Key': 'abc123', 'X-Client': 'dizpara' })
+})
+
+Deno.test('buildAuthHeaders - custom_headers sem secret retorna vazio', async () => {
+  const headers = await buildAuthHeaders({ authType: 'custom_headers' })
+  assertEquals(headers, {})
+})
