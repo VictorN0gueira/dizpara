@@ -13,6 +13,14 @@ const fieldCls = 'flex flex-col'
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
 
+const EMBEDDING_PROVIDERS = [
+  { key: 'openai', label: 'OpenAI' },
+  { key: 'gemini', label: 'Google Gemini' },
+  { key: 'groq', label: 'Groq' },
+  { key: 'openrouter', label: 'OpenRouter' },
+  { key: 'deepseek', label: 'DeepSeek' },
+]
+
 type KbDocument = { id: string; title: string; created_at: string; chunk_count: number }
 type KbCredential = { id: string; name: string }
 
@@ -22,6 +30,7 @@ export function KnowledgeBaseSection() {
   const [showForm, setShowForm] = useState(false)
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
+  const [provider, setProvider] = useState('')
   const [credentialId, setCredentialId] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
@@ -32,19 +41,41 @@ export function KnowledgeBaseSection() {
   const [savingCred, setSavingCred] = useState(false)
   const [apiKeyFieldId] = useState(() => `kb-api-key-${crypto.randomUUID()}`)
 
+  const { data: lockedProvider } = useQuery<string | null>({
+    queryKey: ['kb-locked-provider', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('knowledge_base_documents')
+        .select('embedding_provider')
+        .eq('org_id', org!.id)
+        .limit(1)
+      if (error) throw error
+      const rows = (data ?? []) as unknown as Array<{ embedding_provider: string }>
+      return rows.length > 0 ? rows[0].embedding_provider : null
+    },
+    enabled: !!org?.id,
+  })
+
+  const selectedProvider = lockedProvider ?? provider
+
+  function handleProviderChange(providerKey: string) {
+    setProvider(providerKey)
+    setCredentialId('')
+  }
+
   const { data: credentials = [], refetch: refetchCredentials } = useQuery<KbCredential[]>({
-    queryKey: ['ai-credentials', org?.id, 'openai'],
+    queryKey: ['ai-credentials', org?.id, selectedProvider],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('ai_agent_credentials')
         .select('id, name')
         .eq('org_id', org!.id)
-        .eq('provider', 'openai')
+        .eq('provider', selectedProvider)
         .order('name')
       if (error) throw error
       return data ?? []
     },
-    enabled: !!org?.id,
+    enabled: !!org?.id && !!selectedProvider,
   })
 
   async function handleSaveCredential() {
@@ -73,7 +104,7 @@ export function KnowledgeBaseSection() {
       const res = await fetch(`${SUPABASE_URL}/functions/v1/save-ai-credential`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: 'openai', name: credName.trim(), api_key: apiKeyValue }),
+        body: JSON.stringify({ provider: selectedProvider, name: credName.trim(), api_key: apiKeyValue }),
       })
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string }
@@ -148,6 +179,7 @@ export function KnowledgeBaseSection() {
       setCredentialId('')
       setShowForm(false)
       qc.invalidateQueries({ queryKey: ['kb-documents', org?.id] })
+      qc.invalidateQueries({ queryKey: ['kb-locked-provider', org?.id] })
     } catch {
       toast.error('Erro de conexão ao processar documento')
     } finally {
@@ -162,6 +194,7 @@ export function KnowledgeBaseSection() {
       return
     }
     qc.invalidateQueries({ queryKey: ['kb-documents', org?.id] })
+    qc.invalidateQueries({ queryKey: ['kb-locked-provider', org?.id] })
   }
 
   return (
@@ -196,91 +229,117 @@ export function KnowledgeBaseSection() {
             rows={8}
             className="w-full px-3 py-2 text-sm rounded-lg border"
           />
+
           <div className={fieldCls}>
-            <label className={labelCls}>Credencial OpenAI</label>
-            {credentials.length > 0 ? (
+            <label className={labelCls}>Provedor de embeddings</label>
+            {lockedProvider ? (
+              <>
+                <div className="text-xs px-3 py-2 rounded-lg border bg-slate-50 text-slate-600">
+                  {EMBEDDING_PROVIDERS.find((p) => p.key === lockedProvider)?.label ?? lockedProvider}
+                </div>
+                <p className="text-[10px] text-amber-600 mt-1">
+                  Esta organização já tem documentos usando este provider. Apague todos pra trocar.
+                </p>
+              </>
+            ) : (
               <CustomSelect
-                value={credentialId}
-                onValueChange={setCredentialId}
-                options={credentials.map((c) => ({ value: c.id, label: c.name }))}
-                placeholder="Selecionar credencial OpenAI…"
+                value={selectedProvider}
+                onValueChange={handleProviderChange}
+                options={EMBEDDING_PROVIDERS.map((p) => ({ value: p.key, label: p.label }))}
+                placeholder="Selecionar provedor…"
                 size="sm"
               />
-            ) : (
-              <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2">
-                Nenhuma credencial OpenAI cadastrada.
-              </p>
-            )}
-
-            {!showAddCred && (
-              <button
-                type="button"
-                onClick={() => setShowAddCred(true)}
-                className="mt-1.5 text-xs text-blue-600 hover:text-blue-800 self-start"
-              >
-                + Adicionar credencial
-              </button>
-            )}
-
-            {showAddCred && (
-              <div className="mt-2 flex flex-col gap-2 border border-slate-200 rounded-lg p-3 bg-slate-50">
-                <div className={fieldCls}>
-                  <label className={labelCls}>Nome da credencial</label>
-                  <input
-                    className={inputCls}
-                    type="text"
-                    placeholder="Ex.: Minha chave OpenAI"
-                    value={credName}
-                    onChange={(e) => setCredName(e.target.value)}
-                  />
-                </div>
-                <div className={fieldCls}>
-                  <label className={labelCls}>Chave de API</label>
-                  <div className="relative">
-                    <input
-                      id={apiKeyFieldId}
-                      className={`${inputCls} pr-10`}
-                      type={apiKeyVisible ? 'text' : 'password'}
-                      placeholder="sk-…"
-                      autoComplete="off"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setApiKeyVisible((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                      aria-label={apiKeyVisible ? 'Ocultar chave' : 'Mostrar chave'}
-                    >
-                      {apiKeyVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
-                    </button>
-                  </div>
-                  <p className="flex items-center gap-1 mt-1 text-[11px] text-slate-400">
-                    <Lock size={11} />
-                    Chave armazenada com segurança (Vault). Nunca aparece nos logs.
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSaveCredential}
-                    disabled={savingCred}
-                    className="flex-1 text-xs bg-blue-600 text-white rounded-lg py-1.5 hover:bg-blue-700 disabled:opacity-50 transition-colors"
-                  >
-                    {savingCred ? 'Salvando…' : 'Salvar'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAddCred(false)
-                      setCredName('')
-                    }}
-                    className="flex-1 text-xs border border-slate-200 rounded-lg py-1.5 hover:bg-slate-100 transition-colors"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              </div>
             )}
           </div>
+
+          {selectedProvider && (
+            <div className={fieldCls}>
+              <label className={labelCls}>Credencial</label>
+              {credentials.length > 0 ? (
+                <CustomSelect
+                  value={credentialId}
+                  onValueChange={setCredentialId}
+                  options={credentials.map((c) => ({ value: c.id, label: c.name }))}
+                  placeholder="Selecionar credencial…"
+                  size="sm"
+                />
+              ) : (
+                <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2">
+                  Nenhuma credencial cadastrada para este provedor.
+                </p>
+              )}
+
+              {!showAddCred && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddCred(true)}
+                  className="mt-1.5 text-xs text-blue-600 hover:text-blue-800 self-start"
+                >
+                  + Adicionar credencial
+                </button>
+              )}
+
+              {showAddCred && (
+                <div className="mt-2 flex flex-col gap-2 border border-slate-200 rounded-lg p-3 bg-slate-50">
+                  <div className={fieldCls}>
+                    <label className={labelCls}>Nome da credencial</label>
+                    <input
+                      className={inputCls}
+                      type="text"
+                      placeholder="Ex.: Minha chave OpenAI"
+                      value={credName}
+                      onChange={(e) => setCredName(e.target.value)}
+                    />
+                  </div>
+                  <div className={fieldCls}>
+                    <label className={labelCls}>Chave de API</label>
+                    <div className="relative">
+                      <input
+                        id={apiKeyFieldId}
+                        className={`${inputCls} pr-10`}
+                        type={apiKeyVisible ? 'text' : 'password'}
+                        placeholder="sk-…"
+                        autoComplete="off"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setApiKeyVisible((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        aria-label={apiKeyVisible ? 'Ocultar chave' : 'Mostrar chave'}
+                      >
+                        {apiKeyVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                    <p className="flex items-center gap-1 mt-1 text-[11px] text-slate-400">
+                      <Lock size={11} />
+                      Chave armazenada com segurança (Vault). Nunca aparece nos logs.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveCredential}
+                      disabled={savingCred}
+                      className="flex-1 text-xs bg-blue-600 text-white rounded-lg py-1.5 hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                    >
+                      {savingCred ? 'Salvando…' : 'Salvar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddCred(false)
+                        setCredName('')
+                      }}
+                      className="flex-1 text-xs border border-slate-200 rounded-lg py-1.5 hover:bg-slate-100 transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             onClick={handleSave}
             disabled={isSaving}

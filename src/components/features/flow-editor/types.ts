@@ -475,6 +475,7 @@ export type CalculatorToolPayload = {
 export type KnowledgeBaseToolPayload = {
   tool_name?: string
   tool_description?: string
+  provider?: string
   credential_id?: string
 }
 
