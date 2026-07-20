@@ -10,6 +10,7 @@ import { AiAgentConfigPanel } from './AiAgentConfigPanel'
 import { LlmModelConfigPanel } from './LlmModelConfigPanel'
 import { HttpToolConfigPanel } from './HttpToolConfigPanel'
 import { KnowledgeBaseToolConfigPanel } from './KnowledgeBaseToolConfigPanel'
+import { McpToolConfigPanel } from './McpToolConfigPanel'
 import { SimpleMemoryConfigPanel } from './SimpleMemoryConfigPanel'
 import { TestNodeModal } from './TestNodeModal'
 import {
@@ -20,6 +21,7 @@ import {
   type LeadOperation,
   type IfOperator,
   type KnowledgeBaseToolPayload,
+  type McpToolPayload,
   TRIGGER_NODES,
   ACTION_RESOURCES,
   LEAD_FIELDS,
@@ -493,6 +495,18 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
             <KnowledgeBaseToolConfigPanel
               nodeId={id}
               payload={(data as Record<string, unknown>)?.payload as KnowledgeBaseToolPayload ?? {}}
+              orgId={orgId}
+              onChangeData={onChangeData}
+            />
+          </div>
+        )}
+
+        {/* ---- MCP TOOL node — servidor + ferramenta remota ---- */}
+        {type === 'mcp_tool' && (
+          <div className="p-4">
+            <McpToolConfigPanel
+              nodeId={id}
+              payload={(data as Record<string, unknown>)?.payload as McpToolPayload ?? {}}
               orgId={orgId}
               onChangeData={onChangeData}
             />

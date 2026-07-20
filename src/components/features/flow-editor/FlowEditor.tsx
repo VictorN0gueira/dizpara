@@ -23,6 +23,7 @@ import { LlmModelNode } from './nodes/LlmModelNode'
 import { HttpToolNode } from './nodes/HttpToolNode'
 import { CalculatorToolNode } from './nodes/CalculatorToolNode'
 import { KnowledgeBaseToolNode } from './nodes/KnowledgeBaseToolNode'
+import { McpToolNode } from './nodes/McpToolNode'
 import { SimpleMemoryNode } from './nodes/SimpleMemoryNode'
 import { IfNode } from './nodes/IfNode'
 import { SwitchNode } from './nodes/SwitchNode'
@@ -67,6 +68,7 @@ const NODE_TYPES = {
   http_tool: HttpToolNode,
   calculator_tool: CalculatorToolNode,
   knowledge_base_tool: KnowledgeBaseToolNode,
+  mcp_tool: McpToolNode,
   simple_memory: SimpleMemoryNode,
   // Logic
   logic_if: IfNode,
@@ -475,6 +477,17 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
       }
       edgeSourceHandle = 'tool-out'
       edgeColor = '#22c55e'
+    } else if (portType === 'tools' && provider === 'mcp') {
+      newNodeType = 'mcp_tool'
+      newNodeData = {
+        label: 'MCP',
+        payload: {
+          tool_name: 'mcp',
+          tool_description: 'Chama uma ferramenta de um servidor MCP externo',
+        },
+      }
+      edgeSourceHandle = 'tool-out'
+      edgeColor = '#8b5cf6'
     } else if (portType === 'memory' && provider === 'simple_memory') {
       newNodeType = 'simple_memory'
       newNodeData = {

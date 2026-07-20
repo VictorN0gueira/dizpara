@@ -108,7 +108,7 @@ export type ActionOperation =
 // Tipos de nodes lógicos
 export type LogicNodeType = 'logic_if' | 'logic_switch' | 'logic_delay'
 
-export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | 'llm_model' | 'http_tool' | 'calculator_tool' | 'knowledge_base_tool' | 'simple_memory' | LogicNodeType
+export type FlowNodeType = TriggerNodeType | 'action' | 'ai_agent' | 'llm_model' | 'http_tool' | 'calculator_tool' | 'knowledge_base_tool' | 'mcp_tool' | 'simple_memory' | LogicNodeType
 
 // ============================================================
 // Dados específicos por tipo de node
@@ -187,6 +187,10 @@ export interface KnowledgeBaseToolNodeData {
   label: string
   payload: KnowledgeBaseToolPayload
 }
+export interface McpToolNodeData {
+  label: string
+  payload: McpToolPayload
+}
 export interface SimpleMemoryNodeData {
   label: string
   payload: SimpleMemoryPayload
@@ -200,6 +204,7 @@ export type FlowNodeData =
   | HttpToolNodeData
   | CalculatorToolNodeData
   | KnowledgeBaseToolNodeData
+  | McpToolNodeData
   | SimpleMemoryNodeData
   | IfNodeData
   | SwitchNodeData
@@ -471,4 +476,12 @@ export type KnowledgeBaseToolPayload = {
   tool_name?: string
   tool_description?: string
   credential_id?: string
+}
+
+export type McpToolPayload = {
+  tool_name?: string
+  tool_description?: string
+  mcp_server_id?: string
+  mcp_tool_name?: string
+  mcp_input_schema?: Record<string, unknown>
 }
