@@ -946,6 +946,23 @@ export async function executeKnowledgeBaseTool(
       .single()
     if (!credential) return JSON.stringify({ error: 'Credencial da base de conhecimento não encontrada' })
 
+    // Confirma que a credencial configurada nesta ferramenta usa o mesmo
+    // provider já travado pra organização (embeddings de dimensões
+    // diferentes não são comparáveis — sem essa checagem, um nó com
+    // credencial de um provider antigo geraria um vetor incompatível e a
+    // busca voltaria silenciosamente vazia, sem nenhum erro visível).
+    const { data: existingDocs } = await supabase
+      .from('knowledge_base_documents')
+      .select('embedding_provider')
+      .eq('org_id', orgId)
+      .limit(1)
+    const lockedProvider = existingDocs && existingDocs.length > 0 ? existingDocs[0].embedding_provider : null
+    if (lockedProvider && lockedProvider !== credential.provider) {
+      return JSON.stringify({
+        error: `A credencial desta ferramenta usa o provider "${credential.provider}", mas a organização já está travada em "${lockedProvider}". Reconfigure a ferramenta com uma credencial de "${lockedProvider}".`,
+      })
+    }
+
     const { data: apiKey } = await supabase.rpc('get_ai_agent_key', {
       p_credential_id: tool.payload.credential_id,
       p_org_id: orgId,
