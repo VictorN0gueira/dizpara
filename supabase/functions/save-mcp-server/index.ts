@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { validateAuthFields, buildVaultSecretValue, type AuthFields } from './authValidation.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -49,7 +50,7 @@ Deno.serve(async (req: Request) => {
   }
   const orgId: string = profile.org_id
 
-  let body: { name?: unknown; url?: unknown; auth_token?: unknown }
+  let body: Record<string, unknown>
   try {
     body = await req.json()
   } catch {
@@ -58,7 +59,7 @@ Deno.serve(async (req: Request) => {
 
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   const url = typeof body.url === 'string' ? body.url.trim() : ''
-  const authToken = typeof body.auth_token === 'string' ? body.auth_token : ''
+  const authType = typeof body.auth_type === 'string' ? body.auth_type : 'none'
 
   if (!name || name.length > 80) {
     return json({ error: 'O campo "name" deve ter entre 1 e 80 caracteres' }, 400, origin)
@@ -75,18 +76,35 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'URL inválida' }, 400, origin)
   }
 
+  const authFields: AuthFields = {
+    auth_type: authType as AuthFields['auth_type'],
+    bearer_token: typeof body.bearer_token === 'string' ? body.bearer_token : undefined,
+    basic_username: typeof body.basic_username === 'string' ? body.basic_username : undefined,
+    basic_password: typeof body.basic_password === 'string' ? body.basic_password : undefined,
+    custom_headers: Array.isArray(body.custom_headers) ? body.custom_headers : undefined,
+    oauth_client_id: typeof body.oauth_client_id === 'string' ? body.oauth_client_id : undefined,
+    oauth_client_secret: typeof body.oauth_client_secret === 'string' ? body.oauth_client_secret : undefined,
+    oauth_token_url: typeof body.oauth_token_url === 'string' ? body.oauth_token_url : undefined,
+    oauth_scope: typeof body.oauth_scope === 'string' ? body.oauth_scope : undefined,
+  }
+
+  const validation = validateAuthFields(authFields)
+  if (!validation.valid) return json({ error: validation.error }, 400, origin)
+
+  const secretValue = buildVaultSecretValue(authFields)
+
   let vaultSecretId: string | null = null
-  if (authToken.trim()) {
+  if (secretValue) {
     const vaultSecretName = `mcp_${orgId}_${Date.now()}`
     const { data: secretId, error: vaultErr } = await supabase
       .rpc('create_ai_vault_secret', {
-        p_secret: authToken,
+        p_secret: secretValue,
         p_name: vaultSecretName,
-        p_description: `MCP server token: ${name} — org ${orgId}`,
+        p_description: `MCP server auth (${authType}): ${name} — org ${orgId}`,
       })
     if (vaultErr || !secretId) {
       console.error('[save-mcp-server] vault error:', vaultErr?.message)
-      return json({ error: 'Erro ao armazenar o token de autenticação' }, 500, origin)
+      return json({ error: 'Erro ao armazenar as credenciais de autenticação' }, 500, origin)
     }
     vaultSecretId = secretId as string
   }
@@ -98,7 +116,11 @@ Deno.serve(async (req: Request) => {
       created_by: user.id,
       name,
       url,
+      auth_type: authType,
       vault_secret_id: vaultSecretId,
+      oauth_token_url: authFields.oauth_token_url ?? null,
+      oauth_client_id: authFields.oauth_client_id ?? null,
+      oauth_scope: authFields.oauth_scope ?? null,
     })
     .select('id')
     .single()
