@@ -75,6 +75,37 @@ function calcNextBatchAt(baseMs: number, addRandom: boolean): Date {
   return new Date(Date.now() + baseMs + jitter)
 }
 
+// Pausa de descanso: a cada 20-30 envios (threshold rolado por campanha na
+// primeira vez que é usado), agenda um descanso de 15-30min via
+// next_batch_at. Simula um padrão de uso mais humano do que um fluxo
+// contínuo e ininterrupto de mensagens o dia inteiro.
+// Retorna true se agendou um descanso (o chamador deve parar de processar
+// mais lotes nesta invocação).
+async function maybeScheduleRest(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  campaignId: string,
+  sendsSinceRest: number,
+  restThreshold: number | null,
+): Promise<boolean> {
+  const threshold = restThreshold ?? (20 + Math.floor(Math.random() * 11)) // 20-30
+  if (sendsSinceRest < threshold) {
+    if (restThreshold === null) {
+      // Primeira vez: persiste o threshold rolado para não recalcular diferente a cada invocação
+      await supabase.from('campaigns').update({ rest_threshold: threshold }).eq('id', campaignId)
+    }
+    return false
+  }
+  const restMs = (15 + Math.floor(Math.random() * 16)) * 60_000 // 15-30 min
+  const nextAt = new Date(Date.now() + restMs)
+  await supabase.from('campaigns').update({
+    next_batch_at: nextAt.toISOString(),
+    sends_since_rest: 0,
+    rest_threshold: null, // re-rola no próximo ciclo
+  }).eq('id', campaignId)
+  return true
+}
+
 // Calcula o próximo início de horário comercial em UTC para agendamento via next_batch_at.
 // BRT é UTC-3, então sh:sm BRT = (sh+3):sm UTC no mesmo dia BRT.
 function calcNextWorkStart(start: string): Date {
@@ -1105,7 +1136,17 @@ Deno.serve(async (req) => {
       }
     } else if ((activeConfigCount ?? 0) > 0) {
       // Ainda há instâncias ativas e leads pendentes — agendar próximo lote
-      if (speedCfg.baseMs > LONG_DELAY_THRESHOLD_MS) {
+      const { data: restCampaignMulti } = await supabase
+        .from('campaigns')
+        .select('sends_since_rest, rest_threshold')
+        .eq('id', campaign_id)
+        .single()
+      const tookRestMulti = restCampaignMulti
+        ? await maybeScheduleRest(supabase, campaign_id, restCampaignMulti.sends_since_rest ?? 0, restCampaignMulti.rest_threshold ?? null)
+        : false
+      if (tookRestMulti) {
+        console.log('[send-whatsapp/multi] pausa de descanso agendada')
+      } else if (speedCfg.baseMs > LONG_DELAY_THRESHOLD_MS) {
         const nextAt = calcNextBatchAt(speedCfg.baseMs, randomInterval)
         await supabase.from('campaigns').update({
           next_batch_at: nextAt.toISOString(),
@@ -1759,6 +1800,17 @@ Deno.serve(async (req) => {
         type: 'info',
         link: `/campaigns/${campaign_id}`,
       })
+    } else if (await (async () => {
+      const { data: restCampaignLegacy } = await supabase
+        .from('campaigns')
+        .select('sends_since_rest, rest_threshold')
+        .eq('id', campaign_id)
+        .single()
+      return restCampaignLegacy
+        ? maybeScheduleRest(supabase, campaign_id, restCampaignLegacy.sends_since_rest ?? 0, restCampaignLegacy.rest_threshold ?? null)
+        : false
+    })()) {
+      console.log('[send-whatsapp] pausa de descanso agendada')
     } else {
       // Mais mensagens para enviar → encadear próxima invocação.
       // Budget breakdown for lento + randomInterval=true (worst case):
