@@ -243,6 +243,7 @@ export function KnowledgeBaseSection() {
       })
       const json = await res.json()
       if (!res.ok) {
+        if (storagePath) await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
         toast.error(json.error ?? 'Erro ao processar documento')
         return
       }
@@ -269,7 +270,10 @@ export function KnowledgeBaseSection() {
       return
     }
     if (storagePath) {
-      await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
+      const { error: storageErr } = await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
+      if (storageErr) {
+        toast.error('Documento apagado, mas o arquivo original pode ter ficado no armazenamento')
+      }
     }
     qc.invalidateQueries({ queryKey: ['kb-documents', org?.id] })
     qc.invalidateQueries({ queryKey: ['kb-locked-provider', org?.id] })
@@ -281,7 +285,7 @@ export function KnowledgeBaseSection() {
       toast.error('Erro ao gerar link de download')
       return
     }
-    window.open(data.signedUrl, '_blank')
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
   }
 
   return (
