@@ -501,9 +501,12 @@ export function CampaignCreateModal({
 
   // Anti-ban settings
   const [sendSpeed, setSendSpeed] = useState<SendSpeed>(prefill?.send_speed ?? 'medio')
-  const [dailyLimitEnabled, setDailyLimitEnabled] = useState(prefill?.daily_limit != null)
+  // Defaults mais seguros: limite diário e intervalo aleatório ativos por padrão
+  // em campanha nova (sem prefill) — reduz o risco de banimento sem exigir que
+  // o usuário conheça as boas práticas anti-ban de antemão.
+  const [dailyLimitEnabled, setDailyLimitEnabled] = useState(prefill ? prefill.daily_limit != null : true)
   const [dailyLimit, setDailyLimit] = useState(prefill?.daily_limit ?? 100)
-  const [randomInterval, setRandomInterval] = useState(prefill?.random_interval ?? false)
+  const [randomInterval, setRandomInterval] = useState(prefill?.random_interval ?? true)
   const [workHoursEnabled, setWorkHoursEnabled] = useState(prefill ? prefill.work_hours_start != null : true)
   const [workHoursStart, setWorkHoursStart] = useState(prefill?.work_hours_start ?? '08:00')
   const [workHoursEnd, setWorkHoursEnd] = useState(prefill?.work_hours_end ?? '18:00')
