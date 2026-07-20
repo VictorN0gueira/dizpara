@@ -639,7 +639,7 @@ export interface DbAiAgentCredential {
   created_by: string | null
   provider: 'anthropic' | 'openai' | 'gemini' | 'groq' | 'openrouter' | 'deepseek' | 'grok'
   name: string
-  vault_key: string
+  vault_secret_id: string
   created_at: string
 }
 

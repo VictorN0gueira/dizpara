@@ -17,7 +17,7 @@ export function KnowledgeBaseToolConfigPanel({ nodeId, payload, orgId, onChangeD
     queryFn: async () => {
       const { data, error } = await supabase
         .from('ai_agent_credentials')
-        .select('id, org_id, created_by, provider, name, vault_key, created_at')
+        .select('id, org_id, created_by, provider, name, vault_secret_id, created_at')
         .eq('org_id', orgId!)
         .eq('provider', 'openai')
         .order('name')

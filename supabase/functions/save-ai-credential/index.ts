@@ -122,15 +122,15 @@ Deno.serve(async (req: Request) => {
   }
 
   // ── 6. Inserir metadados na tabela ai_agent_credentials ───────────────────
-  // A API key nunca é salva aqui — vault_key armazena o nome do secret no Vault
+  // A API key nunca é salva aqui — vault_secret_id armazena o UUID do secret no Vault
   const { data: cred, error: insertErr } = await supabase
     .from('ai_agent_credentials')
     .insert({
-      org_id:     orgId,
-      created_by: user.id,
+      org_id:          orgId,
+      created_by:      user.id,
       provider,
       name,
-      vault_key:  vaultSecretName,
+      vault_secret_id: vaultSecretId,
     })
     .select('id')
     .single()
