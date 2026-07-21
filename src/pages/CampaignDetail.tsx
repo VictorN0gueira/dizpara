@@ -40,6 +40,7 @@ import { Progress } from '@/components/ui/progress'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { getWarmupState } from '@/lib/warmup'
+import { buildReplyCurveData, computeAvgReplyTimeHours } from '@/lib/replyCurve'
 import { CampaignTimeline } from '@/components/campaigns/CampaignTimeline'
 import { CampaignSummaryCard } from '@/components/campaigns/CampaignSummaryCard'
 import { toast } from 'sonner'
@@ -47,6 +48,7 @@ import { toast } from 'sonner'
 const BatchSentChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.BatchSentChart })))
 const EmailFunnelChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.EmailFunnelChart })))
 const ErrorBreakdownChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.ErrorBreakdownChart })))
+const ReplyCurveChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.ReplyCurveChart })))
 
 // Erros permanentes — não adianta reenviar (número/email não vai aceitar)
 const PERMANENT_ERRORS = new Set([
@@ -636,6 +638,9 @@ export default function CampaignDetailPage() {
     const toneColorMap: Record<string, string> = { red: '#ef4444', orange: '#f97316', amber: '#f59e0b', zinc: '#71717a' }
     return { label: meta.label, count: row.count, color: toneColorMap[meta.tone] ?? '#71717a' }
   })
+
+  const replyCurveData = !isEmail ? buildReplyCurveData(recipients ?? [], campaign?.started_at ?? null) : []
+  const avgReplyTimeHours = !isEmail ? computeAvgReplyTimeHours(recipients ?? []) : null
 
   // ── Funções de edição de distribuição multi-instância ────────────────────
 
@@ -1428,6 +1433,22 @@ export default function CampaignDetailPage() {
           <h3 className="text-sm font-semibold mb-3">Falhas por tipo de erro</h3>
           <Suspense fallback={<div className="h-[120px]" />}>
             <ErrorBreakdownChart data={errorBreakdownChartData} />
+          </Suspense>
+        </div>
+      )}
+
+      {!isEmail && replyCurveData.length > 0 && (
+        <div className="bg-card border rounded-xl p-4">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h3 className="text-sm font-semibold">Curva de respostas</h3>
+            {avgReplyTimeHours !== null && (
+              <span className="text-xs text-muted-foreground">
+                Tempo médio até resposta: <strong className="text-foreground">{avgReplyTimeHours}h</strong>
+              </span>
+            )}
+          </div>
+          <Suspense fallback={<div className="h-[160px]" />}>
+            <ReplyCurveChart data={replyCurveData} />
           </Suspense>
         </div>
       )}
