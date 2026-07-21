@@ -41,6 +41,7 @@ import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { getWarmupState } from '@/lib/warmup'
 import { CampaignTimeline } from '@/components/campaigns/CampaignTimeline'
+import { CampaignSummaryCard } from '@/components/campaigns/CampaignSummaryCard'
 import { toast } from 'sonner'
 
 const BatchSentChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.BatchSentChart })))
@@ -956,6 +957,14 @@ export default function CampaignDetailPage() {
           </div>
         ))}
       </div>
+
+      <CampaignSummaryCard
+        campaign={campaign}
+        recipients={recipients ?? []}
+        variantStats={variantStats}
+        failedByKind={failedByKind}
+        isAdmin={isAdmin}
+      />
 
       {/* Conexões ativas — exibido apenas quando multi-instância está configurado */}
       {isMultiInstance && instanceConfigs && instanceConfigs.length > 0 && (
