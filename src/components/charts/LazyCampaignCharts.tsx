@@ -78,3 +78,28 @@ export function ErrorBreakdownChart({ data }: ErrorBreakdownChartProps) {
     </ResponsiveContainer>
   )
 }
+
+interface ReplyCurveChartProps {
+  data: { hour: number; replies: number }[]
+}
+
+export function ReplyCurveChart({ data }: ReplyCurveChartProps) {
+  const chartData = data.map(p => ({ ...p, label: `${p.hour}h` }))
+  return (
+    <ResponsiveContainer width="100%" height={160}>
+      <AreaChart data={chartData} margin={{ top: 5, right: 5, bottom: 0, left: -25 }}>
+        <defs>
+          <linearGradient id="gradReplies" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.25} />
+            <stop offset="95%" stopColor="#06b6d4" stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+        <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} />
+        <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} allowDecimals={false} />
+        <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 10, fontSize: 12 }} />
+        <Area type="monotone" dataKey="replies" stroke="#06b6d4" strokeWidth={2} fill="url(#gradReplies)" name="Respostas" />
+      </AreaChart>
+    </ResponsiveContainer>
+  )
+}
