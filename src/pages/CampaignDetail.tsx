@@ -40,6 +40,7 @@ import { Progress } from '@/components/ui/progress'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { getWarmupState } from '@/lib/warmup'
+import { CampaignTimeline } from '@/components/campaigns/CampaignTimeline'
 import { toast } from 'sonner'
 
 // Erros permanentes — não adianta reenviar (número/email não vai aceitar)
@@ -47,7 +48,7 @@ const PERMANENT_ERRORS = new Set([
   'invalid_number', 'invalid_format', 'missing_phone',
   'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
 ])
-import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction } from '@/types/database'
+import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null } | null
@@ -283,6 +284,20 @@ export default function CampaignDetailPage() {
         () => {
           // Novos recipients inseridos pelo advance-sequence — recarrega lista
           qc.invalidateQueries({ queryKey: ['campaign-recipients', id] })
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'campaign_events',
+          filter: `campaign_id=eq.${id}`,
+        },
+        (payload) => {
+          qc.setQueryData<DbCampaignEvent[]>(['campaign-events', id], (old) =>
+            old ? [payload.new as DbCampaignEvent, ...old] : old
+          )
         }
       )
       .subscribe()
@@ -1326,6 +1341,8 @@ export default function CampaignDetailPage() {
           </div>
         </div>
       )}
+
+      <CampaignTimeline campaignId={id!} />
 
       {/* ── Banner de progresso em tempo real (somente WhatsApp em andamento) ── */}
       {campaign.status === 'enviando' && !isEmail && (
