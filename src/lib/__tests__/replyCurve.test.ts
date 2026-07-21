@@ -30,6 +30,32 @@ describe('buildReplyCurveData', () => {
     const recipients = [{ replied_at: '2026-01-01T09:00:00Z' }]
     expect(buildReplyCurveData(recipients, startedAt)).toEqual([])
   })
+
+  it('ignora replied_at inválida (não parseável) misturada com válida', () => {
+    const startedAt = '2026-01-01T10:00:00Z'
+    const recipients = [
+      { replied_at: 'data-invalida' }, // ignored
+      { replied_at: '2026-01-01T10:30:00Z' }, // hora 0
+    ]
+    expect(buildReplyCurveData(recipients, startedAt)).toEqual([
+      { hour: 0, replies: 1 },
+    ])
+  })
+
+  it('limita loop a MAX_HOURS (90 dias) para evitar alocação não limitada', () => {
+    const startedAt = '2026-01-01T00:00:00Z'
+    const recipients = [
+      { replied_at: '2026-01-01T01:00:00Z' }, // hora 1
+      { replied_at: '2026-04-01T00:00:00Z' }, // exactly 2160 hours (90 days) later
+      { replied_at: '2026-06-01T00:00:00Z' }, // way beyond cap, should be capped at 2160
+    ]
+    const result = buildReplyCurveData(recipients, startedAt)
+    // Should cap at MAX_HOURS = 2160, so we have hours 0, 1, ..., 2160 = 2161 points
+    expect(result[0]).toEqual({ hour: 0, replies: 0 })
+    expect(result[1]).toEqual({ hour: 1, replies: 1 })
+    expect(result[result.length - 1]).toEqual({ hour: 2160, replies: 2 }) // 2 recipients at hour 2160 (one at cap, one beyond)
+    expect(result.length).toBe(2161) // 0 to 2160 inclusive
+  })
 })
 
 describe('computeAvgReplyTimeHours', () => {
@@ -37,7 +63,7 @@ describe('computeAvgReplyTimeHours', () => {
     expect(computeAvgReplyTimeHours([{ sent_at: null, replied_at: null }])).toBeNull()
   })
 
-  it('calcula a média em horas, arredondada em 1 casa decimal', () => {
+  it('calcula a média em horas, arredondada em 2 casas decimais', () => {
     const recipients = [
       { sent_at: '2026-01-01T10:00:00Z', replied_at: '2026-01-01T11:00:00Z' }, // 1h
       { sent_at: '2026-01-01T10:00:00Z', replied_at: '2026-01-01T13:30:00Z' }, // 3.5h
@@ -50,6 +76,23 @@ describe('computeAvgReplyTimeHours', () => {
       { sent_at: '2026-01-01T10:00:00Z', replied_at: '2026-01-01T11:00:00Z' }, // 1h
       { sent_at: null, replied_at: '2026-01-01T11:00:00Z' },
       { sent_at: '2026-01-01T10:00:00Z', replied_at: null },
+    ]
+    expect(computeAvgReplyTimeHours(recipients)).toBe(1)
+  })
+
+  it('ignora recipient com replied_at anterior a sent_at', () => {
+    const recipients = [
+      { sent_at: '2026-01-01T11:00:00Z', replied_at: '2026-01-01T10:00:00Z' }, // replied before sent — ignored
+      { sent_at: '2026-01-01T10:00:00Z', replied_at: '2026-01-01T11:00:00Z' }, // 1h — valid
+    ]
+    expect(computeAvgReplyTimeHours(recipients)).toBe(1)
+  })
+
+  it('ignora sent_at/replied_at inválidas (não parseáveis) misturadas com válida', () => {
+    const recipients = [
+      { sent_at: 'data-invalida', replied_at: '2026-01-01T11:00:00Z' }, // invalid sent_at — ignored
+      { sent_at: '2026-01-01T10:00:00Z', replied_at: 'data-invalida' }, // invalid replied_at — ignored
+      { sent_at: '2026-01-01T10:00:00Z', replied_at: '2026-01-01T11:00:00Z' }, // 1h — valid
     ]
     expect(computeAvgReplyTimeHours(recipients)).toBe(1)
   })
