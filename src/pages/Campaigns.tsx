@@ -115,7 +115,7 @@ export default function CampaignsPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from('campaigns')
-        .select('id, name, channel, status, total_recipients, sent_count, failed_count, open_count, click_count, completed_at')
+        .select('id, name, channel, status, pause_reason, total_recipients, sent_count, failed_count, open_count, click_count, completed_at')
         .eq('org_id', org!.id)
         .not('status', 'eq', 'rascunho')
         .gt('sent_count', 0)
@@ -519,6 +519,15 @@ export default function CampaignsPage() {
                             <Link to={`/campaigns/${c.id}`} className="font-medium truncate hover:text-brand-blue transition-colors max-w-[180px]">
                               {c.name}
                             </Link>
+                            {c.status === 'pausada' && c.pause_reason && (
+                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0 ${
+                                c.pause_reason === 'error' ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400'
+                                : c.pause_reason === 'no_engagement' ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400'
+                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400'
+                              }`}>
+                                {c.pause_reason === 'error' ? 'Erro' : c.pause_reason === 'no_engagement' ? 'Sem resposta' : c.pause_reason === 'rate_limit' ? 'Limite' : 'Pausada'}
+                              </span>
+                            )}
                           </div>
                           <div className="mt-1.5 relative h-1.5 bg-muted rounded-full overflow-hidden w-full max-w-[180px]" style={{ marginLeft: 21 }}>
                             <div
