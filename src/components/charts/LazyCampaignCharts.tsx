@@ -50,8 +50,8 @@ export function EmailFunnelChart({ data }: EmailFunnelChartProps) {
         <YAxis type="category" dataKey="stage" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} width={55} />
         <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 10, fontSize: 12 }} />
         <Bar dataKey="count" radius={[0, 4, 4, 0]}>
-          {data.map((_entry, index) => (
-            <Cell key={index} fill={`hsl(${210 - index * 20}, 70%, ${55 + index * 5}%)`} />
+          {data.map((entry, index) => (
+            <Cell key={entry.stage} fill={`hsl(${210 - index * 20}, 70%, ${55 + index * 5}%)`} />
           ))}
         </Bar>
       </BarChart>
@@ -72,7 +72,7 @@ export function ErrorBreakdownChart({ data }: ErrorBreakdownChartProps) {
         <YAxis type="category" dataKey="label" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} width={85} />
         <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 10, fontSize: 12 }} />
         <Bar dataKey="count" radius={[0, 4, 4, 0]}>
-          {data.map((entry, index) => <Cell key={index} fill={entry.color} />)}
+          {data.map((entry) => <Cell key={entry.label} fill={entry.color} />)}
         </Bar>
       </BarChart>
     </ResponsiveContainer>
