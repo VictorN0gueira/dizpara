@@ -1183,6 +1183,13 @@ Deno.serve(async (req) => {
         type: hasPausedError ? 'error' : 'info',
         link: `/campaigns/${campaign_id}`,
       })
+
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id,
+        eventType: hasPausedError ? 'paused_error' : 'paused_daily_limit',
+        severity: hasPausedError ? 'error' : 'warning',
+        metadata: { aggregate_pause: true, all_instances_inactive: true },
+      })
     }
 
     // Verificar conclusão e agendar próximo lote para o modo multi-instância
