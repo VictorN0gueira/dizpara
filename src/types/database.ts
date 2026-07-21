@@ -248,6 +248,7 @@ export interface DbCampaign {
   created_at: string
   updated_at: string
   next_batch_at: string | null
+  notes: string | null
 }
 
 export type RecipientErrorKind =
@@ -285,6 +286,11 @@ export interface DbCampaignRecipient {
   error_kind: RecipientErrorKind | null
   variant_index: number | null
   whatsapp_instance_id: string | null
+  retry_count: number
+  retry_after: string | null
+  attempted_at: string | null
+  claimed_at: string | null
+  replied_at: string | null
   created_at: string
 }
 
@@ -330,6 +336,7 @@ export interface DbCampaignStep {
   completed_at: string | null
   total_sent: number
   total_failed: number
+  retry_count: number
   created_at: string
   updated_at: string
 }
