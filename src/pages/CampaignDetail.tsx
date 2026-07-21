@@ -60,7 +60,7 @@ const PERMANENT_ERRORS = new Set([
 import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
-  leads: { name: string; email: string | null; phone: string | null } | null
+  leads: { name: string; email: string | null; phone: string | null; tags: string[] | null } | null
 }
 
 const statusConfig: Record<string, { label: string; variant: 'default' | 'cyan' | 'success' | 'destructive' | 'warning' | 'secondary' }> = {
@@ -175,7 +175,7 @@ export default function CampaignDetailPage() {
       // Para auditar uma campanha Pro (1300 leads), use a exportação CSV.
       const { data, error } = await supabase
         .from('campaign_recipients')
-        .select('*, leads(name, email, phone)')
+        .select('*, leads(name, email, phone, tags)')
         .eq('campaign_id', id!)
         .order('created_at', { ascending: true })
         .limit(3000)
