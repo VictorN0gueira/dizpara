@@ -894,6 +894,21 @@ export interface Database {
       get_instance_campaign_stats: FnDef<Record<string, never>, unknown>
       get_instance_health: FnDef<Record<string, never>, unknown>
       campaign_error_breakdown: FnDef<{ p_campaign_id: string }, { error_kind: string; count: number }[]>
+      campaign_benchmark: FnDef<{ p_campaign_id: string }, {
+        sample_size: number | null
+        avg_delivery_rate: number | null
+        avg_failure_rate: number | null
+        avg_open_rate: number | null
+        avg_click_rate: number | null
+        avg_duration_seconds: number | null
+        rank: number | null
+        total_ranked: number | null
+      }>
+      channel_best_send_hour: FnDef<{ p_channel: string }, {
+        best_hour: number | null
+        reply_rate: number | null
+        sample_size: number | null
+      }>
     }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
