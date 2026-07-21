@@ -1375,6 +1375,11 @@ export default function CampaignDetailPage() {
                               {seqStep.delay_hours > 0 && ` · ${seqStep.delay_hours}h`}
                             </span>
                           )}
+                          {seqStep.retry_count > 0 && (
+                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/40 px-1.5 py-0.5 rounded-md">
+                              {seqStep.retry_count} tentativa{seqStep.retry_count !== 1 ? 's' : ''}
+                            </span>
+                          )}
                           <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${sc.text}`}>
                             {statusLabels[seqStep.status] ?? seqStep.status}
                           </span>
