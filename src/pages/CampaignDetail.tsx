@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -42,6 +42,10 @@ import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { getWarmupState } from '@/lib/warmup'
 import { CampaignTimeline } from '@/components/campaigns/CampaignTimeline'
 import { toast } from 'sonner'
+
+const BatchSentChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.BatchSentChart })))
+const EmailFunnelChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.EmailFunnelChart })))
+const ErrorBreakdownChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.ErrorBreakdownChart })))
 
 // Erros permanentes — não adianta reenviar (número/email não vai aceitar)
 const PERMANENT_ERRORS = new Set([
@@ -583,6 +587,52 @@ export default function CampaignDetailPage() {
     return acc
   }, {})
   const failedKindsSorted = Object.entries(failedByKind).sort((a, b) => b[1] - a[1])
+
+  // ── Gráficos de observabilidade ───────────────────────────────────────────
+  const { data: batchEvents } = useQuery<DbCampaignEvent[]>({
+    queryKey: ['campaign-batch-events', id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaign_events')
+        .select('*')
+        .eq('campaign_id', id!)
+        .eq('event_type', 'batch_sent')
+        .order('created_at', { ascending: true })
+        .limit(100)
+      if (error) throw error
+      return (data ?? []) as DbCampaignEvent[]
+    },
+    enabled: !!id,
+    refetchInterval: campaign?.status === 'enviando' ? 15_000 : false,
+  })
+
+  const { data: errorBreakdown } = useQuery<{ error_kind: string; count: number }[]>({
+    queryKey: ['campaign-error-breakdown', id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('campaign_error_breakdown', { p_campaign_id: id! })
+      if (error) throw error
+      return (data ?? []) as { error_kind: string; count: number }[]
+    },
+    enabled: !!id && failedCount > 0,
+  })
+
+  const batchChartData = (batchEvents ?? []).map(evt => ({
+    time: new Date(evt.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+    sent: (evt.metadata as { sent?: number }).sent ?? 0,
+    failed: (evt.metadata as { failed?: number }).failed ?? 0,
+  }))
+
+  const emailFunnelData = isEmail ? [
+    { stage: 'Enviado', count: campaign?.sent_count ?? 0 },
+    { stage: 'Aberto', count: campaign?.open_count ?? 0 },
+    { stage: 'Clicado', count: campaign?.click_count ?? 0 },
+  ] : []
+
+  const errorBreakdownChartData = (errorBreakdown ?? []).map(row => {
+    const meta = getErrorMeta(row.error_kind as RecipientErrorKind)
+    const toneColorMap: Record<string, string> = { red: '#ef4444', orange: '#f97316', amber: '#f59e0b', zinc: '#71717a' }
+    return { label: meta.label, count: row.count, color: toneColorMap[meta.tone] ?? '#71717a' }
+  })
 
   // ── Funções de edição de distribuição multi-instância ────────────────────
 
@@ -1343,6 +1393,33 @@ export default function CampaignDetailPage() {
       )}
 
       <CampaignTimeline campaignId={id!} />
+
+      {batchChartData.length > 0 && (
+        <div className="bg-card border rounded-xl p-4">
+          <h3 className="text-sm font-semibold mb-3">Enviados vs. falhas ao longo do tempo</h3>
+          <Suspense fallback={<div className="h-[180px]" />}>
+            <BatchSentChart data={batchChartData} />
+          </Suspense>
+        </div>
+      )}
+
+      {isEmail && emailFunnelData.some(d => d.count > 0) && (
+        <div className="bg-card border rounded-xl p-4">
+          <h3 className="text-sm font-semibold mb-3">Funil de e-mail</h3>
+          <Suspense fallback={<div className="h-[160px]" />}>
+            <EmailFunnelChart data={emailFunnelData} />
+          </Suspense>
+        </div>
+      )}
+
+      {errorBreakdownChartData.length > 0 && (
+        <div className="bg-card border rounded-xl p-4">
+          <h3 className="text-sm font-semibold mb-3">Falhas por tipo de erro</h3>
+          <Suspense fallback={<div className="h-[120px]" />}>
+            <ErrorBreakdownChart data={errorBreakdownChartData} />
+          </Suspense>
+        </div>
+      )}
 
       {/* ── Banner de progresso em tempo real (somente WhatsApp em andamento) ── */}
       {campaign.status === 'enviando' && !isEmail && (

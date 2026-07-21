@@ -886,6 +886,7 @@ export interface Database {
       get_analytics_top_campaigns: FnDef<Record<string, never>, unknown>
       get_instance_campaign_stats: FnDef<Record<string, never>, unknown>
       get_instance_health: FnDef<Record<string, never>, unknown>
+      campaign_error_breakdown: FnDef<{ p_campaign_id: string }, { error_kind: string; count: number }[]>
     }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
