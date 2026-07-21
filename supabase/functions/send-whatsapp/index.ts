@@ -6,6 +6,7 @@ import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
 import { resolveSpintax } from '../_shared/spintax.ts'
 import { jitterDailyCap } from '../_shared/cap-jitter.ts'
+import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -303,6 +304,8 @@ Deno.serve(async (req) => {
     })
   }
 
+  const batchStartedAt = Date.now()
+
   // Para campanhas de sequência: buscar dados específicos do step
   // (body_text, media_url, media_type e a instância WA do step)
   // deno-lint-ignore no-explicit-any
@@ -477,6 +480,9 @@ Deno.serve(async (req) => {
       completed_at: new Date().toISOString(),
     }).eq('id', campaign_id)
     await insertCompletionNotification(supabase, campaign, finalCampaign?.sent_count ?? 0, finalCampaign?.failed_count ?? 0, dispatcherName)
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
+    })
     return new Response(JSON.stringify({ sent: 0, message: 'Campaign expired (end_at reached)' }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -495,6 +501,9 @@ Deno.serve(async (req) => {
         next_batch_at: nextWorkAt.toISOString(),
         ...(callerUserId ? { started_by: callerUserId } : {}),
       }).eq('id', campaign_id)
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_started',
+      })
     } else {
       await supabase.from('campaigns').update({
         next_batch_at: nextWorkAt.toISOString(),
@@ -510,6 +519,9 @@ Deno.serve(async (req) => {
   if (!isMultiInstanceMode && (instanceCapHit || campaignLimitHit || (dailyLimit !== null && sentToday >= dailyLimit))) {
     // Pausar até o reset diário de sent_today
     await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_daily_limit', severity: 'warning',
+    })
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
       title: limitIsWarmup
@@ -567,6 +579,10 @@ Deno.serve(async (req) => {
         .gte('replied_at', sentinelCampaign.sentinel_baseline_at)
       if (!replyCount || replyCount === 0) {
         await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'no_engagement' }).eq('id', campaign_id)
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_no_engagement', severity: 'warning',
+          metadata: { sentinel_baseline_sent: sentinelCampaign?.sentinel_baseline_sent ?? null },
+        })
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
           title: `Campanha "${campaign.name}" pausada — nenhuma resposta em ${sentSinceBaseline} mensagens`,
@@ -594,6 +610,9 @@ Deno.serve(async (req) => {
       next_batch_step_id: null,
       ...(callerUserId ? { started_by: callerUserId } : {}),
     }).eq('id', campaign_id)
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_started',
+    })
   } else {
     // Já estava enviando: limpa next_batch_at/step para evitar re-trigger duplicado
     await supabase.from('campaigns').update({ next_batch_at: null, next_batch_step_id: null }).eq('id', campaign_id)
@@ -1208,6 +1227,9 @@ Deno.serve(async (req) => {
           conclusionClaimed.failed_count ?? 0,
           dispatcherName,
         )
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
+        })
       }
     } else if ((activeConfigCount ?? 0) > 0) {
       // Ainda há instâncias ativas e leads pendentes — agendar próximo lote
@@ -1221,6 +1243,9 @@ Deno.serve(async (req) => {
         : false
       if (tookRestMulti) {
         console.log('[send-whatsapp/multi] pausa de descanso agendada')
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'rest_pause_scheduled',
+        })
       } else if (speedCfg.baseMs > LONG_DELAY_THRESHOLD_MS) {
         const nextAt = calcNextBatchAt(speedCfg.baseMs, randomInterval)
         await supabase.from('campaigns').update({
@@ -1347,6 +1372,9 @@ Deno.serve(async (req) => {
             finalCampaignDedup?.failed_count ?? 0,
             dispatcherName,
           )
+          await logCampaignEvent(supabase, {
+            campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
+          })
         }
       }
     }
@@ -1387,6 +1415,9 @@ Deno.serve(async (req) => {
             finalCampaign?.failed_count ?? 0,
             dispatcherName,
           )
+          await logCampaignEvent(supabase, {
+            campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
+          })
         }
       }
     }
@@ -1419,6 +1450,9 @@ Deno.serve(async (req) => {
         await supabase.from('campaigns')
           .update({ status: 'pausada', pause_reason: 'error' })
           .eq('id', campaign_id)
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'instance_disconnected', severity: 'error',
+        })
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
           title: `WhatsApp "${instanceName}" não está conectado — campanha não iniciada`,
@@ -1440,6 +1474,9 @@ Deno.serve(async (req) => {
       await supabase.from('campaigns')
         .update({ status: 'pausada', pause_reason: 'error' })
         .eq('id', campaign_id)
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'instance_disconnected', severity: 'error',
+      })
       await supabase.from('notifications').insert({
         org_id: campaign.org_id,
         title: `Instância "${instanceName}" não encontrada — campanha pausada`,
@@ -1708,6 +1745,9 @@ Deno.serve(async (req) => {
         await supabase.from('campaigns')
           .update({ status: 'pausada', pause_reason: 'error' })
           .eq('id', campaign_id)
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'instance_disconnected', severity: 'error',
+        })
 
         const banSuspect = classified.kind === 'instance_disconnected' && /connection closed/i.test(rawMsg)
         await supabase.from('notifications').insert({
@@ -1737,6 +1777,9 @@ Deno.serve(async (req) => {
         await supabase.from('campaigns')
           .update({ status: 'pausada', pause_reason: 'rate_limit', next_batch_at: autoResumeAt })
           .eq('id', campaign_id)
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_rate_limit', severity: 'warning',
+        })
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
           title: `Campanha "${campaign.name}" pausada — limite do WhatsApp atingido`,
@@ -1758,6 +1801,10 @@ Deno.serve(async (req) => {
         await supabase.from('campaigns')
           .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures })
           .eq('id', campaign_id)
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'circuit_breaker_tripped', severity: 'error',
+          metadata: { consecutive_failures: consecFailures },
+        })
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
           title: `Campanha "${campaign.name}" pausada — ${consecFailures} falhas seguidas`,
@@ -1864,6 +1911,9 @@ Deno.serve(async (req) => {
         pause_reason: 'daily_limit',
         next_batch_step_id: step_id ?? null,
       }).eq('id', campaign_id)
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_daily_limit', severity: 'warning',
+      })
       await supabase.from('notifications').insert({
         org_id: campaign.org_id,
         title: limitIsWarmup
@@ -1886,6 +1936,9 @@ Deno.serve(async (req) => {
         : false
     })()) {
       console.log('[send-whatsapp] pausa de descanso agendada')
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'rest_pause_scheduled',
+      })
     } else {
       // Mais mensagens para enviar → encadear próxima invocação.
       // Budget breakdown for lento + randomInterval=true (worst case):
@@ -1941,6 +1994,9 @@ Deno.serve(async (req) => {
       finalCampaign?.failed_count ?? campaign.failed_count + failed,
       dispatcherName,
     )
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
+    })
   } else if (step_id) {
     // Step de sequência com múltiplos lotes: último lote termina aqui.
     const { count: realSent } = await supabase
@@ -1978,8 +2034,15 @@ Deno.serve(async (req) => {
         finalCampaign?.failed_count ?? campaign.failed_count + failed,
         dispatcherName,
       )
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
+      })
     }
   }
+
+  await logBatchSent(supabase, {
+    campaignId: campaign_id, orgId: campaign.org_id, sent, failed, durationMs: Date.now() - batchStartedAt,
+  })
 
   return new Response(JSON.stringify({ sent, failed, remaining: pendingCount ?? 0 }), {
     headers: { ...CORS, 'Content-Type': 'application/json' },
