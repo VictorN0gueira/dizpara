@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react'
+import { useState, useEffect, useMemo, lazy, Suspense } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -639,8 +639,14 @@ export default function CampaignDetailPage() {
     return { label: meta.label, count: row.count, color: toneColorMap[meta.tone] ?? '#71717a' }
   })
 
-  const replyCurveData = !isEmail ? buildReplyCurveData(recipients ?? [], campaign?.started_at ?? null) : []
-  const avgReplyTimeHours = !isEmail ? computeAvgReplyTimeHours(recipients ?? []) : null
+  const replyCurveData = useMemo(
+    () => (!isEmail ? buildReplyCurveData(recipients ?? [], campaign?.started_at ?? null) : []),
+    [isEmail, recipients, campaign?.started_at]
+  )
+  const avgReplyTimeHours = useMemo(
+    () => (!isEmail ? computeAvgReplyTimeHours(recipients ?? []) : null),
+    [isEmail, recipients]
+  )
 
   // ── Funções de edição de distribuição multi-instância ────────────────────
 

@@ -7,6 +7,7 @@ import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, Cell,
 } from 'recharts'
+import type { ReplyCurvePoint } from '@/lib/replyCurve'
 
 interface BatchSentChartProps {
   data: { time: string; sent: number; failed: number }[]
@@ -80,7 +81,7 @@ export function ErrorBreakdownChart({ data }: ErrorBreakdownChartProps) {
 }
 
 interface ReplyCurveChartProps {
-  data: { hour: number; replies: number }[]
+  data: ReplyCurvePoint[]
 }
 
 export function ReplyCurveChart({ data }: ReplyCurveChartProps) {
