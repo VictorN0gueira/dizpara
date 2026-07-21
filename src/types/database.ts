@@ -430,6 +430,18 @@ export interface DbCampaignLog {
   created_at: string
 }
 
+export interface DbCampaignEvent {
+  id: string
+  campaign_id: string
+  org_id: string
+  step_id: string | null
+  event_type: string
+  severity: 'info' | 'warning' | 'error' | 'success'
+  message: string | null
+  metadata: Record<string, unknown>
+  created_at: string
+}
+
 export interface SmartListRule {
   field: 'status' | 'lead_score' | 'tags' | 'city' | 'state' | 'source' |
          'has_email' | 'has_phone' | 'is_favorite' |
