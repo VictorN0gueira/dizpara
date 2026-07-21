@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import nodemailer from 'npm:nodemailer'
 import { classifyEmailError } from '../_shared/send-errors.ts'
+import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 
 // CORS: reflect origin only for known-good origins. Wildcard ('*') would allow
 // any site to call this function with the user's credentials via CSRF.
@@ -230,6 +231,8 @@ Deno.serve(async (req) => {
     })
   }
 
+  const batchStartedAt = Date.now()
+
   // Gate: verificar assinatura ativa para chamadas de usuário
   if (callerOrgId !== null) {
     const subGuard = await requireActiveSubscription(supabase, campaign.org_id)
@@ -249,10 +252,16 @@ Deno.serve(async (req) => {
   // Para sequências disparadas pelo frontend (sem step_id), apenas mudar status para 'enviando'
   // e deixar o advance-sequence cron processar os steps via get_ready_sequence_steps().
   if ((campaign as Record<string, unknown>).campaign_type === 'sequence' && !step_id) {
+    const wasNotSending = campaign.status !== 'enviando'
     await supabase.from('campaigns').update({
       status: 'enviando',
       ...(callerUserId ? { started_by: callerUserId } : {}),
     }).eq('id', campaign_id)
+    if (wasNotSending) {
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_started',
+      })
+    }
     return new Response(JSON.stringify({ ok: true, message: 'Sequência iniciada' }), {
       status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -326,6 +335,9 @@ Deno.serve(async (req) => {
       status: 'concluida',
       completed_at: new Date().toISOString(),
     }).eq('id', campaign_id)
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
+    })
     return new Response(JSON.stringify({ sent: 0, message: 'Campaign expired (end_at reached)' }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -346,6 +358,9 @@ Deno.serve(async (req) => {
         next_batch_at: nextWorkAt.toISOString(),
         ...(callerUserId ? { started_by: callerUserId } : {}),
       }).eq('id', campaign_id)
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_started',
+      })
     } else {
       await supabase.from('campaigns').update({
         next_batch_at: nextWorkAt.toISOString(),
@@ -384,6 +399,9 @@ Deno.serve(async (req) => {
       body: `O limite diário de ${dailyLimit} e-mails foi atingido. A campanha retoma automaticamente à meia-noite ou use "Retomar" manualmente.`,
       type: 'info',
       link: `/campaigns/${campaign_id}`,
+    })
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_daily_limit', severity: 'warning',
     })
     return new Response(JSON.stringify({ sent: 0, message: 'Daily send limit reached' }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -455,6 +473,9 @@ Deno.serve(async (req) => {
       started_at: campaign.started_at ?? new Date().toISOString(),
       ...(callerUserId ? { started_by: callerUserId } : {}),
     }).eq('id', campaign_id)
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_started',
+    })
   }
 
   // ── Claim atômico (FOR UPDATE SKIP LOCKED) — previne envios duplicados ──────
@@ -512,6 +533,9 @@ Deno.serve(async (req) => {
             body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}${dispatcherNote}.`,
             type: totalFailed > 0 ? 'warning' : 'success',
             link: `/campaigns/${campaign.id}`,
+          })
+          await logCampaignEvent(supabase, {
+            campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
           })
         }
       }
@@ -723,6 +747,10 @@ Deno.serve(async (req) => {
           unsubscribed_reason: 'hard_bounce',
         }).eq('id', recipient.lead_id)
         if (hbErr) console.error('[send-email] falha ao registrar hard bounce — lead pode receber emails futuros:', hbErr.message)
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'hard_bounce_detected', severity: 'info',
+          metadata: { lead_id: recipient.lead_id },
+        })
       }
 
       // ── Circuit-breaker de saúde da conta SMTP ─────────────────────────
@@ -735,6 +763,10 @@ Deno.serve(async (req) => {
         await supabase.from('campaigns')
           .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures })
           .eq('id', campaign_id)
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'circuit_breaker_tripped', severity: 'error',
+          metadata: { consecutive_failures: consecFailures },
+        })
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
           title: `Campanha "${campaign.name}" pausada — ${consecFailures} falhas seguidas`,
@@ -782,6 +814,9 @@ Deno.serve(async (req) => {
       next_batch_step_id: step_id ?? null,
       next_batch_at: resumeAt,
     }).eq('id', campaign_id)
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_rate_limit', severity: 'warning',
+    })
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
       title: `Campanha "${campaign.name}" pausada — limite de e-mail atingido`,
@@ -857,6 +892,9 @@ Deno.serve(async (req) => {
         type: 'info',
         link: `/campaigns/${campaign_id}`,
       })
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_daily_limit', severity: 'warning',
+      })
     } else {
       // Mais destinatários pendentes → encadear próxima invocação
       await scheduleNextBatch(campaign_id, step_id)
@@ -888,6 +926,9 @@ Deno.serve(async (req) => {
       body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}${byNote}.`,
       type: totalFailed > 0 ? 'warning' : 'success',
       link: `/campaigns/${campaign.id}`,
+    })
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
     })
   } else if (step_id) {
     // Step de sequência com múltiplos lotes: último lote termina aqui.
@@ -921,6 +962,9 @@ Deno.serve(async (req) => {
         status: 'concluida',
         completed_at: new Date().toISOString(),
       }).eq('id', campaign_id).eq('status', 'enviando')
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
+      })
       if (finalCampaign) {
         const totalSent = finalCampaign.sent_count ?? 0
         const totalFailed = finalCampaign.failed_count ?? 0
@@ -937,6 +981,10 @@ Deno.serve(async (req) => {
       }
     }
   }
+
+  await logBatchSent(supabase, {
+    campaignId: campaign_id, orgId: campaign.org_id, sent, failed, durationMs: Date.now() - batchStartedAt,
+  })
 
   return new Response(JSON.stringify({ sent, failed, remaining: count ?? 0 }), {
     headers: { ...CORS, 'Content-Type': 'application/json' },
