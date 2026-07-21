@@ -32,6 +32,7 @@ import {
   Trash,
   CaretDown,
   CaretUp,
+  Tag,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -43,6 +44,7 @@ import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { getWarmupState } from '@/lib/warmup'
 import { buildReplyCurveData, computeAvgReplyTimeHours } from '@/lib/replyCurve'
+import { buildTagPerformance } from '@/lib/tagPerformance'
 import { CampaignTimeline } from '@/components/campaigns/CampaignTimeline'
 import { CampaignSummaryCard } from '@/components/campaigns/CampaignSummaryCard'
 import { toast } from 'sonner'
@@ -649,6 +651,10 @@ export default function CampaignDetailPage() {
   const avgReplyTimeHours = useMemo(
     () => (!isEmail ? computeAvgReplyTimeHours(recipients ?? []) : null),
     [isEmail, recipients]
+  )
+  const tagPerformance = useMemo(
+    () => buildTagPerformance(recipients ?? [], campaign?.channel ?? 'whatsapp'),
+    [recipients, campaign?.channel]
   )
 
   // ── Funções de edição de distribuição multi-instância ────────────────────
@@ -1632,6 +1638,40 @@ export default function CampaignDetailPage() {
                 </div>
               )
             })}
+          </div>
+        </div>
+      )}
+
+      {tagPerformance.length > 0 && (
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="flex items-start gap-3 p-4 border-b">
+            <Tag size={18} className="text-brand-blue flex-shrink-0 mt-0.5" weight="fill" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium">Desempenho por tag</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Taxa de entrega e engajamento dos destinatários, agrupados pela tag do lead.
+              </p>
+            </div>
+          </div>
+          <div className="divide-y">
+            {tagPerformance.map(row => (
+              <div key={row.tag} className="flex items-center gap-3 px-4 py-3">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-semibold">{row.tag}</span>
+                    <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground">
+                      {row.total}×
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {Math.round(row.deliveryRate * 100)}% entregues
+                    {row.engagementRate !== null && (
+                      <> · {Math.round(row.engagementRate * 100)}% {campaign?.channel === 'whatsapp' ? 'responderam' : 'abriram/clicaram'}</>
+                    )}
+                  </p>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
