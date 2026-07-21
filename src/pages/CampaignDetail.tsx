@@ -85,6 +85,7 @@ export default function CampaignDetailPage() {
   const qc = useQueryClient()
   const [filter, setFilter] = useState<FilterTab>('todos')
   const [search, setSearch] = useState('')
+  const [errorKindFilter, setErrorKindFilter] = useState<string>('todos')
 
   const { data: campaign, isLoading: loadingCampaign, error: campaignError } = useQuery<DbCampaign>({
     queryKey: ['campaign', id],
@@ -563,6 +564,7 @@ export default function CampaignDetailPage() {
     // 'processando' é estado interno temporário — exibe na aba 'pendente'
     const displayStatus = r.status === 'processando' ? 'pendente' : r.status
     if (filter !== 'todos' && displayStatus !== filter) return false
+    if (filter === 'falhou' && errorKindFilter !== 'todos' && (r.error_kind ?? 'unknown') !== errorKindFilter) return false
     if (search) {
       const q = search.toLowerCase()
       return (
@@ -1630,6 +1632,23 @@ export default function CampaignDetailPage() {
               </button>
             ))}
           </div>
+
+          {filter === 'falhou' && failedKindsSorted.length > 1 && (
+            <div className="mt-2">
+              <select
+                value={errorKindFilter}
+                onChange={e => setErrorKindFilter(e.target.value)}
+                className="text-xs border border-input rounded-lg px-2 py-1 bg-background"
+              >
+                <option value="todos">Todos os tipos de erro</option>
+                {failedKindsSorted.map(([kind, count]) => (
+                  <option key={kind} value={kind}>
+                    {getErrorMeta(kind as RecipientErrorKind).label} ({count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div>
