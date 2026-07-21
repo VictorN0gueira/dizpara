@@ -30,6 +30,8 @@ import {
   PencilSimple,
   Plus,
   Trash,
+  CaretDown,
+  CaretUp,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -89,6 +91,7 @@ export default function CampaignDetailPage() {
   const [filter, setFilter] = useState<FilterTab>('todos')
   const [search, setSearch] = useState('')
   const [errorKindFilter, setErrorKindFilter] = useState<string>('todos')
+  const [expandedRecipientId, setExpandedRecipientId] = useState<string | null>(null)
 
   const { data: campaign, isLoading: loadingCampaign, error: campaignError } = useQuery<DbCampaign>({
     queryKey: ['campaign', id],
@@ -1704,6 +1707,8 @@ export default function CampaignDetailPage() {
             <div className="divide-y">
               {filteredRecipients.map(r => {
                 const rs = recipientStatusConfig[r.status]
+                const isExpanded = expandedRecipientId === r.id
+                const hasDetails = r.retry_count > 0 || !!r.attempted_at || !!r.claimed_at || !!r.retry_after || !!r.replied_at
                 return (
                   <div key={r.id} className="px-5 py-3">
                     <div className="flex items-start gap-3">
@@ -1753,7 +1758,52 @@ export default function CampaignDetailPage() {
                           })()
                         )}
                       </div>
+
+                      {/* Toggle de detalhes */}
+                      <button
+                        type="button"
+                        onClick={() => setExpandedRecipientId(isExpanded ? null : r.id)}
+                        aria-expanded={isExpanded}
+                        aria-controls={`recipient-details-${r.id}`}
+                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 px-1.5 py-1 rounded-md hover:bg-muted"
+                      >
+                        Detalhes {isExpanded ? <CaretUp size={12} /> : <CaretDown size={12} />}
+                      </button>
                     </div>
+
+                    {isExpanded && (
+                      <div id={`recipient-details-${r.id}`} className="mt-2 ml-11 rounded-lg bg-muted/40 border px-3 py-2 space-y-1">
+                        {!hasDetails ? (
+                          <p className="text-[11px] text-muted-foreground">Nenhum detalhe adicional para este destinatário.</p>
+                        ) : (
+                          <>
+                            <p className="text-[11px] text-muted-foreground">
+                              Tentativas: <strong className="text-foreground">{r.retry_count}</strong>
+                            </p>
+                            {r.claimed_at && (
+                              <p className="text-[11px] text-muted-foreground">
+                                Reservado para envio em: {new Date(r.claimed_at).toLocaleString('pt-BR')}
+                              </p>
+                            )}
+                            {r.attempted_at && (
+                              <p className="text-[11px] text-muted-foreground">
+                                Última tentativa: {new Date(r.attempted_at).toLocaleString('pt-BR')}
+                              </p>
+                            )}
+                            {r.retry_after && (
+                              <p className="text-[11px] text-muted-foreground">
+                                Próxima nova tentativa em: {new Date(r.retry_after).toLocaleString('pt-BR')}
+                              </p>
+                            )}
+                            {r.replied_at && (
+                              <p className="text-[11px] text-green-600 dark:text-green-400 font-medium">
+                                Respondeu em: {new Date(r.replied_at).toLocaleString('pt-BR')}
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )
               })}
