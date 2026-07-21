@@ -24,6 +24,15 @@ const CORS_OPTIONS = (origin: string | null) => ({
 })
 
 const BATCH_SIZE = 50
+
+// Circuit-breaker de saúde da conta SMTP: falhas REAIS de envio consecutivas
+// (não desconexão de rede pontual, que já é reportada como erro individual) que
+// pausam a campanha. Sinal de credencial revogada, IP bloqueado pelo provedor,
+// ou uma sequência de contatos com endereço inválido — continuar só piora a
+// reputação da conta. Reseta a cada envio bem-sucedido. Mesmo threshold e
+// filosofia do WhatsApp (ver send-whatsapp/index.ts).
+const CIRCUIT_BREAKER_THRESHOLD = 5
+
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
@@ -521,6 +530,10 @@ Deno.serve(async (req) => {
   const abTestSamplePct = (campaign as Record<string, unknown>).ab_test_sample_pct as number ?? 20
   const totalCampaignRecipients = (campaign.total_recipients as number) ?? 0
 
+  // Falhas reais consecutivas (persistido na campanha — sobrevive entre invocações).
+  // Circuit-breaker de saúde da conta SMTP.
+  let consecFailures = ((campaign as Record<string, unknown>).consecutive_failures as number) ?? 0
+
   let sent = 0
   let failed = 0
   let rateLimited = false
@@ -675,6 +688,13 @@ Deno.serve(async (req) => {
       supabase.from('leads').update({ status: 'em_contato' })
         .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
       sent++
+
+      // Circuit-breaker: envio OK zera a contagem de falhas consecutivas
+      if (consecFailures !== 0) {
+        consecFailures = 0
+        const { error: cbResetErr } = await supabase.from('campaigns').update({ consecutive_failures: 0 }).eq('id', campaign_id)
+        if (cbResetErr) console.warn('[send-email] falha ao resetar consecutive_failures:', cbResetErr.message)
+      }
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)
       if (isRateLimitError(rawMsg)) {
@@ -704,6 +724,30 @@ Deno.serve(async (req) => {
         }).eq('id', recipient.lead_id)
         if (hbErr) console.error('[send-email] falha ao registrar hard bounce — lead pode receber emails futuros:', hbErr.message)
       }
+
+      // ── Circuit-breaker de saúde da conta SMTP ─────────────────────────
+      // Falha REAL de envio que não é rate-limit (tratado acima, que já sai do
+      // loop com break). Várias seguidas indicam credencial revogada, IP
+      // bloqueado pelo provedor, ou config quebrada — não adianta continuar.
+      // Pausa antes de piorar a reputação da conta; reseta a cada envio OK.
+      consecFailures++
+      if (consecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+        await supabase.from('campaigns')
+          .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures })
+          .eq('id', campaign_id)
+        await supabase.from('notifications').insert({
+          org_id: campaign.org_id,
+          title: `Campanha "${campaign.name}" pausada — ${consecFailures} falhas seguidas`,
+          body: `Detectamos ${consecFailures} envios falhos consecutivos. Isso costuma indicar problema na configuração da conta de e-mail (credencial revogada, bloqueio do provedor) ou uma sequência de contatos inválidos. Pausamos a campanha por segurança. Verifique a conta em "Conexões"; se estiver tudo certo, use "Retomar". Última falha: ${classified.message}`,
+          type: 'warning',
+          link: `/campaigns/${campaign_id}`,
+        })
+        return new Response(JSON.stringify({
+          sent, failed, aborted: true, reason: 'circuit_breaker', consecutive_failures: consecFailures,
+        }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+      // Persiste a contagem incremental pra próxima invocação enxergar
+      await supabase.from('campaigns').update({ consecutive_failures: consecFailures }).eq('id', campaign_id)
     }
 
     await new Promise(r => setTimeout(r, 200))
