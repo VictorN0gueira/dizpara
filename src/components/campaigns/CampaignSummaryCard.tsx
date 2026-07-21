@@ -180,9 +180,10 @@ export function CampaignSummaryCard({ campaign, recipients, variantStats, failed
         <div className="space-y-1.5 pt-2 border-t">
           <div className="flex items-center gap-2">
             <NotePencil size={13} className="text-muted-foreground" />
-            <label className="text-xs font-medium text-muted-foreground">Anotações</label>
+            <label htmlFor="campaign-notes" className="text-xs font-medium text-muted-foreground">Anotações</label>
           </div>
           <textarea
+            id="campaign-notes"
             value={notesDraft}
             onChange={e => { setNotesDraft(e.target.value); setNotesDirty(true) }}
             placeholder="Registre aprendizados sobre essa campanha..."
