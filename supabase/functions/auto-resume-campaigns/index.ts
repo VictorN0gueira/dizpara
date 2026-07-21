@@ -8,6 +8,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { logCampaignEvent } from '../_shared/campaign-events.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -100,6 +101,10 @@ Deno.serve(async (req) => {
           new Error(`[watchdog] campanha ${c.id} travada em status=enviando sem next_batch_at por >13min`),
           { functionName: 'auto-resume-campaigns', orgId: c.org_id, extra: { campaign_id: c.id, trigger: 'watchdog' } },
         )
+        await logCampaignEvent(supabase, {
+          campaignId: c.id, orgId: c.org_id, eventType: 'watchdog_intervened', severity: 'warning',
+          message: 'Campanha travada em "enviando" sem próximo lote por mais de 13 minutos — reagendada automaticamente.',
+        })
       }
     }
 
