@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { logCampaignEvent } from '../_shared/campaign-events.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -68,6 +69,11 @@ async function processStep(supabase: any, step: {
     return
   }
 
+  await logCampaignEvent(supabase, {
+    campaignId: step.campaign_id, orgId: step.org_id, stepId: step.id, eventType: 'step_started',
+    metadata: { step_order: step.step_order },
+  })
+
   // LIMIT: protege contra OOM em campanhas grandes (service_role ignora o default de 1000 do PostgREST)
   const { data: allRecipients } = await supabase
     .from('campaign_recipients')
@@ -78,6 +84,10 @@ async function processStep(supabase: any, step: {
 
   if (!allRecipients?.length) {
     await supabase.from('campaign_steps').update({ status: 'skipped', completed_at: new Date().toISOString() }).eq('id', step.id)
+    await logCampaignEvent(supabase, {
+      campaignId: step.campaign_id, orgId: step.org_id, stepId: step.id, eventType: 'step_skipped',
+      metadata: { step_order: step.step_order, reason: 'no_recipients' },
+    })
     return
   }
 
@@ -162,6 +172,10 @@ async function processStep(supabase: any, step: {
     await supabase.from('campaign_steps')
       .update({ status: 'skipped', completed_at: new Date().toISOString() })
       .eq('id', step.id)
+    await logCampaignEvent(supabase, {
+      campaignId: step.campaign_id, orgId: step.org_id, stepId: step.id, eventType: 'step_skipped',
+      metadata: { step_order: step.step_order, reason: 'no_eligible_leads', delay_condition: step.delay_condition },
+    })
     return
   }
 
@@ -221,6 +235,10 @@ async function processStep(supabase: any, step: {
           link: `/campaigns/${step.campaign_id}`,
         })
       }
+      await logCampaignEvent(supabase, {
+        campaignId: step.campaign_id, orgId: step.org_id, stepId: step.id, eventType: 'step_failed', severity: 'error',
+        metadata: { step_order: step.step_order, retry_count: newRetryCount, error: invokeError.message },
+      })
       console.error(`[advance-sequence] step ${step.id} marcado como error após ${MAX_STEP_RETRIES} tentativas`)
     } else {
       await supabase.from('campaign_steps')
@@ -258,6 +276,11 @@ async function processStep(supabase: any, step: {
       .eq('id', step.id)
       .eq('status', 'running')
 
+    await logCampaignEvent(supabase, {
+      campaignId: step.campaign_id, orgId: step.org_id, stepId: step.id, eventType: 'step_completed', severity: 'success',
+      metadata: { step_order: step.step_order, total_sent: realSent ?? 0 },
+    })
+
     // Verificar se todos os steps foram finalizados
     const { count: pendingOrRunning } = await supabase
       .from('campaign_steps')
@@ -275,6 +298,9 @@ async function processStep(supabase: any, step: {
         status: 'concluida',
         completed_at: new Date().toISOString(),
       }).eq('id', step.campaign_id).eq('status', 'enviando')
+      await logCampaignEvent(supabase, {
+        campaignId: step.campaign_id, orgId: step.org_id, eventType: 'campaign_completed', severity: 'success',
+      })
       if (finalCampaign) {
         const totalSent = finalCampaign.sent_count ?? 0
         const totalFailed = finalCampaign.failed_count ?? 0
