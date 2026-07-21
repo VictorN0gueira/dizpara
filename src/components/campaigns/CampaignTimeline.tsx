@@ -17,12 +17,13 @@ export function CampaignTimeline({ campaignId }: CampaignTimelineProps) {
   const { data: events, isLoading } = useQuery<DbCampaignEvent[]>({
     queryKey: ['campaign-events', campaignId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('campaign_events')
         .select('*')
         .eq('campaign_id', campaignId)
         .order('created_at', { ascending: false })
         .limit(200)
+      if (error) throw error
       return (data ?? []) as DbCampaignEvent[]
     },
   })
@@ -41,7 +42,7 @@ export function CampaignTimeline({ campaignId }: CampaignTimelineProps) {
         <span className="text-[11px] text-muted-foreground ml-auto">{events.length} evento{events.length !== 1 ? 's' : ''}</span>
       </div>
 
-      <div className="space-y-1.5">
+      <div id="campaign-timeline-events" className="space-y-1.5">
         {visible.map(evt => {
           const meta = getCampaignEventMeta(evt.event_type)
           const tone = EVENT_TONE_CLASSES[meta.tone]
@@ -68,7 +69,10 @@ export function CampaignTimeline({ campaignId }: CampaignTimelineProps) {
 
       {events.length > COLLAPSED_LIMIT && (
         <button
+          type="button"
           onClick={() => setExpanded(v => !v)}
+          aria-expanded={expanded}
+          aria-controls="campaign-timeline-events"
           className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors mx-auto"
         >
           {expanded ? <>Mostrar menos <CaretUp size={12} /></> : <>Mostrar todos ({events.length}) <CaretDown size={12} /></>}
