@@ -1771,39 +1771,37 @@ export default function CampaignDetailPage() {
                       </button>
                     </div>
 
-                    {isExpanded && (
-                      <div id={`recipient-details-${r.id}`} className="mt-2 ml-11 rounded-lg bg-muted/40 border px-3 py-2 space-y-1">
-                        {!hasDetails ? (
-                          <p className="text-[11px] text-muted-foreground">Nenhum detalhe adicional para este destinatário.</p>
-                        ) : (
-                          <>
+                    <div id={`recipient-details-${r.id}`} className={`mt-2 ml-11 rounded-lg bg-muted/40 border px-3 py-2 space-y-1 ${isExpanded ? '' : 'hidden'}`}>
+                      {!hasDetails ? (
+                        <p className="text-[11px] text-muted-foreground">Nenhum detalhe adicional para este destinatário.</p>
+                      ) : (
+                        <>
+                          <p className="text-[11px] text-muted-foreground">
+                            Tentativas: <strong className="text-foreground">{r.retry_count}</strong>
+                          </p>
+                          {r.claimed_at && (
                             <p className="text-[11px] text-muted-foreground">
-                              Tentativas: <strong className="text-foreground">{r.retry_count}</strong>
+                              Em processamento desde: {new Date(r.claimed_at).toLocaleString('pt-BR')}
                             </p>
-                            {r.claimed_at && (
-                              <p className="text-[11px] text-muted-foreground">
-                                Reservado para envio em: {new Date(r.claimed_at).toLocaleString('pt-BR')}
-                              </p>
-                            )}
-                            {r.attempted_at && (
-                              <p className="text-[11px] text-muted-foreground">
-                                Última tentativa: {new Date(r.attempted_at).toLocaleString('pt-BR')}
-                              </p>
-                            )}
-                            {r.retry_after && (
-                              <p className="text-[11px] text-muted-foreground">
-                                Próxima nova tentativa em: {new Date(r.retry_after).toLocaleString('pt-BR')}
-                              </p>
-                            )}
-                            {r.replied_at && (
-                              <p className="text-[11px] text-green-600 dark:text-green-400 font-medium">
-                                Respondeu em: {new Date(r.replied_at).toLocaleString('pt-BR')}
-                              </p>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
+                          )}
+                          {r.attempted_at && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Última tentativa: {new Date(r.attempted_at).toLocaleString('pt-BR')}
+                            </p>
+                          )}
+                          {r.retry_after && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Próxima nova tentativa em: {new Date(r.retry_after).toLocaleString('pt-BR')}
+                            </p>
+                          )}
+                          {r.replied_at && (
+                            <p className="text-[11px] text-green-600 dark:text-green-400 font-medium">
+                              Respondeu em: {new Date(r.replied_at).toLocaleString('pt-BR')}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 )
               })}
