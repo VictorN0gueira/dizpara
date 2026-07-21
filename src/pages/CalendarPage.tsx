@@ -6,7 +6,7 @@ import {
   EnvelopeSimple, WhatsappLogo,
   CalendarBlank, MegaphoneSimple,
   CheckCircle, Clock, ArrowClockwise, XCircle,
-  Plus,
+  Plus, VideoCamera, FileText,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -24,6 +24,11 @@ interface CalendarCampaign {
   created_at: string
   sent_count: number
   total_recipients: number
+  media_url: string | null
+  media_type: string | null
+  subject: string | null
+  body_text: string | null
+  body_variants: { body: string }[] | null
 }
 
 const MONTHS_PT = [
@@ -80,6 +85,18 @@ function formatTime(iso: string | null): string | null {
   return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 }
 
+// Deriva o texto de preview do card: assunto (email) ou início do corpo
+// (WhatsApp — com fallback pra primeira variante A/B/C se body_text estiver
+// vazio). Trunca em 40 caracteres pra caber numa linha sem quebrar o layout.
+function previewText(c: CalendarCampaign): string | null {
+  const raw = c.channel === 'email'
+    ? c.subject
+    : (c.body_text || c.body_variants?.[0]?.body) ?? null
+  const text = (raw ?? '').trim()
+  if (!text) return null
+  return text.length > 40 ? `${text.slice(0, 40)}…` : text
+}
+
 type FilterChannel = 'all' | 'email' | 'whatsapp'
 type FilterStatus  = 'all' | 'agendada' | 'concluida' | 'erro'
 type PanelTab      = 'all' | 'email' | 'whatsapp'
@@ -97,13 +114,14 @@ export default function CalendarPage() {
   const [filterChannel, setFilterChannel] = useState<FilterChannel>('all')
   const [filterStatus,  setFilterStatus]  = useState<FilterStatus>('all')
   const [panelTab,      setPanelTab]      = useState<PanelTab>('all')
+  const [brokenImageIds, setBrokenImageIds] = useState<Set<string>>(new Set())
 
   const { data: campaigns = [], isLoading } = useQuery<CalendarCampaign[]>({
     queryKey: ['campaigns-calendar', org?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('campaigns')
-        .select('id, name, channel, status, scheduled_at, created_at, sent_count, total_recipients')
+        .select('id, name, channel, status, scheduled_at, created_at, sent_count, total_recipients, media_url, media_type, subject, body_text, body_variants')
         .eq('org_id', org!.id)
         .order('created_at', { ascending: false })
       if (error) throw error
@@ -483,21 +501,35 @@ export default function CalendarPage() {
                   const rate    = c.total_recipients > 0
                     ? Math.round((c.sent_count / c.total_recipients) * 100)
                     : null
-                  const time = formatTime(c.scheduled_at)
+                  const time    = formatTime(c.scheduled_at)
+                  const preview = previewText(c)
 
                   return (
                     <Link key={c.id} to={`/campaigns/${c.id}`}>
                       <div className="p-3 rounded-xl border hover:border-border hover:bg-muted/30 transition-all group cursor-pointer">
                         <div className="flex items-start gap-2.5">
-                          <div className={[
-                            'w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5',
-                            isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40',
-                          ].join(' ')}>
-                            {isEmail
-                              ? <EnvelopeSimple size={14} className="text-brand-blue" weight="fill" />
-                              : <WhatsappLogo   size={14} className="text-green-600"   weight="fill" />
-                            }
-                          </div>
+                          {c.media_type === 'image' && c.media_url && !brokenImageIds.has(c.id) ? (
+                            <img
+                              src={c.media_url}
+                              alt=""
+                              className="w-16 h-16 rounded-lg object-cover flex-shrink-0"
+                              onError={() => setBrokenImageIds(prev => new Set(prev).add(c.id))}
+                            />
+                          ) : (
+                            <div className={[
+                              'w-16 h-16 rounded-lg flex items-center justify-center flex-shrink-0',
+                              isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40',
+                            ].join(' ')}>
+                              {c.media_type === 'video'
+                                ? <VideoCamera size={20} className={isEmail ? 'text-brand-blue' : 'text-green-600'} weight="fill" />
+                                : c.media_type === 'document'
+                                ? <FileText size={20} className={isEmail ? 'text-brand-blue' : 'text-green-600'} weight="fill" />
+                                : isEmail
+                                ? <EnvelopeSimple size={14} className="text-brand-blue" weight="fill" />
+                                : <WhatsappLogo   size={14} className="text-green-600"   weight="fill" />
+                              }
+                            </div>
+                          )}
                           <div className="flex-1 min-w-0">
                             <div className="flex items-start justify-between gap-1">
                               <p className="text-sm font-semibold truncate group-hover:text-brand-blue transition-colors">
@@ -509,6 +541,11 @@ export default function CalendarPage() {
                                 </span>
                               )}
                             </div>
+                            {preview && (
+                              <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                                {preview}
+                              </p>
+                            )}
                             <span className={`flex items-center gap-1 text-[10px] font-medium mt-0.5 ${sm.color}`}>
                               {sm.icon} {sm.label}
                             </span>
