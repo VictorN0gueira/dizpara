@@ -1412,6 +1412,19 @@ async function executeCampaignOperation(
   if (!campaign) throw new Error(`Campanha ${campaignId} não encontrada ou não pertence a este org`)
 
   if (operation === 'start_for_lead') {
+    // Campanhas de grupo de WhatsApp e campanhas de lead são audiências mutuamente
+    // exclusivas neste produto — não faz sentido "adicionar este lead" a uma campanha
+    // cuja lista de destinatários já é fixa (grupos). Ver campaign_recipients.recipient_type.
+    const { data: groupRecipient } = await supabase
+      .from('campaign_recipients')
+      .select('id')
+      .eq('campaign_id', campaignId)
+      .eq('recipient_type', 'wa_group')
+      .limit(1)
+      .maybeSingle()
+    if (groupRecipient) {
+      throw new Error(`Campanha ${campaignId} é uma campanha de grupos de WhatsApp — não é possível adicionar leads individuais a ela`)
+    }
     // BUG-2 FIX: campaign_recipients não tem coluna org_id
     await supabase.from('campaign_recipients')
       .insert({ campaign_id: campaignId, lead_id: lead.id, status: 'pendente' })
