@@ -244,6 +244,7 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
   useEffect(() => {
     const instanceId = actionPayloads.send_whatsapp?.instance_id
     if (!instanceId || !org?.id) { setWhatsappGroups([]); return }
+    let ignore = false
     supabase
       .from('whatsapp_groups')
       .select('*')
@@ -252,9 +253,11 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
       .order('is_favorite', { ascending: false })
       .order('name')
       .then(({ data, error }) => {
+        if (ignore) return
         if (error) { setWhatsappGroups([]); return }
         setWhatsappGroups((data ?? []) as DbWhatsappGroup[])
       })
+    return () => { ignore = true }
   }, [actionPayloads.send_whatsapp?.instance_id, org?.id])
 
   // Quando avança para step 2, inicializa defaults para ações que precisam
