@@ -106,12 +106,12 @@ export interface CampaignPrefill {
   existingSteps?: SequenceStep[]
 }
 
-const VARIABLES: { tag: string; label: string; desc: string }[] = [
-  { tag: '{nome}', label: 'Nome', desc: 'Nome do lead' },
-  { tag: '{email}', label: 'Email', desc: 'Email do lead' },
-  { tag: '{telefone}', label: 'Telefone', desc: 'Telefone do lead' },
-  { tag: '{cidade}', label: 'Cidade', desc: 'Cidade do lead' },
-  { tag: '{empresa}', label: 'Empresa', desc: 'Categoria/empresa' },
+const VARIABLES: { tag: string; label: string; desc: string; leadOnly?: boolean }[] = [
+  { tag: '{nome}', label: 'Nome', desc: 'Nome do lead', leadOnly: true },
+  { tag: '{email}', label: 'Email', desc: 'Email do lead', leadOnly: true },
+  { tag: '{telefone}', label: 'Telefone', desc: 'Telefone do lead', leadOnly: true },
+  { tag: '{cidade}', label: 'Cidade', desc: 'Cidade do lead', leadOnly: true },
+  { tag: '{empresa}', label: 'Empresa', desc: 'Categoria/empresa', leadOnly: true },
   { tag: '{data}', label: 'Data', desc: 'Data atual (DD/MM/AAAA)' },
   { tag: '{hora}', label: 'Hora', desc: 'Hora atual (HH:MM)' },
 ]
@@ -2317,17 +2317,26 @@ export function CampaignCreateModal({
                       <span className="text-[10px] text-muted-foreground flex items-center gap-1 w-full mb-1">
                         <Tag size={10} /> Clique para inserir variáveis na mensagem:
                       </span>
-                      {VARIABLES.map(v => (
-                        <button
-                          key={v.tag}
-                          type="button"
-                          title={v.desc}
-                          onClick={() => insertVariable(v.tag)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-brand-blue/10 text-brand-blue text-[11px] font-mono font-medium hover:bg-brand-blue/20 transition-colors border border-brand-blue/20"
-                        >
-                          {v.tag}
-                        </button>
-                      ))}
+                      {VARIABLES.map(v => {
+                        const disabledForGroup = !!v.leadOnly && recipientMode === 'whatsapp_groups'
+                        return (
+                          <button
+                            key={v.tag}
+                            type="button"
+                            disabled={disabledForGroup}
+                            title={disabledForGroup ? 'Não funciona em grupos de WhatsApp — o grupo tem vários participantes, sem um lead único associado' : v.desc}
+                            onClick={() => insertVariable(v.tag)}
+                            className={[
+                              'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-mono font-medium transition-colors border',
+                              disabledForGroup
+                                ? 'bg-muted text-muted-foreground/50 border-border cursor-not-allowed line-through'
+                                : 'bg-brand-blue/10 text-brand-blue hover:bg-brand-blue/20 border-brand-blue/20',
+                            ].join(' ')}
+                          >
+                            {v.tag}
+                          </button>
+                        )
+                      })}
                     </div>
 
                     <textarea
