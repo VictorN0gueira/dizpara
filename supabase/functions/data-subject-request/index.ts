@@ -97,6 +97,31 @@ async function handlePost(req: Request): Promise<Response> {
 
   const adminClient = createClient(SUPABASE_URL, SERVICE_KEY)
 
+  // ── Rate limits: email + IP em paralelo ───────────────────────────────────
+  // Endpoint público (LGPD Art. 18) sem isso permite e-mail-bombing: floodar
+  // a caixa de qualquer titular de dados com e-mails de confirmação de exclusão.
+  const clientIp = req.headers.get('cf-connecting-ip')
+    ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? 'unknown'
+
+  const [emailRateRes, ipRateRes] = await Promise.all([
+    adminClient.rpc('check_rate_limit', {
+      p_key: `dsr:email:${email}`,
+      p_max: 3,
+      p_window_seconds: 900,
+    }),
+    adminClient.rpc('check_rate_limit', {
+      p_key: `dsr:ip:${clientIp}`,
+      p_max: 10,
+      p_window_seconds: 3600,
+    }),
+  ])
+
+  // Retorno idêntico ao de sucesso se bloqueado — não revela que está rate limited
+  if (!emailRateRes.data || !ipRateRes.data) {
+    return jsonResponse({ ok: true, message: 'E-mail de confirmação enviado. Verifique sua caixa de entrada.' })
+  }
+
   // Gera token opaco e seguro (64 hex chars)
   const tokenBytes = new Uint8Array(32)
   crypto.getRandomValues(tokenBytes)
@@ -158,13 +183,28 @@ async function handlePost(req: Request): Promise<Response> {
   return jsonResponse({ ok: true, message: 'E-mail de confirmação enviado. Verifique sua caixa de entrada.' })
 }
 
-async function handleGet(url: URL): Promise<Response> {
+async function handleGet(req: Request, url: URL): Promise<Response> {
   const token = url.searchParams.get('token') ?? ''
   if (!token || token.length !== 64) {
     return htmlResponse(errorPage('Token de confirmação inválido.'), 400)
   }
 
   const adminClient = createClient(SUPABASE_URL, SERVICE_KEY)
+
+  // Rate limit por IP — defesa em profundidade. O token tem 256 bits de
+  // entropia (força bruta inviável), mas o limite cobre flood genérico
+  // desse endpoint público sem exigir nada além do que já é verificado.
+  const clientIp = req.headers.get('cf-connecting-ip')
+    ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? 'unknown'
+  const { data: ipRateOk } = await adminClient.rpc('check_rate_limit', {
+    p_key: `dsr:confirm:ip:${clientIp}`,
+    p_max: 20,
+    p_window_seconds: 60,
+  })
+  if (ipRateOk === false) {
+    return htmlResponse(errorPage('Muitas solicitações. Aguarde um minuto e tente novamente.'), 429)
+  }
 
   // Busca a solicitação pelo token
   const { data: request, error: fetchErr } = await adminClient
@@ -235,7 +275,7 @@ Deno.serve(async (req) => {
 
   try {
     if (req.method === 'POST') return await handlePost(req)
-    if (req.method === 'GET')  return await handleGet(url)
+    if (req.method === 'GET')  return await handleGet(req, url)
 
     return jsonResponse({ error: 'Método não permitido' }, 405)
   } catch (err: unknown) {
