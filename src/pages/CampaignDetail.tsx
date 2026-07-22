@@ -508,6 +508,23 @@ export default function CampaignDetailPage() {
     onError: (err: Error) => toast.error(err.message),
   })
 
+  const tagForReviewMutation = useMutation({
+    mutationFn: async (leadIds: string[]) => {
+      const { data, error } = await supabase.rpc('bulk_add_tags', {
+        p_lead_ids: leadIds,
+        p_tags: ['Revisar contato'],
+      })
+      if (error) throw error
+      return data as number
+    },
+    onSuccess: (count) => {
+      toast.success(`${count} lead${count !== 1 ? 's' : ''} marcado${count !== 1 ? 's' : ''} para revisão`)
+    },
+    onError: () => {
+      toast.error('Não foi possível marcar os leads para revisão')
+    },
+  })
+
   const isEmail = campaign?.channel === 'email'
   const isSequence = campaign?.campaign_type === 'sequence'
   const deliveryRate = campaign && campaign.sent_count + campaign.failed_count > 0
@@ -1619,6 +1636,7 @@ export default function CampaignDetailPage() {
             {failedKindsSorted.map(([kind, count]) => {
               const meta = getErrorMeta(kind as RecipientErrorKind)
               const tone = TONE_CLASSES[meta.tone]
+              const leadIds = failedRecipients.filter(r => r.error_kind === kind).map(r => r.lead_id)
               return (
                 <div key={kind} className="flex items-start gap-3 px-4 py-3">
                   <div className={`w-8 h-8 rounded-lg ${tone.bg} ${tone.text} border ${tone.border} flex items-center justify-center flex-shrink-0`}>
@@ -1635,6 +1653,16 @@ export default function CampaignDetailPage() {
                       <p className="text-xs text-muted-foreground mt-0.5">{meta.actionHint}</p>
                     )}
                   </div>
+                  {PERMANENT_ERRORS.has(kind) && (
+                    <button
+                      type="button"
+                      onClick={() => tagForReviewMutation.mutate(leadIds)}
+                      disabled={tagForReviewMutation.isPending}
+                      className="text-xs font-medium text-brand-blue hover:underline disabled:opacity-50 flex-shrink-0 whitespace-nowrap"
+                    >
+                      Marcar {count} lead{count !== 1 ? 's' : ''} para revisão
+                    </button>
+                  )}
                 </div>
               )
             })}
