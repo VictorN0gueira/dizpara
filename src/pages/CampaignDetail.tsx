@@ -45,6 +45,7 @@ import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { getWarmupState } from '@/lib/warmup'
 import { buildReplyCurveData, computeAvgReplyTimeHours } from '@/lib/replyCurve'
 import { buildTagPerformance } from '@/lib/tagPerformance'
+import { downloadRecipientsCsv } from '@/lib/exportCampaignRecipients'
 import { CampaignTimeline } from '@/components/campaigns/CampaignTimeline'
 import { CampaignSummaryCard } from '@/components/campaigns/CampaignSummaryCard'
 import { toast } from 'sonner'
@@ -1710,16 +1711,28 @@ export default function CampaignDetailPage() {
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <h3 className="text-base font-semibold">Destinatários</h3>
 
-            {/* Search */}
-            <div className="relative">
-              <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Buscar..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-sm border border-input rounded-xl bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 w-48"
-              />
+            <div className="flex items-center gap-2">
+              {/* Search */}
+              <div className="relative">
+                <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Buscar..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  className="pl-8 pr-3 py-1.5 text-sm border border-input rounded-xl bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 w-48"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => downloadRecipientsCsv(recipients ?? [], campaign?.channel ?? 'whatsapp', id ?? '')}
+                disabled={!recipients || recipients.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-input rounded-xl bg-background hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0"
+              >
+                <DownloadSimple size={14} />
+                Exportar CSV
+              </button>
             </div>
           </div>
 
