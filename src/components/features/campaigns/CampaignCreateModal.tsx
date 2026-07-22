@@ -680,6 +680,28 @@ export function CampaignCreateModal({
     }
   }, [whatsappInstances, _watchedInstanceId, instanceSplitEntries.length, setValue])
 
+  // Grupos de WhatsApp pertencem a UMA instância específica (a que é membro do
+  // grupo na Evolution API) — não fazem sentido se o usuário trocar de instância
+  // depois de selecionar (ex: voltou pro Step 1, mudou a instância, avançou de
+  // novo) nem em conjunto com split multi-instância (≥2 conexões), já que a
+  // Evolution só consegue postar num grupo pela sessão que é membro dele. Limpa
+  // a seleção nesses dois casos para nunca persistir group_jid de uma instância
+  // com whatsapp_instance_id de outra, ou com split ativo.
+  const prevInstanceIdRef = useRef(_selectedInstanceId)
+  useEffect(() => {
+    if (prevInstanceIdRef.current !== _selectedInstanceId) {
+      prevInstanceIdRef.current = _selectedInstanceId
+      setSelectedWaGroups(new Map())
+    }
+  }, [_selectedInstanceId])
+
+  useEffect(() => {
+    if (instanceSplitEntries.length >= 2) {
+      setSelectedWaGroups(new Map())
+      setRecipientMode(prev => prev === 'whatsapp_groups' ? 'leads' : prev)
+    }
+  }, [instanceSplitEntries.length])
+
   // Auto-clamp de velocidade: functional update evita closure stale
   useEffect(() => {
     if (!warmup?.isWarmup) return
@@ -2406,7 +2428,7 @@ export function CampaignCreateModal({
                     >
                       <FunnelSimple size={13} /> Smart list
                     </button>
-                    {channel === 'whatsapp' && !isSequence && (
+                    {channel === 'whatsapp' && !isSequence && instanceSplitEntries.length < 2 && (
                       <button
                         type="button"
                         onClick={() => setRecipientMode('whatsapp_groups')}
