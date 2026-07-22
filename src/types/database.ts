@@ -249,6 +249,7 @@ export interface DbCampaign {
   updated_at: string
   next_batch_at: string | null
   notes: string | null
+  mention_all_groups: boolean
 }
 
 export type RecipientErrorKind =

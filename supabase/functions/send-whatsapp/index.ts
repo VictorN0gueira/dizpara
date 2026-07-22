@@ -1012,6 +1012,11 @@ Deno.serve(async (req) => {
                 .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
           const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
 
+          // "@all" — mentionsEveryOne é campo nativo da Evolution API (DTO Metadata,
+          // base de sendText/sendMedia) que marca/notifica todos os participantes
+          // do grupo, equivalente ao @all do app oficial. Só faz sentido pra grupo.
+          const shouldMentionAllMulti = isGroupMulti && (campaign as Record<string, unknown>).mention_all_groups === true
+
           if (mediaUrl && mediaType) {
             const fileName = decodeURIComponent(
               mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
@@ -1029,6 +1034,7 @@ Deno.serve(async (req) => {
             } else {
               payload.caption = body
             }
+            if (shouldMentionAllMulti) payload.mentionsEveryOne = true
             const res = await fetch(`${EVO_URL}/message/sendMedia/${instName}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
@@ -1043,6 +1049,7 @@ Deno.serve(async (req) => {
               body: JSON.stringify({
                 number: phone, text: body,
                 delay: composingDelayMs(body), linkPreview: true,
+                ...(shouldMentionAllMulti ? { mentionsEveryOne: true } : {}),
               }),
               signal: AbortSignal.timeout(20_000),
             })
@@ -1730,6 +1737,9 @@ Deno.serve(async (req) => {
       // WhatsApp limita ~4096 chars; truncar antes para evitar rejeição silenciosa pela Evolution API
       const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
 
+      // "@all" — ver comentário equivalente no modo multi-instância acima.
+      const shouldMentionAllLegacy = isGroupLegacy && (campaign as Record<string, unknown>).mention_all_groups === true
+
       if (mediaUrl && mediaType) {
         const fileName = decodeURIComponent(
           mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
@@ -1751,6 +1761,7 @@ Deno.serve(async (req) => {
         } else {
           payload.caption = body
         }
+        if (shouldMentionAllLegacy) payload.mentionsEveryOne = true
 
         const res = await fetch(`${EVO_URL}/message/sendMedia/${instanceName}`, {
           method: 'POST',
@@ -1771,6 +1782,7 @@ Deno.serve(async (req) => {
             // "digitando..." proporcional ao tamanho do texto antes de enviar
             delay: composingDelayMs(body),
             linkPreview: true,
+            ...(shouldMentionAllLegacy ? { mentionsEveryOne: true } : {}),
           }),
           // 20s: a Evolution segura a resposta durante o delay de "digitando" (até 8s)
           signal: AbortSignal.timeout(20_000),

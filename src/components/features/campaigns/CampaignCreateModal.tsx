@@ -36,6 +36,7 @@ import {
   Trash,
   ShieldCheck,
   ChatsCircle,
+  At,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
@@ -491,6 +492,7 @@ export function CampaignCreateModal({
   // Grupos de WhatsApp selecionados como destinatário, chaveados pelo id da linha
   // whatsapp_groups (não pelo jid) — guarda jid+name para persistir em campaign_recipients.
   const [selectedWaGroups, setSelectedWaGroups] = useState<Map<string, { jid: string; name: string }>>(new Map())
+  const [mentionAllGroups, setMentionAllGroups] = useState(false)
   const [recipientMode, setRecipientMode] = useState<'leads' | 'groups' | 'smart_list' | 'whatsapp_groups'>('leads')
   const [smartListId, setSmartListId] = useState<string>('')
   const [smartListLoading, setSmartListLoading] = useState(false)
@@ -1325,6 +1327,7 @@ export function CampaignCreateModal({
             campaign_type: isSequence ? 'sequence' : campaignType,
             ab_test_sample_pct: variantBodies.length >= 2 ? abTestSamplePct : 20,
             ab_test_eval_hours: variantBodies.length >= 2 ? abTestEvalHours : 24,
+            mention_all_groups: mentionAllGroups,
             created_by: profile?.id ?? null,
             ...antiBanPayload,
           })
@@ -2820,6 +2823,26 @@ export function CampaignCreateModal({
                               </button>
                             )
                           })}
+                        </div>
+                      )}
+
+                      {_selectedInstanceId && (
+                        <div className="flex items-center justify-between py-2 border-t">
+                          <div className="flex items-center gap-2">
+                            <At size={13} className="text-brand-blue" />
+                            <div>
+                              <p className="text-xs font-semibold">Marcar @all (mencionar todos)</p>
+                              <p className="text-[10px] text-muted-foreground">Notifica todos os participantes de cada grupo selecionado, igual ao @all do WhatsApp</p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setMentionAllGroups(v => !v)}
+                            className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 ${mentionAllGroups ? 'bg-brand-blue' : 'bg-muted-foreground/20'}`}
+                            style={{ height: 22 }}
+                          >
+                            <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${mentionAllGroups ? 'translate-x-4' : 'translate-x-0'}`} />
+                          </button>
                         </div>
                       )}
                     </>
