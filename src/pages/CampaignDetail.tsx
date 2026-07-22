@@ -1670,7 +1670,10 @@ export default function CampaignDetailPage() {
             {failedKindsSorted.map(([kind, count]) => {
               const meta = getErrorMeta(kind as RecipientErrorKind)
               const tone = TONE_CLASSES[meta.tone]
-              const leadIds = failedRecipients.filter(r => r.error_kind === kind).map(r => r.lead_id)
+              const leadIds = failedRecipients
+                .filter(r => r.error_kind === kind)
+                .map(r => r.lead_id)
+                .filter((id): id is string => id !== null)
               return (
                 <div key={kind} className="flex items-start gap-3 px-4 py-3">
                   <div className={`w-8 h-8 rounded-lg ${tone.bg} ${tone.text} border ${tone.border} flex items-center justify-center flex-shrink-0`}>
