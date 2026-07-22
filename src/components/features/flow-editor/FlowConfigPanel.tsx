@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
 import { CustomSelect } from '@/components/ui/custom-select'
+import type { DbWhatsappGroup } from '@/types/database'
 import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe, Robot,
 } from '@phosphor-icons/react'
@@ -243,7 +244,7 @@ export function VarChips({ fieldRef, onInsert, vars = LEAD_VARS }: VarChipsProps
 // ============================================================
 
 export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges = [], flowId, orgId: orgIdProp }: Props) {
-  const { org } = useOrg()
+  const { org, canUseWhatsApp } = useOrg()
   const orgId = orgIdProp ?? org?.id
   const [showTestModal, setShowTestModal] = useState(false)
 
@@ -300,7 +301,17 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
         .eq('org_id', orgId!)
         .order('name')
       if (error) throw error
-      return data ?? []
+      const all = data ?? []
+      if (all.length === 0) return all
+      // Exclui campanhas de grupo de WhatsApp — não fazem sentido no node "Campanha"
+      // (que adiciona 1 lead por vez a uma campanha; grupo já tem lista fixa de destinatários).
+      const { data: groupRows } = await supabase
+        .from('campaign_recipients')
+        .select('campaign_id')
+        .eq('recipient_type', 'wa_group')
+        .in('campaign_id', all.map(c => c.id))
+      const groupCampaignIds = new Set((groupRows ?? []).map(r => r.campaign_id))
+      return all.filter(c => !groupCampaignIds.has(c.id))
     },
     enabled: !!orgId,
   })
@@ -317,6 +328,28 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
       return data ?? []
     },
     enabled: !!orgId,
+  })
+
+  // instance_id do node WhatsApp atualmente selecionado — computado fora da query
+  // para reagir à troca de instância no node sem precisar de useEffect separado.
+  const selectedInstanceId = String(
+    ((selectedNode?.data as Record<string, unknown> | undefined)?.payload as Record<string, unknown> | undefined)?.instance_id ?? ''
+  )
+
+  const { data: whatsappGroups = [] } = useQuery<DbWhatsappGroup[]>({
+    queryKey: ['flow-wa-groups', orgId, selectedInstanceId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_groups')
+        .select('*')
+        .eq('org_id', orgId!)
+        .eq('instance_id', selectedInstanceId)
+        .order('is_favorite', { ascending: false })
+        .order('name')
+      if (error) throw error
+      return (data ?? []) as DbWhatsappGroup[]
+    },
+    enabled: !!orgId && !!selectedInstanceId,
   })
 
   const { data: emailConfigs = [] } = useQuery({
@@ -522,6 +555,8 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
             groups={groups as { id: string; name: string }[]}
             campaigns={campaigns as { id: string; name: string }[]}
             waInstances={waInstances as { id: string; instance_name: string; status: string }[]}
+            whatsappGroups={whatsappGroups}
+            canUseWhatsApp={canUseWhatsApp}
             emailConfigs={emailConfigs as { id: string; name: string }[]}
             patch={patch}
             onChangeData={onChangeData}
@@ -808,6 +843,8 @@ type ActionPanelProps = {
   groups: { id: string; name: string }[]
   campaigns: { id: string; name: string }[]
   waInstances: { id: string; instance_name: string; status: string }[]
+  whatsappGroups: DbWhatsappGroup[]
+  canUseWhatsApp: boolean
   emailConfigs: { id: string; name: string }[]
   patch: (partial: Partial<FlowNode['data']>) => void
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
@@ -888,7 +925,7 @@ function KVEditor({
 
 // ============================================================
 
-function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfigs, patch, onChangeData, contextVars = LEAD_VARS, flowId }: ActionPanelProps) {
+function ActionPanel({ nodeId, data, groups, campaigns, waInstances, whatsappGroups, canUseWhatsApp, emailConfigs, patch, onChangeData, contextVars = LEAD_VARS, flowId }: ActionPanelProps) {
   const resource = data.resource
   const operation = data.operation
   const payload = data.payload ?? {}
@@ -965,6 +1002,8 @@ function ActionPanel({ nodeId, data, groups, campaigns, waInstances, emailConfig
           groups={groups}
           campaigns={campaigns}
           waInstances={waInstances}
+          whatsappGroups={whatsappGroups}
+          canUseWhatsApp={canUseWhatsApp}
           emailConfigs={emailConfigs}
           patchPayload={patchPayload}
           onChangeData={onChangeData}
@@ -1004,6 +1043,8 @@ type PayloadFieldsProps = {
   groups: { id: string; name: string }[]
   campaigns: { id: string; name: string }[]
   waInstances: { id: string; instance_name: string; status: string }[]
+  whatsappGroups: DbWhatsappGroup[]
+  canUseWhatsApp: boolean
   emailConfigs: { id: string; name: string }[]
   patchPayload: (p: Record<string, unknown>) => void
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
@@ -1019,6 +1060,8 @@ function ActionPayloadFields({
   groups,
   campaigns,
   waInstances,
+  whatsappGroups,
+  canUseWhatsApp,
   emailConfigs,
   patchPayload,
   onChangeData,
@@ -1272,13 +1315,15 @@ function ActionPayloadFields({
 
   // whatsapp + send_message
   if (resource === 'whatsapp' && operation === 'send_message') {
+    const target = (payload.target as string) === 'group' ? 'group' : 'lead'
+    const mediaType = (payload.media_type as string) ?? 'none'
     return (
       <>
         <div className={fieldCls}>
           <label className={labelCls}>Instância WhatsApp</label>
           <CustomSelect
             value={(payload.instance_id as string) ?? ''}
-            onValueChange={(val) => patchPayload({ instance_id: val })}
+            onValueChange={(val) => patchPayload({ instance_id: val, group_jid: '', group_name: '' })}
             options={waInstances.map(w => ({
               value: w.id,
               label: (w.instance_name ?? w.id) + (w.status !== 'connected' ? ' (desconectado)' : ''),
@@ -1287,6 +1332,55 @@ function ActionPayloadFields({
             size="sm"
           />
         </div>
+
+        {canUseWhatsApp && (
+          <div className={fieldCls}>
+            <label className={labelCls}>Destino</label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => patchPayload({ target: 'lead' })}
+                className={`flex-1 text-xs font-medium rounded-lg px-3 py-2 border transition-colors ${
+                  target === 'lead' ? 'border-slate-900 bg-slate-100' : 'border-slate-200 text-slate-500'
+                }`}
+              >
+                Lead (telefone)
+              </button>
+              <button
+                type="button"
+                onClick={() => patchPayload({ target: 'group' })}
+                className={`flex-1 text-xs font-medium rounded-lg px-3 py-2 border transition-colors ${
+                  target === 'group' ? 'border-slate-900 bg-slate-100' : 'border-slate-200 text-slate-500'
+                }`}
+              >
+                Grupo de WhatsApp
+              </button>
+            </div>
+          </div>
+        )}
+
+        {target === 'group' && canUseWhatsApp && (
+          <div className={fieldCls}>
+            <label className={labelCls}>Grupo</label>
+            {!payload.instance_id ? (
+              <p className="text-xs text-slate-400">Selecione uma instância primeiro.</p>
+            ) : whatsappGroups.length === 0 ? (
+              <p className="text-xs text-amber-600">Nenhum grupo sincronizado para esta instância.</p>
+            ) : (
+              <CustomSelect
+                value={(payload.group_jid as string) ?? ''}
+                onValueChange={(val) => {
+                  const g = whatsappGroups.find(g => g.group_jid === val)
+                  patchPayload({ group_jid: val, group_name: g?.name ?? '' })
+                }}
+                options={whatsappGroups.map(g => ({ value: g.group_jid, label: g.name }))}
+                placeholder="Selecione…"
+                size="sm"
+              />
+            )}
+          </div>
+        )}
+
         <div className={fieldCls}>
           <label className={labelCls}>Mensagem</label>
           <textarea
@@ -1303,6 +1397,41 @@ function ActionPayloadFields({
             vars={contextVars}
           />
         </div>
+
+        <div className={fieldCls}>
+          <label className={labelCls}>Mídia (opcional)</label>
+          <CustomSelect
+            value={mediaType}
+            onValueChange={(val) => patchPayload({ media_type: val === 'none' ? '' : val })}
+            options={[
+              { value: 'none', label: 'Nenhuma' },
+              { value: 'image', label: 'Imagem' },
+              { value: 'video', label: 'Vídeo' },
+              { value: 'document', label: 'Documento' },
+            ]}
+            size="sm"
+          />
+          {mediaType !== 'none' && (
+            <input
+              className={inputCls}
+              type="url"
+              placeholder="https://.../arquivo.jpg"
+              value={(payload.media_url as string) ?? ''}
+              onChange={(e) => patchPayload({ media_url: e.target.value })}
+            />
+          )}
+        </div>
+
+        {target === 'group' && canUseWhatsApp && (
+          <label className="flex items-center gap-2 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={payload.mention_all === true}
+              onChange={(e) => patchPayload({ mention_all: e.target.checked })}
+            />
+            Marcar @all (mencionar todos os participantes do grupo)
+          </label>
+        )}
       </>
     )
   }
