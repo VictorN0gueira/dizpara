@@ -1316,7 +1316,7 @@ function ActionPayloadFields({
   // whatsapp + send_message
   if (resource === 'whatsapp' && operation === 'send_message') {
     const target = (payload.target as string) === 'group' ? 'group' : 'lead'
-    const mediaType = (payload.media_type as string) ?? 'none'
+    const mediaType = (payload.media_type as string) || 'none'
     return (
       <>
         <div className={fieldCls}>
