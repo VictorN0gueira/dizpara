@@ -7,6 +7,7 @@ import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
 import { resolveSpintax } from '../_shared/spintax.ts'
 import { jitterDailyCap } from '../_shared/cap-jitter.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
+import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -180,20 +181,23 @@ function todayBRT(): string {
 async function insertCompletionNotification(
   // deno-lint-ignore no-explicit-any
   supabase: any,
-  campaign: { id: string; org_id: string; name: string; total_recipients: number },
+  campaign: { id: string; org_id: string; name: string; total_recipients: number; started_at: string | null },
   sent: number,
   failed: number,
   dispatcherName = '',
 ) {
   const type = failed > 0 ? 'warning' : 'success'
   const total = campaign.total_recipients ?? sent + failed
-  const failNote = failed > 0 ? ` · ${failed} falha${failed > 1 ? 's' : ''}` : ' com sucesso'
-  const byNote = dispatcherName ? ` · disparada por ${dispatcherName}` : ''
 
   await supabase.from('notifications').insert({
     org_id: campaign.org_id,
     title: `Campanha "${campaign.name}" finalizada`,
-    body: `${sent} de ${total} mensagens enviadas${failNote}${byNote}.`,
+    body: buildCompletionMessageBody({
+      sent, total, failed,
+      startedAt: campaign.started_at,
+      dispatcherName,
+      unit: 'mensagens',
+    }),
     type,
     link: `/campaigns/${campaign.id}`,
   })
