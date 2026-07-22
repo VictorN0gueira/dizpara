@@ -65,3 +65,23 @@ export function buildRecipientsCsv(recipients: ExportRecipient[], channel: Campa
   )
   return '﻿' + csvLines.join('\n')
 }
+
+/** Dispara o download do CSV de destinatários no navegador (cria e revoga um Blob URL). */
+export function downloadRecipientsCsv(
+  recipients: ExportRecipient[],
+  channel: CampaignChannel,
+  campaignId: string,
+): void {
+  const csv = buildRecipientsCsv(recipients, channel)
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  const shortId = campaignId.slice(0, 8)
+  const date = new Date().toISOString().slice(0, 10)
+  a.download = `campanha-${shortId}-destinatarios-${date}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
