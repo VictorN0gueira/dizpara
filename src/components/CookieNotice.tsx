@@ -23,7 +23,7 @@ export function CookieNotice() {
   return (
     // Wrapper sem eventos para não bloquear cliques na faixa inferior;
     // só o card recebe eventos.
-    <div className="fixed inset-x-0 bottom-0 sm:inset-x-auto sm:left-5 sm:bottom-5 z-[60] p-3 sm:p-0 pointer-events-none">
+    <div className="fixed inset-x-0 bottom-0 sm:inset-x-auto sm:left-5 sm:bottom-5 z-[60] p-3 sm:p-0 pointer-events-none print:hidden">
       <div className="dz-cookie-in pointer-events-auto w-full sm:max-w-sm rounded-2xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl">
         {/* Faixa de gradiente da marca no topo */}
         <div className="h-1 w-full" style={{ background: 'linear-gradient(90deg, #0A0A93, #09C0E0, #BCE34F)' }} />

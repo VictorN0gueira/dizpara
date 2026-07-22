@@ -71,7 +71,7 @@ export function MouseGlow({
     <div
       ref={ref}
       aria-hidden="true"
-      className={`fixed inset-0 pointer-events-none z-[60] transition-opacity duration-500 ${className}`}
+      className={`fixed inset-0 pointer-events-none z-[60] print:hidden transition-opacity duration-500 ${className}`}
       style={{
         opacity: 0,
         background: `radial-gradient(${size}px circle at var(--mx, 50%) var(--my, 50%), ${color}, transparent 70%)`,
