@@ -702,6 +702,18 @@ export function CampaignCreateModal({
     }
   }, [instanceSplitEntries.length])
 
+  // Grupo de WhatsApp só é permitido em campanhas 'marketing' (só envia, sem
+  // automação) — 'prospecting' qualifica o lead e move no Kanban, e grupo
+  // nunca pode virar lead/Kanban/qualificação por IA (restrição de negócio).
+  // Limpa a seleção se o usuário mudar de objetivo depois de já ter escolhido
+  // grupos (Step 0 é decidido antes do Step 2, mas o usuário pode voltar).
+  useEffect(() => {
+    if (campaignType !== 'marketing') {
+      setSelectedWaGroups(new Map())
+      setRecipientMode(prev => prev === 'whatsapp_groups' ? 'leads' : prev)
+    }
+  }, [campaignType])
+
   // Auto-clamp de velocidade: functional update evita closure stale
   useEffect(() => {
     if (!warmup?.isWarmup) return
@@ -2428,7 +2440,7 @@ export function CampaignCreateModal({
                     >
                       <FunnelSimple size={13} /> Smart list
                     </button>
-                    {channel === 'whatsapp' && !isSequence && instanceSplitEntries.length < 2 && (
+                    {channel === 'whatsapp' && !isSequence && instanceSplitEntries.length < 2 && campaignType === 'marketing' && (
                       <button
                         type="button"
                         onClick={() => setRecipientMode('whatsapp_groups')}
