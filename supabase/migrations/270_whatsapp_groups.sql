@@ -68,3 +68,13 @@ alter table public.campaign_recipients
     or
     (recipient_type = 'wa_group' and group_jid is not null and lead_id is null)
   );
+
+-- Dedup para destinatários do tipo grupo: os índices únicos existentes sobre
+-- campaign_recipients (campaign_recipients_dedup, uq_campaign_recipients_root,
+-- uq_campaign_recipients_step) todos usam lead_id, que é sempre NULL em linhas
+-- 'wa_group' — NULL nunca colide com NULL num índice único do Postgres, então
+-- nada impedia inserir o mesmo grupo duas vezes na mesma campanha. Índice
+-- parcial fecha essa lacuna sem afetar recipients do tipo 'lead'.
+create unique index if not exists idx_campaign_recipients_group_dedup
+  on public.campaign_recipients (campaign_id, group_jid)
+  where group_jid is not null;
