@@ -39,7 +39,7 @@ export function buildCompletionMessageBody(input: CompletionMessageInput): strin
   const deliveryRatePct = total > 0 ? Math.round((sent / total) * 100) : 0
   const startedMs = startedAt ? new Date(startedAt).getTime() : NaN
   const durationText = Number.isFinite(startedMs) ? formatCompletionDuration(Date.now() - startedMs) : null
-  const durationNote = durationText ? ` · duração ${durationText}` : ''
+  const durationNote = durationText && durationText !== '—' ? ` · duração ${durationText}` : ''
   const prefixText = prefix ? `${prefix}: ` : ''
-  return `${prefixText}${sent} de ${total} ${unit} enviados${failNote}${byNote}${durationNote} · ${deliveryRatePct}% de entrega.`
+  return `${prefixText}${sent} de ${total} ${unit}${failNote}${byNote}${durationNote} · ${deliveryRatePct}% de entrega.`
 }

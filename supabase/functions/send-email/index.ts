@@ -531,7 +531,7 @@ Deno.serve(async (req) => {
             title: `Campanha "${campaign.name}" finalizada`,
             body: buildCompletionMessageBody({
               sent: totalSent, total: totalRecipients, failed: totalFailed,
-              startedAt: campaign.started_at, dispatcherName, unit: 'e-mails',
+              startedAt: campaign.started_at, dispatcherName, unit: 'e-mails enviados',
             }),
             type: totalFailed > 0 ? 'warning' : 'success',
             link: `/campaigns/${campaign.id}`,
@@ -925,7 +925,7 @@ Deno.serve(async (req) => {
       title: `Campanha "${campaign.name}" finalizada`,
       body: buildCompletionMessageBody({
         sent: totalSent, total: totalRecipients, failed: totalFailed,
-        startedAt: campaign.started_at, dispatcherName, unit: 'e-mails',
+        startedAt: campaign.started_at, dispatcherName, unit: 'e-mails enviados',
       }),
       type: totalFailed > 0 ? 'warning' : 'success',
       link: `/campaigns/${campaign.id}`,

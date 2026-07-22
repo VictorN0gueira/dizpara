@@ -196,7 +196,7 @@ async function insertCompletionNotification(
       sent, total, failed,
       startedAt: campaign.started_at,
       dispatcherName,
-      unit: 'mensagens',
+      unit: 'mensagens enviadas',
     }),
     type,
     link: `/campaigns/${campaign.id}`,
