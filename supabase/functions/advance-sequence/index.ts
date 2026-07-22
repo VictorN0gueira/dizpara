@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logCampaignEvent } from '../_shared/campaign-events.ts'
+import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -291,7 +292,7 @@ async function processStep(supabase: any, step: {
     if (pendingOrRunning === 0) {
       const { data: finalCampaign } = await supabase
         .from('campaigns')
-        .select('name, org_id, sent_count, failed_count, total_recipients')
+        .select('name, org_id, sent_count, failed_count, total_recipients, started_at')
         .eq('id', step.campaign_id)
         .single()
       await supabase.from('campaigns').update({
@@ -305,11 +306,14 @@ async function processStep(supabase: any, step: {
         const totalSent = finalCampaign.sent_count ?? 0
         const totalFailed = finalCampaign.failed_count ?? 0
         const totalRecipients = finalCampaign.total_recipients ?? totalSent + totalFailed
-        const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
         await supabase.from('notifications').insert({
           org_id: finalCampaign.org_id,
           title: `Campanha "${finalCampaign.name}" finalizada`,
-          body: `Sequência concluída: ${totalSent} de ${totalRecipients} envios${failNote}.`,
+          body: buildCompletionMessageBody({
+            sent: totalSent, total: totalRecipients, failed: totalFailed,
+            startedAt: finalCampaign.started_at, dispatcherName: null, unit: 'envios',
+            prefix: 'Sequência concluída',
+          }),
           type: totalFailed > 0 ? 'warning' : 'success',
           link: `/campaigns/${step.campaign_id}`,
         })
