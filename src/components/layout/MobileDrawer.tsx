@@ -14,8 +14,8 @@ interface MobileDrawerProps {
   onClose: () => void
 }
 
-const allSecondaryItems: Array<{ label: string; href: string; icon: React.ElementType; permissionKey?: PermissionKey }> = [
-  { label: 'Grupos WhatsApp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns' },
+const allSecondaryItems: Array<{ label: string; href: string; icon: React.ElementType; permissionKey?: PermissionKey; requiresWhatsApp?: boolean }> = [
+  { label: 'Grupos WhatsApp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns', requiresWhatsApp: true },
   { label: 'Automações',  href: '/automations',  icon: Robot,          permissionKey: 'can_access_automations' },
   { label: 'Calendário',  href: '/calendar',     icon: CalendarBlank,  permissionKey: 'can_access_calendar' },
   { label: 'Grupos',      href: '/groups',       icon: UsersThree },
@@ -28,11 +28,12 @@ const allSecondaryItems: Array<{ label: string; href: string; icon: React.Elemen
 
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
   const { user, signOut } = useAuth()
-  const { hasPermission } = useOrg()
+  const { hasPermission, canUseWhatsApp } = useOrg()
   const navigate = useNavigate()
 
   const visibleItems = allSecondaryItems.filter(item =>
-    item.permissionKey === undefined || hasPermission(item.permissionKey)
+    (item.permissionKey === undefined || hasPermission(item.permissionKey)) &&
+    (!item.requiresWhatsApp || canUseWhatsApp)
   )
 
   async function handleSignOut() {

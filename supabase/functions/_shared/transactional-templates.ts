@@ -42,6 +42,15 @@ const PLAN_FLOW_LIMITS: Record<string, string> = {
   business: '25',
 }
 
+// Mesmos valores de src/contexts/OrgContext.tsx WHATSAPP_LIMITS e
+// supabase/functions/connect-whatsapp/index.ts — manter em sincronia.
+const PLAN_WHATSAPP_LIMITS: Record<string, number> = {
+  basico: 0,
+  inicial: 1,
+  pro: 3,
+  business: 5,
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -353,17 +362,25 @@ export function planChangeTemplate(opts: {
   const isUp = opts.direction === 'upgrade'
 
   const toFlows = PLAN_FLOW_LIMITS[opts.toPlan] ?? '—'
+  const fromWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.fromPlan] ?? 0
+  const toWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.toPlan] ?? 0
+  const gainedWhatsappGroups = fromWhatsappLimit === 0 && toWhatsappLimit > 0
+    ? ' Você também já pode disparar <strong>campanhas para grupos de WhatsApp</strong>.'
+    : ''
+  const lostWhatsappGroups = toWhatsappLimit === 0
+    ? ' <strong>Conexões de WhatsApp e campanhas para grupos de WhatsApp foram removidas</strong> — volte a ter acesso fazendo upgrade a qualquer momento.'
+    : ''
   const extra = isUp
     ? `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
         <tr><td style="padding:14px 18px">
           <p style="margin:0;color:#166534;font-size:13px;font-weight:700">✓ Novos recursos já liberados</p>
-          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp, contas de e-mail, <strong>monitores do Radar de Oportunidades</strong> e <strong>Fluxos PLUS (${toFlows} fluxos)</strong> foram ampliados conforme o plano ${toLabel}.</p>
+          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp, contas de e-mail, <strong>monitores do Radar de Oportunidades</strong> e <strong>Fluxos PLUS (${toFlows} fluxos)</strong> foram ampliados conforme o plano ${toLabel}.${gainedWhatsappGroups}</p>
         </td></tr>
        </table>`
     : `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
         <tr><td style="padding:14px 18px">
           <p style="margin:0;color:#92400e;font-size:13px;font-weight:700">Atenção aos novos limites</p>
-          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo. <strong>Fluxos PLUS: você passa a ter ${toFlows} fluxo(s) — os excedentes foram pausados automaticamente</strong> e podem ser reativados ao fazer upgrade. Seus dados continuam preservados.</p>
+          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo. <strong>Fluxos PLUS: você passa a ter ${toFlows} fluxo(s) — os excedentes foram pausados automaticamente</strong> e podem ser reativados ao fazer upgrade.${lostWhatsappGroups} Seus dados continuam preservados.</p>
         </td></tr>
        </table>`
 

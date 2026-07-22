@@ -35,6 +35,7 @@ import {
   Kanban,
   CircleNotch,
   Lock,
+  ChatsCircle,
 } from '@phosphor-icons/react'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -120,6 +121,7 @@ const plans: Plan[] = [
       { icon: Lightning, text: '1 Fluxo PLUS (automação visual)' },
       { icon: WhatsappLogo, text: 'WhatsApp não incluído', disabled: true },
       { icon: Sparkle, text: 'Qualificação automática por IA', disabled: true },
+      { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp', disabled: true },
     ],
   },
   {
@@ -141,6 +143,7 @@ const plans: Plan[] = [
       { icon: MapPin, text: '450 leads/mês via Google Maps' },
       { icon: Broadcast, text: 'Radar de Oportunidades: 3 monitores' },
       { icon: WhatsappLogo, text: '1 conexão WhatsApp' },
+      { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
       { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
       { icon: Sparkle, text: '100 qualificações automáticas por semana' },
       { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
@@ -178,6 +181,7 @@ const plans: Plan[] = [
       { icon: MapPin, text: '1.300 leads/mês via Google Maps' },
       { icon: Broadcast, text: 'Radar de Oportunidades: 10 monitores' },
       { icon: WhatsappLogo, text: '3 conexões WhatsApp' },
+      { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
       { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: CalendarBlank, text: 'Agendamento de campanhas' },
@@ -207,6 +211,7 @@ const plans: Plan[] = [
       { icon: Broadcast, text: 'Radar de Oportunidades ilimitado' },
       { icon: EnvelopeSimple, text: 'Contas de e-mail conforme demanda' },
       { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
+      { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: FileText, text: 'Formulários de captura ilimitados' },
       { icon: FunnelSimple, text: 'Smart Lists (segmentos dinâmicos)' },
@@ -229,6 +234,7 @@ const tableRows = [
   { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
   { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
+  { label: 'Campanhas para grupos de WhatsApp', basico: false, inicial: true, pro: true, business: true },
   { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
   { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },
   { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },

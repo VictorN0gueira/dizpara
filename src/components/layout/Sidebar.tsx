@@ -40,6 +40,7 @@ interface NavItem {
   href: string
   icon: React.ElementType
   permissionKey?: PermissionKey
+  requiresWhatsApp?: boolean
 }
 
 interface NavGroup {
@@ -71,7 +72,7 @@ const navGroups: NavGroup[] = [
     label: 'Campanhas',
     items: [
       { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple, permissionKey: 'can_manage_campaigns' },
-      { label: 'Grupos WhatsApp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns' },
+      { label: 'Grupos WhatsApp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns', requiresWhatsApp: true },
       { label: 'Calendário', href: '/calendar', icon: CalendarBlank, permissionKey: 'can_access_calendar' },
       { label: 'Automações', href: '/automations', icon: Robot, permissionKey: 'can_access_automations' },
     ],
@@ -126,7 +127,7 @@ export default function Sidebar() {
     }
   })
   const location = useLocation()
-  const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan, isAdmin, hasPermission } = useOrg()
+  const { org, leadsUsed, leadsLimit, leadsPercent, plan, needsPlan, isAdmin, hasPermission, canUseWhatsApp } = useOrg()
   const { user } = useAuth()
   const { data: isPlatformAdmin } = usePlatformAdmin()
 
@@ -170,7 +171,8 @@ export default function Sidebar() {
   const filteredNavGroups = navGroups.map(group => ({
     ...group,
     items: group.items.filter(item =>
-      item.permissionKey === undefined || hasPermission(item.permissionKey)
+      (item.permissionKey === undefined || hasPermission(item.permissionKey)) &&
+      (!item.requiresWhatsApp || canUseWhatsApp)
     ),
   }))
   const groups = isPlatformAdmin ? [...filteredNavGroups, adminGroup] : filteredNavGroups

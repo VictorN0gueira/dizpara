@@ -2440,7 +2440,7 @@ export function CampaignCreateModal({
                     >
                       <FunnelSimple size={13} /> Smart list
                     </button>
-                    {channel === 'whatsapp' && !isSequence && instanceSplitEntries.length < 2 && campaignType === 'marketing' && (
+                    {channel === 'whatsapp' && !isSequence && instanceSplitEntries.length < 2 && campaignType === 'marketing' && canUseWhatsApp && (
                       <button
                         type="button"
                         onClick={() => setRecipientMode('whatsapp_groups')}
