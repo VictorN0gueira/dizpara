@@ -278,7 +278,10 @@ export type RecipientErrorKind =
 export interface DbCampaignRecipient {
   id: string
   campaign_id: string
-  lead_id: string
+  lead_id: string | null
+  recipient_type: 'lead' | 'wa_group'
+  group_jid: string | null
+  group_name: string | null
   step_id: string | null
   status: RecipientStatus
   sent_at: string | null
@@ -348,6 +351,21 @@ export interface DbLeadGroup {
   description: string | null
   color: string
   icon: string
+  created_at: string
+  updated_at: string
+}
+
+export interface DbWhatsappGroup {
+  id: string
+  org_id: string
+  instance_id: string
+  group_jid: string
+  name: string
+  picture_url: string | null
+  participant_count: number | null
+  is_announce: boolean
+  is_favorite: boolean
+  last_synced_at: string
   created_at: string
   updated_at: string
 }
