@@ -653,6 +653,25 @@ export function CampaignCreateModal({
   const _watchedInstanceId = useWatch({ control, name: 'whatsapp_instance_id' })
   const _selectedInstanceId = _watchedInstanceId ?? ''
   const selectedInstance = whatsappInstances?.find(i => i.id === _selectedInstanceId) ?? null
+
+  // Instância usada pra filtrar/exibir grupos de WhatsApp: campanha simples usa
+  // o campo único whatsapp_instance_id (_selectedInstanceId); sequência não tem
+  // instância no nível da campanha — cada step WhatsApp escolhe a sua, então usa
+  // a do primeiro step de WhatsApp configurado (a validação em goNext() garante
+  // que todos os steps de WhatsApp usam a MESMA instância quando há grupo).
+  const groupsInstanceId = isSequence
+    ? (sequenceSteps.find(s => s.channel === 'whatsapp')?.whatsapp_instance_id || '')
+    : _selectedInstanceId
+
+  // Grupo de WhatsApp: disponível em campanha simples de marketing (sem split) ou
+  // em qualquer sequência (campaignType não existe/é ignorado em sequência —
+  // persiste sempre 'sequence', então não faz sentido exigi-lo aqui). Não exige
+  // ainda ter um passo de WhatsApp configurado — essa e a regra de "mesma
+  // instância em todo passo, sem split" são validadas no goNext() do Step 1,
+  // quando os passos já existem; aqui é só a decisão inicial de intenção.
+  const groupModeAvailable = canUseWhatsApp && (
+    isSequence || (channel === 'whatsapp' && campaignType === 'marketing' && instanceSplitEntries.length < 2)
+  )
   const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null)
     ? getWarmupState(selectedInstance.connected_at)
     : null
@@ -710,11 +729,13 @@ export function CampaignCreateModal({
   // Limpa a seleção se o usuário mudar de objetivo depois de já ter escolhido
   // grupos (Step 0 é decidido antes do Step 2, mas o usuário pode voltar).
   useEffect(() => {
-    if (campaignType !== 'marketing') {
+    // campaignType é ignorado/irrelevante em sequência (campaign_type persiste
+    // sempre 'sequence') — não limpar a seleção de grupo por causa dele aqui.
+    if (!isSequence && campaignType !== 'marketing') {
       setSelectedWaGroups(new Map())
       setRecipientMode(prev => prev === 'whatsapp_groups' ? 'leads' : prev)
     }
-  }, [campaignType])
+  }, [campaignType, isSequence])
 
   // Auto-clamp de velocidade: functional update evita closure stale
   useEffect(() => {
@@ -789,19 +810,19 @@ export function CampaignCreateModal({
 
   // Grupos de WhatsApp sincronizados para a instância escolhida no Step 1.
   const { data: waGroups } = useQuery<DbWhatsappGroup[]>({
-    queryKey: ['campaign-wa-groups', org?.id, _selectedInstanceId],
+    queryKey: ['campaign-wa-groups', org?.id, groupsInstanceId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('whatsapp_groups')
         .select('*')
         .eq('org_id', org!.id)
-        .eq('instance_id', _selectedInstanceId)
+        .eq('instance_id', groupsInstanceId)
         .order('is_favorite', { ascending: false })
         .order('name')
       if (error) throw error
       return (data ?? []) as DbWhatsappGroup[]
     },
-    enabled: step === 2 && !!org?.id && !!_selectedInstanceId,
+    enabled: step === 2 && !!org?.id && !!groupsInstanceId,
   })
 
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1048,6 +1069,26 @@ export function CampaignCreateModal({
               setError(`Passo ${i + 1} (WhatsApp): soma dos % deve ser 100%. Atual: ${total}%`)
               return
             }
+          }
+        }
+        // Grupo de WhatsApp só pertence a UMA instância específica (a que é
+        // membro dele na Evolution) — todo passo de WhatsApp da sequência
+        // precisa usar essa mesma instância, sem split multi-instância.
+        if (recipientMode === 'whatsapp_groups') {
+          const whatsappSteps = sequenceSteps.filter(s => s.channel === 'whatsapp')
+          if (whatsappSteps.length === 0) {
+            setError('Uma sequência para grupos de WhatsApp precisa de pelo menos 1 passo de WhatsApp.')
+            return
+          }
+          const hasSplitStep = whatsappSteps.some(s => (s.instance_split_entries?.length ?? 0) >= 2)
+          if (hasSplitStep) {
+            setError('Campanhas de grupo não podem usar split multi-instância em nenhum passo — um grupo só pertence a uma conexão específica.')
+            return
+          }
+          const distinctInstances = new Set(whatsappSteps.map(s => s.whatsapp_instance_id))
+          if (distinctInstances.size > 1) {
+            setError('Para campanhas de grupo, todos os passos de WhatsApp da sequência precisam usar a mesma instância — a que é membro dos grupos selecionados.')
+            return
           }
         }
         setStep(isEditing ? 3 : 2)
@@ -1819,7 +1860,7 @@ export function CampaignCreateModal({
                       já desabilitar as variáveis de lead na etapa de Mensagem, evitando
                       que o usuário insira {nome}/{email}/etc antes de saber que não
                       funcionam em grupo. */}
-                  {channel === 'whatsapp' && campaignType === 'marketing' && !isSequence && instanceSplitEntries.length < 2 && canUseWhatsApp && (
+                  {groupModeAvailable && (
                     <div className="mt-3 p-3.5 rounded-2xl border-2 border-border flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
                         <div className="w-9 h-9 rounded-lg bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
@@ -2059,17 +2100,26 @@ export function CampaignCreateModal({
                               <span className="text-[10px] text-muted-foreground flex items-center gap-1 w-full mb-0.5">
                                 <Tag size={10} /> Variáveis:
                               </span>
-                              {VARIABLES.map(v => (
-                                <button
-                                  key={v.tag}
-                                  type="button"
-                                  title={v.desc}
-                                  onClick={() => insertVariableToStep(idx, v.tag)}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 text-[11px] font-mono font-medium hover:bg-purple-500/20 transition-colors border border-purple-300/30 dark:border-purple-700/30"
-                                >
-                                  {v.tag}
-                                </button>
-                              ))}
+                              {VARIABLES.map(v => {
+                                const disabledForGroup = !!v.leadOnly && recipientMode === 'whatsapp_groups'
+                                return (
+                                  <button
+                                    key={v.tag}
+                                    type="button"
+                                    disabled={disabledForGroup}
+                                    title={disabledForGroup ? 'Não funciona em grupos de WhatsApp — o grupo tem vários participantes, sem um lead único associado' : v.desc}
+                                    onClick={() => insertVariableToStep(idx, v.tag)}
+                                    className={[
+                                      'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-mono font-medium transition-colors border',
+                                      disabledForGroup
+                                        ? 'bg-muted text-muted-foreground/50 border-border cursor-not-allowed line-through'
+                                        : 'bg-purple-500/10 text-purple-600 dark:text-purple-400 hover:bg-purple-500/20 border-purple-300/30 dark:border-purple-700/30',
+                                    ].join(' ')}
+                                  >
+                                    {v.tag}
+                                  </button>
+                                )
+                              })}
                             </div>
                             <textarea
                               ref={el => { seqStepRefs.current[idx] = el }}
@@ -2478,7 +2528,7 @@ export function CampaignCreateModal({
                     >
                       <FunnelSimple size={13} /> Smart list
                     </button>
-                    {channel === 'whatsapp' && !isSequence && instanceSplitEntries.length < 2 && campaignType === 'marketing' && canUseWhatsApp && (
+                    {groupModeAvailable && (
                       <button
                         type="button"
                         onClick={() => setRecipientMode('whatsapp_groups')}
@@ -2791,14 +2841,16 @@ export function CampaignCreateModal({
                         Selecione um ou mais grupos de WhatsApp. A mensagem será enviada uma vez para cada grupo.
                       </p>
 
-                      {!_selectedInstanceId && (
+                      {!groupsInstanceId && (
                         <div className="text-center py-10 text-sm text-muted-foreground">
                           <ChatsCircle size={28} className="mx-auto mb-2 opacity-25" />
-                          Selecione uma instância WhatsApp na etapa anterior.
+                          {isSequence
+                            ? 'Configure a instância WhatsApp de pelo menos um passo na etapa anterior.'
+                            : 'Selecione uma instância WhatsApp na etapa anterior.'}
                         </div>
                       )}
 
-                      {_selectedInstanceId && (
+                      {groupsInstanceId && (
                         <div className="space-y-2 max-h-52 overflow-y-auto scrollbar-thin pr-1">
                           {!waGroups && (
                             <div className="text-center py-8">
@@ -2861,7 +2913,7 @@ export function CampaignCreateModal({
                         </div>
                       )}
 
-                      {_selectedInstanceId && (
+                      {groupsInstanceId && (
                         <div className="flex items-center justify-between py-2 border-t">
                           <div className="flex items-center gap-2">
                             <At size={13} className="text-brand-blue" />

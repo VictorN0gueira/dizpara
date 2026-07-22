@@ -78,7 +78,7 @@ async function processStep(supabase: any, step: {
   // LIMIT: protege contra OOM em campanhas grandes (service_role ignora o default de 1000 do PostgREST)
   const { data: allRecipients } = await supabase
     .from('campaign_recipients')
-    .select('lead_id, status')
+    .select('lead_id, status, recipient_type, group_jid, group_name')
     .eq('campaign_id', step.campaign_id)
     .is('step_id', null)
     .limit(5000)
@@ -92,10 +92,21 @@ async function processStep(supabase: any, step: {
     return
   }
 
+  type RecipientRow = { lead_id: string | null; status: string; recipient_type: 'lead' | 'wa_group'; group_jid: string | null; group_name: string | null }
+
+  // Grupo de WhatsApp nunca gera sinal de engajamento individual (não abre/clica
+  // e-mail — não tem e-mail; não fica marcado como "respondeu" — whatsapp-webhook
+  // descarta mensagem de grupo antes de gravar qualquer replied_at/whatsapp_messages
+  // com lead_id). Nenhuma condição de avanço (if_not_opened/if_not_clicked/
+  // if_not_replied) tem como avaliar um grupo — grupo sempre avança só por tempo
+  // (delay_hours), igual 'always', independente do delay_condition configurado no step.
+  const leadRows = (allRecipients as RecipientRow[]).filter(r => r.recipient_type === 'lead')
+  const groupRows = (allRecipients as RecipientRow[]).filter(r => r.recipient_type === 'wa_group')
+
   let eligibleLeadIds: string[] = []
 
   if (step.delay_condition === 'always') {
-    eligibleLeadIds = allRecipients.map((r: { lead_id: string }) => r.lead_id)
+    eligibleLeadIds = leadRows.map(r => r.lead_id as string)
   } else if (step.delay_condition === 'if_not_opened') {
     // Buscar recipients do step ANTERIOR que já abriram ou clicaram.
     // Os recipients raiz (step_id IS NULL) nunca recebem status 'abriu'/'clicou' —
@@ -113,12 +124,13 @@ async function processStep(supabase: any, step: {
         .select('lead_id')
         .eq('campaign_id', step.campaign_id)
         .eq('step_id', prevStep.id)
+        .eq('recipient_type', 'lead')
         .in('status', ['abriu', 'clicou'])
       openedOrClickedIds = new Set((engaged ?? []).map((r: { lead_id: string }) => r.lead_id))
     }
-    eligibleLeadIds = allRecipients
-      .filter((r: { lead_id: string }) => !openedOrClickedIds.has(r.lead_id))
-      .map((r: { lead_id: string }) => r.lead_id)
+    eligibleLeadIds = leadRows
+      .filter(r => !openedOrClickedIds.has(r.lead_id as string))
+      .map(r => r.lead_id as string)
   } else if (step.delay_condition === 'if_not_clicked') {
     const { data: prevStep } = await supabase
       .from('campaign_steps')
@@ -133,12 +145,13 @@ async function processStep(supabase: any, step: {
         .select('lead_id')
         .eq('campaign_id', step.campaign_id)
         .eq('step_id', prevStep.id)
+        .eq('recipient_type', 'lead')
         .eq('status', 'clicou')
       clickedIds = new Set((clicked ?? []).map((r: { lead_id: string }) => r.lead_id))
     }
-    eligibleLeadIds = allRecipients
-      .filter((r: { lead_id: string }) => !clickedIds.has(r.lead_id))
-      .map((r: { lead_id: string }) => r.lead_id)
+    eligibleLeadIds = leadRows
+      .filter(r => !clickedIds.has(r.lead_id as string))
+      .map(r => r.lead_id as string)
   } else if (step.delay_condition === 'if_not_replied') {
     let cutoffDate: string
     if (step.step_order <= 1) {
@@ -155,21 +168,27 @@ async function processStep(supabase: any, step: {
         .single()
       cutoffDate = prevStep?.completed_at ?? new Date().toISOString()
     }
-    const { data: replies } = await supabase
-      .from('whatsapp_messages')
-      .select('lead_id')
-      .eq('org_id', step.org_id)
-      .eq('direction', 'inbound')
-      .gte('sent_at', cutoffDate)
-      .in('lead_id', allRecipients.map((r: { lead_id: string }) => r.lead_id))
-      .limit(5000)
-    const repliedIds = new Set((replies ?? []).map((r: { lead_id: string }) => r.lead_id))
-    eligibleLeadIds = allRecipients
-      .filter((r: { lead_id: string }) => !repliedIds.has(r.lead_id))
-      .map((r: { lead_id: string }) => r.lead_id)
+    const leadIdsForReplyCheck = leadRows.map(r => r.lead_id as string)
+    let repliedIds = new Set<string>()
+    if (leadIdsForReplyCheck.length > 0) {
+      const { data: replies } = await supabase
+        .from('whatsapp_messages')
+        .select('lead_id')
+        .eq('org_id', step.org_id)
+        .eq('direction', 'inbound')
+        .gte('sent_at', cutoffDate)
+        .in('lead_id', leadIdsForReplyCheck)
+        .limit(5000)
+      repliedIds = new Set((replies ?? []).map((r: { lead_id: string }) => r.lead_id))
+    }
+    eligibleLeadIds = leadRows
+      .filter(r => !repliedIds.has(r.lead_id as string))
+      .map(r => r.lead_id as string)
   }
 
-  if (!eligibleLeadIds.length) {
+  const eligibleGroups = groupRows.map(r => ({ group_jid: r.group_jid as string, group_name: r.group_name }))
+
+  if (!eligibleLeadIds.length && !eligibleGroups.length) {
     await supabase.from('campaign_steps')
       .update({ status: 'skipped', completed_at: new Date().toISOString() })
       .eq('id', step.id)
@@ -180,23 +199,48 @@ async function processStep(supabase: any, step: {
     return
   }
 
-  const newRecipients = eligibleLeadIds.map((leadId: string) => ({
+  const newLeadRecipients = eligibleLeadIds.map((leadId: string) => ({
     campaign_id: step.campaign_id,
     lead_id: leadId,
     step_id: step.id,
     status: 'pendente',
   }))
+  const newGroupRecipients = eligibleGroups.map(g => ({
+    campaign_id: step.campaign_id,
+    recipient_type: 'wa_group' as const,
+    group_jid: g.group_jid,
+    group_name: g.group_name,
+    lead_id: null,
+    step_id: step.id,
+    status: 'pendente',
+  }))
 
-  // upsert com ignoreDuplicates evita erros se o step for reprocessado após um crash
-  const { error: insertError } = await supabase.from('campaign_recipients').upsert(newRecipients, {
-    onConflict: 'campaign_id,lead_id,step_id',
-    ignoreDuplicates: true,
-  })
-
-  if (insertError) {
-    console.error('[advance-sequence] erro ao inserir recipients:', insertError)
-    await supabase.from('campaign_steps').update({ status: 'pending', started_at: null }).eq('id', step.id)
-    return
+  // upsert com ignoreDuplicates evita erros se o step for reprocessado após um crash.
+  // Lead e grupo usam conflict targets diferentes (migrations 125 e 273) porque
+  // são constraints regulares separadas — group_jid é NULL em toda linha de lead
+  // (nunca colide) e lead_id é NULL em toda linha de grupo (idem), então cada
+  // upsert só pode enxergar/colidir com linhas do seu próprio tipo.
+  if (newLeadRecipients.length > 0) {
+    const { error: insertError } = await supabase.from('campaign_recipients').upsert(newLeadRecipients, {
+      onConflict: 'campaign_id,lead_id,step_id',
+      ignoreDuplicates: true,
+    })
+    if (insertError) {
+      console.error('[advance-sequence] erro ao inserir recipients (lead):', insertError)
+      await supabase.from('campaign_steps').update({ status: 'pending', started_at: null }).eq('id', step.id)
+      return
+    }
+  }
+  if (newGroupRecipients.length > 0) {
+    const { error: insertGroupError } = await supabase.from('campaign_recipients').upsert(newGroupRecipients, {
+      onConflict: 'campaign_id,group_jid,step_id',
+      ignoreDuplicates: true,
+    })
+    if (insertGroupError) {
+      console.error('[advance-sequence] erro ao inserir recipients (grupo):', insertGroupError)
+      await supabase.from('campaign_steps').update({ status: 'pending', started_at: null }).eq('id', step.id)
+      return
+    }
   }
 
   const fnName = step.channel === 'email' ? 'send-email' : 'send-whatsapp'
