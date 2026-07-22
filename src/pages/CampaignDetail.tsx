@@ -520,8 +520,8 @@ export default function CampaignDetailPage() {
     onSuccess: (count) => {
       toast.success(`${count} lead${count !== 1 ? 's' : ''} marcado${count !== 1 ? 's' : ''} para revisão`)
     },
-    onError: () => {
-      toast.error('Não foi possível marcar os leads para revisão')
+    onError: (err: Error) => {
+      toast.error(err.message || 'Não foi possível marcar os leads para revisão')
     },
   })
 
