@@ -45,12 +45,39 @@ type SignupForm = z.infer<typeof signupSchema>
 type ForgotForm = z.infer<typeof forgotSchema>
 
 // ── DotMap Canvas ─────────────────────────────────────────────────────────────
-const ROUTES: { start: { x: number; y: number }; end: { x: number; y: number }; delay: number; channel: 'email' | 'whatsapp' }[] = [
-  { start: { x: 0.12, y: 0.30 }, end: { x: 0.38, y: 0.22 }, delay: 0,   channel: 'email' },
-  { start: { x: 0.38, y: 0.22 }, end: { x: 0.55, y: 0.28 }, delay: 2,   channel: 'whatsapp' },
-  { start: { x: 0.08, y: 0.15 }, end: { x: 0.25, y: 0.55 }, delay: 1,   channel: 'whatsapp' },
-  { start: { x: 0.65, y: 0.18 }, end: { x: 0.45, y: 0.50 }, delay: 0.5, channel: 'email' },
-  { start: { x: 0.55, y: 0.28 }, end: { x: 0.72, y: 0.42 }, delay: 3.5, channel: 'whatsapp' },
+type DotRoute = { start: { x: number; y: number }; end: { x: number; y: number }; delay: number; channel: 'email' | 'whatsapp' }
+
+// Vários "arranjos" de rotas — a cada carregamento da página um é escolhido
+// ao acaso, pra constelação não formar sempre o mesmo desenho. Cada arranjo
+// tem sempre 3 rotas de e-mail e 3 de WhatsApp.
+const ROUTE_SETS: DotRoute[][] = [
+  // Zigue-zague conectado (arranjo original, mantido como uma das opções)
+  [
+    { start: { x: 0.12, y: 0.30 }, end: { x: 0.38, y: 0.22 }, delay: 0,   channel: 'email' },
+    { start: { x: 0.38, y: 0.22 }, end: { x: 0.55, y: 0.28 }, delay: 0.6, channel: 'whatsapp' },
+    { start: { x: 0.08, y: 0.15 }, end: { x: 0.25, y: 0.55 }, delay: 1.2, channel: 'whatsapp' },
+    { start: { x: 0.65, y: 0.18 }, end: { x: 0.45, y: 0.50 }, delay: 1.8, channel: 'email' },
+    { start: { x: 0.55, y: 0.28 }, end: { x: 0.72, y: 0.42 }, delay: 2.6, channel: 'whatsapp' },
+    { start: { x: 0.20, y: 0.14 }, end: { x: 0.42, y: 0.36 }, delay: 3.3, channel: 'email' },
+  ],
+  // Leque irradiando de um ponto central + par isolado embaixo
+  [
+    { start: { x: 0.40, y: 0.25 }, end: { x: 0.15, y: 0.18 }, delay: 0,   channel: 'whatsapp' },
+    { start: { x: 0.40, y: 0.25 }, end: { x: 0.65, y: 0.15 }, delay: 0.5, channel: 'email' },
+    { start: { x: 0.40, y: 0.25 }, end: { x: 0.72, y: 0.42 }, delay: 1.0, channel: 'whatsapp' },
+    { start: { x: 0.10, y: 0.45 }, end: { x: 0.30, y: 0.60 }, delay: 1.8, channel: 'email' },
+    { start: { x: 0.50, y: 0.50 }, end: { x: 0.30, y: 0.60 }, delay: 2.5, channel: 'whatsapp' },
+    { start: { x: 0.55, y: 0.14 }, end: { x: 0.45, y: 0.32 }, delay: 3.2, channel: 'email' },
+  ],
+  // Espalhado em pares independentes, sem cadeia entre rotas
+  [
+    { start: { x: 0.06, y: 0.20 }, end: { x: 0.22, y: 0.42 }, delay: 0,   channel: 'email' },
+    { start: { x: 0.30, y: 0.12 }, end: { x: 0.50, y: 0.20 }, delay: 0.5, channel: 'whatsapp' },
+    { start: { x: 0.62, y: 0.18 }, end: { x: 0.75, y: 0.38 }, delay: 1.1, channel: 'email' },
+    { start: { x: 0.18, y: 0.50 }, end: { x: 0.38, y: 0.58 }, delay: 1.9, channel: 'whatsapp' },
+    { start: { x: 0.45, y: 0.42 }, end: { x: 0.60, y: 0.55 }, delay: 2.7, channel: 'email' },
+    { start: { x: 0.10, y: 0.30 }, end: { x: 0.30, y: 0.15 }, delay: 3.4, channel: 'whatsapp' },
+  ],
 ]
 
 // Pequeno balão de chat (corpo arredondado + biquinho apontando pra baixo),
@@ -106,6 +133,7 @@ function DotMap() {
     const ctx = canvas.getContext('2d')!
     let raf: number
     const startTime = Date.now()
+    const routes = ROUTE_SETS[Math.floor(Math.random() * ROUTE_SETS.length)]
 
     function buildDots(w: number, h: number) {
       const dots: { x: number; y: number; o: number }[] = []
@@ -144,7 +172,7 @@ function DotMap() {
       // rota termina exatamente onde a próxima começa, o pontinho de partida
       // da rota seguinte era desenhado por cima do balão ainda chegando na
       // rota anterior (o balão "ficava por baixo" do pontinho azul).
-      const active = ROUTES.map(r => {
+      const active = routes.map(r => {
         const elapsed = t - r.delay
         if (elapsed <= 0) return null
         const prog = Math.min(elapsed / 3.5, 1)
