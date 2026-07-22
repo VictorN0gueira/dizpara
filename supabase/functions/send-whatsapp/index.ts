@@ -768,7 +768,7 @@ Deno.serve(async (req) => {
       const claimedIdsMulti = (claimedRowsMulti as { id: string }[]).map(r => r.id)
       const { data: recipientsMulti } = await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, retry_count, sent_at, attempted_at, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
+        .select('id, lead_id, recipient_type, group_jid, group_name, retry_count, sent_at, attempted_at, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
         .in('id', claimedIdsMulti)
 
       if (!recipientsMulti || recipientsMulti.length === 0) continue
@@ -804,8 +804,13 @@ Deno.serve(async (req) => {
       }
 
       // ── Deduplicação cross-campanha ──────────────────────────────────────────
-      const claimedWithLeads = (claimedRowsMulti as { id: string; lead_id: string }[])
-      const dedupeLeadIds = claimedWithLeads.map(r => r.lead_id)
+      // Recipients de grupo (recipient_type='wa_group') têm lead_id NULL — a
+      // deduplicação por lead é um conceito de contato individual e não se
+      // aplica a grupos, que ficam de fora do filtro e nunca são marcados 'pulado'.
+      const claimedWithLeads = (claimedRowsMulti as { id: string; lead_id: string | null }[])
+      const dedupeLeadIds = claimedWithLeads
+        .map(r => r.lead_id)
+        .filter((id): id is string => id !== null)
       let filteredRecipientsMulti = recipientsMulti
 
       if (dedupeLeadIds.length > 0) {
@@ -830,7 +835,7 @@ Deno.serve(async (req) => {
 
         if (contactedSet.size > 0) {
           const skipIds = claimedWithLeads
-            .filter(r => contactedSet.has(r.lead_id))
+            .filter(r => r.lead_id !== null && contactedSet.has(r.lead_id))
             .map(r => r.id)
 
           if (skipIds.length > 0) {
@@ -846,7 +851,7 @@ Deno.serve(async (req) => {
           }
 
           const keepIds = new Set(
-            claimedWithLeads.filter(r => !contactedSet.has(r.lead_id)).map(r => r.id)
+            claimedWithLeads.filter(r => r.lead_id === null || !contactedSet.has(r.lead_id)).map(r => r.id)
           )
           filteredRecipientsMulti = (recipientsMulti ?? []).filter(r => keepIds.has(r.id))
         }
@@ -861,6 +866,10 @@ Deno.serve(async (req) => {
       const sentLeadIdsMulti: string[] = []
       for (let i = 0; i < filteredRecipientsMulti.length; i++) {
         const recipient = filteredRecipientsMulti[i]
+        // Grupo de WhatsApp (recipient_type='wa_group'): destinatário sem lead_id,
+        // identificado por group_jid (formato "...@g.us"). Nunca deve tocar leads/
+        // Kanban/qualificação por IA — grupo é só para campanhas de marketing.
+        const isGroupMulti = recipient.recipient_type === 'wa_group'
         const lead = recipient.leads as {
           name: string; phone: string | null; email?: string | null
           city?: string | null; category?: string | null
@@ -868,58 +877,74 @@ Deno.serve(async (req) => {
           whatsapp_valid?: boolean | null; whatsapp_validated_at?: string | null
         } | null
 
-        if (!lead) {
-          await supabase.from('campaign_recipients').update({
-            status: 'falhou',
-            error_msg: 'Lead foi removido do sistema antes do envio.',
-            error_kind: 'lead_deleted',
-          }).eq('id', recipient.id)
-          continue
-        }
-        if (lead.status === 'descartado') {
-          await supabase.from('campaign_recipients').update({
-            status: 'falhou',
-            error_msg: 'Lead descartado — não receberá envios.',
-            error_kind: 'lead_discarded',
-          }).eq('id', recipient.id)
-          continue
-        }
-        if (lead.unsubscribed_whatsapp) {
-          await supabase.from('campaign_recipients').update({
-            status: 'falhou',
-            error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
-            error_kind: 'recipient_blocked',
-          }).eq('id', recipient.id)
-          continue
-        }
-        if (!lead.phone) {
-          await supabase.from('campaign_recipients').update({
-            status: 'falhou',
-            error_msg: 'Lead não tem telefone cadastrado.',
-            error_kind: 'missing_phone',
-          }).eq('id', recipient.id)
-          continue
-        }
-        const thirtyDaysAgoMulti = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-        if (lead.whatsapp_valid === false &&
-            lead.whatsapp_validated_at &&
-            lead.whatsapp_validated_at > thirtyDaysAgoMulti) {
-          await supabase.from('campaign_recipients').update({
-            status: 'falhou',
-            error_msg: 'Número não encontrado no WhatsApp (verificado recentemente).',
-            error_kind: 'invalid_number',
-          }).eq('id', recipient.id)
-          continue
-        }
-        let phone = lead.phone.replace(/\D/g, '')
-        if (!phone.startsWith('55')) phone = `55${phone}`
-        if (!/^\d{12,13}$/.test(phone)) {
-          await supabase.from('campaign_recipients').update({
-            status: 'falhou',
-            error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
-            error_kind: 'invalid_phone',
-          }).eq('id', recipient.id)
-          continue
+        let phone: string
+        if (isGroupMulti) {
+          // Grupos não passam pelas guardas de contato individual (opt-out,
+          // lead descartado, whatsapp_valid, normalização de dígitos+DDI) —
+          // são conceitos de lead que não existem para um JID de grupo.
+          if (!recipient.group_jid) {
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: 'Grupo sem JID registrado.',
+              error_kind: 'missing_phone',
+            }).eq('id', recipient.id)
+            continue
+          }
+          phone = recipient.group_jid as string
+        } else {
+          if (!lead) {
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: 'Lead foi removido do sistema antes do envio.',
+              error_kind: 'lead_deleted',
+            }).eq('id', recipient.id)
+            continue
+          }
+          if (lead.status === 'descartado') {
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: 'Lead descartado — não receberá envios.',
+              error_kind: 'lead_discarded',
+            }).eq('id', recipient.id)
+            continue
+          }
+          if (lead.unsubscribed_whatsapp) {
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
+              error_kind: 'recipient_blocked',
+            }).eq('id', recipient.id)
+            continue
+          }
+          if (!lead.phone) {
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: 'Lead não tem telefone cadastrado.',
+              error_kind: 'missing_phone',
+            }).eq('id', recipient.id)
+            continue
+          }
+          const thirtyDaysAgoMulti = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+          if (lead.whatsapp_valid === false &&
+              lead.whatsapp_validated_at &&
+              lead.whatsapp_validated_at > thirtyDaysAgoMulti) {
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: 'Número não encontrado no WhatsApp (verificado recentemente).',
+              error_kind: 'invalid_number',
+            }).eq('id', recipient.id)
+            continue
+          }
+          phone = lead.phone.replace(/\D/g, '')
+          if (!phone.startsWith('55')) phone = `55${phone}`
+          if (!/^\d{12,13}$/.test(phone)) {
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
+              error_kind: 'invalid_phone',
+            }).eq('id', recipient.id)
+            continue
+          }
         }
 
         // Idempotência: se sent_at já está preenchido, a mensagem foi entregue mas o
@@ -929,7 +954,7 @@ Deno.serve(async (req) => {
           await supabase.from('campaign_recipients').update({
             status: 'enviado',
           }).eq('id', recipient.id)
-          sentLeadIdsMulti.push(recipient.lead_id as string)
+          if (!isGroupMulti) sentLeadIdsMulti.push(recipient.lead_id as string)
           totalSentMulti++
           instConsecFailures = 0
           continue
@@ -954,14 +979,21 @@ Deno.serve(async (req) => {
           }
           rawBody = resolveSpintax(rawBody)
           const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
-          const bodyRaw = rawBody
-            .replace(/\{nome\}/g, esc(lead.name))
-            .replace(/\{email\}/g, esc(lead.email))
-            .replace(/\{telefone\}/g, esc(lead.phone))
-            .replace(/\{cidade\}/g, esc(lead.city))
-            .replace(/\{empresa\}/g, esc(lead.category))
-            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
-            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+          // Grupos não têm dados de lead — {nome}/{email}/{telefone}/{cidade}/{empresa}
+          // ficam literais no texto (o usuário é avisado disso na UI, Fase 4).
+          // {data}/{hora} não dependem de lead e continuam substituídas normalmente.
+          const bodyRaw = isGroupMulti
+            ? rawBody
+                .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
+                .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+            : rawBody
+                .replace(/\{nome\}/g, esc(lead!.name))
+                .replace(/\{email\}/g, esc(lead!.email))
+                .replace(/\{telefone\}/g, esc(lead!.phone))
+                .replace(/\{cidade\}/g, esc(lead!.city))
+                .replace(/\{empresa\}/g, esc(lead!.category))
+                .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
+                .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
           const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
 
           if (mediaUrl && mediaType) {
@@ -1006,6 +1038,10 @@ Deno.serve(async (req) => {
             sent_at: new Date().toISOString(),
             variant_index: variantIdx,
           }).eq('id', recipient.id)
+
+          // Grupo nunca deve tocar leads/Kanban/qualificação por IA — só contato
+          // individual passa por status de lead, dedup cross-campanha e triggers.
+          if (!isGroupMulti) {
           supabase.from('leads').update({ status: 'em_contato' })
             .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
 
@@ -1015,9 +1051,10 @@ Deno.serve(async (req) => {
             [{ lead_id: recipient.lead_id, instance_id: config.instance_id, contact_date: today }],
             { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
           )
+          }
 
-          // Disparar fluxos com trigger_campaign_sent (fire-and-forget)
-          if (INTERNAL_FUNCTION_TOKEN && !step_id) {
+          // Disparar fluxos com trigger_campaign_sent (fire-and-forget) — só para lead
+          if (INTERNAL_FUNCTION_TOKEN && !step_id && !isGroupMulti) {
             fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'x-internal-token': INTERNAL_FUNCTION_TOKEN },
@@ -1031,7 +1068,7 @@ Deno.serve(async (req) => {
             }).catch(() => {})
           }
 
-          sentLeadIdsMulti.push(recipient.lead_id as string)
+          if (!isGroupMulti) sentLeadIdsMulti.push(recipient.lead_id as string)
           totalSentMulti++
           instConsecFailures = 0
         } catch (err) {
@@ -1302,17 +1339,21 @@ Deno.serve(async (req) => {
   const { data: recipients } = claimedIds.length > 0
     ? await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, retry_count, sent_at, attempted_at, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
+        .select('id, lead_id, recipient_type, group_jid, group_name, retry_count, sent_at, attempted_at, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
         .in('id', claimedIds)
     : { data: [] }
 
   // ── Deduplicação cross-campanha (modo legado) ────────────────────────────
+  // Recipients de grupo (lead_id NULL) ficam de fora do filtro — dedup por lead
+  // não se aplica a grupo, ver comentário equivalente no modo multi-instância.
   const legacyInstanceId = (campaign as Record<string, unknown>).whatsapp_instance_id as string | null
-  const legacyClaimedWithLeads = (claimedRows ?? []) as { id: string; lead_id: string }[]
+  const legacyClaimedWithLeads = (claimedRows ?? []) as { id: string; lead_id: string | null }[]
   let filteredRecipients = recipients ?? []
 
   if (legacyInstanceId && legacyClaimedWithLeads.length > 0) {
-    const legacyLeadIds = legacyClaimedWithLeads.map(r => r.lead_id)
+    const legacyLeadIds = legacyClaimedWithLeads
+      .map(r => r.lead_id)
+      .filter((id): id is string => id !== null)
     // Cooldown global (ver comentário equivalente no modo multi-instância acima).
     const dedupQueryLegacy = supabase
       .from('lead_instance_contacted')
@@ -1330,7 +1371,7 @@ Deno.serve(async (req) => {
 
     if (contactedSetLegacy.size > 0) {
       const skipIdsLegacy = legacyClaimedWithLeads
-        .filter(r => contactedSetLegacy.has(r.lead_id))
+        .filter(r => r.lead_id !== null && contactedSetLegacy.has(r.lead_id))
         .map(r => r.id)
 
       if (skipIdsLegacy.length > 0) {
@@ -1346,7 +1387,7 @@ Deno.serve(async (req) => {
       }
 
       const keepIdsLegacy = new Set(
-        legacyClaimedWithLeads.filter(r => !contactedSetLegacy.has(r.lead_id)).map(r => r.id)
+        legacyClaimedWithLeads.filter(r => r.lead_id === null || !contactedSetLegacy.has(r.lead_id)).map(r => r.id)
       )
       filteredRecipients = filteredRecipients.filter(r => keepIdsLegacy.has(r.id))
     }
@@ -1516,6 +1557,10 @@ Deno.serve(async (req) => {
   const sentLeadIdsLegacy: string[] = []
   for (let i = 0; i < filteredRecipients.length; i++) {
     const recipient = filteredRecipients[i]
+    // Grupo de WhatsApp (recipient_type='wa_group'): destinatário sem lead_id,
+    // identificado por group_jid. Nunca deve tocar leads/Kanban/qualificação
+    // por IA — grupo é só para campanhas de marketing.
+    const isGroupLegacy = recipient.recipient_type === 'wa_group'
     const lead = recipient.leads as {
       name: string; phone: string | null; email?: string | null
       city?: string | null; category?: string | null
@@ -1523,77 +1568,94 @@ Deno.serve(async (req) => {
       whatsapp_valid?: boolean | null; whatsapp_validated_at?: string | null
     } | null
 
-    // Lead foi deletado entre o claim e o envio (FK CASCADE removeu a linha,
-    // mas claimedIds foi coletado antes — lead pode ter sido excluído entre o claim e agora)
-    if (!lead) {
-      await supabase.from('campaign_recipients').update({
-        status: 'falhou',
-        error_msg: 'Lead foi removido do sistema antes do envio.',
-        error_kind: 'lead_deleted',
-      }).eq('id', recipient.id)
-      failed++
-      continue
-    }
+    let phone: string
+    if (isGroupLegacy) {
+      // Grupos não passam pelas guardas de contato individual (opt-out, lead
+      // descartado, whatsapp_valid, normalização de dígitos+DDI) — conceitos
+      // de lead que não existem para um JID de grupo.
+      if (!recipient.group_jid) {
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: 'Grupo sem JID registrado.',
+          error_kind: 'missing_phone',
+        }).eq('id', recipient.id)
+        failed++
+        continue
+      }
+      phone = recipient.group_jid as string
+    } else {
+      // Lead foi deletado entre o claim e o envio (FK CASCADE removeu a linha,
+      // mas claimedIds foi coletado antes — lead pode ter sido excluído entre o claim e agora)
+      if (!lead) {
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: 'Lead foi removido do sistema antes do envio.',
+          error_kind: 'lead_deleted',
+        }).eq('id', recipient.id)
+        failed++
+        continue
+      }
 
-    // Bloco duro: leads descartados pelo operador/automação não recebem envios
-    if (lead.status === 'descartado') {
-      await supabase.from('campaign_recipients').update({
-        status: 'falhou',
-        error_msg: 'Lead descartado — não receberá envios.',
-        error_kind: 'lead_discarded',
-      }).eq('id', recipient.id)
-      failed++
-      continue
-    }
+      // Bloco duro: leads descartados pelo operador/automação não recebem envios
+      if (lead.status === 'descartado') {
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: 'Lead descartado — não receberá envios.',
+          error_kind: 'lead_discarded',
+        }).eq('id', recipient.id)
+        failed++
+        continue
+      }
 
-    // Skip leads that opted out via WhatsApp STOP message
-    if (lead.unsubscribed_whatsapp) {
-      await supabase.from('campaign_recipients').update({
-        status: 'falhou',
-        error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
-        error_kind: 'recipient_blocked',
-      }).eq('id', recipient.id)
-      failed++
-      continue
-    }
+      // Skip leads that opted out via WhatsApp STOP message
+      if (lead.unsubscribed_whatsapp) {
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
+          error_kind: 'recipient_blocked',
+        }).eq('id', recipient.id)
+        failed++
+        continue
+      }
 
-    if (!lead.phone) {
-      await supabase.from('campaign_recipients').update({
-        status: 'falhou',
-        error_msg: 'Lead não tem telefone cadastrado.',
-        error_kind: 'missing_phone',
-      }).eq('id', recipient.id)
-      failed++
-      continue
-    }
+      if (!lead.phone) {
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: 'Lead não tem telefone cadastrado.',
+          error_kind: 'missing_phone',
+        }).eq('id', recipient.id)
+        failed++
+        continue
+      }
 
-    // Pular leads com número confirmado inválido no WhatsApp (cache 30 dias)
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-    if (lead.whatsapp_valid === false &&
-        lead.whatsapp_validated_at &&
-        lead.whatsapp_validated_at > thirtyDaysAgo) {
-      await supabase.from('campaign_recipients').update({
-        status: 'falhou',
-        error_msg: 'Número não encontrado no WhatsApp (verificado recentemente).',
-        error_kind: 'invalid_number',
-      }).eq('id', recipient.id)
-      failed++
-      continue
-    }
+      // Pular leads com número confirmado inválido no WhatsApp (cache 30 dias)
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+      if (lead.whatsapp_valid === false &&
+          lead.whatsapp_validated_at &&
+          lead.whatsapp_validated_at > thirtyDaysAgo) {
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: 'Número não encontrado no WhatsApp (verificado recentemente).',
+          error_kind: 'invalid_number',
+        }).eq('id', recipient.id)
+        failed++
+        continue
+      }
 
-    // Normalizar número: somente dígitos, prefixo 55 (Brasil)
-    let phone = lead.phone.replace(/\D/g, '')
-    if (!phone.startsWith('55')) phone = `55${phone}`
+      // Normalizar número: somente dígitos, prefixo 55 (Brasil)
+      phone = lead.phone.replace(/\D/g, '')
+      if (!phone.startsWith('55')) phone = `55${phone}`
 
-    // Validar que é um número brasileiro plausível após normalização (12-13 dígitos)
-    if (!/^\d{12,13}$/.test(phone)) {
-      await supabase.from('campaign_recipients').update({
-        status: 'falhou',
-        error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
-        error_kind: 'invalid_phone',
-      }).eq('id', recipient.id)
-      failed++
-      continue
+      // Validar que é um número brasileiro plausível após normalização (12-13 dígitos)
+      if (!/^\d{12,13}$/.test(phone)) {
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
+          error_kind: 'invalid_phone',
+        }).eq('id', recipient.id)
+        failed++
+        continue
+      }
     }
 
     // Idempotência: se sent_at já está preenchido, a mensagem foi entregue mas o
@@ -1602,13 +1664,13 @@ Deno.serve(async (req) => {
       await supabase.from('campaign_recipients').update({
         status: 'enviado',
       }).eq('id', recipient.id)
-      if (legacyInstanceId) {
+      if (legacyInstanceId && !isGroupLegacy) {
         await supabase.from('lead_instance_contacted').upsert(
           [{ lead_id: recipient.lead_id, instance_id: legacyInstanceId, contact_date: today }],
           { onConflict: 'lead_id,instance_id,contact_date', ignoreDuplicates: true }
         )
       }
-      sentLeadIdsLegacy.push(recipient.lead_id as string)
+      if (!isGroupLegacy) sentLeadIdsLegacy.push(recipient.lead_id as string)
       sent++
       continue
     }
@@ -1634,14 +1696,21 @@ Deno.serve(async (req) => {
       rawBody = resolveSpintax(rawBody)
       // Escapa $ porque .replace() trata $$, $&, $1 etc. como padrões especiais no replacement
       const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
-      const bodyRaw = rawBody
-        .replace(/\{nome\}/g, esc(lead.name))
-        .replace(/\{email\}/g, esc(lead.email))
-        .replace(/\{telefone\}/g, esc(lead.phone))
-        .replace(/\{cidade\}/g, esc(lead.city))
-        .replace(/\{empresa\}/g, esc(lead.category))
-        .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
-        .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+      // Grupos não têm dados de lead — {nome}/{email}/{telefone}/{cidade}/{empresa}
+      // ficam literais no texto (o usuário é avisado disso na UI, Fase 4).
+      // {data}/{hora} não dependem de lead e continuam substituídas normalmente.
+      const bodyRaw = isGroupLegacy
+        ? rawBody
+            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
+            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+        : rawBody
+            .replace(/\{nome\}/g, esc(lead!.name))
+            .replace(/\{email\}/g, esc(lead!.email))
+            .replace(/\{telefone\}/g, esc(lead!.phone))
+            .replace(/\{cidade\}/g, esc(lead!.city))
+            .replace(/\{empresa\}/g, esc(lead!.category))
+            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
+            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
       // WhatsApp limita ~4096 chars; truncar antes para evitar rejeição silenciosa pela Evolution API
       const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
 
@@ -1698,6 +1767,10 @@ Deno.serve(async (req) => {
         sent_at: new Date().toISOString(),
         variant_index: variantIdx,
       }).eq('id', recipient.id)
+
+      // Grupo nunca deve tocar leads/Kanban/qualificação por IA — só contato
+      // individual passa por status de lead, dedup cross-campanha e triggers.
+      if (!isGroupLegacy) {
       // Move para Em Contato apenas se ainda estiver em Novo
       supabase.from('leads').update({ status: 'em_contato' })
         .eq('id', recipient.lead_id).eq('status', 'novo').then().catch(() => {})
@@ -1712,6 +1785,7 @@ Deno.serve(async (req) => {
       }
 
       sentLeadIdsLegacy.push(recipient.lead_id as string)
+      }
       sent++
       // Circuit-breaker: envio OK zera a contagem de falhas consecutivas
       if (consecFailures !== 0) {
