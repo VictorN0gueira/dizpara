@@ -45,13 +45,44 @@ type SignupForm = z.infer<typeof signupSchema>
 type ForgotForm = z.infer<typeof forgotSchema>
 
 // ── DotMap Canvas ─────────────────────────────────────────────────────────────
-const ROUTES = [
-  { start: { x: 0.12, y: 0.30 }, end: { x: 0.38, y: 0.22 }, delay: 0 },
-  { start: { x: 0.38, y: 0.22 }, end: { x: 0.55, y: 0.28 }, delay: 2 },
-  { start: { x: 0.08, y: 0.15 }, end: { x: 0.25, y: 0.55 }, delay: 1 },
-  { start: { x: 0.65, y: 0.18 }, end: { x: 0.45, y: 0.50 }, delay: 0.5 },
-  { start: { x: 0.55, y: 0.28 }, end: { x: 0.72, y: 0.42 }, delay: 3.5 },
+const ROUTES: { start: { x: number; y: number }; end: { x: number; y: number }; delay: number; channel: 'email' | 'whatsapp' }[] = [
+  { start: { x: 0.12, y: 0.30 }, end: { x: 0.38, y: 0.22 }, delay: 0,   channel: 'email' },
+  { start: { x: 0.38, y: 0.22 }, end: { x: 0.55, y: 0.28 }, delay: 2,   channel: 'whatsapp' },
+  { start: { x: 0.08, y: 0.15 }, end: { x: 0.25, y: 0.55 }, delay: 1,   channel: 'whatsapp' },
+  { start: { x: 0.65, y: 0.18 }, end: { x: 0.45, y: 0.50 }, delay: 0.5, channel: 'email' },
+  { start: { x: 0.55, y: 0.28 }, end: { x: 0.72, y: 0.42 }, delay: 3.5, channel: 'whatsapp' },
 ]
+
+// Pequeno balão de chat (corpo arredondado + biquinho na traseira), desenhado
+// centrado em (0,0) e rotacionado na direção do movimento — usado como a
+// "mensagem" que viaja entre os pontos do DotMap.
+function drawMessageBubble(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number,
+  angle: number,
+  color: string,
+) {
+  const w = 10, h = 6.5, r = 2.5, tail = 3.5
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(angle)
+  ctx.beginPath()
+  ctx.moveTo(-w / 2 + r, -h / 2)
+  ctx.lineTo(w / 2 - r, -h / 2)
+  ctx.arcTo(w / 2, -h / 2, w / 2, -h / 2 + r, r)
+  ctx.lineTo(w / 2, h / 2 - r)
+  ctx.arcTo(w / 2, h / 2, w / 2 - r, h / 2, r)
+  ctx.lineTo(-w / 2 + r, h / 2)
+  ctx.arcTo(-w / 2, h / 2, -w / 2, h / 2 - r, r)
+  ctx.lineTo(-w / 2, -h / 2 + tail + 1)
+  ctx.lineTo(-w / 2 - tail, -h / 2 + tail / 2)
+  ctx.lineTo(-w / 2, -h / 2 + 1)
+  ctx.arcTo(-w / 2, -h / 2, -w / 2 + r, -h / 2, r)
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.fill()
+  ctx.restore()
+}
 
 function DotMap() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -116,10 +147,10 @@ function DotMap() {
         ctx.strokeStyle = 'rgba(9,192,224,0.6)'; ctx.lineWidth = 1.5; ctx.stroke()
         ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2)
         ctx.fillStyle = '#008BFE'; ctx.fill()
-        ctx.beginPath(); ctx.arc(cx2, cy2, 4, 0, Math.PI * 2)
-        ctx.fillStyle = '#09C0E0'; ctx.fill()
         ctx.beginPath(); ctx.arc(cx2, cy2, 9, 0, Math.PI * 2)
         ctx.fillStyle = 'rgba(9,192,224,0.2)'; ctx.fill()
+        const angle = Math.atan2(ey - sy, ex - sx)
+        drawMessageBubble(ctx, cx2, cy2, angle, r.channel === 'whatsapp' ? '#BCE34F' : '#008BFE')
         if (prog === 1) {
           ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2)
           ctx.fillStyle = '#008BFE'; ctx.fill()
