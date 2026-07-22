@@ -487,6 +487,7 @@ async function actionSendWhatsApp(
     .single()
 
   if (!instance) return
+  const inst = instance as { id: string; evolution_url: string | null; instance_name: string | null }
 
   let number: string
   if (target === 'group') {
@@ -498,7 +499,7 @@ async function actionSendWhatsApp(
       .select('group_jid')
       .eq('group_jid', groupJid)
       .eq('org_id', trigger.org_id)
-      .eq('instance_id', instance.id)
+      .eq('instance_id', inst.id)
       .maybeSingle()
     if (!group) {
       console.error(`[actionSendWhatsApp] Grupo ${groupJid} não encontrado para org/instância — mensagem não enviada`)
@@ -509,12 +510,12 @@ async function actionSendWhatsApp(
     number = lead.phone!.replace(/\D/g, '')
   }
 
-  const { data: vaultEvoKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instance.id })
+  const { data: vaultEvoKey } = await supabase.rpc('get_evolution_key', { p_instance_id: inst.id })
 
-  const evoUrl = instance.evolution_url || EVOLUTION_API_URL
+  const evoUrl = inst.evolution_url || EVOLUTION_API_URL
   const apiKey = (vaultEvoKey as string | null) || EVO_KEY
   if (!apiKey) {
-    console.error(`[actionSendWhatsApp] API key não encontrada para instância ${instance.id} — mensagem não enviada`)
+    console.error(`[actionSendWhatsApp] API key não encontrada para instância ${inst.id} — mensagem não enviada`)
     return
   }
 
@@ -539,14 +540,14 @@ async function actionSendWhatsApp(
       mediaPayload.caption = message
     }
     if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
-    res = await fetch(`${evoUrl}/message/sendMedia/${instance.instance_name}`, {
+    res = await fetch(`${evoUrl}/message/sendMedia/${inst.instance_name}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: apiKey },
       body: JSON.stringify(mediaPayload),
       signal: AbortSignal.timeout(25_000),
     })
   } else {
-    res = await fetch(`${evoUrl}/message/sendText/${instance.instance_name}`, {
+    res = await fetch(`${evoUrl}/message/sendText/${inst.instance_name}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
