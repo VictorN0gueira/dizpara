@@ -4,6 +4,8 @@ import { buildRecipientsCsv } from '../exportCampaignRecipients'
 function baseRecipient(overrides: Partial<Parameters<typeof buildRecipientsCsv>[0][number]> = {}) {
   return {
     leads: { name: 'João Silva', email: 'joao@example.com', phone: '81999998888', tags: null },
+    recipient_type: 'lead' as const,
+    group_name: null,
     status: 'enviado' as const,
     sent_at: null,
     replied_at: null,
@@ -67,5 +69,23 @@ describe('buildRecipientsCsv', () => {
     const csv = buildRecipientsCsv([], 'whatsapp')
     const lines = csv.replace('﻿', '').split('\n')
     expect(lines.length).toBe(1)
+  })
+
+  it('usa group_name e "Grupo de WhatsApp" como contato para recipients de grupo', () => {
+    const r = baseRecipient({
+      leads: null,
+      recipient_type: 'wa_group',
+      group_name: 'Clientes VIP SP',
+    })
+    const csv = buildRecipientsCsv([r], 'whatsapp')
+    const line = csv.split('\n')[1]
+    expect(line.startsWith('"Clientes VIP SP","Grupo de WhatsApp"')).toBe(true)
+  })
+
+  it('usa "Grupo sem nome" quando group_name é null', () => {
+    const r = baseRecipient({ leads: null, recipient_type: 'wa_group', group_name: null })
+    const csv = buildRecipientsCsv([r], 'whatsapp')
+    const line = csv.split('\n')[1]
+    expect(line.startsWith('"Grupo sem nome"')).toBe(true)
   })
 })

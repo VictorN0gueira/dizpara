@@ -2,6 +2,8 @@ import type { RecipientStatus, RecipientErrorKind, CampaignChannel } from '@/typ
 
 export interface ExportRecipient {
   leads: { name: string; email: string | null; phone: string | null; tags: string[] | null } | null
+  recipient_type: 'lead' | 'wa_group'
+  group_name: string | null
   status: RecipientStatus
   sent_at: string | null
   replied_at: string | null
@@ -40,12 +42,14 @@ function formatVariant(index: number | null): string {
  */
 export function buildRecipientsCsv(recipients: ExportRecipient[], channel: CampaignChannel): string {
   const rows = recipients.map(r => {
-    const contact = channel === 'email' ? (r.leads?.email ?? '') : (r.leads?.phone ?? '')
+    const isGroup = r.recipient_type === 'wa_group'
+    const contact = isGroup ? 'Grupo de WhatsApp' : channel === 'email' ? (r.leads?.email ?? '') : (r.leads?.phone ?? '')
     const abriu = OPENED_STATUSES.has(r.status) ? 'Sim' : 'Não'
     const clicou = r.status === 'clicou' ? 'Sim' : 'Não'
     const tags = r.leads?.tags?.map(sanitizeForExport).join('; ') ?? ''
+    const name = isGroup ? (r.group_name ?? 'Grupo sem nome') : (r.leads?.name ?? 'Lead desconhecido')
     return [
-      sanitizeForExport(r.leads?.name ?? 'Lead desconhecido'),
+      sanitizeForExport(name),
       sanitizeForExport(contact),
       r.status,
       formatDate(r.sent_at),

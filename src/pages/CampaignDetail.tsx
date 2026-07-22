@@ -34,6 +34,7 @@ import {
   CaretUp,
   Tag,
   Printer,
+  ChatsCircle,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -611,6 +612,7 @@ export default function CampaignDetailPage() {
         r.leads?.name?.toLowerCase().includes(q) ||
         r.leads?.email?.toLowerCase().includes(q) ||
         r.leads?.phone?.toLowerCase().includes(q) ||
+        r.group_name?.toLowerCase().includes(q) ||
         false
       )
     }
@@ -1690,14 +1692,14 @@ export default function CampaignDetailPage() {
                       <p className="text-xs text-muted-foreground mt-0.5">{meta.actionHint}</p>
                     )}
                   </div>
-                  {PERMANENT_ERRORS.has(kind) && (
+                  {PERMANENT_ERRORS.has(kind) && leadIds.length > 0 && (
                     <button
                       type="button"
                       onClick={() => tagForReviewMutation.mutate(leadIds)}
                       disabled={tagForReviewMutation.isPending}
                       className="text-xs font-medium text-brand-blue hover:underline disabled:opacity-50 flex-shrink-0 whitespace-nowrap print:hidden"
                     >
-                      Marcar {count} lead{count !== 1 ? 's' : ''} para revisão
+                      Marcar {leadIds.length} lead{leadIds.length !== 1 ? 's' : ''} para revisão
                     </button>
                   )}
                 </div>
@@ -1836,24 +1838,30 @@ export default function CampaignDetailPage() {
                     <div className="flex items-start gap-3">
                       {/* Channel icon */}
                       <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                        isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
+                        r.recipient_type === 'wa_group' ? 'bg-purple-100 dark:bg-purple-950/40' : isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
                       }`}>
-                        {isEmail
-                          ? <EnvelopeSimple size={14} className="text-brand-blue" />
-                          : <WhatsappLogo size={14} className="text-green-600" />
+                        {r.recipient_type === 'wa_group'
+                          ? <ChatsCircle size={14} className="text-purple-600" />
+                          : isEmail
+                            ? <EnvelopeSimple size={14} className="text-brand-blue" />
+                            : <WhatsappLogo size={14} className="text-green-600" />
                         }
                       </div>
 
                       {/* Info */}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium truncate">{r.leads?.name ?? 'Lead desconhecido'}</p>
+                          <p className="text-sm font-medium truncate">
+                            {r.recipient_type === 'wa_group' ? (r.group_name ?? 'Grupo sem nome') : (r.leads?.name ?? 'Lead desconhecido')}
+                          </p>
                           <span className={`flex items-center gap-1 text-xs ${rs.color}`}>
                             {rs.icon} {rs.label}
                           </span>
                         </div>
                         <p className="text-xs text-muted-foreground truncate">
-                          {isEmail ? (r.leads?.email ?? 'Sem email') : (r.leads?.phone ?? 'Sem telefone')}
+                          {r.recipient_type === 'wa_group'
+                            ? 'Grupo de WhatsApp'
+                            : isEmail ? (r.leads?.email ?? 'Sem email') : (r.leads?.phone ?? 'Sem telefone')}
                         </p>
                         {r.sent_at && (
                           <p className="text-[10px] text-muted-foreground mt-0.5">
