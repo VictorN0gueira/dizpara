@@ -1814,6 +1814,32 @@ export function CampaignCreateModal({
                       </button>
                     </div>
                   </div>
+
+                  {/* Grupos de WhatsApp: decidido aqui (não na etapa de Destinatários) pra
+                      já desabilitar as variáveis de lead na etapa de Mensagem, evitando
+                      que o usuário insira {nome}/{email}/etc antes de saber que não
+                      funcionam em grupo. */}
+                  {channel === 'whatsapp' && campaignType === 'marketing' && !isSequence && instanceSplitEntries.length < 2 && canUseWhatsApp && (
+                    <div className="mt-3 p-3.5 rounded-2xl border-2 border-border flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
+                          <ChatsCircle size={16} className="text-brand-blue" />
+                        </div>
+                        <div>
+                          <p className="font-bold text-xs">Disparar para grupos de WhatsApp</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Em vez de leads individuais — variáveis de lead ({'{nome}'}, {'{email}'}...) ficam indisponíveis na mensagem</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRecipientMode(v => v === 'whatsapp_groups' ? 'leads' : 'whatsapp_groups')}
+                        className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 flex-shrink-0 ${recipientMode === 'whatsapp_groups' ? 'bg-brand-blue' : 'bg-muted-foreground/20'}`}
+                        style={{ height: 22 }}
+                      >
+                        <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${recipientMode === 'whatsapp_groups' ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
 
