@@ -550,36 +550,52 @@ Deno.serve(async (req) => {
   // queimando o número. Respostas anteriores à janela atual não contam —
   // senão uma campanha que recebeu respostas antigas nunca mais dispararia
   // o sentinela mesmo ficando totalmente fria depois.
+  //
+  // Só conta recipients 'lead' (não 'wa_group'): grupo nunca recebe replied_at
+  // (whatsapp-webhook casa respostas só por lead_id, e grupo tem lead_id NULL
+  // por design — não pode virar lead/Kanban/IA). Se o sentinela usasse o
+  // sent_count global da campanha (que inclui grupo), qualquer campanha com
+  // 30+ envios a grupo seria pausada como falso shadow-ban, mesmo com leads
+  // respondendo normalmente — por isso a contagem aqui é sempre uma query
+  // direta em campaign_recipients filtrada por recipient_type='lead', nunca
+  // o sent_count cacheado da campanha.
   const { data: sentinelCampaign } = await supabase
     .from('campaigns')
-    .select('sent_count, sentinel_baseline_sent, sentinel_baseline_at')
+    .select('sentinel_baseline_sent, sentinel_baseline_at')
     .eq('id', campaign_id)
     .single()
+  const { count: leadSentCount } = await supabase
+    .from('campaign_recipients')
+    .select('id', { count: 'exact', head: true })
+    .eq('campaign_id', campaign_id)
+    .eq('recipient_type', 'lead')
+    .eq('status', 'enviado')
   if (!sentinelCampaign?.sentinel_baseline_at) {
     // Nunca armada (campanha pré-existente à feature, ou primeira invocação
     // desta campanha nova) — arma agora e não avalia nesta invocação, já que
     // a janela está apenas começando. Mesmo padrão de lazy-arm usado em
     // maybeScheduleRest para rest_threshold.
     //
-    // CRÍTICO: também grava sentinel_baseline_sent = sent_count atual (não só
-    // sentinel_baseline_at). Sem isso, uma campanha pré-existente já com
-    // sent_count alto (ex: 500) armaria só o timestamp e manteria
+    // CRÍTICO: também grava sentinel_baseline_sent = contagem de leads
+    // enviados atual (não só sentinel_baseline_at). Sem isso, uma campanha
+    // pré-existente já com muitos envios armaria só o timestamp e manteria
     // sentinel_baseline_sent no default da migration (0) — a PRÓXIMA
-    // invocação calcularia sentSinceBaseline = 500 - 0 = 500 >= 30 e pausaria
-    // a campanha como 'no_engagement' na hora do deploy, mesmo que ela
-    // estivesse recebendo respostas normalmente. Mesma lógica que
-    // resume_campaign() já usa corretamente ao rearmar após retomada.
+    // invocação calcularia sentSinceBaseline alto e pausaria a campanha como
+    // 'no_engagement' na hora do deploy, mesmo que ela estivesse recebendo
+    // respostas normalmente. Mesma lógica que resume_campaign() já usa
+    // corretamente ao rearmar após retomada.
     await supabase.from('campaigns').update({
       sentinel_baseline_at: new Date().toISOString(),
-      sentinel_baseline_sent: sentinelCampaign?.sent_count ?? 0,
+      sentinel_baseline_sent: leadSentCount ?? 0,
     }).eq('id', campaign_id)
   } else {
-    const sentSinceBaseline = (sentinelCampaign?.sent_count ?? 0) - (sentinelCampaign?.sentinel_baseline_sent ?? 0)
+    const sentSinceBaseline = (leadSentCount ?? 0) - (sentinelCampaign?.sentinel_baseline_sent ?? 0)
     if (sentSinceBaseline >= 30) {
       const { count: replyCount } = await supabase
         .from('campaign_recipients')
         .select('id', { count: 'exact', head: true })
         .eq('campaign_id', campaign_id)
+        .eq('recipient_type', 'lead')
         .gte('replied_at', sentinelCampaign.sentinel_baseline_at)
       if (!replyCount || replyCount === 0) {
         await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'no_engagement' }).eq('id', campaign_id)
