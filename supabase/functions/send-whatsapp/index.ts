@@ -8,6 +8,7 @@ import { resolveSpintax } from '../_shared/spintax.ts'
 import { jitterDailyCap } from '../_shared/cap-jitter.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
+import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -45,17 +46,6 @@ const CIRCUIT_BREAKER_THRESHOLD = 5
 // relê o status da campanha para detectar pausa manual do admin.
 const PAUSE_CHECK_INTERVAL = 5
 
-// Simula o tempo de "digitando..." (composing) proporcional ao tamanho da mensagem.
-// A Evolution API mostra a presença "digitando" durante o `delay` antes de enviar
-// (o delay é "presence time before sending message"). Um delay fixo curto (1s) parece
-// robô; escalar por caractere + jitter imita uma pessoa digitando — humanização anti-ban.
-// ~55ms/caractere (≈ digitação humana casual), piso 1,5s, teto 8s, jitter ±20%.
-function composingDelayMs(text: string | null | undefined): number {
-  const len = (text ?? '').length
-  const base = Math.min(8000, Math.max(1500, Math.round(len * 55)))
-  const jitter = Math.round(base * (Math.random() * 0.4 - 0.2)) // ±20%
-  return Math.max(1000, base + jitter)
-}
 
 function antibanDelay(baseMs: number, addRandom: boolean): Promise<void> {
   // Intervalo aleatório ativo: +0 a 33% do base (parece mais humano).
@@ -669,15 +659,6 @@ Deno.serve(async (req) => {
   }
   // deno-lint-ignore no-explicit-any
   const bodyVariants = step_id ? null : ((campaign as any).body_variants as { body: string }[] | null)
-
-  const MIME_MAP: Record<string, string> = {
-    pdf: 'application/pdf',
-    doc: 'application/msword',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
-    gif: 'image/gif', webp: 'image/webp',
-    mp4: 'video/mp4', mov: 'video/quicktime',
-  }
 
   if (isMultiInstanceMode) {
     // Distribuir leads pendentes entre instâncias (idempotente — só toca pendentes sem instância atribuída).
