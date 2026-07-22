@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -453,12 +454,23 @@ async function actionSendWhatsApp(
   lead: Lead,
   message_body?: string,
 ) {
-  if (!lead.phone) return
-  if (lead.unsubscribed_whatsapp) return
-
   const payload = trigger.action_payload as {
     instance_id?: string
     message?: string
+    target?: 'lead' | 'group'
+    group_jid?: string
+    media_url?: string
+    media_type?: 'image' | 'video' | 'document' | ''
+    mention_all?: string // 'true' | 'false' — payload de Automações simples é sempre string
+  }
+
+  const target = payload.target === 'group' ? 'group' : 'lead'
+
+  // Guards de destino lead (telefone/opt-out) não fazem sentido para grupo —
+  // mesmo precedente já usado em campanhas (campaign_recipients.recipient_type='wa_group').
+  if (target === 'lead') {
+    if (!lead.phone) return
+    if (lead.unsubscribed_whatsapp) return
   }
 
   const template = payload.message ?? ''
@@ -476,9 +488,29 @@ async function actionSendWhatsApp(
 
   if (!instance) return
 
+  let number: string
+  if (target === 'group') {
+    const groupJid = String(payload.group_jid ?? '').trim()
+    if (!groupJid) return
+    // Ownership check — o grupo precisa pertencer a este org e a esta instância.
+    const { data: group } = await supabase
+      .from('whatsapp_groups')
+      .select('group_jid')
+      .eq('group_jid', groupJid)
+      .eq('org_id', trigger.org_id)
+      .eq('instance_id', instance.id)
+      .maybeSingle()
+    if (!group) {
+      console.error(`[actionSendWhatsApp] Grupo ${groupJid} não encontrado para org/instância — mensagem não enviada`)
+      return
+    }
+    number = groupJid
+  } else {
+    number = lead.phone!.replace(/\D/g, '')
+  }
+
   const { data: vaultEvoKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instance.id })
 
-  const phone = lead.phone.replace(/\D/g, '')
   const evoUrl = instance.evolution_url || EVOLUTION_API_URL
   const apiKey = (vaultEvoKey as string | null) || EVO_KEY
   if (!apiKey) {
@@ -486,15 +518,48 @@ async function actionSendWhatsApp(
     return
   }
 
-  const res = await fetch(`${evoUrl}/message/sendText/${instance.instance_name}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: apiKey,
-    },
-    body: JSON.stringify({ number: phone, textMessage: { text: message } }),
-    signal: AbortSignal.timeout(15_000),
-  })
+  const mentionsEveryOne = target === 'group' && payload.mention_all === 'true'
+  const mediaUrl = payload.media_url?.trim() || ''
+  const mediaType = payload.media_type || ''
+
+  let res: Response
+  if (mediaUrl && mediaType) {
+    const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
+    const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
+    const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+    const mediaPayload: Record<string, unknown> = {
+      number, mediatype: mediaType, media: mediaUrl,
+      delay: composingDelayMs(message),
+    }
+    if (mediaType === 'document') {
+      mediaPayload.fileName = fileName
+      mediaPayload.mimetype = mimetype
+      if (message.trim()) mediaPayload.caption = message
+    } else {
+      mediaPayload.caption = message
+    }
+    if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
+    res = await fetch(`${evoUrl}/message/sendMedia/${instance.instance_name}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: apiKey },
+      body: JSON.stringify(mediaPayload),
+      signal: AbortSignal.timeout(25_000),
+    })
+  } else {
+    res = await fetch(`${evoUrl}/message/sendText/${instance.instance_name}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: apiKey,
+      },
+      body: JSON.stringify({
+        number, text: message,
+        delay: composingDelayMs(message), linkPreview: true,
+        ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    })
+  }
 
   if (!res.ok) {
     const body = await res.text()
