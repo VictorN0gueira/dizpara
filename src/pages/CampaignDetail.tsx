@@ -541,6 +541,19 @@ export default function CampaignDetailPage() {
   const openRate  = isEmail && campaign.sent_count > 0 && allRecipientsLoaded ? Math.round((openedCount  / campaign.sent_count) * 100) : null
   const clickRate = isEmail && campaign.sent_count > 0 && allRecipientsLoaded ? Math.round((clickedCount / campaign.sent_count) * 100) : null
 
+  const handleExportCsv = () => {
+    try {
+      downloadRecipientsCsv(recipients ?? [], campaign?.channel ?? 'whatsapp', id ?? '')
+      if (!allRecipientsLoaded) {
+        toast.warning('CSV exportado, mas esta campanha tem mais destinatários do que o limite de exibição — o arquivo pode estar incompleto.')
+      } else {
+        toast.success('CSV exportado com sucesso.')
+      }
+    } catch (err) {
+      toast.error('Erro ao exportar CSV: ' + (err instanceof Error ? err.message : String(err)))
+    }
+  }
+
   const isMultiInstance = (instanceConfigs?.length ?? 0) > 0
 
   // ── A/B variant stats ─────────────────────────────────────────────────────
@@ -1726,7 +1739,7 @@ export default function CampaignDetailPage() {
 
               <button
                 type="button"
-                onClick={() => downloadRecipientsCsv(recipients ?? [], campaign?.channel ?? 'whatsapp', id ?? '')}
+                onClick={handleExportCsv}
                 disabled={!recipients || recipients.length === 0}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-input rounded-xl bg-background hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0"
               >
