@@ -3,6 +3,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import nodemailer from 'npm:nodemailer'
 import { classifyEmailError } from '../_shared/send-errors.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
+import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
 
 // CORS: reflect origin only for known-good origins. Wildcard ('*') would allow
 // any site to call this function with the user's credentials via CSRF.
@@ -524,13 +525,14 @@ Deno.serve(async (req) => {
           const totalSent = finalCampaign?.sent_count ?? 0
           const totalFailed = finalCampaign?.failed_count ?? 0
           const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
-          const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
 
-          const dispatcherNote = dispatcherName ? ` · disparada por ${dispatcherName}` : ''
           await supabase.from('notifications').insert({
             org_id: campaign.org_id,
             title: `Campanha "${campaign.name}" finalizada`,
-            body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}${dispatcherNote}.`,
+            body: buildCompletionMessageBody({
+              sent: totalSent, total: totalRecipients, failed: totalFailed,
+              startedAt: campaign.started_at, dispatcherName, unit: 'e-mails',
+            }),
             type: totalFailed > 0 ? 'warning' : 'success',
             link: `/campaigns/${campaign.id}`,
           })
@@ -918,12 +920,13 @@ Deno.serve(async (req) => {
     const totalSent = finalCampaign?.sent_count ?? sent
     const totalFailed = finalCampaign?.failed_count ?? failed
     const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
-    const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
-    const byNote = dispatcherName ? ` · disparada por ${dispatcherName}` : ''
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
       title: `Campanha "${campaign.name}" finalizada`,
-      body: `${totalSent} de ${totalRecipients} e-mails enviados${failNote}${byNote}.`,
+      body: buildCompletionMessageBody({
+        sent: totalSent, total: totalRecipients, failed: totalFailed,
+        startedAt: campaign.started_at, dispatcherName, unit: 'e-mails',
+      }),
       type: totalFailed > 0 ? 'warning' : 'success',
       link: `/campaigns/${campaign.id}`,
     })
@@ -955,7 +958,7 @@ Deno.serve(async (req) => {
     if (pendingOrRunning === 0) {
       const { data: finalCampaign } = await supabase
         .from('campaigns')
-        .select('name, org_id, sent_count, failed_count, total_recipients')
+        .select('name, org_id, sent_count, failed_count, total_recipients, started_at')
         .eq('id', campaign_id)
         .single()
       await supabase.from('campaigns').update({
@@ -969,12 +972,14 @@ Deno.serve(async (req) => {
         const totalSent = finalCampaign.sent_count ?? 0
         const totalFailed = finalCampaign.failed_count ?? 0
         const totalRecipients = finalCampaign.total_recipients ?? totalSent + totalFailed
-        const failNote = totalFailed > 0 ? ` · ${totalFailed} falha${totalFailed > 1 ? 's' : ''}` : ' com sucesso'
-        const byNote = dispatcherName ? ` · disparada por ${dispatcherName}` : ''
         await supabase.from('notifications').insert({
           org_id: finalCampaign.org_id,
           title: `Campanha "${finalCampaign.name}" finalizada`,
-          body: `Sequência concluída: ${totalSent} de ${totalRecipients} envios${failNote}${byNote}.`,
+          body: buildCompletionMessageBody({
+            sent: totalSent, total: totalRecipients, failed: totalFailed,
+            startedAt: finalCampaign.started_at, dispatcherName, unit: 'envios',
+            prefix: 'Sequência concluída',
+          }),
           type: totalFailed > 0 ? 'warning' : 'success',
           link: `/campaigns/${campaign_id}`,
         })
