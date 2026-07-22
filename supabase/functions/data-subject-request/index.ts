@@ -25,6 +25,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+// Domínio branded pra links enviados a terceiros (titulares de dados) — evita
+// expor o domínio de infraestrutura self-hosted (supabase.vnone.com.br).
+const PUBLIC_API_URL = Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'
 const INTERNAL_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 
 // TTL do token de confirmação: 1 hora
@@ -112,7 +115,7 @@ async function handlePost(req: Request): Promise<Response> {
   }
 
   // Monta link de confirmação
-  const confirmUrl = `${SUPABASE_URL}/functions/v1/data-subject-request?token=${token}`
+  const confirmUrl = `${PUBLIC_API_URL}/functions/v1/data-subject-request?token=${token}`
 
   // Envia e-mail de confirmação via send-transactional-email — usa o template
   // genérico de notificação. Se o envio falhar, log + retorna erro ao usuário

@@ -38,6 +38,9 @@ const CIRCUIT_BREAKER_THRESHOLD = 5
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
+// Domínio branded pros links de rastreamento/descadastro enviados a leads —
+// evita expor o domínio de infraestrutura self-hosted (supabase.vnone.com.br).
+const PUBLIC_API_URL = Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'
 
 interface TrackingLink { id: string; original: string }
 
@@ -671,7 +674,7 @@ Deno.serve(async (req) => {
       let trackingLinks: TrackingLink[] = []
       // Rastrear apenas se tracking não foi explicitamente desabilitado na campanha
       if (htmlBody && (campaign as { tracking_enabled?: boolean }).tracking_enabled !== false) {
-        const { html: tracked, links } = buildTrackedHtml(htmlBody, recipient.id, SUPABASE_URL, campaign.campaign_type as string ?? 'marketing')
+        const { html: tracked, links } = buildTrackedHtml(htmlBody, recipient.id, PUBLIC_API_URL, campaign.campaign_type as string ?? 'marketing')
         htmlBody = tracked
         trackingLinks = links
       }
