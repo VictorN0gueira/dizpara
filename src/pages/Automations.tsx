@@ -41,7 +41,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
-import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig } from '@/types/database'
+import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig, DbWhatsappGroup } from '@/types/database'
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/data/automationTemplates'
 import FlowAutomationsList from '@/components/features/flow-editor/FlowAutomationsList'
 import { FlowEditor } from '@/components/features/flow-editor/FlowEditor'
@@ -133,7 +133,7 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
   onClose: () => void
   onSuccess: () => void
 }) {
-  const { org } = useOrg()
+  const { org, canUseWhatsApp } = useOrg()
   // 'inicial' tem 100 qualificações IA/semana (migration 099 — ai_quota_limit_for_plan)
   const isAiAllowed = ['inicial', 'pro', 'business'].includes(org?.plan ?? '')
   const isEdit = !!initial
@@ -179,6 +179,7 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
   const [emailConfigs, setEmailConfigs] = useState<DbEmailConfig[]>([])
   const [groups, setGroups] = useState<{ id: string; name: string; color: string }[]>([])
   const [captureForms, setCaptureForms] = useState<{ id: string; title: string }[]>([])
+  const [whatsappGroups, setWhatsappGroups] = useState<DbWhatsappGroup[]>([])
 
   function handleEventTypeChange(et: TriggerEventType) {
     setEventType(et)
@@ -239,6 +240,23 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
     load()
   }, [])
 
+  // Grupos de WhatsApp sincronizados para a instância escolhida na ação send_whatsapp.
+  useEffect(() => {
+    const instanceId = actionPayloads.send_whatsapp?.instance_id
+    if (!instanceId || !org?.id) { setWhatsappGroups([]); return }
+    supabase
+      .from('whatsapp_groups')
+      .select('*')
+      .eq('org_id', org.id)
+      .eq('instance_id', instanceId)
+      .order('is_favorite', { ascending: false })
+      .order('name')
+      .then(({ data, error }) => {
+        if (error) { setWhatsappGroups([]); return }
+        setWhatsappGroups((data ?? []) as DbWhatsappGroup[])
+      })
+  }, [actionPayloads.send_whatsapp?.instance_id, org?.id])
+
   // Quando avança para step 2, inicializa defaults para ações que precisam
   useEffect(() => {
     if (step !== 2) return
@@ -282,6 +300,10 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
           return
         }
         if (!p.message?.trim()) { toast.error('Digite a mensagem do WhatsApp'); return }
+        if (p.target === 'group' && !p.group_jid) {
+          toast.error('Selecione um grupo de WhatsApp')
+          return
+        }
       }
       if (at === 'send_email') {
         if (!p.email_config_id) {
@@ -670,7 +692,7 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                               ) : (
                                 <CustomSelect
                                   value={p.instance_id ?? ''}
-                                  onValueChange={v => setPayload(at, prev => ({ ...prev, instance_id: v }))}
+                                  onValueChange={v => setPayload(at, prev => ({ ...prev, instance_id: v, group_jid: '', group_name: '' }))}
                                   placeholder="Selecione uma instância..."
                                   options={waInstances.map(i => ({
                                     value: i.id,
@@ -680,6 +702,61 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                                 />
                               )}
                             </div>
+
+                            {canUseWhatsApp && (
+                              <div className="space-y-1.5">
+                                <Label className="text-xs">Destino</Label>
+                                <div className="flex gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPayload(at, prev => ({ ...prev, target: 'lead' }))}
+                                    className={`flex-1 text-xs font-medium rounded-xl px-3 py-2 border transition-colors ${
+                                      (p.target ?? 'lead') === 'lead' ? 'border-brand-blue bg-brand-blue/10 text-brand-blue' : 'border-input text-muted-foreground'
+                                    }`}
+                                  >
+                                    Lead (telefone)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPayload(at, prev => ({ ...prev, target: 'group' }))}
+                                    className={`flex-1 text-xs font-medium rounded-xl px-3 py-2 border transition-colors ${
+                                      p.target === 'group' ? 'border-brand-blue bg-brand-blue/10 text-brand-blue' : 'border-input text-muted-foreground'
+                                    }`}
+                                  >
+                                    Grupo de WhatsApp
+                                  </button>
+                                </div>
+                                {p.target === 'group' && (
+                                  <p className="text-[10px] text-muted-foreground">
+                                    As variáveis ({'{nome}'}, {'{email}'}, etc.) continuam resolvendo pelo lead que disparou o gatilho.
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            {p.target === 'group' && canUseWhatsApp && (
+                              <div className="space-y-1.5">
+                                <Label className="text-xs">Grupo</Label>
+                                {!p.instance_id ? (
+                                  <p className="text-xs text-muted-foreground">Selecione uma instância primeiro.</p>
+                                ) : whatsappGroups.length === 0 ? (
+                                  <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
+                                    Nenhum grupo sincronizado para esta instância. Sincronize em Grupos WhatsApp primeiro.
+                                  </p>
+                                ) : (
+                                  <CustomSelect
+                                    value={p.group_jid ?? ''}
+                                    onValueChange={v => {
+                                      const g = whatsappGroups.find(g => g.group_jid === v)
+                                      setPayload(at, prev => ({ ...prev, group_jid: v, group_name: g?.name ?? '' }))
+                                    }}
+                                    placeholder="Selecione um grupo..."
+                                    options={whatsappGroups.map(g => ({ value: g.group_jid, label: g.name }))}
+                                  />
+                                )}
+                              </div>
+                            )}
+
                             <div className="space-y-1.5">
                               <Label className="text-xs">Mensagem</Label>
                               <textarea
@@ -692,6 +769,39 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                               />
                               <VarChips vars={waVars} onInsert={v => setPayload(at, prev => ({ ...prev, message: (prev.message ?? '') + v }))} />
                             </div>
+
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">Mídia (opcional)</Label>
+                              <CustomSelect
+                                value={p.media_type || 'none'}
+                                onValueChange={v => setPayload(at, prev => ({ ...prev, media_type: v === 'none' ? '' : v }))}
+                                options={[
+                                  { value: 'none', label: 'Nenhuma' },
+                                  { value: 'image', label: 'Imagem' },
+                                  { value: 'video', label: 'Vídeo' },
+                                  { value: 'document', label: 'Documento' },
+                                ]}
+                              />
+                              {!!p.media_type && (
+                                <Input
+                                  value={p.media_url ?? ''}
+                                  onChange={e => setPayload(at, prev => ({ ...prev, media_url: e.target.value }))}
+                                  placeholder="https://.../arquivo.jpg"
+                                  type="url"
+                                />
+                              )}
+                            </div>
+
+                            {p.target === 'group' && canUseWhatsApp && (
+                              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={p.mention_all === 'true'}
+                                  onChange={e => setPayload(at, prev => ({ ...prev, mention_all: e.target.checked ? 'true' : 'false' }))}
+                                />
+                                Marcar @all (mencionar todos os participantes do grupo)
+                              </label>
+                            )}
                           </>
                         )}
 
