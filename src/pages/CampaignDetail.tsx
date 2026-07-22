@@ -1051,7 +1051,7 @@ export default function CampaignDetailPage() {
             {isAdmin && campaign.status === 'pausada' && !editingSplit && (
               <button
                 onClick={openEditSplit}
-                className="ml-auto flex items-center gap-1 text-[11px] font-medium text-brand-blue hover:text-brand-blue/80 transition-colors"
+                className="ml-auto flex items-center gap-1 text-[11px] font-medium text-brand-blue hover:text-brand-blue/80 transition-colors print:hidden"
               >
                 <PencilSimple size={12} />
                 Editar distribuição
@@ -1066,7 +1066,7 @@ export default function CampaignDetailPage() {
 
           {/* ── MODO DE EDIÇÃO ─────────────────────────────────────────────── */}
           {editingSplit ? (
-            <div className="space-y-4">
+            <div className="space-y-4 print:hidden">
               <p className="text-xs text-muted-foreground">
                 Ajuste a distribuição de leads entre os chips. A soma deve ser exatamente 100%.
                 Os leads ainda <strong>pendentes</strong> serão redistribuídos automaticamente.
