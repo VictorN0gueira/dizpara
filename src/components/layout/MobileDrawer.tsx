@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   Robot, CalendarBlank, UsersThree, Funnel, FileText,
-  PlugsConnected, CreditCard, Gear, SignOut, X,
+  PlugsConnected, CreditCard, Gear, SignOut, X, ChatsCircle,
 } from '@phosphor-icons/react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
@@ -15,6 +15,7 @@ interface MobileDrawerProps {
 }
 
 const allSecondaryItems: Array<{ label: string; href: string; icon: React.ElementType; permissionKey?: PermissionKey }> = [
+  { label: 'Grupos WhatsApp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns' },
   { label: 'Automações',  href: '/automations',  icon: Robot,          permissionKey: 'can_access_automations' },
   { label: 'Calendário',  href: '/calendar',     icon: CalendarBlank,  permissionKey: 'can_access_calendar' },
   { label: 'Grupos',      href: '/groups',       icon: UsersThree },

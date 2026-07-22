@@ -742,6 +742,11 @@ export interface Database {
         Partial<Omit<DbWhatsAppInstance, 'id' | 'created_at'>>,
         Partial<Omit<DbWhatsAppInstance, 'id' | 'created_at'>>
       >
+      whatsapp_groups: TableDef<
+        DbWhatsappGroup,
+        Partial<Omit<DbWhatsappGroup, 'id' | 'created_at' | 'updated_at'>>,
+        Partial<Omit<DbWhatsappGroup, 'id' | 'created_at'>>
+      >
       leads: TableDef<
         DbLead,
         Partial<Omit<DbLead, 'id' | 'created_at'>>,

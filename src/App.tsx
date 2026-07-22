@@ -154,6 +154,7 @@ const SettingsPage = lazy(() => import('@/pages/Settings'))
 const CalendarPage = lazy(() => import('@/pages/CalendarPage'))
 const LeadGroupsPage = lazy(() => import('@/pages/LeadGroups'))
 const LeadGroupDetailPage = lazy(() => import('@/pages/LeadGroupDetail'))
+const WhatsAppGroupsPage = lazy(() => import('@/pages/WhatsAppGroups'))
 const AutomationsPage = lazy(() => import('@/pages/Automations'))
 const SmartListsPage  = lazy(() => import('@/pages/SmartLists'))
 const FormsPage       = lazy(() => import('@/pages/Forms'))
@@ -269,6 +270,7 @@ export default function App() {
           <Route path="/pipeline" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_pipeline"><PipelinePage /></PermissionRoute></Suspense>} />
           <Route path="/groups" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupsPage /></Suspense>} />
           <Route path="/groups/:id" element={<Suspense fallback={<PageLoadingFallback />}><LeadGroupDetailPage /></Suspense>} />
+          <Route path="/whatsapp-groups" element={<Suspense fallback={<PageLoadingFallback />}><WhatsAppGroupsPage /></Suspense>} />
           <Route path="/smart-lists" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_smart_lists"><SmartListsPage /></PermissionRoute></Suspense>} />
           <Route path="/campaigns" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns"><CampaignsPage /></PermissionRoute></Suspense>} />
           <Route path="/campaigns/:id" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns"><CampaignDetailPage /></PermissionRoute></Suspense>} />

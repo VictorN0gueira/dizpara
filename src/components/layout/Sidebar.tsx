@@ -23,6 +23,7 @@ import {
   FileText,
   Kanban,
   Broadcast,
+  ChatsCircle,
 } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
@@ -70,6 +71,7 @@ const navGroups: NavGroup[] = [
     label: 'Campanhas',
     items: [
       { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple, permissionKey: 'can_manage_campaigns' },
+      { label: 'Grupos WhatsApp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns' },
       { label: 'Calendário', href: '/calendar', icon: CalendarBlank, permissionKey: 'can_access_calendar' },
       { label: 'Automações', href: '/automations', icon: Robot, permissionKey: 'can_access_automations' },
     ],
@@ -108,6 +110,7 @@ function isItemActive(href: string, pathname: string, search: string) {
   if (href === '/leads')          return pathname === '/leads' && !search.includes('fav=true')
   if (href === '/campaigns') return pathname === '/campaigns' || pathname.startsWith('/campaigns/')
   if (href === '/groups')    return pathname === '/groups'    || pathname.startsWith('/groups/')
+  if (href === '/whatsapp-groups') return pathname.startsWith('/whatsapp-groups')
   if (href === '/admin/orgs') return pathname === '/admin/orgs' || pathname.startsWith('/admin/orgs/')
   return pathname === href
 }
