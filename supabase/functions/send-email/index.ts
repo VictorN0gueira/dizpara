@@ -622,8 +622,8 @@ Deno.serve(async (req) => {
         .replace(/\{telefone\}/g, esc(lead.phone))
         .replace(/\{cidade\}/g, esc(lead.city))
         .replace(/\{empresa\}/g, esc(lead.category))
-        .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
-        .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+        .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
+        .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
 
       // Versão HTML-safe: usa escHtml para interpolar dados do lead em templates HTML
       const applyVarsHtml = (s: string) => s
@@ -632,8 +632,8 @@ Deno.serve(async (req) => {
         .replace(/\{telefone\}/g, escHtml(lead.phone))
         .replace(/\{cidade\}/g, escHtml(lead.city))
         .replace(/\{empresa\}/g, escHtml(lead.category))
-        .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
-        .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+        .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
+        .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
 
       // ── Select variant: sample-pct distribution with winner fallback ──────
       let variantIdx: number | null = null

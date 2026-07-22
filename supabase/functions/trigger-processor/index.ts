@@ -1426,8 +1426,8 @@ function interpolateVars(template: string, lead: Lead, escapeHtml = false): stri
     status:   esc(lead.status ?? ''),
     score:    String(lead.lead_score ?? ''),
     tags:     esc(lead.tags.join(', ')),
-    data:     now.toLocaleDateString('pt-BR'),
-    hora:     now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+    data:     now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+    hora:     now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }),
   }
   // Substitui placeholders conhecidos; desconhecidos viram string vazia (não ficam literais)
   return template.replace(/\{(\w+)\}/gi, (_match, key) =>

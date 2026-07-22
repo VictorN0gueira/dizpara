@@ -60,7 +60,7 @@ function escapeHtml(s: string): string {
 function formatBrazilianDate(iso: string): string {
   try {
     const d = new Date(iso)
-    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })
+    return d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: 'long', year: 'numeric' })
   } catch { return iso }
 }
 

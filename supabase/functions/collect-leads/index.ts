@@ -548,7 +548,7 @@ Deno.serve(async (req) => {
       const resetDate = new Date(new Date(org.leads_cycle_start ?? now).getTime() + 30 * 86_400_000)
       const daysLeft = Math.max(0, Math.ceil((resetDate.getTime() - now.getTime()) / 86_400_000))
       return new Response(JSON.stringify({
-        error: `Cota esgotada. Compre um pacote extra ou aguarde a renovacao em ${daysLeft} dia${daysLeft !== 1 ? 's' : ''} (${resetDate.toLocaleDateString('pt-BR')}).`,
+        error: `Cota esgotada. Compre um pacote extra ou aguarde a renovacao em ${daysLeft} dia${daysLeft !== 1 ? 's' : ''} (${resetDate.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}).`,
         quota_remaining: 0, reset_in_days: daysLeft,
       }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
     }

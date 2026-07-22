@@ -62,7 +62,7 @@ const PERMANENT_ERRORS = new Set([
   'invalid_number', 'invalid_format', 'missing_phone',
   'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
 ])
-import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent } from '@/types/database'
+import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null; tags: string[] | null } | null
@@ -191,6 +191,27 @@ export default function CampaignDetailPage() {
     // Polling de fallback a cada 30s caso o Realtime caia; desativa quando concluída
     refetchInterval: campaign?.status === 'enviando' ? 30_000 : false,
   })
+
+  // Detalhes de catálogo dos grupos (participantes, foto, "só admins postam") —
+  // não vem no select de campaign_recipients, precisa de join client-side com whatsapp_groups.
+  const hasGroupRecipients = (recipients ?? []).some(r => r.recipient_type === 'wa_group')
+  const { data: campaignWaGroups } = useQuery<DbWhatsappGroup[]>({
+    queryKey: ['campaign-recipients-wa-groups', campaign?.whatsapp_instance_id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_groups')
+        .select('*')
+        .eq('instance_id', campaign!.whatsapp_instance_id!)
+      if (error) throw error
+      return (data ?? []) as DbWhatsappGroup[]
+    },
+    enabled: !!campaign?.whatsapp_instance_id && hasGroupRecipients,
+  })
+  const waGroupByJid = useMemo(() => {
+    const map = new Map<string, DbWhatsappGroup>()
+    for (const g of campaignWaGroups ?? []) map.set(g.group_jid, g)
+    return map
+  }, [campaignWaGroups])
 
   // ── Sequence steps (only for sequence campaigns) ──────────────────────────
   const { data: sequenceSteps } = useQuery<DbCampaignStep[]>({
@@ -1832,21 +1853,30 @@ export default function CampaignDetailPage() {
               {filteredRecipients.map(r => {
                 const rs = recipientStatusConfig[r.status]
                 const isExpanded = expandedRecipientId === r.id
+                const groupInfo = r.recipient_type === 'wa_group' ? waGroupByJid.get(r.group_jid ?? '') : undefined
                 const hasDetails = r.retry_count > 0 || !!r.attempted_at || !!r.claimed_at || !!r.retry_after || !!r.replied_at
                 return (
                   <div key={r.id} className="px-5 py-3">
                     <div className="flex items-start gap-3">
-                      {/* Channel icon */}
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                        r.recipient_type === 'wa_group' ? 'bg-purple-100 dark:bg-purple-950/40' : isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
-                      }`}>
-                        {r.recipient_type === 'wa_group'
-                          ? <ChatsCircle size={14} className="text-purple-600" />
-                          : isEmail
-                            ? <EnvelopeSimple size={14} className="text-brand-blue" />
-                            : <WhatsappLogo size={14} className="text-green-600" />
-                        }
-                      </div>
+                      {/* Channel icon (ou foto do grupo, quando disponível) */}
+                      {r.recipient_type === 'wa_group' && groupInfo?.picture_url ? (
+                        <img
+                          src={groupInfo.picture_url}
+                          alt=""
+                          className="w-8 h-8 rounded-lg object-cover flex-shrink-0"
+                        />
+                      ) : (
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                          r.recipient_type === 'wa_group' ? 'bg-purple-100 dark:bg-purple-950/40' : isEmail ? 'bg-brand-blue/10' : 'bg-green-100 dark:bg-green-950/40'
+                        }`}>
+                          {r.recipient_type === 'wa_group'
+                            ? <ChatsCircle size={14} className="text-purple-600" />
+                            : isEmail
+                              ? <EnvelopeSimple size={14} className="text-brand-blue" />
+                              : <WhatsappLogo size={14} className="text-green-600" />
+                          }
+                        </div>
+                      )}
 
                       {/* Info */}
                       <div className="flex-1 min-w-0">
@@ -1860,7 +1890,11 @@ export default function CampaignDetailPage() {
                         </div>
                         <p className="text-xs text-muted-foreground truncate">
                           {r.recipient_type === 'wa_group'
-                            ? 'Grupo de WhatsApp'
+                            ? [
+                                'Grupo de WhatsApp',
+                                groupInfo?.participant_count != null ? `${groupInfo.participant_count} participantes` : null,
+                                groupInfo?.is_announce ? 'só admins postam' : null,
+                              ].filter(Boolean).join(' · ')
                             : isEmail ? (r.leads?.email ?? 'Sem email') : (r.leads?.phone ?? 'Sem telefone')}
                         </p>
                         {r.sent_at && (

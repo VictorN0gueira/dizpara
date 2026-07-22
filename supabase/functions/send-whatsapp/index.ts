@@ -1000,16 +1000,16 @@ Deno.serve(async (req) => {
           // {data}/{hora} não dependem de lead e continuam substituídas normalmente.
           const bodyRaw = isGroupMulti
             ? rawBody
-                .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
-                .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+                .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
+                .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
             : rawBody
                 .replace(/\{nome\}/g, esc(lead!.name))
                 .replace(/\{email\}/g, esc(lead!.email))
                 .replace(/\{telefone\}/g, esc(lead!.phone))
                 .replace(/\{cidade\}/g, esc(lead!.city))
                 .replace(/\{empresa\}/g, esc(lead!.category))
-                .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
-                .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+                .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
+                .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
           const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
 
           // "@all" — mentionsEveryOne é campo nativo da Evolution API (DTO Metadata,
@@ -1724,16 +1724,16 @@ Deno.serve(async (req) => {
       // {data}/{hora} não dependem de lead e continuam substituídas normalmente.
       const bodyRaw = isGroupLegacy
         ? rawBody
-            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
-            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
+            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
         : rawBody
             .replace(/\{nome\}/g, esc(lead!.name))
             .replace(/\{email\}/g, esc(lead!.email))
             .replace(/\{telefone\}/g, esc(lead!.phone))
             .replace(/\{cidade\}/g, esc(lead!.city))
             .replace(/\{empresa\}/g, esc(lead!.category))
-            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR'))
-            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
+            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
       // WhatsApp limita ~4096 chars; truncar antes para evitar rejeição silenciosa pela Evolution API
       const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
 

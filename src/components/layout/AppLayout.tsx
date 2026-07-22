@@ -45,7 +45,7 @@ export default function AppLayout() {
   }
 
   return (
-    <div className="flex h-screen print:h-auto bg-white dark:bg-zinc-950 overflow-hidden print:overflow-visible">
+    <div className="flex h-screen print:!h-auto bg-white dark:bg-zinc-950 overflow-hidden print:!overflow-visible">
       {/* Aceite de termos LGPD — inescapável, z-[9999], bloqueia body scroll */}
       <TermsGate />
 
@@ -57,7 +57,7 @@ export default function AppLayout() {
       <div className="print:hidden">
         <Sidebar />
       </div>
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 print:!flex-none print:!h-auto print:!overflow-visible">
         <div className="print:hidden">
           <Header />
         </div>
@@ -85,7 +85,7 @@ export default function AppLayout() {
         )}
 
         <main className={[
-          'flex-1 bg-zinc-50 dark:bg-zinc-900 pb-16 md:pb-0 print:pb-0 print:bg-white print:overflow-visible',
+          'flex-1 bg-zinc-50 dark:bg-zinc-900 pb-16 md:pb-0 print:pb-0 print:bg-white print:!flex-none print:!h-auto print:!overflow-visible',
           location.pathname === '/pipeline' ? 'overflow-hidden' : 'overflow-y-auto scrollbar-thin',
         ].join(' ')}>
           {location.pathname === '/pipeline' ? (
