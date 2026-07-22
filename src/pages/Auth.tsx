@@ -53,34 +53,37 @@ const ROUTES: { start: { x: number; y: number }; end: { x: number; y: number }; 
   { start: { x: 0.55, y: 0.28 }, end: { x: 0.72, y: 0.42 }, delay: 3.5, channel: 'whatsapp' },
 ]
 
-// Pequeno balão de chat (corpo arredondado + biquinho na traseira), desenhado
-// centrado em (0,0) e rotacionado na direção do movimento — usado como a
-// "mensagem" que viaja entre os pontos do DotMap.
+// Pequeno balão de chat (corpo arredondado + biquinho apontando pra baixo),
+// desenhado sempre "de pé" (sem rotação — balão de chat não gira) — usado
+// como a "mensagem" que viaja entre os pontos do DotMap. Contorno claro para
+// destacar do fundo escuro/linha por onde passa.
 function drawMessageBubble(
   ctx: CanvasRenderingContext2D,
   x: number, y: number,
-  angle: number,
   color: string,
 ) {
-  const w = 10, h = 6.5, r = 2.5, tail = 3.5
+  const w = 12, h = 8, r = 3
   ctx.save()
-  ctx.translate(x, y)
-  ctx.rotate(angle)
+  ctx.translate(x, y - 2)
   ctx.beginPath()
   ctx.moveTo(-w / 2 + r, -h / 2)
   ctx.lineTo(w / 2 - r, -h / 2)
   ctx.arcTo(w / 2, -h / 2, w / 2, -h / 2 + r, r)
   ctx.lineTo(w / 2, h / 2 - r)
   ctx.arcTo(w / 2, h / 2, w / 2 - r, h / 2, r)
+  ctx.lineTo(-w * 0.05, h / 2)
+  ctx.lineTo(-w * 0.15, h / 2 + 3.5)
+  ctx.lineTo(-w * 0.25, h / 2)
   ctx.lineTo(-w / 2 + r, h / 2)
   ctx.arcTo(-w / 2, h / 2, -w / 2, h / 2 - r, r)
-  ctx.lineTo(-w / 2, -h / 2 + tail + 1)
-  ctx.lineTo(-w / 2 - tail, -h / 2 + tail / 2)
-  ctx.lineTo(-w / 2, -h / 2 + 1)
+  ctx.lineTo(-w / 2, -h / 2 + r)
   ctx.arcTo(-w / 2, -h / 2, -w / 2 + r, -h / 2, r)
   ctx.closePath()
   ctx.fillStyle = color
   ctx.fill()
+  ctx.lineWidth = 0.8
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+  ctx.stroke()
   ctx.restore()
 }
 
@@ -136,25 +139,36 @@ function DotMap() {
         ctx.fillStyle = `rgba(188,227,79,${d.o})`; ctx.fill()
       })
       const t = ((Date.now() - startTime) / 1000) % 12
-      ROUTES.forEach(r => {
+      // Duas passadas: 1) linhas + pontos estáticos de todas as rotas; depois
+      // 2) halos + balões de mensagem por cima de tudo. Sem isso, quando uma
+      // rota termina exatamente onde a próxima começa, o pontinho de partida
+      // da rota seguinte era desenhado por cima do balão ainda chegando na
+      // rota anterior (o balão "ficava por baixo" do pontinho azul).
+      const active = ROUTES.map(r => {
         const elapsed = t - r.delay
-        if (elapsed <= 0) return
+        if (elapsed <= 0) return null
         const prog = Math.min(elapsed / 3.5, 1)
         const sx = r.start.x * w, sy = r.start.y * h
         const ex = r.end.x * w, ey = r.end.y * h
         const cx2 = sx + (ex - sx) * prog, cy2 = sy + (ey - sy) * prog
+        return { r, prog, sx, sy, ex, ey, cx2, cy2 }
+      }).filter((a): a is NonNullable<typeof a> => a !== null)
+
+      active.forEach(({ sx, sy, ex, ey, cx2, cy2, prog }) => {
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(cx2, cy2)
         ctx.strokeStyle = 'rgba(9,192,224,0.6)'; ctx.lineWidth = 1.5; ctx.stroke()
         ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2)
         ctx.fillStyle = '#008BFE'; ctx.fill()
-        ctx.beginPath(); ctx.arc(cx2, cy2, 9, 0, Math.PI * 2)
-        ctx.fillStyle = 'rgba(9,192,224,0.2)'; ctx.fill()
-        const angle = Math.atan2(ey - sy, ex - sx)
-        drawMessageBubble(ctx, cx2, cy2, angle, r.channel === 'whatsapp' ? '#BCE34F' : '#008BFE')
         if (prog === 1) {
           ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2)
           ctx.fillStyle = '#008BFE'; ctx.fill()
         }
+      })
+
+      active.forEach(({ r, cx2, cy2 }) => {
+        ctx.beginPath(); ctx.arc(cx2, cy2, 10, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(9,192,224,0.18)'; ctx.fill()
+        drawMessageBubble(ctx, cx2, cy2, r.channel === 'whatsapp' ? '#BCE34F' : '#008BFE')
       })
       raf = requestAnimationFrame(draw)
     }
