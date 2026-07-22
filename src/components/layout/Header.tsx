@@ -35,15 +35,16 @@ function getBreadcrumbs(pathname: string): Crumb[] {
   if (segments.length === 0) return [{ label: 'Dashboard' }]
 
   const rootLabels: Record<string, string> = {
-    dashboard:   'Dashboard',
-    leads:       'Leads',
-    groups:      'Grupos de Leads',
-    campaigns:   'Campanhas',
-    calendar:    'Calendário',
-    automations: 'Automações',
-    connections: 'Conexões',
-    billing:     'Planos & Faturamento',
-    settings:    'Configurações',
+    dashboard:         'Dashboard',
+    leads:             'Leads',
+    groups:            'Grupos de Leads',
+    campaigns:         'Campanhas',
+    'whatsapp-groups': 'Grupos WhatsApp',
+    calendar:          'Calendário',
+    automations:       'Automações',
+    connections:       'Conexões',
+    billing:           'Planos & Faturamento',
+    settings:          'Configurações',
   }
 
   const root = segments[0]
