@@ -45,7 +45,7 @@ export default function AppLayout() {
   }
 
   return (
-    <div className="flex h-screen bg-white dark:bg-zinc-950 overflow-hidden">
+    <div className="flex h-screen print:h-auto bg-white dark:bg-zinc-950 overflow-hidden print:overflow-visible">
       {/* Aceite de termos LGPD — inescapável, z-[9999], bloqueia body scroll */}
       <TermsGate />
 
@@ -54,9 +54,13 @@ export default function AppLayout() {
       {location.pathname !== '/billing' && (
         <MouseGlow color="rgba(0, 139, 254, 0.07)" size={720} intensity={1} />
       )}
-      <Sidebar />
+      <div className="print:hidden">
+        <Sidebar />
+      </div>
       <div className="flex-1 flex flex-col min-w-0">
-        <Header />
+        <div className="print:hidden">
+          <Header />
+        </div>
 
         {isAdminRoute && (
           <div className="flex items-center gap-2 px-5 py-2 bg-purple-500/10 dark:bg-purple-500/15 border-b border-purple-500/30 flex-shrink-0">
@@ -81,7 +85,7 @@ export default function AppLayout() {
         )}
 
         <main className={[
-          'flex-1 bg-zinc-50 dark:bg-zinc-900 pb-16 md:pb-0',
+          'flex-1 bg-zinc-50 dark:bg-zinc-900 pb-16 md:pb-0 print:pb-0 print:bg-white print:overflow-visible',
           location.pathname === '/pipeline' ? 'overflow-hidden' : 'overflow-y-auto scrollbar-thin',
         ].join(' ')}>
           {location.pathname === '/pipeline' ? (
@@ -96,8 +100,10 @@ export default function AppLayout() {
         </main>
       </div>
 
-      <BottomNav onMoreClick={() => setDrawerOpen(true)} />
-      <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      <div className="print:hidden">
+        <BottomNav onMoreClick={() => setDrawerOpen(true)} />
+        <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      </div>
 
       {/* Portal target para Dialogs — renderizar dentro do AppLayout garante que o
           overlay fique no mesmo stacking context que o Header (sticky+backdrop-filter)

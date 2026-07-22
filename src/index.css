@@ -280,3 +280,14 @@ input:-webkit-autofill:active {
 }
 .dz-cookie-in { animation: dz-cookie-in .4s cubic-bezier(.16, 1, .3, 1) both; }
 @media (prefers-reduced-motion: reduce) { .dz-cookie-in { animation: none; } }
+
+/* ── Impressão de relatórios (Resumo Pós-Campanha) ──────────────────────────── */
+@media print {
+  @page {
+    margin: 1.5cm;
+  }
+  body {
+    background: white;
+    color: black;
+  }
+}
