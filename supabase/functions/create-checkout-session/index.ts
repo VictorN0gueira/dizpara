@@ -133,6 +133,7 @@ Deno.serve(async (req) => {
   if (mode === 'subscription') {
     const hasRealActiveSub = !!subscription?.stripe_subscription_id &&
       !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
+      !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
       ['active', 'past_due', 'trialing'].includes(subscription.status ?? '')
 
     if (hasRealActiveSub) {

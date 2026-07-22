@@ -889,7 +889,13 @@ async function grantTrial(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
 
   // Bloqueia sobrescrever subscription ATIVA com Stripe real — evita downgrade acidental
   // de cliente pagante para trial manual (que expiraria e removeria o acesso).
-  if (prevSub?.status === 'active' && prevSub?.stripe_subscription_id && !prevSub.stripe_subscription_id.startsWith('admin_trial_')) {
+  // admin_trial_*/admin_grant_* são sentinelas locais, não assinaturas Stripe reais.
+  if (
+    prevSub?.status === 'active' &&
+    prevSub?.stripe_subscription_id &&
+    !prevSub.stripe_subscription_id.startsWith('admin_trial_') &&
+    !prevSub.stripe_subscription_id.startsWith('admin_grant_')
+  ) {
     return jsonResponse({
       error: 'Org com subscription Stripe ativa. Cancele no Stripe primeiro ou use "Estender grace period".',
     }, 409)

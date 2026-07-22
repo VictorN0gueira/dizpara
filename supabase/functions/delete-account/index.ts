@@ -103,6 +103,7 @@ Deno.serve(async (req) => {
 
       if (sub?.stripe_subscription_id &&
           !sub.stripe_subscription_id.startsWith('admin_trial_') &&
+          !sub.stripe_subscription_id.startsWith('admin_grant_') &&
           sub.status !== 'canceled' && sub.status !== 'canceling') {
         const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
         if (!stripeKey) {

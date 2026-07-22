@@ -59,9 +59,10 @@ Deno.serve(async (req) => {
     return json({ error: 'Assinatura já cancelada ou cancelamento em andamento' }, 400)
   }
 
-  // Admin trials usam sentinela 'admin_trial_*' — não existem no Stripe.
-  // Não há reembolso; apenas atualiza o banco para cancelar o acesso.
-  if (subscription.stripe_subscription_id.startsWith('admin_trial_')) {
+  // Admin trials/grants usam sentinelas 'admin_trial_*'/'admin_grant_*' —
+  // não existem no Stripe. Não há reembolso; apenas atualiza o banco.
+  if (subscription.stripe_subscription_id.startsWith('admin_trial_') ||
+      subscription.stripe_subscription_id.startsWith('admin_grant_')) {
     await supabase.from('subscriptions').update({
       status: 'canceled',
       grace_period_end: null,

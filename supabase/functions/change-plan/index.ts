@@ -122,10 +122,11 @@ Deno.serve(async (req) => {
     .eq('org_id', profile.org_id)
     .single()
 
-  // Exige assinatura Stripe real e ativa. Admin trials (sentinel admin_trial_*)
-  // e assinaturas canceladas não podem ser atualizadas — devem usar checkout.
+  // Exige assinatura Stripe real e ativa. Sentinelas admin (admin_trial_*,
+  // admin_grant_*) não existem no Stripe e não podem ser atualizadas — devem
+  // usar checkout para assinar de verdade.
   const subId = subscription?.stripe_subscription_id
-  const isRealSub = !!subId && !subId.startsWith('admin_trial_')
+  const isRealSub = !!subId && !subId.startsWith('admin_trial_') && !subId.startsWith('admin_grant_')
   const graceExpired = subscription?.grace_period_end
     ? new Date(subscription.grace_period_end) < new Date()
     : false
