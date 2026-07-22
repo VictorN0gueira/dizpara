@@ -3,6 +3,7 @@ import nodemailer from 'npm:nodemailer'
 import { loadAiHistory, saveAiHistory, callAiProvider, type ToolNode } from './ai-agent-handler.ts'
 import { resolveTokens } from './tokens.ts'
 import { shouldSkipRealEffect } from './actionDryRun.ts'
+import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -773,7 +774,11 @@ async function executeActionNode(
       const message = resolveTokens(String(payload.message ?? ''), lead, nodes, nodesLog)
       nodeInput = sanitizeIO({ ...contextSnapshot, interpolated_message: message }) as Record<string, unknown>
       const instanceId = String(payload.instance_id ?? '')
-      if (message && instanceId && lead.phone) {
+      const target = payload.target === 'group' ? 'group' : 'lead'
+      const groupJid = String(payload.group_jid ?? '').trim()
+      const hasDestination = target === 'group' ? !!groupJid : !!lead.phone
+
+      if (message && instanceId && hasDestination) {
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
           .from('whatsapp_instances')
@@ -786,17 +791,62 @@ async function executeActionNode(
 
         const instanceName = instance.instance_name ?? instanceId
         const evoUrl = instance.evolution_url || EVOLUTION_API_URL
-        const phone = lead.phone.replace(/\D/g, '')
+
+        let number: string
+        if (target === 'group') {
+          const { data: group } = await supabase
+            .from('whatsapp_groups')
+            .select('group_jid')
+            .eq('group_jid', groupJid)
+            .eq('org_id', orgId)
+            .eq('instance_id', instanceId)
+            .maybeSingle()
+          if (!group) throw new Error(`Grupo de WhatsApp ${groupJid} não encontrado para este org/instância`)
+          number = groupJid
+        } else {
+          number = lead.phone!.replace(/\D/g, '')
+        }
 
         const { data: vaultKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instanceId })
         const apiKey = (vaultKey as string | null) || EVO_KEY
 
+        const mentionsEveryOne = target === 'group' && payload.mention_all === true
+        const mediaUrl = String(payload.media_url ?? '').trim()
+        const mediaType = String(payload.media_type ?? '') as 'image' | 'video' | 'document' | ''
+
         if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
-          await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
-            body: JSON.stringify({ number: phone, textMessage: { text: message } }),
-          })
+          if (mediaUrl && mediaType) {
+            const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
+            const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
+            const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+            const mediaPayload: Record<string, unknown> = {
+              number, mediatype: mediaType, media: mediaUrl,
+              delay: composingDelayMs(message),
+            }
+            if (mediaType === 'document') {
+              mediaPayload.fileName = fileName
+              mediaPayload.mimetype = mimetype
+              if (message.trim()) mediaPayload.caption = message
+            } else {
+              mediaPayload.caption = message
+            }
+            if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
+            await fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
+              body: JSON.stringify(mediaPayload),
+            })
+          } else {
+            await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
+              body: JSON.stringify({
+                number, text: message,
+                delay: composingDelayMs(message),
+                ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
+              }),
+            })
+          }
         }
       }
     } else if (resource === 'email') {
