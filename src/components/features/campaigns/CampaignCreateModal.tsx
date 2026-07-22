@@ -35,6 +35,7 @@ import {
   ArrowsDownUp,
   Trash,
   ShieldCheck,
+  ChatsCircle,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
@@ -51,7 +52,7 @@ import { Label } from '@/components/ui/label'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import type { DbEmailConfig, DbWhatsAppInstance, DbLead, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction } from '@/types/database'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction } from '@/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
 import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
 
@@ -487,7 +488,10 @@ export function CampaignCreateModal({
     () => new Set(prefill?.initialLeadIds ?? [])
   )
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
-  const [recipientMode, setRecipientMode] = useState<'leads' | 'groups' | 'smart_list'>('leads')
+  // Grupos de WhatsApp selecionados como destinatário, chaveados pelo id da linha
+  // whatsapp_groups (não pelo jid) — guarda jid+name para persistir em campaign_recipients.
+  const [selectedWaGroups, setSelectedWaGroups] = useState<Map<string, { jid: string; name: string }>>(new Map())
+  const [recipientMode, setRecipientMode] = useState<'leads' | 'groups' | 'smart_list' | 'whatsapp_groups'>('leads')
   const [smartListId, setSmartListId] = useState<string>('')
   const [smartListLoading, setSmartListLoading] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -747,6 +751,23 @@ export function CampaignCreateModal({
     enabled: step === 2 && !!org?.id,
   })
 
+  // Grupos de WhatsApp sincronizados para a instância escolhida no Step 1.
+  const { data: waGroups } = useQuery<DbWhatsappGroup[]>({
+    queryKey: ['campaign-wa-groups', org?.id, _selectedInstanceId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_groups')
+        .select('*')
+        .eq('org_id', org!.id)
+        .eq('instance_id', _selectedInstanceId)
+        .order('is_favorite', { ascending: false })
+        .order('name')
+      if (error) throw error
+      return (data ?? []) as DbWhatsappGroup[]
+    },
+    enabled: step === 2 && !!org?.id && !!_selectedInstanceId,
+  })
+
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
@@ -907,6 +928,15 @@ export function CampaignCreateModal({
     })
   }
 
+  function toggleWaGroup(group: DbWhatsappGroup) {
+    setSelectedWaGroups(prev => {
+      const next = new Map(prev)
+      if (next.has(group.id)) next.delete(group.id)
+      else next.set(group.id, { jid: group.group_jid, name: group.name })
+      return next
+    })
+  }
+
   function updateVariant(idx: number, value: string) {
     setVariantBodies(prev => { const next = [...prev]; next[idx] = value; return next })
     if (idx === 0) setValue('body_text', value)
@@ -1020,7 +1050,7 @@ export function CampaignCreateModal({
         setStep(isEditing ? 3 : 2)
       }
     } else if (step === 2) {
-      if (selectedLeads.size === 0) { setError('Selecione pelo menos 1 lead'); return }
+      if (selectedLeads.size === 0 && selectedWaGroups.size === 0) { setError('Selecione pelo menos 1 destinatário'); return }
       setStep(3)
     } else {
       // Sequences don't use the form's body_text — set a placeholder to pass Zod min(1)
@@ -1253,7 +1283,7 @@ export function CampaignCreateModal({
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
             email_config_id: isSequence ? null : (data.email_config_id || null),
             whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
-            total_recipients: selectedLeads.size,
+            total_recipients: selectedLeads.size + selectedWaGroups.size,
             status,
             scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
             media_url: isSequence ? null : uploadedMediaUrl,
@@ -1357,8 +1387,23 @@ export function CampaignCreateModal({
           lead_id,
           status: 'pendente' as import('@/types/database').RecipientStatus,
         }))
-        const { error: recipErr } = await supabase.from('campaign_recipients').insert(recipients)
-        if (recipErr) throw recipErr
+        if (recipients.length > 0) {
+          const { error: recipErr } = await supabase.from('campaign_recipients').insert(recipients)
+          if (recipErr) throw recipErr
+        }
+
+        if (selectedWaGroups.size > 0) {
+          const groupRecipients = Array.from(selectedWaGroups.values()).map(g => ({
+            campaign_id: campaignId,
+            recipient_type: 'wa_group' as const,
+            group_jid: g.jid,
+            group_name: g.name,
+            lead_id: null,
+            status: 'pendente' as import('@/types/database').RecipientStatus,
+          }))
+          const { error: groupRecipErr } = await supabase.from('campaign_recipients').insert(groupRecipients)
+          if (groupRecipErr) throw groupRecipErr
+        }
 
         // Multi-instância: criar campaign_instance_configs quando ≥2 instâncias (campanha simples)
         const isMultiInstanceMode = instanceSplitEntries.length >= 2
@@ -2361,6 +2406,20 @@ export function CampaignCreateModal({
                     >
                       <FunnelSimple size={13} /> Smart list
                     </button>
+                    {channel === 'whatsapp' && !isSequence && (
+                      <button
+                        type="button"
+                        onClick={() => setRecipientMode('whatsapp_groups')}
+                        className={[
+                          'flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
+                          recipientMode === 'whatsapp_groups'
+                            ? 'bg-card shadow-sm text-foreground'
+                            : 'text-muted-foreground hover:text-foreground',
+                        ].join(' ')}
+                      >
+                        <ChatsCircle size={13} /> Grupos WhatsApp
+                      </button>
+                    )}
                   </div>
 
                   {/* Aviso quando o carregamento de leads atingiu o limite de 500 */}
@@ -2380,6 +2439,26 @@ export function CampaignCreateModal({
                         <span className="text-muted-foreground text-xs">— {selectedGroups.size} grupo{selectedGroups.size !== 1 ? 's' : ''}</span>
                       )}
                       <span className="text-muted-foreground text-xs ml-auto">via {channel === 'email' ? 'email' : 'WhatsApp'}</span>
+                    </div>
+                  )}
+
+                  {/* Contador de grupos de WhatsApp selecionados */}
+                  {recipientMode === 'whatsapp_groups' && selectedWaGroups.size > 0 && (
+                    <div className="flex items-center gap-2 px-3 py-2 bg-brand-blue/5 border border-brand-blue/20 rounded-xl text-sm">
+                      <ChatsCircle size={14} className="text-brand-blue" />
+                      <span className="font-bold text-brand-blue">
+                        {selectedWaGroups.size} grupo{selectedWaGroups.size !== 1 ? 's' : ''} de WhatsApp selecionado{selectedWaGroups.size !== 1 ? 's' : ''}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Aviso: grupos não têm dados individuais para as variáveis do template */}
+                  {recipientMode === 'whatsapp_groups' && selectedWaGroups.size > 0 && usedTemplateVars.length > 0 && (
+                    <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl text-xs text-amber-700 dark:text-amber-400">
+                      <Warning size={14} className="mt-0.5 shrink-0" />
+                      <span>
+                        Grupos de WhatsApp não têm dados individuais — {usedTemplateVars.map(v => `{${v}}`).join(', ')} será{usedTemplateVars.length > 1 ? 'ão' : ''} enviado{usedTemplateVars.length > 1 ? 's' : ''} literalmente no texto (sem substituição). Edite a mensagem se necessário.
+                      </span>
                     </div>
                   )}
 
@@ -2632,6 +2711,86 @@ export function CampaignCreateModal({
                       </div>
                     </>
                   )}
+
+                  {/* ── Aba: Grupos WhatsApp ── */}
+                  {recipientMode === 'whatsapp_groups' && (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        Selecione um ou mais grupos de WhatsApp. A mensagem será enviada uma vez para cada grupo.
+                      </p>
+
+                      {!_selectedInstanceId && (
+                        <div className="text-center py-10 text-sm text-muted-foreground">
+                          <ChatsCircle size={28} className="mx-auto mb-2 opacity-25" />
+                          Selecione uma instância WhatsApp na etapa anterior.
+                        </div>
+                      )}
+
+                      {_selectedInstanceId && (
+                        <div className="space-y-2 max-h-52 overflow-y-auto scrollbar-thin pr-1">
+                          {!waGroups && (
+                            <div className="text-center py-8">
+                              <CircleNotch size={22} className="mx-auto animate-spin text-muted-foreground/40" />
+                            </div>
+                          )}
+                          {waGroups?.length === 0 && (
+                            <div className="text-center py-10 text-sm text-muted-foreground">
+                              <ChatsCircle size={28} className="mx-auto mb-2 opacity-25" />
+                              <p>Nenhum grupo sincronizado ainda.</p>
+                              <p className="text-xs mt-1">Vá em <span className="font-semibold">Grupos WhatsApp</span> no menu para sincronizar.</p>
+                            </div>
+                          )}
+                          {waGroups?.map(group => {
+                            const selected = selectedWaGroups.has(group.id)
+                            return (
+                              <button
+                                key={group.id}
+                                type="button"
+                                onClick={() => toggleWaGroup(group)}
+                                className={[
+                                  'w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all',
+                                  selected
+                                    ? 'border-brand-blue bg-brand-blue/5 shadow-sm'
+                                    : 'border-border hover:border-brand-blue/30 hover:bg-muted/30',
+                                ].join(' ')}
+                              >
+                                <div className={`w-4 h-4 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-all ${
+                                  selected ? 'bg-brand-blue border-brand-blue' : 'border-input'
+                                }`}>
+                                  {selected && <Check size={10} className="text-white" weight="bold" />}
+                                </div>
+                                {group.picture_url ? (
+                                  <img
+                                    src={group.picture_url}
+                                    alt={group.name}
+                                    className="w-9 h-9 rounded-xl object-cover flex-shrink-0 border border-border"
+                                  />
+                                ) : (
+                                  <div className="w-9 h-9 rounded-xl bg-brand-blue/10 border border-brand-blue/20 flex items-center justify-center flex-shrink-0">
+                                    <ChatsCircle size={16} className="text-brand-blue" />
+                                  </div>
+                                )}
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-semibold truncate">{group.name}</p>
+                                  {group.participant_count != null && (
+                                    <p className="text-xs text-muted-foreground">
+                                      {group.participant_count} participante{group.participant_count !== 1 ? 's' : ''}
+                                    </p>
+                                  )}
+                                </div>
+                                {group.is_announce && (
+                                  <span className="inline-flex items-center gap-1 self-start text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 flex-shrink-0">
+                                    <MegaphoneSimple size={11} weight="fill" /> Somente admins
+                                  </span>
+                                )}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </>
+                  )}
+
                   {/* Validação de números WhatsApp — apenas para campanhas WhatsApp simples (sequências não têm instância no nível da campanha) */}
                   {channel === 'whatsapp' && !isSequence && selectedLeads.size > 0 && (
                     <CampaignContactHealth
