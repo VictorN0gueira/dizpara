@@ -195,7 +195,7 @@ export function CampaignSummaryCard({ campaign, recipients, variantStats, failed
               type="button"
               onClick={() => saveNotesMutation.mutate(notesDraft)}
               disabled={saveNotesMutation.isPending}
-              className="text-xs font-medium text-brand-blue hover:underline disabled:opacity-50"
+              className="text-xs font-medium text-brand-blue hover:underline disabled:opacity-50 print:hidden"
             >
               {saveNotesMutation.isPending ? 'Salvando...' : 'Salvar'}
             </button>

@@ -33,6 +33,7 @@ import {
   CaretDown,
   CaretUp,
   Tag,
+  Printer,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -787,9 +788,28 @@ export default function CampaignDetailPage() {
 
   return (
     <div className="space-y-6">
+      {/* Cabeçalho só-de-impressão — nunca aparece na tela */}
+      <div className="hidden print:block mb-4">
+        <h1 className="text-xl font-bold">Relatório da campanha: {campaign.name}</h1>
+        <p className="text-sm text-muted-foreground">
+          {org?.name ? `${org.name} · ` : ''}Gerado em {new Date().toLocaleString('pt-BR')}
+        </p>
+      </div>
+
+      <div className="print:hidden flex justify-end">
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-input rounded-xl bg-background hover:bg-muted transition-colors"
+        >
+          <Printer size={14} />
+          Imprimir relatório
+        </button>
+      </div>
+
       {/* Back + header */}
       <div className="flex items-start gap-3">
-        <Link to="/campaigns">
+        <Link to="/campaigns" className="print:hidden">
           <Button variant="ghost" size="sm" className="h-8 px-2 mt-0.5">
             <ArrowLeft size={15} />
           </Button>
@@ -805,7 +825,7 @@ export default function CampaignDetailPage() {
           )}
         </div>
 
-        <div className="flex flex-col gap-3 flex-shrink-0 w-full">
+        <div className="flex flex-col gap-3 flex-shrink-0 w-full print:hidden">
           {/* Aviso: campanha conflitante usando a mesma conexão */}
           {conflictingCampaigns && conflictingCampaigns.length > 0 && (
             <div className="flex items-start gap-2 rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
@@ -1672,7 +1692,7 @@ export default function CampaignDetailPage() {
                       type="button"
                       onClick={() => tagForReviewMutation.mutate(leadIds)}
                       disabled={tagForReviewMutation.isPending}
-                      className="text-xs font-medium text-brand-blue hover:underline disabled:opacity-50 flex-shrink-0 whitespace-nowrap"
+                      className="text-xs font-medium text-brand-blue hover:underline disabled:opacity-50 flex-shrink-0 whitespace-nowrap print:hidden"
                     >
                       Marcar {count} lead{count !== 1 ? 's' : ''} para revisão
                     </button>
@@ -1724,7 +1744,7 @@ export default function CampaignDetailPage() {
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <h3 className="text-base font-semibold">Destinatários</h3>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 print:hidden">
               {/* Search */}
               <div className="relative">
                 <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
@@ -1750,7 +1770,7 @@ export default function CampaignDetailPage() {
           </div>
 
           {/* Filter tabs */}
-          <div className="flex gap-1 mt-3">
+          <div className="flex gap-1 mt-3 print:hidden">
             {(['todos', 'enviado', 'falhou', 'pendente'] as FilterTab[]).map(tab => (
               <button
                 key={tab}
@@ -1864,7 +1884,7 @@ export default function CampaignDetailPage() {
                         onClick={() => setExpandedRecipientId(isExpanded ? null : r.id)}
                         aria-expanded={isExpanded}
                         aria-controls={`recipient-details-${r.id}`}
-                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 px-1.5 py-1 rounded-md hover:bg-muted"
+                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 px-1.5 py-1 rounded-md hover:bg-muted print:hidden"
                       >
                         Detalhes {isExpanded ? <CaretUp size={12} /> : <CaretDown size={12} />}
                       </button>
