@@ -75,6 +75,7 @@ import {
   FunnelSimple,
   Kanban,
   Sparkle,
+  ChatsCircle,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
@@ -203,6 +204,13 @@ const features = [
     description: 'Crie cadências automáticas que combinam E-mail e WhatsApp, com condições de avanço entre as etapas.',
     color: 'text-fuchsia-500',
     bg: 'bg-fuchsia-500/10',
+  },
+  {
+    icon: ChatsCircle,
+    title: 'Disparo para grupos de WhatsApp',
+    description: 'Envie campanhas direto para grupos de WhatsApp, não só para contatos individuais — texto, imagem, vídeo ou documento.',
+    color: 'text-green-500',
+    bg: 'bg-green-500/10',
   },
   {
     icon: CalendarCheck,

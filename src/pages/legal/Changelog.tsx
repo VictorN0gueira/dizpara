@@ -18,6 +18,17 @@ interface Release {
 
 const releases: Release[] = [
   {
+    version: '1.9.0',
+    date: '2026-07-22',
+    highlight: 'Disparo de campanhas para grupos de WhatsApp',
+    changes: [
+      { type: 'new', text: 'Envie campanhas de WhatsApp direto para grupos, não só para contatos individuais — texto, imagem, vídeo ou documento' },
+      { type: 'new', text: 'Nova tela "Grupos WhatsApp" para sincronizar os grupos da sua conexão e favoritar os que você mais usa' },
+      { type: 'new', text: 'Ao criar uma campanha, escolha grupos de WhatsApp como destinatário — pode combinar com leads e listas na mesma campanha' },
+      { type: 'improvement', text: 'Relatório da campanha mostra o nome do grupo e o desempenho do disparo, junto com os destinatários individuais' },
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-06-18',
     highlight: 'Melhorias visuais e de desempenho no site',
