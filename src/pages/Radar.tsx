@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { NicheSuggestions } from '@/components/features/leads/NicheSuggestions'
 import { toast } from 'sonner'
 
@@ -435,7 +436,11 @@ export default function RadarPage() {
         body: JSON.stringify({ monitor_id: monitorId }),
       })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error ?? `Erro ${res.status}`)
+      if (!res.ok) {
+        const waitMin = json.retry_after_seconds != null ? Math.ceil(json.retry_after_seconds / 60) : null
+        const suffix = waitMin != null ? ` Tente de novo em ~${waitMin} min.` : ''
+        throw new Error((json.error ?? `Erro ${res.status}`) + suffix)
+      }
       return json.results?.[0] as { status: string; inserted?: number; autoAccepted?: number; reason?: string } | undefined
     },
     onSuccess: (result) => {
@@ -832,13 +837,12 @@ export default function RadarPage() {
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="radar-auto-campaign" className="text-xs">Enviar direto pra campanha (opcional)</Label>
-                        <select
-                          id="radar-auto-campaign" value={autoEnrollCampaignId} onChange={e => setAutoEnrollCampaignId(e.target.value)}
-                          className="w-full h-9 px-2 rounded-lg border border-border/60 bg-white text-sm"
-                        >
-                          <option value="">Nenhuma</option>
-                          {(enrollCampaigns ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
+                        <CustomSelect
+                          value={autoEnrollCampaignId || '__none__'}
+                          onValueChange={v => setAutoEnrollCampaignId(v === '__none__' ? '' : v)}
+                          size="sm"
+                          options={[{ value: '__none__', label: 'Nenhuma' }, ...(enrollCampaigns ?? []).map(c => ({ value: c.id, label: c.name }))]}
+                        />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="radar-auto-tag" className="text-xs">Aplicar tag (opcional)</Label>
@@ -1077,14 +1081,12 @@ export default function RadarPage() {
               </Button>
               {(enrollCampaigns ?? []).length > 0 && (
                 <>
-                  <select
-                    value={enrollCampaignId} onChange={e => setEnrollCampaignId(e.target.value)}
-                    aria-label="Campanha pra enviar ao aceitar"
-                    className="h-8 px-2 rounded-lg border border-border/60 bg-white text-xs"
-                  >
-                    <option value="">Campanha…</option>
-                    {(enrollCampaigns ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
+                  <CustomSelect
+                    value={enrollCampaignId || '__none__'}
+                    onValueChange={v => setEnrollCampaignId(v === '__none__' ? '' : v)}
+                    size="sm" className="w-auto min-w-[140px]"
+                    options={[{ value: '__none__', label: 'Campanha…' }, ...(enrollCampaigns ?? []).map(c => ({ value: c.id, label: c.name }))]}
+                  />
                   <Button
                     size="sm" variant="outline"
                     disabled={!enrollCampaignId || acceptAndEnrollOpps.isPending || archiveOpps.isPending || acceptOpps.isPending}
@@ -1131,17 +1133,18 @@ export default function RadarPage() {
                   {f.label}
                 </button>
               ))}
-              <select
-                value={filterMinRating ?? ''}
-                onChange={e => setFilterMinRating(e.target.value ? Number(e.target.value) : null)}
-                className={`px-2 py-1 rounded-full text-[11px] font-medium border ${filterMinRating != null ? 'bg-cyan-50 text-cyan-700 border-cyan-300' : 'bg-white text-muted-foreground border-border/60'}`}
-                aria-label="Filtrar por nota mínima"
-              >
-                <option value="">Nota: qualquer</option>
-                <option value="3">Nota ≥ 3</option>
-                <option value="4">Nota ≥ 4</option>
-                <option value="4.5">Nota ≥ 4,5</option>
-              </select>
+              <CustomSelect
+                value={filterMinRating != null ? String(filterMinRating) : '__any__'}
+                onValueChange={v => setFilterMinRating(v === '__any__' ? null : Number(v))}
+                size="sm"
+                className={`w-auto rounded-full px-2 py-1 text-[11px] font-medium border ${filterMinRating != null ? 'bg-cyan-50 text-cyan-700 border-cyan-300' : 'bg-white text-muted-foreground border-border/60'}`}
+                options={[
+                  { value: '__any__', label: 'Nota: qualquer' },
+                  { value: '3', label: 'Nota ≥ 3' },
+                  { value: '4', label: 'Nota ≥ 4' },
+                  { value: '4.5', label: 'Nota ≥ 4,5' },
+                ]}
+              />
               {hasActiveFilters && (
                 <button onClick={clearFilters} className="text-[11px] text-cyan-600 hover:underline ml-1">Limpar filtros</button>
               )}

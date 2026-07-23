@@ -393,11 +393,26 @@ Deno.serve(async (req: Request) => {
 
       // Rate limit: no máx. 1 varredura manual por monitor a cada 5 min — contém
       // o custo de API do Google mesmo se o usuário clicar "Varrer agora" repetido.
+      const RATE_LIMIT_WINDOW_SECONDS = 300
       const { data: rateOk } = await supabase.rpc('check_rate_limit', {
-        p_key: `radar-scan-now:${m.id}`, p_max: 1, p_window_seconds: 300,
+        p_key: `radar-scan-now:${m.id}`, p_max: 1, p_window_seconds: RATE_LIMIT_WINDOW_SECONDS,
       })
       if (rateOk === false) {
-        return new Response(JSON.stringify({ error: 'Aguarde alguns minutos antes de varrer este monitor de novo.' }), {
+        // Diz quanto falta pro usuário não fechar "clicou e não aconteceu nada" —
+        // sem isso a única pista era um texto genérico de "aguarde alguns minutos".
+        const { data: counter } = await supabase
+          .from('rate_limit_counters')
+          .select('window_start')
+          .eq('key', `radar-scan-now:${m.id}`)
+          .maybeSingle()
+        const elapsedSeconds = counter?.window_start
+          ? Math.floor((Date.now() - new Date(counter.window_start).getTime()) / 1000)
+          : 0
+        const retryAfterSeconds = Math.max(1, RATE_LIMIT_WINDOW_SECONDS - elapsedSeconds)
+        return new Response(JSON.stringify({
+          error: 'Aguarde alguns minutos antes de varrer este monitor de novo.',
+          retry_after_seconds: retryAfterSeconds,
+        }), {
           status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
         })
       }
