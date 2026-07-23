@@ -212,7 +212,7 @@ export default function Sidebar() {
   return (
     <aside
       className={cn(
-        'relative flex-col bg-white dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-in-out select-none flex-shrink-0',
+        'relative h-full flex-col bg-white dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-in-out select-none flex-shrink-0',
         'hidden md:flex',
         collapsed ? 'w-[56px]' : 'w-[220px]',
       )}
