@@ -65,6 +65,9 @@ interface Payload {
   monthly_limit?: number
   // Cleanup warning specific
   cleanup_date?: string
+  // Cancellation specific
+  refund_amount_brl?: number
+  refund_reason?: string | null
   // Plan change specific
   from_plan?: string
   to_plan?: string
@@ -171,7 +174,11 @@ Deno.serve(async (req) => {
       })
       break
     case 'cancellation':
-      rendered = cancellationTemplate({ userName, plan })
+      rendered = cancellationTemplate({
+        userName, plan,
+        refundAmountBrl: body.refund_amount_brl,
+        refundReason: (body.refund_reason as 'reincident' | 'minimum_window' | 'no_refund_due' | null) ?? null,
+      })
       break
     case 'grace_warning':
       rendered = gracePeriodWarningTemplate({
