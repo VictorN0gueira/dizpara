@@ -65,6 +65,7 @@ export type AdminAction =
   | 'create_org_member'
   | 'adjust_whatsapp_campaign_limit'
   | 'reset_whatsapp_campaign_quota'
+  | 'grant_refund_exception'
 
 export interface DbAdminAuditLog {
   id: string
