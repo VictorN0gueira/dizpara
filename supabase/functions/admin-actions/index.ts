@@ -85,6 +85,7 @@ Deno.serve(async (req) => {
       case 'grant_trial':             return withCors(await grantTrial(ctx, payload))
       case 'adjust_whatsapp_campaign_limit': return withCors(await adjustWhatsappCampaignLimit(ctx, payload))
       case 'reset_whatsapp_campaign_quota':  return withCors(await resetWhatsappCampaignQuota(ctx, payload))
+      case 'grant_refund_exception':         return withCors(await grantRefundException(ctx, payload))
       // Ações de leitura cross-org (sem audit log — somente consulta via service_role)
       case 'get_org_stats':             return withCors(await getOrgStats(ctx, payload))
       case 'list_org_users_with_email': return withCors(await listOrgUsersWithEmail(ctx, payload))
@@ -93,6 +94,7 @@ Deno.serve(async (req) => {
       case 'get_org_email_configs':     return withCors(await getOrgEmailConfigs(ctx, payload))
       case 'get_org_audit_log':         return withCors(await getOrgAuditLog(ctx, payload))
       case 'get_org_ai_quota':          return withCors(await getOrgAiQuota(ctx, payload))
+      case 'get_org_refund_history':    return withCors(await getOrgRefundHistory(ctx, payload))
       default:
         return withCors(jsonResponse({ error: `Action desconhecida: ${action}` }, 400))
     }
@@ -526,6 +528,30 @@ async function resetWhatsappCampaignQuota(ctx: Awaited<ReturnType<typeof require
   if (error) throw error
 
   const auditId = await auditLog(ctx, { action: 'reset_whatsapp_campaign_quota', target_org_id: orgId, before, after })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+// Concede um "passe extra" de reembolso proporcional pra esta org — gesto de
+// suporte manual. Incrementa refund_exceptions_granted (migration 280); a
+// regra de reincidência em cancel-subscription passa a permitir
+// 1 + refund_exceptions_granted reembolsos antes de tratar como reincidente.
+async function grantRefundException(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
+
+  const { data: before, error: bErr } = await ctx.adminClient
+    .from('organizations').select('id, name, refund_exceptions_granted').eq('id', orgId).maybeSingle()
+  if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: after, error: uErr } = await ctx.adminClient
+    .from('organizations')
+    .update({ refund_exceptions_granted: (before.refund_exceptions_granted ?? 0) + 1 })
+    .eq('id', orgId)
+    .select('id, name, refund_exceptions_granted')
+    .single()
+  if (uErr) throw uErr
+
+  const auditId = await auditLog(ctx, { action: 'grant_refund_exception', target_org_id: orgId, before, after })
   return jsonResponse({ ok: true, audit_id: auditId, after })
 }
 
@@ -1020,6 +1046,46 @@ async function getOrgAiQuota(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     .limit(8)
   if (error) throw error
   return jsonResponse({ quota: data ?? [] })
+}
+
+// Histórico de reembolsos proporcionais da org — pro painel admin exibir.
+// Também sinaliza se algum cartão usado por essa org já recebeu reembolso em
+// OUTRA org (rastreio cruzado da regra de reincidência em cancel-subscription).
+async function getOrgRefundHistory(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const orgId = String(p.org_id)
+
+  const { data: refunds, error } = await ctx.adminClient
+    .from('subscription_refunds')
+    .select('id, refund_amount_cents, card_fingerprint, stripe_refund_id, created_at')
+    .eq('org_id', orgId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+
+  const fingerprints = [...new Set((refunds ?? []).map(r => r.card_fingerprint).filter(Boolean))] as string[]
+  let sharedFingerprints = new Set<string>()
+  if (fingerprints.length > 0) {
+    const { data: others } = await ctx.adminClient
+      .from('subscription_refunds')
+      .select('card_fingerprint, org_id')
+      .in('card_fingerprint', fingerprints)
+      .neq('org_id', orgId)
+    sharedFingerprints = new Set((others ?? []).map(o => o.card_fingerprint as string))
+  }
+
+  const { data: org } = await ctx.adminClient
+    .from('organizations')
+    .select('refund_exceptions_granted')
+    .eq('id', orgId)
+    .maybeSingle()
+
+  return jsonResponse({
+    refunds: (refunds ?? []).map(r => ({
+      ...r,
+      card_seen_elsewhere: r.card_fingerprint ? sharedFingerprints.has(r.card_fingerprint) : false,
+    })),
+    refund_exceptions_granted: org?.refund_exceptions_granted ?? 0,
+  })
 }
 
 // ─── CRIAR MEMBRO EM ORG EXISTENTE ───────────────────────────────────────────
