@@ -926,6 +926,7 @@ Deno.serve(async (req) => {
 
     return new Response(JSON.stringify({
       inserted: insertedCount,
+      inserted_ids: insertedIds,
       skipped: totalSkipped,
       consumed_slots: consumedSlots,
       quota_remaining: totalRemaining - consumedSlots,

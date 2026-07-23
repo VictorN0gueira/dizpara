@@ -931,6 +931,9 @@ export interface Database {
       }, void>
       radar_accept_opportunity: FnDef<{ p_lead_ids: string[] }, void>
       radar_archive_opportunity: FnDef<{ p_lead_ids: string[] }, void>
+      radar_monitor_stats: FnDef<Record<string, never>, {
+        monitor_id: string; found: number; accepted: number; archived: number; pending: number; accept_rate: number
+      }[]>
       update_org_name: FnDef<{ p_new_name: string }, void>
       bulk_add_tags_to_leads: FnDef<{ p_lead_ids: string[]; p_tags: string[] }, void>
       bulk_add_tags: FnDef<{ p_lead_ids: string[]; p_tags: string[] }, number>

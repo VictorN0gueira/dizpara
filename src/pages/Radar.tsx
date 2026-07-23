@@ -21,6 +21,14 @@ import { toast } from 'sonner'
 // nenhum caminho da UI persiste a string 'generico' explicitamente.
 type OfferType = 'site' | 'trafego' | 'generico'
 
+interface AutoAcceptCriteria {
+  require_no_website?: boolean
+  require_phone?: boolean
+  min_rating?: number
+  max_reviews?: number
+  only_operational?: boolean
+}
+
 interface Monitor {
   id: string
   query: string
@@ -31,6 +39,25 @@ interface Monitor {
   last_scan_at: string | null
   created_at: string
   offer_type: OfferType | null
+  auto_accept: boolean
+  auto_accept_criteria: AutoAcceptCriteria
+  auto_enroll_campaign_id: string | null
+  auto_tag: string | null
+  monthly_lead_cap: number | null
+}
+
+interface EnrollCampaign {
+  id: string
+  name: string
+}
+
+interface MonitorStatRow {
+  monitor_id: string
+  found: number
+  accepted: number
+  archived: number
+  pending: number
+  accept_rate: number
 }
 
 interface Opportunity {
@@ -56,6 +83,24 @@ function isClosed(status: string | null): boolean {
 }
 
 const FEW_REVIEWS_THRESHOLD = 10
+
+// Múltiplos nichos/cidades por monitor (Task 2.4) — mesmo limite usado no
+// backend (run-radar-scans): até 3 termos por campo (3x3 = 9 combos no máximo).
+const MAX_TERMS_PER_FIELD = 3
+function splitTerms(raw: string): string[] {
+  return [...new Set(raw.split(',').map(s => s.trim()).filter(Boolean))]
+}
+function parseTerms(raw: string): string[] {
+  return splitTerms(raw).slice(0, MAX_TERMS_PER_FIELD)
+}
+
+// Teto mensal: vazio ou não-positivo = sem teto. Sem essa validação, um "0" ou
+// "-5" digitado por engano seria salvo como monthly_lead_cap e pausaria o
+// monitor pra sempre (Freio 3 do backend trata capRemaining <= 0 como esgotado).
+function parseMonthlyCap(raw: string): number | null {
+  const n = Number(raw.trim())
+  return raw.trim() && Number.isFinite(n) && n > 0 ? Math.floor(n) : null
+}
 
 function offerTypeLabel(o: OfferType | null): string {
   return o === 'site' ? 'Sites' : o === 'trafego' ? 'Tráfego/Marketing' : 'Genérico'
@@ -182,6 +227,17 @@ export default function RadarPage() {
   const [maxPerScan, setMaxPerScan] = useState(15)
   const [frequency, setFrequency] = useState<Frequency>('semanal')
   const [offerType, setOfferType] = useState<OfferType | null>(null)
+  const [autoAccept, setAutoAccept] = useState(false)
+  const [critNoWebsite, setCritNoWebsite] = useState(false)
+  const [critPhone, setCritPhone] = useState(false)
+  const [critMinRating, setCritMinRating] = useState('')
+  const [critMaxReviews, setCritMaxReviews] = useState('')
+  const [critOnlyOperational, setCritOnlyOperational] = useState(false)
+  const [autoEnrollCampaignId, setAutoEnrollCampaignId] = useState('')
+  const [autoTag, setAutoTag] = useState('')
+  const [enrollCampaignId, setEnrollCampaignId] = useState('') // campanha p/ "Aceitar e enviar" na Caixa
+  const [scanningNowId, setScanningNowId] = useState<string | null>(null) // monitor em "Varrer agora"
+  const [monthlyLeadCap, setMonthlyLeadCap] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [page, setPage] = useState(0)
   const [processingId, setProcessingId] = useState<string | null>(null) // item em aceitar/recusar individual
@@ -202,7 +258,7 @@ export default function RadarPage() {
     enabled: !!orgId,
     queryFn: async (): Promise<Monitor[]> => {
       const { data, error } = await supabase.from('radar_monitors')
-        .select('id, query, location, max_per_scan, scan_interval_days, active, last_scan_at, created_at, offer_type')
+        .select('id, query, location, max_per_scan, scan_interval_days, active, last_scan_at, created_at, offer_type, auto_accept, auto_accept_criteria, auto_enroll_campaign_id, auto_tag, monthly_lead_cap')
         .eq('org_id', orgId!)
         .order('created_at', { ascending: false })
       if (error) throw error
@@ -225,6 +281,40 @@ export default function RadarPage() {
     },
   })
 
+  // Campanhas de WhatsApp ainda não finalizadas — usadas no auto-enroll do monitor
+  // e no "Aceitar e enviar" da Caixa. Enviar pra uma campanha já concluída/errada
+  // não faria nada (nada redispara sozinho), então essas ficam fora da lista.
+  const { data: enrollCampaigns } = useQuery({
+    queryKey: ['radar-enroll-campaigns', orgId],
+    enabled: !!orgId,
+    queryFn: async (): Promise<EnrollCampaign[]> => {
+      const { data, error } = await supabase.from('campaigns')
+        .select('id, name')
+        .eq('org_id', orgId!)
+        .eq('channel', 'whatsapp')
+        .in('status', ['rascunho', 'agendada', 'pausada'])
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return data ?? []
+    },
+  })
+
+  // Insights por monitor (achados/aceitos/arquivados/taxa de aceite, desde sempre —
+  // não é só da semana). RPC já filtra pela org do chamador.
+  const { data: monitorStats } = useQuery({
+    queryKey: ['radar-monitor-stats', orgId],
+    enabled: !!orgId,
+    queryFn: async (): Promise<MonitorStatRow[]> => {
+      const { data, error } = await supabase.rpc('radar_monitor_stats')
+      if (error) throw error
+      return data ?? []
+    },
+  })
+  const statsByMonitor = useMemo(
+    () => new Map((monitorStats ?? []).map(s => [s.monitor_id, s])),
+    [monitorStats],
+  )
+
   // Realtime: novos achados / mudanças → atualiza a Caixa e os monitores
   useEffect(() => {
     if (!orgId) return
@@ -239,6 +329,7 @@ export default function RadarPage() {
           const ov = payload.old as { radar_status?: string } | null
           if (nv?.radar_status === 'pendente' || ov?.radar_status === 'pendente') {
             qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
+            qc.invalidateQueries({ queryKey: ['radar-monitor-stats', orgId] })
           }
         })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'radar_monitors', filter: `org_id=eq.${orgId}` },
@@ -252,25 +343,47 @@ export default function RadarPage() {
   const monitorById = useMemo(() => new Map((monitors ?? []).map(m => [m.id, m])), [monitors])
 
   // ── Mutations ───────────────────────────────────────────────────────────────
+  // Monta o jsonb de critérios a partir do estado do formulário — chaves ausentes
+  // (não marcadas / vazias) não restringem nada no backend.
+  function buildAutoAcceptCriteria(): AutoAcceptCriteria {
+    const c: AutoAcceptCriteria = {}
+    if (critNoWebsite) c.require_no_website = true
+    if (critPhone) c.require_phone = true
+    if (critMinRating.trim()) c.min_rating = Number(critMinRating)
+    if (critMaxReviews.trim()) c.max_reviews = Number(critMaxReviews)
+    if (critOnlyOperational) c.only_operational = true
+    return c
+  }
+  function resetAutoAcceptForm() {
+    setAutoAccept(false); setCritNoWebsite(false); setCritPhone(false)
+    setCritMinRating(''); setCritMaxReviews(''); setCritOnlyOperational(false)
+    setAutoEnrollCampaignId(''); setAutoTag('')
+  }
+
   const createMonitor = useMutation({
     mutationFn: async () => {
       const q = query.trim(), loc = location.trim()
       if (!q || !loc) throw new Error('Preencha o nicho e a cidade.')
-      // Vírgula vira múltiplas buscas (produto cartesiano) na varredura, consumindo
-      // mais cota do que o cliente espera de um único monitor. Um monitor = um nicho
-      // em uma cidade. Para vários, crie monitores separados.
-      if (q.includes(',') || loc.includes(','))
-        throw new Error('Use um nicho e uma cidade por monitor (sem vírgulas). Crie monitores separados para mais.')
+      // Vírgula agora vira múltiplas buscas (produto cartesiano de nichos x cidades)
+      // na varredura — até 3 termos por campo, pra não multiplicar demais as
+      // chamadas ao Google numa só varredura. Mais que isso, crie outro monitor.
+      if (splitTerms(q).length > MAX_TERMS_PER_FIELD || splitTerms(loc).length > MAX_TERMS_PER_FIELD)
+        throw new Error(`No máximo ${MAX_TERMS_PER_FIELD} nichos e ${MAX_TERMS_PER_FIELD} cidades por monitor. Crie outro monitor para mais.`)
       const { error } = await supabase.from('radar_monitors').insert({
         org_id: orgId!, created_by: user?.id ?? null,
         query: q, location: loc, max_per_scan: maxPerScan, active: true,
         scan_interval_days: FREQ_DAYS[frequency], offer_type: offerType,
+        auto_accept: autoAccept, auto_accept_criteria: buildAutoAcceptCriteria(),
+        auto_enroll_campaign_id: autoEnrollCampaignId || null, auto_tag: autoTag.trim() || null,
+        monthly_lead_cap: parseMonthlyCap(monthlyLeadCap),
       })
       if (error) throw error
     },
     onSuccess: () => {
       toast.success('Monitor criado! O Radar vai buscar negócios novos automaticamente.')
       setShowForm(false); setQuery(''); setLocation(''); setMaxPerScan(15); setFrequency('semanal'); setOfferType(null)
+      setMonthlyLeadCap('')
+      resetAutoAcceptForm()
       qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] })
     },
     onError: (e: unknown) => {
@@ -296,6 +409,50 @@ export default function RadarPage() {
     },
   })
 
+  // "Varrer agora" — força a varredura de 1 monitor via run-radar-scans, autenticado
+  // com o JWT do usuário (mesmo padrão de chamada de Edge Function já usado em
+  // LeadSearchModal.tsx pro collect-leads). Consome cota normalmente, igual a
+  // qualquer outra varredura — nada de gratuito aqui.
+  const scanNowMutation = useMutation({
+    mutationFn: async (monitorId: string) => {
+      const { data: sessionData } = await supabase.auth.getSession()
+      const session = sessionData?.session
+      if (!session) throw new Error('Sessão expirada. Faça login novamente.')
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+      if (!supabaseUrl) throw new Error('URL do Supabase não configurada')
+      const res = await fetch(`${supabaseUrl}/functions/v1/run-radar-scans`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+          'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({ monitor_id: monitorId }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error ?? `Erro ${res.status}`)
+      return json.results?.[0] as { status: string; inserted?: number; autoAccepted?: number; reason?: string } | undefined
+    },
+    onSuccess: (result) => {
+      if (!result || result.status === 'completed') {
+        const n = result?.inserted ?? 0
+        toast.success(n > 0
+          ? `${n} novo${n > 1 ? 's' : ''} negócio${n > 1 ? 's' : ''} encontrado${n > 1 ? 's' : ''}!`
+          : 'Varredura concluída — nenhum negócio novo.')
+      } else if (result.status === 'paused') {
+        toast.warning(result.reason === 'no_quota' ? 'Cota de leads esgotada — compre um pacote extra pra continuar.' : `Varredura pausada: ${result.reason}`)
+      } else if (result.status === 'skipped') {
+        toast.info('Esse monitor já está sendo varrido agora.')
+      } else {
+        toast.error(result.reason ?? 'Varredura falhou.')
+      }
+      qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
+      qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] })
+      qc.invalidateQueries({ queryKey: ['radar-monitor-stats', orgId] })
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao varrer agora'),
+  })
+
   const deleteMonitor = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from('radar_monitors').delete().eq('id', id).eq('org_id', orgId!)
@@ -308,10 +465,15 @@ export default function RadarPage() {
     mutationFn: async (id: string) => {
       const q = query.trim(), loc = location.trim()
       if (!q || !loc) throw new Error('Preencha o nicho e a cidade.')
-      if (q.includes(',') || loc.includes(','))
-        throw new Error('Use um nicho e uma cidade por monitor (sem vírgulas).')
+      if (splitTerms(q).length > MAX_TERMS_PER_FIELD || splitTerms(loc).length > MAX_TERMS_PER_FIELD)
+        throw new Error(`No máximo ${MAX_TERMS_PER_FIELD} nichos e ${MAX_TERMS_PER_FIELD} cidades por monitor.`)
       const { error } = await supabase.from('radar_monitors')
-        .update({ query: q, location: loc, max_per_scan: maxPerScan, scan_interval_days: FREQ_DAYS[frequency], offer_type: offerType })
+        .update({
+          query: q, location: loc, max_per_scan: maxPerScan, scan_interval_days: FREQ_DAYS[frequency], offer_type: offerType,
+          auto_accept: autoAccept, auto_accept_criteria: buildAutoAcceptCriteria(),
+          auto_enroll_campaign_id: autoEnrollCampaignId || null, auto_tag: autoTag.trim() || null,
+          monthly_lead_cap: parseMonthlyCap(monthlyLeadCap),
+        })
         .eq('id', id).eq('org_id', orgId!)
       if (error) throw error
     },
@@ -319,6 +481,8 @@ export default function RadarPage() {
       toast.success('Monitor atualizado!')
       setShowForm(false); setEditingMonitor(null)
       setQuery(''); setLocation(''); setMaxPerScan(15); setFrequency('semanal'); setOfferType(null)
+      setMonthlyLeadCap('')
+      resetAutoAcceptForm()
       qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] })
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao atualizar monitor'),
@@ -331,6 +495,16 @@ export default function RadarPage() {
     setMaxPerScan(m.max_per_scan)
     setFrequency(freq)
     setOfferType(m.offer_type)
+    setAutoAccept(m.auto_accept)
+    const crit = m.auto_accept_criteria ?? {}
+    setCritNoWebsite(!!crit.require_no_website)
+    setCritPhone(!!crit.require_phone)
+    setCritMinRating(crit.min_rating != null ? String(crit.min_rating) : '')
+    setCritMaxReviews(crit.max_reviews != null ? String(crit.max_reviews) : '')
+    setCritOnlyOperational(!!crit.only_operational)
+    setAutoEnrollCampaignId(m.auto_enroll_campaign_id ?? '')
+    setAutoTag(m.auto_tag ?? '')
+    setMonthlyLeadCap(m.monthly_lead_cap != null ? String(m.monthly_lead_cap) : '')
     setEditingMonitor(m)
     setShowForm(true)
   }
@@ -361,6 +535,42 @@ export default function RadarPage() {
       qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao arquivar'),
+  })
+
+  // "Aceitar e enviar" — aceita (mesma RPC de sempre, org-scoped pelo JWT) e, se
+  // deu certo, enfileira os aceitos na campanha escolhida (mesmo padrão de insert
+  // em campaign_recipients já usado na criação manual de campanha). Conflito de
+  // dedup (23505) é esperado se o lead já estiver na campanha — não é erro fatal.
+  const acceptAndEnrollOpps = useMutation({
+    mutationFn: async ({ ids, campaignId }: { ids: string[]; campaignId: string }) => {
+      const { data, error } = await supabase.rpc('radar_accept_opportunity', { p_lead_ids: ids })
+      if (error) throw error
+      const n = Number(data ?? 0)
+      if (n > 0) {
+        // radar_accept_opportunity só retorna a contagem, não os ids que de fato
+        // virou 'aceito' (podem ser menos que `ids` se algum já tinha sido
+        // aceito/recusado por outra aba antes deste clique). Reconsulta escopado
+        // à própria org antes de enfileirar — evita enfileirar leads que não
+        // foram aceitos agora e, por defesa em profundidade, nunca deixa passar
+        // um id fora da org (a RLS de campaign_recipients valida a campanha, não
+        // o lead_id, então essa checagem aqui é a que garante o isolamento).
+        const { data: accepted } = await supabase.from('leads')
+          .select('id').in('id', ids).eq('org_id', orgId!).eq('radar_status', 'aceito')
+        const acceptedIds = (accepted ?? []).map(l => l.id)
+        if (acceptedIds.length > 0) {
+          const { error: recipErr } = await supabase.from('campaign_recipients')
+            .insert(acceptedIds.map(lead_id => ({ campaign_id: campaignId, lead_id, status: 'pendente' as const })))
+          if (recipErr && recipErr.code !== '23505') throw recipErr
+        }
+      }
+      return n
+    },
+    onSuccess: (n) => {
+      toast.success(`${n} lead${n !== 1 ? 's' : ''} aceito${n !== 1 ? 's' : ''} e enviado${n !== 1 ? 's' : ''} pra campanha.`)
+      setSelected(new Set())
+      qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao aceitar e enviar'),
   })
 
   const opps = opportunities ?? []
@@ -421,6 +631,19 @@ export default function RadarPage() {
     (acc, o) => { acc[classifyLead(o).label]++; return acc },
     { Quente: 0, Morno: 0, Frio: 0 } as Record<string, number>,
   )
+
+  // Preview de consumo do formulário de monitor — precisa espelhar EXATAMENTE
+  // a lógica de orçamento do backend (processMonitor em run-radar-scans): o
+  // orçamento por varredura é max_per_scan DIVIDIDO entre os combos, não
+  // multiplicado por eles (mais nichos/cidades = mais cobertura, não mais leads).
+  const formComboCount = Math.max(1, parseTerms(query).length) * Math.max(1, parseTerms(location).length)
+  const formScansPerMonth = 30 / FREQ_DAYS[frequency]
+  const formRawEstimate = Math.round(maxPerScan * formScansPerMonth)
+  const formCap = parseMonthlyCap(monthlyLeadCap)
+  const formEstimate = formCap != null ? Math.min(formRawEstimate, formCap) : formRawEstimate
+
+  const totalMonitorsFound = (monitorStats ?? []).reduce((s, r) => s + r.found, 0)
+  const totalMonitorsAccepted = (monitorStats ?? []).reduce((s, r) => s + r.accepted, 0)
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
@@ -542,12 +765,14 @@ export default function RadarPage() {
               <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin space-y-5">
                 <div className="space-y-1.5">
                   <Label htmlFor="radar-query">Nicho / categoria *</Label>
-                  <Input id="radar-query" value={query} onChange={e => setQuery(e.target.value)} placeholder="Ex.: clínica odontológica" autoFocus />
+                  <Input id="radar-query" value={query} onChange={e => setQuery(e.target.value)} placeholder="Ex.: clínica odontológica, salão de beleza" autoFocus />
+                  <p className="text-[11px] text-muted-foreground">Até {MAX_TERMS_PER_FIELD} nichos separados por vírgula.</p>
                   <NicheSuggestions selected={query.trim() ? [query.trim().toLowerCase()] : []} closeOnPick onPick={setQuery} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="radar-location">Cidade / região *</Label>
-                  <Input id="radar-location" value={location} onChange={e => setLocation(e.target.value)} placeholder="Ex.: Recife PE" />
+                  <Input id="radar-location" value={location} onChange={e => setLocation(e.target.value)} placeholder="Ex.: Recife PE, Olinda PE" />
+                  <p className="text-[11px] text-muted-foreground">Até {MAX_TERMS_PER_FIELD} cidades separadas por vírgula. Cada combinação nicho×cidade conta como uma busca na varredura.</p>
                 </div>
 
                 <div className="space-y-2">
@@ -564,6 +789,58 @@ export default function RadarPage() {
                     ))}
                   </div>
                   <p className="text-[11px] text-muted-foreground">Usado só pra priorizar a Caixa por fit — não muda o que o Radar encontra.</p>
+                </div>
+
+                <div className="space-y-2 p-3 rounded-xl border border-border/60 bg-muted/20">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={autoAccept} onChange={e => setAutoAccept(e.target.checked)} className="accent-cyan-500 w-4 h-4" />
+                    <span className="text-sm font-semibold">Auto-aceitar quem bater os critérios</span>
+                  </label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Quem não bater fica pendente na Caixa como sempre — a cota já foi consumida em todo caso.
+                  </p>
+                  {autoAccept && (
+                    <div className="space-y-3 pt-2 border-t border-border/40 mt-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                          <input type="checkbox" checked={critNoWebsite} onChange={e => setCritNoWebsite(e.target.checked)} className="accent-cyan-500" />
+                          Sem site
+                        </label>
+                        <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                          <input type="checkbox" checked={critPhone} onChange={e => setCritPhone(e.target.checked)} className="accent-cyan-500" />
+                          Com telefone
+                        </label>
+                        <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                          <input type="checkbox" checked={critOnlyOperational} onChange={e => setCritOnlyOperational(e.target.checked)} className="accent-cyan-500" />
+                          Só negócios abertos
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <Label htmlFor="radar-crit-rating" className="text-xs">Nota mínima</Label>
+                          <Input id="radar-crit-rating" type="number" min={0} max={5} step={0.5} value={critMinRating} onChange={e => setCritMinRating(e.target.value)} placeholder="ex.: 4" />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="radar-crit-reviews" className="text-xs">Máx. de avaliações</Label>
+                          <Input id="radar-crit-reviews" type="number" min={0} value={critMaxReviews} onChange={e => setCritMaxReviews(e.target.value)} placeholder="ex.: 10" />
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="radar-auto-campaign" className="text-xs">Enviar direto pra campanha (opcional)</Label>
+                        <select
+                          id="radar-auto-campaign" value={autoEnrollCampaignId} onChange={e => setAutoEnrollCampaignId(e.target.value)}
+                          className="w-full h-9 px-2 rounded-lg border border-border/60 bg-white text-sm"
+                        >
+                          <option value="">Nenhuma</option>
+                          {(enrollCampaigns ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="radar-auto-tag" className="text-xs">Aplicar tag (opcional)</Label>
+                        <Input id="radar-auto-tag" value={autoTag} onChange={e => setAutoTag(e.target.value)} placeholder="ex.: radar-qualificado" />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -597,6 +874,18 @@ export default function RadarPage() {
                   <div className="flex justify-between text-[10px] text-muted-foreground"><span>5</span><span>50</span></div>
                   <p className="text-[11px] text-muted-foreground">Controla quanto da sua cota mensal cada varredura pode consumir.</p>
                 </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="radar-cap">Teto mensal de leads deste monitor (opcional)</Label>
+                  <Input
+                    id="radar-cap" type="number" min={1} value={monthlyLeadCap}
+                    onChange={e => setMonthlyLeadCap(e.target.value)} placeholder="Sem teto"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Estimativa: até <strong className="text-foreground">{formEstimate}</strong> leads/mês
+                    {formComboCount > 1 && ` (orçamento dividido entre ${formComboCount} combinações de nicho×cidade)`}. Consome da sua cota de leads normalmente.
+                  </p>
+                </div>
               </div>
 
               <div className="flex items-center justify-between px-7 py-4 border-t flex-shrink-0">
@@ -621,9 +910,16 @@ export default function RadarPage() {
 
       {/* Monitores ativos */}
       <section className="mb-8">
-        <h2 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-3">
-          Seus monitores {monitors ? `(${activeCount} ativo${activeCount !== 1 ? 's' : ''} de ${monitorLimit === 9999 ? '∞' : monitorLimit})` : ''}
-        </h2>
+        <div className="flex items-baseline justify-between mb-3 flex-wrap gap-1">
+          <h2 className="text-xs font-black uppercase tracking-widest text-muted-foreground">
+            Seus monitores {monitors ? `(${activeCount} ativo${activeCount !== 1 ? 's' : ''} de ${monitorLimit === 9999 ? '∞' : monitorLimit})` : ''}
+          </h2>
+          {monitorStats && monitorStats.length > 0 && (
+            <span className="text-[11px] text-muted-foreground">
+              No total: <strong className="text-foreground">{totalMonitorsFound}</strong> achados · <strong className="text-foreground">{totalMonitorsAccepted}</strong> aceitos
+            </span>
+          )}
+        </div>
         {loadingMonitors ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center"><CircleNotch size={18} className="animate-spin" /> Carregando…</div>
         ) : errorMonitors ? (
@@ -640,7 +936,9 @@ export default function RadarPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {(monitors ?? []).map(m => (
+            {(monitors ?? []).map(m => {
+              const stats = statsByMonitor.get(m.id)
+              return (
               <div key={m.id} className={`p-4 rounded-xl border bg-white ${m.active ? 'border-border/60' : 'border-border/40 opacity-70'}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -655,17 +953,39 @@ export default function RadarPage() {
                           {offerTypeLabel(m.offer_type)}
                         </span>
                       )}
+                      {m.auto_accept && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-100">
+                          <CheckCircle size={10} weight="fill" /> Auto-aceite
+                        </span>
+                      )}
                     </div>
                   </div>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${m.active ? 'bg-green-100 text-green-700' : 'bg-zinc-100 text-zinc-500'}`}>
                     {m.active ? 'Ativo' : 'Pausado'}
                   </span>
                 </div>
+                {stats && (
+                  <div className="text-[11px] text-muted-foreground mt-2">
+                    {stats.found} achado{stats.found !== 1 ? 's' : ''} · {stats.accepted} aceito{stats.accepted !== 1 ? 's' : ''}
+                    {(stats.accepted + stats.archived) > 0 && ` (${stats.accept_rate}% de taxa de aceite)`}
+                  </div>
+                )}
                 <div className="flex items-center justify-between mt-3 pt-3 border-t border-border/30">
                   <span className="text-[11px] text-muted-foreground flex items-center gap-1">
                     <Clock size={11} /> {m.last_scan_at ? `varrido ${timeAgo(m.last_scan_at)}` : 'aguardando 1ª varredura'}
                   </span>
                   <div className="flex items-center gap-1">
+                    {m.active && (
+                      <button
+                        onClick={() => { setScanningNowId(m.id); scanNowMutation.mutate(m.id, { onSettled: () => setScanningNowId(null) }) }}
+                        disabled={scanningNowId === m.id}
+                        aria-label="Varrer agora"
+                        title="Varrer agora — consome cota normalmente"
+                        className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-50"
+                      >
+                        {scanningNowId === m.id ? <CircleNotch size={15} className="animate-spin" /> : <MagnifyingGlass size={15} />}
+                      </button>
+                    )}
                     <button
                       onClick={() => openEdit(m)}
                       aria-label="Editar monitor"
@@ -699,7 +1019,8 @@ export default function RadarPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </section>
@@ -744,6 +1065,29 @@ export default function RadarPage() {
                 {acceptOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <CheckCircle size={14} weight="fill" />}
                 Aceitar {selected.size > 0 ? `(${selected.size})` : `todos (${filteredOpps.length})`}
               </Button>
+              {(enrollCampaigns ?? []).length > 0 && (
+                <>
+                  <select
+                    value={enrollCampaignId} onChange={e => setEnrollCampaignId(e.target.value)}
+                    aria-label="Campanha pra enviar ao aceitar"
+                    className="h-8 px-2 rounded-lg border border-border/60 bg-white text-xs"
+                  >
+                    <option value="">Campanha…</option>
+                    {(enrollCampaigns ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                  <Button
+                    size="sm" variant="outline"
+                    disabled={!enrollCampaignId || acceptAndEnrollOpps.isPending || archiveOpps.isPending || acceptOpps.isPending}
+                    onClick={() => acceptAndEnrollOpps.mutate({
+                      ids: selected.size > 0 ? [...selected] : filteredOpps.map(o => o.id),
+                      campaignId: enrollCampaignId,
+                    })}
+                  >
+                    {acceptAndEnrollOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <Broadcast size={14} weight="fill" />}
+                    Aceitar e enviar
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>
