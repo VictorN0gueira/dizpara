@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -237,6 +237,11 @@ export default function RadarPage() {
   const [autoTag, setAutoTag] = useState('')
   const [enrollCampaignId, setEnrollCampaignId] = useState('') // campanha p/ "Aceitar e enviar" na Caixa
   const [scanningNowId, setScanningNowId] = useState<string | null>(null) // monitor em "Varrer agora"
+  // Guarda em ref (não em state) porque precisa ser síncrona: um duplo-clique
+  // rápido dispara os dois eventos de click ANTES do React re-renderizar e
+  // desabilitar o botão via `disabled={scanningNowId === m.id}` — o state por
+  // si só não fecha essa corrida a tempo.
+  const scanningNowRef = useRef<string | null>(null)
   const [monthlyLeadCap, setMonthlyLeadCap] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [page, setPage] = useState(0)
@@ -977,7 +982,12 @@ export default function RadarPage() {
                   <div className="flex items-center gap-1">
                     {m.active && (
                       <button
-                        onClick={() => { setScanningNowId(m.id); scanNowMutation.mutate(m.id, { onSettled: () => setScanningNowId(null) }) }}
+                        onClick={() => {
+                          if (scanningNowRef.current === m.id) return
+                          scanningNowRef.current = m.id
+                          setScanningNowId(m.id)
+                          scanNowMutation.mutate(m.id, { onSettled: () => { scanningNowRef.current = null; setScanningNowId(null) } })
+                        }}
                         disabled={scanningNowId === m.id}
                         aria-label="Varrer agora"
                         title="Varrer agora — consome cota normalmente"
