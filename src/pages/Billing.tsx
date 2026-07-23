@@ -626,6 +626,7 @@ export default function BillingPage() {
   const {
     org, subscription, leadsUsed, leadsLimit, extraLeads, effectiveLeadsLimit,
     leadsPercent, plan, graceDaysLeft, refetch, extraAiQualifications,
+    whatsappCampaignsUsed, whatsappCampaignLimit,
   } = useOrg()
   const [showTable, setShowTable] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
@@ -686,20 +687,29 @@ export default function BillingPage() {
     const now = Date.now()
     const remainingMs = Math.max(0, periodEnd - now)
     const periodStartRaw = subscription.current_period_start
+    let timeFraction = 0
+    let price = 0
     if (periodStartRaw) {
       const periodStart = new Date(periodStartRaw).getTime()
       const totalMs = periodEnd - periodStart
-      const proportion = totalMs > 0 ? remainingMs / totalMs : 0
+      timeFraction = totalMs > 0 ? remainingMs / totalMs : 0
       const isAnnual = totalMs > 32 * 24 * 60 * 60 * 1000
-      const price = isAnnual ? annualPriceMap[plan] : monthlyPriceMap[plan]
-      return Math.round((price ?? 0) * proportion * 100) / 100
+      price = (isAnnual ? annualPriceMap[plan] : monthlyPriceMap[plan]) ?? 0
+    } else {
+      // Sem period_start: heurística — >32 dias restantes indica plano anual
+      const daysRemaining = remainingMs / (1000 * 60 * 60 * 24)
+      timeFraction = daysRemaining > 32 ? daysRemaining / 365 : daysRemaining / 30
+      price = (daysRemaining > 32 ? annualPriceMap[plan] : monthlyPriceMap[plan]) ?? 0
     }
-    // Sem period_start: heurística — >32 dias restantes indica plano anual
-    const daysRemaining = remainingMs / (1000 * 60 * 60 * 24)
-    if (daysRemaining > 32) {
-      return Math.round((annualPriceMap[plan] ?? 0) * (daysRemaining / 365) * 100) / 100
-    }
-    return Math.round((monthlyPriceMap[plan] ?? 0) * (daysRemaining / 30) * 100) / 100
+    // Mesma fórmula do backend (cancel-subscription): MIN(tempo restante, cota
+    // não usada) — o valor real de fato debitado/reembolsado só é confirmado
+    // no momento do cancelamento (depende também do histórico de reembolsos).
+    const leadsFraction = leadsLimit > 0 ? leadsUsed / leadsLimit : 0
+    const waFraction = whatsappCampaignLimit > 0 ? whatsappCampaignsUsed / whatsappCampaignLimit : 0
+    const usageFraction = Math.max(leadsFraction, waFraction)
+    const quotaAvailFraction = Math.max(0, 1 - usageFraction)
+    const finalFraction = Math.min(timeFraction, quotaAvailFraction)
+    return Math.round(price * finalFraction * 100) / 100
   })()
 
   const daysRemainingInPeriod = subscription?.current_period_end
@@ -728,11 +738,21 @@ export default function BillingPage() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error ?? 'Erro ao cancelar')
 
-      toast.success('Assinatura cancelada', {
-        description: json.refund_amount_brl > 0
-          ? `Reembolso de R$${json.refund_amount_brl.toFixed(2)} processado no seu cartão em até 5 dias úteis.`
-          : 'Sua assinatura foi cancelada com sucesso.',
-      })
+      if (json.scheduled) {
+        const cancelDate = json.cancel_at ? new Date(json.cancel_at).toLocaleDateString('pt-BR') : 'o fim do ciclo atual'
+        toast.success('Cancelamento agendado', {
+          description: `Sua assinatura continua ativa até ${cancelDate}, sem reembolso proporcional (já utilizado anteriormente nesta conta).`,
+        })
+      } else if (json.refund_amount_brl > 0) {
+        toast.success('Assinatura cancelada', {
+          description: `Reembolso de R$${json.refund_amount_brl.toFixed(2)} processado no seu cartão em até 5 dias úteis.`,
+        })
+      } else {
+        const reasonText = json.reason === 'minimum_window'
+          ? 'sem reembolso — cancelamento dentro dos primeiros dias do ciclo.'
+          : 'sem reembolso proporcional neste ciclo.'
+        toast.success('Assinatura cancelada', { description: `Sua assinatura foi cancelada, ${reasonText}` })
+      }
 
       refetch()
       setShowCancelModal(false)
@@ -743,6 +763,40 @@ export default function BillingPage() {
       })
     } finally {
       setCanceling(false)
+    }
+  }
+
+  const [reactivating, setReactivating] = useState(false)
+  async function handleReactivateSubscription() {
+    setReactivating(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) {
+        toast.error('Sessão expirada. Faça login novamente.')
+        setReactivating(false)
+        return
+      }
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/cancel-subscription`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ action: 'reactivate' }),
+        },
+      )
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Erro ao reativar')
+      toast.success('Assinatura reativada — o cancelamento agendado foi desfeito.')
+      refetch()
+    } catch (err) {
+      toast.error('Erro ao reativar', {
+        description: err instanceof Error ? err.message : 'Tente novamente ou contate o suporte.',
+      })
+    } finally {
+      setReactivating(false)
     }
   }
 
@@ -1413,10 +1467,38 @@ export default function BillingPage() {
         </div>
       </div>
 
+      {/* ── Cancelamento agendado (reincidente) — oferece reativar ── */}
+      {subscription?.cancel_at_period_end && (
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/20 p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-amber-100 dark:bg-amber-900/50 flex-shrink-0 mt-0.5">
+                <Warning size={17} weight="fill" className="text-amber-500" />
+              </div>
+              <div>
+                <p className="font-bold text-amber-800 dark:text-amber-300">Cancelamento agendado</p>
+                <p className="text-sm text-amber-600 dark:text-amber-400 mt-0.5 max-w-md">
+                  Sua assinatura será cancelada em {subscription.current_period_end ? new Date(subscription.current_period_end).toLocaleDateString('pt-BR') : 'breve'}, sem reembolso proporcional.
+                  Você continua com acesso normal até essa data.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={handleReactivateSubscription}
+              disabled={reactivating}
+              className="flex-shrink-0 px-4 py-2 rounded-xl text-sm font-bold border border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors disabled:opacity-50"
+            >
+              {reactivating ? 'Reativando...' : 'Reativar assinatura'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── Zona de cancelamento ── */}
       {subscription?.stripe_subscription_id &&
         !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
         !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
+        !subscription.cancel_at_period_end &&
         ['active', 'past_due'].includes(subscription.status ?? '') && (
         <div className="rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -1427,7 +1509,7 @@ export default function BillingPage() {
               <div>
                 <p className="font-bold text-red-800 dark:text-red-300">Cancelar assinatura</p>
                 <p className="text-sm text-red-600 dark:text-red-400 mt-0.5 max-w-md">
-                  Você receberá um <strong>reembolso proporcional</strong> pelos dias não utilizados.
+                  Você pode receber um <strong>reembolso proporcional</strong> pelos dias não utilizados, dependendo do uso do ciclo e do seu histórico.
                   O acesso é suspenso imediatamente após o cancelamento.
                 </p>
               </div>
@@ -1480,6 +1562,9 @@ export default function BillingPage() {
               <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
                 Referente a {daysRemainingInPeriod} dias restantes no ciclo atual.
                 Creditado no cartão em até 5 dias úteis.
+              </p>
+              <p className="text-[11px] text-amber-600 dark:text-amber-500 mt-2">
+                Valor final confirmado no momento do cancelamento — pode ser menor dependendo do uso da cota neste ciclo e do seu histórico de cancelamentos.
               </p>
             </div>
 
