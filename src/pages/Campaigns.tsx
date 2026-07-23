@@ -210,6 +210,8 @@ export default function CampaignsPage() {
           const raw = parsed?.error ?? parsed?.message ?? ''
           if (raw === 'Failed to claim recipients') {
             friendlyMsg = 'Não foi possível iniciar o envio. Verifique se a campanha tem destinatários pendentes e tente novamente.'
+          } else if (raw === 'whatsapp_campaign_quota_exceeded') {
+            friendlyMsg = `Você atingiu o limite de ${parsed.limit} campanhas de WhatsApp deste ciclo. Faça upgrade de plano em Configurações → Cobrança para disparar mais.`
           } else if (raw) {
             friendlyMsg = raw
           }

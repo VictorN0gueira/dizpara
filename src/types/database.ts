@@ -63,6 +63,8 @@ export type AdminAction =
   | 'disconnect_wa_instances'
   | 'grant_trial'
   | 'create_org_member'
+  | 'adjust_whatsapp_campaign_limit'
+  | 'reset_whatsapp_campaign_quota'
 
 export interface DbAdminAuditLog {
   id: string

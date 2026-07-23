@@ -1,7 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
-import { FLOW_AUTOMATIONS_LIMITS } from '../_shared/plan-limits.ts'
+import { FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
 
 const PLAN_LIMITS: Record<string, number> = {
   basico: 200,
@@ -473,6 +473,17 @@ Deno.serve(async (req) => {
         leads_limit: PLAN_LIMITS[plan],
       }).eq('id', existing.org_id)
 
+      // Cota mensal de campanhas de WhatsApp (migration 279) renova no
+      // aniversário da assinatura — reseta o contador do ciclo e as flags
+      // de notificação (80%/100%), sem tocar em extra_whatsapp_campaigns.
+      await supabase.from('organizations').update({
+        whatsapp_campaign_limit: WHATSAPP_CAMPAIGN_LIMITS[plan] ?? 0,
+        whatsapp_campaigns_used: 0,
+        whatsapp_campaign_cycle_start: new Date().toISOString(),
+        wa_quota_notified_80: false,
+        wa_quota_notified_100: false,
+      }).eq('id', existing.org_id)
+
       // Email de renovacao confirmada
       const amountPaidBrl = invoice.amount_paid
         ? `R$ ${(invoice.amount_paid / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
@@ -594,9 +605,13 @@ Deno.serve(async (req) => {
       // (grace period) e customer.subscription.deleted (downgrade completo).
       const hasAccess = sub.status === 'active' || sub.status === 'trialing'
       if (hasAccess) {
+        // whatsapp_campaigns_used NÃO é zerado aqui — troca de plano no meio do
+        // ciclo só ajusta o limite (igual leads_limit); o RPC try_count_...
+        // já aplica GREATEST(0, limit-used), então downgrade nunca fica negativo.
         const { error: orgUpdateErr } = await supabase.from('organizations').update({
           plan,
           leads_limit: PLAN_LIMITS[plan],
+          whatsapp_campaign_limit: WHATSAPP_CAMPAIGN_LIMITS[plan] ?? 0,
         }).eq('id', existing.org_id)
         if (orgUpdateErr) {
           console.error(`[stripe-webhook] customer.subscription.updated: erro ao atualizar organizations:`, orgUpdateErr)

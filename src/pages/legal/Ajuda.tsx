@@ -161,28 +161,31 @@ const SECTIONS: Section[] = [
                 <thead className="bg-muted/50">
                   <tr>
                     <th className="text-left px-4 py-3 font-semibold text-foreground">Recurso</th>
+                    <th className="text-center px-4 py-3 font-semibold text-foreground">Básico</th>
                     <th className="text-center px-4 py-3 font-semibold text-foreground">Starter</th>
                     <th className="text-center px-4 py-3 font-semibold text-foreground">Pro</th>
-                    <th className="text-center px-4 py-3 font-semibold text-foreground">Ultra</th>
+                    <th className="text-center px-4 py-3 font-semibold text-foreground">Business</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/40">
                   {[
-                    ['Leads/mês', '200', '450', '1.300'],
-                    ['Campanhas de e-mail', '✓', '✓', '✓'],
-                    ['Campanhas WhatsApp', '✓', '✓', '✓'],
-                    ['Instâncias WhatsApp', '1', '2', '3'],
-                    ['Qualificação com IA', '✓', '✓', '✓'],
-                    ['Membros da equipe', '1', '3', '5'],
-                    ['Pipeline Kanban', '✓', '✓', '✓'],
-                    ['Automações', '✓', '✓', '✓'],
-                    ['Formulários', '✓', '✓', '✓'],
-                  ].map(([feat, s, p, u]) => (
+                    ['Leads/mês', '200', '450', '1.300', 'Customizado'],
+                    ['Campanhas de e-mail', 'Ilimitadas', 'Ilimitadas', 'Ilimitadas', 'Ilimitadas'],
+                    ['Campanhas de WhatsApp/mês', '—', '50', '150', '250'],
+                    ['Campanhas para grupos de WhatsApp', '—', '✓', '✓', '✓'],
+                    ['Instâncias WhatsApp', '—', '1', '3', '5+'],
+                    ['Qualificação com IA', '—', '✓', '✓', '✓'],
+                    ['Membros da equipe', '1', '3', '10', 'Ilimitados'],
+                    ['Pipeline Kanban', '✓', '✓', '✓', '✓'],
+                    ['Fluxos PLUS (automações)', '1', '5', '10', '25'],
+                    ['Formulários', '1', '5', '25', 'Ilimitados'],
+                  ].map(([feat, b, s, p, biz]) => (
                     <tr key={feat} className="hover:bg-muted/20">
                       <td className="px-4 py-3 text-foreground">{feat}</td>
+                      <td className="px-4 py-3 text-center text-muted-foreground">{b}</td>
                       <td className="px-4 py-3 text-center text-muted-foreground">{s}</td>
                       <td className="px-4 py-3 text-center text-muted-foreground">{p}</td>
-                      <td className="px-4 py-3 text-center text-muted-foreground">{u}</td>
+                      <td className="px-4 py-3 text-center text-muted-foreground">{biz}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -190,7 +193,7 @@ const SECTIONS: Section[] = [
             </div>
 
             <Callout type="tip">
-              A cota de leads renova todo mês na data de aniversário da sua assinatura. Leads que você já capturou não somem — apenas a capacidade de buscar novos é limitada pela cota.
+              A cota de leads renova todo mês na data de aniversário da sua assinatura. Leads que você já capturou não somem — apenas a capacidade de buscar novos é limitada pela cota. A cota de campanhas de WhatsApp funciona do mesmo jeito: renova todo mês, e conta 1 por campanha disparada — o número de destinatários dentro de cada campanha não importa.
             </Callout>
           </>
         ),

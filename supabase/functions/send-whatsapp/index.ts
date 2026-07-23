@@ -332,6 +332,73 @@ Deno.serve(async (req) => {
     })
   }
 
+  // ── Cota mensal de CAMPANHAS de WhatsApp por plano (migration 279) ─────────
+  // Conta 1 por campanha DISPARADA (não por mensagem). RPC é idempotente por
+  // campanha (whatsapp_quota_counted_at) — chamadas de batch/retomada
+  // subsequentes retornam already_counted=true sem reconter ou bloquear.
+  // O limite nunca vem de parâmetro externo — a RPC lê organizations.plan.
+  const { data: quotaData, error: quotaErr } = await supabase.rpc('try_count_whatsapp_campaign_dispatch', {
+    p_campaign_id: campaign_id,
+  })
+  if (quotaErr) {
+    console.error(`[send-whatsapp] quota RPC erro — abortando disparo: ${quotaErr.message}`)
+    return new Response(JSON.stringify({ error: 'Erro ao verificar cota de campanhas' }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  const quota = quotaData as {
+    ok: boolean; reason?: string; limit?: number; used?: number; extra?: number
+    already_counted?: boolean; not_whatsapp?: boolean; notify_80?: boolean; notify_100?: boolean
+  } | null
+
+  if (quota && !quota.ok && quota.reason === 'quota_exceeded') {
+    console.warn(`[send-whatsapp] cota de campanhas WhatsApp esgotada — org=${campaign.org_id} used=${quota.used}/${quota.limit}`)
+
+    if (quota.notify_100) {
+      const { error: notifErr } = await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: '🚫 Limite de campanhas de WhatsApp esgotado',
+        body: `Você atingiu o limite de ${quota.limit} campanhas de WhatsApp deste ciclo. A campanha "${campaign.name}" não foi disparada. Faça upgrade de plano para disparar mais campanhas.`,
+        type: 'warning',
+        link: '/billing',
+      })
+      if (notifErr) console.warn('[send-whatsapp] notif cota 100% falhou:', notifErr.message)
+
+      fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${SERVICE_KEY}`,
+          'X-Internal-Token': INTERNAL_FUNCTION_TOKEN,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          type: 'whatsapp_campaign_quota_exhausted',
+          org_id: campaign.org_id,
+          monthly_limit: quota.limit,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      }).catch((e: unknown) => console.error('[send-whatsapp] email whatsapp_campaign_quota_exhausted erro:', e))
+    }
+
+    return new Response(JSON.stringify({
+      error: 'whatsapp_campaign_quota_exceeded',
+      limit: quota.limit,
+      used: quota.used,
+    }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  }
+
+  if (quota?.notify_80) {
+    const remaining = (quota.limit ?? 0) - (quota.used ?? 0)
+    const { error: notif80Err } = await supabase.from('notifications').insert({
+      org_id: campaign.org_id,
+      title: '⚠️ Campanhas de WhatsApp em 80%',
+      body: `Você disparou ${quota.used} de ${quota.limit} campanhas de WhatsApp permitidas neste ciclo. Restam ${remaining}.`,
+      type: 'info',
+      link: '/billing',
+    })
+    if (notif80Err) console.warn('[send-whatsapp] notif cota 80% falhou:', notif80Err.message)
+  }
+
   // Busca nome de quem disparou para atribuição nas notificações de conclusão.
   const campaignRec = campaign as Record<string, unknown>
   const dispatcherId = (campaignRec.started_by ?? campaignRec.created_by) as string | null

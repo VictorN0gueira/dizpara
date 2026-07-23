@@ -17,6 +17,7 @@ import {
   Broadcast,
   Lightning,
   ChatsCircle,
+  MegaphoneSimple,
 } from '@phosphor-icons/react'
 import { useOrg } from '@/contexts/OrgContext'
 import type { Plan } from '@/types/database'
@@ -36,6 +37,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
   inicial: [
     { icon: Lightning,      text: '5 Fluxos PLUS — automações visuais' },
     { icon: WhatsappLogo,   text: '1 conexão WhatsApp incluída' },
+    { icon: MegaphoneSimple, text: '50 campanhas de WhatsApp/mês' },
     { icon: ChatsCircle,    text: 'Campanhas para grupos de WhatsApp' },
     { icon: MapPin,         text: '450 leads/mês via Google Maps' },
     { icon: Broadcast,      text: 'Radar de Oportunidades: 3 monitores' },
@@ -48,6 +50,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
     { icon: MapPin,         text: '1.300 leads/mês via Google Maps' },
     { icon: Broadcast,      text: 'Radar de Oportunidades: 10 monitores' },
     { icon: WhatsappLogo,   text: '3 conexões WhatsApp' },
+    { icon: MegaphoneSimple, text: '150 campanhas de WhatsApp/mês' },
     { icon: ChatsCircle,    text: 'Campanhas para grupos de WhatsApp' },
     { icon: Sparkle,        text: 'Gerar mensagens com IA' },
     { icon: Sparkle,        text: 'Qualificação automática de leads por IA' },
@@ -59,6 +62,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
     { icon: MapPin,       text: 'Volume customizado de leads' },
     { icon: Broadcast,    text: 'Radar de Oportunidades ilimitado' },
     { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
+    { icon: MegaphoneSimple, text: '250 campanhas de WhatsApp/mês' },
     { icon: ChatsCircle,  text: 'Campanhas para grupos de WhatsApp' },
     { icon: Sparkle,      text: 'Analytics exclusivos' },
     { icon: UsersThree,   text: 'Onboarding dedicado' },
@@ -74,7 +78,7 @@ const DOWNGRADE_LOST: Record<Plan, { icon: React.ElementType; text: string }[]> 
   ],
   inicial: [
     { icon: Lightning,      text: 'Fluxos PLUS reduzidos para 5 (excedentes pausados)' },
-    { icon: WhatsappLogo,   text: 'Conexão WhatsApp e campanhas para grupos (removidas)' },
+    { icon: WhatsappLogo,   text: 'Conexão WhatsApp, campanhas de WhatsApp e grupos (removidas)' },
     { icon: MapPin,         text: 'Reduz para 200 leads/mês' },
     { icon: Broadcast,      text: 'Radar reduz para 1 monitor' },
     { icon: EnvelopeSimple, text: 'Reduz para 1 conta de e-mail' },
@@ -84,12 +88,14 @@ const DOWNGRADE_LOST: Record<Plan, { icon: React.ElementType; text: string }[]> 
   pro: [
     { icon: MapPin,        text: 'Limite de leads reduzido' },
     { icon: Broadcast,     text: 'Radar reduz para 3 monitores' },
+    { icon: MegaphoneSimple, text: 'Reduz para 50 campanhas de WhatsApp/mês' },
     { icon: Sparkle,       text: 'Gerar mensagens com IA' },
     { icon: CalendarBlank, text: 'Agendamento de campanhas' },
     { icon: ChartBar,      text: 'Analytics avançados' },
   ],
   business: [
     { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
+    { icon: MegaphoneSimple, text: 'Reduz para 150 campanhas de WhatsApp/mês' },
     { icon: UsersThree,   text: 'Onboarding dedicado' },
     { icon: Headset,      text: 'Suporte 24/7 dedicado' },
     { icon: ShieldCheck,  text: 'SLA e contrato comercial' },

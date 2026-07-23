@@ -31,6 +31,8 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   disconnect_wa_instances:{ label: 'Desconectou WA',      color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
   grant_trial:            { label: 'Concedeu trial',      color: 'bg-purple-500/10 text-purple-500 border-purple-500/30' },
   create_org_member:      { label: 'Criou membro',        color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
+  adjust_whatsapp_campaign_limit: { label: 'Ajustou cota WA', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  reset_whatsapp_campaign_quota:  { label: 'Resetou cota WA', color: 'bg-violet-500/10 text-violet-500 border-violet-500/30' },
 }
 
 const PAGE_SIZE = 50

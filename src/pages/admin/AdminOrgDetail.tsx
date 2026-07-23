@@ -32,6 +32,9 @@ interface OrgDetail {
   leads_used: number
   leads_limit: number
   leads_cycle_start: string | null
+  whatsapp_campaigns_used: number
+  whatsapp_campaign_limit: number
+  whatsapp_campaign_cycle_start: string | null
   suspended_at: string | null
   suspended_reason: string | null
   created_at: string
@@ -101,6 +104,8 @@ export default function AdminOrgDetail() {
   const [newLimit, setNewLimit] = useState('')
   const [editLeads, setEditLeads] = useState(false)
   const [leadsLimitInput, setLeadsLimitInput] = useState('')
+  const [editWhatsappCampaigns, setEditWhatsappCampaigns] = useState(false)
+  const [whatsappCampaignLimitInput, setWhatsappCampaignLimitInput] = useState('')
   const [editName, setEditName] = useState(false)
   const [nameInput, setNameInput] = useState('')
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
@@ -114,7 +119,7 @@ export default function AdminOrgDetail() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('organizations')
-        .select('id, name, slug, plan, leads_used, leads_limit, leads_cycle_start, suspended_at, suspended_reason, created_at')
+        .select('id, name, slug, plan, leads_used, leads_limit, leads_cycle_start, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, created_at')
         .eq('id', orgId)
         .maybeSingle()
       if (error) throw error
@@ -253,6 +258,26 @@ export default function AdminOrgDetail() {
     onError: (e: Error) => toast.error(e.message),
   })
 
+  const whatsappCampaignLimitMutation = useMutation({
+    mutationFn: () => {
+      const n = Number(whatsappCampaignLimitInput)
+      if (!Number.isFinite(n) || n < 0) throw new Error('Limite de campanhas WhatsApp inválido')
+      return adminCall('adjust_whatsapp_campaign_limit', { org_id: orgId, whatsapp_campaign_limit: n })
+    },
+    onSuccess: () => {
+      toast.success('Limite de campanhas WhatsApp atualizado')
+      invalidate()
+      setEditWhatsappCampaigns(false)
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const resetWhatsappCampaignQuotaMutation = useMutation({
+    mutationFn: () => adminCall('reset_whatsapp_campaign_quota', { org_id: orgId }),
+    onSuccess: () => { toast.success('Cota de campanhas WhatsApp resetada'); invalidate() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
   // ── Novas ações admin ─────────────────────────────────────────────────────
   const [graceDays, setGraceDays] = useState(7)
   const [trialDays, setTrialDays] = useState(7)
@@ -372,6 +397,9 @@ export default function AdminOrgDetail() {
   }
 
   const percent = org.leads_limit > 0 ? Math.min(100, Math.round((org.leads_used / org.leads_limit) * 100)) : 0
+  const whatsappCampaignPercent = org.whatsapp_campaign_limit > 0
+    ? Math.min(100, Math.round((org.whatsapp_campaigns_used / org.whatsapp_campaign_limit) * 100))
+    : 0
   // Mesmo conceito do isAwaitingFirstSubscription no Billing: subscription
   // criada pelo trigger handle_new_user mas user ainda nao pagou nada.
   const isAwaitingFirstSub = sub?.status === 'trialing' && !sub?.stripe_subscription_id
@@ -536,6 +564,40 @@ export default function AdminOrgDetail() {
               </div>
             ) : (
               <Button size="sm" variant="outline" onClick={() => { setEditLeads(true); setLeadsLimitInput(String(org.leads_limit)) }}>
+                <PencilSimple size={12} /> Ajustar
+              </Button>
+            )}
+          </div>
+
+          {/* WhatsApp campaign quota */}
+          <div className="px-6 py-4 flex items-center gap-4 border-t">
+            <Lightning size={18} className="text-muted-foreground" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold">Limite de campanhas WhatsApp do ciclo</p>
+              <p className="text-xs text-muted-foreground">
+                {org.whatsapp_campaigns_used.toLocaleString('pt-BR')} usadas de {org.whatsapp_campaign_limit.toLocaleString('pt-BR')} ({whatsappCampaignPercent}%)
+              </p>
+              <div className="h-1.5 bg-muted rounded-full overflow-hidden mt-2 max-w-xs">
+                <div className={`h-full ${whatsappCampaignPercent > 90 ? 'bg-red-500' : whatsappCampaignPercent > 70 ? 'bg-amber-500' : 'bg-brand-cyan'}`} style={{ width: `${whatsappCampaignPercent}%` }} />
+              </div>
+            </div>
+            {editWhatsappCampaigns ? (
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={0}
+                  value={whatsappCampaignLimitInput}
+                  onChange={e => setWhatsappCampaignLimitInput(e.target.value)}
+                  className="h-9 w-32"
+                />
+                <Button size="sm" onClick={() => whatsappCampaignLimitMutation.mutate()} disabled={whatsappCampaignLimitMutation.isPending || !whatsappCampaignLimitInput.trim()}>
+                  {whatsappCampaignLimitMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
+                  Salvar
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setEditWhatsappCampaigns(false)}>Cancelar</Button>
+              </div>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => { setEditWhatsappCampaigns(true); setWhatsappCampaignLimitInput(String(org.whatsapp_campaign_limit)) }}>
                 <PencilSimple size={12} /> Ajustar
               </Button>
             )}
@@ -932,6 +994,32 @@ export default function AdminOrgDetail() {
                 : <ArrowsClockwise size={14} />
               }
               Resetar ciclo
+            </Button>
+          </div>
+
+          {/* Resetar cota de campanhas WhatsApp */}
+          <div className="p-6 flex items-center justify-between gap-4 border-t">
+            <div>
+              <p className="text-sm font-semibold">Resetar cota de campanhas WhatsApp</p>
+              <p className="text-xs text-muted-foreground">
+                Zera <strong>whatsapp_campaigns_used</strong> e reinicia o ciclo agora. Não afeta campanhas extras compradas.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => confirm({
+                title: 'Resetar cota de campanhas WhatsApp?',
+                description: `whatsapp_campaigns_used vai de ${org.whatsapp_campaigns_used.toLocaleString('pt-BR')} → 0 e o ciclo recomeça agora.`,
+                confirmLabel: 'Resetar cota',
+                onConfirm: () => resetWhatsappCampaignQuotaMutation.mutate(),
+              })}
+              disabled={resetWhatsappCampaignQuotaMutation.isPending}
+            >
+              {resetWhatsappCampaignQuotaMutation.isPending
+                ? <CircleNotch size={14} className="animate-spin" />
+                : <ArrowsClockwise size={14} />
+              }
+              Resetar cota
             </Button>
           </div>
 

@@ -293,7 +293,10 @@ function NotificationBell() {
 // ── Header principal ──────────────────────────────────────────────────────────
 export default function Header() {
   const { user, signOut } = useAuth()
-  const { org, leadsUsed, leadsLimit, leadsPercent, daysUntilReset, cycleResetDate } = useOrg()
+  const {
+    org, leadsUsed, leadsLimit, leadsPercent, daysUntilReset, cycleResetDate,
+    whatsappCampaignsUsed, whatsappCampaignLimit, whatsappCampaignPercent, whatsappCampaignDaysUntilReset, whatsappCampaignCycleResetDate,
+  } = useOrg()
   const location = useLocation()
 
   const breadcrumbs = getBreadcrumbs(location.pathname)
@@ -347,6 +350,32 @@ export default function Header() {
                   : daysUntilReset === 0
                     ? 'Renova no próximo uso'
                     : `Renova em ${daysUntilReset}d · ${cycleResetDate?.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`
+                }
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Cota de campanhas de WhatsApp — só quando o plano inclui WhatsApp */}
+        {org && whatsappCampaignLimit > 0 && (
+          <div className="hidden md:flex items-center gap-2.5 bg-muted/50 rounded-full px-3 py-1.5 border border-border/50">
+            <div className="flex flex-col gap-0.5 min-w-[140px]">
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] text-muted-foreground font-medium">Campanhas WA</span>
+                <span className="text-[10px] text-muted-foreground tabular-nums">
+                  {whatsappCampaignsUsed}/{whatsappCampaignLimit}
+                </span>
+              </div>
+              <Progress
+                value={whatsappCampaignPercent}
+                className={`h-1 ${whatsappCampaignPercent > 90 ? '[&>div]:bg-destructive' : whatsappCampaignPercent > 70 ? '[&>div]:bg-amber-500' : '[&>div]:bg-brand-cyan'}`}
+              />
+              <span className="text-[9px] tabular-nums" style={{
+                color: whatsappCampaignDaysUntilReset !== null && whatsappCampaignDaysUntilReset <= 3 ? '#f59e0b' : '#9ca3af',
+              }}>
+                {whatsappCampaignDaysUntilReset === null
+                  ? 'Renova no próximo uso'
+                  : `Renova em ${whatsappCampaignDaysUntilReset}d · ${whatsappCampaignCycleResetDate?.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`
                 }
               </span>
             </div>

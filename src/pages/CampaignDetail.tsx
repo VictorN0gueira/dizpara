@@ -358,10 +358,14 @@ export default function CampaignDetailPage() {
           'Authorization': `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ campaign_id: id }),
-      }).then(res => {
+      }).then(async res => {
         if (!res.ok) {
           console.error(`[CampaignDetail] disparo falhou (${res.status})`)
-          toast.error(`Falha ao disparar a campanha (erro ${res.status}). Verifique a conexão de envio.`)
+          const body = await res.json().catch(() => null) as { error?: string; limit?: number } | null
+          const msg = body?.error === 'whatsapp_campaign_quota_exceeded'
+            ? `Você atingiu o limite de ${body.limit} campanhas de WhatsApp deste ciclo. Faça upgrade de plano em Configurações → Cobrança para disparar mais.`
+            : `Falha ao disparar a campanha (erro ${res.status}). Verifique a conexão de envio.`
+          toast.error(msg)
           qc.invalidateQueries({ queryKey: ['campaign', id] })
         }
       }).catch(() => {

@@ -27,6 +27,10 @@ const EMAIL_LIMITS: Record<Plan, number> = { basico: 1, inicial: 2, pro: 5, busi
 const MONITOR_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 9999 }
 // Fluxos PLUS — automações visuais. Manter em sync com migration 230 e _shared/plan-limits.ts
 const FLOW_AUTOMATIONS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pro: 10, business: 25 }
+// Campanhas de WhatsApp DISPARADAS por ciclo (não é nº de mensagens — cada
+// campanha conta 1). Só WhatsApp; e-mail continua ilimitado. Automações/Fluxos
+// não contam nessa cota. Manter em sync com migration 279 e _shared/plan-limits.ts
+const WHATSAPP_CAMPAIGN_LIMITS: Record<Plan, number> = { basico: 0, inicial: 50, pro: 150, business: 250 }
 
 const CYCLE_DAYS = 30
 
@@ -50,6 +54,18 @@ interface OrgContextValue {
   whatsappLimit: number
   emailLimit: number
   monitorLimit: number        // limite de monitores ativos do Radar para o plano atual
+  // Cota de campanhas de WhatsApp disparadas no ciclo (não é volume de mensagens)
+  whatsappCampaignsUsed: number
+  whatsappCampaignLimit: number          // limite base do plano (sem extras)
+  extraWhatsappCampaigns: number         // campanhas extras compradas (nunca expiram)
+  effectiveWhatsappCampaignLimit: number // whatsappCampaignLimit + extraWhatsappCampaigns
+  whatsappCampaignsRemaining: number     // effectiveWhatsappCampaignLimit - used (>= 0)
+  whatsappCampaignPercent: number        // % sobre effectiveWhatsappCampaignLimit
+  isOverWhatsappCampaignLimit: boolean
+  isNearWhatsappCampaignLimit: boolean
+  whatsappCampaignCycleStart: Date | null
+  whatsappCampaignCycleResetDate: Date | null
+  whatsappCampaignDaysUntilReset: number | null
   // Cycle info
   cycleStart: Date | null
   cycleResetDate: Date | null
@@ -315,6 +331,25 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const emailLimit = EMAIL_LIMITS[plan]
   const monitorLimit = MONITOR_LIMITS[plan]
 
+  // Cota de campanhas de WhatsApp — mesmo padrão de leads (plano + extras
+  // persistentes, migration 279). Colunas chegam via get_my_org_context()
+  // (to_jsonb(o) já inclui tudo de organizations), não estão no tipo
+  // DbOrganization por serem "extras" no mesmo estilo de extra_leads.
+  const whatsappCampaignsUsed = (org as DbOrganization & { whatsapp_campaigns_used?: number })?.whatsapp_campaigns_used ?? 0
+  const whatsappCampaignLimit = (org as DbOrganization & { whatsapp_campaign_limit?: number })?.whatsapp_campaign_limit ?? WHATSAPP_CAMPAIGN_LIMITS[plan]
+  const extraWhatsappCampaigns = (org as DbOrganization & { extra_whatsapp_campaigns?: number })?.extra_whatsapp_campaigns ?? 0
+  const whatsappCampaignPlanRemaining = Math.max(0, whatsappCampaignLimit - whatsappCampaignsUsed)
+  const effectiveWhatsappCampaignLimit = whatsappCampaignLimit + extraWhatsappCampaigns
+  const whatsappCampaignsRemaining = whatsappCampaignPlanRemaining + extraWhatsappCampaigns
+  const isOverWhatsappCampaignLimit = whatsappCampaignsRemaining <= 0 && effectiveWhatsappCampaignLimit > 0
+  const isNearWhatsappCampaignLimit = !isOverWhatsappCampaignLimit && (
+    (extraWhatsappCampaigns === 0 && whatsappCampaignLimit > 0 && whatsappCampaignsUsed >= whatsappCampaignLimit * 0.8)
+  )
+  // % sobre o total que a org tem direito (plano + extras) — mesmo cálculo de leadsPercent
+  const whatsappCampaignPercent = effectiveWhatsappCampaignLimit > 0
+    ? Math.min(100, Math.round((whatsappCampaignsUsed / effectiveWhatsappCampaignLimit) * 100))
+    : 0
+
   // Cycle calculations
   const cycleStart = org?.leads_cycle_start ? new Date(org.leads_cycle_start) : null
   const cycleResetDate = cycleStart
@@ -322,6 +357,19 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     : null
   const daysUntilReset = cycleResetDate
     ? Math.max(0, Math.ceil((cycleResetDate.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+    : null
+
+  // Ciclo da cota de campanhas de WhatsApp — mesmo cálculo, fonte diferente
+  // (renova no aniversário da assinatura via webhook Stripe; fallback de 30
+  // dias rolantes na RPC try_count_whatsapp_campaign_dispatch pra quem não
+  // tem Stripe real).
+  const whatsappCampaignCycleStartRaw = (org as DbOrganization & { whatsapp_campaign_cycle_start?: string })?.whatsapp_campaign_cycle_start
+  const whatsappCampaignCycleStart = whatsappCampaignCycleStartRaw ? new Date(whatsappCampaignCycleStartRaw) : null
+  const whatsappCampaignCycleResetDate = whatsappCampaignCycleStart
+    ? new Date(whatsappCampaignCycleStart.getTime() + CYCLE_DAYS * 24 * 60 * 60 * 1000)
+    : null
+  const whatsappCampaignDaysUntilReset = whatsappCampaignCycleResetDate
+    ? Math.max(0, Math.ceil((whatsappCampaignCycleResetDate.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
     : null
 
   // Subscription state — needs plan if no subscription OR trialing without Stripe sub
@@ -423,6 +471,17 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       whatsappLimit,
       emailLimit,
       monitorLimit,
+      whatsappCampaignsUsed,
+      whatsappCampaignLimit,
+      extraWhatsappCampaigns,
+      effectiveWhatsappCampaignLimit,
+      whatsappCampaignsRemaining,
+      whatsappCampaignPercent,
+      isOverWhatsappCampaignLimit,
+      isNearWhatsappCampaignLimit,
+      whatsappCampaignCycleStart,
+      whatsappCampaignCycleResetDate,
+      whatsappCampaignDaysUntilReset,
       cycleStart,
       cycleResetDate,
       daysUntilReset,

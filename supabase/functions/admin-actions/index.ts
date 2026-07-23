@@ -83,6 +83,8 @@ Deno.serve(async (req) => {
       case 'reset_ai_quota':          return withCors(await resetAiQuota(ctx, payload))
       case 'disconnect_wa_instances': return withCors(await disconnectWaInstances(ctx, payload))
       case 'grant_trial':             return withCors(await grantTrial(ctx, payload))
+      case 'adjust_whatsapp_campaign_limit': return withCors(await adjustWhatsappCampaignLimit(ctx, payload))
+      case 'reset_whatsapp_campaign_quota':  return withCors(await resetWhatsappCampaignQuota(ctx, payload))
       // Ações de leitura cross-org (sem audit log — somente consulta via service_role)
       case 'get_org_stats':             return withCors(await getOrgStats(ctx, payload))
       case 'list_org_users_with_email': return withCors(await listOrgUsersWithEmail(ctx, payload))
@@ -465,6 +467,65 @@ async function resetOrgLeadsCycle(ctx: Awaited<ReturnType<typeof requireAdmin>>,
   if (error) throw error
 
   const auditId = await auditLog(ctx, { action: 'reset_org_leads_cycle', target_org_id: orgId, before, after })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+// Ajusta o limite de campanhas de WhatsApp por ciclo da org (migration 279).
+// Espelha updateOrgLeads — mesmo padrão de validação/audit log.
+async function adjustWhatsappCampaignLimit(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
+  const newLimit = Number(p.whatsapp_campaign_limit)
+  if (!Number.isFinite(newLimit) || newLimit < 0 || newLimit > 100_000) {
+    return jsonResponse({ error: 'whatsapp_campaign_limit inválido (0 a 100.000)' }, 400)
+  }
+
+  const { data: before, error: bErr } = await ctx.adminClient
+    .from('organizations').select('id, name, whatsapp_campaign_limit, whatsapp_campaigns_used').eq('id', orgId).maybeSingle()
+  if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: after, error: uErr } = await ctx.adminClient
+    .from('organizations')
+    .update({ whatsapp_campaign_limit: Math.floor(newLimit) })
+    .eq('id', orgId)
+    .select('id, name, whatsapp_campaign_limit, whatsapp_campaigns_used')
+    .single()
+  if (uErr) throw uErr
+
+  const auditId = await auditLog(ctx, {
+    action: 'adjust_whatsapp_campaign_limit',
+    target_org_id: orgId,
+    before,
+    after,
+  })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+// Zera o contador de campanhas WhatsApp usadas no ciclo e reinicia o ciclo
+// agora. Espelha resetOrgLeadsCycle — mesmo padrão. NÃO toca em
+// extra_whatsapp_campaigns (créditos comprados nunca resetam).
+async function resetWhatsappCampaignQuota(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
+
+  const { data: before } = await ctx.adminClient
+    .from('organizations').select('id, name, whatsapp_campaigns_used, whatsapp_campaign_cycle_start').eq('id', orgId).maybeSingle()
+  if (!before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: after, error } = await ctx.adminClient
+    .from('organizations')
+    .update({
+      whatsapp_campaigns_used: 0,
+      whatsapp_campaign_cycle_start: new Date().toISOString(),
+      wa_quota_notified_80: false,
+      wa_quota_notified_100: false,
+    })
+    .eq('id', orgId)
+    .select('id, name, whatsapp_campaigns_used, whatsapp_campaign_cycle_start')
+    .single()
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, { action: 'reset_whatsapp_campaign_quota', target_org_id: orgId, before, after })
   return jsonResponse({ ok: true, audit_id: auditId, after })
 }
 

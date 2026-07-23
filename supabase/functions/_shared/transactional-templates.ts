@@ -51,6 +51,16 @@ const PLAN_WHATSAPP_LIMITS: Record<string, number> = {
   business: 5,
 }
 
+// Campanhas de WhatsApp DISPARADAS por ciclo (não é volume de mensagens).
+// Mesmos valores de migration 279_whatsapp_campaign_quota.sql e
+// src/contexts/OrgContext.tsx WHATSAPP_CAMPAIGN_LIMITS — manter em sincronia.
+const PLAN_WHATSAPP_CAMPAIGNS: Record<string, string> = {
+  basico: '—',
+  inicial: '50',
+  pro: '150',
+  business: '250',
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -119,6 +129,7 @@ export function purchaseTemplate(opts: {
   const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
   const planPrice = PLAN_PRICES[opts.plan] ?? '—'
   const planLeads = PLAN_LEADS[opts.plan] ?? '—'
+  const planWhatsappCampaigns = PLAN_WHATSAPP_CAMPAIGNS[opts.plan] ?? '—'
   const nextBilling = formatBrazilianDate(opts.currentPeriodEnd)
 
   const body = `
@@ -129,7 +140,7 @@ export function purchaseTemplate(opts: {
       <tr><td style="padding:18px 22px">
         <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Plano contratado</p>
         <p style="margin:0;color:#0A0A93;font-size:20px;font-weight:800">${planLabel}</p>
-        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planPrice}/mês · ${planLeads} leads/mês</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planPrice}/mês · ${planLeads} leads/mês${(PLAN_WHATSAPP_LIMITS[opts.plan] ?? 0) > 0 ? ` · ${planWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
         <p style="margin:6px 0 0;color:#71717a;font-size:12px">Próxima cobrança: ${nextBilling}</p>
       </td></tr>
     </table>
@@ -167,6 +178,7 @@ export function renewalTemplate(opts: {
   const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
   const planPrice = opts.amountPaidBrl ?? PLAN_PRICES[opts.plan] ?? '—'
   const nextBilling = formatBrazilianDate(opts.currentPeriodEnd)
+  const hasWhatsappCampaigns = (PLAN_WHATSAPP_LIMITS[opts.plan] ?? 0) > 0
 
   const body = `
     <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
@@ -180,7 +192,7 @@ export function renewalTemplate(opts: {
       </td></tr>
     </table>
     <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
-      Seu ciclo de leads também foi renovado. Para gerenciar sua assinatura, atualizar o cartão ou trocar de plano, acesse <a href="${APP_URL}/billing" style="color:#008BFE">Planos & Faturamento</a>.
+      Seu ciclo de leads${hasWhatsappCampaigns ? ` e sua cota de ${PLAN_WHATSAPP_CAMPAIGNS[opts.plan] ?? '—'} campanhas de WhatsApp/mês` : ''} também foram renovados. Para gerenciar sua assinatura, atualizar o cartão ou trocar de plano, acesse <a href="${APP_URL}/billing" style="color:#008BFE">Planos & Faturamento</a>.
     </p>
   `
 
@@ -362,13 +374,14 @@ export function planChangeTemplate(opts: {
   const isUp = opts.direction === 'upgrade'
 
   const toFlows = PLAN_FLOW_LIMITS[opts.toPlan] ?? '—'
+  const toWhatsappCampaigns = PLAN_WHATSAPP_CAMPAIGNS[opts.toPlan] ?? '—'
   const fromWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.fromPlan] ?? 0
   const toWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.toPlan] ?? 0
   const gainedWhatsappGroups = fromWhatsappLimit === 0 && toWhatsappLimit > 0
-    ? ' Você também já pode disparar <strong>campanhas para grupos de WhatsApp</strong>.'
+    ? ` Você também já pode disparar <strong>${toWhatsappCampaigns} campanhas de WhatsApp por mês</strong>, incluindo campanhas para grupos de WhatsApp.`
     : ''
   const lostWhatsappGroups = toWhatsappLimit === 0
-    ? ' <strong>Conexões de WhatsApp e campanhas para grupos de WhatsApp foram removidas</strong> — volte a ter acesso fazendo upgrade a qualquer momento.'
+    ? ' <strong>Conexões de WhatsApp, campanhas de WhatsApp e campanhas para grupos foram removidas</strong> — volte a ter acesso fazendo upgrade a qualquer momento.'
     : ''
   const extra = isUp
     ? `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
@@ -392,7 +405,7 @@ export function planChangeTemplate(opts: {
       <tr><td style="padding:18px 22px">
         <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${isUp ? 'Upgrade de plano' : 'Mudança de plano'}</p>
         <p style="margin:0;color:#0A0A93;font-size:18px;font-weight:800">${fromLabel} &rarr; ${toLabel}</p>
-        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${toPrice}/mês · ${toLeads} leads/mês</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${toPrice}/mês · ${toLeads} leads/mês${toWhatsappLimit > 0 ? ` · ${toWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
         <p style="margin:6px 0 0;color:#71717a;font-size:12px">Vigente imediatamente · Próxima cobrança: ${nextBilling}</p>
       </td></tr>
     </table>
@@ -582,6 +595,47 @@ export function aiQuotaExhaustedTemplate(opts: {
       bodyHtml: body,
       ctaLabel: 'Comprar qualificações extras',
       ctaUrl: `${APP_URL}/billing?section=ai-quota`,
+      accent: 'amber',
+    }),
+  }
+}
+
+// ─── 5d. COTA MENSAL DE CAMPANHAS DE WHATSAPP ESGOTADA ─────────────
+export function whatsappCampaignQuotaExhaustedTemplate(opts: {
+  userName: string
+  monthlyLimit: number
+  plan: string
+}): { subject: string; html: string } {
+  const limitLabel = opts.monthlyLimit.toLocaleString('pt-BR')
+  const planLabel  = escapeHtml(opts.plan === 'inicial' ? 'Starter' : opts.plan.charAt(0).toUpperCase() + opts.plan.slice(1))
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Sua cota mensal de campanhas de WhatsApp chegou ao limite e a última campanha não foi disparada.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3c7;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#92400e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Cota esgotada</p>
+        <p style="margin:0;color:#78350f;font-size:18px;font-weight:800">${limitLabel}/${limitLabel} campanhas de WhatsApp usadas</p>
+        <p style="margin:8px 0 0;color:#92400e;font-size:13px">Plano ${planLabel} · Reseta no próximo ciclo</p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0 0 16px;font-size:14px">
+      Campanhas de e-mail continuam funcionando normalmente — o limite é apenas para disparos de WhatsApp.
+    </p>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:14px">
+      Para disparar mais campanhas de WhatsApp este ciclo, faça upgrade de plano em Planos & Faturamento.
+    </p>
+  `
+
+  return {
+    subject: `🚫 Limite de campanhas de WhatsApp esgotado`,
+    html: wrap({
+      preheader: `Você usou ${limitLabel} campanhas de WhatsApp neste ciclo. Faça upgrade para disparar mais.`,
+      heading: `Cota mensal de campanhas de WhatsApp esgotada`,
+      bodyHtml: body,
+      ctaLabel: 'Ver planos',
+      ctaUrl: `${APP_URL}/billing`,
       accent: 'amber',
     }),
   }

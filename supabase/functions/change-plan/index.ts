@@ -1,7 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
-import { FLOW_AUTOMATIONS_LIMITS } from '../_shared/plan-limits.ts'
+import { FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
 import { corsApp } from '../_shared/cors.ts'
 
 // Mantido em sync com PRICE_TO_PLAN em stripe-webhook/index.ts
@@ -173,9 +173,13 @@ Deno.serve(async (req) => {
     const newPlan = PRICE_TO_PLAN[priceId]
     const oldPlan = PRICE_TO_PLAN[currentPriceId ?? '']
     if (newPlan) {
+      // whatsapp_campaigns_used NÃO é zerado aqui — só ajusta o limite do
+      // novo plano (o webhook customer.subscription.updated confirma depois,
+      // idempotente); GREATEST(0, limit-used) no RPC evita valor negativo.
       await supabase.from('organizations').update({
         plan: newPlan,
         leads_limit: PLAN_LIMITS[newPlan],
+        whatsapp_campaign_limit: WHATSAPP_CAMPAIGN_LIMITS[newPlan] ?? 0,
       }).eq('id', profile.org_id)
 
       // Downgrade: desativar flows excedentes imediatamente
