@@ -44,6 +44,7 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
+import { campaignStatusConfig as statusConfig, recipientStatusConfig } from '@/lib/campaignStatusMeta'
 import { getWarmupState } from '@/lib/warmup'
 import { buildReplyCurveData, computeAvgReplyTimeHours } from '@/lib/replyCurve'
 import { buildTagPerformance } from '@/lib/tagPerformance'
@@ -62,29 +63,10 @@ const PERMANENT_ERRORS = new Set([
   'invalid_number', 'invalid_format', 'missing_phone',
   'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
 ])
-import type { DbCampaign, DbCampaignRecipient, RecipientStatus, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup } from '@/types/database'
+import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null; tags: string[] | null } | null
-}
-
-const statusConfig: Record<string, { label: string; variant: 'default' | 'cyan' | 'success' | 'destructive' | 'warning' | 'secondary' }> = {
-  rascunho: { label: 'Rascunho', variant: 'secondary' },
-  agendada: { label: 'Agendada', variant: 'warning' },
-  enviando: { label: 'Enviando', variant: 'cyan' },
-  concluida: { label: 'Concluída', variant: 'success' },
-  pausada: { label: 'Pausada', variant: 'warning' },
-  erro: { label: 'Erro', variant: 'destructive' },
-}
-
-const recipientStatusConfig: Record<RecipientStatus, { label: string; icon: React.ReactNode; color: string }> = {
-  pendente:     { label: 'Pendente',    icon: <Clock size={12} />,       color: 'text-muted-foreground' },
-  processando:  { label: 'Pendente',    icon: <Clock size={12} />,       color: 'text-muted-foreground' },
-  enviado:      { label: 'Enviado',     icon: <CheckCircle size={12} />, color: 'text-green-500' },
-  falhou:       { label: 'Falhou',      icon: <XCircle size={12} />,     color: 'text-destructive' },
-  pulado:       { label: 'Pulado',      icon: <Prohibit size={12} />,    color: 'text-muted-foreground' },
-  abriu:        { label: 'Abriu',       icon: <CheckCircle size={12} />, color: 'text-brand-cyan' },
-  clicou:       { label: 'Clicou',      icon: <CheckCircle size={12} />, color: 'text-brand-blue' },
 }
 
 type FilterTab = 'todos' | 'falhou' | 'enviado' | 'pendente'

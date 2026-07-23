@@ -356,6 +356,11 @@ export interface DbLeadGroup {
   updated_at: string
 }
 
+export interface DbWhatsappGroupAdmin {
+  jid: string
+  is_super_admin: boolean
+}
+
 export interface DbWhatsappGroup {
   id: string
   org_id: string
@@ -369,6 +374,23 @@ export interface DbWhatsappGroup {
   last_synced_at: string
   created_at: string
   updated_at: string
+  description: string | null
+  group_created_at: string | null
+  owner_jid: string | null
+  admins: DbWhatsappGroupAdmin[]
+  is_restricted: boolean
+  invite_code: string | null
+  invite_fetched_at: string | null
+}
+
+// Retorno da RPC whatsapp_group_campaign_stats (migration 277) — usada pelo
+// contador de campanhas nos cards da lista e pelos KPIs do detalhe do grupo.
+export interface WhatsappGroupCampaignStats {
+  group_jid: string
+  campaign_count: number
+  last_sent_at: string | null
+  sent_count: number
+  failed_count: number
 }
 
 export interface DbLeadGroupMember {
@@ -933,6 +955,7 @@ export interface Database {
         reply_rate: number | null
         sample_size: number | null
       }>
+      whatsapp_group_campaign_stats: FnDef<{ p_instance_id: string }, WhatsappGroupCampaignStats[]>
     }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>

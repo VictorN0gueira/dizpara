@@ -20,6 +20,13 @@ function validateEvoUrl(url: string): string {
   return url.replace(/\/$/, '')
 }
 
+// Participante de grupo, conforme retornado por fetchAllGroups com
+// getParticipants=true. `admin` costuma ser 'admin' | 'superadmin' | null/undefined.
+interface EvoGroupParticipant {
+  id?: string
+  admin?: string | null
+}
+
 // Formato de item de grupo esperado da Evolution API (varia entre versões,
 // por isso todos os campos são opcionais e tratados com fallback abaixo).
 interface EvoGroupItem {
@@ -29,9 +36,20 @@ interface EvoGroupItem {
   pictureUrl?: string
   profilePicUrl?: string
   size?: number
-  participants?: unknown[]
+  participants?: EvoGroupParticipant[]
   announce?: boolean
   isAnnounce?: boolean
+  desc?: string
+  description?: string
+  creation?: number | string
+  owner?: string
+  subjectOwner?: string
+  restrict?: boolean
+}
+
+interface GroupAdmin {
+  jid: string
+  is_super_admin: boolean
 }
 
 interface WhatsappGroupUpsertRow {
@@ -43,6 +61,11 @@ interface WhatsappGroupUpsertRow {
   participant_count: number | null
   is_announce: boolean
   last_synced_at: string
+  description: string | null
+  group_created_at: string | null
+  owner_jid: string | null
+  admins: GroupAdmin[]
+  is_restricted: boolean
 }
 
 // Extrai os campos de um grupo defensivamente — a Evolution API varia o
@@ -53,10 +76,22 @@ function extractGroup(item: EvoGroupItem, orgId: string, instanceId: string, now
 
   const name = item.subject ?? item.name ?? item.id ?? 'Grupo sem nome'
   const pictureUrl = item.pictureUrl ?? item.profilePicUrl ?? null
-  const participantCount = typeof item.size === 'number'
-    ? item.size
-    : (Array.isArray(item.participants) ? item.participants.length : null)
+  const participants = Array.isArray(item.participants) ? item.participants : []
+  const participantCount = typeof item.size === 'number' ? item.size : participants.length || null
   const isAnnounce = item.announce ?? item.isAnnounce ?? false
+  const description = item.desc ?? item.description ?? null
+  // `creation` vem em epoch-segundos, mas algumas versões/serializações da
+  // Evolution mandam como string — aceita ambos. Ausente/inválido → null
+  // (não quebra a linha).
+  const creationNum = typeof item.creation === 'string' ? Number(item.creation) : item.creation
+  const groupCreatedAt = typeof creationNum === 'number' && Number.isFinite(creationNum) && creationNum > 0
+    ? new Date(creationNum * 1000).toISOString()
+    : null
+  const ownerJid = item.owner ?? item.subjectOwner ?? null
+  const isRestricted = item.restrict ?? false
+  const admins: GroupAdmin[] = participants
+    .filter((p): p is EvoGroupParticipant & { id: string } => typeof p.id === 'string' && !!p.admin)
+    .map(p => ({ jid: p.id, is_super_admin: p.admin === 'superadmin' }))
 
   return {
     org_id: orgId,
@@ -67,6 +102,11 @@ function extractGroup(item: EvoGroupItem, orgId: string, instanceId: string, now
     participant_count: participantCount,
     is_announce: isAnnounce,
     last_synced_at: now,
+    description,
+    group_created_at: groupCreatedAt,
+    owner_jid: ownerJid,
+    admins,
+    is_restricted: isRestricted,
   }
 }
 
@@ -147,7 +187,10 @@ Deno.serve(async (req) => {
   let debugError = ''
 
   try {
-    const endpoint = `${evoUrl}/group/fetchAllGroups/${instanceName}?getParticipants=false`
+    // getParticipants=true: precisamos da lista de participantes para extrair
+    // os admins do grupo (usados no detalhe do grupo). Custo aceito — é uma
+    // única chamada, com o mesmo timeout e degradação graciosa já existentes.
+    const endpoint = `${evoUrl}/group/fetchAllGroups/${instanceName}?getParticipants=true`
     console.log(`[fetch-whatsapp-groups] GET ${endpoint} org=${profile.org_id} instance=${instanceName}`)
 
     const evoRes = await fetch(endpoint, {
