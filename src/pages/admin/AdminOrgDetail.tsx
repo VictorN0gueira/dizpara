@@ -81,6 +81,15 @@ interface EmailCfg {
   created_at: string
 }
 
+interface RefundHistoryEntry {
+  id: string
+  refund_amount_cents: number
+  card_fingerprint: string | null
+  stripe_refund_id: string
+  created_at: string
+  card_seen_elsewhere: boolean
+}
+
 interface AuditLogEntry {
   id: string
   created_at: string
@@ -173,6 +182,13 @@ export default function AdminOrgDetail() {
       const result = await adminRead<{ data: EmailCfg[] }>('get_org_email_configs', { org_id: orgId })
       return result.data ?? []
     },
+    enabled: !!orgId,
+    staleTime: 10_000,
+  })
+
+  const { data: refundHistory } = useQuery<{ refunds: RefundHistoryEntry[]; refund_exceptions_granted: number }>({
+    queryKey: ['admin-org-refunds', orgId],
+    queryFn: () => adminRead('get_org_refund_history', { org_id: orgId }),
     enabled: !!orgId,
     staleTime: 10_000,
   })
@@ -295,6 +311,16 @@ export default function AdminOrgDetail() {
   const resetWhatsappCampaignQuotaMutation = useMutation({
     mutationFn: () => adminCall('reset_whatsapp_campaign_quota', { org_id: orgId }),
     onSuccess: () => { toast.success('Cota de campanhas WhatsApp resetada'); invalidate() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const grantRefundExceptionMutation = useMutation({
+    mutationFn: () => adminCall('grant_refund_exception', { org_id: orgId }),
+    onSuccess: () => {
+      toast.success('Reembolso extra concedido')
+      invalidate()
+      qc.invalidateQueries({ queryKey: ['admin-org-refunds', orgId] })
+    },
     onError: (e: Error) => toast.error(e.message),
   })
 
@@ -499,6 +525,26 @@ export default function AdminOrgDetail() {
         </div>
       )}
 
+      {/* Banner: última ocorrência de cancelamento/reembolso desta org */}
+      {refundHistory && refundHistory.refunds.length > 0 && (() => {
+        const last = refundHistory.refunds[0]
+        return (
+          <div className="bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 rounded-2xl p-4 flex items-start gap-3">
+            <Warning size={18} weight="fill" className="text-purple-600 dark:text-purple-400 flex-shrink-0 mt-0.5" />
+            <div className="text-sm">
+              <p className="font-bold text-purple-800 dark:text-purple-300 mb-1">
+                Reembolso de {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(last.refund_amount_cents / 100)} emitido
+                em {new Date(last.created_at).toLocaleDateString('pt-BR')}
+              </p>
+              <p className="text-xs text-purple-700 dark:text-purple-300 leading-relaxed">
+                {refundHistory.refunds.length} reembolso(s) no histórico desta org.
+                {last.card_seen_elsewhere && ' O cartão usado aqui já recebeu reembolso em OUTRA org — revise antes de conceder exceção.'}
+              </p>
+            </div>
+          </div>
+        )
+      })()}
+
       {/* Plano + leads */}
       <div className="bg-card border rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b flex items-center justify-between gap-3">
@@ -622,6 +668,49 @@ export default function AdminOrgDetail() {
               </Button>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Histórico de reembolsos */}
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b flex items-center justify-between gap-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Histórico de reembolsos</p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => confirm({
+              title: 'Conceder reembolso extra?',
+              description: `${org.name} poderá receber mais 1 reembolso proporcional antes de ser tratada como reincidente. Esta ação é registrada na auditoria.`,
+              confirmLabel: 'Conceder',
+              onConfirm: () => grantRefundExceptionMutation.mutate(),
+            })}
+            disabled={grantRefundExceptionMutation.isPending}
+          >
+            {grantRefundExceptionMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
+            Conceder reembolso extra
+          </Button>
+        </div>
+        <div className="px-6 py-4">
+          <p className="text-xs text-muted-foreground mb-3">
+            Passes extras concedidos: <strong>{refundHistory?.refund_exceptions_granted ?? 0}</strong>
+          </p>
+          {!refundHistory || refundHistory.refunds.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nenhum reembolso emitido até agora.</p>
+          ) : (
+            <div className="space-y-2">
+              {refundHistory.refunds.map(r => (
+                <div key={r.id} className="flex items-center justify-between text-sm border-b last:border-b-0 py-2">
+                  <span>{new Date(r.created_at).toLocaleDateString('pt-BR')}</span>
+                  <span className="font-semibold">
+                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(r.refund_amount_cents / 100)}
+                  </span>
+                  {r.card_seen_elsewhere && (
+                    <span className="text-xs text-red-600 dark:text-red-400 font-medium">Cartão visto em outra org</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
