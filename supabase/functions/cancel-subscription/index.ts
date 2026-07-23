@@ -10,6 +10,12 @@ const PLAN_LIMITS: Record<string, number> = {
   business: 15000,
 }
 
+// Janela mínima sem reembolso, contada do início do ciclo atual (migration
+// 280). Cancela normalmente, só não reembolsa — cobre o golpe de "assinar,
+// drenar tudo em 1 dia, cancelar" mesmo se a fórmula de uso tiver algum
+// edge case (camada de segurança bruta, independente de leitura de cota).
+const MIN_WINDOW_DAYS = 2
+
 Deno.serve(async (req) => {
   const cors = corsApp(req)
   const json = (body: unknown, status = 200) =>
@@ -42,17 +48,75 @@ Deno.serve(async (req) => {
     .single()
   if (!profile) return json({ error: 'Perfil não encontrado' }, 404)
   if (!['owner', 'admin'].includes(profile.role)) {
-    return json({ error: 'Apenas administradores podem cancelar a assinatura' }, 403)
+    return json({ error: 'Apenas administradores podem gerenciar a assinatura' }, 403)
+  }
+
+  // Ação: 'cancel' (padrão, corpo vazio como sempre foi) ou 'reactivate'
+  // (desfaz um cancelamento agendado pro fim do ciclo).
+  let requestedAction: 'cancel' | 'reactivate' = 'cancel'
+  try {
+    const body = await req.json()
+    if (body?.action === 'reactivate') requestedAction = 'reactivate'
+  } catch {
+    // corpo vazio — mantém 'cancel', comportamento padrão de sempre
   }
 
   const { data: subscription } = await supabase
     .from('subscriptions')
-    .select('stripe_subscription_id, stripe_customer_id, status, current_period_end')
+    .select('stripe_subscription_id, stripe_customer_id, status, current_period_end, cancel_at_period_end')
     .eq('org_id', profile.org_id)
     .single()
 
   if (!subscription?.stripe_subscription_id) {
     return json({ error: 'Nenhuma assinatura ativa encontrada' }, 400)
+  }
+
+  // ── Ação: reativar cancelamento agendado ─────────────────────────────────
+  if (requestedAction === 'reactivate') {
+    if (!subscription.cancel_at_period_end) {
+      return json({ error: 'Não há cancelamento agendado pra desfazer' }, 400)
+    }
+    if (subscription.stripe_subscription_id.startsWith('admin_trial_') ||
+        subscription.stripe_subscription_id.startsWith('admin_grant_')) {
+      return json({ error: 'Assinaturas concedidas pelo suporte não têm cancelamento agendado' }, 400)
+    }
+    try {
+      const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
+      await stripe.subscriptions.update(subscription.stripe_subscription_id, { cancel_at_period_end: false })
+    } catch (err) {
+      console.error('[cancel-subscription] erro ao reativar:', err)
+      return json({ error: 'Erro ao reativar assinatura. Tente novamente.' }, 500)
+    }
+    await supabase.from('subscriptions')
+      .update({ cancel_at_period_end: false })
+      .eq('org_id', profile.org_id)
+    await supabase.rpc('log_org_event', {
+      p_org_id:      profile.org_id,
+      p_actor_id:    user.id,
+      p_event_type:  'subscription_reactivated',
+      p_entity_name: 'Assinatura',
+      p_metadata:    {},
+    })
+    return json({ reactivated: true })
+  }
+
+  // ── Ação: cancelar (padrão) ───────────────────────────────────────────────
+
+  // Já agendado pra cancelar no fim do ciclo (reincidente que clicou de novo
+  // em "cancelar") — responde com o estado atual sem chamar o Stripe outra vez.
+  if (subscription.cancel_at_period_end) {
+    return json({
+      canceled: false,
+      scheduled: true,
+      cancel_at: subscription.current_period_end,
+      refund_amount_cents: 0,
+      refund_amount_brl: 0,
+      refund_id: null,
+      days_remaining: subscription.current_period_end
+        ? Math.max(0, Math.ceil((new Date(subscription.current_period_end).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+        : 0,
+      reason: 'reincident',
+    })
   }
 
   if (subscription.status === 'canceled' || subscription.status === 'canceling') {
@@ -80,6 +144,7 @@ Deno.serve(async (req) => {
       refund_amount_brl: 0,
       refund_id: null,
       days_remaining: 0,
+      reason: null,
     })
   }
 
@@ -88,7 +153,9 @@ Deno.serve(async (req) => {
   const originalStatus = subscription.status
 
   // Marcar como "canceling" atomicamente antes de chamar o Stripe.
-  // Previne que duas requisições simultâneas emitam dois reembolsos.
+  // Previne que duas requisições simultâneas emitam dois reembolsos E que a
+  // checagem de reincidência (abaixo) corra 2x em paralelo pra mesma org antes
+  // de qualquer uma escrever em subscription_refunds — o lock cobre as duas.
   // canceling_since permite roubar locks expirados (crash após adquirir o lock).
   const lockNow = new Date().toISOString()
   const { count: freshLockCount } = await supabase
@@ -114,20 +181,22 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Busca a subscription no Stripe para obter o período e último pagamento.
-  // CRÍTICO: Qualquer falha aqui (secret ausente, outage, timeout) reverteria o
-  // lock 'canceling' sem este try-catch, deixando a org permanentemente bloqueada.
-  // A construção do cliente Stripe entra no mesmo try — um throw síncrono do SDK
-  // (ex.: secret ausente/inválida) não deve escapar sem reverter o lock.
-  let stripeSub: Stripe.Subscription & { latest_invoice?: (Stripe.Invoice & { payment_intent: Stripe.PaymentIntent | null }) | null }
+  // Busca a subscription no Stripe para obter o período, último pagamento e o
+  // método de pagamento (pra fingerprint do cartão — regra de reincidência).
+  // CRÍTICO: Qualquer falha aqui reverteria o lock 'canceling' sem este
+  // try-catch, deixando a org permanentemente bloqueada.
+  let stripeSub: Stripe.Subscription & {
+    latest_invoice?: (Stripe.Invoice & {
+      payment_intent: (Stripe.PaymentIntent & { payment_method: Stripe.PaymentMethod | null }) | null
+    }) | null
+  }
   let stripe: Stripe
   try {
     stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
     stripeSub = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id, {
-      expand: ['latest_invoice.payment_intent'],
+      expand: ['latest_invoice.payment_intent.payment_method'],
     }) as typeof stripeSub
   } catch (retrieveErr) {
-    // Revert lock — restaura status original (não necessariamente 'active')
     await supabase.from('subscriptions')
       .update({ status: originalStatus })
       .eq('org_id', profile.org_id)
@@ -142,23 +211,102 @@ Deno.serve(async (req) => {
 
   const totalMs = periodEnd - periodStart
   const remainingMs = Math.max(0, periodEnd - now)
-  const proportion = totalMs > 0 ? remainingMs / totalMs : 0
+  const timeFraction = totalMs > 0 ? remainingMs / totalMs : 0
 
-  // Valor pago na última fatura
   const latestInvoice = stripeSub.latest_invoice
   const amountPaid = latestInvoice?.amount_paid ?? 0
   const paymentIntentId = latestInvoice?.payment_intent?.id ?? null
+  const paymentMethod = latestInvoice?.payment_intent?.payment_method ?? null
+  const cardFingerprint = paymentMethod?.type === 'card' ? (paymentMethod.card?.fingerprint ?? null) : null
 
-  // Calcula reembolso proporcional (em centavos)
-  const refundAmountCents = Math.round(amountPaid * proportion)
+  // ── Regra 1: reincidência (vitalícia, por org OU por cartão) ─────────────
+  const { count: orgRefundCount } = await supabase
+    .from('subscription_refunds')
+    .select('*', { count: 'exact', head: true })
+    .eq('org_id', profile.org_id)
 
-  let refundId: string | null = null
+  let cardRefundCount = 0
+  if (cardFingerprint) {
+    const { count } = await supabase
+      .from('subscription_refunds')
+      .select('*', { count: 'exact', head: true })
+      .eq('card_fingerprint', cardFingerprint)
+    cardRefundCount = count ?? 0
+  }
+  const priorRefundCount = Math.max(orgRefundCount ?? 0, cardRefundCount)
+
+  const { data: orgRow } = await supabase
+    .from('organizations')
+    .select('refund_exceptions_granted, leads_used, leads_limit, whatsapp_campaigns_used, whatsapp_campaign_limit')
+    .eq('id', profile.org_id)
+    .single()
+
+  const allowedFreeRefunds = 1 + (orgRow?.refund_exceptions_granted ?? 0)
+  const isReincident = priorRefundCount >= allowedFreeRefunds
+
+  if (isReincident) {
+    try {
+      await stripe.subscriptions.update(subscription.stripe_subscription_id, { cancel_at_period_end: true })
+    } catch (updateErr) {
+      await supabase.from('subscriptions')
+        .update({ status: originalStatus })
+        .eq('org_id', profile.org_id)
+        .eq('status', 'canceling')
+      console.error('[cancel-subscription] erro ao agendar cancelamento (reincidente) — lock revertido:', updateErr)
+      return json({ error: 'Erro ao processar cancelamento. Tente novamente.' }, 500)
+    }
+
+    await supabase.from('subscriptions').update({
+      status: originalStatus,
+      cancel_at_period_end: true,
+      last_cancel_refund_amount_cents: 0,
+      last_cancel_refund_reason: 'reincident',
+    }).eq('org_id', profile.org_id)
+
+    await supabase.rpc('log_org_event', {
+      p_org_id:      profile.org_id,
+      p_actor_id:    user.id,
+      p_event_type:  'subscription_cancel_requested',
+      p_entity_name: 'Assinatura',
+      p_metadata:    { reason: 'reincident', refund_amount_cents: 0, prior_refund_count: priorRefundCount },
+    })
+
+    return json({
+      canceled: false,
+      scheduled: true,
+      cancel_at: new Date(periodEnd).toISOString(),
+      refund_amount_cents: 0,
+      refund_amount_brl: 0,
+      refund_id: null,
+      days_remaining: Math.ceil(remainingMs / (1000 * 60 * 60 * 24)),
+      reason: 'reincident',
+    })
+  }
+
+  // ── Regra 2: janela mínima de 2 dias ──────────────────────────────────────
+  const daysSinceCycleStart = (now - periodStart) / (1000 * 60 * 60 * 24)
+  const withinMinWindow = daysSinceCycleStart < MIN_WINDOW_DAYS
+
+  // ── Regra 3: fórmula tempo × uso — o que for mais restritivo (só fora da janela) ──
+  let finalFraction = 0
+  if (!withinMinWindow) {
+    const leadsLimit = orgRow?.leads_limit ?? 0
+    const leadsUsed = orgRow?.leads_used ?? 0
+    const waLimit = orgRow?.whatsapp_campaign_limit ?? 0
+    const waUsed = orgRow?.whatsapp_campaigns_used ?? 0
+    const leadsFraction = leadsLimit > 0 ? leadsUsed / leadsLimit : 0
+    const waFraction = waLimit > 0 ? waUsed / waLimit : 0
+    const usageFraction = Math.max(leadsFraction, waFraction)
+    const quotaAvailFraction = Math.max(0, 1 - usageFraction)
+    finalFraction = Math.min(timeFraction, quotaAvailFraction)
+  }
+
+  const refundAmountCents = Math.round(amountPaid * finalFraction)
 
   // ── Passo 1: cancela no Stripe (operação crítica, reversível se falhar) ──────
   try {
     await stripe.subscriptions.cancel(subscription.stripe_subscription_id)
   } catch (cancelErr) {
-    // Cancelamento falhou — subscription ainda ativa no Stripe, podemos reverter.
     await supabase.from('subscriptions')
       .update({ status: originalStatus })
       .eq('org_id', profile.org_id)
@@ -167,11 +315,8 @@ Deno.serve(async (req) => {
     return json({ error: 'Erro ao processar cancelamento. Tente novamente.' }, 500)
   }
 
-  // ── Passo 2: emite reembolso proporcional (best-effort — não reverte o cancel) ──
-  // IMPORTANTE: Se o reembolso falhar aqui, a subscription JÁ está cancelada no Stripe.
-  // NÃO revertemos o status para originalStatus (o Stripe enviará customer.subscription.deleted
-  // que reconcilia o banco). O reembolso pode ser tentado novamente pelo admin via
-  // painel Stripe. Logamos o erro para visibilidade operacional.
+  // ── Passo 2: emite reembolso (best-effort — não reverte o cancel) ──────────
+  let refundId: string | null = null
   if (refundAmountCents > 0 && paymentIntentId) {
     try {
       const existingRefunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 1 })
@@ -185,18 +330,27 @@ Deno.serve(async (req) => {
         refundId = refund.id
       }
     } catch (refundErr) {
-      // Reembolso falhou mas cancelamento foi confirmado — não revertemos.
-      // Admin deve emitir o reembolso manualmente no painel Stripe.
       console.error('[cancel-subscription] reembolso falhou após cancelamento confirmado:', refundErr)
-      // Continua para atualizar o banco e retornar sucesso (sem reembolso)
     }
   } else if (refundAmountCents > 0 && !paymentIntentId) {
-    // Fatura sem payment_intent (open, pagamento externo, trial recente) — reembolso não processado.
-    // Nunca retornar amount > 0 ao frontend quando o reembolso não foi emitido.
     console.warn('[cancel-subscription] reembolso calculado mas paymentIntentId ausente', {
       org_id: profile.org_id,
       refundAmountCents,
       stripe_subscription_id: subscription.stripe_subscription_id,
+    })
+  }
+
+  const processedRefundCents = refundId ? refundAmountCents : 0
+  const finalReason: 'minimum_window' | 'no_refund_due' | null =
+    withinMinWindow ? 'minimum_window' : (processedRefundCents === 0 ? 'no_refund_due' : null)
+
+  if (processedRefundCents > 0 && refundId) {
+    await supabase.from('subscription_refunds').insert({
+      org_id: profile.org_id,
+      stripe_customer_id: subscription.stripe_customer_id,
+      card_fingerprint: cardFingerprint,
+      refund_amount_cents: processedRefundCents,
+      stripe_refund_id: refundId,
     })
   }
 
@@ -206,6 +360,8 @@ Deno.serve(async (req) => {
     status: 'canceled',
     grace_period_end: null,
     cancel_at_period_end: false,
+    last_cancel_refund_amount_cents: processedRefundCents,
+    last_cancel_refund_reason: finalReason,
   }).eq('org_id', profile.org_id)
 
   await supabase.from('organizations').update({
@@ -213,12 +369,20 @@ Deno.serve(async (req) => {
     leads_limit: PLAN_LIMITS['basico'],
   }).eq('id', profile.org_id)
 
-  const processedRefundCents = refundId ? refundAmountCents : 0
+  await supabase.rpc('log_org_event', {
+    p_org_id:      profile.org_id,
+    p_actor_id:    user.id,
+    p_event_type:  'subscription_cancel_requested',
+    p_entity_name: 'Assinatura',
+    p_metadata:    { reason: finalReason, refund_amount_cents: processedRefundCents, prior_refund_count: priorRefundCount },
+  })
+
   return json({
     canceled: true,
     refund_amount_cents: processedRefundCents,
     refund_amount_brl: processedRefundCents / 100,
     refund_id: refundId,
     days_remaining: Math.ceil(remainingMs / (1000 * 60 * 60 * 24)),
+    reason: finalReason,
   })
 })
