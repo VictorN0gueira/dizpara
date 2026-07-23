@@ -213,13 +213,33 @@ export function renewalTemplate(opts: {
 export function cancellationTemplate(opts: {
   userName: string
   plan: string
+  refundAmountBrl?: number
+  refundReason?: 'reincident' | 'minimum_window' | 'no_refund_due' | null
 }): { subject: string; html: string } {
   const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const refundAmountBrl = opts.refundAmountBrl ?? 0
+  const hasRefund = refundAmountBrl > 0
+
+  const noRefundText = opts.refundReason === 'reincident'
+    ? 'Sem reembolso proporcional nesta assinatura — o reembolso proporcional já foi utilizado anteriormente nesta conta.'
+    : opts.refundReason === 'minimum_window'
+      ? 'Sem reembolso proporcional — cancelamento dentro dos primeiros dias do ciclo atual.'
+      : 'Sem reembolso proporcional neste ciclo.'
+
+  const refundBlockHtml = hasRefund
+    ? `<p style="margin:0;color:#166534;font-size:16px;font-weight:800">Reembolso proporcional: R$ ${refundAmountBrl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
+       <p style="margin:4px 0 0;color:#15803d;font-size:12px">Creditado no seu cartão em até 5 dias úteis.</p>`
+    : `<p style="margin:0;color:#92400e;font-size:13px">${noRefundText}</p>`
 
   const body = `
     <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
       Olá <strong>${escapeHtml(opts.userName)}</strong>. Confirmamos o cancelamento da sua assinatura do plano <strong>${planLabel}</strong>. Seu acesso aos recursos pagos foi encerrado.
     </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:${hasRefund ? '#f0fdf4' : '#fef3c7'};border:1px solid ${hasRefund ? '#bbf7d0' : '#fde68a'};border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        ${refundBlockHtml}
+      </td></tr>
+    </table>
     <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3f2;border:1px solid #fecdca;border-radius:12px;margin:0 0 24px">
       <tr><td style="padding:18px 22px">
         <p style="margin:0;color:#b42318;font-size:14px;font-weight:700">O que acontece agora</p>
