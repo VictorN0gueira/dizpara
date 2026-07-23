@@ -8,6 +8,7 @@ const CORS = {
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? ''
+const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 
 interface ScheduledSearch {
   id: string
@@ -84,11 +85,16 @@ Deno.serve(async (req: Request) => {
         // consultas com paginação) pode passar de 55s em alvos grandes. Abortar cedo
         // descolaria a contagem (collect-leads seguiria inserindo + consumindo cota do
         // lado dele enquanto aqui marcaríamos falha). Alinhado ao run-radar-scans.
+        // X-Internal-Token é o que faz collect-leads reconhecer isto como chamada
+        // de serviço e usar org_id do body — sem ele, cai no modo "usuário" e tenta
+        // supabase.auth.getUser(SERVICE_KEY), que falha com Unauthorized (mesmo bug
+        // corrigido em run-radar-scans).
         const res = await fetch(`${SUPABASE_URL}/functions/v1/collect-leads`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${SERVICE_KEY}`,
+            'X-Internal-Token': INTERNAL_FUNCTION_TOKEN,
           },
           body: JSON.stringify({
             org_id: s.org_id,
