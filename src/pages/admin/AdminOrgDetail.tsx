@@ -192,6 +192,26 @@ export default function AdminOrgDetail() {
     return () => { supabase.removeChannel(ch) }
   }, [orgId, qc])
 
+  // Realtime — mantém leads/plano/cota de campanhas WhatsApp em tempo real
+  // sem depender só de invalidateQueries no onSuccess da mutation (que não
+  // cobre alterações vindas de outras fontes, ex.: disparo de campanha
+  // consumindo a cota, ou webhook do Stripe mudando o plano).
+  useEffect(() => {
+    if (!orgId) return
+    const ch = supabase
+      .channel(`admin-org-rt-${orgId}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'organizations', filter: `id=eq.${orgId}` }, (payload) => {
+        qc.setQueryData(['admin-org', orgId], (prev: OrgDetail | null | undefined) =>
+          prev ? { ...prev, ...(payload.new as Partial<OrgDetail>) } : prev
+        )
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'subscriptions', filter: `org_id=eq.${orgId}` }, (payload) => {
+        qc.setQueryData(['admin-org-sub', orgId], payload.eventType === 'DELETE' ? null : (payload.new as SubDetail))
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [orgId, qc])
+
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['admin-org', orgId] })
     qc.invalidateQueries({ queryKey: ['admin-org-sub', orgId] })
