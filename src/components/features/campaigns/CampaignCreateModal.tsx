@@ -104,6 +104,10 @@ export interface CampaignPrefill {
   campaign_type?: CampaignType
   initialLeadIds?: string[]
   existingSteps?: SequenceStep[]
+  // Pré-seleciona grupo(s) de WhatsApp como destinatário e já abre no modo
+  // "Disparar para grupos de WhatsApp" — usado pelo botão "Disparar" nas
+  // telas de Grupos WhatsApp (lista e detalhe). Requer campaign_type='marketing'.
+  initialWaGroups?: { id: string; jid: string; name: string }[]
 }
 
 const VARIABLES: { tag: string; label: string; desc: string; leadOnly?: boolean }[] = [
@@ -447,10 +451,15 @@ export function CampaignCreateModal({
   onClose,
   onSuccess,
   prefill,
+  fullScreen,
 }: {
   onClose: () => void
   onSuccess: () => void
   prefill?: CampaignPrefill
+  // Abre o modal ocupando quase toda a viewport em vez do diálogo centralizado
+  // padrão — usado quando o disparo já vem com contexto definido (ex: botão
+  // "Disparar" de um grupo específico), pra dar mais espaço de trabalho.
+  fullScreen?: boolean
 }) {
   const { org, canUseWhatsApp, plan, profile } = useOrg()
   const [step, setStep] = useState(0)
@@ -491,9 +500,13 @@ export function CampaignCreateModal({
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
   // Grupos de WhatsApp selecionados como destinatário, chaveados pelo id da linha
   // whatsapp_groups (não pelo jid) — guarda jid+name para persistir em campaign_recipients.
-  const [selectedWaGroups, setSelectedWaGroups] = useState<Map<string, { jid: string; name: string }>>(new Map())
+  const [selectedWaGroups, setSelectedWaGroups] = useState<Map<string, { jid: string; name: string }>>(
+    () => new Map((prefill?.initialWaGroups ?? []).map(g => [g.id, { jid: g.jid, name: g.name }]))
+  )
   const [mentionAllGroups, setMentionAllGroups] = useState(false)
-  const [recipientMode, setRecipientMode] = useState<'leads' | 'groups' | 'smart_list' | 'whatsapp_groups'>('leads')
+  const [recipientMode, setRecipientMode] = useState<'leads' | 'groups' | 'smart_list' | 'whatsapp_groups'>(
+    prefill?.initialWaGroups?.length ? 'whatsapp_groups' : 'leads'
+  )
   const [smartListId, setSmartListId] = useState<string>('')
   const [smartListLoading, setSmartListLoading] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -1543,7 +1556,8 @@ export function CampaignCreateModal({
 
   // Wider modal when step 1 + whatsapp (to accommodate phone preview)
   const showPhonePreview = step === 1 && channel === 'whatsapp'
-  const modalMaxW = showPhonePreview ? 'max-w-[980px]' : 'max-w-[780px]'
+  const modalMaxW = fullScreen ? 'max-w-none' : (showPhonePreview ? 'max-w-[980px]' : 'max-w-[780px]')
+  const modalHeight = fullScreen ? 'h-[calc(100%-2rem)]' : 'max-h-[90dvh]'
 
   return (
     <>
@@ -1611,7 +1625,7 @@ export function CampaignCreateModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
-      <div className={`relative flex w-[calc(100%-2rem)] ${modalMaxW} max-h-[90dvh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in transition-all duration-300`}>
+      <div className={`relative flex w-[calc(100%-2rem)] ${modalMaxW} ${modalHeight} rounded-3xl shadow-2xl overflow-hidden animate-scale-in transition-all duration-300`}>
 
         {/* ── Left Panel ── */}
         <div

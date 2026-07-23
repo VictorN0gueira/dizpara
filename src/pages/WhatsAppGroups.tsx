@@ -252,6 +252,63 @@ export default function WhatsAppGroupsPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
+  // Realtime: catálogo de grupos (favoritado/sincronizado por outro membro da
+  // equipe) e contador de campanhas (novo disparo pra grupo em outra aba/sessão).
+  useEffect(() => {
+    if (!org?.id || !activeInstanceId) return
+    const channel = supabase
+      .channel(`whatsapp-groups-${org.id}-${activeInstanceId}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'whatsapp_groups',
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        const updated = payload.new as DbWhatsappGroup
+        qc.setQueryData<DbWhatsappGroup[]>(['whatsapp-groups', activeInstanceId], old =>
+          old ? old.map(g => g.id === updated.id ? { ...g, ...updated } : g) : old
+        )
+      })
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'whatsapp_groups',
+        filter: `org_id=eq.${org.id}`,
+      }, () => {
+        qc.invalidateQueries({ queryKey: ['whatsapp-groups', activeInstanceId] })
+      })
+      .on('postgres_changes', {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'whatsapp_groups',
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        const deletedId = (payload.old as { id?: string }).id
+        if (!deletedId) return
+        qc.setQueryData<DbWhatsappGroup[]>(['whatsapp-groups', activeInstanceId], old =>
+          old ? old.filter(g => g.id !== deletedId) : old
+        )
+      })
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'campaign_recipients',
+        filter: 'recipient_type=eq.wa_group',
+      }, () => {
+        qc.invalidateQueries({ queryKey: ['whatsapp-group-stats', activeInstanceId] })
+      })
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'campaign_recipients',
+        filter: 'recipient_type=eq.wa_group',
+      }, () => {
+        qc.invalidateQueries({ queryKey: ['whatsapp-group-stats', activeInstanceId] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, activeInstanceId, qc])
+
   // Busca → filtro rápido → ordenação, tudo client-side (dados já carregados).
   const filteredSorted = useMemo(() => {
     let list = groups
@@ -469,7 +526,13 @@ export default function WhatsAppGroupsPage() {
 
       {quickSendGroup && (
         <CampaignCreateModal
-          prefill={{ channel: 'whatsapp', whatsapp_instance_id: quickSendGroup.instance_id }}
+          fullScreen
+          prefill={{
+            channel: 'whatsapp',
+            whatsapp_instance_id: quickSendGroup.instance_id,
+            campaign_type: 'marketing',
+            initialWaGroups: [{ id: quickSendGroup.id, jid: quickSendGroup.group_jid, name: quickSendGroup.name }],
+          }}
           onClose={() => setQuickSendGroup(null)}
           onSuccess={() => {
             qc.invalidateQueries({ queryKey: ['whatsapp-group-stats', activeInstanceId] })

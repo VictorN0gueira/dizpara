@@ -98,6 +98,45 @@ export default function WhatsAppGroupDetailPage() {
   const totalCount = campaignsData?.count ?? 0
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
+  // Realtime: favorito/participantes/link de convite atualizados por outro
+  // membro da equipe, e novos disparos de campanha pra este grupo específico.
+  useEffect(() => {
+    if (!id || !group?.group_jid) return
+    const channel = supabase
+      .channel(`whatsapp-group-detail-${id}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'whatsapp_groups',
+        filter: `id=eq.${id}`,
+      }, (payload) => {
+        const updated = payload.new as DbWhatsappGroup
+        qc.setQueryData<DbWhatsappGroup>(['whatsapp-group', id], old =>
+          old ? { ...old, ...updated } : old
+        )
+      })
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'campaign_recipients',
+        filter: `group_jid=eq.${group.group_jid}`,
+      }, () => {
+        qc.invalidateQueries({ queryKey: ['whatsapp-group-campaigns', group.group_jid] })
+        qc.invalidateQueries({ queryKey: ['whatsapp-group-stats', group.instance_id] })
+      })
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'campaign_recipients',
+        filter: `group_jid=eq.${group.group_jid}`,
+      }, () => {
+        qc.invalidateQueries({ queryKey: ['whatsapp-group-campaigns', group.group_jid] })
+        qc.invalidateQueries({ queryKey: ['whatsapp-group-stats', group.instance_id] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [id, group?.group_jid, group?.instance_id, qc])
+
   const favoriteMutation = useMutation({
     mutationFn: async () => {
       if (!group) return
@@ -395,7 +434,13 @@ export default function WhatsAppGroupDetailPage() {
 
       {showCreate && (
         <CampaignCreateModal
-          prefill={{ channel: 'whatsapp', whatsapp_instance_id: group.instance_id }}
+          fullScreen
+          prefill={{
+            channel: 'whatsapp',
+            whatsapp_instance_id: group.instance_id,
+            campaign_type: 'marketing',
+            initialWaGroups: [{ id: group.id, jid: group.group_jid, name: group.name }],
+          }}
           onClose={() => setShowCreate(false)}
           onSuccess={() => {
             qc.invalidateQueries({ queryKey: ['whatsapp-group-campaigns', group.group_jid] })

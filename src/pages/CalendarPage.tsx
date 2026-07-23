@@ -6,7 +6,7 @@ import {
   EnvelopeSimple, WhatsappLogo,
   CalendarBlank, MegaphoneSimple,
   CheckCircle, Clock, ArrowClockwise, XCircle,
-  Plus, VideoCamera, FileText,
+  Plus, VideoCamera, FileText, UsersThree,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -130,6 +130,27 @@ export default function CalendarPage() {
     enabled: !!org?.id,
   })
 
+  // IDs de campanha com destinatário de GRUPO de WhatsApp — usado só pra
+  // diferenciar visualmente no calendário. RLS já restringe campaign_recipients
+  // à org do usuário (via join com campaigns), sem precisar filtrar org_id aqui.
+  const { data: groupRecipientRows = [] } = useQuery<{ campaign_id: string }[]>({
+    queryKey: ['campaigns-calendar-group-flags', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaign_recipients')
+        .select('campaign_id')
+        .eq('recipient_type', 'wa_group')
+        .limit(5000)
+      if (error) throw error
+      return (data ?? []) as { campaign_id: string }[]
+    },
+    enabled: !!org?.id,
+  })
+  const groupCampaignIds = useMemo(
+    () => new Set(groupRecipientRows.map(r => r.campaign_id)),
+    [groupRecipientRows],
+  )
+
   const monthStart = `${year}-${String(month + 1).padStart(2, '0')}-01`
   const monthEnd   = `${year}-${String(month + 1).padStart(2, '0')}-${String(new Date(year, month + 1, 0).getDate()).padStart(2, '0')}`
 
@@ -189,6 +210,56 @@ export default function CalendarPage() {
 
   // Reseta tab do painel ao trocar data selecionada
   useEffect(() => { setPanelTab('all') }, [selectedDate])
+
+  // Realtime: mantém o calendário sincronizado com campanhas criadas/atualizadas/
+  // excluídas por qualquer membro da equipe, e com o badge de "destino grupo".
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel(`calendar-${org.id}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'campaigns',
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        const updated = payload.new as CalendarCampaign
+        qc.setQueryData<CalendarCampaign[]>(['campaigns-calendar', org.id], old =>
+          old ? old.map(c => c.id === updated.id ? { ...c, ...updated } : c) : old
+        )
+      })
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'campaigns',
+        filter: `org_id=eq.${org.id}`,
+      }, () => {
+        qc.invalidateQueries({ queryKey: ['campaigns-calendar', org.id] })
+      })
+      .on('postgres_changes', {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'campaigns',
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        const deletedId = (payload.old as { id?: string }).id
+        if (!deletedId) return
+        qc.setQueryData<CalendarCampaign[]>(['campaigns-calendar', org.id], old =>
+          old ? old.filter(c => c.id !== deletedId) : old
+        )
+      })
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'campaign_recipients',
+        filter: 'recipient_type=eq.wa_group',
+      }, () => {
+        // Recipient de grupo novo — reconsulta o Set de IDs pra atualizar o badge
+        qc.invalidateQueries({ queryKey: ['campaigns-calendar-group-flags', org.id] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, qc])
 
   // Navegação por teclado: ← → mudam mês, Esc fecha painel
   useEffect(() => {
@@ -409,6 +480,11 @@ export default function CalendarPage() {
                               ? <EnvelopeSimple size={8} weight="fill" className="flex-shrink-0 text-brand-blue" />
                               : <WhatsappLogo   size={8} weight="fill" className="flex-shrink-0 text-green-600" />
                             }
+                            {groupCampaignIds.has(c.id) && (
+                              <span title="Disparo para grupo de WhatsApp">
+                                <UsersThree size={8} weight="fill" className="flex-shrink-0 text-purple-500" />
+                              </span>
+                            )}
                             <span className="truncate flex-1 text-foreground/80">{c.name}</span>
                             {time && <span className="flex-shrink-0 text-muted-foreground font-mono">{time}</span>}
                           </div>
@@ -546,9 +622,16 @@ export default function CalendarPage() {
                                 {preview}
                               </p>
                             )}
-                            <span className={`flex items-center gap-1 text-[10px] font-medium mt-0.5 ${sm.color}`}>
-                              {sm.icon} {sm.label}
-                            </span>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span className={`flex items-center gap-1 text-[10px] font-medium ${sm.color}`}>
+                                {sm.icon} {sm.label}
+                              </span>
+                              {groupCampaignIds.has(c.id) && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-600 dark:text-purple-400 bg-purple-100 dark:bg-purple-950/40 px-1.5 py-0.5 rounded-full">
+                                  <UsersThree size={10} weight="fill" /> Grupo
+                                </span>
+                              )}
+                            </div>
                             {c.total_recipients > 0 && (
                               <div className="mt-2">
                                 <div className="flex items-center justify-between mb-1">

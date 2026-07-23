@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -161,6 +161,59 @@ export default function SmartListsPage() {
     onSuccess: () => { invalidateSmartLists(qc); toast.success('Lista excluída') },
     onError: () => toast.error('Erro ao excluir'),
   })
+
+  // Realtime: smart lists criadas/editadas/excluídas por outro membro da
+  // equipe, e contadores de lead recalculados quando QUALQUER lead da org
+  // muda (novo lead, status, tags, etc. — qualquer um pode afetar qualquer
+  // filtro de smart list, então invalida todos os contadores de uma vez).
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel(`smart-lists-${org.id}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'smart_lists',
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        const updated = payload.new as DbSmartList
+        qc.setQueryData<DbSmartList[]>(['smart-lists', org.id], old =>
+          old ? old.map(l => l.id === updated.id ? { ...l, ...updated } : l) : old
+        )
+      })
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'smart_lists',
+        filter: `org_id=eq.${org.id}`,
+      }, () => {
+        qc.invalidateQueries({ queryKey: ['smart-lists', org.id] })
+      })
+      .on('postgres_changes', {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'smart_lists',
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        const deletedId = (payload.old as { id?: string }).id
+        if (!deletedId) return
+        qc.setQueryData<DbSmartList[]>(['smart-lists', org.id], old =>
+          old ? old.filter(l => l.id !== deletedId) : old
+        )
+      })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'leads',
+        filter: `org_id=eq.${org.id}`,
+      }, () => {
+        // Qualquer alteração em leads pode mudar o resultado de qualquer
+        // filtro — invalida todos os contadores (prefixo do query key).
+        qc.invalidateQueries({ queryKey: ['smart-list-count'] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, qc])
 
   function openNew() { setEditing(null); setShowEditor(true) }
   function openEdit(list: DbSmartList) { setEditing(list); setShowEditor(true) }
