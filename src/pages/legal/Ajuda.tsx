@@ -175,6 +175,8 @@ const SECTIONS: Section[] = [
                     ['Campanhas para grupos de WhatsApp', '—', '✓', '✓', '✓'],
                     ['Instâncias WhatsApp', '—', '1', '3', '5+'],
                     ['Qualificação com IA', '—', '✓', '✓', '✓'],
+                    ['Agendamento de campanhas', '—', '✓', '✓', '✓'],
+                    ['Gerar mensagens com IA', '—', '✓', '✓', '✓'],
                     ['Membros da equipe', '1', '3', '10', 'Ilimitados'],
                     ['Pipeline Kanban', '✓', '✓', '✓', '✓'],
                     ['Fluxos PLUS (automações)', '1', '5', '10', '25'],

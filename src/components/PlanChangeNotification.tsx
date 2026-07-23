@@ -43,6 +43,8 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
     { icon: Broadcast,      text: 'Radar de Oportunidades: 3 monitores' },
     { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
     { icon: Sparkle,        text: '100 qualificações automáticas por semana' },
+    { icon: CalendarBlank,  text: 'Agendamento de campanhas' },
+    { icon: Sparkle,        text: 'Gerar mensagens com IA' },
     { icon: ChartBar,       text: '5 formulários de captura' },
   ],
   pro: [
@@ -52,9 +54,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
     { icon: WhatsappLogo,   text: '3 conexões WhatsApp' },
     { icon: MegaphoneSimple, text: '150 campanhas de WhatsApp/mês' },
     { icon: ChatsCircle,    text: 'Campanhas para grupos de WhatsApp' },
-    { icon: Sparkle,        text: 'Gerar mensagens com IA' },
     { icon: Sparkle,        text: 'Qualificação automática de leads por IA' },
-    { icon: CalendarBlank,  text: 'Agendamento de campanhas' },
     { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
   ],
   business: [
@@ -83,14 +83,14 @@ const DOWNGRADE_LOST: Record<Plan, { icon: React.ElementType; text: string }[]> 
     { icon: Broadcast,      text: 'Radar reduz para 1 monitor' },
     { icon: EnvelopeSimple, text: 'Reduz para 1 conta de e-mail' },
     { icon: Sparkle,        text: 'Qualificação automática por IA (removida)' },
+    { icon: CalendarBlank,  text: 'Agendamento de campanhas (removido)' },
+    { icon: Sparkle,        text: 'Gerar mensagens com IA (removido)' },
     { icon: ChartBar,       text: 'Reduz para 1 formulário de captura' },
   ],
   pro: [
     { icon: MapPin,        text: 'Limite de leads reduzido' },
     { icon: Broadcast,     text: 'Radar reduz para 3 monitores' },
     { icon: MegaphoneSimple, text: 'Reduz para 50 campanhas de WhatsApp/mês' },
-    { icon: Sparkle,       text: 'Gerar mensagens com IA' },
-    { icon: CalendarBlank, text: 'Agendamento de campanhas' },
     { icon: ChartBar,      text: 'Analytics avançados' },
   ],
   business: [
