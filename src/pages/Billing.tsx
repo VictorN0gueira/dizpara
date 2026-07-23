@@ -780,6 +780,7 @@ export default function BillingPage() {
   const hasActiveSub =
     !!subscription?.stripe_subscription_id &&
     !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
+    !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
     ['active', 'past_due'].includes(subscription.status ?? '')
   const currentStatus = subscription?.status
     ? (isAwaitingFirstSubscription
@@ -1030,7 +1031,11 @@ export default function BillingPage() {
             const isDark = p.highlight
             const planOrder: Record<string, number> = { basico: 0, inicial: 1, pro: 2, business: 3 }
             const isUpgradeTo = planOrder[p.key] > planOrder[plan]
-            const ctaLabel = isAwaitingFirstSubscription ? 'Assinar' : (isUpgradeTo ? 'Fazer upgrade' : 'Fazer downgrade')
+            // !hasActiveSub cobre tanto quem nunca assinou quanto orgs com plano
+            // concedido pelo superadmin (admin_grant_*/admin_trial_*) — nesses
+            // casos o clique cai em redirectToCheckout (assinatura nova de
+            // verdade), então o rótulo não pode dizer "upgrade/downgrade".
+            const ctaLabel = !hasActiveSub ? 'Assinar' : (isUpgradeTo ? 'Fazer upgrade' : 'Fazer downgrade')
 
             return (
               <div
@@ -1409,6 +1414,7 @@ export default function BillingPage() {
       {/* ── Zona de cancelamento ── */}
       {subscription?.stripe_subscription_id &&
         !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
+        !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
         ['active', 'past_due'].includes(subscription.status ?? '') && (
         <div className="rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
