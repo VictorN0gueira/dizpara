@@ -647,7 +647,7 @@ Deno.serve(async (req) => {
 
       const { data: existing } = await supabase
         .from('subscriptions')
-        .select('org_id, plan')
+        .select('org_id, plan, last_cancel_refund_amount_cents, last_cancel_refund_reason')
         .eq('stripe_subscription_id', sub.id)
         .single()
       if (!existing) break
@@ -670,10 +670,14 @@ Deno.serve(async (req) => {
         leads_limit: PLAN_LIMITS['basico'],
       }).eq('id', existing.org_id)
 
-      // Email de cancelamento confirmado
+      // Email de cancelamento confirmado — inclui o resultado do reembolso
+      // decidido em cancel-subscription (imediato) ou no momento em que o
+      // ciclo agendado (reincidente) finalmente chegou ao fim.
       await sendTransactionalEmail('cancellation', {
         org_id: existing.org_id,
         plan: canceledPlan,
+        refund_amount_brl: (existing.last_cancel_refund_amount_cents ?? 0) / 100,
+        refund_reason: existing.last_cancel_refund_reason ?? null,
       })
 
       break
