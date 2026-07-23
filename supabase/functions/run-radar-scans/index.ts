@@ -222,7 +222,16 @@ async function processMonitor(
       try {
         const res = await fetch(`${SUPABASE_URL}/functions/v1/collect-leads`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SERVICE_KEY}` },
+          // X-Internal-Token é o que faz collect-leads reconhecer isto como chamada
+          // de serviço (isInternalCall=true) e usar org_id do body — SEM esse header,
+          // collect-leads cai no modo "usuário" e tenta supabase.auth.getUser(SERVICE_KEY),
+          // que falha com Unauthorized (service_role não é um JWT de sessão de usuário).
+          // Esse era o motivo real de toda varredura (cron e "Varrer agora") falhar.
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${SERVICE_KEY}`,
+            'X-Internal-Token': INTERNAL_FUNCTION_TOKEN,
+          },
           body: JSON.stringify({
             org_id: m.org_id,
             query: combo.q,
