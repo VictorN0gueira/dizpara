@@ -16,6 +16,8 @@ interface PlaceBasic {
   name: string
   formatted_address?: string
   rating?: number
+  user_ratings_total?: number
+  business_status?: string
   types?: string[]
   photo_reference?: string
   searchQuery?: string  // termo da busca que encontrou este lead (ex: "Agência de Marketing")
@@ -293,6 +295,7 @@ async function getPlacesWithCache(
     const placeData = places.map(p => ({
       place_id: p.place_id, name: p.name,
       formatted_address: p.formatted_address, rating: p.rating, types: p.types,
+      user_ratings_total: p.user_ratings_total, business_status: p.business_status,
     }))
     const { error: cacheWriteErr } = await svcClient.from('lead_search_cache').upsert(
       { org_id: orgId, query_hash: hash, query_text: queryText, location_text: locationText ?? null, place_data: placeData, searched_at: new Date().toISOString() },
@@ -760,6 +763,8 @@ Deno.serve(async (req) => {
       phone: p.international_phone_number ?? p.formatted_phone_number ?? null,
       website: p.website ?? null,
       rating: p.rating ?? null,
+      review_count: p.user_ratings_total ?? null,
+      business_status: p.business_status ?? null,
       category: p.searchQuery ?? p.types?.[0]?.replace(/_/g, ' ') ?? null,
       // source permanece 'google_maps' mesmo no modo Radar — assim o índice de
       // dedup (org_id, source, source_id) impede recapturar um negócio já trazido

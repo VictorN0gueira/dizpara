@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -16,6 +16,11 @@ import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { NicheSuggestions } from '@/components/features/leads/NicheSuggestions'
 import { toast } from 'sonner'
 
+// 'generico' está no CHECK da coluna e no tipo por simetria com o backend, mas
+// hoje o seletor do modal só grava null (botão "Genérico") ou 'site'/'trafego' —
+// nenhum caminho da UI persiste a string 'generico' explicitamente.
+type OfferType = 'site' | 'trafego' | 'generico'
+
 interface Monitor {
   id: string
   query: string
@@ -25,6 +30,7 @@ interface Monitor {
   active: boolean
   last_scan_at: string | null
   created_at: string
+  offer_type: OfferType | null
 }
 
 interface Opportunity {
@@ -33,11 +39,78 @@ interface Opportunity {
   phone: string | null
   website: string | null
   rating: number | null
+  review_count: number | null
+  business_status: string | null
   category: string | null
   city: string | null
   state: string | null
   radar_monitor_id: string | null
   created_at: string
+}
+
+// Negócio fechado (permanente ou temporariamente) segundo o Google. Leads sem
+// business_status (capturados antes da Task 1.2, ou vindos do cache antigo)
+// são tratados como "aberto" — não há como saber, e não é razão pra escondê-los.
+function isClosed(status: string | null): boolean {
+  return status === 'CLOSED_PERMANENTLY' || status === 'CLOSED_TEMPORARILY'
+}
+
+const FEW_REVIEWS_THRESHOLD = 10
+
+function offerTypeLabel(o: OfferType | null): string {
+  return o === 'site' ? 'Sites' : o === 'trafego' ? 'Tráfego/Marketing' : 'Genérico'
+}
+
+type ScoreLead = { rating: number | null; review_count: number | null; website: string | null; phone: string | null; business_status: string | null }
+
+// Score de oportunidade (0-100): quanto menos presença/maturidade digital o
+// negócio tem, maior a chance de ele precisar do que o usuário vende — e o
+// "fit" pelo offer_type do monitor pesa o que mais importa pra cada oferta.
+// Negócio fechado permanentemente não é oportunidade real (score 0).
+function opportunityScore(lead: ScoreLead, offerType: OfferType | null): number {
+  if (lead.business_status === 'CLOSED_PERMANENTLY') return 0
+
+  const hasWebsite = !!lead.website
+  const hasPhone = !!lead.phone
+  const rating = lead.rating
+  const reviews = lead.review_count ?? 0
+
+  let maturityGap = 0
+  if (!hasWebsite) maturityGap += 45
+  if (!hasPhone) maturityGap += 10
+  if (reviews < 5) maturityGap += 15
+  else if (reviews < 20) maturityGap += 8
+
+  let fit = 15 // baseline neutro (genérico/sem preset)
+  if (offerType === 'site') {
+    fit = hasWebsite ? 5 : 40
+  } else if (offerType === 'trafego') {
+    // Tráfego/marketing faz mais sentido pra quem já tem site mas pouca visibilidade
+    fit = hasWebsite ? ((reviews < 20 || (rating != null && rating < 4)) ? 35 : 15) : 10
+  }
+
+  let score = maturityGap + fit
+  if (lead.business_status === 'CLOSED_TEMPORARILY') score *= 0.3
+  return Math.max(0, Math.min(100, Math.round(score)))
+}
+
+// Motivos legíveis por trás do score, pro tooltip do badge.
+function opportunityReasons(lead: ScoreLead, offerType: OfferType | null): string[] {
+  if (lead.business_status === 'CLOSED_PERMANENTLY') return ['Negócio fechado permanentemente']
+  const reasons: string[] = []
+  if (!lead.website) reasons.push('Sem site')
+  else if (offerType === 'site') reasons.push('Já tem site (menor fit pra venda de site)')
+  if (!lead.phone) reasons.push('Sem telefone')
+  const reviews = lead.review_count ?? 0
+  if (reviews < 5) reasons.push('Poucas avaliações')
+  else if (reviews < 20) reasons.push('Avaliações moderadas')
+  if (offerType === 'trafego' && hasLowVisibility(lead)) reasons.push('Pouca visibilidade — bom fit pra tráfego/marketing')
+  if (lead.business_status === 'CLOSED_TEMPORARILY') reasons.push('Fechado temporariamente')
+  if (reasons.length === 0) reasons.push('Negócio já bem estabelecido digitalmente')
+  return reasons
+}
+function hasLowVisibility(lead: ScoreLead): boolean {
+  return !!lead.website && ((lead.review_count ?? 0) < 20 || (lead.rating != null && lead.rating < 4))
 }
 
 const PLAN_LABELS: Record<string, string> = {
@@ -92,7 +165,11 @@ function prettyCategory(c: string | null): string | null {
 }
 
 export default function RadarPage() {
-  const { org, plan, monitorLimit } = useOrg()
+  const {
+    org, plan, monitorLimit,
+    leadsUsed, extraLeads, effectiveLeadsLimit, leadsRemaining,
+    isOverLeadsLimit, isNearLeadsLimit, daysUntilReset,
+  } = useOrg()
   const { user } = useAuth()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
@@ -104,9 +181,18 @@ export default function RadarPage() {
   const [location, setLocation] = useState('')
   const [maxPerScan, setMaxPerScan] = useState(15)
   const [frequency, setFrequency] = useState<Frequency>('semanal')
+  const [offerType, setOfferType] = useState<OfferType | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [page, setPage] = useState(0)
   const [processingId, setProcessingId] = useState<string | null>(null) // item em aceitar/recusar individual
+
+  // Filtros da Caixa: só organizam a EXIBIÇÃO — não persistem, não afetam a
+  // cota (que já foi consumida na varredura) e não escondem nada do banco.
+  const [filterNoWebsite, setFilterNoWebsite] = useState(false)
+  const [filterHasPhone, setFilterHasPhone] = useState(false)
+  const [filterFewReviews, setFilterFewReviews] = useState(false)
+  const [filterOnlyOpen, setFilterOnlyOpen] = useState(false)
+  const [filterMinRating, setFilterMinRating] = useState<number | null>(null)
 
   const PAGE_SIZE = 8
 
@@ -116,11 +202,11 @@ export default function RadarPage() {
     enabled: !!orgId,
     queryFn: async (): Promise<Monitor[]> => {
       const { data, error } = await supabase.from('radar_monitors')
-        .select('id, query, location, max_per_scan, scan_interval_days, active, last_scan_at, created_at')
+        .select('id, query, location, max_per_scan, scan_interval_days, active, last_scan_at, created_at, offer_type')
         .eq('org_id', orgId!)
         .order('created_at', { ascending: false })
       if (error) throw error
-      return data ?? []
+      return (data ?? []) as unknown as Monitor[]
     },
   })
 
@@ -129,7 +215,7 @@ export default function RadarPage() {
     enabled: !!orgId,
     queryFn: async (): Promise<Opportunity[]> => {
       const { data, error } = await supabase.from('leads')
-        .select('id, name, phone, website, rating, category, city, state, radar_monitor_id, created_at')
+        .select('id, name, phone, website, rating, review_count, business_status, category, city, state, radar_monitor_id, created_at')
         .eq('org_id', orgId!)
         .eq('radar_status', 'pendente')
         .order('created_at', { ascending: false })
@@ -163,7 +249,7 @@ export default function RadarPage() {
 
   const activeCount = (monitors ?? []).filter(m => m.active).length
   const atLimit = activeCount >= monitorLimit
-  const monitorById = new Map((monitors ?? []).map(m => [m.id, m]))
+  const monitorById = useMemo(() => new Map((monitors ?? []).map(m => [m.id, m])), [monitors])
 
   // ── Mutations ───────────────────────────────────────────────────────────────
   const createMonitor = useMutation({
@@ -178,13 +264,13 @@ export default function RadarPage() {
       const { error } = await supabase.from('radar_monitors').insert({
         org_id: orgId!, created_by: user?.id ?? null,
         query: q, location: loc, max_per_scan: maxPerScan, active: true,
-        scan_interval_days: FREQ_DAYS[frequency],
+        scan_interval_days: FREQ_DAYS[frequency], offer_type: offerType,
       })
       if (error) throw error
     },
     onSuccess: () => {
       toast.success('Monitor criado! O Radar vai buscar negócios novos automaticamente.')
-      setShowForm(false); setQuery(''); setLocation(''); setMaxPerScan(15); setFrequency('semanal')
+      setShowForm(false); setQuery(''); setLocation(''); setMaxPerScan(15); setFrequency('semanal'); setOfferType(null)
       qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] })
     },
     onError: (e: unknown) => {
@@ -225,14 +311,14 @@ export default function RadarPage() {
       if (q.includes(',') || loc.includes(','))
         throw new Error('Use um nicho e uma cidade por monitor (sem vírgulas).')
       const { error } = await supabase.from('radar_monitors')
-        .update({ query: q, location: loc, max_per_scan: maxPerScan, scan_interval_days: FREQ_DAYS[frequency] })
+        .update({ query: q, location: loc, max_per_scan: maxPerScan, scan_interval_days: FREQ_DAYS[frequency], offer_type: offerType })
         .eq('id', id).eq('org_id', orgId!)
       if (error) throw error
     },
     onSuccess: () => {
       toast.success('Monitor atualizado!')
       setShowForm(false); setEditingMonitor(null)
-      setQuery(''); setLocation(''); setMaxPerScan(15); setFrequency('semanal')
+      setQuery(''); setLocation(''); setMaxPerScan(15); setFrequency('semanal'); setOfferType(null)
       qc.invalidateQueries({ queryKey: ['radar-monitors', orgId] })
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao atualizar monitor'),
@@ -244,6 +330,7 @@ export default function RadarPage() {
     setLocation(m.location)
     setMaxPerScan(m.max_per_scan)
     setFrequency(freq)
+    setOfferType(m.offer_type)
     setEditingMonitor(m)
     setShowForm(true)
   }
@@ -277,19 +364,60 @@ export default function RadarPage() {
   })
 
   const opps = opportunities ?? []
-  const allSelected = opps.length > 0 && selected.size === opps.length
+
+  // Score + offerType calculados 1x por oportunidade (não a cada comparação do sort
+  // nem a cada render de linha) — reusado pelo filtro/ordenação e pelo badge da linha.
+  const scoredOpps = useMemo(
+    () => opps.map(o => {
+      const offerType = o.radar_monitor_id ? monitorById.get(o.radar_monitor_id)?.offer_type ?? null : null
+      return { ...o, offerType, score: opportunityScore(o, offerType) }
+    }),
+    [opps, monitorById],
+  )
+
+  const hasActiveFilters = filterNoWebsite || filterHasPhone || filterFewReviews || filterOnlyOpen || filterMinRating != null
+  // Ordena por score de oportunidade (maior primeiro) — não afeta cota, só a ordem de exibição.
+  const filteredOpps = useMemo(
+    () => scoredOpps
+      .filter(o => {
+        if (filterNoWebsite && o.website) return false
+        if (filterHasPhone && !o.phone) return false
+        if (filterFewReviews && (o.review_count ?? 0) > FEW_REVIEWS_THRESHOLD) return false
+        if (filterOnlyOpen && isClosed(o.business_status)) return false
+        if (filterMinRating != null && (o.rating ?? 0) < filterMinRating) return false
+        return true
+      })
+      .sort((a, b) => b.score - a.score),
+    [scoredOpps, filterNoWebsite, filterHasPhone, filterFewReviews, filterOnlyOpen, filterMinRating],
+  )
+  function clearFilters() {
+    setFilterNoWebsite(false); setFilterHasPhone(false); setFilterFewReviews(false)
+    setFilterOnlyOpen(false); setFilterMinRating(null)
+  }
+
+  // Poda a seleção quando um filtro esconde um item já selecionado — sem isso,
+  // "Aceitar (n)" agiria sobre leads que não estão mais visíveis na Caixa.
+  useEffect(() => {
+    setSelected(prev => {
+      const visibleIds = new Set(filteredOpps.map(o => o.id))
+      const next = new Set([...prev].filter(id => visibleIds.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [filteredOpps])
+
+  const allSelected = filteredOpps.length > 0 && selected.size === filteredOpps.length
 
   // Paginação da Caixa — evita estourar a tela quando há muitas oportunidades.
-  const totalPages = Math.max(1, Math.ceil(opps.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(filteredOpps.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages - 1)
-  const pagedOpps = opps.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE)
-  // Reajusta a página se ela sair do intervalo (ex.: após aceitar/recusar em lote)
+  const pagedOpps = filteredOpps.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE)
+  // Reajusta a página se ela sair do intervalo (ex.: após aceitar/recusar em lote, ou ao filtrar)
   useEffect(() => {
     if (page > totalPages - 1) setPage(Math.max(0, totalPages - 1))
   }, [page, totalPages])
 
-  // Resumo por temperatura (para priorização visual no topo da Caixa)
-  const tempSummary = opps.reduce(
+  // Resumo por temperatura (para priorização visual no topo da Caixa) — reflete o que está filtrado/visível
+  const tempSummary = filteredOpps.reduce(
     (acc, o) => { acc[classifyLead(o).label]++; return acc },
     { Quente: 0, Morno: 0, Frio: 0 } as Record<string, number>,
   )
@@ -325,6 +453,44 @@ export default function RadarPage() {
           Caixa de Oportunidades para você <strong>aceitar</strong> (vão para seus Leads) ou <strong>recusar</strong> (arquivar).
         </span>
       </div>
+
+      {/* Cota de leads esgotada — o Radar consome a mesma cota da captação manual */}
+      {isOverLeadsLimit && (
+        <div className="p-4 bg-destructive/5 border-2 border-destructive/40 rounded-xl mb-4">
+          <div className="flex items-start gap-3 mb-3">
+            <div className="w-9 h-9 rounded-xl bg-destructive/10 flex items-center justify-center flex-shrink-0">
+              <Warning size={18} weight="fill" className="text-destructive" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-bold text-destructive text-sm">Limite de leads atingido</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Você usou {leadsUsed.toLocaleString('pt-BR')} de {effectiveLeadsLimit.toLocaleString('pt-BR')} leads neste ciclo
+                {extraLeads > 0 && ` (incluindo ${extraLeads.toLocaleString('pt-BR')} extras)`}. Seus monitores vão pausar as varreduras até você
+                {daysUntilReset !== null && daysUntilReset > 0 ? ` aguardar ${daysUntilReset} ${daysUntilReset === 1 ? 'dia' : 'dias'}` : ' aguardar a renovação do ciclo'} ou comprar mais cota.
+              </p>
+            </div>
+          </div>
+          <a
+            href="/billing#topup"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
+            style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+          >
+            Comprar pacote extra →
+          </a>
+        </div>
+      )}
+      {!isOverLeadsLimit && isNearLeadsLimit && (
+        <div className="flex items-center gap-3 p-3 bg-amber-500/8 border border-amber-500/30 rounded-xl text-sm mb-4">
+          <Warning size={15} weight="fill" className="text-amber-600 flex-shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs text-amber-700">
+              Você está perto do limite de leads do ciclo ({leadsUsed.toLocaleString('pt-BR')}/{effectiveLeadsLimit.toLocaleString('pt-BR')}).
+              Restam <strong>{leadsRemaining.toLocaleString('pt-BR')}</strong> — o Radar também consome dessa cota a cada varredura.
+              {' '}<a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a>.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Aviso de limite atingido */}
       {atLimit && !showForm && (
@@ -382,6 +548,22 @@ export default function RadarPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor="radar-location">Cidade / região *</Label>
                   <Input id="radar-location" value={location} onChange={e => setLocation(e.target.value)} placeholder="Ex.: Recife PE" />
+                </div>
+
+                <div className="space-y-2">
+                  <Label id="radar-offer-type-label">O que você oferece? (opcional)</Label>
+                  <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-labelledby="radar-offer-type-label">
+                    {([null, 'site', 'trafego'] as const).map(o => (
+                      <button
+                        key={o ?? 'generico'} type="button" onClick={() => setOfferType(o)}
+                        role="radio" aria-checked={offerType === o}
+                        className={`py-2 px-1 rounded-lg border text-xs font-bold transition-all ${offerType === o ? 'bg-cyan-50 border-cyan-300 ring-1 ring-cyan-300 text-cyan-700' : 'border-border/60 hover:bg-muted text-foreground'}`}
+                      >
+                        {o === 'site' ? 'Sites' : o === 'trafego' ? 'Tráfego' : 'Genérico'}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">Usado só pra priorizar a Caixa por fit — não muda o que o Radar encontra.</p>
                 </div>
 
                 <div className="space-y-2">
@@ -464,9 +646,16 @@ export default function RadarPage() {
                   <div className="min-w-0">
                     <p className="font-semibold text-sm text-foreground truncate" title={m.query}>{m.query}</p>
                     <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5"><MapPin size={11} /> {m.location}</p>
-                    <span className="inline-flex items-center gap-1 mt-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-100">
-                      <Clock size={10} weight="fill" /> {frequencyLabel((m.scan_interval_days === 1 ? 'diaria' : m.scan_interval_days === 14 ? 'quinzenal' : 'semanal'))}
-                    </span>
+                    <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-100">
+                        <Clock size={10} weight="fill" /> {frequencyLabel((m.scan_interval_days === 1 ? 'diaria' : m.scan_interval_days === 14 ? 'quinzenal' : 'semanal'))}
+                      </span>
+                      {m.offer_type && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-violet-50 text-violet-700 border border-violet-100">
+                          {offerTypeLabel(m.offer_type)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${m.active ? 'bg-green-100 text-green-700' : 'bg-zinc-100 text-zinc-500'}`}>
                     {m.active ? 'Ativo' : 'Pausado'}
@@ -521,10 +710,10 @@ export default function RadarPage() {
           <h2 className="text-xs font-black uppercase tracking-widest text-muted-foreground">
             Caixa de Oportunidades {opps.length > 0 ? `(${opps.length})` : ''}
           </h2>
-          {opps.length > 0 && (
+          {filteredOpps.length > 0 && (
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setSelected(allSelected ? new Set() : new Set(opps.map(o => o.id)))}
+                onClick={() => setSelected(allSelected ? new Set() : new Set(filteredOpps.map(o => o.id)))}
                 className="text-xs text-muted-foreground hover:text-foreground"
               >
                 {allSelected ? 'Limpar seleção' : 'Selecionar todos'}
@@ -533,7 +722,7 @@ export default function RadarPage() {
                 size="sm"
                 variant="ghost"
                 onClick={() => {
-                  const targets = selected.size > 0 ? [...selected] : opps.map(o => o.id)
+                  const targets = selected.size > 0 ? [...selected] : filteredOpps.map(o => o.id)
                   confirm({
                     title: `Recusar ${targets.length} oportunidade${targets.length > 1 ? 's' : ''}?`,
                     description: 'As recusadas vão para o arquivo e não voltam à Caixa. A cota já consumida na varredura não é devolvida.',
@@ -545,15 +734,15 @@ export default function RadarPage() {
                 className="text-red-600 hover:text-red-700 hover:bg-red-50"
               >
                 {archiveOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <X size={14} weight="bold" />}
-                Recusar {selected.size > 0 ? `(${selected.size})` : `todas (${opps.length})`}
+                Recusar {selected.size > 0 ? `(${selected.size})` : `todas (${filteredOpps.length})`}
               </Button>
               <Button
                 size="sm"
-                onClick={() => acceptOpps.mutate(selected.size > 0 ? [...selected] : opps.map(o => o.id))}
+                onClick={() => acceptOpps.mutate(selected.size > 0 ? [...selected] : filteredOpps.map(o => o.id))}
                 disabled={acceptOpps.isPending || archiveOpps.isPending}
               >
                 {acceptOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <CheckCircle size={14} weight="fill" />}
-                Aceitar {selected.size > 0 ? `(${selected.size})` : `todos (${opps.length})`}
+                Aceitar {selected.size > 0 ? `(${selected.size})` : `todos (${filteredOpps.length})`}
               </Button>
             </div>
           )}
@@ -567,8 +756,50 @@ export default function RadarPage() {
           </div>
         )}
 
-        {/* Resumo por temperatura */}
+        {/* Filtros da Caixa — só organizam a exibição, não afetam a cota */}
         {opps.length > 0 && (
+          <div className="mb-3">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] text-muted-foreground mr-0.5">Filtrar:</span>
+              {([
+                { key: 'noWebsite', label: 'Sem site', active: filterNoWebsite, toggle: () => setFilterNoWebsite(v => !v) },
+                { key: 'hasPhone', label: 'Com telefone', active: filterHasPhone, toggle: () => setFilterHasPhone(v => !v) },
+                { key: 'fewReviews', label: `Poucas avaliações (≤${FEW_REVIEWS_THRESHOLD})`, active: filterFewReviews, toggle: () => setFilterFewReviews(v => !v) },
+                { key: 'onlyOpen', label: 'Só abertos', active: filterOnlyOpen, toggle: () => setFilterOnlyOpen(v => !v) },
+              ] as const).map(f => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={f.toggle}
+                  aria-pressed={f.active}
+                  className={`px-2 py-1 rounded-full text-[11px] font-medium border transition-colors ${f.active ? 'bg-cyan-50 text-cyan-700 border-cyan-300' : 'bg-white text-muted-foreground border-border/60 hover:bg-muted'}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+              <select
+                value={filterMinRating ?? ''}
+                onChange={e => setFilterMinRating(e.target.value ? Number(e.target.value) : null)}
+                className={`px-2 py-1 rounded-full text-[11px] font-medium border ${filterMinRating != null ? 'bg-cyan-50 text-cyan-700 border-cyan-300' : 'bg-white text-muted-foreground border-border/60'}`}
+                aria-label="Filtrar por nota mínima"
+              >
+                <option value="">Nota: qualquer</option>
+                <option value="3">Nota ≥ 3</option>
+                <option value="4">Nota ≥ 4</option>
+                <option value="4.5">Nota ≥ 4,5</option>
+              </select>
+              {hasActiveFilters && (
+                <button onClick={clearFilters} className="text-[11px] text-cyan-600 hover:underline ml-1">Limpar filtros</button>
+              )}
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1">
+              O filtro só organiza o que já chegou — não muda sua cota de leads (os achados já foram contados) e não descarta nada.
+            </p>
+          </div>
+        )}
+
+        {/* Resumo por temperatura */}
+        {filteredOpps.length > 0 && (
           <div className="flex items-center gap-2 mb-3 flex-wrap">
             {tempSummary.Quente > 0 && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 text-red-600 border border-red-200">🔥 {tempSummary.Quente} quente{tempSummary.Quente > 1 ? 's' : ''}</span>}
             {tempSummary.Morno > 0 && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-600 border border-amber-200">🌤️ {tempSummary.Morno} morno{tempSummary.Morno > 1 ? 's' : ''}</span>}
@@ -590,6 +821,12 @@ export default function RadarPage() {
             <p className="text-sm font-medium text-foreground">Nenhuma oportunidade nova</p>
             <p className="text-xs text-muted-foreground mt-1">Quando o Radar encontrar negócios novos, eles aparecem aqui para você revisar.</p>
           </div>
+        ) : filteredOpps.length === 0 ? (
+          <div className="text-center py-10 rounded-2xl border border-dashed border-border/60 bg-muted/20">
+            <MagnifyingGlass size={32} className="mx-auto mb-2 text-muted-foreground/50" />
+            <p className="text-sm font-medium text-foreground">Nenhuma oportunidade bate com os filtros</p>
+            <button onClick={clearFilters} className="text-xs text-cyan-600 hover:underline mt-1">Limpar filtros</button>
+          </div>
         ) : (
           <div className="space-y-2">
             {pagedOpps.map(o => {
@@ -597,6 +834,7 @@ export default function RadarPage() {
               const isSel = selected.has(o.id)
               const temp = classifyLead(o)
               const cat = prettyCategory(o.category)
+              const scoreReasons = opportunityReasons(o, o.offerType)
               return (
                 <div
                   key={o.id}
@@ -620,8 +858,21 @@ export default function RadarPage() {
                       <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${temp.chip}`}>
                         <span aria-hidden="true">{temp.emoji}</span>{temp.label}
                       </span>
+                      <button
+                        type="button"
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border cursor-help ${o.score >= 70 ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : o.score >= 40 ? 'bg-violet-50 text-violet-600 border-violet-200' : 'bg-zinc-100 text-zinc-500 border-zinc-200'}`}
+                        title={`Oportunidade: ${o.score}/100 — ${scoreReasons.join('; ')}`}
+                        aria-label={`Oportunidade ${o.score} de 100 — ${scoreReasons.join('; ')}`}
+                      >
+                        🎯 {o.score}
+                      </button>
                       {o.rating != null && (
-                        <span className="text-[11px] text-amber-600 flex items-center gap-0.5 flex-shrink-0 font-medium"><Star size={11} weight="fill" />{o.rating}</span>
+                        <span className="text-[11px] text-amber-600 flex items-center gap-0.5 flex-shrink-0 font-medium">
+                          <Star size={11} weight="fill" />{o.rating}{o.review_count != null && <span className="text-amber-600/70">({o.review_count})</span>}
+                        </span>
+                      )}
+                      {isClosed(o.business_status) && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 text-zinc-500 border border-zinc-200">Fechado</span>
                       )}
                     </div>
                     <div className="flex items-center gap-2.5 text-[11px] text-muted-foreground mt-1 flex-wrap">

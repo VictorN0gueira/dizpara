@@ -174,6 +174,8 @@ export interface DbLead {
   state: string | null
   website: string | null
   rating: number | null
+  review_count: number | null
+  business_status: string | null
   source: string
   source_id: string | null
   tags: string[]

@@ -109,7 +109,7 @@ Deno.serve(async (req: Request) => {
         // Freio 2: precisa ter cota de leads (sem cota → não chama o Google)
         const { data: org } = await supabase
           .from('organizations')
-          .select('leads_used, leads_limit, extra_leads')
+          .select('leads_used, leads_limit, extra_leads, leads_cycle_start')
           .eq('id', m.org_id)
           .maybeSingle()
 
@@ -117,6 +117,34 @@ Deno.serve(async (req: Request) => {
           ? Math.max(0, (org.leads_limit ?? 0) - (org.leads_used ?? 0)) + (org.extra_leads ?? 0)
           : 0
         if (remaining <= 0) {
+          // Avisa no app que o Radar pausou por falta de cota — hoje isso era
+          // silencioso. Dedup: no máx. 1 aviso por ciclo por org (não 1 por
+          // monitor pausado), checando se já existe notificação equivalente
+          // desde o início do ciclo atual de leads. Sem leads_cycle_start (não
+          // deveria acontecer — só há cota esgotada após consumo, que sempre
+          // seta o ciclo — mas por segurança cai pra uma janela de 24h em vez
+          // de inserir sem nenhum dedup).
+          const cycleStart = org?.leads_cycle_start ?? new Date(Date.now() - 24 * 60 * 60_000).toISOString()
+          if (!org?.leads_cycle_start) {
+            console.warn(`[run-radar-scans] org ${m.org_id} sem leads_cycle_start ao pausar por no_quota — usando janela de 24h no dedup`)
+          }
+          const { data: existing } = await supabase
+            .from('notifications')
+            .select('id')
+            .eq('org_id', m.org_id)
+            .eq('link', '/billing#topup')
+            .gte('created_at', cycleStart)
+            .limit(1)
+            .maybeSingle()
+          if (!existing) {
+            await supabase.from('notifications').insert({
+              org_id: m.org_id,
+              title: 'Radar pausado — cota de leads esgotada',
+              body: 'Seus monitores do Radar de Oportunidades pararam de varrer porque a cota de leads deste ciclo acabou. Compre um pacote extra pra continuar recebendo oportunidades novas.',
+              type: 'warning',
+              link: '/billing#topup',
+            })
+          }
           results.push({ id: m.id, status: 'paused', reason: 'no_quota' })
           continue
         }
