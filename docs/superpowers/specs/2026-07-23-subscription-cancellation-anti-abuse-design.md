@@ -106,3 +106,24 @@ O `create-portal-session/index.ts` abre o Portal de Cobrança nativo da Stripe. 
 - Evasão via novo e-mail + novo cartão + nova org simultaneamente (identidade completamente nova a cada tentativa) — não é detectável por regra automática; fica pra revisão manual via padrões suspeitos no painel admin.
 - Chargebacks (disputa direto com o banco, ignorando o cancelamento pelo app) — tratado pelo fluxo de disputa da própria Stripe, não coberto por este design.
 - Cota semanal de IA (`ai_weekly_quota`) não entra na fórmula de uso — é semanal, não alinhada ao ciclo mensal de cobrança; leads e campanhas de WhatsApp já cobrem os dois principais recursos consumíveis do ciclo.
+
+## Adendo — Sinais cruzados adicionais (pós-revisão de segurança)
+
+A revisão de segurança da implementação inicial (rastreio só por `card_fingerprint`) achou dois gaps reais: (1) uma race condition entre orgs diferentes compartilhando o mesmo cartão cancelando quase ao mesmo tempo — corrigida com um `pg_advisory_xact_lock` atômico (`claim_refund_slot`, ver abaixo); (2) pagamento por boleto/Pix não gera fingerprint, então o rastreio cruzado cai pra "só por org" pra esses métodos, permitindo reset via nova org. Esse adendo fecha a race condition e amplia o rastreio com dois sinais adicionais, decididos com o usuário:
+
+### Reserva atômica (`claim_refund_slot`)
+
+Nova função Postgres, chamada logo antes de qualquer tentativa real de reembolso (depois do cancelamento no Stripe já ter sido confirmado): trava um `pg_advisory_xact_lock` no fingerprint do cartão (ou no `org_id`, se não houver cartão), conta reincidência dentro dessa trava, e — se elegível — insere imediatamente uma linha placeholder em `subscription_refunds` (reservando a vaga) antes de chamar a Stripe. Isso serializa qualquer chamada concorrente pro mesmo cartão/org, de qualquer org, fechando a race. A chamada de reembolso na Stripe agora carrega `metadata.source` pra nunca reaproveitar um reembolso não relacionado já existente no mesmo `payment_intent` (ex.: reembolso manual de suporte).
+
+### Sinais adicionais: e-mail (cobrança + login) e IP do cancelamento
+
+`subscription_refunds` ganha 3 colunas novas, preenchidas no momento do cancelamento (nenhuma coleta nova acontece na assinatura):
+- `billing_email` — e-mail do Stripe Customer (já existe em todo cliente Stripe, capturado via checkout).
+- `account_email` — e-mail de login do dono da org (já existe, via `auth.users`).
+- `ip_address` — IP do próprio request de cancelamento (`x-forwarded-for`).
+
+A contagem de reincidência (tanto a leitura cedo que decide o branch quanto a `claim_refund_slot`) passa a considerar `org_id OR card_fingerprint OR billing_email OR account_email OR ip_address` — reincidente se qualquer um desses já aparece em `subscription_refunds` com reembolso emitido antes.
+
+**Decisão deliberada:** o `pg_advisory_xact_lock` da reserva atômica continua travado só no cartão/org — não trava também em e-mail/IP. Isso cobre com atomicidade total o vetor mais grave (2 orgs cancelando literalmente ao mesmo tempo com o mesmo cartão) sem multiplicar locks (risco de deadlock por ordem inconsistente entre 4+ chaves). E-mail/IP entram só na contagem (mesmo padrão da checagem cedo, não-atômica) — isso é suficiente pro padrão mais comum de evasão (criar org nova dias/semanas depois, não simultaneamente), já que nesse caso a linha anterior já está commitada no banco quando a nova tentativa lê a contagem.
+
+**Residual aceito:** telefone e CPF/CNPJ ficam fora — exigiriam habilitar coleta desses campos na tela de checkout da Stripe, mudando a experiência de todo assinante (não só de quem cancela depois). Fica como decisão de produto separada, não implementada agora.

@@ -214,7 +214,7 @@ export function cancellationTemplate(opts: {
   userName: string
   plan: string
   refundAmountBrl?: number
-  refundReason?: 'reincident' | 'minimum_window' | 'no_refund_due' | null
+  refundReason?: 'reincident' | 'minimum_window' | 'no_refund_due' | 'refund_failed' | null
 }): { subject: string; html: string } {
   const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
   const refundAmountBrl = opts.refundAmountBrl ?? 0
@@ -224,7 +224,9 @@ export function cancellationTemplate(opts: {
     ? 'Sem reembolso proporcional nesta assinatura — o reembolso proporcional já foi utilizado anteriormente nesta conta.'
     : opts.refundReason === 'minimum_window'
       ? 'Sem reembolso proporcional — cancelamento dentro dos primeiros dias do ciclo atual.'
-      : 'Sem reembolso proporcional neste ciclo.'
+      : opts.refundReason === 'refund_failed'
+        ? 'Houve um problema ao processar seu reembolso. Nossa equipe já foi notificada e vai entrar em contato para resolver.'
+        : 'Sem reembolso proporcional neste ciclo.'
 
   const refundBlockHtml = hasRefund
     ? `<p style="margin:0;color:#166534;font-size:16px;font-weight:800">Reembolso proporcional: R$ ${refundAmountBrl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>

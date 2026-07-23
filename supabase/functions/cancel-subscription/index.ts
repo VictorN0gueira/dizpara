@@ -186,6 +186,7 @@ Deno.serve(async (req) => {
   // CRÍTICO: Qualquer falha aqui reverteria o lock 'canceling' sem este
   // try-catch, deixando a org permanentemente bloqueada.
   let stripeSub: Stripe.Subscription & {
+    customer: Stripe.Customer | Stripe.DeletedCustomer | string
     latest_invoice?: (Stripe.Invoice & {
       payment_intent: (Stripe.PaymentIntent & { payment_method: Stripe.PaymentMethod | null }) | null
     }) | null
@@ -194,7 +195,7 @@ Deno.serve(async (req) => {
   try {
     stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
     stripeSub = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id, {
-      expand: ['latest_invoice.payment_intent.payment_method'],
+      expand: ['latest_invoice.payment_intent.payment_method', 'customer'],
     }) as typeof stripeSub
   } catch (retrieveErr) {
     await supabase.from('subscriptions')
@@ -219,21 +220,36 @@ Deno.serve(async (req) => {
   const paymentMethod = latestInvoice?.payment_intent?.payment_method ?? null
   const cardFingerprint = paymentMethod?.type === 'card' ? (paymentMethod.card?.fingerprint ?? null) : null
 
-  // ── Regra 1: reincidência (vitalícia, por org OU por cartão) ─────────────
+  // Sinais cruzados adicionais (adendo pós-revisão de segurança) — capturados
+  // agora, sem exigir nenhuma coleta nova na assinatura. billingEmail fecha o
+  // gap de boleto/Pix (que não gera fingerprint de cartão); accountEmail é o
+  // e-mail de quem está executando ESTE cancelamento (já validado via JWT
+  // acima); ipAddress é o IP do próprio request.
+  const customerObj = typeof stripeSub.customer === 'string' ? null : stripeSub.customer
+  const billingEmail = customerObj && !customerObj.deleted ? (customerObj.email ?? null) : null
+  const accountEmail = user.email ?? null
+  const ipAddress = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null
+
+  // ── Regra 1: reincidência (vitalícia, por org, cartão, e-mail ou IP) ─────
   const { count: orgRefundCount } = await supabase
     .from('subscription_refunds')
     .select('*', { count: 'exact', head: true })
     .eq('org_id', profile.org_id)
 
-  let cardRefundCount = 0
-  if (cardFingerprint) {
+  let crossSignalRefundCount = 0
+  const crossFilters: string[] = []
+  if (cardFingerprint) crossFilters.push(`card_fingerprint.eq.${cardFingerprint}`)
+  if (billingEmail) crossFilters.push(`billing_email.eq.${billingEmail}`)
+  if (accountEmail) crossFilters.push(`account_email.eq.${accountEmail}`)
+  if (ipAddress) crossFilters.push(`ip_address.eq.${ipAddress}`)
+  if (crossFilters.length > 0) {
     const { count } = await supabase
       .from('subscription_refunds')
       .select('*', { count: 'exact', head: true })
-      .eq('card_fingerprint', cardFingerprint)
-    cardRefundCount = count ?? 0
+      .or(crossFilters.join(','))
+    crossSignalRefundCount = count ?? 0
   }
-  const priorRefundCount = Math.max(orgRefundCount ?? 0, cardRefundCount)
+  const priorRefundCount = Math.max(orgRefundCount ?? 0, crossSignalRefundCount)
 
   const { data: orgRow } = await supabase
     .from('organizations')
@@ -315,22 +331,65 @@ Deno.serve(async (req) => {
     return json({ error: 'Erro ao processar cancelamento. Tente novamente.' }, 500)
   }
 
-  // ── Passo 2: emite reembolso (best-effort — não reverte o cancel) ──────────
+  // ── Passo 2: reserva atômica + emite reembolso (best-effort — não reverte o cancel) ──
+  // O check de reincidência lá em cima (priorRefundCount) é só a decisão de
+  // QUAL branch seguir (agendar pro fim do ciclo vs. seguir o fluxo normal) —
+  // é só uma leitura, sem lock, então duas orgs diferentes compartilhando o
+  // mesmo cartão e cancelando quase ao mesmo tempo poderiam as duas ler "0
+  // reembolsos prévios" antes de qualquer uma escrever. claim_refund_slot
+  // fecha essa corrida de verdade: pg_advisory_xact_lock no cartão (ou no
+  // org_id, sem cartão) serializa qualquer chamada concorrente pro mesmo
+  // cartão/org, e reserva a vaga com uma linha placeholder ANTES de chamar a
+  // Stripe — a segunda chamada concorrente recebe null e não reembolsa.
+  const REFUND_SOURCE_TAG = 'cancel_subscription_anti_abuse'
   let refundId: string | null = null
+  let lateReason: 'reincident' | 'refund_failed' | null = null
   if (refundAmountCents > 0 && paymentIntentId) {
-    try {
-      const existingRefunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 1 })
-      if (existingRefunds.data.length > 0) {
-        refundId = existingRefunds.data[0].id
-      } else {
-        const refund = await stripe.refunds.create(
-          { payment_intent: paymentIntentId, amount: refundAmountCents, reason: 'requested_by_customer' },
-          { idempotencyKey: `refund-${paymentIntentId}-${stripeSub.current_period_start}` },
-        )
-        refundId = refund.id
+    const { data: claimId, error: claimErr } = await supabase.rpc('claim_refund_slot', {
+      p_org_id: profile.org_id,
+      p_card_fingerprint: cardFingerprint,
+      p_stripe_customer_id: subscription.stripe_customer_id,
+      p_billing_email: billingEmail,
+      p_account_email: accountEmail,
+      p_ip_address: ipAddress,
+    })
+    if (claimErr) {
+      console.error('[cancel-subscription] erro ao reservar vaga de reembolso:', claimErr)
+      lateReason = 'refund_failed'
+    } else if (!claimId) {
+      console.warn('[cancel-subscription] vaga de reembolso já reservada por corrida concorrente — sem reembolso', {
+        org_id: profile.org_id, card_fingerprint: cardFingerprint,
+      })
+      lateReason = 'reincident'
+    } else {
+      try {
+        // Só reaproveita um reembolso existente na Stripe se ele foi criado por
+        // ESTA lógica (metadata.source) — nunca reaproveita um reembolso não
+        // relacionado (ex.: reembolso manual de suporte no mesmo payment_intent).
+        const existingRefunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 10 })
+        const ours = existingRefunds.data.find((r: Stripe.Refund) => r.metadata?.source === REFUND_SOURCE_TAG)
+        if (ours) {
+          refundId = ours.id
+        } else {
+          const refund = await stripe.refunds.create(
+            {
+              payment_intent: paymentIntentId,
+              amount: refundAmountCents,
+              reason: 'requested_by_customer',
+              metadata: { source: REFUND_SOURCE_TAG },
+            },
+            { idempotencyKey: `refund-${paymentIntentId}-${stripeSub.current_period_start}` },
+          )
+          refundId = refund.id
+        }
+        await supabase.from('subscription_refunds')
+          .update({ refund_amount_cents: refundAmountCents, stripe_refund_id: refundId })
+          .eq('id', claimId)
+      } catch (refundErr) {
+        console.error('[cancel-subscription] reembolso falhou após cancelamento confirmado — vaga liberada:', refundErr)
+        await supabase.from('subscription_refunds').delete().eq('id', claimId)
+        lateReason = 'refund_failed'
       }
-    } catch (refundErr) {
-      console.error('[cancel-subscription] reembolso falhou após cancelamento confirmado:', refundErr)
     }
   } else if (refundAmountCents > 0 && !paymentIntentId) {
     console.warn('[cancel-subscription] reembolso calculado mas paymentIntentId ausente', {
@@ -338,21 +397,12 @@ Deno.serve(async (req) => {
       refundAmountCents,
       stripe_subscription_id: subscription.stripe_subscription_id,
     })
+    lateReason = 'refund_failed'
   }
 
   const processedRefundCents = refundId ? refundAmountCents : 0
-  const finalReason: 'minimum_window' | 'no_refund_due' | null =
-    withinMinWindow ? 'minimum_window' : (processedRefundCents === 0 ? 'no_refund_due' : null)
-
-  if (processedRefundCents > 0 && refundId) {
-    await supabase.from('subscription_refunds').insert({
-      org_id: profile.org_id,
-      stripe_customer_id: subscription.stripe_customer_id,
-      card_fingerprint: cardFingerprint,
-      refund_amount_cents: processedRefundCents,
-      stripe_refund_id: refundId,
-    })
-  }
+  const finalReason: 'minimum_window' | 'no_refund_due' | 'reincident' | 'refund_failed' | null =
+    lateReason ?? (withinMinWindow ? 'minimum_window' : (processedRefundCents === 0 ? 'no_refund_due' : null))
 
   // O webhook customer.subscription.deleted vai atualizar o banco automaticamente,
   // mas atualizamos o status aqui também para resposta imediata no frontend

@@ -177,7 +177,7 @@ Deno.serve(async (req) => {
       rendered = cancellationTemplate({
         userName, plan,
         refundAmountBrl: body.refund_amount_brl,
-        refundReason: (body.refund_reason as 'reincident' | 'minimum_window' | 'no_refund_due' | null) ?? null,
+        refundReason: (body.refund_reason as 'reincident' | 'minimum_window' | 'no_refund_due' | 'refund_failed' | null) ?? null,
       })
       break
     case 'grace_warning':

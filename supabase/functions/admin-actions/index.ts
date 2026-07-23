@@ -1049,28 +1049,49 @@ async function getOrgAiQuota(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
 }
 
 // Histórico de reembolsos proporcionais da org — pro painel admin exibir.
-// Também sinaliza se algum cartão usado por essa org já recebeu reembolso em
-// OUTRA org (rastreio cruzado da regra de reincidência em cancel-subscription).
+// Também sinaliza se algum cartão/e-mail/IP usado por essa org já apareceu em
+// reembolso de OUTRA org (rastreio cruzado da regra de reincidência em
+// cancel-subscription — adendo pós-revisão de segurança).
 async function getOrgRefundHistory(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
   if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
   const orgId = String(p.org_id)
 
   const { data: refunds, error } = await ctx.adminClient
     .from('subscription_refunds')
-    .select('id, refund_amount_cents, card_fingerprint, stripe_refund_id, created_at')
+    .select('id, refund_amount_cents, card_fingerprint, billing_email, account_email, ip_address, stripe_refund_id, created_at')
     .eq('org_id', orgId)
     .order('created_at', { ascending: false })
   if (error) throw error
 
   const fingerprints = [...new Set((refunds ?? []).map(r => r.card_fingerprint).filter(Boolean))] as string[]
-  let sharedFingerprints = new Set<string>()
-  if (fingerprints.length > 0) {
+  const billingEmails = [...new Set((refunds ?? []).map(r => r.billing_email).filter(Boolean))] as string[]
+  const accountEmails = [...new Set((refunds ?? []).map(r => r.account_email).filter(Boolean))] as string[]
+  const ips = [...new Set((refunds ?? []).map(r => r.ip_address).filter(Boolean))] as string[]
+
+  const sharedFingerprints = new Set<string>()
+  const sharedBillingEmails = new Set<string>()
+  const sharedAccountEmails = new Set<string>()
+  const sharedIps = new Set<string>()
+
+  if (fingerprints.length + billingEmails.length + accountEmails.length + ips.length > 0) {
+    const orFilters: string[] = []
+    if (fingerprints.length > 0) orFilters.push(`card_fingerprint.in.(${fingerprints.join(',')})`)
+    if (billingEmails.length > 0) orFilters.push(`billing_email.in.(${billingEmails.join(',')})`)
+    if (accountEmails.length > 0) orFilters.push(`account_email.in.(${accountEmails.join(',')})`)
+    if (ips.length > 0) orFilters.push(`ip_address.in.(${ips.join(',')})`)
+
     const { data: others } = await ctx.adminClient
       .from('subscription_refunds')
-      .select('card_fingerprint, org_id')
-      .in('card_fingerprint', fingerprints)
+      .select('card_fingerprint, billing_email, account_email, ip_address, org_id')
+      .or(orFilters.join(','))
       .neq('org_id', orgId)
-    sharedFingerprints = new Set((others ?? []).map(o => o.card_fingerprint as string))
+
+    for (const o of others ?? []) {
+      if (o.card_fingerprint) sharedFingerprints.add(o.card_fingerprint)
+      if (o.billing_email) sharedBillingEmails.add(o.billing_email)
+      if (o.account_email) sharedAccountEmails.add(o.account_email)
+      if (o.ip_address) sharedIps.add(o.ip_address)
+    }
   }
 
   const { data: org } = await ctx.adminClient
@@ -1082,7 +1103,11 @@ async function getOrgRefundHistory(ctx: Awaited<ReturnType<typeof requireAdmin>>
   return jsonResponse({
     refunds: (refunds ?? []).map(r => ({
       ...r,
-      card_seen_elsewhere: r.card_fingerprint ? sharedFingerprints.has(r.card_fingerprint) : false,
+      seen_elsewhere:
+        (r.card_fingerprint && sharedFingerprints.has(r.card_fingerprint)) ||
+        (r.billing_email && sharedBillingEmails.has(r.billing_email)) ||
+        (r.account_email && sharedAccountEmails.has(r.account_email)) ||
+        (r.ip_address && sharedIps.has(r.ip_address)) || false,
     })),
     refund_exceptions_granted: org?.refund_exceptions_granted ?? 0,
   })

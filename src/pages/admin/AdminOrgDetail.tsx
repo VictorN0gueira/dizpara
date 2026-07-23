@@ -85,9 +85,12 @@ interface RefundHistoryEntry {
   id: string
   refund_amount_cents: number
   card_fingerprint: string | null
+  billing_email: string | null
+  account_email: string | null
+  ip_address: string | null
   stripe_refund_id: string
   created_at: string
-  card_seen_elsewhere: boolean
+  seen_elsewhere: boolean
 }
 
 interface AuditLogEntry {
@@ -538,7 +541,7 @@ export default function AdminOrgDetail() {
               </p>
               <p className="text-xs text-purple-700 dark:text-purple-300 leading-relaxed">
                 {refundHistory.refunds.length} reembolso(s) no histórico desta org.
-                {last.card_seen_elsewhere && ' O cartão usado aqui já recebeu reembolso em OUTRA org — revise antes de conceder exceção.'}
+                {last.seen_elsewhere && ' O cartão, e-mail ou IP usado aqui já apareceu em reembolso de OUTRA org — revise antes de conceder exceção.'}
               </p>
             </div>
           </div>
@@ -704,8 +707,8 @@ export default function AdminOrgDetail() {
                   <span className="font-semibold">
                     {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(r.refund_amount_cents / 100)}
                   </span>
-                  {r.card_seen_elsewhere && (
-                    <span className="text-xs text-red-600 dark:text-red-400 font-medium">Cartão visto em outra org</span>
+                  {r.seen_elsewhere && (
+                    <span className="text-xs text-red-600 dark:text-red-400 font-medium">Visto em outra org</span>
                   )}
                 </div>
               ))}

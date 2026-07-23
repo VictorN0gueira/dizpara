@@ -631,6 +631,7 @@ export default function BillingPage() {
   const [showTable, setShowTable] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [canceling, setCanceling] = useState(false)
+  const [reactivating, setReactivating] = useState(false)
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [portalLoading, setPortalLoading] = useState(false)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
@@ -747,10 +748,16 @@ export default function BillingPage() {
         toast.success('Assinatura cancelada', {
           description: `Reembolso de R$${json.refund_amount_brl.toFixed(2)} processado no seu cartão em até 5 dias úteis.`,
         })
+      } else if (json.reason === 'refund_failed') {
+        toast.warning('Assinatura cancelada', {
+          description: 'Houve um problema ao processar o reembolso. Nossa equipe já foi notificada e vai entrar em contato.',
+        })
       } else {
         const reasonText = json.reason === 'minimum_window'
           ? 'sem reembolso — cancelamento dentro dos primeiros dias do ciclo.'
-          : 'sem reembolso proporcional neste ciclo.'
+          : json.reason === 'reincident'
+            ? 'sem reembolso — reembolso proporcional já utilizado anteriormente nesta conta.'
+            : 'sem reembolso proporcional neste ciclo.'
         toast.success('Assinatura cancelada', { description: `Sua assinatura foi cancelada, ${reasonText}` })
       }
 
@@ -766,7 +773,6 @@ export default function BillingPage() {
     }
   }
 
-  const [reactivating, setReactivating] = useState(false)
   async function handleReactivateSubscription() {
     setReactivating(true)
     try {
@@ -1572,8 +1578,8 @@ export default function BillingPage() {
             <div className="space-y-2.5 mb-6">
               <p className="text-sm font-semibold text-foreground">O que acontece ao cancelar:</p>
               {[
-                'Acesso suspenso imediatamente',
-                `Reembolso de R$${estimatedRefund.toFixed(2)} processado automaticamente`,
+                'Acesso suspenso imediatamente (ou mantido até o fim do ciclo, em caso de reincidência)',
+                `Reembolso de até R$${estimatedRefund.toFixed(2)}, se aplicável, processado automaticamente`,
                 'Seus dados ficam preservados por 30 dias',
                 'Para retomar, basta assinar um novo plano',
               ].map((item, i) => (
