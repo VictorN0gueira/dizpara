@@ -79,8 +79,8 @@ export default function ParceirosPage() {
               <p className="text-muted-foreground text-sm mb-6">Receba uma porcentagem de cada assinatura paga por clientes que você indicar, pelo tempo que eles permanecerem ativos.</p>
               <div className="space-y-3">
                 {[
-                  { plan: 'Básico (R$55/mês)', commission: '20% recorrente' },
-                  { plan: 'Starter (R$125/mês)', commission: '25% recorrente' },
+                  { plan: 'Básico (R$67/mês)', commission: '20% recorrente' },
+                  { plan: 'Starter (R$147/mês)', commission: '25% recorrente' },
                   { plan: 'Pro (R$347/mês)', commission: '30% recorrente' },
                 ].map(r => (
                   <div key={r.plan} className="flex justify-between items-center py-2 border-b border-border/40 last:border-0">
