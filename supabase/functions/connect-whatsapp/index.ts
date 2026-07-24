@@ -13,7 +13,9 @@ const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 // mesmo valor que a funcao whatsapp-webhook aceita — evita registrar sem
 // token quando ha um secret valido disponivel via fallback.
 const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? Deno.env.get('EVOLUTION_API_KEY') ?? ''
-const SUPABASE_URL_BASE = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
+// Domínio branded pro webhook registrado na Evolution API — evita expor o
+// domínio de infraestrutura self-hosted (supabase.vnone.com.br).
+const SUPABASE_URL_BASE = (Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com').replace(/\/$/, '')
 
 function buildWebhookUrl(): string {
   if (!WEBHOOK_SECRET) {
