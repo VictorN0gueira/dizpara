@@ -2,7 +2,7 @@
 import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import { SourceBadge, LeadContactInfo, LeadTagsFooter } from '@/components/features/pipeline/LeadCardParts'
+import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar } from '@/components/features/pipeline/LeadCardParts'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
 import { MagnifyingGlass, Gear, UserPlus } from '@phosphor-icons/react'
@@ -102,12 +102,16 @@ function MobilePipelineColumn({
         return (
         <div key={lead.id} className="bg-card border rounded-xl p-4 shadow-sm space-y-2">
           <div className="flex items-start justify-between gap-2">
-            <button
-              onClick={() => onCardClick(lead)}
-              className="font-semibold text-sm text-left hover:text-brand-blue transition-colors truncate max-w-[160px]"
-            >
-              {lead.name}
-            </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <LeadAvatar photoUrl={lead.photo_url} name={lead.name} size={24} />
+              <button
+                onClick={() => onCardClick(lead)}
+                className="font-semibold text-sm text-left hover:text-brand-blue transition-colors truncate max-w-[140px]"
+              >
+                {lead.name}
+              </button>
+              <AiQualifierBadge tags={lead.tags} />
+            </div>
             <div className="flex items-center gap-1 shrink-0">
               {assignedMember && (
                 <MemberAvatar name={assignedMember.name} avatarUrl={assignedMember.avatar_url} size="xs" />
@@ -116,8 +120,10 @@ function MobilePipelineColumn({
             </div>
           </div>
           <SourceBadge source={lead.source} />
+          <LeadQualitySignals lead={lead} />
           <LeadContactInfo lead={lead} />
           <LeadTagsFooter tags={lead.tags} createdAt={lead.created_at} />
+          <LeadScoreBar score={lead.lead_score} />
           <div className="flex gap-2 pt-1">
             {prevStage && (
               <button
