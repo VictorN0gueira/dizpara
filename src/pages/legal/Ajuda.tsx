@@ -917,7 +917,7 @@ const SECTIONS: Section[] = [
             </ul>
 
             <H2>Limites por plano</H2>
-            <P>O número de instâncias simultâneas varia por plano: Starter (1 instância), Pro (2 instâncias), Ultra (3 instâncias).</P>
+            <P>O número de instâncias simultâneas varia por plano: Starter (1 instância), Pro (3 instâncias), Business (5+ instâncias).</P>
           </>
         ),
       },
