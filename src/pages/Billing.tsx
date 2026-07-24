@@ -75,9 +75,9 @@ export interface LeadTopup {
 }
 
 export const leadTopups: LeadTopup[] = [
-  { key: 'topup_200', amount: 200,  price: 'R$ 55',  priceCents: 5500,  priceId: 'price_1TfMqtDEIM6JilOtOvCzhNP6' },
-  { key: 'topup_500', amount: 500,  price: 'R$ 125', priceCents: 12500, priceId: 'price_1TfMqtDEIM6JilOtMRSOWeDc', highlight: true },
-  { key: 'topup_1k',  amount: 1000, price: 'R$ 240', priceCents: 24000, priceId: 'price_1TfMquDEIM6JilOtk0w9KTD5' },
+  { key: 'topup_150', amount: 150,  price: 'R$ 55',  priceCents: 5500,  priceId: 'price_1TfMqtDEIM6JilOtOvCzhNP6' },
+  { key: 'topup_350', amount: 350,  price: 'R$ 125', priceCents: 12500, priceId: 'price_1TfMqtDEIM6JilOtMRSOWeDc', highlight: true },
+  { key: 'topup_700', amount: 700,  price: 'R$ 240', priceCents: 24000, priceId: 'price_1TfMquDEIM6JilOtk0w9KTD5' },
 ]
 
 // Pacotes extras de qualificações por IA (one-time). Saldo nunca expira (migration 162).
