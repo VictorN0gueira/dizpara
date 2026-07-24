@@ -6,11 +6,11 @@
 
 Os pacotes de leads extras (comprados avulsamente quando a cota mensal acaba) estavam desalinhados do preço por lead dos planos mensais. O plano Básico entrega 200 leads/mês por R$67 (R$0,335/lead); o Starter, 450 por R$147 (R$0,327/lead); o Pro, 1.300 por R$347 (R$0,267/lead).
 
-Durante a investigação, foi confirmado que a landing page (`src/pages/Landing.tsx`) está anunciando uma geração de pacotes (v2) que **não existe mais para compra**: os Price IDs desses pacotes (1k por R$69, 5k por R$249, 10k por R$429) já foram removidos da allowlist de `create-checkout-session` e só permanecem no mapa `TOPUP_PRICE_TO_LEADS` do webhook por retrocompatibilidade histórica (compras já concluídas no passado). A tela de Planos dentro do sistema (`src/pages/Billing.tsx`) já vende uma geração mais nova (v3): 200 leads por R$55, 500 por R$125, 1.000 por R$240 — o que já dá R$0,24–0,275/lead, mais barato que todo plano mensal (incluindo o Pro), mas não tão desproporcional quanto o v2 que a landing ainda anuncia.
+Durante a investigação, foi confirmado que a landing page (`src/pages/Landing.tsx`) está anunciando uma geração de pacotes (v2) que a tela de Planos não vende mais — `src/pages/Billing.tsx` só renderiza botão de compra pros 3 pacotes v3 (200/500/1.000 leads por R$55/125/240). **Correção sobre uma suposição inicial**: uma leitura direta de `supabase/functions/create-checkout-session/index.ts` (linhas 14-27) mostrou que os Price IDs v1 e v2 (1k/5k/10k por R$29/119/199 e R$69/249/429) **continuam na allowlist `TOPUP_PRICES`, aceitos pela função de checkout** — não foram removidos como uma exploração anterior havia relatado. Ou seja, não é só "propaganda desatualizada": é uma via viva de comprar leads bem abaixo do preço pretendido, bastaria uma chamada direta à função com esse `priceId` (sem passar pela UI do Billing, que não expõe mais botão pra esses IDs). A tela de Planos dentro do sistema (`src/pages/Billing.tsx`) já vende uma geração mais nova (v3): 200 leads por R$55, 500 por R$125, 1.000 por R$240 — o que já dá R$0,24–0,275/lead, mais barato que todo plano mensal (incluindo o Pro), mas não tão desproporcional quanto o v1/v2 que a landing ainda anuncia e que o checkout ainda aceita.
 
 ## Decisão
 
-Não criar novos preços na Stripe. A quantidade de leads que cada Price ID libera é resolvida inteiramente no nosso próprio código (`TOPUP_PRICE_TO_LEADS`, em `supabase/functions/stripe-webhook/index.ts`) — não é um atributo do objeto Price na Stripe. Isso permite recalibrar o preço por lead apenas reduzindo a quantidade de leads entregue por cada Price ID já existente, sem tocar em nada na Stripe (nenhum Price ID novo, nenhuma mudança na allowlist de `create-checkout-session`).
+Não criar novos preços na Stripe. A quantidade de leads que cada Price ID libera é resolvida inteiramente no nosso próprio código (`TOPUP_PRICE_TO_LEADS`, em `supabase/functions/stripe-webhook/index.ts`) — não é um atributo do objeto Price na Stripe. Isso permite recalibrar o preço por lead apenas reduzindo a quantidade de leads entregue por cada Price ID já existente, sem criar nenhum Price ID novo na Stripe. Como achado adicional (item 4), a allowlist `TOPUP_PRICES` de `create-checkout-session` — que é código nosso, não a Stripe — também é enxugada pra parar de aceitar checkout novo com os Price IDs v1/v2 retirados.
 
 Nova tabela (preço inalterado, quantidade reduzida):
 
@@ -45,9 +45,11 @@ Atualizar o campo `amount` dos 3 itens (200→150, 500→350, 1000→700) e reno
 
 Reescrever os 3 chips inline (hoje "1k · R$ 69" / "5k · R$ 249" / "10k · R$ 429", pacote que não existe mais) para refletir os pacotes reais: "150 leads · R$55", "350 leads · R$125", "700 leads · R$240". Reescrever também o texto de apoio (hoje "a partir de R$ 69 por 1.000 leads") já que a nova numeração não é redonda por "milhar" — usar uma frase que não dependa de arredondamento por 1.000 (ex.: "a partir de R$55 por pacote").
 
-### 4. `supabase/functions/create-checkout-session/index.ts` — comentários da allowlist
+### 4. `supabase/functions/create-checkout-session/index.ts` — fechar a via de compra dos pacotes v1/v2 retirados
 
-As 3 linhas de comentário ao lado dos Price IDs do top-up (`// 200 leads R$55`, `// 500 leads R$125`, `// 1.000 leads R$240`) não afetam o comportamento (são só documentação), mas ficariam desatualizadas — atualizar pra `150`/`350`/`700` junto com o resto.
+Achado ao ler o arquivo direto (corrige suposição inicial errada): o `Set` `TOPUP_PRICES` (linhas 14-27) ainda contém os 6 Price IDs de v1 e v2 (1k/5k/10k por R$29/119/199 e R$69/249/429), então `create-checkout-session` ainda aceita e processa checkout pra esses preços antigos — mesmo sem nenhum botão na UI apontando pra eles. Remover as 6 entradas v1/v2 do `Set`, deixando só as 3 v3 (200/500/1.000 por R$55/125/240, cujos valores de leads também mudam pra 150/350/700 no webhook — task 1). Atualizar os comentários das 3 linhas v3 restantes de `// 200 leads R$55` etc. pra `// 150 leads R$55` etc.
+
+**Por que é seguro remover:** `TOPUP_PRICES` só governa a criação de uma *nova* sessão de checkout (linha 80, `mode === 'payment' && ... !TOPUP_PRICES.has(priceId)` rejeita com 400). Não afeta processamento de webhooks de compras já concluídas — isso é `TOPUP_PRICE_TO_LEADS` em `stripe-webhook/index.ts`, que **mantém** as entradas v1/v2 intactas por retrocompatibilidade histórica (task 1 já cobre isso). Ou seja: quem já comprou sob o preço antigo continua tendo o webhook resolvido corretamente; ninguém mais consegue *iniciar* uma compra nova com esse preço.
 
 ### 5. `supabase/functions/_shared/transactional-templates.ts` — `PLAN_PRICES` (bug pré-existente, não relacionado a top-up)
 
@@ -67,7 +69,7 @@ Linha 920: `"O número de instâncias simultâneas varia por plano: Starter (1 i
 
 ## Fora de escopo
 
-- Nenhuma mudança na Stripe (Price IDs, produtos, allowlist de `create-checkout-session`, valores reais de assinatura cobrados).
+- Nenhuma mudança nos objetos Price/produto na própria Stripe (nenhum Price ID novo criado, nenhum valor cobrado alterado). A allowlist `TOPUP_PRICES` (código nosso, não a Stripe) É alterada — ver item 4.
 - Nenhuma migration — `add_extra_leads` já recebe a quantidade dinamicamente, sem hardcode.
 - O e-mail de confirmação de compra do pacote extra (`topupPurchaseTemplate`, dentro de `transactional-templates.ts`) já recebe o valor calculado pelo webhook como parâmetro — vai refletir o novo número automaticamente, sem edição. Só a tabela `PLAN_PRICES` (item 5) é editada nesse arquivo.
 - Entradas v1/v2 de `TOPUP_PRICE_TO_LEADS` (retrocompat histórico).
