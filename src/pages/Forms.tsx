@@ -80,6 +80,12 @@ const FORM_LIMITS: Record<string, number> = {
   business: -1,   // ilimitado
 }
 
+// Limite de campos por formulário — espelho de MAX_FIELDS_COUNT em
+// supabase/functions/submit-capture-form/index.ts. Acima disso o backend
+// rejeita TODA submissão do formulário ("Número de campos excede o limite
+// permitido"), tornando-o inutilizável — por isso é travado aqui, não só avisado.
+const MAX_FORM_FIELDS = 30
+
 export default function FormsPage() {
   const { org, plan, isAdmin } = useOrg()
   const qc = useQueryClient()
@@ -992,6 +998,13 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
       toast.error('URL de redirecionamento deve começar com http:// ou https://')
       return
     }
+    // Rótulo vazio deixa o formulário público com um título em branco pro campo
+    for (const f of fields) {
+      if (!f.label.trim()) {
+        toast.error('Todo campo precisa de um rótulo (nome visível)')
+        return
+      }
+    }
     // Validar campos select/multiple_choice com opções vazias
     for (const f of fields) {
       if (['select', 'multiple_choice'].includes(f.type)) {
@@ -999,6 +1012,16 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
         if (validOpts.length === 0) {
           toast.error(`Campo "${f.label || f.type}" precisa ter pelo menos 1 opção`)
           return
+        }
+      }
+    }
+    // Aviso não-bloqueante: mudar o tipo de um campo que já tem respostas pode
+    // deixar dados antigos inconsistentes com o novo tipo — não impede salvar.
+    if (initial && initial.submit_count > 0) {
+      for (const f of fields) {
+        const prev = initial.fields.find(pf => pf.key === f.key)
+        if (prev && prev.type !== f.type) {
+          toast.warning(`O campo "${f.label}" mudou de tipo — as ${initial.submit_count} respostas já recebidas usavam o tipo anterior.`)
         }
       }
     }
@@ -1191,7 +1214,13 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
             <div className="px-6 py-5 space-y-3">
               <div className="flex items-center justify-between mb-1">
                 <p className="text-xs text-muted-foreground">Arranje os campos arrastando ou usando as setas. O campo <strong>Nome</strong> é mapeado automaticamente para o lead.</p>
-                <button type="button" onClick={addField} className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:text-brand-blue/80 whitespace-nowrap">
+                <button
+                  type="button"
+                  onClick={addField}
+                  disabled={fields.length >= MAX_FORM_FIELDS}
+                  title={fields.length >= MAX_FORM_FIELDS ? `Limite de ${MAX_FORM_FIELDS} campos por formulário atingido` : undefined}
+                  className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:text-brand-blue/80 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                >
                   <Plus size={10} /> Adicionar campo
                 </button>
               </div>
