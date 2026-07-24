@@ -354,8 +354,6 @@ const testimonials = [
     segment: 'Audiovisual & Fotografia',
     quote: 'Usamos o DizPara para capturar empresas no Google Maps e disparar propostas de fotografia corporativa. Em poucas semanas a agenda já estava cheia de reuniões — resultado que e-mail frio jamais conseguiu.',
     stars: 5,
-    logo: '/logos/logo-vistostudio.svg',
-    logoBg: '#000000',
   },
   {
     name: 'Wellington Leite',
@@ -364,8 +362,6 @@ const testimonials = [
     segment: 'Agência de Marketing',
     quote: 'O DizPara virou a base da nossa prospecção. Capturamos leads segmentados do Google Maps e disparamos por WhatsApp com uma taxa de resposta absurda. É a ferramenta que faltava na nossa operação.',
     stars: 5,
-    logo: '/logos/logo-criativamarketing.svg',
-    logoBg: '#ffffff',
   },
   {
     name: 'Julia Gabrielly',
@@ -374,8 +370,6 @@ const testimonials = [
     segment: 'Saúde & Bem-estar',
     quote: 'Uso o DizPara para enviar novidades e dicas de saúde para os meus pacientes por WhatsApp. É simples, rápido e a taxa de leitura é muito maior do que qualquer e-mail. Meus pacientes adoram e o engajamento melhorou muito.',
     stars: 5,
-    logo: '',
-    logoBg: '#e8f5f0',
   },
 ]
 
@@ -655,28 +649,6 @@ function ScrollTopButton() {
 }
 
 // ─── Testimonial avatar with React-controlled fallback (avoids DOM mutation) ──
-function TestimonialAvatar({ logo, logoBg, name, company }: { logo: string; logoBg: string; name: string; company: string }) {
-  const [failed, setFailed] = useState(false)
-  const showFallback = !logo || failed
-  return (
-    <div
-      className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden border border-border/40"
-      style={{ background: showFallback ? 'linear-gradient(135deg, #0A0A93, #09C0E0)' : logoBg }}
-    >
-      {showFallback ? (
-        <span style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>{name.charAt(0)}</span>
-      ) : (
-        <img
-          src={logo}
-          alt={company || name}
-          className="w-full h-full object-contain p-1"
-          onError={() => setFailed(true)}
-        />
-      )}
-    </div>
-  )
-}
-
 // ─── WhatsApp floating button (owns its own hover state) ──────────────────────
 function WhatsAppButton({ whatsapp }: { whatsapp: string }) {
   const [hovered, setHovered] = useState(false)
@@ -1522,14 +1494,11 @@ export default function LandingPage() {
                 </p>
 
                 {/* Author */}
-                <div className="flex items-center gap-3">
-                  <TestimonialAvatar logo={t.logo} logoBg={t.logoBg} name={t.name} company={t.company} />
-                  <div>
-                    <p className="font-semibold text-sm text-foreground">{t.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {t.role}{t.company ? ` · ${t.company}` : ''}{t.segment ? ` — ${t.segment}` : ''}
-                    </p>
-                  </div>
+                <div>
+                  <p className="font-semibold text-sm text-foreground">{t.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t.role}{t.company ? ` · ${t.company}` : ''}{t.segment ? ` — ${t.segment}` : ''}
+                  </p>
                 </div>
               </div>
               </ScrollReveal>
