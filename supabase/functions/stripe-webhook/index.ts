@@ -50,11 +50,15 @@ const PRICE_TO_PLAN: Record<string, string> = {
 // para a quantidade de leads que o cliente recebe quando o pagamento
 // for confirmado. Valores precisam coincidir com src/pages/Billing.tsx.
 const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
-  // Top-ups v3 (R$55/200 · R$125/500 · R$240/1k)
-  'price_1TfMqtDEIM6JilOtOvCzhNP6': 200,    // R$55 / 200 leads
-  'price_1TfMqtDEIM6JilOtMRSOWeDc': 500,    // R$125 / 500 leads
-  'price_1TfMquDEIM6JilOtk0w9KTD5': 1000,   // R$240 / 1.000 leads
-  // Top-ups v2 (R$69 / R$249 / R$429) — retrocompat
+  // Top-ups v3 (preço R$55/125/240 inalterado — quantidade reajustada em
+  // 2026-07-24 pra nenhum pacote ficar mais barato por lead que o plano
+  // Básico, R$0,335/lead. Manter em sync com leadTopups em src/pages/Billing.tsx)
+  'price_1TfMqtDEIM6JilOtOvCzhNP6': 150,    // R$55 / 150 leads (era 200)
+  'price_1TfMqtDEIM6JilOtMRSOWeDc': 350,    // R$125 / 350 leads (era 500)
+  'price_1TfMquDEIM6JilOtk0w9KTD5': 700,    // R$240 / 700 leads (era 1.000)
+  // Top-ups v2 (R$69 / R$249 / R$429) — retrocompat, retirados de venda em
+  // create-checkout-session (TOPUP_PRICES), mas mantidos aqui pra resolver
+  // webhooks de compras já concluídas no passado sob esse preço.
   'price_1TZDunDEIM6JilOtTDPzB72O': 1000,   // R$ 69
   'price_1TZDusDEIM6JilOtGe3duk9K': 5000,   // R$ 249
   'price_1TZDuuDEIM6JilOtOkcUWUL0': 10000,  // R$ 429
