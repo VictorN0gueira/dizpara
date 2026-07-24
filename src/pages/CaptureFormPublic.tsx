@@ -11,6 +11,18 @@ function getEdgeFnUrl() {
   return `${SUPABASE_URL}/functions/v1/submit-capture-form`
 }
 
+function getTrackEventUrl() {
+  return `${SUPABASE_URL}/functions/v1/track-form-event`
+}
+
+function trackEvent(payload: { slug: string; event_type: 'view' | 'step'; step_index?: number; session_id: string }) {
+  fetch(getTrackEventUrl(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON}` },
+    body: JSON.stringify(payload),
+  }).catch(() => { /* fire-and-forget — nunca bloqueia o preenchimento do formulário */ })
+}
+
 function formatPhone(raw: string): string {
   let d: string
   if (raw.startsWith('+55')) {
@@ -302,6 +314,7 @@ export default function CaptureFormPublic() {
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [sessionId] = useState(() => crypto.randomUUID())
 
   // Step mode
   const [step, setStep] = useState(0)   // 0=tela de boas-vindas, 1..N=campos
@@ -316,10 +329,15 @@ export default function CaptureFormPublic() {
       .eq('slug', slug)
       .single()
       .then(({ data, error }) => {
-        if (error || !data) { setNotFound(true) } else { setForm(data as DbCaptureForm) }
+        if (error || !data) {
+          setNotFound(true)
+        } else {
+          setForm(data as DbCaptureForm)
+          trackEvent({ slug, event_type: 'view', session_id: sessionId })
+        }
         setLoading(false)
       })
-  }, [slug])
+  }, [slug, sessionId])
 
   const isStep = form?.layout === 'step'
   const accent = form?.theme_color ?? '#0A0A93'
@@ -332,6 +350,9 @@ export default function CaptureFormPublic() {
     setAnimDir(dir)
     setAnimKey(k => k + 1)
     setStep(next)
+    if (dir === 'forward' && next > 0 && slug) {
+      trackEvent({ slug, event_type: 'step', step_index: next, session_id: sessionId })
+    }
   }
 
   function setValue(key: string, v: string) {
