@@ -98,9 +98,10 @@ Deno.serve(async (req) => {
   // Honeypot anti-bot: campo oculto no frontend (_hp) que humanos ignoram.
   // Bots preenchem todos os campos — se _hp vier preenchido, é bot.
   // Retornamos 200 silencioso para não alertar o bot que foi detectado.
+  // Formato igual ao de sucesso normal ({ok:true}) — resposta unificada.
   const rawBody = body as Record<string, unknown>
   if (rawBody._hp !== undefined && rawBody._hp !== '') {
-    return json({ success: true })
+    return json({ ok: true })
   }
 
   // Validação de email mais rigorosa
@@ -264,6 +265,7 @@ Deno.serve(async (req) => {
     .maybeSingle()
 
   let createdLeadId: string | null = null
+  let submitCounted = false
 
   if (!existing) {
     const custom_fields: Record<string, string> = {}
@@ -295,6 +297,7 @@ Deno.serve(async (req) => {
       console.error('[submit-capture-form] Erro ao criar lead:', leadErr.message)
     } else {
       createdLeadId = insertedLead?.id ?? null
+      submitCounted = true
       const { error: logErr } = await sb.rpc('log_org_event', {
         p_org_id:      form.org_id,
         p_actor_id:    null,
@@ -306,6 +309,7 @@ Deno.serve(async (req) => {
     }
   } else {
     createdLeadId = existing.id
+    submitCounted = true // resubmissão de lead existente também conta como envio bem-sucedido
   }
 
   // Dispara eventos de automação (fire-and-forget) para lead_created e form_submitted
@@ -346,8 +350,17 @@ Deno.serve(async (req) => {
     })
   }
 
-  // ── Incrementar contador de envios atomicamente ────────────────────────────
-  await sb.rpc('increment_form_submit', { p_form_id: form.id })
+  // ── Incrementar contador de envios e logar o evento apenas em envio bem-sucedido ──
+  // Antes, este RPC rodava incondicionalmente — mesmo quando o insert do lead
+  // falhava (leadErr acima), supercontando submit_count sem lead correspondente.
+  if (submitCounted) {
+    await sb.rpc('increment_form_submit', { p_form_id: form.id })
+    await sb.from('form_events').insert({
+      form_id: form.id,
+      org_id: form.org_id,
+      event_type: 'submit',
+    })
+  }
 
   return json({
     ok: true,
