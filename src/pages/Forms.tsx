@@ -31,6 +31,17 @@ const DEFAULT_FIELDS: CaptureFormField[] = [
   { key: 'phone', label: 'Telefone',  type: 'phone', required: false },
 ]
 
+// Chaves com significado especial no backend (mapeiam direto pra colunas do
+// lead e têm validação de formato fixa em submit-capture-form) — o tipo do
+// campo não pode ser trocado livremente, senão a validação do backend e o
+// rótulo saem de sincronia (ex.: campo "E-mail" configurado como tipo Data —
+// bug real já reportado).
+const RESERVED_KEY_TYPES: Partial<Record<string, CaptureFormField['type']>> = {
+  name: 'text',
+  email: 'email',
+  phone: 'phone',
+}
+
 const THEME_COLORS = [
   '#0A0A93', '#2563EB', '#0EA5E9', '#06B6D4',
   '#10B981', '#16A34A', '#F59E0B', '#EA580C',
@@ -930,7 +941,13 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
   const [confirmMsg, setConfirmMsg] = useState(initial?.confirmation_message ?? 'Obrigado! Entraremos em contato em breve.')
   const [redirectUrl, setRedirectUrl] = useState(initial?.redirect_url ?? '')
   const [layout, setLayout] = useState<'classic' | 'step'>(initial?.layout ?? 'classic')
-  const [fields, setFields] = useState<CaptureFormField[]>(initial?.fields ?? DEFAULT_FIELDS)
+  const [fields, setFields] = useState<CaptureFormField[]>(() => {
+    const source = initial?.fields ?? DEFAULT_FIELDS
+    return source.map(f => {
+      const lockedType = RESERVED_KEY_TYPES[f.key]
+      return lockedType && f.type !== lockedType ? { ...f, type: lockedType } : f
+    })
+  })
   const [loading, setLoading] = useState(false)
   const [slugErr, setSlugErr] = useState<string | null>(null)
 
@@ -948,7 +965,12 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
   }
 
   function updateField(i: number, patch: Partial<CaptureFormField>) {
-    setFields(f => f.map((field, idx) => idx === i ? { ...field, ...patch } : field))
+    setFields(f => f.map((field, idx) => {
+      if (idx !== i) return field
+      const lockedType = RESERVED_KEY_TYPES[field.key]
+      const safePatch = lockedType && patch.type ? { ...patch, type: lockedType } : patch
+      return { ...field, ...safePatch }
+    }))
   }
 
   function moveField(i: number, dir: -1 | 1) {
@@ -1186,14 +1208,23 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                     {/* Rótulo */}
                     <input value={f.label} onChange={e => updateField(i, { label: e.target.value })} placeholder="Rótulo do campo" className="flex-1 min-w-0 text-xs border border-input rounded-lg px-2 py-1.5 bg-background focus:outline-none" />
 
-                    {/* Tipo */}
-                    <CustomSelect
-                      size="sm"
-                      value={f.type}
-                      onValueChange={v => updateField(i, { type: v as CaptureFormField['type'] })}
-                      options={FIELD_TYPES}
-                      className="w-28 flex-shrink-0"
-                    />
+                    {/* Tipo — travado para campos com chave reservada (name/email/phone) */}
+                    {RESERVED_KEY_TYPES[f.key] ? (
+                      <span
+                        title="Tipo fixo — este é um campo padrão do lead"
+                        className="w-28 flex-shrink-0 text-[11px] text-muted-foreground border border-input rounded-lg px-2 py-1.5 text-center bg-muted/60"
+                      >
+                        {FIELD_TYPES.find(t => t.value === f.type)?.label ?? f.type}
+                      </span>
+                    ) : (
+                      <CustomSelect
+                        size="sm"
+                        value={f.type}
+                        onValueChange={v => updateField(i, { type: v as CaptureFormField['type'] })}
+                        options={FIELD_TYPES}
+                        className="w-28 flex-shrink-0"
+                      />
+                    )}
 
                     {/* Obrigatório */}
                     <label className="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer whitespace-nowrap">
