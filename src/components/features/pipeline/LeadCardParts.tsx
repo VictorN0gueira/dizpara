@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { getInitials } from '@/lib/utils'
 import { scoreTier, TIER_META } from '@/lib/leadScoring'
+import { isBrazilianMobile, toWaNumber } from '@/lib/phone'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
@@ -245,8 +246,8 @@ export function CardQuickActions({
   onToggleFavorite?: () => void
   className?: string
 }) {
-  const waHref = lead.phone && !lead.unsubscribed_whatsapp
-    ? `https://wa.me/${lead.phone.replace(/\D/g, '')}`
+  const waHref = lead.phone && !lead.unsubscribed_whatsapp && isBrazilianMobile(lead.phone)
+    ? `https://wa.me/${toWaNumber(lead.phone)}`
     : null
   // Bare endereço só — sem isso, um e-mail forjado com "?cc=..." vira
   // parâmetro de mailto (CC/BCC arbitrário) em vez de parte do endereço.

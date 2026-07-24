@@ -14,6 +14,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
+import { isBrazilianMobile, toWaNumber } from '@/lib/phone'
 import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
 import { LeadScoreBadge } from './LeadScoreBadge'
@@ -371,23 +372,6 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   }, [lead, campaigns, groups])
 
   function go(path: string) { onClose(); navigate(path) }
-
-  // Remove country code and non-digits, then check: 11 local digits = mobile (DDD + 9XXXXXXXX), 10 = landline
-  function normalizeDigits(phone: string): string {
-    const d = phone.replace(/\D/g, '')
-    if (d.startsWith('0055') && d.length >= 14) return d.slice(4)
-    if (d.startsWith('55') && d.length >= 12) return d.slice(2)
-    return d
-  }
-  function isBrazilianMobile(phone: string): boolean {
-    return normalizeDigits(phone).length === 11
-  }
-  function toWaNumber(phone: string): string {
-    const d = phone.replace(/\D/g, '')
-    if (d.startsWith('55') && d.length >= 12) return d
-    if (d.startsWith('0055') && d.length >= 14) return d.slice(2)
-    return '55' + d
-  }
 
   const contactRows: { icon: React.ReactNode; value: string; href?: string; waHref?: string }[] = []
   if (lead.phone) contactRows.push({
