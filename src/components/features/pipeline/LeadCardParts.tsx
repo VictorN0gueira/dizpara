@@ -1,5 +1,8 @@
-import { MapPin, FileText, Clipboard, PencilLine, Envelope, Phone } from '@phosphor-icons/react'
+import { MapPin, FileText, Clipboard, PencilLine, Envelope, Phone, Robot, Buildings, Globe, NotePencil, BellSlash, Broadcast as RadarIcon, Star, WhatsappLogo } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
+import { getInitials } from '@/lib/utils'
+import { scoreTier, TIER_META } from '@/lib/leadScoring'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
@@ -45,9 +48,34 @@ export function LeadContactInfo({ lead }: { lead: { city: string | null; state: 
   )
 }
 
+// Tags que o qualificador de IA escreve (supabase/functions/trigger-processor/index.ts) —
+// strings fixas, NUNCA alterar aqui. O valor é só um rótulo amigável pro tooltip.
+export const AI_TAG_META: Record<string, string> = {
+  'qualificado-ia': 'Qualificado pela IA',
+  'descartado-ia': 'Descartado pela IA',
+  'bot-detectado': 'Bot detectado pela IA',
+  'lead-suspeito-ia': 'Suspeito segundo a IA',
+}
+
+export function AiQualifierBadge({ tags }: { tags: string[] }) {
+  const aiTag = tags.find(t => t in AI_TAG_META)
+  if (!aiTag) return null
+  return (
+    <span
+      title={AI_TAG_META[aiTag]}
+      className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-violet-100 dark:bg-violet-950/50 shrink-0"
+    >
+      <Robot size={10} weight="fill" className="text-violet-600 dark:text-violet-400" />
+    </span>
+  )
+}
+
 export function LeadTagsFooter({ tags, createdAt }: { tags: string[]; createdAt: string }) {
-  const visibleTags = tags.slice(0, 2)
-  const extraTags = tags.length - 2
+  // Tags da IA (qualificado-ia, etc.) já são representadas pelo AiQualifierBadge —
+  // escondidas aqui pra não aparecer duplicado. Nunca altera a string da tag em si.
+  const displayTags = tags.filter(t => !(t in AI_TAG_META))
+  const visibleTags = displayTags.slice(0, 2)
+  const extraTags = displayTags.length - 2
   const timeAgo = formatDistanceToNow(new Date(createdAt), { addSuffix: true, locale: ptBR })
   return (
     <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-border/40">
@@ -62,6 +90,117 @@ export function LeadTagsFooter({ tags, createdAt }: { tags: string[]; createdAt:
         )}
       </div>
       <span className="text-[9px] text-muted-foreground shrink-0 whitespace-nowrap">{timeAgo}</span>
+    </div>
+  )
+}
+
+export function LeadAvatar({ photoUrl, name, size = 22 }: { photoUrl: string | null; name: string; size?: number }) {
+  const isValidUrl = !!photoUrl && /^https?:\/\//.test(photoUrl)
+  return (
+    <Avatar style={{ width: size, height: size }} className="shrink-0">
+      {isValidUrl && <AvatarImage src={photoUrl!} alt={name} className="object-cover" />}
+      <AvatarFallback className="bg-gradient-to-br from-brand-navy to-brand-blue text-white font-bold text-[9px]">
+        {getInitials(name)}
+      </AvatarFallback>
+    </Avatar>
+  )
+}
+
+interface LeadQualitySignalsData {
+  whatsapp_valid: boolean | null
+  company_name: string | null
+  cnpj: string | null
+  rating: number | null
+  review_count: number | null
+  category: string | null
+  website: string | null
+  notes: string | null
+  radar_status: 'pendente' | 'aceito' | 'arquivado' | null
+  unsubscribed_email: boolean
+  unsubscribed_whatsapp: boolean
+}
+
+export function LeadQualitySignals({ lead }: { lead: LeadQualitySignalsData }) {
+  const hasCompany = !!(lead.company_name || lead.cnpj)
+  const hasWebsite = !!lead.website && /^https?:\/\//.test(lead.website)
+  const isOptedOut = lead.unsubscribed_email || lead.unsubscribed_whatsapp
+  const hasAny = lead.radar_status === 'aceito' || lead.whatsapp_valid != null || hasCompany ||
+    lead.rating != null || !!lead.category || hasWebsite || !!lead.notes || isOptedOut
+
+  if (!hasAny) return null
+
+  return (
+    <div className="flex items-center gap-1.5 flex-wrap mb-1.5 text-[10px]">
+      {lead.radar_status === 'aceito' && (
+        <span
+          title="Encontrado pelo Radar de Oportunidades"
+          className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-fuchsia-100 dark:bg-fuchsia-950/40 text-fuchsia-700 dark:text-fuchsia-400"
+        >
+          <RadarIcon size={9} /> Radar
+        </span>
+      )}
+      {lead.whatsapp_valid === true && (
+        <span title="WhatsApp válido" className="text-green-600 dark:text-green-400">
+          <WhatsappLogo size={11} weight="fill" />
+        </span>
+      )}
+      {lead.whatsapp_valid === false && (
+        <span title="WhatsApp inválido" className="text-red-400">
+          <WhatsappLogo size={11} />
+        </span>
+      )}
+      {hasCompany && (
+        <span
+          title={lead.cnpj ?? undefined}
+          className="inline-flex items-center gap-0.5 text-muted-foreground truncate max-w-[100px]"
+        >
+          <Buildings size={10} className="shrink-0" /> {lead.company_name ?? lead.cnpj}
+        </span>
+      )}
+      {lead.rating != null && (
+        <span className="inline-flex items-center gap-0.5 text-amber-500">
+          <Star size={9} weight="fill" /> {lead.rating.toFixed(1)}
+          {lead.review_count != null && ` (${lead.review_count})`}
+        </span>
+      )}
+      {lead.category && (
+        <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 leading-none">
+          {lead.category}
+        </Badge>
+      )}
+      {hasWebsite && (
+        <a
+          href={lead.website!}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={e => e.stopPropagation()}
+          onPointerDown={e => e.stopPropagation()}
+          title={lead.website ?? undefined}
+          className="text-brand-blue hover:opacity-70"
+        >
+          <Globe size={10} />
+        </a>
+      )}
+      {lead.notes && (
+        <span title="Tem anotação">
+          <NotePencil size={10} className="text-muted-foreground" />
+        </span>
+      )}
+      {isOptedOut && (
+        <span title="Descadastrado — não perturbe" className="inline-flex items-center gap-0.5 text-red-500">
+          <BellSlash size={10} /> Opt-out
+        </span>
+      )}
+    </div>
+  )
+}
+
+export function LeadScoreBar({ score }: { score: number | null }) {
+  const tier = scoreTier(score)
+  const pct = Math.max(0, Math.min(100, score ?? 0))
+  return (
+    <div className="h-1 w-full rounded-full bg-muted overflow-hidden mt-1.5">
+      <div className={`h-full rounded-full ${TIER_META[tier].bar}`} style={{ width: `${pct}%` }} />
     </div>
   )
 }
