@@ -1,7 +1,7 @@
 import { useDroppable } from '@dnd-kit/core'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useMemo } from 'react'
-import { Plus, CircleNotch } from '@phosphor-icons/react'
+import { useEffect, useRef, useMemo, useState } from 'react'
+import { Plus, CircleNotch, CaretLeft, CaretRight, Fire } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { KanbanCard } from './KanbanCard'
 import { supabase } from '@/lib/supabase'
@@ -30,6 +30,7 @@ export function KanbanColumn({
 }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.status })
   const bottomRef = useRef<HTMLDivElement>(null)
+  const [collapsed, setCollapsed] = useState(false)
 
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['pipeline', orgId, stage.status, search, tagFilter, minScore],
@@ -66,6 +67,8 @@ export function KanbanColumn({
 
   const leads = data?.pages.flatMap(p => p.leads) ?? []
   const total  = data?.pages[0]?.total ?? 0
+  // Mini-stat client-side, só sobre os leads já carregados (não é uma contagem exata da coluna inteira)
+  const hotCount = leads.filter(l => (l.lead_score ?? 0) >= 71).length
 
   // Busca em lote quais canais de campanha foram usados para cada lead desta coluna
   const leadIds = leads.map(l => l.id)
@@ -113,6 +116,42 @@ export function KanbanColumn({
     ? { borderColor: stage.color, backgroundColor: `${stage.color}0D` }
     : {}
 
+  if (collapsed) {
+    return (
+      <div
+        ref={setNodeRef}
+        style={dropStyle}
+        className={[
+          'flex flex-col items-center h-full w-10 shrink-0 rounded-xl border-2 transition-colors duration-150 py-2 gap-2',
+          isOver ? 'border-dashed' : 'border-transparent',
+        ].join(' ')}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-6 w-6 text-muted-foreground hover:text-foreground"
+          onClick={() => setCollapsed(false)}
+          title={`Expandir ${stage.label}`}
+          aria-label={`Expandir ${stage.label}`}
+        >
+          <CaretRight size={14} />
+        </Button>
+        <div
+          className="w-2.5 h-2.5 rounded-full shrink-0"
+          style={{ background: stage.color }}
+        />
+        <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full font-medium">
+          {total}
+        </span>
+        <span
+          className="font-semibold text-[11px] uppercase tracking-wider text-foreground [writing-mode:vertical-rl] rotate-180"
+        >
+          {stage.label}
+        </span>
+      </div>
+    )
+  }
+
   return (
     <div
       ref={setNodeRef}
@@ -124,22 +163,41 @@ export function KanbanColumn({
     >
       {/* Cabeçalho da coluna */}
       <div className="flex items-center justify-between pb-3 px-1 shrink-0">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-5 w-5 -ml-1 text-muted-foreground hover:text-foreground shrink-0"
+            onClick={() => setCollapsed(true)}
+            title={`Recolher ${stage.label}`}
+            aria-label={`Recolher ${stage.label}`}
+          >
+            <CaretLeft size={12} />
+          </Button>
           <div
             className="w-2.5 h-2.5 rounded-full shrink-0"
             style={{ background: stage.color }}
           />
-          <span className="font-semibold text-[11px] uppercase tracking-wider text-foreground">
+          <span className="font-semibold text-[11px] uppercase tracking-wider text-foreground truncate">
             {stage.label}
           </span>
-          <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full font-medium">
+          <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full font-medium shrink-0">
             {total}
           </span>
+          {hotCount > 0 && (
+            <span
+              title={`${hotCount} lead${hotCount > 1 ? 's' : ''} quente${hotCount > 1 ? 's' : ''} (carregado${hotCount > 1 ? 's' : ''})`}
+              className="flex items-center gap-0.5 text-[10px] text-orange-600 dark:text-orange-400 shrink-0"
+            >
+              <Fire size={11} weight="fill" />
+              {hotCount}
+            </span>
+          )}
         </div>
         <Button
           variant="ghost"
           size="icon"
-          className="h-6 w-6 text-muted-foreground hover:text-foreground"
+          className="h-6 w-6 text-muted-foreground hover:text-foreground shrink-0"
           onClick={() => onAddLead(stage.status)}
           title={`Novo lead em ${stage.label}`}
         >

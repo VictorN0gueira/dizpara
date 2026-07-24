@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowCounterClockwise, FloppyDisk, X } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, FloppyDisk, X, ArrowUp, ArrowDown } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -67,9 +67,10 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
   })
 
   // Inicializa o draft apenas uma vez por abertura do painel — evita resetar edições em andamento
+  // Ordenado por position: reflete a ordem real das colunas, não a ordem fixa de DEFAULTS.
   useEffect(() => {
     if (stagesData && !draftInitialized.current) {
-      setDraft(stagesData)
+      setDraft([...stagesData].sort((a, b) => a.position - b.position))
       draftInitialized.current = true
     }
   }, [stagesData])
@@ -102,6 +103,18 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
     setDraft(prev => prev.map(s => s.status === status ? { ...s, color } : s))
   }
 
+  // Move a etapa no array e renumera position pra refletir a nova ordem visual —
+  // nunca toca no campo status (só label/color/position são reordenáveis).
+  function moveStage(index: number, direction: -1 | 1) {
+    setDraft(prev => {
+      const target = index + direction
+      if (target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next.map((s, i) => ({ ...s, position: i }))
+    })
+  }
+
   if (!open) return null
 
   return (
@@ -124,13 +137,37 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
 
         {/* Conteúdo */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
-          {draft.map(stage => {
+          {draft.map((stage, index) => {
             const def = DEFAULTS.find(d => d.status === stage.status)!
             return (
               <div key={stage.status} className="space-y-2.5">
-                <Label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-                  {def.label}
-                </Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
+                    {def.label}
+                  </Label>
+                  <div className="flex items-center gap-0.5">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-5 w-5"
+                      disabled={index === 0}
+                      onClick={() => moveStage(index, -1)}
+                      aria-label={`Mover ${def.label} pra cima`}
+                    >
+                      <ArrowUp size={11} />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-5 w-5"
+                      disabled={index === draft.length - 1}
+                      onClick={() => moveStage(index, 1)}
+                      aria-label={`Mover ${def.label} pra baixo`}
+                    >
+                      <ArrowDown size={11} />
+                    </Button>
+                  </div>
+                </div>
                 <div className="flex items-center gap-2">
                   <div
                     className="w-3 h-3 rounded-full shrink-0"

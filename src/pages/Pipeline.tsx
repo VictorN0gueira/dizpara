@@ -338,6 +338,10 @@ export default function Pipeline() {
     staleTime: 60_000,
   })
 
+  // A query acima sempre devolve na ordem fixa de DEFAULT_STAGES — reordenar
+  // pela Fase 5 (PipelineStagesSheet) muda position, não a ordem do array.
+  const orderedStages = [...(stages ?? DEFAULT_STAGES)].sort((a, b) => a.position - b.position)
+
   // Tags para o filtro
   const { data: allTags } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
@@ -429,7 +433,7 @@ export default function Pipeline() {
               {selectedIds.size} selecionado{selectedIds.size > 1 ? 's' : ''}
             </span>
             <div className="flex gap-1 flex-wrap items-center">
-              {(stages ?? DEFAULT_STAGES).map(s => (
+              {orderedStages.map(s => (
                 <Button
                   key={s.status}
                   variant="outline"
@@ -498,7 +502,7 @@ export default function Pipeline() {
       <div className="lg:hidden flex-1 flex flex-col min-h-0">
         {/* Tabs de coluna */}
         <div className="flex gap-1.5 overflow-x-auto px-4 py-2.5 border-b border-border/60 flex-shrink-0 scrollbar-none">
-          {(stages ?? DEFAULT_STAGES).map((stage) => {
+          {orderedStages.map((stage) => {
             const isActive = activeTab === stage.status
             return (
               <button
