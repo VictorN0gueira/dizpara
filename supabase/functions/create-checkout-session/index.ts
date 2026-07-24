@@ -11,19 +11,14 @@ import { corsApp } from '../_shared/cors.ts'
 //
 // TOPUP_PRICES (abaixo) permanece local — é exclusivo do checkout.
 
+// Top-ups v1/v2 removidos desta allowlist em 2026-07-24 — não vendidos mais
+// (sem botão na UI), e continuavam aceitando checkout novo com preço muito
+// abaixo do pretendido. TOPUP_PRICE_TO_LEADS em stripe-webhook/index.ts
+// mantém as entradas v1/v2 pra resolver webhooks de compras já concluídas.
 const TOPUP_PRICES = new Set<string>([
-  // Top-ups v3 (R$55/200 · R$125/500 · R$240/1k)
-  'price_1TfMqtDEIM6JilOtOvCzhNP6', // 200 leads R$55
-  'price_1TfMqtDEIM6JilOtMRSOWeDc', // 500 leads R$125
-  'price_1TfMquDEIM6JilOtk0w9KTD5', // 1.000 leads R$240
-  // Top-ups v2 (R$69 / R$249 / R$429) — retrocompat
-  'price_1TZDunDEIM6JilOtTDPzB72O', // 1k leads R$69
-  'price_1TZDusDEIM6JilOtGe3duk9K', // 5k leads R$249
-  'price_1TZDuuDEIM6JilOtOkcUWUL0', // 10k leads R$429
-  // Top-ups v1 — retrocompat
-  'price_1TYxmBDEIM6JilOtroX2QcM9', // 1k leads R$29
-  'price_1TYxmDDEIM6JilOtCX6FIZep', // 5k leads R$119
-  'price_1TYxmEDEIM6JilOtnf0rKuyO', // 10k leads R$199
+  'price_1TfMqtDEIM6JilOtOvCzhNP6', // 150 leads R$55
+  'price_1TfMqtDEIM6JilOtMRSOWeDc', // 350 leads R$125
+  'price_1TfMquDEIM6JilOtk0w9KTD5', // 700 leads R$240
 ])
 
 // Pacotes extras de qualificações por IA. Separados de TOPUP_PRICES para prevenir
