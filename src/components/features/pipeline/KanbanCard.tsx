@@ -2,7 +2,7 @@ import { useDraggable } from '@dnd-kit/core'
 import { Envelope, Star, WhatsappLogo } from '@phosphor-icons/react'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
-import { SourceBadge, LeadContactInfo, LeadTagsFooter } from './LeadCardParts'
+import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar } from './LeadCardParts'
 import type { DbLead, DbOrgMember } from '@/types/database'
 import type { InfiniteData } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
@@ -105,9 +105,12 @@ export function KanbanCard({ lead, stageColor, onClick, channels, assignedMember
         'transition-shadow duration-200 hover:shadow-md hover:shadow-brand-cyan/10',
       ].join(' ')}
     >
-      {/* Origem + Score + Favorito */}
+      {/* Origem + selo de IA + Score + Favorito */}
       <div className="flex items-center justify-between gap-1.5 mb-1.5">
-        <SourceBadge source={lead.source} />
+        <div className="flex items-center gap-1 min-w-0">
+          <SourceBadge source={lead.source} />
+          <AiQualifierBadge tags={lead.tags} />
+        </div>
         <div className="flex items-center gap-1 shrink-0">
           {assignedMember && (
             <MemberAvatar name={assignedMember.name} avatarUrl={assignedMember.avatar_url} size="xs" />
@@ -128,8 +131,9 @@ export function KanbanCard({ lead, stageColor, onClick, channels, assignedMember
         </div>
       </div>
 
-      {/* Nome + canais de campanha */}
-      <div className="flex items-center gap-1 mb-1 min-w-0">
+      {/* Avatar + Nome + canais de campanha */}
+      <div className="flex items-center gap-1.5 mb-1 min-w-0">
+        <LeadAvatar photoUrl={lead.photo_url} name={lead.name} size={20} />
         <p className="font-semibold text-[13px] text-foreground leading-snug line-clamp-1 flex-1 min-w-0">
           {lead.name}
         </p>
@@ -149,8 +153,10 @@ export function KanbanCard({ lead, stageColor, onClick, channels, assignedMember
         )}
       </div>
 
+      <LeadQualitySignals lead={lead} />
       <LeadContactInfo lead={lead} />
       <LeadTagsFooter tags={lead.tags} createdAt={lead.created_at} />
+      <LeadScoreBar score={lead.lead_score} />
     </div>
   )
 }
