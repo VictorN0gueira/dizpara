@@ -176,6 +176,7 @@ export function LeadQualitySignals({ lead }: { lead: LeadQualitySignalsData }) {
           onClick={e => e.stopPropagation()}
           onPointerDown={e => e.stopPropagation()}
           title={lead.website ?? undefined}
+          aria-label={`Visitar site: ${lead.website}`}
           className="text-brand-blue hover:opacity-70"
         >
           <Globe size={10} />
