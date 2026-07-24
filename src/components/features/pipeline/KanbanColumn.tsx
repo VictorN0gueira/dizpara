@@ -18,11 +18,12 @@ interface KanbanColumnProps {
   minScore: number
   teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
+  onEditLead: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
 }
 
 export function KanbanColumn({
-  stage, orgId, search, tagFilter, minScore, teamMembers, onCardClick, onAddLead,
+  stage, orgId, search, tagFilter, minScore, teamMembers, onCardClick, onEditLead, onAddLead,
 }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.status })
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -165,6 +166,7 @@ export function KanbanColumn({
                 lead={lead}
                 stageColor={stage.color}
                 onClick={onCardClick}
+                onEditLead={onEditLead}
                 channels={channelMap.get(lead.id)}
                 assignedMember={teamMembers.find(m => m.id === lead.assigned_to) ?? null}
               />

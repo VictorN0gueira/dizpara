@@ -2,65 +2,29 @@ import { useDraggable } from '@dnd-kit/core'
 import { Envelope, Star, WhatsappLogo } from '@phosphor-icons/react'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
-import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar } from './LeadCardParts'
+import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions } from './LeadCardParts'
+import { useLeadFavorite } from '@/hooks/useLeadFavorite'
 import type { DbLead, DbOrgMember } from '@/types/database'
-import type { InfiniteData } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
-import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
-
-type ColPage = { leads: DbLead[]; total: number }
-type ColData = InfiniteData<ColPage>
 
 interface KanbanCardProps {
   lead: DbLead
   stageColor: string
   onClick: (lead: DbLead) => void
+  onEditLead: (lead: DbLead) => void
   channels?: Set<string>
   assignedMember?: DbOrgMember | null
 }
 
-export function KanbanCard({ lead, stageColor, onClick, channels, assignedMember = null }: KanbanCardProps) {
-  const qc = useQueryClient()
+export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, assignedMember = null }: KanbanCardProps) {
+  const { toggleFavorite } = useLeadFavorite()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
     data: { lead },
   })
 
-  async function handleFavToggle(e: React.MouseEvent) {
+  function handleFavToggle(e: React.MouseEvent) {
     e.stopPropagation()
-    const newFav = !lead.is_favorite
-
-    // Otimismo: cards do kanban
-    qc.setQueriesData<ColData>(
-      { queryKey: ['pipeline'], type: 'active' },
-      old => {
-        if (!old) return old
-        return {
-          ...old,
-          pages: old.pages.map(p => ({
-            ...p,
-            leads: p.leads.map(l => l.id === lead.id ? { ...l, is_favorite: newFav } : l),
-          })),
-        }
-      }
-    )
-
-    // Otimismo: badge "Favoritos" na sidebar
-    qc.setQueryData<number>(['leads-favorites-count', lead.org_id], old =>
-      typeof old === 'number' ? Math.max(0, newFav ? old + 1 : old - 1) : old
-    )
-
-    try {
-      await supabase.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
-      // Sincroniza contador com o servidor (pode ter divergido por corridas)
-      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
-    } catch {
-      // Rollback total
-      qc.invalidateQueries({ queryKey: ['pipeline'] })
-      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
-      toast.error('Erro ao atualizar favorito')
-    }
+    toggleFavorite(lead)
   }
 
   // Ghost: estrutura esqueleto que acompanha a altura real do card
@@ -100,7 +64,7 @@ export function KanbanCard({ lead, stageColor, onClick, channels, assignedMember
       {...listeners}
       onClick={() => onClick(lead)}
       className={[
-        'bg-card border border-border border-l-[3px] rounded-lg shadow-sm p-2.5',
+        'group bg-card border border-border border-l-[3px] rounded-lg shadow-sm p-2.5',
         'cursor-grab active:cursor-grabbing select-none',
         'transition-shadow duration-200 hover:shadow-md hover:shadow-brand-cyan/10',
       ].join(' ')}
@@ -155,6 +119,15 @@ export function KanbanCard({ lead, stageColor, onClick, channels, assignedMember
 
       <LeadQualitySignals lead={lead} />
       <LeadContactInfo lead={lead} />
+
+      {/* Ações rápidas — reveladas no hover, sem empurrar o card quando fechadas */}
+      <CardQuickActions
+        lead={lead}
+        onEdit={() => onEditLead(lead)}
+        onDetails={() => onClick(lead)}
+        className="h-0 opacity-0 overflow-hidden group-hover:h-6 group-hover:opacity-100 transition-all duration-150"
+      />
+
       <LeadTagsFooter tags={lead.tags} createdAt={lead.created_at} />
       <LeadScoreBar score={lead.lead_score} />
     </div>

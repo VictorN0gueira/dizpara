@@ -32,11 +32,12 @@ interface KanbanBoardProps {
   minScore: number
   teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
+  onEditLead: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
 }
 
 export function KanbanBoard({
-  stages, orgId, search, tagFilter, minScore, teamMembers, onCardClick, onAddLead,
+  stages, orgId, search, tagFilter, minScore, teamMembers, onCardClick, onEditLead, onAddLead,
 }: KanbanBoardProps) {
   const qc = useQueryClient()
   const [activeLead, setActiveLead]     = useState<DbLead | null>(null)
@@ -141,6 +142,7 @@ export function KanbanBoard({
             minScore={minScore}
             teamMembers={teamMembers}
             onCardClick={onCardClick}
+            onEditLead={onEditLead}
             onAddLead={onAddLead}
           />
         ))}

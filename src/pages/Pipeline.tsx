@@ -2,9 +2,10 @@
 import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar } from '@/components/features/pipeline/LeadCardParts'
+import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions } from '@/components/features/pipeline/LeadCardParts'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
+import { useLeadFavorite } from '@/hooks/useLeadFavorite'
 import { MagnifyingGlass, Gear, UserPlus } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
@@ -43,15 +44,17 @@ interface MobilePipelineColumnProps {
   minScore: number
   teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
+  onEditLead: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
   onMove: (lead: DbLead, newStatus: LeadStatus) => void
 }
 
 function MobilePipelineColumn({
   stage, stages, orgId, search, tagFilter, minScore, teamMembers,
-  onCardClick, onAddLead, onMove,
+  onCardClick, onEditLead, onAddLead, onMove,
 }: MobilePipelineColumnProps) {
   const [movingLeadId, setMovingLeadId] = useState<string | null>(null)
+  const { toggleFavorite } = useLeadFavorite()
 
   const handleMove = async (lead: DbLead, newStatus: LeadStatus) => {
     if (movingLeadId) return
@@ -122,6 +125,12 @@ function MobilePipelineColumn({
           <SourceBadge source={lead.source} />
           <LeadQualitySignals lead={lead} />
           <LeadContactInfo lead={lead} />
+          <CardQuickActions
+            lead={lead}
+            onEdit={() => onEditLead(lead)}
+            onDetails={() => onCardClick(lead)}
+            onToggleFavorite={() => toggleFavorite(lead)}
+          />
           <LeadTagsFooter tags={lead.tags} createdAt={lead.created_at} />
           <LeadScoreBar score={lead.lead_score} />
           <div className="flex gap-2 pt-1">
@@ -364,6 +373,7 @@ export default function Pipeline() {
             minScore={Number(minScore)}
             teamMembers={teamMembers}
             onCardClick={handleCardClick}
+            onEditLead={setEditingLead}
             onAddLead={handleAddLead}
             onMove={moveLead}
           />
@@ -380,6 +390,7 @@ export default function Pipeline() {
           minScore={Number(minScore)}
           teamMembers={teamMembers}
           onCardClick={handleCardClick}
+          onEditLead={setEditingLead}
           onAddLead={handleAddLead}
         />
       </div>
