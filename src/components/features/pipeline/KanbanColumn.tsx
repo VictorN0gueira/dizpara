@@ -148,6 +148,16 @@ export function KanbanColumn({
         >
           {stage.label}
         </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-6 w-6 mt-auto text-muted-foreground hover:text-foreground"
+          onClick={() => onAddLead(stage.status)}
+          title={`Novo lead em ${stage.label}`}
+          aria-label={`Novo lead em ${stage.label}`}
+        >
+          <Plus size={14} />
+        </Button>
       </div>
     )
   }
@@ -186,11 +196,11 @@ export function KanbanColumn({
           </span>
           {hotCount > 0 && (
             <span
-              title={`${hotCount} lead${hotCount > 1 ? 's' : ''} quente${hotCount > 1 ? 's' : ''} (carregado${hotCount > 1 ? 's' : ''})`}
+              title={`~${hotCount} lead${hotCount > 1 ? 's' : ''} quente${hotCount > 1 ? 's' : ''} entre os carregados — pode haver mais na coluna`}
               className="flex items-center gap-0.5 text-[10px] text-orange-600 dark:text-orange-400 shrink-0"
             >
               <Fire size={11} weight="fill" />
-              {hotCount}
+              ~{hotCount}
             </span>
           )}
         </div>

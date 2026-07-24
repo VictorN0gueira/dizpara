@@ -152,7 +152,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
                       className="h-5 w-5"
                       disabled={index === 0}
                       onClick={() => moveStage(index, -1)}
-                      aria-label={`Mover ${def.label} pra cima`}
+                      aria-label={`Mover ${stage.label || def.label} pra cima`}
                     >
                       <ArrowUp size={11} />
                     </Button>
@@ -162,7 +162,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
                       className="h-5 w-5"
                       disabled={index === draft.length - 1}
                       onClick={() => moveStage(index, 1)}
-                      aria-label={`Mover ${def.label} pra baixo`}
+                      aria-label={`Mover ${stage.label || def.label} pra baixo`}
                     >
                       <ArrowDown size={11} />
                     </Button>
