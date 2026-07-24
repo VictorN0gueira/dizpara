@@ -207,6 +207,16 @@ export interface DbLead {
   // Multi-usuário (migration 137)
   assigned_to: string | null
   created_by: string | null
+  // Radar de Oportunidades (migration 191)
+  radar_status: 'pendente' | 'aceito' | 'arquivado' | null
+  radar_monitor_id: string | null
+  // Validação de WhatsApp (migration 176)
+  whatsapp_valid: boolean | null
+  whatsapp_validated_at: string | null
+  // Lock de processamento assíncrono (migration 109)
+  processing_at: string | null
+  // LGPD — apagamento de dados (migration 086)
+  lgpd_erased_at: string | null
   created_at: string
 }
 
