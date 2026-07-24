@@ -242,6 +242,10 @@ export default function DashboardPage() {
         .from('leads')
         .select('id, name, email, phone, lead_score, category')
         .eq('is_favorite', true)
+        // Oportunidades do Radar pendentes/recusadas não são leads de verdade —
+        // mesmo filtro do Leads.tsx (podem ter sido favoritadas via o bug do
+        // Pipeline que não filtrava por radar_status).
+        .or('radar_status.is.null,radar_status.eq.aceito')
         .order('lead_score', { ascending: false, nullsFirst: false })
         .order('favorited_at', { ascending: false, nullsFirst: false })
         .limit(5)
@@ -267,6 +271,8 @@ export default function DashboardPage() {
         .eq('org_id', org!.id)
         .gte('lead_score', 71)
         .gte('created_at', since7d.toISOString())
+        // Oportunidades do Radar pendentes/recusadas não são leads de verdade.
+        .or('radar_status.is.null,radar_status.eq.aceito')
         .order('lead_score', { ascending: false, nullsFirst: false })
         .limit(5)
       return (data ?? []) as Array<{

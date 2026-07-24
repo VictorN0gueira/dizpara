@@ -37,6 +37,10 @@ export function KanbanColumn({
         )
         .eq('org_id', orgId)
         .eq('status', stage.status)
+        // Oportunidades do Radar ainda não revisadas ('pendente') ou recusadas
+        // ('arquivado') não são leads de verdade — mesmo filtro do Leads.tsx.
+        // Sem isso, tudo que o Radar encontra (aceito ou não) aparece aqui.
+        .or('radar_status.is.null,radar_status.eq.aceito')
         .order('lead_score', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false })
         .range(pageParam * PAGE_SIZE, pageParam * PAGE_SIZE + PAGE_SIZE - 1)

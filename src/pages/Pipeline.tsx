@@ -63,6 +63,9 @@ function MobilePipelineColumn({
         .select('*')
         .eq('org_id', orgId)
         .eq('status', stage.status)
+        // Mesmo filtro do Leads.tsx / KanbanColumn.tsx: oportunidades do Radar
+        // ainda pendentes ou recusadas não são leads de verdade.
+        .or('radar_status.is.null,radar_status.eq.aceito')
         .order('created_at', { ascending: false })
         .limit(50)
       if (search) q = q.ilike('name', `%${search}%`)

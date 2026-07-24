@@ -56,6 +56,10 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
         .select('id, name, email, phone')
         .or(`name.ilike.${q},email.ilike.${q},phone.ilike.${q}`)
         .eq('org_id', orgId)
+        // Oportunidades do Radar pendentes/recusadas não são leads de verdade —
+        // rodar um fluxo manual pode disparar envio real, nunca deveria alcançar
+        // um negócio ainda não revisado/aceito.
+        .or('radar_status.is.null,radar_status.eq.aceito')
         .limit(8)
 
       if (!error && data) setResults(data as Lead[])

@@ -73,6 +73,9 @@ function AddLeadsDialog({
         .select('id, name, email, phone, city, state, category, status, photo_url, tags, created_at')
         .eq('org_id', group.org_id)
         .neq('status', 'descartado')
+        // Oportunidades do Radar pendentes/recusadas não podem ser adicionadas
+        // a um grupo (que também alimenta campanhas) — mesmo filtro do Leads.tsx.
+        .or('radar_status.is.null,radar_status.eq.aceito')
         .order('name')
         .limit(500)
       if (existingLeadIds.length > 0) {

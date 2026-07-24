@@ -122,6 +122,9 @@ export async function resolveSmartList(orgId: string, filters: SmartListDefiniti
       .select('id')
       .eq('org_id', orgId)
       .neq('status', 'descartado')
+      // Oportunidades do Radar pendentes/recusadas não entram em Smart Lists
+      // (que alimentam campanhas) — mesmo filtro do Leads.tsx.
+      .or('radar_status.is.null,radar_status.eq.aceito')
       .range(offset, offset + PAGE - 1)
     q = applyFilters(q, filters.rules) as typeof q
     const { data } = await q
@@ -284,6 +287,7 @@ function SmartListCard({ list, orgId, onEdit, onDelete }: {
     queryKey: ['smart-list-count', list.id],
     queryFn: async () => {
       let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', orgId).neq('status', 'descartado')
+        .or('radar_status.is.null,radar_status.eq.aceito')
       q = applyFilters(q, list.filters.rules)
       const { count: c } = await q
       return c ?? 0
@@ -374,6 +378,7 @@ function SmartListEditor({ initial, onClose, onSaved }: {
     setPreviewing(true)
     try {
       let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', org.id).neq('status', 'descartado')
+        .or('radar_status.is.null,radar_status.eq.aceito')
       q = applyFilters(q, rules)
       const { count, error } = await q
       if (error) throw error

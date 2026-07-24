@@ -785,7 +785,10 @@ export function CampaignCreateModal({
   const { data: leads } = useQuery<DbLead[]>({
     queryKey: ['leads-all', org?.id, leadSearch],
     queryFn: async () => {
-      let q = supabase.from('leads').select('*').neq('status', 'descartado').order('name').limit(500)
+      // Oportunidades do Radar ainda pendentes ou recusadas não são leads de
+      // verdade — nunca devem poder ser selecionadas pra receber uma campanha.
+      let q = supabase.from('leads').select('*').neq('status', 'descartado')
+        .or('radar_status.is.null,radar_status.eq.aceito').order('name').limit(500)
       if (leadSearch.trim()) q = q.ilike('name', `%${leadSearch.trim()}%`)
       const { data, error } = await q
       if (error) throw error
