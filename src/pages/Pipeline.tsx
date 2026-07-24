@@ -291,9 +291,14 @@ export default function Pipeline() {
     return () => clearTimeout(t)
   }, [search])
 
-  // Supabase Realtime — invalidação seletiva por coluna afetada
+  // Supabase Realtime — invalidação seletiva por coluna afetada, pra TODA a org
+  // (move/edita/exclui em qualquer sessão da mesma org atualiza as outras sem refresh)
   useEffect(() => {
     if (!org?.id) return
+    // Verdadeira reconexão (depois de CHANNEL_ERROR/TIMED_OUT/CLOSED) dispara um
+    // segundo SUBSCRIBED — só nesse caso reconciliamos, pra não duplicar o fetch
+    // inicial que cada coluna já faz sozinha ao montar.
+    let hasSubscribedBefore = false
     const channel = supabase
       .channel(`pipeline-rt-${org.id}`)
       .on(
@@ -302,21 +307,34 @@ export default function Pipeline() {
         (payload) => {
           const oldStatus = (payload.old as Partial<DbLead>)?.status
           const newStatus = (payload.new as Partial<DbLead>)?.status
-          // Com REPLICA IDENTITY FULL (migration 059) oldStatus sempre vem preenchido.
-          // Invalida a coluna de origem (status atual ou antigo), sempre.
+          // Com REPLICA IDENTITY FULL (migration 059) oldStatus sempre vem preenchido
+          // em UPDATE e DELETE — cobre mover, editar (sem trocar status) e excluir.
+          // Invalida a coluna de origem (status atual ou antigo), sempre, nas duas
+          // famílias de query (desktop paginado + mobile simples).
           if (oldStatus) {
             qc.invalidateQueries({ queryKey: ['pipeline', org.id, oldStatus] })
+            qc.invalidateQueries({ queryKey: ['pipeline-mobile', org.id, oldStatus] })
           } else {
-            // Fallback: invalida todas as colunas (REPLICA IDENTITY não propagou ainda)
+            // Fallback: INSERT ou REPLICA IDENTITY não propagou — invalida tudo
             qc.invalidateQueries({ queryKey: ['pipeline', org.id] })
+            qc.invalidateQueries({ queryKey: ['pipeline-mobile', org.id] })
           }
           // Se o status mudou, invalida também a coluna de destino
           if (newStatus && newStatus !== oldStatus) {
             qc.invalidateQueries({ queryKey: ['pipeline', org.id, newStatus] })
+            qc.invalidateQueries({ queryKey: ['pipeline-mobile', org.id, newStatus] })
           }
         }
       )
-      .subscribe()
+      .subscribe((status) => {
+        if (status !== 'SUBSCRIBED') return
+        if (hasSubscribedBefore) {
+          // Reconectou depois de cair — pode ter perdido eventos durante o gap
+          qc.invalidateQueries({ queryKey: ['pipeline', org.id] })
+          qc.invalidateQueries({ queryKey: ['pipeline-mobile', org.id] })
+        }
+        hasSubscribedBefore = true
+      })
     return () => { supabase.removeChannel(channel) }
   }, [org?.id, qc])
 
