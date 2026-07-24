@@ -1000,7 +1000,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
     }
     // Rótulo vazio deixa o formulário público com um título em branco pro campo
     for (const f of fields) {
-      if (!f.label.trim()) {
+      if (!(f.label ?? '').trim()) {
         toast.error('Todo campo precisa de um rótulo (nome visível)')
         return
       }
@@ -1019,6 +1019,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
     // deixar dados antigos inconsistentes com o novo tipo — não impede salvar.
     if (initial && initial.submit_count > 0) {
       for (const f of fields) {
+        if (RESERVED_KEY_TYPES[f.key]) continue // diferença aqui é sempre auto-normalização, não edição do usuário
         const prev = initial.fields.find(pf => pf.key === f.key)
         if (prev && prev.type !== f.type) {
           toast.warning(`O campo "${f.label}" mudou de tipo — as ${initial.submit_count} respostas já recebidas usavam o tipo anterior.`)
