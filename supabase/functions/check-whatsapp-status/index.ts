@@ -11,6 +11,10 @@ const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? ''
+// Domínio branded pro webhook registrado na Evolution API — evita expor o
+// domínio de infraestrutura self-hosted (supabase.vnone.com.br). Separado de
+// SUPABASE_URL (que continua server-to-server, usado só pro client interno).
+const PUBLIC_API_URL = (Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com').replace(/\/$/, '')
 
 const EVO_URL_HOSTNAME = (() => {
   try { return new URL(Deno.env.get('EVOLUTION_API_URL') ?? '').hostname } catch { return '' }
@@ -26,8 +30,8 @@ function validateEvoUrl(url: string): string {
 
 async function registerWebhook(instanceName: string, evoUrl: string, apiKey: string): Promise<boolean> {
   const webhookUrl = WEBHOOK_SECRET
-    ? `${SUPABASE_URL}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(WEBHOOK_SECRET)}`
-    : `${SUPABASE_URL}/functions/v1/whatsapp-webhook`
+    ? `${PUBLIC_API_URL}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(WEBHOOK_SECRET)}`
+    : `${PUBLIC_API_URL}/functions/v1/whatsapp-webhook`
   try {
     const res = await fetch(`${evoUrl}/webhook/set/${encodeURIComponent(instanceName)}`, {
       method: 'POST',
