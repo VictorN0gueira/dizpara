@@ -334,7 +334,11 @@ export default function Pipeline() {
       return DEFAULT_STAGES.map(d => rows.find(r => r.status === d.status) ?? d)
     },
     enabled: !!org?.id,
-    initialData: DEFAULT_STAGES,
+    // Sem initialData: com staleTime>0, initialData marca a query como "fresca"
+    // e o fetch real nunca dispara no mount — labels/cores/ordem customizados
+    // ficavam invisíveis por até 60s após todo reload. Os usos de `stages`
+    // já fazem `?? DEFAULT_STAGES`, então o fallback síncrono continua igual
+    // enquanto carrega; só o refetch deixa de ser bloqueado.
     staleTime: 60_000,
   })
 
