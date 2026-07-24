@@ -1,8 +1,9 @@
 import { useDraggable } from '@dnd-kit/core'
 import { Envelope, Star, WhatsappLogo } from '@phosphor-icons/react'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
+import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { SourceBadge, LeadContactInfo, LeadTagsFooter } from './LeadCardParts'
-import type { DbLead } from '@/types/database'
+import type { DbLead, DbOrgMember } from '@/types/database'
 import type { InfiniteData } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useQueryClient } from '@tanstack/react-query'
@@ -16,9 +17,10 @@ interface KanbanCardProps {
   stageColor: string
   onClick: (lead: DbLead) => void
   channels?: Set<string>
+  assignedMember?: DbOrgMember | null
 }
 
-export function KanbanCard({ lead, stageColor, onClick, channels }: KanbanCardProps) {
+export function KanbanCard({ lead, stageColor, onClick, channels, assignedMember = null }: KanbanCardProps) {
   const qc = useQueryClient()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
@@ -107,6 +109,9 @@ export function KanbanCard({ lead, stageColor, onClick, channels }: KanbanCardPr
       <div className="flex items-center justify-between gap-1.5 mb-1.5">
         <SourceBadge source={lead.source} />
         <div className="flex items-center gap-1 shrink-0">
+          {assignedMember && (
+            <MemberAvatar name={assignedMember.name} avatarUrl={assignedMember.avatar_url} size="xs" />
+          )}
           <LeadScoreBadge score={lead.lead_score} size="sm" />
           <button
             onClick={handleFavToggle}

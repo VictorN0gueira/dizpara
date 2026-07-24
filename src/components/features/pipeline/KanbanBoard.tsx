@@ -15,7 +15,7 @@ import { toast } from 'sonner'
 import { KanbanColumn } from './KanbanColumn'
 import { KanbanCardOverlay } from './KanbanCard'
 import { supabase } from '@/lib/supabase'
-import type { DbLead, LeadStatus } from '@/types/database'
+import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
 
 export interface PipelineStage {
   status: LeadStatus
@@ -30,12 +30,13 @@ interface KanbanBoardProps {
   search: string
   tagFilter: string
   minScore: number
+  teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
 }
 
 export function KanbanBoard({
-  stages, orgId, search, tagFilter, minScore, onCardClick, onAddLead,
+  stages, orgId, search, tagFilter, minScore, teamMembers, onCardClick, onAddLead,
 }: KanbanBoardProps) {
   const qc = useQueryClient()
   const [activeLead, setActiveLead]     = useState<DbLead | null>(null)
@@ -138,6 +139,7 @@ export function KanbanBoard({
             search={search}
             tagFilter={tagFilter}
             minScore={minScore}
+            teamMembers={teamMembers}
             onCardClick={onCardClick}
             onAddLead={onAddLead}
           />

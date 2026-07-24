@@ -3,6 +3,8 @@ import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import { SourceBadge, LeadContactInfo, LeadTagsFooter } from '@/components/features/pipeline/LeadCardParts'
+import { MemberAvatar } from '@/components/ui/MemberAvatar'
+import { useTeamMembers } from '@/hooks/useTeamMembers'
 import { MagnifyingGlass, Gear, UserPlus } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
@@ -15,7 +17,7 @@ import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
-import type { DbLead, LeadStatus } from '@/types/database'
+import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
 import { invalidateLeads } from '@/lib/invalidate'
 
 const DEFAULT_STAGES: PipelineStage[] = [
@@ -39,13 +41,14 @@ interface MobilePipelineColumnProps {
   search: string
   tagFilter: string
   minScore: number
+  teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
   onMove: (lead: DbLead, newStatus: LeadStatus) => void
 }
 
 function MobilePipelineColumn({
-  stage, stages, orgId, search, tagFilter, minScore,
+  stage, stages, orgId, search, tagFilter, minScore, teamMembers,
   onCardClick, onAddLead, onMove,
 }: MobilePipelineColumnProps) {
   const [movingLeadId, setMovingLeadId] = useState<string | null>(null)
@@ -94,7 +97,9 @@ function MobilePipelineColumn({
 
   return (
     <div className="space-y-2">
-      {leads.map((lead) => (
+      {leads.map((lead) => {
+        const assignedMember = teamMembers.find(m => m.id === lead.assigned_to) ?? null
+        return (
         <div key={lead.id} className="bg-card border rounded-xl p-4 shadow-sm space-y-2">
           <div className="flex items-start justify-between gap-2">
             <button
@@ -103,7 +108,12 @@ function MobilePipelineColumn({
             >
               {lead.name}
             </button>
-            <LeadScoreBadge score={lead.lead_score} size="sm" />
+            <div className="flex items-center gap-1 shrink-0">
+              {assignedMember && (
+                <MemberAvatar name={assignedMember.name} avatarUrl={assignedMember.avatar_url} size="xs" />
+              )}
+              <LeadScoreBadge score={lead.lead_score} size="sm" />
+            </div>
           </div>
           <SourceBadge source={lead.source} />
           <LeadContactInfo lead={lead} />
@@ -129,7 +139,8 @@ function MobilePipelineColumn({
             )}
           </div>
         </div>
-      ))}
+        )
+      })}
 
       {leads.length === 0 && (
         <div className="text-center py-8 px-4">
@@ -151,6 +162,7 @@ function MobilePipelineColumn({
 export default function Pipeline() {
   const { org } = useOrg()
   const qc = useQueryClient()
+  const { data: teamMembers = [] } = useTeamMembers()
 
   const [search, setSearch]           = useState('')
   const [debouncedSearch, setDebounced] = useState('')
@@ -344,6 +356,7 @@ export default function Pipeline() {
             search={debouncedSearch}
             tagFilter={tagFilter === 'all' ? '' : tagFilter}
             minScore={Number(minScore)}
+            teamMembers={teamMembers}
             onCardClick={handleCardClick}
             onAddLead={handleAddLead}
             onMove={moveLead}
@@ -359,6 +372,7 @@ export default function Pipeline() {
           search={debouncedSearch}
           tagFilter={tagFilter === 'all' ? '' : tagFilter}
           minScore={Number(minScore)}
+          teamMembers={teamMembers}
           onCardClick={handleCardClick}
           onAddLead={handleAddLead}
         />

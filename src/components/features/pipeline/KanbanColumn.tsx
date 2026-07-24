@@ -5,7 +5,7 @@ import { Plus, CircleNotch } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { KanbanCard } from './KanbanCard'
 import { supabase } from '@/lib/supabase'
-import type { DbLead, LeadStatus } from '@/types/database'
+import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
 import type { PipelineStage } from './KanbanBoard'
 
 const PAGE_SIZE = 30
@@ -16,12 +16,13 @@ interface KanbanColumnProps {
   search: string
   tagFilter: string
   minScore: number
+  teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
 }
 
 export function KanbanColumn({
-  stage, orgId, search, tagFilter, minScore, onCardClick, onAddLead,
+  stage, orgId, search, tagFilter, minScore, teamMembers, onCardClick, onAddLead,
 }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.status })
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -165,6 +166,7 @@ export function KanbanColumn({
                 stageColor={stage.color}
                 onClick={onCardClick}
                 channels={channelMap.get(lead.id)}
+                assignedMember={teamMembers.find(m => m.id === lead.assigned_to) ?? null}
               />
             ))}
           </>
