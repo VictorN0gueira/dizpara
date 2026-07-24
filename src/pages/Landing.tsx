@@ -1409,13 +1409,13 @@ export default function LandingPage() {
               <div className="flex-1 text-center sm:text-left">
                 <p className="text-sm font-bold text-foreground mb-0.5">Acabou seus leads no meio do mês?</p>
                 <p className="text-xs text-muted-foreground">
-                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 69 por 1.000 leads</strong>. Disponível em todos os planos.
+                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 55</strong>. Disponível em todos os planos.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 justify-center">
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">1k · R$ 69</span>
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-brand-cyan/40">5k · R$ 249</span>
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">10k · R$ 429</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">150 leads · R$ 55</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-brand-cyan/40">350 leads · R$ 125</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">700 leads · R$ 240</span>
               </div>
             </div>
           </div>
