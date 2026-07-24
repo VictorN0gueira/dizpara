@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -22,6 +22,8 @@ import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { ColorPickerTrigger } from '@/components/ui/color-picker'
 import { toast } from 'sonner'
 import type { DbCaptureForm, DbOrgMember, CaptureFormField } from '@/types/database'
+
+const FormFunnelChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.FormFunnelChart })))
 
 const DEFAULT_FIELDS: CaptureFormField[] = [
   { key: 'name',  label: 'Nome',      type: 'text',  required: true  },
@@ -465,6 +467,37 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
     enabled: !!org?.id,
   })
 
+  interface FormEventRow { event_type: 'view' | 'step' | 'submit'; step_index: number | null }
+
+  const { data: events = [] } = useQuery<FormEventRow[]>({
+    queryKey: ['form-events', form.id, org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('form_events')
+        .select('event_type, step_index')
+        .eq('form_id', form.id)
+        .eq('org_id', org!.id)
+      return (data ?? []) as FormEventRow[]
+    },
+    enabled: !!org?.id,
+  })
+
+  const viewCount = events.filter(e => e.event_type === 'view').length
+  const submitCount = events.filter(e => e.event_type === 'submit').length
+  const conversionRate = viewCount > 0 ? Math.round((submitCount / viewCount) * 1000) / 10 : null
+
+  // Funil por passo (só faz sentido pra forms em modo "step"): conta quantas
+  // sessões alcançaram cada passo (step_index), decrescente por natureza.
+  const funnelData = form.layout === 'step' && form.fields.length > 0
+    ? [
+        { stage: 'Início', count: viewCount },
+        ...form.fields.map((f, i) => ({
+          stage: f.label.length > 12 ? f.label.slice(0, 12) + '…' : f.label,
+          count: events.filter(e => e.event_type === 'step' && e.step_index === i + 1).length,
+        })),
+      ]
+    : []
+
   const filtered = leads.filter(l =>
     l.name.toLowerCase().includes(search.toLowerCase()) ||
     (l.email ?? '').toLowerCase().includes(search.toLowerCase()) ||
@@ -526,6 +559,35 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
                   Primeiro: {new Date(leads[leads.length - 1].created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
                 </div>
               </>
+            )}
+          </div>
+        )}
+
+        {/* Analytics de conversão */}
+        {viewCount > 0 && (
+          <div className="px-6 py-3 border-b flex-shrink-0 space-y-3">
+            <div className="flex items-center gap-4 text-xs">
+              <div>
+                <span className="font-bold text-base leading-none">{viewCount.toLocaleString('pt-BR')}</span>
+                <span className="text-muted-foreground ml-1">visitas</span>
+              </div>
+              <div className="w-px h-4 bg-border" />
+              <div>
+                <span className="font-bold text-base leading-none">{submitCount.toLocaleString('pt-BR')}</span>
+                <span className="text-muted-foreground ml-1">envios</span>
+              </div>
+              <div className="w-px h-4 bg-border" />
+              <div>
+                <span className="font-bold text-base leading-none" style={{ color: form.theme_color }}>
+                  {conversionRate !== null ? `${conversionRate}%` : '—'}
+                </span>
+                <span className="text-muted-foreground ml-1">conversão</span>
+              </div>
+            </div>
+            {funnelData.length > 0 && (
+              <Suspense fallback={<div className="h-40 flex items-center justify-center"><CircleNotch size={18} className="animate-spin text-muted-foreground/40" /></div>}>
+                <FormFunnelChart data={funnelData} />
+              </Suspense>
             )}
           </div>
         )}

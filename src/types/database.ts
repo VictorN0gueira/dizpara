@@ -556,6 +556,19 @@ export interface DbCaptureForm {
   updated_at: string
 }
 
+// Eventos de conversão dos Formulários de Captura (migration 287). Tabela
+// append-only: cliente só lê (SELECT), gravação é feita pela Edge Function
+// track-form-event via service_role.
+export interface DbFormEvent {
+  id: string
+  form_id: string
+  org_id: string
+  event_type: 'view' | 'step' | 'submit'
+  step_index: number | null
+  session_id: string | null
+  created_at: string
+}
+
 // Retorno do RPC get_org_members
 export interface DbOrgMember {
   id: string
@@ -854,6 +867,11 @@ export interface Database {
         DbCaptureForm,
         Partial<Omit<DbCaptureForm, 'id' | 'created_at' | 'updated_at' | 'submit_count'>>,
         Partial<Omit<DbCaptureForm, 'id' | 'created_at'>>
+      >
+      form_events: TableDef<
+        DbFormEvent,
+        Omit<DbFormEvent, 'id' | 'created_at'>,
+        Partial<Omit<DbFormEvent, 'id' | 'created_at'>>
       >
       tags: TableDef<
         DbTag,
