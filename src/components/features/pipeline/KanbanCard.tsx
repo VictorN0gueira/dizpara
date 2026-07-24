@@ -125,7 +125,7 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, as
         lead={lead}
         onEdit={() => onEditLead(lead)}
         onDetails={() => onClick(lead)}
-        className="h-0 opacity-0 overflow-hidden group-hover:h-6 group-hover:opacity-100 transition-all duration-150"
+        className="h-0 opacity-0 overflow-hidden group-hover:h-6 group-hover:opacity-100 group-focus-within:h-6 group-focus-within:opacity-100 transition-all duration-150"
       />
 
       <LeadTagsFooter tags={lead.tags} createdAt={lead.created_at} />

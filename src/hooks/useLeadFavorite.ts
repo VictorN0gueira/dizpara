@@ -40,7 +40,8 @@ export function useLeadFavorite() {
     )
 
     try {
-      await supabase.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
+      const { error } = await supabase.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
+      if (error) throw error
       qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
     } catch {
       qc.invalidateQueries({ queryKey: ['pipeline'] })

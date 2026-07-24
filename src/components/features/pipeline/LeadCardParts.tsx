@@ -226,7 +226,10 @@ export function CardQuickActions({
   const waHref = lead.phone && !lead.unsubscribed_whatsapp
     ? `https://wa.me/${lead.phone.replace(/\D/g, '')}`
     : null
-  const mailHref = lead.email && !lead.unsubscribed_email
+  // Bare endereço só — sem isso, um e-mail forjado com "?cc=..." vira
+  // parâmetro de mailto (CC/BCC arbitrário) em vez de parte do endereço.
+  const isBareEmail = !!lead.email && /^[^\s@?&%]+@[^\s@?&%]+\.[^\s@?&%]+$/.test(lead.email)
+  const mailHref = isBareEmail && !lead.unsubscribed_email
     ? `mailto:${lead.email}`
     : null
 
