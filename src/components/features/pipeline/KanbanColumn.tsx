@@ -20,10 +20,13 @@ interface KanbanColumnProps {
   onCardClick: (lead: DbLead) => void
   onEditLead: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
+  selectedIds: Set<string>
+  onSelect: (leadId: string, shiftKey: boolean, orderedIds: string[]) => void
 }
 
 export function KanbanColumn({
   stage, orgId, search, tagFilter, minScore, teamMembers, onCardClick, onEditLead, onAddLead,
+  selectedIds, onSelect,
 }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.status })
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -147,8 +150,10 @@ export function KanbanColumn({
       {/* Lista de cards com scroll interno */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-1.5 pr-0.5 pb-2">
         {isLoading ? (
-          <div className="flex items-center justify-center py-10 text-muted-foreground">
-            <CircleNotch size={20} className="animate-spin" />
+          <div className="space-y-1.5">
+            {[...Array(3)].map((_, i) => (
+              <div key={i} className="h-[110px] rounded-lg bg-muted/40 animate-pulse" />
+            ))}
           </div>
         ) : leads.length === 0 ? (
           <div
@@ -169,6 +174,8 @@ export function KanbanColumn({
                 onEditLead={onEditLead}
                 channels={channelMap.get(lead.id)}
                 assignedMember={teamMembers.find(m => m.id === lead.assigned_to) ?? null}
+                isSelected={selectedIds.has(lead.id)}
+                onSelect={shiftKey => onSelect(lead.id, shiftKey, leads.map(l => l.id))}
               />
             ))}
           </>

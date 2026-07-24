@@ -2,7 +2,7 @@ import { useDraggable } from '@dnd-kit/core'
 import { Envelope, Star, WhatsappLogo } from '@phosphor-icons/react'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
-import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions } from './LeadCardParts'
+import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions, SelectCheckbox } from './LeadCardParts'
 import { useLeadFavorite } from '@/hooks/useLeadFavorite'
 import type { DbLead, DbOrgMember } from '@/types/database'
 
@@ -13,9 +13,11 @@ interface KanbanCardProps {
   onEditLead: (lead: DbLead) => void
   channels?: Set<string>
   assignedMember?: DbOrgMember | null
+  isSelected?: boolean
+  onSelect?: (shiftKey: boolean) => void
 }
 
-export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, assignedMember = null }: KanbanCardProps) {
+export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, assignedMember = null, isSelected = false, onSelect }: KanbanCardProps) {
   const { toggleFavorite } = useLeadFavorite()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
@@ -64,7 +66,8 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, as
       {...listeners}
       onClick={() => onClick(lead)}
       className={[
-        'group bg-card border border-border border-l-[3px] rounded-lg shadow-sm p-2.5',
+        'group bg-card border border-l-[3px] rounded-lg shadow-sm p-2.5',
+        isSelected ? 'border-brand-blue ring-1 ring-brand-blue/40' : 'border-border',
         'cursor-grab active:cursor-grabbing select-none',
         'transition-shadow duration-200 hover:shadow-md hover:shadow-brand-cyan/10',
       ].join(' ')}
@@ -72,6 +75,13 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, as
       {/* Origem + selo de IA + Score + Favorito */}
       <div className="flex items-center justify-between gap-1.5 mb-1.5">
         <div className="flex items-center gap-1 min-w-0">
+          {onSelect && (
+            <SelectCheckbox
+              checked={isSelected}
+              onSelect={onSelect}
+              className={isSelected ? '' : 'opacity-0 group-hover:opacity-100'}
+            />
+          )}
           <SourceBadge source={lead.source} />
           <AiQualifierBadge tags={lead.tags} />
         </div>

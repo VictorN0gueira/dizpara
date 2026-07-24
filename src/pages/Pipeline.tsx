@@ -1,12 +1,13 @@
 ﻿import { useState, useEffect, useCallback } from 'react'
-import { useQueryClient, useQuery } from '@tanstack/react-query'
+import { useQueryClient, useQuery, useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions } from '@/components/features/pipeline/LeadCardParts'
+import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions, SelectCheckbox } from '@/components/features/pipeline/LeadCardParts'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
 import { useLeadFavorite } from '@/hooks/useLeadFavorite'
-import { MagnifyingGlass, Gear, UserPlus } from '@phosphor-icons/react'
+import { useLeadSelection } from '@/hooks/useLeadSelection'
+import { MagnifyingGlass, Gear, UserPlus, X, Tag as TagIcon, Trash } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -16,6 +17,7 @@ import { PipelineStagesSheet } from '@/components/features/pipeline/PipelineStag
 import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
 import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
 import { useOrg } from '@/contexts/OrgContext'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
 import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
@@ -47,11 +49,13 @@ interface MobilePipelineColumnProps {
   onEditLead: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
   onMove: (lead: DbLead, newStatus: LeadStatus) => void
+  selectedIds: Set<string>
+  onSelect: (leadId: string, shiftKey: boolean, orderedIds: string[]) => void
 }
 
 function MobilePipelineColumn({
   stage, stages, orgId, search, tagFilter, minScore, teamMembers,
-  onCardClick, onEditLead, onAddLead, onMove,
+  onCardClick, onEditLead, onAddLead, onMove, selectedIds, onSelect,
 }: MobilePipelineColumnProps) {
   const [movingLeadId, setMovingLeadId] = useState<string | null>(null)
   const { toggleFavorite } = useLeadFavorite()
@@ -92,20 +96,32 @@ function MobilePipelineColumn({
 
   if (isLoading) {
     return (
-      <div className="flex justify-center py-10">
-        <div className="w-6 h-6 border-2 border-brand-blue border-t-transparent rounded-full animate-spin" />
+      <div className="space-y-2">
+        {[...Array(3)].map((_, i) => (
+          <div key={i} className="h-[150px] rounded-xl bg-muted/40 animate-pulse" />
+        ))}
       </div>
     )
   }
+
+  const orderedIds = leads.map(l => l.id)
 
   return (
     <div className="space-y-2">
       {leads.map((lead) => {
         const assignedMember = teamMembers.find(m => m.id === lead.assigned_to) ?? null
+        const isSelected = selectedIds.has(lead.id)
         return (
-        <div key={lead.id} className="bg-card border rounded-xl p-4 shadow-sm space-y-2">
+        <div
+          key={lead.id}
+          className={cn(
+            'bg-card border rounded-xl p-4 shadow-sm space-y-2',
+            isSelected && 'border-brand-blue ring-1 ring-brand-blue/40'
+          )}
+        >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
+              <SelectCheckbox checked={isSelected} onSelect={shiftKey => onSelect(lead.id, shiftKey, orderedIds)} />
               <LeadAvatar photoUrl={lead.photo_url} name={lead.name} size={24} />
               <button
                 onClick={() => onCardClick(lead)}
@@ -188,6 +204,71 @@ export default function Pipeline() {
   const [editingLead, setEditingLead] = useState<DbLead | null>(null)
   const [newLeadStatus, setNewLeadStatus] = useState<LeadStatus | null>(null)
   const [activeTab, setActiveTab]     = useState<LeadStatus>('novo')
+  const [tagInputOpen, setTagInputOpen] = useState(false)
+  const [bulkTagInput, setBulkTagInput] = useState('')
+
+  const { selectedIds, selectWithRange, clear: clearSelection } = useLeadSelection()
+  const { confirm, dialog } = useAlertDialog()
+
+  function invalidatePipelineColumns() {
+    invalidateLeads(qc)
+    qc.invalidateQueries({ queryKey: ['pipeline', org?.id] })
+    qc.invalidateQueries({ queryKey: ['pipeline-mobile', org?.id] })
+  }
+
+  const bulkMoveMutation = useMutation({
+    mutationFn: async ({ ids, status }: { ids: string[]; status: LeadStatus }) => {
+      const { error } = await supabase.from('leads').update({ status }).in('id', ids)
+      if (error) throw error
+    },
+    onSuccess: () => { clearSelection(); invalidatePipelineColumns(); toast.success('Leads movidos') },
+    onError: () => toast.error('Erro ao mover leads'),
+  })
+
+  const bulkAssignMutation = useMutation({
+    mutationFn: async ({ ids, memberId }: { ids: string[]; memberId: string | null }) => {
+      const { error } = await supabase.from('leads').update({ assigned_to: memberId }).in('id', ids)
+      if (error) throw error
+    },
+    onSuccess: () => { clearSelection(); invalidatePipelineColumns(); toast.success('Responsável atualizado') },
+    onError: () => toast.error('Erro ao atribuir leads'),
+  })
+
+  const bulkTagMutation = useMutation({
+    mutationFn: async ({ ids, tags }: { ids: string[]; tags: string[] }) => {
+      const { error } = await supabase.rpc('bulk_add_tags', { p_lead_ids: ids, p_tags: tags })
+      if (error) throw error
+    },
+    onSuccess: () => { clearSelection(); invalidatePipelineColumns(); toast.success('Tags adicionadas') },
+    onError: () => toast.error('Erro ao etiquetar leads'),
+  })
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.from('leads').delete().in('id', ids)
+      if (error) throw error
+    },
+    onSuccess: () => { clearSelection(); invalidatePipelineColumns(); toast.success('Leads excluídos') },
+    onError: () => toast.error('Erro ao excluir leads'),
+  })
+
+  function handleBulkDelete() {
+    confirm({
+      title: `Excluir ${selectedIds.size} lead${selectedIds.size > 1 ? 's' : ''}?`,
+      description: 'Essa ação não pode ser desfeita.',
+      confirmLabel: 'Excluir',
+      variant: 'destructive',
+      onConfirm: () => bulkDeleteMutation.mutate(Array.from(selectedIds)),
+    })
+  }
+
+  function handleBulkTagSubmit() {
+    const tags = bulkTagInput.split(',').map(t => t.trim()).filter(Boolean)
+    if (tags.length === 0) return
+    bulkTagMutation.mutate({ ids: Array.from(selectedIds), tags })
+    setBulkTagInput('')
+    setTagInputOpen(false)
+  }
 
   const moveLead = useCallback(async (lead: DbLead, newStatus: LeadStatus) => {
     const oldStatus = lead.status
@@ -340,6 +421,73 @@ export default function Pipeline() {
         </div>
       </div>
 
+      {/* Barra de ações em massa */}
+      {selectedIds.size > 0 && (
+        <div className="flex-none px-6 py-2 border-b border-border/60 bg-primary/5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-medium text-primary">
+              {selectedIds.size} selecionado{selectedIds.size > 1 ? 's' : ''}
+            </span>
+            <div className="flex gap-1 flex-wrap items-center">
+              {(stages ?? DEFAULT_STAGES).map(s => (
+                <Button
+                  key={s.status}
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => bulkMoveMutation.mutate({ ids: Array.from(selectedIds), status: s.status })}
+                >
+                  {s.label}
+                </Button>
+              ))}
+
+              {tagInputOpen ? (
+                <div className="flex items-center gap-1">
+                  <Input
+                    value={bulkTagInput}
+                    onChange={e => setBulkTagInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') handleBulkTagSubmit()
+                      if (e.key === 'Escape') setTagInputOpen(false)
+                    }}
+                    placeholder="tag1, tag2…"
+                    className="h-7 text-xs w-40"
+                    autoFocus
+                  />
+                  <Button size="sm" className="h-7 text-xs" onClick={handleBulkTagSubmit}>Aplicar</Button>
+                </div>
+              ) : (
+                <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => setTagInputOpen(true)}>
+                  <TagIcon size={12} /> Etiquetar
+                </Button>
+              )}
+
+              <CustomSelect
+                value=""
+                onValueChange={v => bulkAssignMutation.mutate({ ids: Array.from(selectedIds), memberId: v === 'unassign' ? null : v })}
+                options={[{ value: 'unassign', label: 'Sem atribuição' }, ...teamMembers.map(m => ({ value: m.id, label: m.name }))]}
+                placeholder="Atribuir para…"
+                size="sm"
+                className="w-40"
+              />
+
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs gap-1 text-destructive hover:text-destructive"
+                onClick={handleBulkDelete}
+              >
+                <Trash size={12} /> Excluir
+              </Button>
+            </div>
+
+            <button onClick={clearSelection} className="ml-auto text-muted-foreground hover:text-foreground">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Mobile board: tabs por coluna (< 1024px) */}
       <div className="lg:hidden flex-1 flex flex-col min-h-0">
         {/* Tabs de coluna */}
@@ -376,6 +524,8 @@ export default function Pipeline() {
             onEditLead={setEditingLead}
             onAddLead={handleAddLead}
             onMove={moveLead}
+            selectedIds={selectedIds}
+            onSelect={selectWithRange}
           />
         </div>
       </div>
@@ -392,6 +542,8 @@ export default function Pipeline() {
           onCardClick={handleCardClick}
           onEditLead={setEditingLead}
           onAddLead={handleAddLead}
+          selectedIds={selectedIds}
+          onSelect={selectWithRange}
         />
       </div>
 
@@ -437,6 +589,8 @@ export default function Pipeline() {
         onClose={() => setStagesOpen(false)}
         orgId={org.id}
       />
+
+      {dialog}
     </div>
   )
 }

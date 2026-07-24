@@ -34,10 +34,13 @@ interface KanbanBoardProps {
   onCardClick: (lead: DbLead) => void
   onEditLead: (lead: DbLead) => void
   onAddLead: (status: LeadStatus) => void
+  selectedIds: Set<string>
+  onSelect: (leadId: string, shiftKey: boolean, orderedIds: string[]) => void
 }
 
 export function KanbanBoard({
   stages, orgId, search, tagFilter, minScore, teamMembers, onCardClick, onEditLead, onAddLead,
+  selectedIds, onSelect,
 }: KanbanBoardProps) {
   const qc = useQueryClient()
   const [activeLead, setActiveLead]     = useState<DbLead | null>(null)
@@ -144,6 +147,8 @@ export function KanbanBoard({
             onCardClick={onCardClick}
             onEditLead={onEditLead}
             onAddLead={onAddLead}
+            selectedIds={selectedIds}
+            onSelect={onSelect}
           />
         ))}
       </div>

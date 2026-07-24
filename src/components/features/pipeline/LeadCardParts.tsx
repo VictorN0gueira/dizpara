@@ -1,4 +1,4 @@
-import { MapPin, FileText, Clipboard, PencilLine, PencilSimple, Envelope, Phone, Robot, Buildings, Globe, NotePencil, BellSlash, Broadcast as RadarIcon, Star, WhatsappLogo, Eye } from '@phosphor-icons/react'
+import { MapPin, FileText, Clipboard, PencilLine, PencilSimple, Envelope, Phone, Robot, Buildings, Globe, NotePencil, BellSlash, Broadcast as RadarIcon, Star, WhatsappLogo, Eye, CheckSquare, Square } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { getInitials } from '@/lib/utils'
@@ -203,6 +203,28 @@ export function LeadScoreBar({ score }: { score: number | null }) {
     <div className="h-1 w-full rounded-full bg-muted overflow-hidden mt-1.5">
       <div className={`h-full rounded-full ${TIER_META[tier].bar}`} style={{ width: `${pct}%` }} />
     </div>
+  )
+}
+
+export function SelectCheckbox({
+  checked, onSelect, className = '',
+}: {
+  checked: boolean
+  onSelect: (shiftKey: boolean) => void
+  className?: string
+}) {
+  return (
+    <button
+      onClick={e => { e.stopPropagation(); onSelect(e.shiftKey) }}
+      onPointerDown={e => e.stopPropagation()}
+      title={checked ? 'Remover da seleção' : 'Selecionar'}
+      aria-label={checked ? 'Remover da seleção' : 'Selecionar'}
+      className={`shrink-0 p-0.5 rounded hover:bg-muted ${className}`}
+    >
+      {checked
+        ? <CheckSquare size={14} weight="fill" className="text-brand-blue" />
+        : <Square size={14} className="text-muted-foreground/40 hover:text-muted-foreground" />}
+    </button>
   )
 }
 
