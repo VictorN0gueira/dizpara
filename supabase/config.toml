@@ -119,3 +119,17 @@ verify_jwt = false
 # chamadas internas do trigger-processor com 401 antes da função rodar.
 [functions.flow-processor]
 verify_jwt = false
+
+# Tracking de conversão dos Formulários de Captura (view/step): chamado pelo
+# formulário público sem Authorization de usuário. Com verify_jwt=true o
+# gateway bloqueia com 401 e o tracking nunca funciona. Segurança: rate limit
+# por IP + validação de slug/event_type internamente.
+[functions.track-form-event]
+verify_jwt = false
+
+# Formulário público de captura: chamado sem Authorization de usuário (só a
+# anon key). Sem esta entrada o comportamento depende do default do gateway —
+# tornando explícito para alinhar com o padrão dos demais endpoints públicos.
+# Segurança: check_rate_limit por IP/slug + validação estrita de payload.
+[functions.submit-capture-form]
+verify_jwt = false
