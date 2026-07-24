@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
   if (typeof event_type !== 'string' || !VALID_EVENT_TYPES.has(event_type)) {
     return json({ error: 'event_type inválido' }, 400)
   }
-  const stepIndex = typeof step_index === 'number' && Number.isInteger(step_index) ? step_index : null
+  const stepIndex = typeof step_index === 'number' && Number.isInteger(step_index) && step_index >= 0 && step_index <= 200 ? step_index : null
   const sessionId = typeof session_id === 'string' ? session_id.slice(0, 100) : null
 
   const sb = createClient(
@@ -56,7 +56,7 @@ Deno.serve(async (req) => {
   const { data: rateOk } = await sb.rpc('check_rate_limit', {
     p_key: `form-event:ip:${clientIp}`, p_max: 60, p_window_seconds: 60,
   })
-  if (rateOk === false) return json({ error: 'Muitas solicitações' }, 429)
+  if (rateOk !== true) return json({ error: 'Muitas solicitações' }, 429)
 
   const { data: form, error: formErr } = await sb
     .from('capture_forms')
