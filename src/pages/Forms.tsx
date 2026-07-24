@@ -467,14 +467,14 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
     enabled: !!org?.id,
   })
 
-  interface FormEventRow { event_type: 'view' | 'step' | 'submit'; step_index: number | null }
+  interface FormEventRow { event_type: 'view' | 'step' | 'submit'; step_index: number | null; session_id: string | null }
 
   const { data: events = [] } = useQuery<FormEventRow[]>({
     queryKey: ['form-events', form.id, org?.id],
     queryFn: async () => {
       const { data } = await supabase
         .from('form_events')
-        .select('event_type, step_index')
+        .select('event_type, step_index, session_id')
         .eq('form_id', form.id)
         .eq('org_id', org!.id)
       return (data ?? []) as FormEventRow[]
@@ -482,18 +482,30 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
     enabled: !!org?.id,
   })
 
-  const viewCount = events.filter(e => e.event_type === 'view').length
-  const submitCount = events.filter(e => e.event_type === 'submit').length
-  const conversionRate = viewCount > 0 ? Math.round((submitCount / viewCount) * 1000) / 10 : null
+  // Conta sessões distintas (não linhas de evento): "step" e "submit" não são
+  // deduplicados na gravação (só "view" é), então um usuário que navega
+  // pra frente/trás ou resubmete gera múltiplas linhas para a mesma sessão.
+  // Contar linha bruta inflaria o funil e a conversão além do real.
+  function distinctSessions(rows: FormEventRow[]): number {
+    const ids = new Set(rows.map(r => r.session_id).filter((s): s is string => Boolean(s)))
+    return ids.size
+  }
+
+  const viewCount = distinctSessions(events.filter(e => e.event_type === 'view'))
+  const submitCount = distinctSessions(events.filter(e => e.event_type === 'submit'))
+  const conversionRate = viewCount > 0 ? Math.min(100, Math.round((submitCount / viewCount) * 1000) / 10) : null
 
   // Funil por passo (só faz sentido pra forms em modo "step"): conta quantas
-  // sessões alcançaram cada passo (step_index), decrescente por natureza.
+  // sessões distintas alcançaram cada passo (step_index). Por ser deduplicado
+  // por sessão, o esperado é decrescente (ou igual) a cada passo — mas não é
+  // garantido: ad-blockers podem bloquear o "view" e deixar passar um "step"
+  // posterior, ou a mesma sessão pode ser reaberta em duas abas.
   const funnelData = form.layout === 'step' && form.fields.length > 0
     ? [
         { stage: 'Início', count: viewCount },
         ...form.fields.map((f, i) => ({
           stage: f.label.length > 12 ? f.label.slice(0, 12) + '…' : f.label,
-          count: events.filter(e => e.event_type === 'step' && e.step_index === i + 1).length,
+          count: distinctSessions(events.filter(e => e.event_type === 'step' && e.step_index === i + 1)),
         })),
       ]
     : []
@@ -546,7 +558,7 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
           <div className="flex items-center gap-4 px-6 py-3 bg-muted/30 border-b flex-shrink-0 text-xs">
             <div>
               <span className="font-bold text-base leading-none" style={{ color: form.theme_color }}>{leads.length}</span>
-              <span className="text-muted-foreground ml-1">envios totais</span>
+              <span className="text-muted-foreground ml-1">leads únicos</span>
             </div>
             <div className="w-px h-4 bg-border" />
             <div className="text-muted-foreground">

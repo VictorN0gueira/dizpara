@@ -464,7 +464,7 @@ export default function CaptureFormPublic() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${SUPABASE_ANON}`,
         },
-        body: JSON.stringify({ slug, fields: values, consent_given: true, consent_at: new Date().toISOString() }),
+        body: JSON.stringify({ slug, fields: values, consent_given: true, consent_at: new Date().toISOString(), session_id: sessionId }),
       })
       const data = await res.json()
       if (!res.ok) { setSubmitError(data.error ?? 'Erro ao enviar. Tente novamente.'); return }

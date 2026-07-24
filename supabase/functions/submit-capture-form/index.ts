@@ -67,7 +67,8 @@ Deno.serve(async (req) => {
 
   if (!body || typeof body !== 'object') return json({ error: 'Payload inválido' }, 400)
 
-  const { slug, fields, consent_given, consent_at } = body as Record<string, unknown>
+  const { slug, fields, consent_given, consent_at, session_id } = body as Record<string, unknown>
+  const sessionId = typeof session_id === 'string' ? session_id.slice(0, 100) : null
 
   if (typeof slug !== 'string' || !slug) return json({ error: 'slug inválido' }, 400)
   if (!isValidSlug(slug)) return json({ error: 'Slug contém caracteres inválidos' }, 400)
@@ -359,6 +360,7 @@ Deno.serve(async (req) => {
       form_id: form.id,
       org_id: form.org_id,
       event_type: 'submit',
+      session_id: sessionId,
     })
   }
 
