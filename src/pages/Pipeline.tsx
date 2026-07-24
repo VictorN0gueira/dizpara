@@ -451,6 +451,7 @@ export default function Pipeline() {
                       if (e.key === 'Escape') setTagInputOpen(false)
                     }}
                     placeholder="tag1, tag2…"
+                    aria-label="Tags a adicionar"
                     className="h-7 text-xs w-40"
                     autoFocus
                   />
@@ -481,7 +482,12 @@ export default function Pipeline() {
               </Button>
             </div>
 
-            <button onClick={clearSelection} className="ml-auto text-muted-foreground hover:text-foreground">
+            <button
+              onClick={clearSelection}
+              title="Limpar seleção"
+              aria-label="Limpar seleção"
+              className="ml-auto text-muted-foreground hover:text-foreground"
+            >
               <X size={16} />
             </button>
           </div>
