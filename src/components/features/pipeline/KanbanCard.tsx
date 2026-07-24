@@ -1,14 +1,12 @@
 import { useDraggable } from '@dnd-kit/core'
-import { MapPin, FileText, Clipboard, PencilLine, Envelope, Phone, Star, WhatsappLogo } from '@phosphor-icons/react'
-import { Badge } from '@/components/ui/badge'
+import { Envelope, Star, WhatsappLogo } from '@phosphor-icons/react'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
+import { SourceBadge, LeadContactInfo, LeadTagsFooter } from './LeadCardParts'
 import type { DbLead } from '@/types/database'
 import type { InfiniteData } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { formatDistanceToNow } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
 
 type ColPage = { leads: DbLead[]; total: number }
 type ColData = InfiniteData<ColPage>
@@ -20,25 +18,12 @@ interface KanbanCardProps {
   channels?: Set<string>
 }
 
-const SOURCE_CONFIG: Record<string, { Icon: React.ElementType; label: string; color: string }> = {
-  google_maps: { Icon: MapPin,      label: 'Google Maps', color: 'text-brand-cyan' },
-  csv:         { Icon: FileText,    label: 'CSV',         color: 'text-muted-foreground' },
-  form:        { Icon: Clipboard,   label: 'Formulário',  color: 'text-brand-blue' },
-  manual:      { Icon: PencilLine,  label: 'Manual',      color: 'text-muted-foreground' },
-}
-
 export function KanbanCard({ lead, stageColor, onClick, channels }: KanbanCardProps) {
   const qc = useQueryClient()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
     data: { lead },
   })
-
-  const src = SOURCE_CONFIG[lead.source] ?? SOURCE_CONFIG.manual
-  const { Icon: SrcIcon } = src
-  const visibleTags = lead.tags.slice(0, 2)
-  const extraTags = lead.tags.length - 2
-  const timeAgo = formatDistanceToNow(new Date(lead.created_at), { addSuffix: true, locale: ptBR })
 
   async function handleFavToggle(e: React.MouseEvent) {
     e.stopPropagation()
@@ -120,10 +105,7 @@ export function KanbanCard({ lead, stageColor, onClick, channels }: KanbanCardPr
     >
       {/* Origem + Score + Favorito */}
       <div className="flex items-center justify-between gap-1.5 mb-1.5">
-        <div className="flex items-center gap-1 min-w-0">
-          <SrcIcon size={10} className={`shrink-0 ${src.color}`} />
-          <span className="text-[10px] text-muted-foreground truncate">{src.label}</span>
-        </div>
+        <SourceBadge source={lead.source} />
         <div className="flex items-center gap-1 shrink-0">
           <LeadScoreBadge score={lead.lead_score} size="sm" />
           <button
@@ -162,58 +144,21 @@ export function KanbanCard({ lead, stageColor, onClick, channels }: KanbanCardPr
         )}
       </div>
 
-      {/* Localização + Contato compactos */}
-      <div className="space-y-0.5 mb-1.5">
-        {(lead.city || lead.state) && (
-          <p className="text-[10px] text-muted-foreground">
-            {[lead.city, lead.state].filter(Boolean).join(', ')}
-          </p>
-        )}
-        {lead.email && (
-          <div className="flex items-center gap-1">
-            <Envelope size={10} className="text-muted-foreground shrink-0" />
-            <span className="text-[10px] text-muted-foreground truncate">{lead.email}</span>
-          </div>
-        )}
-        {lead.phone && (
-          <div className="flex items-center gap-1">
-            <Phone size={10} className="text-muted-foreground shrink-0" />
-            <span className="text-[10px] text-muted-foreground">{lead.phone}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Tags + tempo */}
-      <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-border/40">
-        <div className="flex items-center gap-1 min-w-0 flex-wrap">
-          {visibleTags.map(tag => (
-            <Badge key={tag} variant="secondary" className="text-[9px] px-1 py-0 h-3.5 leading-none">
-              {tag}
-            </Badge>
-          ))}
-          {extraTags > 0 && (
-            <span className="text-[9px] text-muted-foreground">+{extraTags}</span>
-          )}
-        </div>
-        <span className="text-[9px] text-muted-foreground shrink-0 whitespace-nowrap">{timeAgo}</span>
-      </div>
+      <LeadContactInfo lead={lead} />
+      <LeadTagsFooter tags={lead.tags} createdAt={lead.created_at} />
     </div>
   )
 }
 
 // Versão overlay durante o drag — sem interação
 export function KanbanCardOverlay({ lead, stageColor }: { lead: DbLead; stageColor: string }) {
-  const src = SOURCE_CONFIG[lead.source] ?? SOURCE_CONFIG.manual
-  const { Icon: SrcIcon } = src
-
   return (
     <div
       style={{ borderLeftColor: stageColor }}
       className="bg-card border border-border border-l-[3px] rounded-xl shadow-2xl p-3.5 rotate-2 w-72 opacity-95"
     >
-      <div className="flex items-center gap-1 mb-2">
-        <SrcIcon size={11} className={src.color} />
-        <span className="text-[10px] text-muted-foreground">{src.label}</span>
+      <div className="mb-2">
+        <SourceBadge source={lead.source} iconSize={11} />
       </div>
       <p className="font-semibold text-sm text-foreground line-clamp-1">{lead.name}</p>
     </div>
