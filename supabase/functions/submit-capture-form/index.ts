@@ -105,11 +105,10 @@ Deno.serve(async (req) => {
     return json({ ok: true })
   }
 
-  // Validação de email mais rigorosa
+  // E-mail é extraído aqui (usado no dedup e na criação do lead), mas o FORMATO
+  // só é validado no switch por tipo abaixo (case 'email') — não mais fixo pela
+  // chave 'email', pra respeitar o type real configurado no editor do formulário.
   const email = sanitizedFields.email?.trim() || null
-  if (email && !/^[^\s@]{2,200}@[^\s@]{2,200}\.[^\s@]{2,50}$/.test(email)) {
-    return json({ error: 'E-mail inválido' }, 400)
-  }
 
   // Bloquear domínios de email descartáveis mais comuns
   const DISPOSABLE_DOMAINS = [
@@ -219,6 +218,12 @@ Deno.serve(async (req) => {
           const d = new Date(val)
           if (isNaN(d.getTime())) {
             return json({ error: `${label}: data inválida` }, 400)
+          }
+          break
+        }
+        case 'email': {
+          if (!/^[^\s@]{2,200}@[^\s@]{2,200}\.[^\s@]{2,50}$/.test(val)) {
+            return json({ error: `${label}: e-mail inválido` }, 400)
           }
           break
         }
