@@ -104,3 +104,25 @@ export function ReplyCurveChart({ data }: ReplyCurveChartProps) {
     </ResponsiveContainer>
   )
 }
+
+interface FormFunnelChartProps {
+  data: { stage: string; count: number }[]
+}
+
+export function FormFunnelChart({ data }: FormFunnelChartProps) {
+  return (
+    <ResponsiveContainer width="100%" height={Math.max(160, data.length * 32)}>
+      <BarChart data={data} layout="vertical" margin={{ top: 5, right: 20, bottom: 0, left: 70 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" horizontal={false} />
+        <XAxis type="number" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} allowDecimals={false} />
+        <YAxis type="category" dataKey="stage" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} width={65} />
+        <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 10, fontSize: 12 }} />
+        <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+          {data.map((entry, index) => (
+            <Cell key={entry.stage} fill={`hsl(${210 - index * 15}, 70%, ${55 + index * 4}%)`} />
+          ))}
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  )
+}
