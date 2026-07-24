@@ -1,6 +1,8 @@
 ﻿import { useState, useEffect, useCallback } from 'react'
 import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
+import { SourceBadge, LeadContactInfo, LeadTagsFooter } from '@/components/features/pipeline/LeadCardParts'
 import { MagnifyingGlass, Gear, UserPlus } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
@@ -93,29 +95,20 @@ function MobilePipelineColumn({
   return (
     <div className="space-y-2">
       {leads.map((lead) => (
-        <div key={lead.id} className="bg-card border rounded-xl p-4 shadow-sm">
-          <div className="flex items-start justify-between gap-2 mb-1.5">
+        <div key={lead.id} className="bg-card border rounded-xl p-4 shadow-sm space-y-2">
+          <div className="flex items-start justify-between gap-2">
             <button
               onClick={() => onCardClick(lead)}
               className="font-semibold text-sm text-left hover:text-brand-blue transition-colors truncate max-w-[160px]"
             >
               {lead.name}
             </button>
-            {lead.lead_score != null && (
-              <span className={cn(
-                'text-xs font-bold px-2 py-0.5 rounded-full flex-shrink-0',
-                lead.lead_score >= 80 ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400' :
-                lead.lead_score >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' :
-                'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
-              )}>
-                {lead.lead_score}
-              </span>
-            )}
+            <LeadScoreBadge score={lead.lead_score} size="sm" />
           </div>
-          {lead.phone && (
-            <p className="text-xs text-muted-foreground mb-3">{lead.phone}</p>
-          )}
-          <div className="flex gap-2">
+          <SourceBadge source={lead.source} />
+          <LeadContactInfo lead={lead} />
+          <LeadTagsFooter tags={lead.tags} createdAt={lead.created_at} />
+          <div className="flex gap-2 pt-1">
             {prevStage && (
               <button
                 onClick={() => handleMove(lead, prevStage.status)}
