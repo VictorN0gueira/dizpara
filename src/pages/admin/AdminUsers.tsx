@@ -96,6 +96,7 @@ export default function AdminUsers() {
 
   function invalidateAll() {
     qc.invalidateQueries({ queryKey: ['admin-profiles'] })
+    qc.invalidateQueries({ queryKey: ['admin-orgs-lite'] })
     qc.invalidateQueries({ queryKey: ['platform-admins-list'] })
     qc.invalidateQueries({ queryKey: ['all-platform-admin-profiles'] })
     qc.invalidateQueries({ queryKey: ['admin-dashboard-platform-admins'] })

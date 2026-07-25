@@ -30,6 +30,7 @@ export function invalidateLeads(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['smart-list-count'] })        // contadores de smart lists
   qc.invalidateQueries({ queryKey: ['form-responses'] })          // respostas de formulários
   qc.invalidateQueries({ queryKey: ['pipeline'] })                // Pipeline Kanban — todas as colunas
+  qc.invalidateQueries({ queryKey: ['pipeline-mobile'] })         // Pipeline Kanban — colunas mobile
 }
 
 export function invalidateGroups(qc: QueryClient) {

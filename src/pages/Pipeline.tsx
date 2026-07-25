@@ -280,9 +280,13 @@ export default function Pipeline() {
       toast.error('Não foi possível mover o lead. Tente novamente.')
     }
     invalidateLeads(qc)
-    // Invalida as colunas afetadas especificamente
+    // Invalida as colunas afetadas especificamente — este handler é usado pela
+    // coluna mobile (queryKey 'pipeline-mobile'), não pela desktop ('pipeline').
+    // Invalida os dois prefixos pra cobrir qualquer chamador futuro também.
     qc.invalidateQueries({ queryKey: ['pipeline', org?.id, oldStatus] })
     qc.invalidateQueries({ queryKey: ['pipeline', org?.id, newStatus] })
+    qc.invalidateQueries({ queryKey: ['pipeline-mobile', org?.id, oldStatus] })
+    qc.invalidateQueries({ queryKey: ['pipeline-mobile', org?.id, newStatus] })
   }, [qc, org?.id])
 
   // Debounce busca
@@ -305,6 +309,12 @@ export default function Pipeline() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'leads', filter: `org_id=eq.${org.id}` },
         (payload) => {
+          // Atualiza o modal de detalhe aberto imediatamente, sem esperar o refetch
+          // da coluna — mesmo padrão do Leads.tsx (Pipeline.tsx não tinha isso).
+          if (payload.eventType === 'UPDATE' && payload.new && 'id' in payload.new) {
+            const updated = payload.new as Partial<DbLead> & { id: string }
+            setViewingLead(prev => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev))
+          }
           const oldStatus = (payload.old as Partial<DbLead>)?.status
           const newStatus = (payload.new as Partial<DbLead>)?.status
           // Com REPLICA IDENTITY FULL (migration 059) oldStatus sempre vem preenchido

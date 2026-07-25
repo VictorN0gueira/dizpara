@@ -97,7 +97,7 @@ interface AuditLogEntry {
   id: string
   created_at: string
   action: string
-  admin_user_id?: string
+  admin_id?: string
   before?: Record<string, unknown>
   after?: Record<string, unknown>
   metadata?: Record<string, unknown>
@@ -234,7 +234,9 @@ export default function AdminOrgDetail() {
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['admin-org', orgId] })
     qc.invalidateQueries({ queryKey: ['admin-org-sub', orgId] })
-    qc.invalidateQueries({ queryKey: ['admin-org-users', orgId] })
+    qc.invalidateQueries({ queryKey: ['admin-org-users-email', orgId] })
+    qc.invalidateQueries({ queryKey: ['admin-org-audit', orgId] })
+    qc.invalidateQueries({ queryKey: ['admin-org-ai-quota', orgId] })
     qc.invalidateQueries({ queryKey: ['admin-orgs'] })
     qc.invalidateQueries({ queryKey: ['admin-stats'] })
     qc.invalidateQueries({ queryKey: ['admin-audit'] })
@@ -366,7 +368,7 @@ export default function AdminOrgDetail() {
     onSuccess: (d) => { toast.success(`Trial concedido: plano ${d['plan'] as string} por ${d['days'] as number} dia(s)`); invalidate(); setTrialReason('') },
     onError: (e: Error) => toast.error(e.message),
   })
-  const { data: auditLog } = useQuery<{ logs: AuditLogEntry[] }>({
+  const { data: auditLog, isError: auditLogError } = useQuery<{ logs: AuditLogEntry[] }>({
     queryKey: ['admin-org-audit', orgId],
     queryFn: () => adminRead('get_org_audit_log', { org_id: orgId }),
     enabled: !!orgId,
@@ -1308,7 +1310,9 @@ export default function AdminOrgDetail() {
           <span className="text-xs text-muted-foreground ml-auto">Últimas 50 ações</span>
         </div>
         <div className="divide-y max-h-80 overflow-y-auto">
-          {!auditLog?.logs?.length ? (
+          {auditLogError ? (
+            <p className="px-6 py-4 text-xs text-red-500">Erro ao carregar histórico de ações. Tente recarregar a página.</p>
+          ) : !auditLog?.logs?.length ? (
             <p className="px-6 py-4 text-xs text-muted-foreground">Nenhuma ação registrada.</p>
           ) : auditLog.logs.map((log) => (
             <div key={log.id} className="px-6 py-3 flex items-start justify-between gap-4">

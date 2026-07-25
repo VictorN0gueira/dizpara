@@ -99,7 +99,15 @@ Deno.serve(async (req) => {
         return withCors(jsonResponse({ error: `Action desconhecida: ${action}` }, 400))
     }
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'Erro interno'
+    // Erros do PostgREST/Supabase (PostgrestError) são objetos simples com
+    // .message, não `instanceof Error` — sem este fallback, todo erro de
+    // coluna/tabela inválida virava "Erro interno" genérico, mascarando a
+    // causa real tanto no toast quanto no console.error abaixo.
+    const msg = e instanceof Error
+      ? e.message
+      : (typeof e === 'object' && e !== null && 'message' in e && typeof (e as { message: unknown }).message === 'string')
+        ? (e as { message: string }).message
+        : 'Erro interno'
     console.error(`[admin-actions] ${action} erro:`, e)
     return withCors(jsonResponse({ error: msg }, 500))
   }
@@ -1027,7 +1035,7 @@ async function getOrgAuditLog(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
   if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
   const { data, error } = await ctx.adminClient
     .from('admin_audit_log')
-    .select('id, created_at, action, admin_user_id, before, after, metadata')
+    .select('id, created_at, action, admin_id, before, after, metadata')
     .eq('target_org_id', String(p.org_id))
     .order('created_at', { ascending: false })
     .limit(50)
