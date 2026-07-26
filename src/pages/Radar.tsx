@@ -1192,11 +1192,24 @@ export default function RadarPage() {
                   </Button>
                   {(() => {
                     const cnpjEligibleCount = (opportunities ?? []).filter(o => selected.has(o.id) && !!o.cnpj).length
+                    const handleBulkEnrichCnpj = () => {
+                      if (cnpjEligibleCount <= 10) {
+                        bulkEnrichCnpj()
+                        return
+                      }
+                      const estimatedMinutes = Math.ceil((cnpjEligibleCount * 6.5) / 60)
+                      confirm({
+                        title: `Enriquecer CNPJ de ${cnpjEligibleCount} oportunidades?`,
+                        description: `A API pública tem limite de 10/min, então isso leva cerca de ${estimatedMinutes} minuto${estimatedMinutes > 1 ? 's' : ''} — e não é possível cancelar no meio.`,
+                        confirmLabel: 'Enriquecer',
+                        onConfirm: bulkEnrichCnpj,
+                      })
+                    }
                     return (
                       <Button
                         variant="outline" size="sm" className="h-8 text-xs"
                         disabled={!!cnpjProgress || cnpjEligibleCount === 0}
-                        onClick={bulkEnrichCnpj}
+                        onClick={handleBulkEnrichCnpj}
                         title={cnpjEligibleCount > 0
                           ? 'Enriquece dados da empresa a partir do CNPJ já cadastrado (limite de 10/min da API pública)'
                           : 'Nenhum selecionado tem CNPJ cadastrado — descubra primeiro via "Descobrir CNPJ"'}
@@ -1356,7 +1369,22 @@ export default function RadarPage() {
                         radar_status é sempre 'pendente' aqui, então o badge
                         "Radar" (só aparece pra 'aceito') nunca renderiza nesta
                         tela — correto, não é um bug. */}
-                    <LeadQualitySignals lead={{ ...o, radar_status: 'pendente' }} />
+                    {/* rating/review_count/category/website/business_status são anulados aqui
+                        porque o card do Radar já os renderiza com sua própria lógica (inclusive
+                        prettyCategory(), que suprime categorias genéricas do Google Maps como
+                        "establishment"/"point of interest"/"food" — LeadQualitySignals não tem
+                        essa supressão e mostraria a categoria crua, desfazendo o filtro). Só os
+                        sinais NOVOS deste plano (CNPJ, e-mail, WhatsApp, notas, opt-out) chegam
+                        ao componente compartilhado. */}
+                    <LeadQualitySignals lead={{
+                      ...o,
+                      radar_status: 'pendente',
+                      rating: null,
+                      review_count: null,
+                      category: null,
+                      website: null,
+                      business_status: null,
+                    }} />
                     <div className="flex items-center gap-2.5 text-[11px] text-muted-foreground mt-1 flex-wrap">
                       {cat && <span className="truncate max-w-[120px]" title={cat}>{cat}</span>}
                       {(o.city || o.state) && <span className="flex items-center gap-0.5 truncate max-w-[160px]" title={[o.city, o.state].filter(Boolean).join(' - ')}><MapPin size={10} className="flex-shrink-0" />{[o.city, o.state].filter(Boolean).join(' - ')}</span>}
