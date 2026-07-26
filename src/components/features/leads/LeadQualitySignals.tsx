@@ -22,6 +22,8 @@ export interface LeadQualitySignalsData {
   radar_status: 'pendente' | 'aceito' | 'arquivado' | null
   unsubscribed_email: boolean
   unsubscribed_whatsapp: boolean
+  /** Necessário pra confirmar que o e-mail ainda existe antes de mostrar o badge "E-mail estimado" (ver isEstimatedEmail abaixo). */
+  email?: string | null
   /** 'rdap' = e-mail estimado a partir do domínio, não confirmado pelo lead */
   email_source?: string | null
   /** Google Places business_status — 'CLOSED_PERMANENTLY' | 'CLOSED_TEMPORARILY' | 'OPERATIONAL' | null */
@@ -33,7 +35,12 @@ export function LeadQualitySignals({ lead }: { lead: LeadQualitySignalsData }) {
   const hasWebsite = !!lead.website && /^https?:\/\//.test(lead.website)
   const isOptedOut = lead.unsubscribed_email || lead.unsubscribed_whatsapp
   const isClosed = lead.business_status === 'CLOSED_PERMANENTLY'
-  const isEstimatedEmail = lead.email_source === 'rdap'
+  // !!lead.email é obrigatório aqui — sem essa checagem, apagar o e-mail
+  // manualmente (sem resetar email_source no banco) deixava o badge "E-mail
+  // estimado" órfão (sem link mailto, mas ainda visível). Achado ao vivo
+  // durante a verificação do plano de sinais no Radar (2026-07-26). Mesmo
+  // guard que LeadDetailModal.tsx já usa corretamente.
+  const isEstimatedEmail = !!lead.email && lead.email_source === 'rdap'
   const hasAny = lead.radar_status === 'aceito' || lead.whatsapp_valid != null || hasCompany ||
     lead.rating != null || !!lead.category || hasWebsite || !!lead.notes || isOptedOut ||
     isClosed || isEstimatedEmail
