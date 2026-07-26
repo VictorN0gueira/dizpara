@@ -26,8 +26,9 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
-import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
+import { invalidateLeads, invalidateSmartLists, invalidateGroups } from '@/lib/invalidate'
 import { applyLeadFilters, type LeadFilters } from '@/lib/leadFilters'
+import { resolveSmartList } from '@/pages/SmartLists'
 import { downloadLeadsCsv } from '@/lib/leadsExport'
 import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
 import { useOrg } from '@/contexts/OrgContext'
@@ -43,6 +44,7 @@ import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
 import { ScheduledSearchesSection } from '@/components/features/leads/ScheduledSearchesSection'
 import { TagPicker } from '@/components/ui/tag-picker'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
 import { useLeadSelection } from '@/hooks/useLeadSelection'
 import { LeadRow } from '@/components/features/leads/LeadRow'
@@ -78,6 +80,7 @@ const SCORE_OPTIONS = [
 const SORT_OPTIONS = [
   { value: 'recent',    label: 'Mais recentes' },
   { value: 'score',     label: 'Maior score' },
+  { value: 'rating',    label: 'Maior avaliação' },
   { value: 'favorites', label: 'Favoritos primeiro' },
 ]
 
@@ -121,7 +124,7 @@ function ScoreFilterDropdown({ value, onChange }: { value: number; onChange: (v:
   )
 }
 
-function SortDropdown({ value, onChange }: { value: string; onChange: (v: 'recent' | 'score' | 'favorites') => void }) {
+function SortDropdown({ value, onChange }: { value: string; onChange: (v: 'recent' | 'score' | 'rating' | 'favorites') => void }) {
   const [open, setOpen] = useState(false)
   const label = SORT_OPTIONS.find(o => o.value === value)?.label ?? 'Mais recentes'
   return (
@@ -140,7 +143,7 @@ function SortDropdown({ value, onChange }: { value: string; onChange: (v: 'recen
             {SORT_OPTIONS.map(opt => (
               <button
                 key={opt.value}
-                onClick={() => { onChange(opt.value as 'recent' | 'score' | 'favorites'); setOpen(false) }}
+                onClick={() => { onChange(opt.value as 'recent' | 'score' | 'rating' | 'favorites'); setOpen(false) }}
                 className={`w-full text-left px-3 py-2 text-xs transition-colors ${
                   value === opt.value
                     ? 'bg-brand-navy text-white font-semibold'
@@ -179,24 +182,40 @@ export default function LeadsPage() {
     setUrlParams(np, { replace: true })
   }
 
-  const [searchInput, setSearchInput] = useState('')  // valor exibido no input (imediato)
-  const [search, setSearch] = useState('')            // valor no queryKey (debounced 350ms)
+  // Fase 3 — filtros persistidos na URL: recarregar a página ou compartilhar
+  // o link mantém o estado. Cada useState lê o valor inicial da URL uma vez;
+  // o useEffect logo abaixo (após myLeadsFilter) escreve de volta a cada
+  // mudança. Não reage a navegação back/forward — só a leitura inicial e a
+  // escrita contínua, que já resolve os dois casos citados no plano
+  // (reload perde tudo / não dá pra compartilhar link filtrado).
+  const [searchInput, setSearchInput] = useState(() => urlParams.get('q') ?? '')  // valor exibido no input (imediato)
+  const [search, setSearch] = useState(() => urlParams.get('q') ?? '')            // valor no queryKey (debounced 350ms)
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const rtInvalidateRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>('all')
-  const [tagFilter, setTagFilter] = useState<string | null>(null)
-  const [showTagDropdown, setShowTagDropdown] = useState(false)
-  const [formFilter, setFormFilter] = useState<string | null>(null)
-  const [showFormDropdown, setShowFormDropdown] = useState(false)
-  const [categoryFilter, setCategoryFilter] = useState<string[]>([])
-  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false)
-  const [stateFilter, setStateFilter] = useState<string | null>(null)
-  const [showStateDropdown, setShowStateDropdown] = useState(false)
-  const [minScore, setMinScore] = useState(0)               // 0 = sem filtro
-  // sortBy default segue o filtro: vindo de Favoritos -> ordena favoritos primeiro
-  const [sortBy, setSortBy] = useState<'recent' | 'score' | 'favorites'>(
-    favoriteFilter ? 'favorites' : 'recent'
+  const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>(
+    () => (urlParams.get('status') as LeadStatus | 'all' | null) ?? 'all'
   )
+  const [tagFilter, setTagFilter] = useState<string | null>(() => urlParams.get('tag'))
+  const [showTagDropdown, setShowTagDropdown] = useState(false)
+  const [formFilter, setFormFilter] = useState<string | null>(() => urlParams.get('form'))
+  const [showFormDropdown, setShowFormDropdown] = useState(false)
+  const [categoryFilter, setCategoryFilter] = useState<string[]>(() => {
+    const raw = urlParams.get('cat')
+    return raw ? raw.split(',').filter(Boolean) : []
+  })
+  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false)
+  const [stateFilter, setStateFilter] = useState<string | null>(() => urlParams.get('uf'))
+  const [showStateDropdown, setShowStateDropdown] = useState(false)
+  // Fase 3 — smart list aplicada como filtro (declarado aqui, cedo, porque
+  // o useEffect de sincronização com a URL logo abaixo já precisa dele).
+  const [appliedSmartListId, setAppliedSmartListId] = useState<string | null>(() => urlParams.get('smartList'))
+  const [minScore, setMinScore] = useState(() => Number(urlParams.get('score') ?? 0))               // 0 = sem filtro
+  // sortBy default segue o filtro: vindo de Favoritos -> ordena favoritos primeiro
+  const [sortBy, setSortBy] = useState<'recent' | 'score' | 'rating' | 'favorites'>(() => {
+    const fromUrl = urlParams.get('sort')
+    if (fromUrl === 'recent' || fromUrl === 'score' || fromUrl === 'rating' || fromUrl === 'favorites') return fromUrl
+    return favoriteFilter ? 'favorites' : 'recent'
+  })
   const [cursor, setCursor] = useState<string | null>(null)
   const [prevCursors, setPrevCursors] = useState<Array<string | null>>([])
   const [pageIndex, setPageIndex] = useState(0)
@@ -213,6 +232,7 @@ export default function LeadsPage() {
     setPrevCursors([])
     setPageIndex(0)
   }
+
   const [showLegalBanner, setShowLegalBanner] = useState(
     () => localStorage.getItem('leads-legal-banner-closed') !== 'true'
   )
@@ -226,7 +246,78 @@ export default function LeadsPage() {
   const [bulkTags, setBulkTags] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
   // Filtro "Meus leads" — só relevante para admins (members já só veem os deles via RLS)
-  const [myLeadsFilter, setMyLeadsFilter] = useState(false)
+  const [myLeadsFilter, setMyLeadsFilter] = useState(() => urlParams.get('mine') === 'true')
+  // Fase 3 — paridade com Smart Lists: campos que lá já existiam e aqui não.
+  const [hasEmailFilter, setHasEmailFilter] = useState(() => urlParams.get('hasEmail') === 'true')
+  const [hasPhoneFilter, setHasPhoneFilter] = useState(() => urlParams.get('hasPhone') === 'true')
+  const [unsubEmailFilter, setUnsubEmailFilter] = useState(() => urlParams.get('unsubEmail') === 'true')
+  const [unsubWaFilter, setUnsubWaFilter] = useState(() => urlParams.get('unsubWa') === 'true')
+  const [sourceFilter, setSourceFilter] = useState<string | null>(() => urlParams.get('source'))
+
+  // Escreve os filtros de volta na URL a cada mudança (replace, sem poluir o
+  // histórico). `fav` e `id` continuam sob a responsabilidade dos seus
+  // próprios setters (setFavoriteFilter, deep-link) — aqui só preservamos o
+  // que já estava lá com `new URLSearchParams(urlParams)`.
+  useEffect(() => {
+    const np = new URLSearchParams(urlParams)
+    if (search) np.set('q', search); else np.delete('q')
+    if (statusFilter !== 'all') np.set('status', statusFilter); else np.delete('status')
+    if (tagFilter) np.set('tag', tagFilter); else np.delete('tag')
+    if (formFilter) np.set('form', formFilter); else np.delete('form')
+    if (categoryFilter.length > 0) np.set('cat', categoryFilter.join(',')); else np.delete('cat')
+    if (stateFilter) np.set('uf', stateFilter); else np.delete('uf')
+    if (minScore > 0) np.set('score', String(minScore)); else np.delete('score')
+    if (sortBy !== 'recent') np.set('sort', sortBy); else np.delete('sort')
+    if (myLeadsFilter) np.set('mine', 'true'); else np.delete('mine')
+    if (hasEmailFilter) np.set('hasEmail', 'true'); else np.delete('hasEmail')
+    if (hasPhoneFilter) np.set('hasPhone', 'true'); else np.delete('hasPhone')
+    if (unsubEmailFilter) np.set('unsubEmail', 'true'); else np.delete('unsubEmail')
+    if (unsubWaFilter) np.set('unsubWa', 'true'); else np.delete('unsubWa')
+    if (sourceFilter) np.set('source', sourceFilter); else np.delete('source')
+    if (appliedSmartListId) np.set('smartList', appliedSmartListId); else np.delete('smartList')
+    setUrlParams(np, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- não inclui urlParams/setUrlParams de propósito: só reage a mudança de filtro, nunca à própria escrita.
+  }, [search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, minScore, sortBy, myLeadsFilter, hasEmailFilter, hasPhoneFilter, unsubEmailFilter, unsubWaFilter, sourceFilter, appliedSmartListId])
+
+  // Fase 3 — "Limpar todos os filtros" + resumo. Não mexe em favoriteFilter
+  // (tem semântica própria, ligada à navegação do Sidebar) nem em sortBy
+  // (ordenação não é bem um "filtro" no mesmo sentido).
+  const activeFilterCount = [
+    search.trim().length > 0,
+    statusFilter !== 'all',
+    !!tagFilter,
+    !!formFilter,
+    categoryFilter.length > 0,
+    !!stateFilter,
+    minScore > 0,
+    myLeadsFilter,
+    hasEmailFilter,
+    hasPhoneFilter,
+    unsubEmailFilter,
+    unsubWaFilter,
+    !!sourceFilter,
+    !!appliedSmartListId,
+  ].filter(Boolean).length
+
+  function clearAllFilters() {
+    setSearchInput('')
+    setSearch('')
+    setStatusFilter('all')
+    setTagFilter(null)
+    setFormFilter(null)
+    setCategoryFilter([])
+    setStateFilter(null)
+    setMinScore(0)
+    setMyLeadsFilter(false)
+    setHasEmailFilter(false)
+    setHasPhoneFilter(false)
+    setUnsubEmailFilter(false)
+    setUnsubWaFilter(false)
+    setSourceFilter(null)
+    setAppliedSmartListId(null)
+    resetPagination()
+    clearSelection()
+  }
 
   // Quando o user navega entre /leads e /leads?fav=true (mesma rota — sem
   // remount), reseta paginacao + selecao pra evitar pagina vazia.
@@ -335,11 +426,38 @@ export default function LeadsPage() {
     [favoriteFilter, userFavData],
   )
 
+  // Fase 3 — integração com Smart Lists: aplicar uma smart list existente
+  // como filtro (restringe por id, igual favoriteIds) e salvar os filtros
+  // atuais como uma smart list nova.
+  const { data: smartListsData = [] } = useQuery<{ id: string; name: string; filters: import('@/types/database').SmartListDefinition }[]>({
+    queryKey: ['smart-lists-picker', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from('smart_lists').select('id, name, filters').order('name')
+      return (data ?? []) as { id: string; name: string; filters: import('@/types/database').SmartListDefinition }[]
+    },
+    enabled: !!org?.id,
+    staleTime: 60_000,
+  })
+  const appliedSmartList = smartListsData.find(sl => sl.id === appliedSmartListId) ?? null
+  const { data: smartListIds } = useQuery<string[]>({
+    queryKey: ['smart-list-resolved-ids', org?.id, appliedSmartListId],
+    queryFn: async () => resolveSmartList(org!.id, appliedSmartList!.filters),
+    enabled: !!org?.id && !!appliedSmartList,
+    staleTime: 30_000,
+  })
+  const [showSaveSmartList, setShowSaveSmartList] = useState(false)
+  const [saveSmartListName, setSaveSmartListName] = useState('')
+
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey, hasEmailFilter, hasPhoneFilter, unsubEmailFilter, unsubWaFilter, sourceFilter, appliedSmartListId, smartListIds],
     queryFn: async () => {
       // Favoritos: retorna vazio imediatamente sem chamada ao banco
       if (favoriteFilter && userFavSet.size === 0) {
+        return { leads: [], total: 0, hasMore: false }
+      }
+      // Smart list aplicada mas ids ainda resolvendo — espera em vez de
+      // mostrar "0 leads" por um instante (mesmo motivo do guard acima).
+      if (appliedSmartListId && smartListIds === undefined) {
         return { leads: [], total: 0, hasMore: false }
       }
 
@@ -356,6 +474,12 @@ export default function LeadsPage() {
         minScore,
         favoriteIds: favoriteFilter ? [...userFavSet] : null,
         myLeadsUserId: (isAdmin && myLeadsFilter && user?.id) ? user.id : null,
+        hasEmail: hasEmailFilter ? true : null,
+        hasPhone: hasPhoneFilter ? true : null,
+        unsubscribedEmail: unsubEmailFilter ? true : null,
+        unsubscribedWhatsapp: unsubWaFilter ? true : null,
+        source: sourceFilter,
+        smartListIds: appliedSmartListId ? (smartListIds ?? []) : null,
       }
 
       // Query de total (separada, sem paginação)
@@ -388,14 +512,22 @@ export default function LeadsPage() {
         q = q.order('lead_score', { ascending: false, nullsFirst: false })
              .order('created_at', { ascending: false })
              .order('id', { ascending: false })
+      } else if (sortBy === 'rating') {
+        // Fase 3 — ordenar clicando no cabeçalho "Avaliação". Mesmo padrão
+        // de paginação por offset que 'score'/'favorites' já usam (comentário
+        // logo abaixo) — nunca misturar com o cursor keyset de 'recent'.
+        q = q.order('rating', { ascending: false, nullsFirst: false })
+             .order('created_at', { ascending: false })
+             .order('id', { ascending: false })
       } else {
         q = q.order('created_at', { ascending: false })
              .order('id', { ascending: false })
       }
 
       // Aplicar paginação: cursor keyset apenas para 'recent' (ordenação simples
-      // por created_at+id). Para 'favorites' e 'score' a ordenação é multi-coluna
-      // complexa — usar offset simples para evitar duplicação/pulo de registros.
+      // por created_at+id). Para 'favorites'/'score'/'rating' a ordenação é
+      // multi-coluna complexa — usar offset simples para evitar duplicação/pulo
+      // de registros.
       if (cursor && (sortBy === 'recent' || sortBy === undefined)) {
         const c = decodeCursor(cursor)
         if (c) {
@@ -403,7 +535,7 @@ export default function LeadsPage() {
             `created_at.lt.${c.createdAt},and(created_at.eq.${c.createdAt},id.lt.${c.id})`
           )
         }
-      } else if (sortBy === 'favorites' || sortBy === 'score') {
+      } else if (sortBy === 'favorites' || sortBy === 'score' || sortBy === 'rating') {
         // Ordenação multi-coluna: usar offset simples (+1 para detectar hasMore)
         q = q.range(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE)
       }
@@ -644,6 +776,96 @@ export default function LeadsPage() {
     onError: () => toast.error('Erro ao atualizar status'),
   })
 
+  // Fase 3 — "atribuir a outro membro" em massa, mesmo padrão do Pipeline
+  // (Pipeline.tsx:228-235): só troca leads.assigned_to, sem lógica de dono
+  // (essa checagem já existe no botão "Atribuir a mim" acima, que é o único
+  // caminho onde membros não-admin podem se auto-atribuir).
+  const bulkAssignMutation = useMutation({
+    mutationFn: async ({ ids, memberId }: { ids: string[]; memberId: string | null }) => {
+      const { error } = await supabase.from('leads').update({ assigned_to: memberId }).in('id', ids)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      clearSelection()
+      invalidateLeads(qc)
+      toast.success('Responsável atualizado')
+    },
+    onError: () => toast.error('Erro ao atribuir leads'),
+  })
+
+  const { data: leadGroups = [] } = useQuery<{ id: string; name: string }[]>({
+    queryKey: ['lead-groups-picker', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from('lead_groups').select('id, name').order('name')
+      return (data ?? []) as { id: string; name: string }[]
+    },
+    enabled: !!org?.id,
+    staleTime: 60_000,
+  })
+
+  // Fase 3 — "adicionar ao grupo" em massa, mesmo insert do AddLeadsDialog
+  // em LeadGroupDetail.tsx (group_id, lead_id, org_id). ignoreDuplicates
+  // evita erro de unicidade quando um lead selecionado já está no grupo.
+  const bulkAddToGroupMutation = useMutation({
+    mutationFn: async ({ ids, groupId }: { ids: string[]; groupId: string }) => {
+      const rows = ids.map(lead_id => ({ group_id: groupId, lead_id, org_id: org!.id }))
+      const { error } = await supabase.from('lead_group_members').upsert(rows, { onConflict: 'group_id,lead_id', ignoreDuplicates: true })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      clearSelection()
+      invalidateGroups(qc)
+      toast.success('Leads adicionados ao grupo')
+    },
+    onError: (e: Error) => toast.error('Erro ao adicionar ao grupo: ' + e.message),
+  })
+
+  // Fase 3 — "salvar filtros atuais como Smart List". Nem todo filtro da
+  // tela de Leads tem um campo equivalente em SmartListRule (busca por texto
+  // e categoryFilter não existem lá) — os que não têm equivalente são
+  // avisados ao usuário em vez de descartados em silêncio.
+  const saveAsSmartListMutation = useMutation({
+    mutationFn: async (name: string) => {
+      if (!org?.id) throw new Error('Organização não carregada')
+      const rules: import('@/types/database').SmartListRule[] = []
+      if (statusFilter !== 'all') rules.push({ field: 'status', op: 'eq', value: statusFilter })
+      if (tagFilter) rules.push({ field: 'tags', op: 'contains', value: tagFilter })
+      if (stateFilter) rules.push({ field: 'state', op: 'eq', value: stateFilter })
+      if (sourceFilter) rules.push({ field: 'source', op: 'eq', value: sourceFilter })
+      if (minScore > 0) rules.push({ field: 'lead_score', op: 'gte', value: String(minScore) })
+      if (hasEmailFilter) rules.push({ field: 'has_email', op: 'eq', value: 'true' })
+      if (hasPhoneFilter) rules.push({ field: 'has_phone', op: 'eq', value: 'true' })
+      if (unsubEmailFilter) rules.push({ field: 'unsubscribed_email', op: 'eq', value: 'true' })
+      if (unsubWaFilter) rules.push({ field: 'unsubscribed_whatsapp', op: 'eq', value: 'true' })
+
+      const unmapped: string[] = []
+      if (search.trim()) unmapped.push('busca por texto')
+      if (categoryFilter.length > 0) unmapped.push('categoria')
+      if (formFilter) unmapped.push('formulário de origem')
+
+      const { error } = await supabase.from('smart_lists').insert({
+        name,
+        color: '#3B82F6',
+        filters: { operator: 'AND' as const, rules },
+        org_id: org.id,
+      })
+      if (error) throw error
+      return unmapped
+    },
+    onSuccess: (unmapped) => {
+      setShowSaveSmartList(false)
+      setSaveSmartListName('')
+      invalidateSmartLists(qc)
+      toast.success(
+        unmapped.length > 0
+          ? `Smart list criada. Não foi possível levar: ${unmapped.join(', ')}.`
+          : 'Smart list criada com todos os filtros atuais.',
+        { duration: 6000 },
+      )
+    },
+    onError: (e: Error) => toast.error('Erro ao salvar smart list: ' + e.message),
+  })
+
   const bulkTagMutation = useMutation({
     mutationFn: async ({ action, ids, tags }: { action: 'add' | 'remove'; ids: string[]; tags: string[] }) => {
       const fn = action === 'add' ? 'bulk_add_tags' : 'bulk_remove_tags'
@@ -673,6 +895,38 @@ export default function LeadsPage() {
   function toggleAll() {
     if (selected.size === leads.length) clearSelection()
     else selectAll(leads.map(l => l.id))
+  }
+
+  // Fase 3 — "selecionar todos os N do filtro", não só a página carregada.
+  // Mesmo padrão de segurança do export CSV (Leads.tsx exportCSV): só ids,
+  // limit de proteção contra OOM em orgs muito grandes.
+  const [selectingAllMatching, setSelectingAllMatching] = useState(false)
+  async function selectAllMatchingFilter() {
+    if (!org?.id) return
+    setSelectingAllMatching(true)
+    try {
+      let q = supabase.from('leads').select('id').limit(50000)
+      q = applyLeadFilters(q, {
+        search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, minScore,
+        favoriteIds: favoriteFilter ? [...userFavSet] : null,
+        myLeadsUserId: (isAdmin && myLeadsFilter && user?.id) ? user.id : null,
+        hasEmail: hasEmailFilter ? true : null,
+        hasPhone: hasPhoneFilter ? true : null,
+        unsubscribedEmail: unsubEmailFilter ? true : null,
+        unsubscribedWhatsapp: unsubWaFilter ? true : null,
+        source: sourceFilter,
+        smartListIds: appliedSmartListId ? (smartListIds ?? []) : null,
+      }) as typeof q
+      const { data, error } = await q
+      if (error) throw error
+      const ids = ((data ?? []) as { id: string }[]).map(r => r.id)
+      selectAll(ids)
+      toast.success(`${ids.length} lead${ids.length !== 1 ? 's' : ''} selecionado${ids.length !== 1 ? 's' : ''}.`)
+    } catch (err) {
+      toast.error('Erro ao selecionar todos: ' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setSelectingAllMatching(false)
+    }
   }
 
   async function exportCSV() {
@@ -705,6 +959,12 @@ export default function LeadsPage() {
           formFilter,
           categoryFilter,
           stateFilter,
+          hasEmail: hasEmailFilter ? true : null,
+          hasPhone: hasPhoneFilter ? true : null,
+          unsubscribedEmail: unsubEmailFilter ? true : null,
+          unsubscribedWhatsapp: unsubWaFilter ? true : null,
+          source: sourceFilter,
+          smartListIds: appliedSmartListId ? (smartListIds ?? []) : null,
           minScore,
           favoriteIds: favoriteFilter ? [...userFavSet] : null,
           myLeadsUserId: (isAdmin && myLeadsFilter && user?.id) ? user.id : null,
@@ -915,6 +1175,87 @@ export default function LeadsPage() {
                 Meus leads
               </button>
             )}
+
+            {/* Fase 3 — filtros que o Smart Lists já tinha e o Leads não */}
+            <button
+              onClick={() => { setHasEmailFilter(v => !v); resetPagination(); clearSelection() }}
+              className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                hasEmailFilter
+                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+              }`}
+              title="Só leads com e-mail"
+            >
+              Tem e-mail
+            </button>
+            <button
+              onClick={() => { setHasPhoneFilter(v => !v); resetPagination(); clearSelection() }}
+              className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                hasPhoneFilter
+                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+              }`}
+              title="Só leads com telefone"
+            >
+              Tem telefone
+            </button>
+            <button
+              onClick={() => { setUnsubEmailFilter(v => !v); resetPagination(); clearSelection() }}
+              className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                unsubEmailFilter
+                  ? 'bg-destructive/10 border-destructive/40 text-destructive'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+              }`}
+              title="Só leads com opt-out de e-mail"
+            >
+              Opt-out e-mail
+            </button>
+            <button
+              onClick={() => { setUnsubWaFilter(v => !v); resetPagination(); clearSelection() }}
+              className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                unsubWaFilter
+                  ? 'bg-destructive/10 border-destructive/40 text-destructive'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+              }`}
+              title="Só leads com opt-out de WhatsApp"
+            >
+              Opt-out WhatsApp
+            </button>
+            <CustomSelect
+              value={sourceFilter ?? ''}
+              onValueChange={v => { setSourceFilter(v || null); resetPagination(); clearSelection() }}
+              options={[
+                { value: '', label: 'Qualquer origem' },
+                { value: 'google_maps', label: 'Google Maps' },
+                { value: 'csv', label: 'CSV' },
+                { value: 'form', label: 'Formulário' },
+                { value: 'manual', label: 'Manual' },
+              ]}
+              size="sm"
+              className="w-36"
+            />
+
+            {/* Fase 3 — aplicar Smart List existente como filtro */}
+            {smartListsData.length > 0 && (
+              <CustomSelect
+                value={appliedSmartListId ?? ''}
+                onValueChange={v => { setAppliedSmartListId(v || null); resetPagination(); clearSelection() }}
+                options={[
+                  { value: '', label: 'Nenhuma smart list' },
+                  ...smartListsData.map(sl => ({ value: sl.id, label: sl.name })),
+                ]}
+                placeholder="Aplicar Smart List…"
+                size="sm"
+                className="w-40"
+              />
+            )}
+            <button
+              onClick={() => setShowSaveSmartList(true)}
+              className="px-2.5 py-1.5 text-xs rounded-lg font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-all duration-150"
+              title="Salvar os filtros atuais como uma Smart List"
+            >
+              Salvar como Smart List
+            </button>
 
             {/* Score filter — custom dropdown */}
             <ScoreFilterDropdown value={minScore} onChange={v => { setMinScore(v); resetPagination(); clearSelection() }} />
@@ -1151,6 +1492,14 @@ export default function LeadsPage() {
             </Button>
             )}
             </div>{/* end flex-wrap filters row */}
+            {activeFilterCount > 0 && (
+              <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">
+                <span>{activeFilterCount} filtro{activeFilterCount !== 1 ? 's' : ''} ativo{activeFilterCount !== 1 ? 's' : ''}</span>
+                <button onClick={clearAllFilters} className="font-semibold text-brand-blue hover:underline">
+                  Limpar todos
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Bulk actions bar */}
@@ -1205,6 +1554,31 @@ export default function LeadsPage() {
                     <UserPlus size={13} />
                     Atribuir a mim
                   </Button>
+                )}
+                {/* Fase 3 — atribuir a outro membro (mesmo padrão do Pipeline, Pipeline.tsx:228-235) */}
+                {teamMembers.length > 0 && (
+                  <CustomSelect
+                    value=""
+                    onValueChange={v => bulkAssignMutation.mutate({ ids: Array.from(selected), memberId: v === 'unassign' ? null : v })}
+                    options={[
+                      { value: 'unassign', label: 'Sem atribuição' },
+                      ...teamMembers.map(m => ({ value: m.id, label: m.name })),
+                    ]}
+                    placeholder="Atribuir para…"
+                    size="sm"
+                    className="w-40 h-7"
+                  />
+                )}
+                {/* Fase 3 — adicionar ao grupo (mesmo insert de LeadGroupDetail.tsx AddLeadsDialog) */}
+                {leadGroups.length > 0 && (
+                  <CustomSelect
+                    value=""
+                    onValueChange={groupId => bulkAddToGroupMutation.mutate({ ids: Array.from(selected), groupId })}
+                    options={leadGroups.map(g => ({ value: g.id, label: g.name }))}
+                    placeholder="Adicionar ao grupo…"
+                    size="sm"
+                    className="w-44 h-7"
+                  />
                 )}
                 <Button
                   variant="outline"
@@ -1332,9 +1706,28 @@ export default function LeadsPage() {
                       🔥 Selecionar quentes
                     </button>
                   )}
+                  {total > leads.length && (
+                    <button
+                      onClick={selectAllMatchingFilter}
+                      disabled={selectingAllMatching}
+                      className="normal-case tracking-normal text-[10px] px-1.5 py-0.5 rounded-md bg-brand-blue/10 text-brand-blue border border-brand-blue/30 font-semibold hover:bg-brand-blue/20 transition-colors disabled:opacity-50"
+                      title={`Selecionar todos os ${total} leads que batem com os filtros atuais, não só esta página`}
+                    >
+                      {selectingAllMatching ? 'Selecionando…' : `Selecionar todos os ${total.toLocaleString('pt-BR')}`}
+                    </button>
+                  )}
                 </span>
                 <span className="w-40 hidden sm:block">Contato</span>
-                <span className="w-20 hidden md:block">Avaliação</span>
+                {/* Fase 3 — ordenar clicando no cabeçalho. Alterna rating/recent;
+                    ordenação por offset (não mistura com o cursor keyset de 'recent'). */}
+                <button
+                  onClick={() => { setSortBy(v => v === 'rating' ? 'recent' : 'rating'); resetPagination() }}
+                  className={`w-20 hidden md:flex items-center gap-1 hover:text-foreground transition-colors ${sortBy === 'rating' ? 'text-foreground' : ''}`}
+                  title="Ordenar por avaliação"
+                >
+                  Avaliação
+                  {sortBy === 'rating' && <CaretDown size={10} weight="bold" />}
+                </button>
                 <span className="w-32 hidden xl:block">Última interação</span>
                 <span className="w-28 text-right hidden lg:block">Status</span>
                 <span className="w-16 text-right">Ações</span>
@@ -1505,6 +1898,38 @@ export default function LeadsPage() {
                 {bulkTagMutation.isPending
                   ? 'Aplicando...'
                   : bulkTagAction === 'add' ? 'Adicionar' : 'Remover'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Fase 3 — salvar os filtros atuais como Smart List */}
+      {showSaveSmartList && (
+        <Dialog open onOpenChange={v => !v && setShowSaveSmartList(false)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Salvar filtros como Smart List</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Input
+                value={saveSmartListName}
+                onChange={e => setSaveSmartListName(e.target.value)}
+                placeholder="Nome da smart list"
+                autoFocus
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Busca por texto, categoria e formulário de origem não têm equivalente em
+                Smart Lists — se estiverem ativos, não entram na lista salva (você será avisado).
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowSaveSmartList(false)}>Cancelar</Button>
+              <Button
+                onClick={() => saveAsSmartListMutation.mutate(saveSmartListName.trim())}
+                disabled={!saveSmartListName.trim() || saveAsSmartListMutation.isPending}
+              >
+                {saveAsSmartListMutation.isPending ? 'Salvando...' : 'Salvar'}
               </Button>
             </DialogFooter>
           </DialogContent>

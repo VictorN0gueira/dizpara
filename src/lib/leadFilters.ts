@@ -21,6 +21,22 @@ export interface LeadFilters {
   favoriteIds: string[] | null
   /** null = filtro "meus leads" desligado (a chamada já resolve a regra de isAdmin) */
   myLeadsUserId: string | null
+  // Fase 3 — paridade com os campos que o Smart Lists já tinha e o Leads não:
+  // has_email, has_phone, unsubscribed_*, source. null/undefined = filtro desligado.
+  hasEmail?: boolean | null
+  hasPhone?: boolean | null
+  unsubscribedEmail?: boolean | null
+  unsubscribedWhatsapp?: boolean | null
+  source?: string | null
+  /** null = nenhuma Smart List aplicada; array = restringe a esses ids (resolveSmartList) */
+  smartListIds?: string[] | null
+}
+
+// Escapa caracteres especiais do LIKE/ILIKE — sem isso, buscar "50%" ou
+// "nome_da_empresa" vira coringa em vez de texto literal (mesmo problema já
+// corrigido no Smart Lists, ver SmartLists.tsx:60-62).
+function escapeLike(v: string): string {
+  return v.replace(/[%_\\]/g, c => '\\' + c)
 }
 
 export function applyLeadFilters(
@@ -35,7 +51,13 @@ export function applyLeadFilters(
   // Presente nas 3 queries — era o guard que o export esquecia.
   q = q.or('radar_status.is.null,radar_status.eq.aceito')
 
-  if (filters.search.trim()) q = q.ilike('name', `%${filters.search.trim()}%`)
+  // Busca ampliada (Fase 3): antes só batia no nome. Agora também email,
+  // telefone e cidade — o mesmo texto pode ser o único dado que o usuário
+  // lembra de um lead.
+  if (filters.search.trim()) {
+    const term = escapeLike(filters.search.trim())
+    q = q.or(`name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%,city.ilike.%${term}%`)
+  }
   if (filters.statusFilter !== 'all') q = q.eq('status', filters.statusFilter)
   if (filters.tagFilter) q = q.contains('tags', [filters.tagFilter])
   if (filters.formFilter) q = q.eq('source', 'form').like('source_id', `form_${filters.formFilter}_%`)
@@ -44,6 +66,14 @@ export function applyLeadFilters(
   if (filters.myLeadsUserId) q = q.or(`assigned_to.eq.${filters.myLeadsUserId},created_by.eq.${filters.myLeadsUserId}`)
   if (filters.categoryFilter.length > 0) q = q.in('category', filters.categoryFilter)
   if (filters.stateFilter) q = q.eq('state', filters.stateFilter)
+  if (filters.hasEmail === true) q = q.not('email', 'is', null)
+  else if (filters.hasEmail === false) q = q.is('email', null)
+  if (filters.hasPhone === true) q = q.not('phone', 'is', null)
+  else if (filters.hasPhone === false) q = q.is('phone', null)
+  if (filters.unsubscribedEmail != null) q = q.eq('unsubscribed_email', filters.unsubscribedEmail)
+  if (filters.unsubscribedWhatsapp != null) q = q.eq('unsubscribed_whatsapp', filters.unsubscribedWhatsapp)
+  if (filters.source) q = q.eq('source', filters.source)
+  if (filters.smartListIds) q = q.in('id', filters.smartListIds)
 
   return q
 }
