@@ -72,7 +72,7 @@ const navGroups: NavGroup[] = [
     label: 'Campanhas',
     items: [
       { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple, permissionKey: 'can_manage_campaigns' },
-      { label: 'Grupos WhatsApp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns', requiresWhatsApp: true },
+      { label: 'Grupos Wpp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns', requiresWhatsApp: true },
       { label: 'Calendário', href: '/calendar', icon: CalendarBlank, permissionKey: 'can_access_calendar' },
       { label: 'Automações', href: '/automations', icon: Robot, permissionKey: 'can_access_automations' },
     ],

@@ -152,11 +152,17 @@ function DroppableColumn({
         background: column.bg,
         border: `1px solid ${isOver ? column.dot : column.border}`,
         borderStyle: isOver ? 'dashed' : 'solid',
-        minHeight: '320px',
+        // Altura FIXA (não minHeight): durante o ciclo animado, uma coluna pode
+        // passar de 2-3 para até 6 cards enquanto outra esvazia. Com altura
+        // livre, a coluna mais cheia esticava a linha inteira (align-items
+        // stretch do flex) e, por consequência, a seção inteira da landing —
+        // empurrando todo o conteúdo abaixo a cada troca. Altura fixa +
+        // overflow-y no corpo abaixo mantém a seção estável; o excesso rola.
+        height: '420px',
         transition: 'border 0.2s',
       }}
     >
-      <div className="flex items-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: column.border }}>
+      <div className="flex items-center gap-2 px-3 py-2.5 border-b flex-shrink-0" style={{ borderColor: column.border }}>
         <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: column.dot }} />
         <span className="text-[11px] font-bold text-gray-700 flex-1">{column.label}</span>
         <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full text-white" style={{ background: column.dot }}>
@@ -164,7 +170,7 @@ function DroppableColumn({
         </span>
       </div>
 
-      <div className="flex flex-col gap-2 p-2 flex-1">
+      <div className="flex flex-col gap-2 p-2 flex-1 overflow-y-auto" style={{ minHeight: 0, scrollbarWidth: 'thin' }}>
         <SortableContext items={cards.map(c => c.id)} strategy={verticalListSortingStrategy}>
           {cards.map(card => (
             /*
