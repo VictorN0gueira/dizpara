@@ -2582,6 +2582,39 @@ export function CampaignCreateModal({
                     </div>
                   )}
 
+                  {/* Fase 8.6 — checagem antes de disparar: opt-out, pausados ou
+                      WhatsApp inválido entre os selecionados. É o último ponto
+                      antes do dano — os dados já estão carregados (select('*')
+                      acima), zero query nova. */}
+                  {recipientMode === 'leads' && selectedLeads.size > 0 && (() => {
+                    const atRisk = displayLeads.filter(l => selectedLeads.has(l.id) && (
+                      channel === 'email'
+                        ? l.unsubscribed_email
+                        : (l.unsubscribed_whatsapp || l.contact_pause_at != null || l.whatsapp_valid === false)
+                    ))
+                    if (atRisk.length === 0) return null
+                    return (
+                      <div className="flex items-start gap-2 px-3 py-2 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/40 rounded-xl text-xs text-red-700 dark:text-red-400">
+                        <Warning size={14} className="mt-0.5 shrink-0" />
+                        <span className="flex-1">
+                          <strong>{atRisk.length}</strong> de {selectedLeads.size} selecionados est{atRisk.length > 1 ? 'ão' : 'á'} com
+                          {channel === 'email' ? ' opt-out de e-mail' : ' opt-out, pausados ou sem WhatsApp válido'} — enviar pra eles será bloqueado automaticamente no disparo.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = new Set(selectedLeads)
+                            atRisk.forEach(l => next.delete(l.id))
+                            setSelectedLeads(next)
+                          }}
+                          className="font-semibold underline whitespace-nowrap flex-shrink-0"
+                        >
+                          Remover da seleção
+                        </button>
+                      </div>
+                    )
+                  })()}
+
                   {/* Contador de grupos de WhatsApp selecionados */}
                   {recipientMode === 'whatsapp_groups' && selectedWaGroups.size > 0 && (
                     <div className="flex items-center gap-2 px-3 py-2 bg-brand-blue/5 border border-brand-blue/20 rounded-xl text-sm">

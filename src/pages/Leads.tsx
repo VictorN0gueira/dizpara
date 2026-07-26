@@ -646,6 +646,22 @@ export default function LeadsPage() {
     staleTime: 30_000,
   })
 
+  // Fase 8.2 — projeta quando a base vai encher pelo ritmo real de captura
+  // (últimos 30 dias), em vez de só avisar reativamente a 80%. Transforma um
+  // bloqueio no meio do trabalho em decisão planejada com antecedência.
+  const { data: captureRate30d } = useQuery<number>({
+    queryKey: ['leads-capture-rate-30d', org?.id],
+    queryFn: async () => {
+      const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
+      const { count } = await supabase
+        .from('leads').select('*', { count: 'exact', head: true })
+        .eq('org_id', org!.id).gte('created_at', since)
+      return (count ?? 0) / 30
+    },
+    enabled: !!org?.id,
+    staleTime: 5 * 60_000,
+  })
+
   // Fase 5.3 — "Liberar espaço": preview + purga por bucket, sempre acionado
   // pelo usuário, nunca automático. Volumes altos exigem confirmação digitada
   // (Fase 7.6 — purga em massa é irreversível).
@@ -654,6 +670,7 @@ export default function LeadsPage() {
     { key: 'descartado', label: 'Descartados', description: 'Leads marcados como descartados no pipeline.' },
     { key: 'sem_contato', label: 'Sem telefone e sem e-mail', description: 'Leads sem nenhuma forma de contato registrada.' },
     { key: 'antigo_sem_contato', label: 'Antigos e nunca contatados', description: 'Mais de 12 meses na base, sem campanha enviada nem resposta de WhatsApp.' },
+    { key: 'fechado_permanentemente', label: 'Negócio fechado', description: 'O Google Maps marca o estabelecimento como fechado permanentemente — lixo garantido.' },
   ]
   const [showLiberarEspaco, setShowLiberarEspaco] = useState(false)
   const [purgeBucket, setPurgeBucket] = useState<string | null>(null)
@@ -1583,6 +1600,15 @@ export default function LeadsPage() {
                   ⚠️ Base perto do limite — considere liberar espaço ou fazer upgrade.
                 </p>
               )}
+              {!isOverStorageCap && !isNearStorageCap && captureRate30d != null && captureRate30d > 0 && (() => {
+                const daysLeft = Math.ceil((leadsStorageCap - leadsStored) / captureRate30d)
+                if (daysLeft > 180) return null // ritmo baixo demais pra projeção fazer sentido
+                return (
+                  <p className="text-[11px] text-muted-foreground mt-1.5">
+                    No seu ritmo de captura (~{captureRate30d.toFixed(1)}/dia), sua base enche em ~{daysLeft} dia{daysLeft !== 1 ? 's' : ''}.
+                  </p>
+                )
+              })()}
             </div>
             <Button variant="outline" size="sm" className="h-7 text-xs flex-shrink-0" onClick={() => setShowLiberarEspaco(true)}>
               Liberar espaço

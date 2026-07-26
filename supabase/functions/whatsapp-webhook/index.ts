@@ -273,8 +273,9 @@ async function handleMessages(
     // definitivo — grava um estado de "pausa"/"sinalização" à parte, que o
     // humano confirma ou descarta depois (LeadDetailModal). Nunca deixa uma
     // falha aqui bloquear o processamento da mensagem em si.
+    let signal: ReturnType<typeof detectOptOutSignal> = null
     try {
-      const signal = detectOptOutSignal(rawBody ?? '')
+      signal = detectOptOutSignal(rawBody ?? '')
       if (signal?.confidence === 'alta') {
         await supabase.from('leads').update({
           contact_pause_at: new Date().toISOString(),
@@ -357,6 +358,15 @@ async function handleMessages(
           () => {},
           (e: unknown) => console.error(`[whatsapp-webhook] falha ao gravar replied_at — recipient=${recipientId}:`, e),
         )
+    }
+
+    // Fase 8.1 — responder no WhatsApp é o sinal mais forte de interesse que
+    // existe e antes não pontuava nada, porque ninguém lia whatsapp_messages.
+    // Nunca soma quando a mensagem foi sinalizada como pedido de parada
+    // (detecção acima, alta ou média confiança) — isso não é engajamento.
+    if (!signal) {
+      supabase.rpc('increment_lead_score', { p_lead_id: leadId, p_delta: 20, p_factor: 'whatsapp_replied' })
+        .then(() => {}, (e: unknown) => console.error('[whatsapp-webhook] increment_lead_score falhou:', e))
     }
 
     const isMarketingCampaign =
