@@ -37,15 +37,28 @@ function isValidCnpj(cnpj: string): boolean {
   )
 }
 
-function mapCompanySize(porte: string | undefined): string | null {
-  if (!porte) return null
-  const map: Record<string, string> = {
-    'ME':    'Microempresa (ME)',
-    'EPP':   'Pequeno Porte (EPP)',
-    'MEDIO': 'Médio Porte',
-    'DEMAIS': 'Grande Porte',
-  }
-  return map[porte] ?? porte
+// publica.cnpj.ws devolve `porte` como objeto ({id, descricao}), não como
+// string de código — usar a descrição pronta em português direto da API,
+// em vez de remapear por uma tabela de códigos que não bate com o schema real.
+function mapCompanySize(porte: unknown): string | null {
+  if (!porte || typeof porte !== 'object') return null
+  const descricao = (porte as { descricao?: unknown }).descricao
+  return typeof descricao === 'string' && descricao.trim() ? descricao.trim() : null
+}
+
+function mapTaxRegime(simples: unknown): string | null {
+  if (!simples || typeof simples !== 'object') return null
+  const s = simples as { mei?: unknown; simples?: unknown }
+  if (s.mei === 'Sim') return 'MEI'
+  if (s.simples === 'Sim') return 'Simples Nacional'
+  if (s.mei === 'Não' || s.simples === 'Não') return 'Regime normal'
+  return null
+}
+
+function parseCapitalSocial(raw: unknown): number | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null
+  const n = typeof raw === 'number' ? raw : parseFloat(raw)
+  return Number.isFinite(n) ? n : null
 }
 
 Deno.serve(async (req) => {
@@ -155,17 +168,30 @@ Deno.serve(async (req) => {
     }
 
     const cnpjData = await cnpjRes.json()
+    // Os dados de endereço/atividade/situação vêm dentro de `estabelecimento`,
+    // não no nível raiz da resposta (schema real confirmado ao vivo contra a
+    // API — o formato anterior lia campos que não existem, então company_cnae/
+    // company_state/company_status sempre ficavam null em produção).
+    const estabelecimento = cnpjData.estabelecimento ?? {}
+    const atividadePrincipal = estabelecimento.atividade_principal ?? {}
+    const cnaeCode = atividadePrincipal.id ? String(atividadePrincipal.id) : null
+    const cnaeDesc = typeof atividadePrincipal.descricao === 'string' ? atividadePrincipal.descricao : null
 
-    const cnaeCode = cnpjData.cnae_fiscal?.toString()
-    const cnaeDesc = cnpjData.cnae_fiscal_descricao ?? null
+    const legalNature = typeof cnpjData.natureza_juridica?.descricao === 'string'
+      ? cnpjData.natureza_juridica.descricao.trim()
+      : null
 
     const updates = {
       cnpj: formatCnpj(cnpjClean),
-      company_name: cnpjData.razao_social ?? cnpjData.nome_fantasia ?? null,
+      company_name: cnpjData.razao_social ?? estabelecimento.nome_fantasia ?? null,
       company_size: mapCompanySize(cnpjData.porte),
       company_cnae: cnaeCode && cnaeDesc ? `${cnaeCode} - ${cnaeDesc}` : (cnaeCode ?? null),
-      company_state: cnpjData.uf ?? null,
-      company_status: cnpjData.descricao_situacao_cadastral ?? null,
+      company_state: estabelecimento.estado?.sigla ?? null,
+      company_status: typeof estabelecimento.situacao_cadastral === 'string' ? estabelecimento.situacao_cadastral : null,
+      company_legal_nature: legalNature,
+      company_founded_at: typeof estabelecimento.data_inicio_atividade === 'string' ? estabelecimento.data_inicio_atividade : null,
+      company_capital_social: parseCapitalSocial(cnpjData.capital_social),
+      company_tax_regime: mapTaxRegime(cnpjData.simples),
     }
 
     const { error: updateError } = await supabase

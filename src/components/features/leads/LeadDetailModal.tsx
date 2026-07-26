@@ -922,7 +922,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     <span className="text-xs text-foreground">{lead.company_cnae}</span>
                   </div>
                 )}
-                {(lead.company_state || lead.company_status) && (
+                {(lead.company_state || lead.company_status || lead.company_tax_regime) && (
                   <div className="flex items-center gap-2 flex-wrap">
                     {lead.company_state && (
                       <span className="text-[11px] px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-medium">{lead.company_state}</span>
@@ -936,7 +936,27 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                         {lead.company_status}
                       </span>
                     )}
+                    {lead.company_tax_regime && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-medium">{lead.company_tax_regime}</span>
+                    )}
                   </div>
+                )}
+                {lead.company_legal_nature && (
+                  <p className="text-[11px] text-muted-foreground">{lead.company_legal_nature}</p>
+                )}
+                {lead.company_founded_at && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Fundada em {new Date(lead.company_founded_at + 'T00:00:00').toLocaleDateString('pt-BR')}
+                    {(() => {
+                      const years = Math.floor((Date.now() - new Date(lead.company_founded_at + 'T00:00:00').getTime()) / (365.25 * 24 * 60 * 60 * 1000))
+                      return years > 0 ? ` (${years} ano${years !== 1 ? 's' : ''})` : ''
+                    })()}
+                  </p>
+                )}
+                {lead.company_capital_social != null && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Capital social: {lead.company_capital_social.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                  </p>
                 )}
                 {lead.cnpj && (
                   <button

@@ -57,7 +57,8 @@ export function LeadContactInfo({ lead }: { lead: { city: string | null; state: 
 }
 
 // Tags que o qualificador de IA escreve (supabase/functions/trigger-processor/index.ts,
-// supabase/functions/qualify-leads-manual/index.ts) — strings fixas, NUNCA
+// supabase/functions/qualify-leads-manual/index.ts,
+// supabase/functions/classify-lead-responses/index.ts) — strings fixas, NUNCA
 // alterar aqui. O valor é só um rótulo amigável pro tooltip.
 export const AI_TAG_META: Record<string, string> = {
   'qualificado-ia': 'Qualificado pela IA',
@@ -67,6 +68,10 @@ export const AI_TAG_META: Record<string, string> = {
   // Fase 4.3 — qualificação de PERFIL sob demanda (não muda status, só tag+nota)
   'perfil-promissor-ia': 'Perfil promissor (IA)',
   'perfil-fraco-ia': 'Perfil fraco (IA)',
+  // Fase 4.4 — classificação da INTENÇÃO da resposta de WhatsApp (não muda status, só tag+nota)
+  'resposta-interessado-ia': 'Resposta: interessado (IA)',
+  'resposta-sem-interesse-ia': 'Resposta: sem interesse (IA)',
+  'resposta-duvida-ia': 'Resposta: dúvida (IA)',
 }
 
 export function AiQualifierBadge({ tags }: { tags: string[] }) {

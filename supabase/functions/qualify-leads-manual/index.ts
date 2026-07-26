@@ -35,6 +35,16 @@ interface LeadRow {
   city: string | null
   business_status: string | null
   status: string
+  company_legal_nature: string | null
+  company_founded_at: string | null
+  company_capital_social: number | null
+  company_tax_regime: string | null
+}
+
+function companyAgeYears(foundedAt: string | null): number | null {
+  if (!foundedAt) return null
+  const years = Math.floor((Date.now() - new Date(`${foundedAt}T00:00:00`).getTime()) / (365.25 * 24 * 60 * 60 * 1000))
+  return years > 0 ? years : null
 }
 
 function nowSaoPaulo(): string {
@@ -54,6 +64,10 @@ Dados do lead:
 - Cidade: ${lead.city ?? 'desconhecida'}
 - Avaliação Google: ${lead.rating ?? 'sem avaliação'} (${lead.review_count ?? 0} avaliações)
 - Status do negócio (Google): ${lead.business_status ?? 'desconhecido'}
+- Natureza jurídica: ${lead.company_legal_nature ?? 'desconhecida'}
+- Idade da empresa: ${companyAgeYears(lead.company_founded_at) ?? 'desconhecida'} ${companyAgeYears(lead.company_founded_at) != null ? 'anos' : ''}
+- Capital social: ${lead.company_capital_social != null ? `R$ ${lead.company_capital_social.toLocaleString('pt-BR')}` : 'desconhecido'}
+- Regime tributário: ${lead.company_tax_regime ?? 'desconhecido'}
 - Notas do vendedor: ${(lead.notes ?? '').slice(0, 300) || '(sem notas)'}
 - Histórico de WhatsApp: ${history}
 
@@ -180,7 +194,7 @@ Deno.serve(async (req: Request) => {
     for (const leadId of leadIds) {
       const { data: lead } = await supabase
         .from('leads')
-        .select('id, org_id, name, category, rating, review_count, notes, tags, city, business_status, status')
+        .select('id, org_id, name, category, rating, review_count, notes, tags, city, business_status, status, company_legal_nature, company_founded_at, company_capital_social, company_tax_regime')
         .eq('id', leadId)
         .eq('org_id', profile.org_id)
         .maybeSingle()
@@ -207,7 +221,11 @@ Deno.serve(async (req: Request) => {
         (leadRow.rating != null && leadRow.review_count != null) ||
         leadRow.business_status != null ||
         !!(leadRow.notes && leadRow.notes.trim()) ||
-        (messages ?? []).length > 0
+        (messages ?? []).length > 0 ||
+        leadRow.company_legal_nature != null ||
+        leadRow.company_founded_at != null ||
+        leadRow.company_capital_social != null ||
+        leadRow.company_tax_regime != null
       if (!hasSufficientData) {
         results.push({ lead_id: leadId, tag: null, error: 'dados_insuficientes' })
         skippedInsufficientData++

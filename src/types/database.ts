@@ -206,6 +206,11 @@ export interface DbLead {
   company_cnae: string | null
   company_state: string | null
   company_status: string | null
+  // CNPJ enrichment — campos extras (migration 292)
+  company_legal_nature: string | null
+  company_founded_at: string | null
+  company_capital_social: number | null
+  company_tax_regime: string | null
   // LGPD consent (migration 093)
   consent_given: boolean
   consent_at: string | null

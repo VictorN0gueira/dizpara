@@ -28,6 +28,7 @@ import {
   UserPlus,
   Buildings,
   Check,
+  ChatCircleText,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -1137,6 +1138,57 @@ export default function LeadsPage() {
     setQualifyResult({ processed, taggedPromising, taggedWeak, classifiedNeutral, skippedInsufficientData, quotaExhausted, total: ids.length })
   }
 
+  // Fase 4.4 — classificar a INTENÇÃO da última resposta de WhatsApp por IA,
+  // em massa. Opt-in, mesmo padrão da Fase 4.3 (mostra consumo antes do
+  // clique, nunca muda status). Complementa a Fase 2.4 (detecção de
+  // descadastro, grátis e determinística) — aqui é só leitura de intenção.
+  const [classifyConfirm, setClassifyConfirm] = useState<AiQuota | null>(null)
+  const [classifying, setClassifying] = useState(false)
+  const [classifyResult, setClassifyResult] = useState<{
+    processed: number; taggedInteressado: number; taggedSemInteresse: number; taggedDuvida: number
+    skippedNoReply: number; quotaExhausted: boolean; total: number
+  } | null>(null)
+
+  async function openClassifyConfirm() {
+    const { data, error } = await supabase.rpc('get_my_ai_quota' as never)
+    if (error || !data) { toast.error('Não foi possível verificar a cota de IA.'); return }
+    setClassifyConfirm(data as AiQuota)
+  }
+
+  async function runBulkClassify() {
+    const ids = Array.from(selected)
+    setClassifyConfirm(null)
+    setClassifying(true)
+    const CHUNK = 50 // mesmo limite do classify-lead-responses (MAX_LEADS_PER_CALL)
+    let processed = 0, taggedInteressado = 0, taggedSemInteresse = 0, taggedDuvida = 0, skippedNoReply = 0, quotaExhausted = false
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const batch = ids.slice(i, i + CHUNK)
+        const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/classify-lead-responses`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${session?.access_token ?? ''}`,
+          },
+          body: JSON.stringify({ lead_ids: batch }),
+        })
+        const json = await res.json().catch(() => ({}))
+        if (!res.ok) { toast.error(json?.error ?? 'Erro ao classificar respostas'); break }
+        processed += json.processed ?? 0
+        taggedInteressado += json.tagged_interessado ?? 0
+        taggedSemInteresse += json.tagged_sem_interesse ?? 0
+        taggedDuvida += json.tagged_duvida ?? 0
+        skippedNoReply += json.skipped_no_reply ?? 0
+        if (json.quota_exhausted) { quotaExhausted = true; break }
+      }
+    } finally {
+      setClassifying(false)
+    }
+    if (taggedInteressado + taggedSemInteresse + taggedDuvida > 0) invalidateLeads(qc)
+    setClassifyResult({ processed, taggedInteressado, taggedSemInteresse, taggedDuvida, skippedNoReply, quotaExhausted, total: ids.length })
+  }
+
   async function applyAmbiguousEmailPicks() {
     const toApply = ambiguousEmailQueue.filter(item => item.chosen)
     if (toApply.length === 0) { setAmbiguousEmailQueue([]); return }
@@ -1940,6 +1992,26 @@ export default function LeadsPage() {
                   {qualifying ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="fill" />}
                   {qualifying ? 'Qualificando…' : 'Qualificar por IA'}
                 </Button>
+                {/* Fase 4.4 — classificar a intenção da última resposta de WhatsApp,
+                    complementa a Fase 2.4 (opt-out, grátis) com leitura de intenção */}
+                {(() => {
+                  const eligibleReplyCount = leads.filter(l => selected.has(l.id) && !!lastWaReplyByLead.get(l.id)).length
+                  return (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs"
+                      disabled={classifying}
+                      onClick={openClassifyConfirm}
+                      title={eligibleReplyCount > 0
+                        ? 'Classifica a intenção da última resposta de WhatsApp por IA — consome cota semanal'
+                        : 'Nenhum selecionado tem resposta de WhatsApp registrada — leads sem resposta são pulados sem gastar cota'}
+                    >
+                      {classifying ? <CircleNotch size={13} className="animate-spin" /> : <ChatCircleText size={13} weight="fill" />}
+                      {classifying ? 'Classificando…' : `Classificar respostas${eligibleReplyCount > 0 ? ` (${eligibleReplyCount})` : ''}`}
+                    </Button>
+                  )
+                })()}
                 <Button
                   variant="outline"
                   size="sm"
@@ -2478,6 +2550,73 @@ export default function LeadsPage() {
             {!qualifyResult.quotaExhausted && (
               <DialogFooter>
                 <Button onClick={() => setQualifyResult(null)}>Fechar</Button>
+              </DialogFooter>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Fase 4.4 — confirmação da classificação de intenção da resposta */}
+      {classifyConfirm && (
+        <Dialog open onOpenChange={v => !v && setClassifyConfirm(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <ChatCircleText size={16} className="text-violet-600" weight="fill" />
+                Classificar respostas de {selected.size} lead{selected.size !== 1 ? 's' : ''}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2 text-sm">
+              <p>
+                Cota semanal (plano <strong>{classifyConfirm.plan}</strong>): <strong>{classifyConfirm.count}</strong> de{' '}
+                <strong>{classifyConfirm.limit}</strong> qualificações já usadas — renova em{' '}
+                <strong>{classifyConfirm.resets_in} dia{classifyConfirm.resets_in !== 1 ? 's' : ''}</strong>.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Só adiciona uma tag e uma nota explicando a análise — nunca move o status do pipeline. Leads sem
+                resposta de WhatsApp registrada são pulados automaticamente, sem consumir cota.
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setClassifyConfirm(null)}>Cancelar</Button>
+              <Button onClick={runBulkClassify}>Confirmar e classificar</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Fase 4.4 — resultado, incluindo o caso "esgotou no meio" (7.3/plano) */}
+      {classifyResult && (
+        <Dialog open onOpenChange={v => !v && setClassifyResult(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Classificação de respostas concluída</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2 text-sm">
+              <p>{classifyResult.processed} de {classifyResult.total} leads processados.</p>
+              <ul className="text-muted-foreground space-y-0.5 list-disc list-inside">
+                <li>{classifyResult.taggedInteressado} respondeu demonstrando interesse</li>
+                <li>{classifyResult.taggedSemInteresse} respondeu sem interesse</li>
+                <li>{classifyResult.taggedDuvida} respondeu com dúvida</li>
+                <li>{classifyResult.skippedNoReply} sem resposta de WhatsApp — cota preservada</li>
+              </ul>
+              {classifyResult.quotaExhausted && (
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 space-y-2">
+                  <p className="text-xs font-semibold">
+                    Cota semanal de IA esgotou após {classifyResult.processed} de {classifyResult.total} leads — o restante não foi processado.
+                  </p>
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={() => { setClassifyResult(null); navigate('/billing?section=ai-quota') }}>
+                      Comprar mais cota
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setClassifyResult(null)}>Parar por aqui</Button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {!classifyResult.quotaExhausted && (
+              <DialogFooter>
+                <Button onClick={() => setClassifyResult(null)}>Fechar</Button>
               </DialogFooter>
             )}
           </DialogContent>
