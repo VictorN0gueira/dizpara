@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   MagnifyingGlass, MapPin, Plus, Trash, CircleNotch, X, Check, CheckCircle,
   Pause, Play, Storefront, Star, Clock, Warning, Phone, Globe, Broadcast,
-  CaretLeft, CaretRight, PencilSimple, EnvelopeSimple,
+  CaretLeft, CaretRight, PencilSimple, EnvelopeSimple, IdentificationCard, WhatsappLogo,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -16,6 +16,8 @@ import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { NicheSuggestions } from '@/components/features/leads/NicheSuggestions'
 import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
+import { AmbiguousEmailPickerDialog } from '@/components/features/leads/AmbiguousEmailPickerDialog'
+import { useLeadEnrichmentActions } from '@/hooks/useLeadEnrichmentActions'
 import { toast } from 'sonner'
 
 // 'generico' está no CHECK da coluna e no tipo por simetria com o backend, mas
@@ -295,6 +297,38 @@ export default function RadarPage() {
       if (error) throw error
       return (data ?? []) as unknown as Opportunity[]
     },
+  })
+
+  // Mesma query de Leads.tsx (instância de WhatsApp conectada), com chave
+  // própria — cada tela busca sua própria vez, custo baixo e cacheado.
+  const { data: connectedWaInstance } = useQuery<{ id: string; instance_name: string } | null>({
+    queryKey: ['radar-connected-wa-instance', orgId],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('whatsapp_instances')
+        .select('id, instance_name')
+        .eq('org_id', orgId!)
+        .eq('status', 'connected')
+        .limit(1)
+        .maybeSingle()
+      return data as { id: string; instance_name: string } | null
+    },
+    enabled: !!orgId,
+    staleTime: 30_000,
+  })
+
+  const {
+    findingEmails, bulkFindEmails,
+    findingCnpjRdap, bulkFindCnpj,
+    cnpjProgress, bulkEnrichCnpj,
+    validatingWhatsApp, bulkValidateWhatsApp,
+    ambiguousEmailQueue, setAmbiguousEmailQueue, applyAmbiguousEmailPicks,
+  } = useLeadEnrichmentActions({
+    leads: opportunities ?? [],
+    selected,
+    connectedWaInstanceId: connectedWaInstance?.id ?? null,
+    onEnriched: () => qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] }),
+    onCnpjEnriched: () => qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] }),
   })
 
   // Campanhas de WhatsApp ainda não finalizadas — usadas no auto-enroll do monitor
@@ -1132,6 +1166,59 @@ export default function RadarPage() {
                   </Button>
                 </>
               )}
+              {/* Enriquecimento — só com seleção explícita (nunca "todos os
+                  filtrados" por padrão, diferente de Aceitar/Recusar): rodar
+                  CNPJ/WhatsApp em até 200 itens sem confirmação seria
+                  surpreendente, e o rate limit de CNPJ levaria 20+ minutos. */}
+              {selected.size > 0 && (
+                <>
+                  <Button
+                    variant="outline" size="sm" className="h-8 text-xs"
+                    disabled={findingEmails}
+                    onClick={bulkFindEmails}
+                    title="Busca e-mail via RDAP nos selecionados sem e-mail (grátis, sem IA)"
+                  >
+                    {findingEmails ? <CircleNotch size={13} className="animate-spin" /> : <EnvelopeSimple size={13} />}
+                    {findingEmails ? 'Buscando…' : 'Buscar e-mails'}
+                  </Button>
+                  <Button
+                    variant="outline" size="sm" className="h-8 text-xs"
+                    disabled={findingCnpjRdap}
+                    onClick={bulkFindCnpj}
+                    title="Descobre o CNPJ via RDAP do domínio .br (grátis, sem custo de IA)"
+                  >
+                    {findingCnpjRdap ? <CircleNotch size={13} className="animate-spin" /> : <IdentificationCard size={13} />}
+                    {findingCnpjRdap ? 'Buscando…' : 'Descobrir CNPJ'}
+                  </Button>
+                  {(() => {
+                    const cnpjEligibleCount = (opportunities ?? []).filter(o => selected.has(o.id) && !!o.cnpj).length
+                    return (
+                      <Button
+                        variant="outline" size="sm" className="h-8 text-xs"
+                        disabled={!!cnpjProgress || cnpjEligibleCount === 0}
+                        onClick={bulkEnrichCnpj}
+                        title={cnpjEligibleCount > 0
+                          ? 'Enriquece dados da empresa a partir do CNPJ já cadastrado (limite de 10/min da API pública)'
+                          : 'Nenhum selecionado tem CNPJ cadastrado — descubra primeiro via "Descobrir CNPJ"'}
+                      >
+                        {cnpjProgress
+                          ? <><CircleNotch size={13} className="animate-spin" /> CNPJ {cnpjProgress.done}/{cnpjProgress.total}</>
+                          : <><IdentificationCard size={13} /> Enriquecer CNPJ{cnpjEligibleCount > 0 ? ` (${cnpjEligibleCount})` : ''}</>
+                        }
+                      </Button>
+                    )
+                  })()}
+                  <Button
+                    variant="outline" size="sm" className="h-8 text-xs"
+                    disabled={validatingWhatsApp || !connectedWaInstance}
+                    onClick={bulkValidateWhatsApp}
+                    title={connectedWaInstance ? 'Verifica se o número tem WhatsApp ativo' : 'Nenhuma instância de WhatsApp conectada'}
+                  >
+                    {validatingWhatsApp ? <CircleNotch size={13} className="animate-spin" /> : <WhatsappLogo size={13} weight="fill" />}
+                    {validatingWhatsApp ? 'Validando…' : 'Validar WhatsApp'}
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -1332,6 +1419,12 @@ export default function RadarPage() {
         )}
       </section>
       {dialog}
+      <AmbiguousEmailPickerDialog
+        queue={ambiguousEmailQueue}
+        onChange={setAmbiguousEmailQueue}
+        onApply={applyAmbiguousEmailPicks}
+        onClose={() => setAmbiguousEmailQueue([])}
+      />
     </div>
   )
 }
