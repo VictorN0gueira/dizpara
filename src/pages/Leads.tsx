@@ -1222,10 +1222,10 @@ export default function LeadsPage() {
               Opt-out WhatsApp
             </button>
             <CustomSelect
-              value={sourceFilter ?? ''}
-              onValueChange={v => { setSourceFilter(v || null); resetPagination(); clearSelection() }}
+              value={sourceFilter ?? '__any__'}
+              onValueChange={v => { setSourceFilter(v === '__any__' ? null : v); resetPagination(); clearSelection() }}
               options={[
-                { value: '', label: 'Qualquer origem' },
+                { value: '__any__', label: 'Qualquer origem' },
                 { value: 'google_maps', label: 'Google Maps' },
                 { value: 'csv', label: 'CSV' },
                 { value: 'form', label: 'Formulário' },
@@ -1238,10 +1238,10 @@ export default function LeadsPage() {
             {/* Fase 3 — aplicar Smart List existente como filtro */}
             {smartListsData.length > 0 && (
               <CustomSelect
-                value={appliedSmartListId ?? ''}
-                onValueChange={v => { setAppliedSmartListId(v || null); resetPagination(); clearSelection() }}
+                value={appliedSmartListId ?? '__none__'}
+                onValueChange={v => { setAppliedSmartListId(v === '__none__' ? null : v); resetPagination(); clearSelection() }}
                 options={[
-                  { value: '', label: 'Nenhuma smart list' },
+                  { value: '__none__', label: 'Nenhuma smart list' },
                   ...smartListsData.map(sl => ({ value: sl.id, label: sl.name })),
                 ]}
                 placeholder="Aplicar Smart List…"
