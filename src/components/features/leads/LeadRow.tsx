@@ -1,4 +1,6 @@
 import { useState, memo, type MouseEvent } from 'react'
+import { formatDistanceToNow } from 'date-fns'
+import { ptBR } from 'date-fns/locale'
 import {
   CheckSquare,
   Square,
@@ -10,10 +12,13 @@ import {
   Globe,
   PencilSimple,
   Trash,
+  Eye,
+  CursorClick,
 } from '@phosphor-icons/react'
 import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
 import { statusConfig } from '@/lib/leadStatusConfig'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
+import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
 
 // Extraído de Leads.tsx (Fase 1.2 do plano de melhorias) — comportamento
@@ -48,10 +53,18 @@ export function LeadAvatar({ lead, initial }: { lead: DbLead; initial: string })
   )
 }
 
+export interface LeadLastInteraction {
+  campaign_count: number
+  last_sent_at: string | null
+  last_status: string
+}
+
 interface LeadRowProps {
   lead: DbLead
   selected: boolean
   assignedMember?: DbOrgMember | null
+  /** Fase 2.3 — agregado de campaign_recipients, undefined enquanto carrega. */
+  lastInteraction?: LeadLastInteraction | null
   /** Recebe o MouseEvent pra detectar shiftKey (seleção por intervalo). */
   onToggle: (e: MouseEvent) => void
   onView: () => void
@@ -63,6 +76,7 @@ interface LeadRowProps {
 function LeadRowImpl({
   lead,
   selected,
+  lastInteraction,
   assignedMember,
   onToggle,
   onView,
@@ -125,6 +139,9 @@ function LeadRowImpl({
             </span>
           )}
         </div>
+        {/* Sinais compartilhados (Fase 2.0) — mesmos do Pipeline: opt-out,
+            WhatsApp inválido/válido, e-mail estimado, negócio fechado etc. */}
+        <LeadQualitySignals lead={lead} />
         <div className="flex items-center gap-2 mt-0.5 flex-wrap">
           {lead.category && (
             <span className="text-xs text-muted-foreground capitalize">{lead.category}</span>
@@ -180,6 +197,26 @@ function LeadRowImpl({
             <Star size={11} weight="fill" className="text-amber-400 flex-shrink-0" />
             <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{lead.rating.toFixed(1)}</span>
           </div>
+        ) : (
+          <span className="text-xs text-muted-foreground/40">—</span>
+        )}
+      </div>
+
+      {/* Última interação (Fase 2.3) — agregado de campaign_recipients, sem N+1 */}
+      <div className="w-32 hidden xl:flex flex-col justify-center gap-0.5">
+        {lastInteraction ? (
+          <>
+            <span className="text-xs text-muted-foreground truncate">
+              {lastInteraction.last_sent_at
+                ? formatDistanceToNow(new Date(lastInteraction.last_sent_at), { addSuffix: true, locale: ptBR })
+                : '—'}
+            </span>
+            <span className="text-[10px] text-muted-foreground/60 flex items-center gap-1">
+              {lastInteraction.campaign_count} campanha{lastInteraction.campaign_count !== 1 ? 's' : ''}
+              {lastInteraction.last_status === 'abriu' && <Eye size={10} className="text-brand-blue" />}
+              {lastInteraction.last_status === 'clicou' && <CursorClick size={10} className="text-green-500" />}
+            </span>
+          </>
         ) : (
           <span className="text-xs text-muted-foreground/40">—</span>
         )}

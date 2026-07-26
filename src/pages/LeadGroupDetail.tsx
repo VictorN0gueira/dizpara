@@ -21,6 +21,7 @@ import { AlertDialog } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import type { DbLeadGroup, DbLead } from '@/types/database'
 import { GroupIcon, GroupFormDialog } from '@/pages/LeadGroups'
+import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
 
 // ── Tipos locais ──────────────────────────────────────────────────────────────
 interface MemberWithLead {
@@ -782,6 +783,9 @@ export default function LeadGroupDetailPage() {
                           <Tag size={9} />{lead.category}
                         </p>
                       )}
+                      {/* Sinais compartilhados (Fase 2.0) — grupo alimenta campanha,
+                          então opt-out/WhatsApp inválido precisam aparecer aqui também. */}
+                      {lead && <LeadQualitySignals lead={lead} />}
                     </div>
                   </div>
 

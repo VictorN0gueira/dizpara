@@ -369,7 +369,9 @@ export default function LeadsPage() {
 
       // Query de dados com cursor keyset
       // Campos explícitos: exclui notes, custom_fields e outros campos pesados não exibidos na tabela
-      let q = supabase.from('leads').select('id,name,email,phone,website,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,radar_status,photo_url')
+      // Campos extras (whatsapp_valid..business_status) alimentam LeadQualitySignals
+      // (Fase 2.0 do plano de melhorias) — mesmos sinais mostrados no Pipeline.
+      let q = supabase.from('leads').select('id,name,email,phone,website,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,radar_status,photo_url,whatsapp_valid,cnpj,company_name,review_count,notes,unsubscribed_email,unsubscribed_whatsapp,email_source,business_status')
 
       // Ordenação: 'favorites' (mais recentes dentre os favoritos),
       // 'score' (maior primeiro) ou 'recent' (default)
@@ -495,6 +497,25 @@ export default function LeadsPage() {
   const hasPrevPage = prevCursors.length > 0
   const currentStart = pageIndex * PAGE_SIZE + 1
   const currentEnd = pageIndex * PAGE_SIZE + leads.length
+
+  // Fase 2.3: "Última interação" — uma query agregada por lote de ids (não
+  // uma por linha). leadIdsKey estabiliza o queryKey pra não refetch a cada
+  // render com a mesma página de leads.
+  const leadIdsKey = useMemo(() => leads.map(l => l.id).sort().join(','), [leads])
+  const { data: lastInteractionData } = useQuery<{ lead_id: string; campaign_count: number; last_sent_at: string | null; last_status: string }[]>({
+    queryKey: ['leads-last-interaction', org?.id, leadIdsKey],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_leads_last_interaction' as never, { p_lead_ids: leads.map(l => l.id) } as never)
+      if (error) throw error
+      return (data ?? []) as { lead_id: string; campaign_count: number; last_sent_at: string | null; last_status: string }[]
+    },
+    enabled: !!org?.id && leads.length > 0,
+    staleTime: 30_000,
+  })
+  const lastInteractionByLead = useMemo(
+    () => new Map((lastInteractionData ?? []).map(r => [r.lead_id, r])),
+    [lastInteractionData],
+  )
 
   // Realtime: invalida cache quando automações ou outros processos modificam leads
   // (tags adicionadas por gatilhos, score atualizado, status mudado, etc.)
@@ -1298,6 +1319,7 @@ export default function LeadsPage() {
                 </span>
                 <span className="w-40 hidden sm:block">Contato</span>
                 <span className="w-20 hidden md:block">Avaliação</span>
+                <span className="w-32 hidden xl:block">Última interação</span>
                 <span className="w-28 text-right hidden lg:block">Status</span>
                 <span className="w-16 text-right">Ações</span>
               </div>
@@ -1309,6 +1331,7 @@ export default function LeadsPage() {
                     lead={lead}
                     selected={selected.has(lead.id)}
                     assignedMember={lead.assigned_to ? (teamMembersById.get(lead.assigned_to) ?? null) : null}
+                    lastInteraction={lastInteractionByLead.get(lead.id) ?? null}
                     onToggle={e => selectWithRange(lead.id, e.shiftKey, leads.map(l => l.id))}
                     onView={() => setViewingLead(lead)}
                     onEdit={() => setEditingLead(lead)}

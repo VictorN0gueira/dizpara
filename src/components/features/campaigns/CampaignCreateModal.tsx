@@ -53,6 +53,7 @@ import { Label } from '@/components/ui/label'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
+import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
 import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction } from '@/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
 import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
@@ -2702,6 +2703,11 @@ export function CampaignCreateModal({
                                 <p className={`text-xs truncate ${hasContact ? 'text-muted-foreground' : 'text-muted-foreground/60'}`}>
                                   {contact ?? `sem ${channel === 'email' ? 'email' : 'telefone'}`}
                                 </p>
+                                {/* Sinais compartilhados (Fase 2.0) — é aqui que mandar
+                                    campanha pra quem pediu pra parar ou tem WhatsApp
+                                    inválido causa dano de verdade. Só visibilidade por
+                                    ora; bloqueio automático fica pra Fase 7.2/8.6. */}
+                                <LeadQualitySignals lead={lead} />
                               </div>
                               {lead.city && (
                                 <span className="text-[10px] text-muted-foreground/70 flex-shrink-0 bg-muted/60 px-1.5 py-0.5 rounded-md">{lead.city}</span>

@@ -1,4 +1,4 @@
-import { MapPin, FileText, Clipboard, PencilLine, PencilSimple, Envelope, Phone, Robot, Buildings, Globe, NotePencil, BellSlash, Broadcast as RadarIcon, Star, WhatsappLogo, Eye, CheckSquare, Square } from '@phosphor-icons/react'
+import { MapPin, FileText, Clipboard, PencilLine, PencilSimple, Envelope, Phone, Robot, Star, WhatsappLogo, Eye, CheckSquare, Square } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { getInitials } from '@/lib/utils'
@@ -6,6 +6,13 @@ import { scoreTier, TIER_META } from '@/lib/leadScoring'
 import { isBrazilianMobile, toWaNumber } from '@/lib/phone'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+
+// LeadQualitySignals foi extraído (Fase 2.0 do plano de melhorias) pra
+// src/components/features/leads/LeadQualitySignals.tsx — vira uma camada
+// compartilhada com a lista de Leads, LeadGroupDetail e a seleção de
+// destinatários de campanha, não só o Pipeline. Re-exportado aqui pra não
+// quebrar os imports existentes em Pipeline.tsx/KanbanCard.tsx.
+export { LeadQualitySignals, type LeadQualitySignalsData } from '@/components/features/leads/LeadQualitySignals'
 
 export const SOURCE_CONFIG: Record<string, { Icon: React.ElementType; label: string; color: string }> = {
   google_maps: { Icon: MapPin,      label: 'Google Maps', color: 'text-brand-cyan' },
@@ -104,96 +111,6 @@ export function LeadAvatar({ photoUrl, name, size = 22 }: { photoUrl: string | n
         {getInitials(name)}
       </AvatarFallback>
     </Avatar>
-  )
-}
-
-interface LeadQualitySignalsData {
-  whatsapp_valid: boolean | null
-  company_name: string | null
-  cnpj: string | null
-  rating: number | null
-  review_count: number | null
-  category: string | null
-  website: string | null
-  notes: string | null
-  radar_status: 'pendente' | 'aceito' | 'arquivado' | null
-  unsubscribed_email: boolean
-  unsubscribed_whatsapp: boolean
-}
-
-export function LeadQualitySignals({ lead }: { lead: LeadQualitySignalsData }) {
-  const hasCompany = !!(lead.company_name || lead.cnpj)
-  const hasWebsite = !!lead.website && /^https?:\/\//.test(lead.website)
-  const isOptedOut = lead.unsubscribed_email || lead.unsubscribed_whatsapp
-  const hasAny = lead.radar_status === 'aceito' || lead.whatsapp_valid != null || hasCompany ||
-    lead.rating != null || !!lead.category || hasWebsite || !!lead.notes || isOptedOut
-
-  if (!hasAny) return null
-
-  return (
-    <div className="flex items-center gap-1.5 flex-wrap mb-1.5 text-[10px]">
-      {lead.radar_status === 'aceito' && (
-        <span
-          title="Encontrado pelo Radar de Oportunidades"
-          className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-fuchsia-100 dark:bg-fuchsia-950/40 text-fuchsia-700 dark:text-fuchsia-400"
-        >
-          <RadarIcon size={9} /> Radar
-        </span>
-      )}
-      {lead.whatsapp_valid === true && (
-        <span title="WhatsApp válido" className="text-green-600 dark:text-green-400">
-          <WhatsappLogo size={11} weight="fill" />
-        </span>
-      )}
-      {lead.whatsapp_valid === false && (
-        <span title="WhatsApp inválido" className="text-red-400">
-          <WhatsappLogo size={11} />
-        </span>
-      )}
-      {hasCompany && (
-        <span
-          title={lead.cnpj ?? undefined}
-          className="inline-flex items-center gap-0.5 text-muted-foreground truncate max-w-[100px]"
-        >
-          <Buildings size={10} className="shrink-0" /> {lead.company_name ?? lead.cnpj}
-        </span>
-      )}
-      {lead.rating != null && (
-        <span className="inline-flex items-center gap-0.5 text-amber-500">
-          <Star size={9} weight="fill" /> {lead.rating.toFixed(1)}
-          {lead.review_count != null && ` (${lead.review_count})`}
-        </span>
-      )}
-      {lead.category && (
-        <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 leading-none">
-          {lead.category}
-        </Badge>
-      )}
-      {hasWebsite && (
-        <a
-          href={lead.website!}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={e => e.stopPropagation()}
-          onPointerDown={e => e.stopPropagation()}
-          title={lead.website ?? undefined}
-          aria-label={`Visitar site: ${lead.website}`}
-          className="text-brand-blue hover:opacity-70"
-        >
-          <Globe size={10} />
-        </a>
-      )}
-      {lead.notes && (
-        <span title="Tem anotação">
-          <NotePencil size={10} className="text-muted-foreground" />
-        </span>
-      )}
-      {isOptedOut && (
-        <span title="Descadastrado — não perturbe" className="inline-flex items-center gap-0.5 text-red-500">
-          <BellSlash size={10} /> Opt-out
-        </span>
-      )}
-    </div>
   )
 }
 
