@@ -1,6 +1,7 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
+import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -390,7 +391,7 @@ async function handleMessages(
     // gastar créditos Whisper em mensagens que não entrarão em automação.
     let body: string
     if (!rawBody && isAudioMessage(msg)) {
-      const transcript = await transcribeAudio(msg, instanceName)
+      const transcript = await transcribeAudio(supabase, org_id, msg, instanceName)
       body = transcript
         ? `🎵 [áudio]: ${transcript}`.slice(0, 4000)
         : '[áudio]'
@@ -612,9 +613,23 @@ function extractBody(msg: EvoMessage): string {
 // Transcreve áudio de uma mensagem WhatsApp usando OpenAI Whisper.
 // Tenta usar o base64 inline do payload (se webhookBase64=true na instância),
 // caso contrário busca via Evolution API. Retorna null se falhar (sem quebrar o fluxo).
-async function transcribeAudio(msg: EvoMessage, instanceName: string): Promise<string | null> {
+//
+// Fase 7.3 — consome 0,2 unidade da cota de IA da org ANTES de chamar o
+// Whisper (nunca depois). Diferente dos outros consumidores, esta chamada é
+// disparada pelo LEAD (mandando áudio), não por um clique da org — decisão
+// explícita do usuário: mesmo assim consome a mesma cota compartilhada, sem
+// exceção. Se a cota estiver esgotada, retorna null e o chamador (linha
+// ~393) já trata null salvando a mensagem sem transcrição — sem custo
+// Whisper e sem quebrar o recebimento da mensagem.
+async function transcribeAudio(sb: SupabaseClient, orgId: string, msg: EvoMessage, instanceName: string): Promise<string | null> {
   if (!OPENAI_API_KEY) {
     console.warn('[transcribe] OPENAI_API_KEY não configurado — áudio ignorado')
+    return null
+  }
+
+  const quota = await checkAndConsumeAiQuota(sb, orgId, 0.2)
+  if (!quota.ok) {
+    console.warn(`[transcribe] cota de IA esgotada — org=${orgId} reason=${quota.reason} — salvando mensagem sem transcrição`)
     return null
   }
 
