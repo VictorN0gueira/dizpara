@@ -13,6 +13,7 @@ import { TopCampaigns } from './TopCampaigns'
 import { TeamActivity } from './TeamActivity'
 import { AIQualifyStats } from './AIQualifyStats'
 import { InstanceStats } from './InstanceStats'
+import { ReplyRateBySegment } from './ReplyRateBySegment'
 
 type Period = '7d' | '30d' | '90d' | 'mes' | 'mes_ant'
 
@@ -309,6 +310,20 @@ export function AnalyticsTab() {
     staleTime: 30_000,
   })
 
+  // ── Fase 8.7 — taxa de resposta por categoria/região/origem ──────────────
+  const replyRateQuery = useQuery({
+    queryKey: ['analytics', orgId, 'reply-rate', period, userId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_analytics_reply_rate', {
+        p_start: start, p_end: end, p_user_id: userId,
+      } as never)
+      if (error) throw error
+      return (data ?? []) as { dimension: 'categoria' | 'regiao' | 'origem'; value: string; contacted: number; replied: number; reply_rate: number }[]
+    },
+    enabled: !!orgId,
+    staleTime: 30_000,
+  })
+
   // Enriquecer team rows com avatar_url
   const teamWithAvatars = (teamQuery.data ?? []).map(row => ({
     ...row,
@@ -373,6 +388,9 @@ export function AnalyticsTab() {
 
       {/* Estatísticas por conexão WhatsApp */}
       <InstanceStats data={instanceStatsQuery.data ?? null} loading={instanceStatsQuery.isLoading} />
+
+      {/* Onde a base responde melhor */}
+      <ReplyRateBySegment data={replyRateQuery.data ?? null} loading={replyRateQuery.isLoading} />
 
       {/* Atividade do time */}
       {isAdmin && isGeral && (

@@ -984,6 +984,7 @@ export interface Database {
       get_analytics_kpis: FnDef<Record<string, never>, unknown>
       get_analytics_leads_over_time: FnDef<Record<string, never>, unknown>
       get_analytics_sources: FnDef<Record<string, never>, unknown>
+      get_analytics_reply_rate: FnDef<Record<string, never>, unknown>
       get_analytics_team: FnDef<Record<string, never>, unknown>
       get_analytics_top_campaigns: FnDef<Record<string, never>, unknown>
       get_instance_campaign_stats: FnDef<Record<string, never>, unknown>

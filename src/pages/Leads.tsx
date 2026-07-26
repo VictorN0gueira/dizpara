@@ -29,6 +29,7 @@ import {
   Buildings,
   Check,
   ChatCircleText,
+  Lightbulb,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -678,6 +679,54 @@ export default function LeadsPage() {
   const [purgeConfirmText, setPurgeConfirmText] = useState('')
   const [purging, setPurging] = useState(false)
   const PURGE_TYPED_CONFIRM_THRESHOLD = 50 // acima disso, exige digitar a contagem
+
+  // Fase 8.3 — sugestão inteligente: ranking por valor combinando sinais
+  // (sem_contato + nunca_contatado + score_baixo + antigo + negocio_fechado),
+  // em vez de bucket fixo. O usuário desmarca o que quer manter antes de apagar.
+  const SMART_BUCKET_KEY = 'smart_suggestion'
+  interface SmartSuggestion { id: string; name: string; created_at: string; lead_score: number | null; value_score: number; reasons: string[] }
+  const [smartSuggestions, setSmartSuggestions] = useState<SmartSuggestion[] | null>(null)
+  const [selectedSmartIds, setSelectedSmartIds] = useState<Set<string>>(new Set())
+  const REASON_LABELS: Record<string, string> = {
+    sem_contato: 'Sem contato', nunca_contatado: 'Nunca contatado',
+    score_baixo: 'Score baixo', antigo: 'Antigo', negocio_fechado: 'Negócio fechado',
+  }
+
+  async function openSmartSuggestions() {
+    setPurgeBucket(SMART_BUCKET_KEY)
+    setPurgeConfirmText('')
+    setSmartSuggestions(null)
+    const { data, error } = await supabase.rpc('suggest_leads_to_purge' as never, { p_limit: 50 } as never)
+    if (error) { toast.error('Erro ao gerar sugestão'); setPurgeBucket(null); return }
+    const rows = (data ?? []) as SmartSuggestion[]
+    setSmartSuggestions(rows)
+    setSelectedSmartIds(new Set(rows.map(r => r.id))) // todos marcados por padrão, usuário desmarca o que quer manter
+  }
+
+  async function confirmSmartPurge() {
+    const ids = [...selectedSmartIds]
+    if (ids.length === 0) return
+    if (ids.length >= PURGE_TYPED_CONFIRM_THRESHOLD && purgeConfirmText.trim() !== String(ids.length)) {
+      toast.error(`Digite exatamente "${ids.length}" para confirmar.`)
+      return
+    }
+    setPurging(true)
+    try {
+      const { data, error } = await supabase.rpc('purge_selected_leads' as never, { p_ids: ids } as never)
+      if (error) throw error
+      toast.success(`${data as number} lead${(data as number) !== 1 ? 's' : ''} apagado${(data as number) !== 1 ? 's' : ''}.`)
+      invalidateLeads(qc)
+      qc.invalidateQueries({ queryKey: ['leads-radar-breakdown', org?.id] })
+      refetchOrg()
+      setPurgeBucket(null)
+      setSmartSuggestions(null)
+      setPurgeConfirmText('')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao liberar espaço')
+    } finally {
+      setPurging(false)
+    }
+  }
 
   async function openPurgePreview(bucket: string) {
     setPurgeBucket(bucket)
@@ -2806,7 +2855,7 @@ export default function LeadsPage() {
           com confirmação digitada pra volumes altos. Nunca apaga sem o
           usuário ver exatamente o quê e confirmar. */}
       {showLiberarEspaco && (
-        <Dialog open onOpenChange={v => { if (!v) { setShowLiberarEspaco(false); setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText('') } }}>
+        <Dialog open onOpenChange={v => { if (!v) { setShowLiberarEspaco(false); setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText(''); setSmartSuggestions(null) } }}>
           <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>Liberar espaço na base de leads</DialogTitle>
@@ -2816,6 +2865,15 @@ export default function LeadsPage() {
                 <p className="text-xs text-muted-foreground">
                   Escolha um grupo pra ver exatamente quais leads seriam apagados antes de confirmar. Nada é apagado nesta etapa.
                 </p>
+                <button
+                  onClick={openSmartSuggestions}
+                  className="w-full text-left p-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20 hover:bg-amber-100/60 dark:hover:bg-amber-900/30 transition-colors"
+                >
+                  <p className="text-sm font-medium flex items-center gap-1.5">
+                    <Lightbulb size={14} weight="fill" className="text-amber-500" /> Sugestão inteligente
+                  </p>
+                  <p className="text-xs text-muted-foreground">Ranqueia por valor (sem contato, nunca respondeu, score baixo, antigo, negócio fechado) — você escolhe o que realmente apagar.</p>
+                </button>
                 {PURGE_BUCKETS.map(b => (
                   <button
                     key={b.key}
@@ -2827,6 +2885,62 @@ export default function LeadsPage() {
                   </button>
                 ))}
               </div>
+            ) : purgeBucket === SMART_BUCKET_KEY ? (
+              !smartSuggestions ? (
+                <div className="py-6 flex items-center justify-center text-sm text-muted-foreground">
+                  <CircleNotch size={16} className="animate-spin mr-2" /> Gerando sugestão...
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-sm">
+                    <strong>{selectedSmartIds.size}</strong> de {smartSuggestions.length} sugeridos selecionados pra apagar. Desmarque o que quiser manter.
+                  </p>
+                  {smartSuggestions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">Nenhum lead acumulou sinal suficiente pra sugestão agora — sua base está limpa.</p>
+                  ) : (
+                    <div className="rounded-lg border max-h-64 overflow-y-auto divide-y">
+                      {smartSuggestions.map(s => {
+                        const checked = selectedSmartIds.has(s.id)
+                        return (
+                          <label key={s.id} className="flex items-start gap-2 px-3 py-2 text-xs hover:bg-muted/50 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => setSelectedSmartIds(prev => {
+                                const next = new Set(prev)
+                                if (checked) next.delete(s.id); else next.add(s.id)
+                                return next
+                              })}
+                              className="mt-0.5"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate font-medium">{s.name}</span>
+                                <span className="text-muted-foreground flex-shrink-0">{new Date(s.created_at).toLocaleDateString('pt-BR')}</span>
+                              </div>
+                              <div className="flex items-center gap-1 flex-wrap mt-1">
+                                {s.reasons.map(r => (
+                                  <span key={r} className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px]">
+                                    {REASON_LABELS[r] ?? r}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  )}
+                  {selectedSmartIds.size >= PURGE_TYPED_CONFIRM_THRESHOLD && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-medium text-destructive">
+                        Volume alto — digite exatamente "{selectedSmartIds.size}" pra confirmar que quer apagar tudo isso:
+                      </p>
+                      <Input value={purgeConfirmText} onChange={e => setPurgeConfirmText(e.target.value)} placeholder={String(selectedSmartIds.size)} />
+                    </div>
+                  )}
+                </div>
+              )
             ) : !purgePreview ? (
               <div className="py-6 flex items-center justify-center text-sm text-muted-foreground">
                 <CircleNotch size={16} className="animate-spin mr-2" /> Carregando pré-visualização...
@@ -2865,12 +2979,22 @@ export default function LeadsPage() {
             )}
             <DialogFooter>
               {purgeBucket && (
-                <Button variant="outline" onClick={() => { setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText('') }}>Voltar</Button>
+                <Button variant="outline" onClick={() => { setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText(''); setSmartSuggestions(null) }}>Voltar</Button>
               )}
-              <Button variant="outline" onClick={() => { setShowLiberarEspaco(false); setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText('') }}>
+              <Button variant="outline" onClick={() => { setShowLiberarEspaco(false); setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText(''); setSmartSuggestions(null) }}>
                 {purgeBucket ? 'Cancelar' : 'Fechar'}
               </Button>
-              {purgeBucket && purgePreview && purgePreview.total > 0 && (
+              {purgeBucket === SMART_BUCKET_KEY && smartSuggestions && selectedSmartIds.size > 0 && (
+                <Button
+                  onClick={confirmSmartPurge}
+                  disabled={purging || (selectedSmartIds.size >= PURGE_TYPED_CONFIRM_THRESHOLD && purgeConfirmText.trim() !== String(selectedSmartIds.size))}
+                  className="bg-destructive hover:bg-destructive/90"
+                >
+                  {purging ? <CircleNotch size={14} className="animate-spin" /> : null}
+                  {purging ? 'Apagando…' : `Apagar ${selectedSmartIds.size} lead${selectedSmartIds.size !== 1 ? 's' : ''}`}
+                </Button>
+              )}
+              {purgeBucket && purgeBucket !== SMART_BUCKET_KEY && purgePreview && purgePreview.total > 0 && (
                 <Button
                   onClick={confirmPurge}
                   disabled={purging || (purgePreview.total >= PURGE_TYPED_CONFIRM_THRESHOLD && purgeConfirmText.trim() !== String(purgePreview.total))}

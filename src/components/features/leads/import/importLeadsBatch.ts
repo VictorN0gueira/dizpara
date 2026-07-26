@@ -12,13 +12,49 @@ export interface ImportResult {
   skipped: number
 }
 
+// Fase 8.5 — mesma normalização usada em find_existing_duplicate_keys
+// (migration 303) e find_duplicate_leads (migration 291). Precisa ser
+// idêntica à do SQL pra comparação funcionar.
+function normalizePhone(phone: string): string {
+  return phone.replace(/\D/g, '')
+}
+function normalizeDomain(website: string): string {
+  return website.toLowerCase().replace(/^https?:\/\/(www\.)?|\/.*$/g, '')
+}
+
 /** Importa linhas já parseadas (CSV local ou Google Sheets) em lotes de 50. */
 export async function importLeadsBatch(rows: CsvRow[], orgId: string): Promise<ImportResult> {
   let inserted = 0
   let skipped = 0
 
   for (let i = 0; i < rows.length; i += BATCH) {
-    const batch = rows.slice(i, i + BATCH).map(r => ({
+    const rawBatch = rows.slice(i, i + BATCH)
+
+    // Fase 8.5 — bloqueia duplicado na entrada por telefone/domínio EXATO
+    // contra leads já existentes na org (mesma certeza de source_id, só
+    // olhando os dois campos juntos). Nunca usa a similaridade fuzzy de
+    // nome+cidade aqui — essa fica só na revisão manual ("Detectar
+    // duplicados"), onde um falso positivo não apaga nada sem o humano ver.
+    const phones = [...new Set(rawBatch.map(r => normalizePhone(r.phone)).filter(Boolean))]
+    const domains = [...new Set(rawBatch.map(r => normalizeDomain(r.website)).filter(Boolean))]
+    let dupPhones = new Set<string>()
+    let dupDomains = new Set<string>()
+    if (phones.length > 0 || domains.length > 0) {
+      const { data: dupKeys } = await supabase.rpc('find_existing_duplicate_keys' as never, {
+        p_org_id: orgId, p_phones: phones, p_domains: domains,
+      } as never)
+      const keys = (dupKeys ?? []) as { phone_digits: string; domain: string }[]
+      dupPhones = new Set(keys.map(k => k.phone_digits).filter(Boolean))
+      dupDomains = new Set(keys.map(k => k.domain).filter(Boolean))
+    }
+    const batchRows = rawBatch.filter(r => {
+      const isDup = (dupPhones.has(normalizePhone(r.phone)) && normalizePhone(r.phone) !== '')
+        || (dupDomains.has(normalizeDomain(r.website)) && normalizeDomain(r.website) !== '')
+      if (isDup) skipped++
+      return !isDup
+    })
+
+    const batch = batchRows.map(r => ({
       org_id: orgId,
       name: r.name.trim(),
       email: r.email.trim() || null,
@@ -43,6 +79,8 @@ export async function importLeadsBatch(rows: CsvRow[], orgId: string): Promise<I
       })(),
       custom_fields: {},
     }))
+
+    if (batch.length === 0) continue // todo o lote era duplicado — nada a upsertar
 
     const { data, error } = await supabase
       .from('leads')
