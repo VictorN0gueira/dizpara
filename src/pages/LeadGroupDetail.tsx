@@ -189,7 +189,8 @@ function AddLeadsDialog({
   const toggle = useCallback((id: string) => {
     setSelected(prev => {
       const next = new Set(prev)
-      next.has(id) ? next.delete(id) : next.add(id)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }, [])
@@ -600,7 +601,8 @@ export default function LeadGroupDetailPage() {
   function toggleBulk(memberId: string) {
     setBulkSelected(prev => {
       const next = new Set(prev)
-      next.has(memberId) ? next.delete(memberId) : next.add(memberId)
+      if (next.has(memberId)) next.delete(memberId)
+      else next.add(memberId)
       return next
     })
   }

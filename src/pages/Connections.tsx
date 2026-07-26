@@ -509,7 +509,7 @@ function GmailWizard({
   // Regex mais estrita: exige TLD com pelo menos 2 letras. Aceita gmail.com,
   // googlemail.com e Workspace custom domains (foo@empresa.com.br) — todos
   // funcionam via Gmail SMTP com app password.
-  const isValidEmail = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(emailTrim)
+  const isValidEmail = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(emailTrim)
   // Senha de app do Google: 16 chars alfanum (Google mostra com espaços a cada 4).
   // Vamos aceitar com ou sem espaços — strip antes de salvar.
   const cleanPwd = appPassword.replace(/\s+/g, '')

@@ -41,6 +41,10 @@ export function OnboardingChecklist() {
   const { data: profileData, isLoading } = useQuery({
     queryKey: ['onboarding-profile', user?.id],
     queryFn: async () => {
+      // onboarding_completed_at/niche existem no banco mas não estão no
+      // Database gerado (src/types/database.ts) — mesmo padrão de
+      // Settings.tsx/TeamSection.tsx.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data } = await (supabase as any)
         .from('profiles')
         .select('onboarding_completed_at, niche')
@@ -55,25 +59,25 @@ export function OnboardingChecklist() {
     queryKey: ['onboarding-steps', org?.id],
     queryFn: async () => {
       const [whatsapp, leads, campaigns, dispatched, automations] = await Promise.all([
-        (supabase as any)
+        supabase
           .from('whatsapp_instances')
           .select('*', { count: 'exact', head: true })
           .eq('org_id', org!.id)
           .eq('status', 'connected'),
-        (supabase as any)
+        supabase
           .from('leads')
           .select('*', { count: 'exact', head: true })
           .eq('org_id', org!.id),
-        (supabase as any)
+        supabase
           .from('campaigns')
           .select('*', { count: 'exact', head: true })
           .eq('org_id', org!.id),
-        (supabase as any)
+        supabase
           .from('campaigns')
           .select('*', { count: 'exact', head: true })
           .eq('org_id', org!.id)
           .neq('status', 'rascunho'),
-        (supabase as any)
+        supabase
           .from('triggers')
           .select('*', { count: 'exact', head: true })
           .eq('org_id', org!.id)
@@ -96,6 +100,7 @@ export function OnboardingChecklist() {
 
   async function dismiss() {
     if (!user) return
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (supabase as any)
       .from('profiles')
       .update({ onboarding_completed_at: new Date().toISOString() })
@@ -105,6 +110,7 @@ export function OnboardingChecklist() {
 
   async function selectNiche(niche: NicheKey) {
     if (!user) return
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (supabase as any)
       .from('profiles')
       .update({ niche })

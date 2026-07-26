@@ -25,6 +25,7 @@ class ChunkErrorBoundary extends Component<
     return { hasError: true }
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   componentDidCatch(_error: Error, _info: ErrorInfo) {
     // Para QUALQUER erro de renderização: recarrega a página para recuperar estado limpo.
     // Cobre: ChunkLoadError (chunk stale após deploy), erros de framer-motion,

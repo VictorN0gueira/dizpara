@@ -43,7 +43,11 @@ export function applyLeadFilters(
   query: ReturnType<typeof supabase['from']>,
   filters: LeadFilters,
 ): ReturnType<typeof supabase['from']> {
-  // deno-lint-ignore no-explicit-any
+  // O tipo de retorno de cada .eq()/.or()/.not() encadeado no builder do
+  // Supabase muda a cada chamada (genéricos aninhados profundos) — any é o
+  // escape hatch pragmático aqui, já usado por todo o arquivo antes de
+  // devolver como ReturnType<typeof supabase['from']> na assinatura pública.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let q = query as any
 
   // Radar de Oportunidades: oculta leads em triagem ('pendente') e recusados

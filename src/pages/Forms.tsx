@@ -737,7 +737,7 @@ function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
   const containerRef = useRef<HTMLDivElement>(null)
 
   function copyEmbed() {
-    const script = `<script src="${window.location.origin}/embed.js" data-form="${url}"><\/script>`
+    const script = `<script src="${window.location.origin}/embed.js" data-form="${url}"></script>`
     navigator.clipboard.writeText(script)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)

@@ -111,7 +111,12 @@ function formatExact(iso: string): string {
 // legível é montado aqui no frontend para garantir encoding correto.
 function renderEntityName(entry: LogEntry): string | null {
   if (entry.event_type === 'leads_bulk_deleted') {
-    const count = (entry.metadata.count as number | undefined) ?? Number(entry.entity_name) ?? 0
+    // Number(entry.entity_name) nunca é null/undefined (vira NaN se a
+    // conversão falhar), então o `?? 0` nunca disparava aqui — um
+    // entity_name inválido mostrava "NaN leads excluídos" em vez de 0.
+    const parsedFromEntityName = Number(entry.entity_name)
+    const count = (entry.metadata.count as number | undefined) ??
+      (Number.isNaN(parsedFromEntityName) ? 0 : parsedFromEntityName)
     return `${count} leads excluídos`
   }
   return entry.entity_name

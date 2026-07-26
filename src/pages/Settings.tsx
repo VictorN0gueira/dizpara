@@ -574,6 +574,10 @@ export default function SettingsPage() {
   // Carrega nicho salvo do perfil
   useEffect(() => {
     if (!user) return
+    // profiles.niche existe no banco mas não foi regenerado no Database
+    // (src/types/database.ts) — as any é o escape hatch até a próxima
+    // regeneração de tipos; a resposta já é tipada manualmente no .then abaixo.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(supabase as any)
       .from('profiles')
       .select('niche')
@@ -669,6 +673,8 @@ export default function SettingsPage() {
     if (!user || nicheSaving) return
     setNicheSaving(true)
     try {
+      // Mesmo motivo do useEffect acima: profiles.niche não está no Database gerado.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { error } = await (supabase as any)
         .from('profiles')
         .update({ niche })

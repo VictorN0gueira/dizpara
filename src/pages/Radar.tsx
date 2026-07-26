@@ -1331,7 +1331,12 @@ export default function RadarPage() {
                 >
                   <input
                     type="checkbox" checked={isSel}
-                    onChange={() => setSelected(prev => { const n = new Set(prev); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n })}
+                    onChange={() => setSelected(prev => {
+                      const n = new Set(prev)
+                      if (n.has(o.id)) n.delete(o.id)
+                      else n.add(o.id)
+                      return n
+                    })}
                     className="accent-cyan-500 w-4 h-4 flex-shrink-0 mt-1 sm:mt-0"
                     aria-label={`Selecionar ${o.name}`}
                   />

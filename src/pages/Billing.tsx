@@ -975,7 +975,8 @@ export default function BillingPage() {
                   const next = plans.find(p => p.key === nextKey)
                   if (next) {
                     const pid = billingPeriod === 'annual' && next.annualPriceId ? next.annualPriceId : next.priceId
-                    hasActiveSub ? changePlan(pid, setCheckoutLoading) : redirectToCheckout(pid, 'subscription', undefined, setCheckoutLoading)
+                    if (hasActiveSub) changePlan(pid, setCheckoutLoading)
+                    else redirectToCheckout(pid, 'subscription', undefined, setCheckoutLoading)
                   }
                 }}
                 disabled={checkoutLoading}
@@ -1269,7 +1270,8 @@ export default function BillingPage() {
                           setDowngradeConfirm({ pid, planKey: p.key })
                           return
                         }
-                        hasActiveSub ? changePlan(pid, setCheckoutLoading) : redirectToCheckout(pid, 'subscription', undefined, setCheckoutLoading)
+                        if (hasActiveSub) changePlan(pid, setCheckoutLoading)
+                        else redirectToCheckout(pid, 'subscription', undefined, setCheckoutLoading)
                       }}
                       disabled={checkoutLoading}
                       className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all group disabled:opacity-50 disabled:cursor-not-allowed"

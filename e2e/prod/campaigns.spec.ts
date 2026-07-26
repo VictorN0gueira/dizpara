@@ -18,14 +18,6 @@ async function openCreateModal(page: import('@playwright/test').Page) {
   await page.waitForSelector('[role="dialog"]', { timeout: 8_000 })
 }
 
-async function getFirstCampaignCard(page: import('@playwright/test').Page) {
-  // Retorna o primeiro card de campanha visível (se existir)
-  const cards = page.locator('[data-testid*="campaign"], article, .campaign-card')
-    .or(page.locator('a[href*="/campaigns/"]'))
-  await cards.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => null)
-  return cards.first()
-}
-
 // ────────────────────────────────────────────────────
 // Testes: Lista de Campanhas
 // ────────────────────────────────────────────────────

@@ -1,8 +1,5 @@
 import { test, expect } from '@playwright/test'
 
-const TEST_EMAIL = process.env.E2E_TEST_EMAIL ?? 'test@dizpara.com'
-const TEST_PASSWORD = process.env.E2E_TEST_PASSWORD ?? 'Test@123456'
-
 test.describe('Autenticação', () => {
   test('exibe página de login', async ({ page }) => {
     await page.goto('/auth')

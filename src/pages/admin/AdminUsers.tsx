@@ -277,7 +277,7 @@ export default function AdminUsers() {
 }
 
 // Email regex coerente com o validador da Edge Function (admin-auth.ts isValidEmail)
-const EMAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 
 function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
   const [email, setEmail] = useState('')

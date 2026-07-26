@@ -48,7 +48,7 @@ export function extractDomain(input: string | null | undefined): string {
   s = s.split('?')[0]
   s = s.split('#')[0]
   s = s.split(':')[0]
-  if (!/^[a-z0-9.\-]{1,255}\.[a-z]{2,}/.test(s)) return ''
+  if (!/^[a-z0-9.-]{1,255}\.[a-z]{2,}/.test(s)) return ''
   return s
 }
 
@@ -143,7 +143,7 @@ function normalizeRole(role: string): FoundEmail['role'] {
   return 'unknown'
 }
 
-const EMAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 
 function emailsFromVcard(vcard: unknown): string[] {
   if (!Array.isArray(vcard)) return []

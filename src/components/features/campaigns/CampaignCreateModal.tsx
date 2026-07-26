@@ -873,7 +873,8 @@ export function CampaignCreateModal({
   function toggleLead(id: string) {
     setSelectedLeads(prev => {
       const next = new Set(prev)
-      next.has(id) ? next.delete(id) : next.add(id)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }
@@ -1289,18 +1290,14 @@ export function CampaignCreateModal({
           for (const [idxStr, media] of Object.entries(seqStepMedia)) {
             const idx = Number(idxStr)
             if (!media?.file) continue
-            try {
-              const ext = media.file.name.split('.').pop() ?? 'bin'
-              const path = `${org!.id}/step-${idx}-${Date.now()}.${ext}`
-              const { error: uploadErr } = await supabase.storage
-                .from('campaign-media')
-                .upload(path, media.file, { contentType: media.file.type, upsert: false })
-              if (uploadErr) throw new Error(`Erro ao enviar mídia do step ${idx + 1}: ${uploadErr.message}`)
-              const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
-              stepMediaUrls[idx] = { url: publicUrl, type: media.type }
-            } catch (uploadErr) {
-              throw uploadErr
-            }
+            const ext = media.file.name.split('.').pop() ?? 'bin'
+            const path = `${org!.id}/step-${idx}-${Date.now()}.${ext}`
+            const { error: uploadErr } = await supabase.storage
+              .from('campaign-media')
+              .upload(path, media.file, { contentType: media.file.type, upsert: false })
+            if (uploadErr) throw new Error(`Erro ao enviar mídia do step ${idx + 1}: ${uploadErr.message}`)
+            const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
+            stepMediaUrls[idx] = { url: publicUrl, type: media.type }
           }
 
           // Monta o novo conjunto de steps — preserva media_url existente se não houver novo upload
@@ -1402,18 +1399,14 @@ export function CampaignCreateModal({
           for (const [idxStr, media] of Object.entries(seqStepMedia)) {
             const idx = Number(idxStr)
             if (!media?.file) continue
-            try {
-              const ext = media.file.name.split('.').pop() ?? 'bin'
-              const path = `${org!.id}/step-${idx}-${Date.now()}.${ext}`
-              const { error: uploadErr } = await supabase.storage
-                .from('campaign-media')
-                .upload(path, media.file, { contentType: media.file.type, upsert: false })
-              if (uploadErr) throw new Error(`Erro ao enviar mídia do step ${idx + 1}: ${uploadErr.message}`)
-              const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
-              stepMediaUrls[idx] = { url: publicUrl, type: media.type }
-            } catch (uploadErr) {
-              throw uploadErr
-            }
+            const ext = media.file.name.split('.').pop() ?? 'bin'
+            const path = `${org!.id}/step-${idx}-${Date.now()}.${ext}`
+            const { error: uploadErr } = await supabase.storage
+              .from('campaign-media')
+              .upload(path, media.file, { contentType: media.file.type, upsert: false })
+            if (uploadErr) throw new Error(`Erro ao enviar mídia do step ${idx + 1}: ${uploadErr.message}`)
+            const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
+            stepMediaUrls[idx] = { url: publicUrl, type: media.type }
           }
 
           // Pre-validate multi-instance entries before any DB writes

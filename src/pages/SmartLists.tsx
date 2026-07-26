@@ -65,7 +65,10 @@ function applyFilters(
   query: ReturnType<typeof supabase['from']>,
   rules: SmartListRule[],
 ): ReturnType<typeof supabase['from']> {
-  // deno-lint-ignore no-explicit-any
+  // Mesmo motivo de src/lib/leadFilters.ts: o tipo do builder encadeado do
+  // Supabase muda a cada .eq()/.ilike()/.is() — any é o escape hatch já
+  // usado aqui, coberto pelo retorno tipado ReturnType<typeof supabase['from']>.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let q = query as any
   for (const rule of rules) {
     const { field, op, value } = rule

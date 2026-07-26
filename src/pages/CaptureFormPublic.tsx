@@ -275,7 +275,7 @@ function FieldInput({
           value={value}
           autoFocus={autoFocus}
           placeholder={field.placeholder}
-          onChange={e => onChange(e.target.value.replace(/[^0-9.,\-]/g, ''))}
+          onChange={e => onChange(e.target.value.replace(/[^0-9.,-]/g, ''))}
           className={base}
         />
       )

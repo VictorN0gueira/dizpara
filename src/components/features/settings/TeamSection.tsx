@@ -96,6 +96,9 @@ export function TeamSection() {
   useEffect(() => { loadTeam() }, [loadTeam])
 
   async function savePermissions(memberId: string, permissions: Partial<Record<PermissionKey, boolean>>) {
+    // update_member_permissions existe no banco mas não está no Database
+    // gerado (src/types/database.ts) — mesmo padrão de Settings.tsx (profiles.niche).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { error } = await (supabase.rpc as any)('update_member_permissions', {
       p_member_id: memberId,
       p_permissions: permissions,
