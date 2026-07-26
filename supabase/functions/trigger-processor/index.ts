@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
+import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -869,67 +870,13 @@ async function actionAiQualifyLead(
   // Lead qualificado: PODE ser descartado se mandar sinal negativo forte — não bloqueia.
   if (lead.status === 'descartado' || lead.status === 'vendido') return
 
-  // P3 — Rate limiting de IA: máximo 500 qualificações por org por dia.
-  // Evita bill shock quando uma instância WhatsApp recebe flood de mensagens.
-  // Quota segura: RPC SECURITY DEFINER lê o limite do plano direto no banco.
-  // O limite NUNCA vem de parâmetro externo — impossível de burlar via HTTP/SQL.
-  const { data: quotaData, error: quotaErr } = await supabase.rpc('increment_ai_quota', {
-    p_org_id: lead.org_id,
-  })
-  if (quotaErr) {
-    console.error(`[ai_qualify_lead] quota RPC erro — abortando: ${quotaErr.message}`)
+  // Cota reservada ANTES de qualquer chamada paga (Fase 7.3) — nunca depois.
+  // Notificações de 80%/100% (e o e-mail de esgotamento) são disparadas
+  // dentro do helper — nunca duplicar essa lógica aqui de novo.
+  const quota = await checkAndConsumeAiQuota(supabase, lead.org_id)
+  if (!quota.ok) {
+    console.warn(`[ai_qualify_lead] quota bloqueou — org=${lead.org_id} reason=${quota.reason} count=${quota.count}/${quota.limit}`)
     return
-  }
-  const quota = quotaData as { ok: boolean; count: number; limit: number; plan: string; reason?: string; notify_80?: boolean; notify_100?: boolean; from_extras?: boolean; extra_remaining?: number } | null
-  if (!quota || !quota.ok) {
-    const reason = quota?.reason ?? 'quota_exceeded'
-    console.warn(`[ai_qualify_lead] quota bloqueou — org=${lead.org_id} reason=${reason} count=${quota?.count}/${quota?.limit}`)
-
-    // Notifica quando plano semanal esgota pela primeira vez (sem extras disponíveis)
-    if (quota?.notify_100) {
-      const { error: notif100Err } = await supabase.from('notifications').insert({
-        org_id: lead.org_id,
-        title: '🚫 Cota de IA esgotada esta semana',
-        body: `Você atingiu o limite semanal de ${quota.limit} qualificações automáticas (plano ${quota.plan}). Compre qualificações extras ou aguarde a próxima segunda-feira.`,
-        type: 'warning',
-        link: '/billing?section=ai-quota',
-      })
-      if (notif100Err) console.warn('[ai_qualify_lead] notif cota 100% falhou:', notif100Err.message)
-
-      // Email com CTA direto para comprar pack de qualificações — 1× por semana (flag notify_100 garante)
-      const supabaseUrl = SUPABASE_URL
-      const serviceKey  = SUPABASE_SERVICE_ROLE_KEY
-      const internalToken = INTERNAL_FUNCTION_TOKEN
-      fetch(`${supabaseUrl}/functions/v1/send-transactional-email`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${serviceKey}`,
-          'X-Internal-Token': internalToken,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          type: 'ai_quota_exhausted',
-          org_id: lead.org_id,
-          weekly_limit: quota.limit,
-          plan: quota.plan,
-        }),
-        signal: AbortSignal.timeout(10_000),
-      }).catch((e: unknown) => console.error('[ai_qualify_lead] email ai_quota_exhausted erro:', e))
-    }
-    return
-  }
-
-  // Notifica ao cruzar 80% (apenas uma vez por semana)
-  if (quota.notify_80) {
-    const remaining = quota.limit - quota.count
-    const { error: notif80Err } = await supabase.from('notifications').insert({
-      org_id: lead.org_id,
-      title: '⚠️ Cota de IA em 80%',
-      body: `Você usou ${quota.count} de ${quota.limit} qualificações desta semana (plano ${quota.plan}). Restam apenas ${remaining}. Considere fazer upgrade para aumentar o limite.`,
-      type: 'info',
-      link: '/pipeline',
-    })
-    if (notif80Err) console.warn('[ai_qualify_lead] notif cota 80% falhou:', notif80Err.message)
   }
 
   // Sem API key configurada: log silencioso, não quebra o fluxo
