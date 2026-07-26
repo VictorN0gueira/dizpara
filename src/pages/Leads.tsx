@@ -38,7 +38,8 @@ import { applyLeadFilters, type LeadFilters } from '@/lib/leadFilters'
 import { resolveSmartList } from '@/pages/SmartLists'
 import { downloadLeadsCsv } from '@/lib/leadsExport'
 import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
-import { rdapLookup, pickAutoApply, isDotBrDomain, type FoundEmail } from '@/lib/rdap'
+import { useLeadEnrichmentActions } from '@/hooks/useLeadEnrichmentActions'
+import { AmbiguousEmailPickerDialog } from '@/components/features/leads/AmbiguousEmailPickerDialog'
 import { useOrg } from '@/contexts/OrgContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -1048,125 +1049,6 @@ export default function LeadsPage() {
     onError: (e: Error) => toast.error('Erro ao salvar smart list: ' + e.message),
   })
 
-  // Fase 4.1 — "Buscar e-mails dos selecionados", grátis (RDAP direto do
-  // navegador, sem custo de IA). Reusa pickAutoApply — quando ambíguo (2+
-  // candidatos), antes o lead ficava sem email pra sempre (useAutoEnrichLeadData
-  // já roda isso passivamente pros leads visíveis, mas descarta ambíguos em
-  // silêncio). Aqui a ambiguidade vira uma escolha manual em vez de descarte.
-  const [findingEmails, setFindingEmails] = useState(false)
-  const [ambiguousEmailQueue, setAmbiguousEmailQueue] = useState<
-    { lead: DbLead; candidates: FoundEmail[]; chosen: string | null }[]
-  >([])
-
-  async function bulkFindEmails() {
-    const targets = leads.filter(l => selected.has(l.id) && !l.email && isDotBrDomain(l.website))
-    if (targets.length === 0) {
-      toast.info('Nenhum lead selecionado sem e-mail com site .br.')
-      return
-    }
-    setFindingEmails(true)
-    const ambiguous: { lead: DbLead; candidates: FoundEmail[]; chosen: string | null }[] = []
-    let applied = 0
-    try {
-      for (const lead of targets) {
-        const result = await rdapLookup(lead.website ?? '')
-        if (!result.supported || result.emails.length === 0) {
-          await new Promise(r => setTimeout(r, 600))
-          continue
-        }
-        const pick = pickAutoApply(result.emails)
-        if (pick) {
-          const { error } = await supabase.from('leads').update({ email: pick.address, email_source: 'rdap' }).eq('id', lead.id).is('email', null)
-          if (!error) applied++
-        } else {
-          ambiguous.push({ lead, candidates: result.emails, chosen: null })
-        }
-        // Mesmo throttle de useAutoEnrichLeadData.ts — educado com o registro.br.
-        await new Promise(r => setTimeout(r, 600))
-      }
-    } finally {
-      setFindingEmails(false)
-    }
-    if (applied > 0) invalidateLeads(qc)
-    if (ambiguous.length > 0) setAmbiguousEmailQueue(ambiguous)
-    toast.success(
-      `${applied} e-mail${applied !== 1 ? 's' : ''} aplicado${applied !== 1 ? 's' : ''} automaticamente` +
-      (ambiguous.length > 0 ? `, ${ambiguous.length} aguardando sua escolha.` : '.'),
-    )
-  }
-
-  // "Descobrir CNPJ" — grátis via RDAP (mesma fonte do e-mail), pra dar
-  // sentido ao "Enriquecer CNPJ" abaixo: leads do Google Maps nunca vêm com
-  // CNPJ, mas o titular de um domínio .br frequentemente é a própria empresa
-  // (o RDAP expõe o CNPJ em texto pleno pra titulares PJ). Sem ambiguidade
-  // — um domínio tem no máximo um titular — então aplica direto, sem picker.
-  const [findingCnpjRdap, setFindingCnpjRdap] = useState(false)
-
-  async function bulkFindCnpj() {
-    const targets = leads.filter(l => selected.has(l.id) && !l.cnpj && isDotBrDomain(l.website))
-    if (targets.length === 0) {
-      toast.info('Nenhum lead selecionado sem CNPJ com site .br.')
-      return
-    }
-    setFindingCnpjRdap(true)
-    let applied = 0
-    try {
-      for (const lead of targets) {
-        const result = await rdapLookup(lead.website ?? '')
-        if (result.supported && result.cnpj) {
-          const { error } = await supabase.from('leads').update({ cnpj: result.cnpj }).eq('id', lead.id).is('cnpj', null)
-          if (!error) applied++
-        }
-        // Mesmo throttle de useAutoEnrichLeadData.ts — educado com o registro.br.
-        await new Promise(r => setTimeout(r, 600))
-      }
-    } finally {
-      setFindingCnpjRdap(false)
-    }
-    if (applied > 0) invalidateLeads(qc)
-    toast.success(`${applied} CNPJ${applied !== 1 ? 's' : ''} descoberto${applied !== 1 ? 's' : ''} via RDAP (grátis).`)
-  }
-
-  // Fase 4.1 — "CNPJ em massa". enrich-lead-cnpj tem rate limit real de
-  // 10/min POR ORG (enrich-lead-cnpj/index.ts, RPC check_rate_limit) — ou
-  // seja, ~6s por lead. Uma fila sequencial com esse intervalo, não um loop
-  // sem espera, senão os leads depois do 10º todos voltam 429.
-  const CNPJ_RATE_LIMIT_DELAY_MS = 6_500
-  const [cnpjProgress, setCnpjProgress] = useState<{ done: number; total: number } | null>(null)
-
-  async function bulkEnrichCnpj() {
-    const targets = leads.filter(l => selected.has(l.id) && !!l.cnpj)
-    if (targets.length === 0) {
-      toast.info('Nenhum lead selecionado tem CNPJ cadastrado.')
-      return
-    }
-    setCnpjProgress({ done: 0, total: targets.length })
-    const { data: { session } } = await supabase.auth.getSession()
-    let okCount = 0
-    for (let i = 0; i < targets.length; i++) {
-      const lead = targets[i]
-      try {
-        const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/enrich-lead-cnpj`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${session?.access_token ?? ''}`,
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-          },
-          body: JSON.stringify({ lead_id: lead.id, cnpj: lead.cnpj }),
-        })
-        if (res.ok) okCount++
-      } catch {
-        // segue a fila — um erro de rede num lead não deve travar os demais
-      }
-      setCnpjProgress({ done: i + 1, total: targets.length })
-      if (i < targets.length - 1) await new Promise(r => setTimeout(r, CNPJ_RATE_LIMIT_DELAY_MS))
-    }
-    setCnpjProgress(null)
-    if (okCount > 0) { invalidateLeads(qc); invalidateSmartLists(qc) }
-    toast.success(`${okCount} de ${targets.length} CNPJs enriquecidos.`)
-  }
-
   // Fase 4.1 — "validar WhatsApp em massa". Hoje só rodava de dentro de uma
   // campanha (CampaignContactHealth.tsx) — o usuário só descobria número
   // inválido depois de montar o disparo. Mesmo endpoint, mesmo BATCH=100.
@@ -1185,49 +1067,22 @@ export default function LeadsPage() {
     enabled: !!org?.id,
     staleTime: 30_000,
   })
-  const [validatingWhatsApp, setValidatingWhatsApp] = useState(false)
 
-  async function bulkValidateWhatsApp() {
-    if (!connectedWaInstance) {
-      toast.error('Nenhuma instância de WhatsApp conectada. Conecte em Conexões.')
-      return
-    }
-    const targets = leads.filter(l => selected.has(l.id) && !!l.phone)
-    if (targets.length === 0) {
-      toast.info('Nenhum lead selecionado tem telefone.')
-      return
-    }
-    setValidatingWhatsApp(true)
-    const ids = targets.map(l => l.id)
-    const BATCH = 100
-    let checked = 0, valid = 0, invalid = 0
-    try {
-      const { data: { session } } = await supabase.auth.getSession()
-      for (let i = 0; i < ids.length; i += BATCH) {
-        const batch = ids.slice(i, i + BATCH)
-        const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/validate-whatsapp-numbers`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${session?.access_token ?? ''}`,
-          },
-          body: JSON.stringify({ instance_id: connectedWaInstance.id, lead_ids: batch }),
-        })
-        const json = await res.json().catch(() => ({}))
-        if (json?.error === 'validation_unavailable') {
-          toast.error('Validação de WhatsApp indisponível no momento.')
-          break
-        }
-        checked += json?.checked ?? 0
-        valid += json?.valid ?? 0
-        invalid += json?.invalid ?? 0
-      }
-    } finally {
-      setValidatingWhatsApp(false)
-    }
-    if (checked > 0) invalidateLeads(qc)
-    toast.success(`${checked} verificados — ${valid} válidos, ${invalid} inválidos.`)
-  }
+  // Fase 4.1 — ações de enriquecimento (buscar e-mail, CNPJ, WhatsApp),
+  // extraídas para o hook compartilhado com o Radar de Oportunidades.
+  const {
+    findingEmails, bulkFindEmails,
+    findingCnpjRdap, bulkFindCnpj,
+    cnpjProgress, bulkEnrichCnpj,
+    validatingWhatsApp, bulkValidateWhatsApp,
+    ambiguousEmailQueue, setAmbiguousEmailQueue, applyAmbiguousEmailPicks,
+  } = useLeadEnrichmentActions({
+    leads,
+    selected,
+    connectedWaInstanceId: connectedWaInstance?.id ?? null,
+    onEnriched: () => invalidateLeads(qc),
+    onCnpjEnriched: () => { invalidateLeads(qc); invalidateSmartLists(qc) },
+  })
 
   // Fase 4.2 — detecção de duplicados sem IA (telefone/site normalizados,
   // nome+cidade via pg_trgm — migration 291). Só detecção/visibilidade por
@@ -1360,19 +1215,6 @@ export default function LeadsPage() {
     }
     if (taggedInteressado + taggedSemInteresse + taggedDuvida > 0) invalidateLeads(qc)
     setClassifyResult({ processed, taggedInteressado, taggedSemInteresse, taggedDuvida, skippedNoReply, quotaExhausted, total: ids.length })
-  }
-
-  async function applyAmbiguousEmailPicks() {
-    const toApply = ambiguousEmailQueue.filter(item => item.chosen)
-    if (toApply.length === 0) { setAmbiguousEmailQueue([]); return }
-    let applied = 0
-    for (const item of toApply) {
-      const { error } = await supabase.from('leads').update({ email: item.chosen, email_source: 'rdap' }).eq('id', item.lead.id).is('email', null)
-      if (!error) applied++
-    }
-    setAmbiguousEmailQueue([])
-    if (applied > 0) invalidateLeads(qc)
-    toast.success(`${applied} e-mail${applied !== 1 ? 's' : ''} aplicado${applied !== 1 ? 's' : ''}.`)
   }
 
   const bulkTagMutation = useMutation({
@@ -2642,59 +2484,14 @@ export default function LeadsPage() {
         </Dialog>
       )}
 
-      {/* Fase 4.1 — picker de e-mail ambíguo. Antes esses leads ficavam sem
-          e-mail pra sempre (pickAutoApply recusa quando há 2+ candidatos
-          plausíveis) — aqui o usuário decide, sem custo de IA nenhum. */}
-      {ambiguousEmailQueue.length > 0 && (
-        <Dialog open onOpenChange={v => !v && setAmbiguousEmailQueue([])}>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Escolher e-mail ({ambiguousEmailQueue.length})</DialogTitle>
-            </DialogHeader>
-            <p className="text-xs text-muted-foreground -mt-2">
-              O RDAP encontrou mais de um e-mail plausível pra estes domínios — escolha o
-              certo pra cada lead, ou deixe em branco pra pular.
-            </p>
-            <div className="max-h-96 overflow-y-auto space-y-3 pr-1">
-              {ambiguousEmailQueue.map((item, idx) => (
-                <div key={item.lead.id} className="border rounded-xl p-3 space-y-1.5">
-                  <p className="text-sm font-semibold">{item.lead.name}</p>
-                  <p className="text-[11px] text-muted-foreground">{item.lead.website}</p>
-                  <div className="space-y-1">
-                    {item.candidates.map(c => (
-                      <label key={c.address} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="radio"
-                          name={`email-pick-${item.lead.id}`}
-                          checked={item.chosen === c.address}
-                          onChange={() => setAmbiguousEmailQueue(q => q.map((x, i) => i === idx ? { ...x, chosen: c.address } : x))}
-                        />
-                        <span className="font-mono">{c.address}</span>
-                        <span className="text-muted-foreground/60">({c.role})</span>
-                      </label>
-                    ))}
-                    <label className="flex items-center gap-2 text-xs cursor-pointer text-muted-foreground">
-                      <input
-                        type="radio"
-                        name={`email-pick-${item.lead.id}`}
-                        checked={item.chosen === null}
-                        onChange={() => setAmbiguousEmailQueue(q => q.map((x, i) => i === idx ? { ...x, chosen: null } : x))}
-                      />
-                      Pular este lead
-                    </label>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setAmbiguousEmailQueue([])}>Fechar sem aplicar</Button>
-              <Button onClick={applyAmbiguousEmailPicks}>
-                Aplicar {ambiguousEmailQueue.filter(i => i.chosen).length} escolhido{ambiguousEmailQueue.filter(i => i.chosen).length !== 1 ? 's' : ''}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
+      {/* Fase 4.1 — picker de e-mail ambíguo, componente compartilhado com o
+          Radar de Oportunidades (useLeadEnrichmentActions alimenta os dois). */}
+      <AmbiguousEmailPickerDialog
+        queue={ambiguousEmailQueue}
+        onChange={setAmbiguousEmailQueue}
+        onApply={applyAmbiguousEmailPicks}
+        onClose={() => setAmbiguousEmailQueue([])}
+      />
 
       {/* Fase 4.2 — resultado da detecção de duplicados */}
       {showDuplicates && (
