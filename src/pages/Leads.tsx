@@ -2001,11 +2001,11 @@ export default function LeadsPage() {
                       variant="outline"
                       size="sm"
                       className="h-7 text-xs"
-                      disabled={classifying}
+                      disabled={classifying || eligibleReplyCount === 0}
                       onClick={openClassifyConfirm}
                       title={eligibleReplyCount > 0
                         ? 'Classifica a intenção da última resposta de WhatsApp por IA — consome cota semanal'
-                        : 'Nenhum selecionado tem resposta de WhatsApp registrada — leads sem resposta são pulados sem gastar cota'}
+                        : 'Nenhum selecionado tem resposta de WhatsApp registrada'}
                     >
                       {classifying ? <CircleNotch size={13} className="animate-spin" /> : <ChatCircleText size={13} weight="fill" />}
                       {classifying ? 'Classificando…' : `Classificar respostas${eligibleReplyCount > 0 ? ` (${eligibleReplyCount})` : ''}`}
