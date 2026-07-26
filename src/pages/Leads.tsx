@@ -517,6 +517,22 @@ export default function LeadsPage() {
     [lastInteractionData],
   )
 
+  // Fase 2.4: indicador "respondeu · há Xh" — mesmo padrão de lote da 2.3.
+  const { data: lastWaReplyData } = useQuery<{ lead_id: string; last_reply_at: string }[]>({
+    queryKey: ['leads-last-whatsapp-reply', org?.id, leadIdsKey],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_leads_last_whatsapp_reply' as never, { p_lead_ids: leads.map(l => l.id) } as never)
+      if (error) throw error
+      return (data ?? []) as { lead_id: string; last_reply_at: string }[]
+    },
+    enabled: !!org?.id && leads.length > 0,
+    staleTime: 30_000,
+  })
+  const lastWaReplyByLead = useMemo(
+    () => new Map((lastWaReplyData ?? []).map(r => [r.lead_id, r.last_reply_at])),
+    [lastWaReplyData],
+  )
+
   // Realtime: invalida cache quando automações ou outros processos modificam leads
   // (tags adicionadas por gatilhos, score atualizado, status mudado, etc.)
   useEffect(() => {
@@ -1332,6 +1348,7 @@ export default function LeadsPage() {
                     selected={selected.has(lead.id)}
                     assignedMember={lead.assigned_to ? (teamMembersById.get(lead.assigned_to) ?? null) : null}
                     lastInteraction={lastInteractionByLead.get(lead.id) ?? null}
+                    respondedAt={lastWaReplyByLead.get(lead.id) ?? null}
                     onToggle={e => selectWithRange(lead.id, e.shiftKey, leads.map(l => l.id))}
                     onView={() => setViewingLead(lead)}
                     onEdit={() => setEditingLead(lead)}

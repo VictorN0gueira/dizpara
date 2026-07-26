@@ -194,6 +194,11 @@ export interface DbLead {
   unsubscribed_whatsapp: boolean
   unsubscribed_at: string | null
   unsubscribed_reason: 'opt_out' | 'hard_bounce' | 'spam_report' | 'manual' | null
+  // Pausa/sinalização automática de pedido de parada (migration 290, Fase 2.4)
+  contact_pause_at: string | null
+  contact_pause_reason: string | null
+  contact_flag_at: string | null
+  contact_flag_reason: string | null
   // CNPJ enrichment (migration 047)
   cnpj: string | null
   company_name: string | null

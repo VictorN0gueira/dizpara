@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -264,6 +265,41 @@ async function handleMessages(
       })
       if (optOutErr) console.error('[whatsapp-webhook] erro ao salvar msg opted-out:', optOutErr.message)
       continue
+    }
+
+    // ── Detecção determinística de pedido de parada (Fase 2.4) ──────────────
+    // Complementa o OPT_OUT exato acima (regex `^...$`) captando frases mais
+    // longas, erro de escrita e agressividade. NÃO substitui o opt-out
+    // definitivo — grava um estado de "pausa"/"sinalização" à parte, que o
+    // humano confirma ou descarta depois (LeadDetailModal). Nunca deixa uma
+    // falha aqui bloquear o processamento da mensagem em si.
+    try {
+      const signal = detectOptOutSignal(rawBody ?? '')
+      if (signal?.confidence === 'alta') {
+        await supabase.from('leads').update({
+          contact_pause_at: new Date().toISOString(),
+          contact_pause_reason: `${signal.category}: "${signal.matchedPhrase}"`,
+        }).eq('id', leadId)
+        const { data: pausedLead } = await supabase
+          .from('leads').select('name, org_id').eq('id', leadId).maybeSingle()
+        if (pausedLead) {
+          const { error: notifErr } = await supabase.from('notifications').insert({
+            org_id: pausedLead.org_id,
+            title: `⏸️ ${pausedLead.name} pode ter pedido pra parar`,
+            body: `Mensagem sinalizada (${signal.category}). Envio de WhatsApp pausado até confirmação.`,
+            type: 'warning',
+            link: `/leads?id=${leadId}`,
+          })
+          if (notifErr) console.warn('[opt-out-detection] notif falhou:', notifErr.message)
+        }
+      } else if (signal?.confidence === 'media') {
+        await supabase.from('leads').update({
+          contact_flag_at: new Date().toISOString(),
+          contact_flag_reason: `${signal.category}: "${signal.matchedPhrase}"`,
+        }).eq('id', leadId)
+      }
+    } catch (e) {
+      console.error('[opt-out-detection] falha na detecção (não bloqueia a mensagem):', e)
     }
 
     // Verifica se a última campanha enviada para este lead nesta instância é do tipo

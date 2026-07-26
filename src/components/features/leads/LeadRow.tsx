@@ -14,6 +14,7 @@ import {
   Trash,
   Eye,
   CursorClick,
+  ChatCircleDots,
 } from '@phosphor-icons/react'
 import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
 import { statusConfig } from '@/lib/leadStatusConfig'
@@ -65,6 +66,8 @@ interface LeadRowProps {
   assignedMember?: DbOrgMember | null
   /** Fase 2.3 — agregado de campaign_recipients, undefined enquanto carrega. */
   lastInteraction?: LeadLastInteraction | null
+  /** Fase 2.4 — timestamp da última resposta inbound no WhatsApp, se houver. */
+  respondedAt?: string | null
   /** Recebe o MouseEvent pra detectar shiftKey (seleção por intervalo). */
   onToggle: (e: MouseEvent) => void
   onView: () => void
@@ -77,6 +80,7 @@ function LeadRowImpl({
   lead,
   selected,
   lastInteraction,
+  respondedAt,
   assignedMember,
   onToggle,
   onView,
@@ -125,6 +129,15 @@ function LeadRowImpl({
           {lead.cnpj && (
             <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 flex-shrink-0 font-medium" title={`CNPJ: ${lead.cnpj}`}>
               CNPJ ✓
+            </span>
+          )}
+          {respondedAt && (
+            <span
+              className="text-[9px] px-1.5 py-0.5 rounded-md bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400 flex-shrink-0 font-medium flex items-center gap-0.5"
+              title={`Respondeu no WhatsApp em ${new Date(respondedAt).toLocaleString('pt-BR')}`}
+            >
+              <ChatCircleDots size={9} weight="fill" />
+              respondeu · {formatDistanceToNow(new Date(respondedAt), { locale: ptBR })}
             </span>
           )}
           {lead.source === 'manual' && (

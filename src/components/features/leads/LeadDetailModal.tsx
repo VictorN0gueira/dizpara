@@ -260,6 +260,58 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     staleTime: 5 * 60_000,
   })
 
+  // Fase 2.4 — thread read-only de respostas de WhatsApp. Só leitura: não há
+  // campo de digitação aqui de propósito (responder é sempre fora, via
+  // wa.me), pra não transformar o DizPara em um chat.
+  interface WhatsAppMessageRow {
+    id: string
+    direction: 'inbound' | 'outbound'
+    body: string
+    sent_at: string
+  }
+  const { data: waMessages = [], isLoading: loadingWaMessages } = useQuery<WhatsAppMessageRow[]>({
+    queryKey: ['lead-whatsapp-messages', lead.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('whatsapp_messages')
+        .select('id, direction, body, sent_at')
+        .eq('lead_id', lead.id)
+        .order('sent_at', { ascending: false })
+        .limit(20)
+      return (data ?? []) as WhatsAppMessageRow[]
+    },
+    enabled: !!lead.phone,
+    staleTime: 60_000,
+  })
+
+  // Confirma o sinal de pausa/sinalização como opt-out de verdade, ou descarta
+  // como engano — os dois lados do "revisar" que a detecção determinística
+  // (Fase 2.4) não decide sozinha.
+  const resolveContactSignalMutation = useMutation({
+    mutationFn: async (action: 'confirm' | 'dismiss') => {
+      const update = action === 'confirm'
+        ? {
+            unsubscribed_whatsapp: true,
+            unsubscribed_at: new Date().toISOString(),
+            unsubscribed_reason: 'opt_out' as const,
+            contact_pause_at: null, contact_pause_reason: null,
+            contact_flag_at: null, contact_flag_reason: null,
+          }
+        : {
+            contact_pause_at: null, contact_pause_reason: null,
+            contact_flag_at: null, contact_flag_reason: null,
+          }
+      const { error } = await supabase.from('leads').update(update).eq('id', lead.id)
+      if (error) throw error
+    },
+    onSuccess: (_d, action) => {
+      toast.success(action === 'confirm' ? 'Opt-out confirmado.' : 'Sinalização descartada.')
+      invalidateLeads(qc)
+      invalidateSmartLists(qc)
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
   const { data: groups = [], isLoading: loadingGroups } = useQuery<GroupRow[]>({
     queryKey: ['lead-groups-of', lead.id],
     queryFn: async () => {
@@ -809,6 +861,91 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     >
                       <ArrowCounterClockwise size={10} /> Reativar
                     </button>
+                  </div>
+                )}
+              </div>
+            </Section>
+          )}
+
+          {/* Sinal de pedido de parada (Fase 2.4) — detecção determinística,
+              distinta do opt-out definitivo acima. Pausa (alta confiança) já
+              bloqueia o envio de WhatsApp; sinalização (média confiança) só
+              avisa. As duas saídas são reais: confirmar vira opt-out de
+              verdade, "foi engano" limpa e volta ao normal. */}
+          {(lead.contact_pause_at || lead.contact_flag_at) && (
+            <Section title={lead.contact_pause_at ? 'Envio pausado — revisar' : 'Sinalizado para revisão'}>
+              <div className={`p-2.5 rounded-xl border space-y-2 ${
+                lead.contact_pause_at
+                  ? 'bg-amber-500/10 border-amber-500/30'
+                  : 'bg-muted/40 border-border'
+              }`}>
+                <p className="text-xs font-semibold">
+                  {lead.contact_pause_at
+                    ? 'Uma mensagem recebida parece pedir pra parar de enviar.'
+                    : 'Uma mensagem recebida parece negativa — vale conferir.'}
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  {lead.contact_pause_at ? lead.contact_pause_reason : lead.contact_flag_reason}
+                  {(lead.contact_pause_at ?? lead.contact_flag_at) &&
+                    ` · ${new Date((lead.contact_pause_at ?? lead.contact_flag_at)!).toLocaleString('pt-BR')}`}
+                </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => resolveContactSignalMutation.mutate('confirm')}
+                    disabled={resolveContactSignalMutation.isPending}
+                    className="text-[11px] font-semibold text-destructive hover:underline"
+                  >
+                    Confirmar opt-out
+                  </button>
+                  <button
+                    onClick={() => resolveContactSignalMutation.mutate('dismiss')}
+                    disabled={resolveContactSignalMutation.isPending}
+                    className="text-[11px] font-semibold text-brand-blue hover:underline"
+                  >
+                    Foi engano
+                  </button>
+                </div>
+              </div>
+            </Section>
+          )}
+
+          {/* Respostas de WhatsApp (Fase 2.4) — read-only de propósito, sem
+              campo de digitação: responder é sempre fora, via wa.me, pra não
+              virar chat dentro do sistema. */}
+          {lead.phone && (
+            <Section title="Respostas de WhatsApp">
+              <div className="space-y-2">
+                {isBrazilianMobile(lead.phone) && !lead.unsubscribed_whatsapp && (
+                  <a
+                    href={`https://wa.me/${toWaNumber(lead.phone)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-1.5 text-xs font-semibold text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-950/40 rounded-xl py-2 hover:bg-green-200 dark:hover:bg-green-900/50 transition-colors"
+                  >
+                    <WhatsappLogo size={14} weight="fill" /> Responder no WhatsApp
+                  </a>
+                )}
+                {loadingWaMessages ? (
+                  <div className="flex justify-center py-3"><CircleNotch size={16} className="animate-spin text-muted-foreground/40" /></div>
+                ) : waMessages.length === 0 ? (
+                  <p className="text-xs text-muted-foreground/60 text-center py-2">Nenhuma mensagem registrada ainda.</p>
+                ) : (
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 rounded-xl border p-2 bg-muted/20">
+                    {[...waMessages].reverse().map(m => (
+                      <div
+                        key={m.id}
+                        className={`text-xs rounded-lg px-2.5 py-1.5 max-w-[85%] ${
+                          m.direction === 'inbound'
+                            ? 'bg-background border mr-auto'
+                            : 'bg-brand-blue/10 text-brand-navy dark:text-blue-300 ml-auto'
+                        }`}
+                      >
+                        <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                        <p className="text-[9px] text-muted-foreground/60 mt-0.5">
+                          {new Date(m.sent_at).toLocaleString('pt-BR')}
+                        </p>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
