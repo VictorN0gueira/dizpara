@@ -478,7 +478,7 @@ export default function LeadsPage() {
   const [saveSmartListName, setSaveSmartListName] = useState('')
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey, hasEmailFilter, hasPhoneFilter, unsubEmailFilter, unsubWaFilter, sourceFilter, appliedSmartListId, smartListIds],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey, hasEmailFilter, hasPhoneFilter, noContactFilter, unsubEmailFilter, unsubWaFilter, sourceFilter, appliedSmartListId, smartListIds],
     queryFn: async () => {
       // Favoritos: retorna vazio imediatamente sem chamada ao banco
       if (favoriteFilter && userFavSet.size === 0) {
