@@ -191,6 +191,7 @@ Deno.serve(async (req: Request) => {
     let taggedPromising = 0, taggedWeak = 0, classifiedNeutral = 0, skippedInsufficientData = 0
     let quotaExhausted = false
     let quotaRemaining = 0
+    let quotaErrorReason: string | null = null
 
     for (const leadId of leadIds) {
       const { data: lead } = await supabase
@@ -240,6 +241,7 @@ Deno.serve(async (req: Request) => {
       if (!quota.ok) {
         quotaExhausted = true
         quotaRemaining = 0
+        quotaErrorReason = quota.reason ?? null
         break // para exatamente aqui — preserva o que já foi processado
       }
       quotaRemaining = Math.max(0, quota.limit - quota.count)
@@ -279,6 +281,7 @@ Deno.serve(async (req: Request) => {
       tagged_weak: taggedWeak,
       quota_exhausted: quotaExhausted,
       quota_remaining: quotaRemaining,
+      quota_error_reason: quotaErrorReason,
       results,
     }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
   } catch (err) {
