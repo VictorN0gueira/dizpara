@@ -12,6 +12,7 @@
 // nunca continua gastando ou perde o que já foi feito.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -233,10 +234,10 @@ Deno.serve(async (req: Request) => {
       }
 
       // Cota reservada ANTES da chamada à OpenAI (Fase 7.3) — nunca depois.
-      const { data: quotaData, error: quotaErr } = await sbService.rpc('increment_ai_quota', { p_org_id: profile.org_id })
-      if (quotaErr) { results.push({ lead_id: leadId, tag: null, error: 'quota_rpc_error' }); continue }
-      const quota = quotaData as { ok: boolean; count: number; limit: number } | null
-      if (!quota || !quota.ok) {
+      // Notificações de 80%/100% agora disparadas pelo helper — antes esta
+      // função nunca notificava o cliente ao esgotar a cota por essa via.
+      const quota = await checkAndConsumeAiQuota(sbService, profile.org_id)
+      if (!quota.ok) {
         quotaExhausted = true
         quotaRemaining = 0
         break // para exatamente aqui — preserva o que já foi processado
