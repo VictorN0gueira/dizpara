@@ -533,7 +533,7 @@ Deno.serve(async (req) => {
 
     const { data: org } = await supabase
       .from('organizations')
-      .select('leads_used, leads_limit, plan, leads_cycle_start, extra_leads, leads_storage_cap, leads_stored')
+      .select('leads_used, leads_limit, plan, leads_cycle_start, extra_leads, leads_storage_cap, leads_stored, storage_exhausted_notified_at')
       .eq('id', orgId).single()
     if (!org) throw new Error('Org not found')
 
@@ -547,6 +547,40 @@ Deno.serve(async (req) => {
     const storageStored = (org as { leads_stored?: number }).leads_stored ?? 0
     const storageRemaining = storageCap == null ? Infinity : Math.max(0, storageCap - storageStored)
     if (storageRemaining <= 0) {
+      // Notificação + e-mail com throttle de 24h — sem isso, uma org bloqueada
+      // por semanas (ex.: Radar rodando toda semana contra base cheia)
+      // receberia um aviso a cada tentativa. Zerado por purge_leads_bucket
+      // quando a org volta a caber no teto (migration 299).
+      const notifiedAt = (org as { storage_exhausted_notified_at?: string | null }).storage_exhausted_notified_at
+      const shouldNotify = !notifiedAt || (Date.now() - new Date(notifiedAt).getTime()) > 24 * 60 * 60 * 1000
+      if (shouldNotify) {
+        const svc = createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
+        svc.from('organizations').update({ storage_exhausted_notified_at: new Date().toISOString() }).eq('id', orgId)
+          .then(({ error }) => { if (error) console.error('[collect-leads] falha ao marcar throttle storage_exhausted:', error.message) })
+        svc.from('notifications').insert({
+          org_id: orgId,
+          title: '🚫 Base de leads no limite',
+          body: `A base de leads atingiu ${storageStored.toLocaleString('pt-BR')}/${(storageCap ?? 0).toLocaleString('pt-BR')} — novas capturas (incluindo o Radar) ficam pausadas até você liberar espaço ou fazer upgrade.`,
+          type: 'error',
+          link: '/leads',
+        }).then(({ error }) => { if (error) console.error('[collect-leads] falha ao notificar org sobre base esgotada:', error.message) })
+        fetch(`${SUPABASE_URL_ENV}/functions/v1/send-transactional-email`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            'X-Internal-Token': INTERNAL_FUNCTION_TOKEN,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            type: 'lead_storage_exhausted',
+            org_id: orgId,
+            leads_stored: storageStored,
+            storage_cap: storageCap,
+            plan: org.plan,
+          }),
+          signal: AbortSignal.timeout(10_000),
+        }).catch((e: unknown) => console.error('[collect-leads] email lead_storage_exhausted erro:', e))
+      }
       return new Response(JSON.stringify({
         error: 'Base de leads no limite do plano. Libere espaço ou faça upgrade antes de buscar novos leads.',
         storage_exhausted: true,

@@ -234,6 +234,7 @@ const plans = [
     badge: null,
     features: [
       { text: '200 leads capturados/mês via Google Maps', included: true },
+      { text: 'Base de até 1.500 leads guardados', included: true },
       { text: 'Radar de Oportunidades: 1 monitor', included: true },
       { text: '1 conta de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
@@ -263,6 +264,7 @@ const plans = [
     badge: null,
     features: [
       { text: '450 leads capturados/mês via Google Maps', included: true },
+      { text: 'Base de até 3.500 leads guardados', included: true },
       { text: 'Radar de Oportunidades: 3 monitores', included: true },
       { text: '1 conexão WhatsApp', included: true },
       { text: '50 campanhas de WhatsApp/mês', included: true },
@@ -301,6 +303,7 @@ const plans = [
       { text: 'IA qualifica leads no WhatsApp automaticamente', included: true },
       { text: 'Transcrição de áudio do WhatsApp', included: true },
       { text: '1.300 leads capturados/mês via Google Maps', included: true },
+      { text: 'Base de até 10.000 leads guardados', included: true },
       { text: 'Radar de Oportunidades: 10 monitores', included: true },
       { text: '3 conexões WhatsApp', included: true },
       { text: '150 campanhas de WhatsApp/mês', included: true },
@@ -324,6 +327,7 @@ const plans = [
 
 const tableFeatures = [
   { label: 'Leads capturados/mês', basico: '200', inicial: '450', pro: '1.300', business: 'Customizado' },
+  { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
   { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
   { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },

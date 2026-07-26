@@ -66,6 +66,8 @@ Deno.serve(async (req) => {
     switch (action) {
       case 'update_org_plan':         return withCors(await updateOrgPlan(ctx, payload))
       case 'update_org_leads':        return withCors(await updateOrgLeads(ctx, payload))
+      case 'update_org_storage_cap':  return withCors(await updateOrgStorageCap(ctx, payload))
+      case 'recount_leads_stored':    return withCors(await recountLeadsStored(ctx, payload))
       case 'create_user_org':         return withCors(await createUserOrg(ctx, payload))
       case 'suspend_org':             return withCors(await suspendOrg(ctx, payload))
       case 'unsuspend_org':           return withCors(await unsuspendOrg(ctx, payload))
@@ -202,6 +204,58 @@ async function updateOrgLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
     after,
   })
   return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+// Fase 5 — capacidade da base (eixo distinto de leads_limit/leads_used, nunca
+// reseta). null = ilimitado, deliberadamente nunca 0 por acidente: exige que o
+// admin mande explicitamente `unlimited: true` pra zerar o teto.
+async function updateOrgStorageCap(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
+
+  let newCap: number | null
+  if (p.unlimited === true) {
+    newCap = null
+  } else {
+    const n = Number(p.leads_storage_cap)
+    if (!Number.isFinite(n) || n < 0 || n > 10_000_000) {
+      return jsonResponse({ error: 'leads_storage_cap inválido (0 a 10.000.000, ou unlimited: true)' }, 400)
+    }
+    newCap = Math.floor(n)
+  }
+
+  const { data: before, error: bErr } = await ctx.adminClient
+    .from('organizations').select('id, name, leads_storage_cap, leads_stored').eq('id', orgId).maybeSingle()
+  if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: after, error: uErr } = await ctx.adminClient
+    .from('organizations')
+    .update({ leads_storage_cap: newCap })
+    .eq('id', orgId)
+    .select('id, name, leads_storage_cap, leads_stored')
+    .single()
+  if (uErr) throw uErr
+
+  const auditId = await auditLog(ctx, {
+    action: 'update_org_storage_cap',
+    target_org_id: orgId,
+    before,
+    after,
+  })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+// Recontagem manual do contador leads_stored (repara drift). Chama a mesma
+// função SECURITY DEFINER usada pelo cron noturno (migration 293/294) — é
+// full-table (todas as orgs), então é seguro rodar via admin a qualquer momento.
+async function recountLeadsStored(ctx: Awaited<ReturnType<typeof requireAdmin>>, _p: Record<string, unknown>) {
+  const { error } = await ctx.adminClient.rpc('recount_leads_stored_all')
+  if (error) throw error
+  const auditId = await auditLog(ctx, {
+    action: 'recount_leads_stored',
+    metadata: { triggered_by: 'admin_manual' },
+  })
+  return jsonResponse({ ok: true, audit_id: auditId })
 }
 
 async function createUserOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {

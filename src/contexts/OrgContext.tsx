@@ -33,8 +33,8 @@ const FLOW_AUTOMATIONS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, p
 const WHATSAPP_CAMPAIGN_LIMITS: Record<Plan, number> = { basico: 0, inicial: 50, pro: 150, business: 250 }
 // Capacidade da BASE de leads (quantos leads a org GUARDA ao mesmo tempo —
 // nunca reseta, eixo distinto de leadsLimit/leadsUsed que é a captura por
-// ciclo). Manter em sync com leads_storage_cap_for_plan() na migration 293.
-const STORAGE_CAP_LIMITS: Record<Plan, number> = { basico: 2000, inicial: 4500, pro: 13000, business: 50000 }
+// ciclo). Manter em sync com leads_storage_cap_for_plan() (migration 293, valores atuais na 298).
+export const STORAGE_CAP_LIMITS: Record<Plan, number> = { basico: 1500, inicial: 3500, pro: 10000, business: 25000 }
 
 const CYCLE_DAYS = 30
 

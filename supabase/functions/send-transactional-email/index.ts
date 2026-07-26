@@ -22,6 +22,7 @@ import {
   aiTopupPurchaseTemplate,
   aiQuotaExhaustedTemplate,
   whatsappCampaignQuotaExhaustedTemplate,
+  leadStorageExhaustedTemplate,
   accountSuspendedTemplate,
   accountReactivatedTemplate,
 } from '../_shared/transactional-templates.ts'
@@ -44,7 +45,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'lead_storage_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated'
 
 interface Payload {
   type: EmailType
@@ -63,6 +64,9 @@ interface Payload {
   weekly_limit?: number
   // WhatsApp campaign quota specific
   monthly_limit?: number
+  // Lead storage (base) quota specific
+  leads_stored?: number
+  storage_cap?: number
   // Cleanup warning specific
   cleanup_date?: string
   // Cancellation specific
@@ -105,7 +109,7 @@ Deno.serve(async (req) => {
   if (!type || !org_id) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
@@ -234,6 +238,17 @@ Deno.serve(async (req) => {
       rendered = whatsappCampaignQuotaExhaustedTemplate({
         userName,
         monthlyLimit: body.monthly_limit ?? 0,
+        plan: plan ?? 'inicial',
+      })
+      break
+    case 'lead_storage_exhausted':
+      if (body.leads_stored == null || body.storage_cap == null) {
+        return jsonResponse({ error: 'lead_storage_exhausted requer leads_stored e storage_cap' }, 400)
+      }
+      rendered = leadStorageExhaustedTemplate({
+        userName,
+        leadsStored: body.leads_stored,
+        storageCap: body.storage_cap,
         plan: plan ?? 'inicial',
       })
       break

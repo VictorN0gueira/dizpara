@@ -7,6 +7,7 @@ import {
   CreditCard, Users, Lightning, Warning, Trash, ArrowsClockwise,
   WhatsappLogo, EnvelopeSimple, WifiHigh, WifiSlash, QrCode, SmileyXEyes,
   GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain, Plus, Eye, EyeSlash,
+  Database,
 } from '@phosphor-icons/react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { supabase } from '@/lib/supabase'
@@ -32,6 +33,8 @@ interface OrgDetail {
   leads_used: number
   leads_limit: number
   leads_cycle_start: string | null
+  leads_storage_cap: number | null
+  leads_stored: number
   whatsapp_campaigns_used: number
   whatsapp_campaign_limit: number
   whatsapp_campaign_cycle_start: string | null
@@ -116,6 +119,9 @@ export default function AdminOrgDetail() {
   const [newLimit, setNewLimit] = useState('')
   const [editLeads, setEditLeads] = useState(false)
   const [leadsLimitInput, setLeadsLimitInput] = useState('')
+  const [editStorageCap, setEditStorageCap] = useState(false)
+  const [storageCapInput, setStorageCapInput] = useState('')
+  const [storageCapUnlimited, setStorageCapUnlimited] = useState(false)
   const [editWhatsappCampaigns, setEditWhatsappCampaigns] = useState(false)
   const [whatsappCampaignLimitInput, setWhatsappCampaignLimitInput] = useState('')
   const [editName, setEditName] = useState(false)
@@ -131,7 +137,7 @@ export default function AdminOrgDetail() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('organizations')
-        .select('id, name, slug, plan, leads_used, leads_limit, leads_cycle_start, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, created_at')
+        .select('id, name, slug, plan, leads_used, leads_limit, leads_cycle_start, leads_storage_cap, leads_stored, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, created_at')
         .eq('id', orgId)
         .maybeSingle()
       if (error) throw error
@@ -272,6 +278,27 @@ export default function AdminOrgDetail() {
       invalidate()
       setEditLeads(false)
     },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const storageCapMutation = useMutation({
+    mutationFn: () => {
+      if (storageCapUnlimited) return adminCall('update_org_storage_cap', { org_id: orgId, unlimited: true })
+      const n = Number(storageCapInput)
+      if (!Number.isFinite(n) || n < 0) throw new Error('Capacidade da base inválida')
+      return adminCall('update_org_storage_cap', { org_id: orgId, leads_storage_cap: n })
+    },
+    onSuccess: () => {
+      toast.success('Capacidade da base atualizada')
+      invalidate()
+      setEditStorageCap(false)
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const recountStorageMutation = useMutation({
+    mutationFn: () => adminCall('recount_leads_stored', { org_id: orgId }),
+    onSuccess: () => { toast.success('Contador recalculado (todas as orgs)'); invalidate() },
     onError: (e: Error) => toast.error(e.message),
   })
 
@@ -448,6 +475,9 @@ export default function AdminOrgDetail() {
   }
 
   const percent = org.leads_limit > 0 ? Math.min(100, Math.round((org.leads_used / org.leads_limit) * 100)) : 0
+  const storagePercent = org.leads_storage_cap != null && org.leads_storage_cap > 0
+    ? Math.min(100, Math.round((org.leads_stored / org.leads_storage_cap) * 100))
+    : 0
   const whatsappCampaignPercent = org.whatsapp_campaign_limit > 0
     ? Math.min(100, Math.round((org.whatsapp_campaigns_used / org.whatsapp_campaign_limit) * 100))
     : 0
@@ -637,6 +667,73 @@ export default function AdminOrgDetail() {
               <Button size="sm" variant="outline" onClick={() => { setEditLeads(true); setLeadsLimitInput(String(org.leads_limit)) }}>
                 <PencilSimple size={12} /> Ajustar
               </Button>
+            )}
+          </div>
+
+          {/* Base de leads (capacidade — eixo distinto do limite mensal acima: nunca reseta) */}
+          <div className="px-6 py-4 flex items-center gap-4 border-t">
+            <Database size={18} className="text-muted-foreground" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold">Base de leads (capacidade)</p>
+              <p className="text-xs text-muted-foreground">
+                {org.leads_stored.toLocaleString('pt-BR')} guardados de{' '}
+                {org.leads_storage_cap != null ? `${org.leads_storage_cap.toLocaleString('pt-BR')} (${storagePercent}%)` : 'ilimitado'}
+              </p>
+              {org.leads_storage_cap != null && (
+                <div className="h-1.5 bg-muted rounded-full overflow-hidden mt-2 max-w-xs">
+                  <div className={`h-full ${storagePercent > 90 ? 'bg-red-500' : storagePercent > 70 ? 'bg-amber-500' : 'bg-brand-cyan'}`} style={{ width: `${storagePercent}%` }} />
+                </div>
+              )}
+            </div>
+            {editStorageCap ? (
+              <div className="flex items-center gap-2">
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={storageCapUnlimited}
+                    onChange={e => setStorageCapUnlimited(e.target.checked)}
+                  />
+                  Ilimitado
+                </label>
+                {!storageCapUnlimited && (
+                  <Input
+                    type="number"
+                    min={0}
+                    value={storageCapInput}
+                    onChange={e => setStorageCapInput(e.target.value)}
+                    className="h-9 w-32"
+                  />
+                )}
+                <Button size="sm" onClick={() => storageCapMutation.mutate()} disabled={storageCapMutation.isPending || (!storageCapUnlimited && !storageCapInput.trim())}>
+                  {storageCapMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
+                  Salvar
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setEditStorageCap(false)}>Cancelar</Button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm" variant="outline"
+                  onClick={() => recountStorageMutation.mutate()}
+                  disabled={recountStorageMutation.isPending}
+                  title="Recalcula leads_stored de todas as orgs (repara drift)"
+                >
+                  {recountStorageMutation.isPending
+                    ? <CircleNotch size={12} className="animate-spin" />
+                    : <ArrowsClockwise size={12} />}
+                  Recontar
+                </Button>
+                <Button
+                  size="sm" variant="outline"
+                  onClick={() => {
+                    setEditStorageCap(true)
+                    setStorageCapUnlimited(org.leads_storage_cap == null)
+                    setStorageCapInput(org.leads_storage_cap != null ? String(org.leads_storage_cap) : '')
+                  }}
+                >
+                  <PencilSimple size={12} /> Ajustar
+                </Button>
+              </div>
             )}
           </div>
 

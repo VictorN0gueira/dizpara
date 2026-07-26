@@ -61,6 +61,16 @@ const PLAN_WHATSAPP_CAMPAIGNS: Record<string, string> = {
   business: '250',
 }
 
+// Capacidade da BASE de leads (estoque — nunca reseta, eixo distinto de
+// PLAN_LEADS que é captura por ciclo). Mesmos valores de
+// src/contexts/OrgContext.tsx STORAGE_CAP_LIMITS e migration 298 — manter em sincronia.
+const PLAN_STORAGE_CAP: Record<string, string> = {
+  basico: '1.500',
+  inicial: '3.500',
+  pro: '10.000',
+  business: '25.000',
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -399,6 +409,7 @@ export function planChangeTemplate(opts: {
   const toWhatsappCampaigns = PLAN_WHATSAPP_CAMPAIGNS[opts.toPlan] ?? '—'
   const fromWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.fromPlan] ?? 0
   const toWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.toPlan] ?? 0
+  const toStorageCap = PLAN_STORAGE_CAP[opts.toPlan] ?? '—'
   const gainedWhatsappGroups = fromWhatsappLimit === 0 && toWhatsappLimit > 0
     ? ` Você também já pode disparar <strong>${toWhatsappCampaigns} campanhas de WhatsApp por mês</strong>, incluindo campanhas para grupos de WhatsApp.`
     : ''
@@ -409,13 +420,13 @@ export function planChangeTemplate(opts: {
     ? `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
         <tr><td style="padding:14px 18px">
           <p style="margin:0;color:#166534;font-size:13px;font-weight:700">✓ Novos recursos já liberados</p>
-          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp, contas de e-mail, <strong>monitores do Radar de Oportunidades</strong> e <strong>Fluxos PLUS (${toFlows} fluxos)</strong> foram ampliados conforme o plano ${toLabel}.${gainedWhatsappGroups}</p>
+          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp, contas de e-mail, <strong>monitores do Radar de Oportunidades</strong> e <strong>Fluxos PLUS (${toFlows} fluxos)</strong> foram ampliados conforme o plano ${toLabel}. Sua <strong>base de leads</strong> também passa a guardar até <strong>${toStorageCap}</strong>.${gainedWhatsappGroups}</p>
         </td></tr>
        </table>`
     : `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
         <tr><td style="padding:14px 18px">
           <p style="margin:0;color:#92400e;font-size:13px;font-weight:700">Atenção aos novos limites</p>
-          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo. <strong>Fluxos PLUS: você passa a ter ${toFlows} fluxo(s) — os excedentes foram pausados automaticamente</strong> e podem ser reativados ao fazer upgrade.${lostWhatsappGroups} Seus dados continuam preservados.</p>
+          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo. Sua <strong>base de leads</strong> passa a ter capacidade de <strong>${toStorageCap}</strong> — se você já tiver mais leads guardados que isso, nenhum lead é apagado: só a criação de leads novos fica pausada até você liberar espaço ou fazer upgrade. <strong>Fluxos PLUS: você passa a ter ${toFlows} fluxo(s) — os excedentes foram pausados automaticamente</strong> e podem ser reativados ao fazer upgrade.${lostWhatsappGroups} Seus dados continuam preservados.</p>
         </td></tr>
        </table>`
 
@@ -658,6 +669,50 @@ export function whatsappCampaignQuotaExhaustedTemplate(opts: {
       bodyHtml: body,
       ctaLabel: 'Ver planos',
       ctaUrl: `${APP_URL}/billing`,
+      accent: 'amber',
+    }),
+  }
+}
+
+// ─── 6b. BASE DE LEADS NO LIMITE (capacidade — eixo distinto da cota de
+// captura acima: nunca reseta, só libera apagando leads ou fazendo upgrade) ──
+export function leadStorageExhaustedTemplate(opts: {
+  userName: string
+  leadsStored: number
+  storageCap: number
+  plan: string
+}): { subject: string; html: string } {
+  const storedLabel = opts.leadsStored.toLocaleString('pt-BR')
+  const capLabel = opts.storageCap.toLocaleString('pt-BR')
+  const planLabel = escapeHtml(PLAN_LABELS[opts.plan] ?? opts.plan)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Sua <strong>base de leads</strong> atingiu o limite do plano — novas capturas (importação, CSV, Google Sheets, formulário público, Radar, Google Maps) ficam pausadas até você liberar espaço.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3c7;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#92400e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Base de leads no limite</p>
+        <p style="margin:0;color:#78350f;font-size:18px;font-weight:800">${storedLabel}/${capLabel} leads guardados</p>
+        <p style="margin:8px 0 0;color:#92400e;font-size:13px">Plano ${planLabel} · Este limite nunca reseta — é diferente da cota mensal de captura</p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0 0 16px;font-size:14px">
+      Nenhum lead foi apagado e nada dos seus dados está em risco — você continua podendo ver, editar, exportar e usar em campanha todos os leads já capturados. Só a <strong>criação de leads novos</strong> fica pausada.
+    </p>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:14px">
+      Pra voltar a capturar, libere espaço apagando leads que não usa mais (arquivados do Radar, descartados, sem contato) em Leads → Liberar espaço, ou faça upgrade de plano pra aumentar a capacidade da base.
+    </p>
+  `
+
+  return {
+    subject: `🚫 Base de leads no limite — capturas pausadas`,
+    html: wrap({
+      preheader: `Sua base tem ${storedLabel} de ${capLabel} leads guardados. Libere espaço ou faça upgrade para voltar a capturar.`,
+      heading: `Base de leads no limite`,
+      bodyHtml: body,
+      ctaLabel: 'Liberar espaço agora',
+      ctaUrl: `${APP_URL}/leads`,
       accent: 'amber',
     }),
   }

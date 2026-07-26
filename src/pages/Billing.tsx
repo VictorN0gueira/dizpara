@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
-import { useOrg } from '@/contexts/OrgContext'
+import { useOrg, STORAGE_CAP_LIMITS } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
 import { IntegrationHub } from '@/components/fx/IntegrationHub'
 import {
@@ -36,6 +36,7 @@ import {
   CircleNotch,
   Lock,
   ChatsCircle,
+  Database,
 } from '@phosphor-icons/react'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -109,6 +110,7 @@ const plans: Plan[] = [
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '200 leads/mês via Google Maps' },
+      { icon: Database, text: 'Base de até 1.500 leads guardados' },
       { icon: Broadcast, text: 'Radar de Oportunidades: 1 monitor' },
       { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
@@ -141,6 +143,7 @@ const plans: Plan[] = [
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '450 leads/mês via Google Maps' },
+      { icon: Database, text: 'Base de até 3.500 leads guardados' },
       { icon: Broadcast, text: 'Radar de Oportunidades: 3 monitores' },
       { icon: WhatsappLogo, text: '1 conexão WhatsApp' },
       { icon: MegaphoneSimple, text: '50 campanhas de WhatsApp/mês' },
@@ -182,6 +185,7 @@ const plans: Plan[] = [
       { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
       { icon: Sparkle, text: 'Transcrição de áudio do WhatsApp' },
       { icon: MapPin, text: '1.300 leads/mês via Google Maps' },
+      { icon: Database, text: 'Base de até 10.000 leads guardados' },
       { icon: Broadcast, text: 'Radar de Oportunidades: 10 monitores' },
       { icon: WhatsappLogo, text: '3 conexões WhatsApp' },
       { icon: MegaphoneSimple, text: '150 campanhas de WhatsApp/mês' },
@@ -212,6 +216,7 @@ const plans: Plan[] = [
     cta: 'Falar com vendas',
     features: [
       { icon: MapPin, text: 'Volume customizado de leads' },
+      { icon: Database, text: 'Base de até 25.000 leads guardados' },
       { icon: Broadcast, text: 'Radar de Oportunidades ilimitado' },
       { icon: EnvelopeSimple, text: 'Contas de e-mail conforme demanda' },
       { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
@@ -236,6 +241,7 @@ const plans: Plan[] = [
 
 const tableRows = [
   { label: 'Leads/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: 'Customizado' },
+  { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
   { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
   { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
@@ -627,10 +633,12 @@ export default function BillingPage() {
     org, subscription, leadsUsed, leadsLimit, extraLeads, effectiveLeadsLimit,
     leadsPercent, plan, graceDaysLeft, refetch, extraAiQualifications,
     whatsappCampaignsUsed, whatsappCampaignLimit,
+    leadsStored, leadsStorageCap, storagePercent, isOverStorageCap,
   } = useOrg()
   const [showTable, setShowTable] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [canceling, setCanceling] = useState(false)
+  const [downgradeConfirm, setDowngradeConfirm] = useState<{ pid: string; planKey: string } | null>(null)
   const [reactivating, setReactivating] = useState(false)
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [portalLoading, setPortalLoading] = useState(false)
@@ -1040,6 +1048,30 @@ export default function BillingPage() {
                     style={{ width: `${leadsPercent}%`, background: ringColor }}
                   />
                 </div>
+
+                {leadsStorageCap != null && (
+                  <div className="pt-1 mt-1 border-t border-border/60">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-muted-foreground font-medium flex items-center gap-1">
+                        <Database size={11} /> Base de leads
+                      </span>
+                      <span className={`text-xs font-bold tabular-nums ${isOverStorageCap ? 'text-red-600 dark:text-red-400' : ''}`}>
+                        {leadsStored.toLocaleString('pt-BR')} / {leadsStorageCap.toLocaleString('pt-BR')}
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-muted rounded-full overflow-hidden mt-1.5">
+                      <div
+                        className="h-full rounded-full transition-all duration-700"
+                        style={{ width: `${storagePercent}%`, background: isOverStorageCap ? '#ef4444' : storagePercent > 80 ? '#f59e0b' : '#09C0E0' }}
+                      />
+                    </div>
+                    {isOverStorageCap && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
+                        Base no limite — capturas novas pausadas até liberar espaço ou upgrade.
+                      </p>
+                    )}
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -1233,6 +1265,10 @@ export default function BillingPage() {
                       onClick={() => {
                         if (checkoutLoading) return
                         const pid = billingPeriod === 'annual' && p.annualPriceId ? p.annualPriceId : p.priceId
+                        if (hasActiveSub && !isUpgradeTo) {
+                          setDowngradeConfirm({ pid, planKey: p.key })
+                          return
+                        }
                         hasActiveSub ? changePlan(pid, setCheckoutLoading) : redirectToCheckout(pid, 'subscription', undefined, setCheckoutLoading)
                       }}
                       disabled={checkoutLoading}
@@ -1616,6 +1652,89 @@ export default function BillingPage() {
           </div>
         </div>
       )}
+
+      {/* ── Modal de confirmação de downgrade ── */}
+      {downgradeConfirm && (() => {
+        const targetPlan = plans.find(pl => pl.key === downgradeConfirm.planKey)
+        const targetStorageCap = STORAGE_CAP_LIMITS[downgradeConfirm.planKey as keyof typeof STORAGE_CAP_LIMITS]
+        const willExceedStorage = leadsStored > targetStorageCap
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+              onClick={() => !checkoutLoading && setDowngradeConfirm(null)}
+            />
+            <div className="relative bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl max-w-md w-full p-6 animate-fade-in">
+              <div className="flex items-start justify-between mb-5">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-amber-100 dark:bg-amber-900/50">
+                    <Warning size={20} weight="fill" className="text-amber-500" />
+                  </div>
+                  <h3 className="font-bold text-foreground text-lg">Confirmar downgrade</h3>
+                </div>
+                <button
+                  onClick={() => !checkoutLoading && setDowngradeConfirm(null)}
+                  className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-muted"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <p className="text-sm text-muted-foreground mb-4">
+                Você está mudando para o plano <strong className="text-foreground">{targetPlan?.name}</strong>.
+                Nenhum dado é apagado — seus leads continuam visíveis, editáveis e exportáveis.
+              </p>
+
+              <div className="space-y-2.5 mb-5">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 bg-amber-100 dark:bg-amber-900/50">
+                    <Warning size={8} weight="bold" className="text-amber-500" />
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Base de leads passa a ter capacidade de <strong className="text-foreground">{targetStorageCap.toLocaleString('pt-BR')}</strong>
+                    {willExceedStorage && (
+                      <> — você tem <strong className="text-foreground">{leadsStored.toLocaleString('pt-BR')}</strong> guardados hoje, acima do novo teto. Nenhum lead será apagado: só a captura de leads novos fica pausada até você apagar o suficiente ou voltar de plano.</>
+                    )}
+                  </p>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 bg-green-100 dark:bg-green-900/50">
+                    <Check size={8} weight="bold" className="text-green-500" />
+                  </div>
+                  <p className="text-sm text-muted-foreground">Cobrança ajustada — downgrade gera crédito proporcional na próxima fatura.</p>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 bg-green-100 dark:bg-green-900/50">
+                    <Check size={8} weight="bold" className="text-green-500" />
+                  </div>
+                  <p className="text-sm text-muted-foreground">Recursos exclusivos do plano atual (se houver) ficam indisponíveis até fazer upgrade novamente.</p>
+                </div>
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setDowngradeConfirm(null)}
+                  disabled={checkoutLoading}
+                  className="flex-1 h-11 rounded-xl border border-border text-sm font-bold text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                >
+                  Manter plano atual
+                </button>
+                <button
+                  onClick={async () => {
+                    await changePlan(downgradeConfirm.pid, setCheckoutLoading)
+                    setDowngradeConfirm(null)
+                  }}
+                  disabled={checkoutLoading}
+                  className="flex-1 h-11 rounded-xl text-sm font-bold text-white transition-all disabled:opacity-60"
+                  style={{ background: checkoutLoading ? '#9ca3af' : 'linear-gradient(135deg, #f59e0b, #d97706)' }}
+                >
+                  {checkoutLoading ? 'Alterando...' : 'Confirmar downgrade'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

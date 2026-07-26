@@ -215,6 +215,7 @@ export default function RadarPage() {
     org, plan, monitorLimit,
     leadsUsed, extraLeads, effectiveLeadsLimit, leadsRemaining,
     isOverLeadsLimit, isNearLeadsLimit, daysUntilReset,
+    isOverStorageCap, isNearStorageCap,
   } = useOrg()
   const { user } = useAuth()
   const qc = useQueryClient()
@@ -721,6 +722,28 @@ export default function RadarPage() {
               Restam <strong>{leadsRemaining.toLocaleString('pt-BR')}</strong> — o Radar também consome dessa cota a cada varredura.
               {' '}<a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a>.
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Base de leads (capacidade de armazenamento) no limite — as oportunidades
+          arquivadas aqui contam pra base, mesmo não aparecendo em /leads. */}
+      {(isOverStorageCap || isNearStorageCap) && (
+        <div className={`flex items-start gap-3 p-3 rounded-xl text-sm mb-4 ${isOverStorageCap ? 'bg-destructive/5 border-2 border-destructive/40' : 'bg-amber-500/8 border border-amber-500/30'}`}>
+          <Warning size={15} weight="fill" className={`flex-shrink-0 mt-0.5 ${isOverStorageCap ? 'text-destructive' : 'text-amber-600'}`} />
+          <div className="flex-1 min-w-0">
+            <p className={`text-xs ${isOverStorageCap ? 'text-destructive font-semibold' : 'text-amber-700'}`}>
+              {isOverStorageCap
+                ? 'Sua base de leads está no limite do plano — capturas novas (incluindo o Radar) ficam pausadas até liberar espaço.'
+                : 'Sua base de leads está perto do limite do plano.'}
+              {' '}As oportunidades <strong>arquivadas</strong> aqui no Radar ocupam a base mesmo sem aparecer em Leads.
+            </p>
+            <a
+              href="/leads?purge=radar_arquivado"
+              className={`inline-block mt-1.5 text-xs font-bold underline ${isOverStorageCap ? 'text-destructive' : 'text-amber-700'}`}
+            >
+              Esvaziar arquivados →
+            </a>
           </div>
         </div>
       )}

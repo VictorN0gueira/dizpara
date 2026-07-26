@@ -671,6 +671,21 @@ export default function LeadsPage() {
     setPurgePreview(data as { total: number; sample: { id: string; name: string; created_at: string }[] })
   }
 
+  // Deep link vindo do Radar ("Esvaziar arquivados") — abre o modal já no
+  // bucket certo, com preview carregado, e limpa o parâmetro da URL.
+  useEffect(() => {
+    const purgeParam = urlParams.get('purge')
+    if (!purgeParam) return
+    if (PURGE_BUCKETS.some(b => b.key === purgeParam)) {
+      setShowLiberarEspaco(true)
+      openPurgePreview(purgeParam)
+    }
+    const next = new URLSearchParams(urlParams)
+    next.delete('purge')
+    setUrlParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   async function confirmPurge() {
     if (!purgeBucket || !purgePreview) return
     if (purgePreview.total >= PURGE_TYPED_CONFIRM_THRESHOLD && purgeConfirmText.trim() !== String(purgePreview.total)) {

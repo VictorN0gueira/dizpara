@@ -34,6 +34,8 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   adjust_whatsapp_campaign_limit: { label: 'Ajustou cota WA', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
   reset_whatsapp_campaign_quota:  { label: 'Resetou cota WA', color: 'bg-violet-500/10 text-violet-500 border-violet-500/30' },
   grant_refund_exception: { label: 'Concedeu reembolso extra', color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
+  update_org_storage_cap: { label: 'Ajustou base de leads', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  recount_leads_stored:   { label: 'Recontou base de leads', color: 'bg-violet-500/10 text-violet-500 border-violet-500/30' },
 }
 
 const PAGE_SIZE = 50
