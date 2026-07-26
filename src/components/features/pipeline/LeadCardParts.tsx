@@ -56,13 +56,17 @@ export function LeadContactInfo({ lead }: { lead: { city: string | null; state: 
   )
 }
 
-// Tags que o qualificador de IA escreve (supabase/functions/trigger-processor/index.ts) —
-// strings fixas, NUNCA alterar aqui. O valor é só um rótulo amigável pro tooltip.
+// Tags que o qualificador de IA escreve (supabase/functions/trigger-processor/index.ts,
+// supabase/functions/qualify-leads-manual/index.ts) — strings fixas, NUNCA
+// alterar aqui. O valor é só um rótulo amigável pro tooltip.
 export const AI_TAG_META: Record<string, string> = {
   'qualificado-ia': 'Qualificado pela IA',
   'descartado-ia': 'Descartado pela IA',
   'bot-detectado': 'Bot detectado pela IA',
   'lead-suspeito-ia': 'Suspeito segundo a IA',
+  // Fase 4.3 — qualificação de PERFIL sob demanda (não muda status, só tag+nota)
+  'perfil-promissor-ia': 'Perfil promissor (IA)',
+  'perfil-fraco-ia': 'Perfil fraco (IA)',
 }
 
 export function AiQualifierBadge({ tags }: { tags: string[] }) {
