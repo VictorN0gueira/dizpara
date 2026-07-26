@@ -142,15 +142,16 @@ function NotificationBell() {
 
   const unreadCount = notifications.filter(n => !n.read).length
 
-  // Marcar todas como lidas ao abrir
-  useEffect(() => {
-    if (!open || unreadCount === 0 || !org?.id) return
-    supabase.from('notifications')
-      .update({ read: true })
-      .eq('org_id', org.id)
-      .eq('read', false)
-      .then(() => qc.invalidateQueries({ queryKey: ['notifications', org.id] }))
-  }, [open, unreadCount, org?.id, qc])
+  // Fase 6: abrir o sino NÃO marca nada como lido — isso apagava o rastro de
+  // não-lidas antes do usuário sequer ver a lista. Marcar é sempre uma ação
+  // explícita: clicar num item específico ou "Marcar todas" abaixo.
+  const markOneMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from('notifications').update({ read: true }).eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications', org?.id] }),
+  })
 
   // Realtime: nova notificação chega → atualiza lista + toast
   useEffect(() => {
@@ -237,6 +238,7 @@ function NotificationBell() {
                   key={n.id}
                   className={`w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-muted/50 transition-colors ${!n.read ? 'bg-brand-blue/3' : ''}`}
                   onClick={() => {
+                    if (!n.read) markOneMutation.mutate(n.id)
                     if (n.link) { navigate(n.link); setOpen(false) }
                   }}
                 >
@@ -268,11 +270,14 @@ function NotificationBell() {
           )}
         </div>
 
-        {notifications.length > 0 && (
-          <div className="px-4 py-2 border-t border-border/60 flex items-center justify-between gap-2">
-            <p className="text-[10px] text-muted-foreground">
-              {notifications.length} {notifications.length === 1 ? 'notificação' : 'notificações'}
-            </p>
+        <div className="px-4 py-2 border-t border-border/60 flex items-center justify-between gap-2">
+          <button
+            className="text-[11px] font-semibold text-brand-blue hover:text-brand-navy transition-colors"
+            onClick={() => { navigate('/notifications'); setOpen(false) }}
+          >
+            Ver todas as notificações
+          </button>
+          {notifications.length > 0 && (
             <button
               className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-destructive transition-colors"
               onClick={async () => {
@@ -287,8 +292,8 @@ function NotificationBell() {
               <Trash size={11} />
               Limpar todas
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   )

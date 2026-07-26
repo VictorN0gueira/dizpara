@@ -437,6 +437,7 @@ export interface DbNotification {
   type: NotificationType
   read: boolean
   link: string | null
+  category: string | null
   metadata: Record<string, unknown> | null
   created_at: string
 }

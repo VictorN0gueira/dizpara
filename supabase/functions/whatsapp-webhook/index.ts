@@ -289,6 +289,8 @@ async function handleMessages(
             body: `Mensagem sinalizada (${signal.category}). Envio de WhatsApp pausado até confirmação.`,
             type: 'warning',
             link: `/leads?id=${leadId}`,
+            category: 'leads',
+            metadata: { action_kind: 'confirm_optout', lead_id: leadId },
           })
           if (notifErr) console.warn('[opt-out-detection] notif falhou:', notifErr.message)
         }

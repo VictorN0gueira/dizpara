@@ -151,6 +151,7 @@ const CampaignDetailPage = lazy(() => import('@/pages/CampaignDetail'))
 const ConnectionsPage = lazy(() => import('@/pages/Connections'))
 const BillingPage = lazy(() => import('@/pages/Billing'))
 const SettingsPage = lazy(() => import('@/pages/Settings'))
+const NotificationsPage = lazy(() => import('@/pages/Notifications'))
 const CalendarPage = lazy(() => import('@/pages/CalendarPage'))
 const LeadGroupsPage = lazy(() => import('@/pages/LeadGroups'))
 const LeadGroupDetailPage = lazy(() => import('@/pages/LeadGroupDetail'))
@@ -281,6 +282,7 @@ export default function App() {
           <Route path="/connections" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_connections"><ConnectionsPage /></PermissionRoute></Suspense>} />
           <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_billing"><BillingPage /></PermissionRoute></Suspense>} />
           <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />
+          <Route path="/notifications" element={<Suspense fallback={<PageLoadingFallback />}><NotificationsPage /></Suspense>} />
           <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_automations"><AutomationsPage /></PermissionRoute></Suspense>} />
           <Route path="/forms" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_forms"><FormsPage /></PermissionRoute></Suspense>} />
 
