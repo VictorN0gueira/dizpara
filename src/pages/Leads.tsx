@@ -1007,8 +1007,16 @@ export default function LeadsPage() {
       if (stateFilter) rules.push({ field: 'state', op: 'eq', value: stateFilter })
       if (sourceFilter) rules.push({ field: 'source', op: 'eq', value: sourceFilter })
       if (minScore > 0) rules.push({ field: 'lead_score', op: 'gte', value: String(minScore) })
-      if (hasEmailFilter) rules.push({ field: 'has_email', op: 'eq', value: 'true' })
-      if (hasPhoneFilter) rules.push({ field: 'has_phone', op: 'eq', value: 'true' })
+      if (noContactFilter) {
+        // resolveSmartList (SmartLists.tsx:91-98) já trata value !== 'true'
+        // como o caso "ausente" (email/phone IS NULL) — nenhuma mudança
+        // necessária em SmartLists.tsx.
+        rules.push({ field: 'has_email', op: 'eq', value: 'false' })
+        rules.push({ field: 'has_phone', op: 'eq', value: 'false' })
+      } else {
+        if (hasEmailFilter) rules.push({ field: 'has_email', op: 'eq', value: 'true' })
+        if (hasPhoneFilter) rules.push({ field: 'has_phone', op: 'eq', value: 'true' })
+      }
       if (unsubEmailFilter) rules.push({ field: 'unsubscribed_email', op: 'eq', value: 'true' })
       if (unsubWaFilter) rules.push({ field: 'unsubscribed_whatsapp', op: 'eq', value: 'true' })
 
