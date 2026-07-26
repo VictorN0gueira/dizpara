@@ -46,7 +46,7 @@ export function useLeadEnrichmentActions({
   async function bulkFindEmails() {
     const targets = leads.filter(l => selected.has(l.id) && !l.email && isDotBrDomain(l.website))
     if (targets.length === 0) {
-      toast.info('Nenhum selecionado sem e-mail com site .br.')
+      toast.info('Nenhum lead selecionado sem e-mail com site .br.')
       return
     }
     setFindingEmails(true)
@@ -87,7 +87,7 @@ export function useLeadEnrichmentActions({
   async function bulkFindCnpj() {
     const targets = leads.filter(l => selected.has(l.id) && !l.cnpj && isDotBrDomain(l.website))
     if (targets.length === 0) {
-      toast.info('Nenhum selecionado sem CNPJ com site .br.')
+      toast.info('Nenhum lead selecionado sem CNPJ com site .br.')
       return
     }
     setFindingCnpjRdap(true)
@@ -117,7 +117,7 @@ export function useLeadEnrichmentActions({
   async function bulkEnrichCnpj() {
     const targets = leads.filter(l => selected.has(l.id) && !!l.cnpj)
     if (targets.length === 0) {
-      toast.info('Nenhum selecionado tem CNPJ cadastrado.')
+      toast.info('Nenhum lead selecionado tem CNPJ cadastrado.')
       return
     }
     setCnpjProgress({ done: 0, total: targets.length })
@@ -158,7 +158,7 @@ export function useLeadEnrichmentActions({
     }
     const targets = leads.filter(l => selected.has(l.id) && !!l.phone)
     if (targets.length === 0) {
-      toast.info('Nenhum selecionado tem telefone.')
+      toast.info('Nenhum lead selecionado tem telefone.')
       return
     }
     setValidatingWhatsApp(true)
