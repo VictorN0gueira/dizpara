@@ -17,7 +17,7 @@ import { importLeadsBatch } from './importLeadsBatch'
 // Extraído de Leads.tsx (Fase 1.2 do plano de melhorias) — comportamento
 // idêntico, só movido pra arquivo próprio.
 export function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const { org } = useOrg()
+  const { org, isOverStorageCap, isNearStorageCap } = useOrg()
   const [rows, setRows] = useState<CsvRow[]>([])
   const [fileName, setFileName] = useState('')
   const [detectedDelimiter, setDetectedDelimiter] = useState<string | null>(null)
@@ -85,7 +85,16 @@ export function CsvImportModal({ onClose, onSuccess }: { onClose: () => void; on
               <CheckCircle size={40} weight="fill" className="mx-auto text-green-500" />
               <div>
                 <p className="font-bold text-lg">{done.inserted} leads importados</p>
-                {done.skipped > 0 && <p className="text-sm text-muted-foreground">{done.skipped} ignorados (erro ou duplicata)</p>}
+                {done.skipped > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    {done.skipped} ignorados (erro ou duplicata{(isOverStorageCap || isNearStorageCap) ? ' — ou a base de leads pode ter atingido o limite' : ''})
+                  </p>
+                )}
+                {isOverStorageCap && done.skipped > 0 && (
+                  <p className="text-xs text-amber-600 dark:text-amber-400">
+                    Sua base de leads está no limite do plano. Libere espaço ou faça upgrade pra importar o restante.
+                  </p>
+                )}
               </div>
               <Button onClick={onClose}>Fechar</Button>
             </div>

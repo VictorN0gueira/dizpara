@@ -168,7 +168,10 @@ function SortDropdown({ value, onChange }: { value: string; onChange: (v: 'recen
 }
 
 export default function LeadsPage() {
-  const { org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg, isAdmin, hasPermission } = useOrg()
+  const {
+    org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg, isAdmin, hasPermission,
+    leadsStored, leadsStorageCap, storagePercent, isOverStorageCap, isNearStorageCap,
+  } = useOrg()
   const { user } = useAuth()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
@@ -626,6 +629,71 @@ export default function LeadsPage() {
     },
     enabled: !!org?.id,
   })
+
+  // Fase 5.4 — desdobramento Radar pendente/arquivado pro card de "Base de
+  // leads": esses leads contam pro teto de capacidade mas nunca aparecem
+  // nesta lista, então sem isso o usuário fica "cheio" sem entender por quê.
+  const { data: radarBreakdown } = useQuery<{ pendente: number; arquivado: number }>({
+    queryKey: ['leads-radar-breakdown', org?.id],
+    queryFn: async () => {
+      const [pendenteRes, arquivadoRes] = await Promise.all([
+        supabase.from('leads').select('*', { count: 'exact', head: true }).eq('org_id', org!.id).eq('radar_status', 'pendente'),
+        supabase.from('leads').select('*', { count: 'exact', head: true }).eq('org_id', org!.id).eq('radar_status', 'arquivado'),
+      ])
+      return { pendente: pendenteRes.count ?? 0, arquivado: arquivadoRes.count ?? 0 }
+    },
+    enabled: !!org?.id,
+    staleTime: 30_000,
+  })
+
+  // Fase 5.3 — "Liberar espaço": preview + purga por bucket, sempre acionado
+  // pelo usuário, nunca automático. Volumes altos exigem confirmação digitada
+  // (Fase 7.6 — purga em massa é irreversível).
+  const PURGE_BUCKETS: { key: string; label: string; description: string }[] = [
+    { key: 'radar_arquivado', label: 'Arquivados do Radar', description: 'Oportunidades do Radar que você arquivou — não aparecem em Leads.' },
+    { key: 'descartado', label: 'Descartados', description: 'Leads marcados como descartados no pipeline.' },
+    { key: 'sem_contato', label: 'Sem telefone e sem e-mail', description: 'Leads sem nenhuma forma de contato registrada.' },
+    { key: 'antigo_sem_contato', label: 'Antigos e nunca contatados', description: 'Mais de 12 meses na base, sem campanha enviada nem resposta de WhatsApp.' },
+  ]
+  const [showLiberarEspaco, setShowLiberarEspaco] = useState(false)
+  const [purgeBucket, setPurgeBucket] = useState<string | null>(null)
+  const [purgePreview, setPurgePreview] = useState<{ total: number; sample: { id: string; name: string; created_at: string }[] } | null>(null)
+  const [purgeConfirmText, setPurgeConfirmText] = useState('')
+  const [purging, setPurging] = useState(false)
+  const PURGE_TYPED_CONFIRM_THRESHOLD = 50 // acima disso, exige digitar a contagem
+
+  async function openPurgePreview(bucket: string) {
+    setPurgeBucket(bucket)
+    setPurgeConfirmText('')
+    setPurgePreview(null)
+    const { data, error } = await supabase.rpc('preview_leads_purge_bucket' as never, { p_bucket: bucket } as never)
+    if (error) { toast.error('Erro ao pré-visualizar'); setPurgeBucket(null); return }
+    setPurgePreview(data as { total: number; sample: { id: string; name: string; created_at: string }[] })
+  }
+
+  async function confirmPurge() {
+    if (!purgeBucket || !purgePreview) return
+    if (purgePreview.total >= PURGE_TYPED_CONFIRM_THRESHOLD && purgeConfirmText.trim() !== String(purgePreview.total)) {
+      toast.error(`Digite exatamente "${purgePreview.total}" para confirmar.`)
+      return
+    }
+    setPurging(true)
+    try {
+      const { data, error } = await supabase.rpc('purge_leads_bucket' as never, { p_bucket: purgeBucket } as never)
+      if (error) throw error
+      toast.success(`${data as number} lead${(data as number) !== 1 ? 's' : ''} apagado${(data as number) !== 1 ? 's' : ''}.`)
+      invalidateLeads(qc)
+      qc.invalidateQueries({ queryKey: ['leads-radar-breakdown', org?.id] })
+      refetchOrg()
+      setPurgeBucket(null)
+      setPurgePreview(null)
+      setPurgeConfirmText('')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao liberar espaço')
+    } finally {
+      setPurging(false)
+    }
+  }
 
   // is_favorite agora é virtual: baseado nos favoritos pessoais do usuário (lead_favorites)
   const leads = useMemo(
@@ -1384,15 +1452,30 @@ export default function LeadsPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setShowImport(true)}>
+          <Button
+            variant="outline"
+            onClick={() => setShowImport(true)}
+            disabled={isOverStorageCap}
+            title={isOverStorageCap ? 'Base de leads no limite — libere espaço ou faça upgrade pra importar mais' : undefined}
+          >
             <UploadSimple size={16} weight="bold" />
             Importar CSV
           </Button>
-          <Button variant="outline" onClick={() => setShowGSheetsImport(true)} title="Importar do Google Sheets">
+          <Button
+            variant="outline"
+            onClick={() => setShowGSheetsImport(true)}
+            disabled={isOverStorageCap}
+            title={isOverStorageCap ? 'Base de leads no limite — libere espaço ou faça upgrade pra importar mais' : 'Importar do Google Sheets'}
+          >
             <GoogleLogo size={16} weight="fill" className="text-[#EA4335]" />
             Google Sheets
           </Button>
-          <Button variant="outline" onClick={() => setShowCreate(true)}>
+          <Button
+            variant="outline"
+            onClick={() => setShowCreate(true)}
+            disabled={isOverStorageCap}
+            title={isOverStorageCap ? 'Base de leads no limite — libere espaço ou faça upgrade pra adicionar mais' : undefined}
+          >
             <Plus size={16} weight="bold" />
             Adicionar manual
           </Button>
@@ -1400,7 +1483,12 @@ export default function LeadsPage() {
             <UsersThree size={16} />
             Detectar duplicados
           </Button>
-          <Button onClick={() => setShowSearch(true)} className="btn-shimmer">
+          <Button
+            onClick={() => setShowSearch(true)}
+            className="btn-shimmer"
+            disabled={isOverStorageCap}
+            title={isOverStorageCap ? 'Base de leads no limite — libere espaço ou faça upgrade pra buscar mais' : undefined}
+          >
             <MagnifyingGlass size={16} weight="bold" />
             Buscar no Maps
           </Button>
@@ -1437,6 +1525,52 @@ export default function LeadsPage() {
           </span>
         </div>
       </div>
+
+      {/* Fase 5 — capacidade da BASE de leads (eixo "estoque", nunca reseta —
+          distinto da cota de captura acima). Radar pendente/arquivado conta
+          pro teto mas é invisível nesta tela, então o desdobramento é
+          obrigatório aqui — senão o usuário fica cheio sem entender por quê. */}
+      {leadsStorageCap != null && (
+        <div className="relative rounded-xl border overflow-hidden">
+          <div className={`absolute top-0 left-0 right-0 h-0.5 ${isOverStorageCap ? 'bg-destructive' : isNearStorageCap ? 'bg-amber-400' : 'bg-brand-navy'}`} />
+          <div className="p-4 flex items-center gap-4">
+            <div className="w-9 h-9 rounded-lg bg-brand-navy/10 flex items-center justify-center flex-shrink-0">
+              <Buildings size={17} className="text-brand-navy" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-sm font-medium">Base de leads</span>
+                <span className="text-sm font-bold tabular-nums">
+                  {leadsStored.toLocaleString('pt-BR')}
+                  <span className="text-muted-foreground font-normal"> / {leadsStorageCap.toLocaleString('pt-BR')}</span>
+                </span>
+              </div>
+              <Progress
+                value={storagePercent}
+                className={`h-2 ${isOverStorageCap ? '[&>div]:bg-destructive' : isNearStorageCap ? '[&>div]:bg-amber-500' : '[&>div]:bg-brand-navy'}`}
+              />
+              {(radarBreakdown && (radarBreakdown.pendente > 0 || radarBreakdown.arquivado > 0)) && (
+                <p className="text-[11px] text-muted-foreground mt-1.5">
+                  Inclui {radarBreakdown.pendente} do Radar pendentes e {radarBreakdown.arquivado} arquivados — não aparecem nesta lista, mas ocupam a base.
+                </p>
+              )}
+              {isOverStorageCap && (
+                <p className="text-xs text-destructive mt-1.5 flex items-center gap-1">
+                  🚫 Base no limite — novos leads não serão criados até você liberar espaço ou fazer upgrade. Nenhum lead existente foi apagado.
+                </p>
+              )}
+              {isNearStorageCap && !isOverStorageCap && (
+                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1.5">
+                  ⚠️ Base perto do limite — considere liberar espaço ou fazer upgrade.
+                </p>
+              )}
+            </div>
+            <Button variant="outline" size="sm" className="h-7 text-xs flex-shrink-0" onClick={() => setShowLiberarEspaco(true)}>
+              Liberar espaço
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Filters + Table */}
       <div className="bg-card border rounded-2xl overflow-hidden">
@@ -2619,6 +2753,89 @@ export default function LeadsPage() {
                 <Button onClick={() => setClassifyResult(null)}>Fechar</Button>
               </DialogFooter>
             )}
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Fase 5.3/7.6 — "Liberar espaço": lista de buckets → preview → purga
+          com confirmação digitada pra volumes altos. Nunca apaga sem o
+          usuário ver exatamente o quê e confirmar. */}
+      {showLiberarEspaco && (
+        <Dialog open onOpenChange={v => { if (!v) { setShowLiberarEspaco(false); setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText('') } }}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Liberar espaço na base de leads</DialogTitle>
+            </DialogHeader>
+            {!purgeBucket ? (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  Escolha um grupo pra ver exatamente quais leads seriam apagados antes de confirmar. Nada é apagado nesta etapa.
+                </p>
+                {PURGE_BUCKETS.map(b => (
+                  <button
+                    key={b.key}
+                    onClick={() => openPurgePreview(b.key)}
+                    className="w-full text-left p-3 rounded-xl border hover:bg-muted transition-colors"
+                  >
+                    <p className="text-sm font-medium">{b.label}</p>
+                    <p className="text-xs text-muted-foreground">{b.description}</p>
+                  </button>
+                ))}
+              </div>
+            ) : !purgePreview ? (
+              <div className="py-6 flex items-center justify-center text-sm text-muted-foreground">
+                <CircleNotch size={16} className="animate-spin mr-2" /> Carregando pré-visualização...
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm">
+                  <strong>{purgePreview.total}</strong> lead{purgePreview.total !== 1 ? 's' : ''} ser{purgePreview.total !== 1 ? 'ão' : 'á'} apagado{purgePreview.total !== 1 ? 's' : ''} permanentemente — {PURGE_BUCKETS.find(b => b.key === purgeBucket)?.label}.
+                </p>
+                {purgePreview.total === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhum lead corresponde a este grupo agora.</p>
+                ) : (
+                  <div className="rounded-lg border max-h-48 overflow-y-auto">
+                    {purgePreview.sample.map(s => (
+                      <div key={s.id} className="px-3 py-1.5 text-xs border-b last:border-b-0 flex items-center justify-between">
+                        <span className="truncate">{s.name}</span>
+                        <span className="text-muted-foreground flex-shrink-0 ml-2">{new Date(s.created_at).toLocaleDateString('pt-BR')}</span>
+                      </div>
+                    ))}
+                    {purgePreview.total > purgePreview.sample.length && (
+                      <p className="px-3 py-1.5 text-[11px] text-muted-foreground">
+                        ...e mais {purgePreview.total - purgePreview.sample.length}.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {purgePreview.total >= PURGE_TYPED_CONFIRM_THRESHOLD && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-destructive">
+                      Volume alto — digite exatamente "{purgePreview.total}" pra confirmar que quer apagar tudo isso:
+                    </p>
+                    <Input value={purgeConfirmText} onChange={e => setPurgeConfirmText(e.target.value)} placeholder={String(purgePreview.total)} />
+                  </div>
+                )}
+              </div>
+            )}
+            <DialogFooter>
+              {purgeBucket && (
+                <Button variant="outline" onClick={() => { setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText('') }}>Voltar</Button>
+              )}
+              <Button variant="outline" onClick={() => { setShowLiberarEspaco(false); setPurgeBucket(null); setPurgePreview(null); setPurgeConfirmText('') }}>
+                {purgeBucket ? 'Cancelar' : 'Fechar'}
+              </Button>
+              {purgeBucket && purgePreview && purgePreview.total > 0 && (
+                <Button
+                  onClick={confirmPurge}
+                  disabled={purging || (purgePreview.total >= PURGE_TYPED_CONFIRM_THRESHOLD && purgeConfirmText.trim() !== String(purgePreview.total))}
+                  className="bg-destructive hover:bg-destructive/90"
+                >
+                  {purging ? <CircleNotch size={14} className="animate-spin" /> : null}
+                  {purging ? 'Apagando…' : `Apagar ${purgePreview.total} lead${purgePreview.total !== 1 ? 's' : ''}`}
+                </Button>
+              )}
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       )}

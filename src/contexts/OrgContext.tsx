@@ -31,6 +31,10 @@ const FLOW_AUTOMATIONS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, p
 // campanha conta 1). Só WhatsApp; e-mail continua ilimitado. Automações/Fluxos
 // não contam nessa cota. Manter em sync com migration 279 e _shared/plan-limits.ts
 const WHATSAPP_CAMPAIGN_LIMITS: Record<Plan, number> = { basico: 0, inicial: 50, pro: 150, business: 250 }
+// Capacidade da BASE de leads (quantos leads a org GUARDA ao mesmo tempo —
+// nunca reseta, eixo distinto de leadsLimit/leadsUsed que é a captura por
+// ciclo). Manter em sync com leads_storage_cap_for_plan() na migration 293.
+const STORAGE_CAP_LIMITS: Record<Plan, number> = { basico: 2000, inicial: 4500, pro: 13000, business: 50000 }
 
 const CYCLE_DAYS = 30
 
@@ -49,6 +53,12 @@ interface OrgContextValue {
   leadsRemaining: number      // effectiveLeadsLimit - leadsUsed (>= 0)
   isOverLeadsLimit: boolean   // leadsUsed >= effectiveLeadsLimit — bloqueia captura
   isNearLeadsLimit: boolean   // leadsUsed >= 80% — mostra sugestao de top-up
+  // Capacidade da BASE (eixo "estoque", nunca reseta — distinto de leadsUsed/leadsLimit)
+  leadsStored: number
+  leadsStorageCap: number | null   // null = ilimitado (ação manual de admin)
+  storagePercent: number           // % sobre leadsStorageCap (0 se ilimitado)
+  isOverStorageCap: boolean        // bloqueia CRIAÇÃO de leads novos (nunca apaga)
+  isNearStorageCap: boolean        // >= 80% do teto — sugestão de liberar espaço/upgrade
   plan: Plan
   canUseWhatsApp: boolean
   whatsappLimit: number
@@ -326,6 +336,20 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     (extraLeads === 0 && leadsUsed >= leadsLimit * 0.8) ||
     leadsRemaining < 100
   )
+  // Capacidade da base — leads_storage_cap NULL no banco (org já carregada)
+  // significa ilimitado de propósito (ação de admin); org ainda não
+  // carregada (org === null) cai no fallback do plano via ??, nunca em
+  // "ilimitado" por acidente.
+  const leadsStored = (org as DbOrganization & { leads_stored?: number })?.leads_stored ?? 0
+  const leadsStorageCapRaw = (org as DbOrganization & { leads_storage_cap?: number | null } | null)?.leads_storage_cap
+  const isUnlimitedStorage = org != null && leadsStorageCapRaw === null
+  const leadsStorageCap = isUnlimitedStorage ? null : (leadsStorageCapRaw ?? STORAGE_CAP_LIMITS[plan])
+  const storagePercent = (!isUnlimitedStorage && leadsStorageCap && leadsStorageCap > 0)
+    ? Math.min(100, Math.round((leadsStored / leadsStorageCap) * 100))
+    : 0
+  const isOverStorageCap = !isUnlimitedStorage && leadsStorageCap != null && leadsStored >= leadsStorageCap
+  const isNearStorageCap = !isUnlimitedStorage && !isOverStorageCap && leadsStorageCap != null && leadsStored >= leadsStorageCap * 0.8
+
   const canUseWhatsApp = WHATSAPP_LIMITS[plan] > 0
   const whatsappLimit = WHATSAPP_LIMITS[plan]
   const emailLimit = EMAIL_LIMITS[plan]
@@ -466,6 +490,11 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       leadsRemaining,
       isOverLeadsLimit,
       isNearLeadsLimit,
+      leadsStored,
+      leadsStorageCap,
+      storagePercent,
+      isOverStorageCap,
+      isNearStorageCap,
       plan,
       canUseWhatsApp,
       whatsappLimit,

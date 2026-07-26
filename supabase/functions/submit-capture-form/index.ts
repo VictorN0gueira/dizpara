@@ -301,6 +301,33 @@ Deno.serve(async (req) => {
 
     if (leadErr) {
       console.error('[submit-capture-form] Erro ao criar lead:', leadErr.message)
+
+      // Fase 5.4 — maior risco de dano silencioso do plano: o visitante já
+      // preencheu o formulário. Se foi bloqueio de capacidade (enforcement
+      // da migration 296), notifica a org com clareza — sem isso o contato
+      // se perde e ninguém no sistema fica sabendo que aquilo aconteceu.
+      const { data: capCheck } = await sb
+        .from('organizations')
+        .select('leads_storage_cap, leads_stored')
+        .eq('id', form.org_id)
+        .maybeSingle()
+      const isCapacityBlocked = capCheck?.leads_storage_cap != null && (capCheck.leads_stored ?? 0) >= capCheck.leads_storage_cap
+
+      if (isCapacityBlocked) {
+        await sb.from('notifications').insert({
+          org_id: form.org_id,
+          title: 'Lead de formulário perdido — base no limite',
+          body: `"${form.title ?? 'Formulário'}" recebeu uma resposta de ${name} (${email ?? phone ?? 'sem contato informado'}), mas não foi salva porque a base de leads está no limite do plano. Libere espaço ou faça upgrade — anote o contato manualmente enquanto isso.`,
+          type: 'error',
+          link: '/leads',
+        }).then(({ error }) => {
+          if (error) console.error('[submit-capture-form] falha ao notificar org sobre lead perdido:', error.message)
+        })
+      }
+
+      // Nunca finge sucesso quando nada foi salvo — resposta honesta ao
+      // visitante em vez do confirmation_message de sucesso normal.
+      return json({ error: 'Não foi possível processar sua solicitação agora. Tente novamente em alguns minutos.' }, 503)
     } else {
       createdLeadId = insertedLead?.id ?? null
       submitCounted = true

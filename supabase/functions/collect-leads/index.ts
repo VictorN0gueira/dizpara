@@ -533,9 +533,25 @@ Deno.serve(async (req) => {
 
     const { data: org } = await supabase
       .from('organizations')
-      .select('leads_used, leads_limit, plan, leads_cycle_start, extra_leads')
+      .select('leads_used, leads_limit, plan, leads_cycle_start, extra_leads, leads_storage_cap, leads_stored')
       .eq('id', orgId).single()
     if (!org) throw new Error('Org not found')
+
+    // ── Capacidade da BASE — checada ANTES da cota mensal (precedência do
+    // plano, Fase 5.5): evita reservar cota de captura E chamar a API paga
+    // do Google Maps por leads que o banco (enforcement da migration 296)
+    // já vai recusar por falta de espaço. Se sobrar ALGUM espaço mas menos
+    // do que o pedido, clampa maxResults abaixo — nunca bloqueia o pedido
+    // inteiro por causa disso, só reduz o quanto será tentado.
+    const storageCap = (org as { leads_storage_cap?: number | null }).leads_storage_cap ?? null
+    const storageStored = (org as { leads_stored?: number }).leads_stored ?? 0
+    const storageRemaining = storageCap == null ? Infinity : Math.max(0, storageCap - storageStored)
+    if (storageRemaining <= 0) {
+      return new Response(JSON.stringify({
+        error: 'Base de leads no limite do plano. Libere espaço ou faça upgrade antes de buscar novos leads.',
+        storage_exhausted: true,
+      }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
 
     // ── Quota / cycle ──────────────────────────────────────────────────────────
     // Modelo (migration 034):
@@ -556,8 +572,10 @@ Deno.serve(async (req) => {
       }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
 
-    // Cap em 500 (limite do RPC reserve_leads — defesa contra abuso)
-    const maxResults = Math.min(body.maxResults ?? 20, totalRemaining, 500)
+    // Cap em 500 (limite do RPC reserve_leads — defesa contra abuso) + clamp
+    // pela capacidade da base (storageRemaining) — nunca reserva cota pra
+    // mais leads do que cabem, mesmo que a cota mensal permita.
+    const maxResults = Math.min(body.maxResults ?? 20, totalRemaining, 500, storageRemaining)
 
     // ── Reserva atomica via RPC (plano primeiro, extras depois) ───────────────
     // A RPC reserve_leads usa FOR UPDATE + reseta ciclo se >= 30d.
