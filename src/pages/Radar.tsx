@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   MagnifyingGlass, MapPin, Plus, Trash, CircleNotch, X, Check, CheckCircle,
   Pause, Play, Storefront, Star, Clock, Warning, Phone, Globe, Broadcast,
-  CaretLeft, CaretRight, PencilSimple,
+  CaretLeft, CaretRight, PencilSimple, EnvelopeSimple,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { NicheSuggestions } from '@/components/features/leads/NicheSuggestions'
+import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
 import { toast } from 'sonner'
 
 // 'generico' está no CHECK da coluna e no tipo por simetria com o backend, mas
@@ -74,6 +75,14 @@ interface Opportunity {
   state: string | null
   radar_monitor_id: string | null
   created_at: string
+  email: string | null
+  email_source: string | null
+  cnpj: string | null
+  company_name: string | null
+  whatsapp_valid: boolean | null
+  notes: string | null
+  unsubscribed_email: boolean
+  unsubscribed_whatsapp: boolean
 }
 
 // Negócio fechado (permanente ou temporariamente) segundo o Google. Leads sem
@@ -278,7 +287,7 @@ export default function RadarPage() {
     enabled: !!orgId,
     queryFn: async (): Promise<Opportunity[]> => {
       const { data, error } = await supabase.from('leads')
-        .select('id, name, phone, website, rating, review_count, business_status, category, city, state, radar_monitor_id, created_at')
+        .select('id, name, phone, website, rating, review_count, business_status, category, city, state, radar_monitor_id, created_at, email, email_source, cnpj, company_name, whatsapp_valid, notes, unsubscribed_email, unsubscribed_whatsapp')
         .eq('org_id', orgId!)
         .eq('radar_status', 'pendente')
         .order('created_at', { ascending: false })
@@ -1255,10 +1264,17 @@ export default function RadarPage() {
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 text-zinc-500 border border-zinc-200">Fechado</span>
                       )}
                     </div>
+                    {/* Sinais compartilhados (Fase 2.0 do plano de melhorias) —
+                        CNPJ, e-mail estimado, WhatsApp válido/inválido, opt-out.
+                        radar_status é sempre 'pendente' aqui, então o badge
+                        "Radar" (só aparece pra 'aceito') nunca renderiza nesta
+                        tela — correto, não é um bug. */}
+                    <LeadQualitySignals lead={{ ...o, radar_status: 'pendente' }} />
                     <div className="flex items-center gap-2.5 text-[11px] text-muted-foreground mt-1 flex-wrap">
                       {cat && <span className="truncate max-w-[120px]" title={cat}>{cat}</span>}
                       {(o.city || o.state) && <span className="flex items-center gap-0.5 truncate max-w-[160px]" title={[o.city, o.state].filter(Boolean).join(' - ')}><MapPin size={10} className="flex-shrink-0" />{[o.city, o.state].filter(Boolean).join(' - ')}</span>}
                       {o.phone && <span className="flex items-center gap-0.5" title={o.phone}><Phone size={10} className="flex-shrink-0" />{o.phone}</span>}
+                      {o.email && <a href={`mailto:${o.email}`} onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 truncate max-w-[160px] hover:text-foreground" title={o.email}><EnvelopeSimple size={10} className="flex-shrink-0" />{o.email}</a>}
                       {o.website && <a href={o.website.startsWith('http') ? o.website : `https://${o.website}`} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 text-brand-blue hover:underline"><Globe size={10} />site</a>}
                       <span className="opacity-60">{timeAgo(o.created_at)}</span>
                     </div>
