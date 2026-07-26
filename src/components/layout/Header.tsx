@@ -49,6 +49,7 @@ function getBreadcrumbs(pathname: string): Crumb[] {
     pipeline:          'Pipeline',
     'smart-lists':     'Listas Inteligentes',
     forms:             'Formulários',
+    notifications:     'Notificações',
   }
 
   const root = segments[0]
