@@ -93,7 +93,7 @@ async function notifyQuotaExhausted(sb: SupabaseClient, orgId: string, limit: nu
   })
   if (error) console.warn('[checkAndConsumeAiQuota] notif 100% falhou:', error.message)
 
-  fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
+  await fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,

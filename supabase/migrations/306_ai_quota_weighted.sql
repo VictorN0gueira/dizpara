@@ -17,6 +17,15 @@ ALTER TABLE public.ai_weekly_quota
   ALTER COLUMN count TYPE NUMERIC(10,2),
   ALTER COLUMN count SET DEFAULT 0;
 
+-- extra_ai_qualifications (saldo de top-ups pagos, migration 162) também
+-- vira fracionário: o fallback de extras dentro de increment_ai_quota passa
+-- a debitar p_weight de verdade (0.2/0.3) em vez de -1 fixo, senão um lead
+-- mandando vários áudios (peso 0.2) esgotaria os extras PAGOS do cliente bem
+-- mais rápido do que deveria. O CHECK (extra_ai_qualifications >= 0) já
+-- existente sobrevive ao ALTER COLUMN TYPE sem precisar ser recriado.
+ALTER TABLE public.organizations
+  ALTER COLUMN extra_ai_qualifications TYPE NUMERIC(10,2);
+
 CREATE OR REPLACE FUNCTION public.increment_ai_quota(p_org_id UUID, p_weight NUMERIC DEFAULT 1)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -26,7 +35,7 @@ AS $$
 DECLARE
   v_plan        TEXT;
   v_limit       INT;
-  v_extras      INT;
+  v_extras      NUMERIC(10,2);
   v_count       NUMERIC(10,2);
   v_week_start  DATE;
   v_was_80      BOOLEAN;
@@ -86,9 +95,9 @@ BEGIN
 
   ELSIF v_extras > 0 THEN
     UPDATE public.organizations
-       SET extra_ai_qualifications = extra_ai_qualifications - 1
+       SET extra_ai_qualifications = extra_ai_qualifications - p_weight
      WHERE id = p_org_id;
-    v_extras      := v_extras - 1;
+    v_extras      := v_extras - p_weight;
     v_from_extras := true;
 
   ELSE
@@ -140,7 +149,7 @@ AS $$
 DECLARE
   v_org_id     UUID;
   v_plan       TEXT;
-  v_extras     INT;
+  v_extras     NUMERIC(10,2);
   v_limit      INT;
   v_count      NUMERIC(10,2);
   v_week_start DATE;
@@ -176,10 +185,17 @@ BEGIN
     'week_start',              v_week_start::TEXT,
     'week_end',                v_week_end::TEXT,
     'resets_in',               (v_week_start + 7 - CURRENT_DATE),
-    'extra_ai_qualifications', COALESCE(v_extras, 0)
+    'extra_ai_qualifications', ROUND(COALESCE(v_extras, 0))::INT
   );
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.get_my_ai_quota() FROM PUBLIC;
 GRANT  EXECUTE ON FUNCTION public.get_my_ai_quota() TO authenticated;
+
+-- I-1 (revisão final): força o PostgREST a recarregar o schema cache depois
+-- do DROP FUNCTION/CREATE OR REPLACE FUNCTION acima, que muda a assinatura
+-- de increment_ai_quota (uuid) -> (uuid, numeric). Sem isso, toda chamada
+-- sb.rpc('increment_ai_quota', ...) das 5 Edge Functions deste plano falharia
+-- com PGRST202 até o próximo reload manual — precedente: migration 132.
+NOTIFY pgrst, 'reload schema';

@@ -17,6 +17,7 @@ Durante a investigação, um segundo problema foi encontrado no mesmo sistema: o
 - Pesos fracionários por tipo de ação, refletindo custo relativo real — não custam 1 unidade cheia como uma qualificação.
 - A transcrição Whisper consome da cota **sem exceção**, mesmo sendo disparada pelo lead (risco aceito explicitamente pelo usuário).
 - A correção do bug de notificação inconsistente (80%/100%) entra no mesmo trabalho — evita repetir a mesma lógica uma terceira e quarta vez.
+- O plano **Inicial** (limite de IA = 0) perde a transcrição de áudio Whisper de forma silenciosa e permanente com esta mudança — antes, todo áudio de lead era transcrito independente do plano; agora `ai_quota_limit_for_plan('inicial') = 0` bloqueia via `plan_not_allowed` e a mensagem é salva apenas como `[áudio]`, sem aviso ao cliente. Decisão explícita: aceitar esse comportamento — IA sempre foi feature paga (o próprio `generate-message` já exige Pro/Business) — sem criar um teto separado para o Inicial.
 
 ## Pesos
 
