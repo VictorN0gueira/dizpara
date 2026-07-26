@@ -778,6 +778,22 @@ async function executeActionNode(
       const groupJid = String(payload.group_jid ?? '').trim()
       const hasDestination = target === 'group' ? !!groupJid : !!lead.phone
 
+      // Guards de opt-out/pausa/descarte só fazem sentido pra destino lead — mesmo
+      // precedente já usado em campanhas e trigger-processor. pode_contatar() é a
+      // fonte única (Fase 7.2) — nunca reimplementar a regra aqui, senão volta a
+      // divergir como o filtro de export que já mordeu este projeto uma vez.
+      if (target === 'lead' && hasDestination) {
+        if (lead.status === 'descartado') {
+          nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'lead descartado' } })
+          return
+        }
+        const { data: podeContatarWa } = await supabase.rpc('pode_contatar', { p_lead_id: lead.id, p_canal: 'whatsapp' })
+        if (podeContatarWa === false) {
+          nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'lead descadastrado ou com envio pausado' } })
+          return
+        }
+      }
+
       if (message && instanceId && hasDestination) {
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
@@ -856,6 +872,19 @@ async function executeActionNode(
 
       if (!emailConfigId || !lead.email) {
         nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'email_config ou endereço ausente' } })
+        return
+      }
+
+      if (lead.status === 'descartado') {
+        nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'lead descartado' } })
+        return
+      }
+      // pode_contatar() é a fonte única pra opt-out (Fase 7.2) — nunca reimplementar
+      // a regra aqui, senão volta a divergir como o filtro de export que já mordeu
+      // este projeto uma vez.
+      const { data: podeContatarEmail } = await supabase.rpc('pode_contatar', { p_lead_id: lead.id, p_canal: 'email' })
+      if (podeContatarEmail === false) {
+        nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'lead descadastrado' } })
         return
       }
 

@@ -972,10 +972,14 @@ Deno.serve(async (req) => {
             }).eq('id', recipient.id)
             continue
           }
-          if (lead.unsubscribed_whatsapp) {
+          // pode_contatar() é a fonte única pra opt-out + pausa de contato (Fase 7.2) —
+          // nunca reimplementar a regra aqui, senão volta a divergir como o filtro
+          // de export que já mordeu este projeto uma vez.
+          const { data: podeContatarMulti } = await supabase.rpc('pode_contatar', { p_lead_id: recipient.lead_id, p_canal: 'whatsapp' })
+          if (podeContatarMulti === false) {
             await supabase.from('campaign_recipients').update({
               status: 'falhou',
-              error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
+              error_msg: 'Lead descadastrado ou com envio pausado — pediu pra parar via WhatsApp.',
               error_kind: 'recipient_blocked',
             }).eq('id', recipient.id)
             continue
@@ -1678,11 +1682,14 @@ Deno.serve(async (req) => {
         continue
       }
 
-      // Skip leads that opted out via WhatsApp STOP message
-      if (lead.unsubscribed_whatsapp) {
+      // pode_contatar() é a fonte única pra opt-out + pausa de contato (Fase 7.2) —
+      // nunca reimplementar a regra aqui, senão volta a divergir como o filtro
+      // de export que já mordeu este projeto uma vez.
+      const { data: podeContatarLegacy } = await supabase.rpc('pode_contatar', { p_lead_id: recipient.lead_id, p_canal: 'whatsapp' })
+      if (podeContatarLegacy === false) {
         await supabase.from('campaign_recipients').update({
           status: 'falhou',
-          error_msg: 'Lead descadastrado — solicitou remoção via WhatsApp.',
+          error_msg: 'Lead descadastrado ou com envio pausado — pediu pra parar via WhatsApp.',
           error_kind: 'recipient_blocked',
         }).eq('id', recipient.id)
         failed++

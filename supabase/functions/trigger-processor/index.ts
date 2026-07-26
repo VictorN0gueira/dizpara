@@ -470,7 +470,11 @@ async function actionSendWhatsApp(
   // mesmo precedente já usado em campanhas (campaign_recipients.recipient_type='wa_group').
   if (target === 'lead') {
     if (!lead.phone) return
-    if (lead.unsubscribed_whatsapp) return
+    // pode_contatar() é a fonte única pra opt-out + pausa de contato (Fase 7.2) —
+    // nunca reimplementar a regra aqui, senão volta a divergir como o filtro
+    // de export que já mordeu este projeto uma vez.
+    const { data: podeContatarWa } = await supabase.rpc('pode_contatar', { p_lead_id: lead.id, p_canal: 'whatsapp' })
+    if (podeContatarWa === false) return
   }
 
   const template = payload.message ?? ''
@@ -575,7 +579,11 @@ async function actionSendEmail(
   lead: Lead,
 ) {
   if (!lead.email) return
-  if (lead.unsubscribed_email) return
+  // pode_contatar() é a fonte única pra opt-out (Fase 7.2) — nunca reimplementar
+  // a regra aqui, senão volta a divergir como o filtro de export que já mordeu
+  // este projeto uma vez.
+  const { data: podeContatarEmail } = await supabase.rpc('pode_contatar', { p_lead_id: lead.id, p_canal: 'email' })
+  if (podeContatarEmail === false) return
 
   const payload = trigger.action_payload as {
     email_config_id?: string

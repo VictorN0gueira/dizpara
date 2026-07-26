@@ -584,8 +584,12 @@ Deno.serve(async (req) => {
       continue
     }
 
-    // Skip leads that opted out or hard-bounced (LGPD compliance)
-    if (lead?.unsubscribed_email) {
+    // pode_contatar() é a fonte única pra opt-out (Fase 7.2) — nunca reimplementar
+    // a regra aqui, senão volta a divergir como o filtro de export que já mordeu
+    // este projeto uma vez. (Pausa por pedido detectado no WhatsApp não se aplica
+    // ao canal 'email' — pode_contatar() já reflete isso.)
+    const { data: podeContatarEmail } = await supabase.rpc('pode_contatar', { p_lead_id: recipient.lead_id, p_canal: 'email' })
+    if (podeContatarEmail === false) {
       await supabase.from('campaign_recipients').update({
         status: 'falhou',
         error_msg: 'Lead descadastrado — não receberá mais e-mails desta organização.',
