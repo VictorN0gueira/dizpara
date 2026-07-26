@@ -269,6 +269,17 @@ export default function LeadsPage() {
   const [unsubWaFilter, setUnsubWaFilter] = useState(() => urlParams.get('unsubWa') === 'true')
   const [sourceFilter, setSourceFilter] = useState<string | null>(() => urlParams.get('source'))
 
+  // Deriva os valores de hasEmail/hasPhone a passar pra applyLeadFilters.
+  // Quando "Sem contato" está ativo, força os dois para false (email E phone
+  // ausentes) — os toggles individuais hasEmailFilter/hasPhoneFilter são
+  // ignorados nesse caso (são mutuamente exclusivos na UI, ver o chip abaixo).
+  // Reaproveitado nos 3 lugares que hoje montam esse par: query principal,
+  // selectAllMatchingFilter e exportCSV — antes desta extração cada um
+  // repetia a mesma expressão ternária.
+  const emailPhoneFilterValues: { hasEmail: boolean | null; hasPhone: boolean | null } = noContactFilter
+    ? { hasEmail: false, hasPhone: false }
+    : { hasEmail: hasEmailFilter ? true : null, hasPhone: hasPhoneFilter ? true : null }
+
   // Escreve os filtros de volta na URL a cada mudança (replace, sem poluir o
   // histórico). `fav` e `id` continuam sob a responsabilidade dos seus
   // próprios setters (setFavoriteFilter, deep-link) — aqui só preservamos o
@@ -492,8 +503,7 @@ export default function LeadsPage() {
         minScore,
         favoriteIds: favoriteFilter ? [...userFavSet] : null,
         myLeadsUserId: (isAdmin && myLeadsFilter && user?.id) ? user.id : null,
-        hasEmail: hasEmailFilter ? true : null,
-        hasPhone: hasPhoneFilter ? true : null,
+        ...emailPhoneFilterValues,
         unsubscribedEmail: unsubEmailFilter ? true : null,
         unsubscribedWhatsapp: unsubWaFilter ? true : null,
         source: sourceFilter,
@@ -1401,8 +1411,7 @@ export default function LeadsPage() {
         search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, minScore,
         favoriteIds: favoriteFilter ? [...userFavSet] : null,
         myLeadsUserId: (isAdmin && myLeadsFilter && user?.id) ? user.id : null,
-        hasEmail: hasEmailFilter ? true : null,
-        hasPhone: hasPhoneFilter ? true : null,
+        ...emailPhoneFilterValues,
         unsubscribedEmail: unsubEmailFilter ? true : null,
         unsubscribedWhatsapp: unsubWaFilter ? true : null,
         source: sourceFilter,
@@ -1450,8 +1459,7 @@ export default function LeadsPage() {
           formFilter,
           categoryFilter,
           stateFilter,
-          hasEmail: hasEmailFilter ? true : null,
-          hasPhone: hasPhoneFilter ? true : null,
+          ...emailPhoneFilterValues,
           unsubscribedEmail: unsubEmailFilter ? true : null,
           unsubscribedWhatsapp: unsubWaFilter ? true : null,
           source: sourceFilter,
