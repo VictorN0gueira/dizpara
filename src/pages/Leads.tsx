@@ -1768,7 +1768,11 @@ export default function LeadsPage() {
 
             {/* Fase 3 — filtros que o Smart Lists já tinha e o Leads não */}
             <button
-              onClick={() => { setHasEmailFilter(v => !v); resetPagination(); clearSelection() }}
+              onClick={() => {
+                setHasEmailFilter(v => !v)
+                setNoContactFilter(false)
+                resetPagination(); clearSelection()
+              }}
               className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
                 hasEmailFilter
                   ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
@@ -1779,7 +1783,11 @@ export default function LeadsPage() {
               Tem e-mail
             </button>
             <button
-              onClick={() => { setHasPhoneFilter(v => !v); resetPagination(); clearSelection() }}
+              onClick={() => {
+                setHasPhoneFilter(v => !v)
+                setNoContactFilter(false)
+                resetPagination(); clearSelection()
+              }}
               className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
                 hasPhoneFilter
                   ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
@@ -1788,6 +1796,22 @@ export default function LeadsPage() {
               title="Só leads com telefone"
             >
               Tem telefone
+            </button>
+            <button
+              onClick={() => {
+                setNoContactFilter(v => !v)
+                setHasEmailFilter(false)
+                setHasPhoneFilter(false)
+                resetPagination(); clearSelection()
+              }}
+              className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                noContactFilter
+                  ? 'bg-destructive/10 border-destructive/40 text-destructive'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+              }`}
+              title="Leads sem e-mail e sem telefone cadastrados"
+            >
+              Sem contato
             </button>
             <button
               onClick={() => { setUnsubEmailFilter(v => !v); resetPagination(); clearSelection() }}
