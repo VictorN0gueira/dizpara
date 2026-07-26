@@ -10,11 +10,12 @@ import {
   UserPlus, UsersThree, CheckCircle,
   Eye, CursorClick, GoogleLogo, FileCsv,
   ProhibitInset, ArrowCounterClockwise,
-  FileText, Buildings, IdentificationCard, Sparkle,
+  FileText, Buildings, IdentificationCard, Sparkle, Prohibit, Robot,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
 import { isBrazilianMobile, toWaNumber } from '@/lib/phone'
+import { rdapLookup, pickAutoApply, type FoundEmail } from '@/lib/rdap'
 import { Button } from '@/components/ui/button'
 import { GroupIcon } from '@/pages/LeadGroups'
 import { LeadScoreBadge } from './LeadScoreBadge'
@@ -24,6 +25,8 @@ import { scoreTier, TIER_META, factorLabel, factorEmoji } from '@/lib/leadScorin
 import { useOrg } from '@/contexts/OrgContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
+import { AI_TAG_META, AiQualifierBadge } from '@/components/features/pipeline/LeadCardParts'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import type { DbLead, LeadStatus } from '@/types/database'
 
 const STATUS: Record<LeadStatus, { label: string; dot: string; bg: string; text: string }> = {
@@ -79,7 +82,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const { isAdmin } = useOrg()
+  const { isAdmin, org } = useOrg()
   const { user } = useAuth()
   const { data: teamMembers = [] } = useTeamMembers()
   const [localAssignedTo, setLocalAssignedTo] = useState<string | null>(lead.assigned_to ?? null)
@@ -244,6 +247,119 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       toast.error(err instanceof Error ? err.message : 'Erro ao consultar CNPJ')
     } finally {
       setEnrichingCnpj(false)
+    }
+  }
+
+  // ── Ações individuais (Fase 4 do plano) — mesma capacidade das ações em
+  // massa de Leads.tsx, mas pra 1 lead só, chamada de dentro do card, sem
+  // precisar selecionar e abrir a barra de ações em massa pra um lead único.
+  const [findingEmail, setFindingEmail] = useState(false)
+  const [emailCandidates, setEmailCandidates] = useState<FoundEmail[] | null>(null)
+
+  async function handleFindEmail() {
+    if (!lead.website || lead.email) return
+    setFindingEmail(true)
+    try {
+      const result = await rdapLookup(lead.website)
+      if (!result.supported || result.emails.length === 0) {
+        toast.info(result.reason ?? 'Nenhum e-mail encontrado pra este domínio.')
+        return
+      }
+      const auto = pickAutoApply(result.emails)
+      if (auto) {
+        const { error } = await supabase.from('leads').update({ email: auto.address, email_source: 'rdap' }).eq('id', lead.id).is('email', null)
+        if (error) throw error
+        toast.success(`E-mail encontrado: ${auto.address}`)
+        invalidateLeads(qc)
+      } else {
+        setEmailCandidates(result.emails)
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao buscar e-mail')
+    } finally {
+      setFindingEmail(false)
+    }
+  }
+
+  async function applyEmailCandidate(address: string) {
+    const { error } = await supabase.from('leads').update({ email: address, email_source: 'rdap' }).eq('id', lead.id).is('email', null)
+    setEmailCandidates(null)
+    if (error) { toast.error('Erro ao aplicar e-mail'); return }
+    toast.success(`E-mail aplicado: ${address}`)
+    invalidateLeads(qc)
+  }
+
+  const { data: connectedWaInstance } = useQuery<{ id: string } | null>({
+    queryKey: ['lead-connected-wa-instance', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from('whatsapp_instances').select('id').eq('org_id', org!.id).eq('status', 'connected').limit(1).maybeSingle()
+      return data as { id: string } | null
+    },
+    enabled: !!org?.id,
+    staleTime: 30_000,
+  })
+  const [validatingWa, setValidatingWa] = useState(false)
+
+  async function handleValidateWhatsapp() {
+    if (!lead.phone) return
+    if (!connectedWaInstance) { toast.error('Nenhuma instância de WhatsApp conectada. Conecte em Conexões.'); return }
+    setValidatingWa(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/validate-whatsapp-numbers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+        body: JSON.stringify({ instance_id: connectedWaInstance.id, lead_ids: [lead.id] }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || json?.error === 'validation_unavailable') {
+        toast.error(json?.error ? 'Validação de WhatsApp indisponível no momento.' : 'Erro ao validar WhatsApp')
+        return
+      }
+      toast.success((json?.valid ?? 0) > 0 ? 'WhatsApp válido!' : 'Sem WhatsApp ativo neste número.')
+      invalidateLeads(qc)
+    } catch {
+      toast.error('Erro ao validar WhatsApp')
+    } finally {
+      setValidatingWa(false)
+    }
+  }
+
+  interface AiQuota { count: number; limit: number; plan: string; resets_in: number }
+  const [qualifyOneConfirm, setQualifyOneConfirm] = useState<AiQuota | null>(null)
+  const [qualifyingOne, setQualifyingOne] = useState(false)
+
+  async function openQualifyOneConfirm() {
+    const { data, error } = await supabase.rpc('get_my_ai_quota' as never)
+    if (error || !data) { toast.error('Não foi possível verificar a cota de IA.'); return }
+    setQualifyOneConfirm(data as AiQuota)
+  }
+
+  async function runQualifyOne() {
+    setQualifyOneConfirm(null)
+    setQualifyingOne(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/qualify-leads-manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+        body: JSON.stringify({ lead_ids: [lead.id] }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) { toast.error(json?.error ?? 'Erro ao qualificar lead'); return }
+      const result = json.results?.[0]
+      if (result?.error === 'dados_insuficientes') {
+        toast.info('Este lead não tem dado suficiente pra classificar — cota não foi consumida.')
+      } else if (result?.tag) {
+        toast.success('Lead classificado — veja a tag e a nota adicionadas.')
+        invalidateLeads(qc)
+      } else {
+        toast.info('Perfil ficou neutro — sem sinal forte o bastante pra taguear.')
+      }
+    } catch {
+      toast.error('Erro ao qualificar lead')
+    } finally {
+      setQualifyingOne(false)
     }
   }
 
@@ -425,18 +541,20 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 
   function go(path: string) { onClose(); navigate(path) }
 
-  const contactRows: { icon: React.ReactNode; value: string; href?: string; waHref?: string }[] = []
+  const contactRows: { icon: React.ReactNode; value: string; href?: string; waHref?: string; waValid?: boolean | null }[] = []
   if (lead.phone) contactRows.push({
     icon: <Phone size={14} />,
     value: lead.phone,
     href: `tel:${lead.phone}`,
     waHref: isBrazilianMobile(lead.phone) ? `https://wa.me/${toWaNumber(lead.phone)}` : undefined,
+    waValid: lead.whatsapp_valid,
   })
   if (lead.email) contactRows.push({ icon: <EnvelopeSimple size={14} />, value: lead.email, href: `mailto:${lead.email}` })
   if (lead.website) contactRows.push({ icon: <Globe size={14} />, value: lead.website.replace(/^https?:\/\//, ''), href: lead.website })
   if (lead.address) contactRows.push({ icon: <MapPin size={14} />, value: lead.address })
 
   return createPortal(
+    <>
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] bg-card rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
@@ -474,10 +592,19 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600">
                       <Star size={11} weight="fill" className="text-amber-400" />
                       {lead.rating.toFixed(1)}
+                      {lead.review_count != null && ` (${lead.review_count})`}
                     </span>
                   )}
                   {lead.source === 'manual' && (
                     <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground font-medium">manual</span>
+                  )}
+                  {lead.business_status === 'CLOSED_PERMANENTLY' && (
+                    <span
+                      title="Google Maps marca este estabelecimento como fechado permanentemente"
+                      className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-400 font-medium"
+                    >
+                      <Prohibit size={10} /> Fechado permanentemente
+                    </span>
                   )}
                 </div>
               </div>
@@ -491,6 +618,43 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 
         {/* Conteúdo */}
         <div className="flex-1 overflow-y-auto px-6 pb-5 space-y-5 scrollbar-thin">
+
+          {/* Ações individuais (Fase 4 do plano) — mesmas ações disponíveis
+              em massa na lista de Leads, aqui pra 1 lead só. */}
+          {(lead.status !== 'descartado') && (
+            <div className="flex flex-wrap gap-1.5">
+              {!lead.email && lead.website && (
+                <Button variant="outline" size="sm" className="h-7 text-xs" disabled={findingEmail} onClick={handleFindEmail}>
+                  {findingEmail ? <CircleNotch size={13} className="animate-spin" /> : <EnvelopeSimple size={13} />}
+                  {findingEmail ? 'Buscando…' : 'Buscar e-mail'}
+                </Button>
+              )}
+              {lead.phone && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  disabled={validatingWa || !connectedWaInstance}
+                  onClick={handleValidateWhatsapp}
+                  title={connectedWaInstance ? 'Verifica se o número tem WhatsApp ativo' : 'Nenhuma instância de WhatsApp conectada'}
+                >
+                  {validatingWa ? <CircleNotch size={13} className="animate-spin" /> : <WhatsappLogo size={13} weight="fill" />}
+                  {validatingWa ? 'Validando…' : 'Validar WhatsApp'}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={qualifyingOne}
+                onClick={openQualifyOneConfirm}
+                title="Qualifica o perfil deste lead por IA — consome cota semanal"
+              >
+                {qualifyingOne ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="fill" />}
+                {qualifyingOne ? 'Qualificando…' : 'Qualificar por IA'}
+              </Button>
+            </div>
+          )}
 
           {/* Score */}
           <Section title="Score do lead">
@@ -652,6 +816,14 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                     ) : (
                       <span className="text-foreground truncate">{r.value}</span>
                     )}
+                    {r.waValid === false && (
+                      <span
+                        title="Validado sem WhatsApp ativo (Fase 4.1 — Validar WhatsApp)"
+                        className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-400 font-medium"
+                      >
+                        <WhatsappLogo size={10} /> Sem WhatsApp
+                      </span>
+                    )}
                     {r.waHref && (
                       <a
                         href={r.waHref}
@@ -698,14 +870,26 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
             </div>
           )}
 
-          {/* Tags */}
+          {/* Tags — tags de IA (AI_TAG_META) ganham rótulo amigável + badge
+              violeta, mesma camada compartilhada do Pipeline/lista, em vez de
+              mostrar a string crua da tag. */}
           {lead.tags && lead.tags.length > 0 && (
             <Section title="Tags">
               <div className="flex flex-wrap gap-1.5">
                 {lead.tags.map(tag => (
-                  <span key={tag} className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-brand-cyan/10 text-brand-cyan font-medium">
-                    <Tag size={9} weight="fill" /> {tag}
-                  </span>
+                  tag in AI_TAG_META ? (
+                    <span
+                      key={tag}
+                      title={AI_TAG_META[tag]}
+                      className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 font-medium"
+                    >
+                      <AiQualifierBadge tags={[tag]} /> {AI_TAG_META[tag]}
+                    </span>
+                  ) : (
+                    <span key={tag} className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-brand-cyan/10 text-brand-cyan font-medium">
+                      <Tag size={9} weight="fill" /> {tag}
+                    </span>
+                  )
                 ))}
               </div>
             </Section>
@@ -1090,7 +1274,64 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
           </div>
         </div>
       </div>
-    </div>,
+    </div>
+
+    {/* Picker de e-mail ambíguo (Fase 4.1 — mesmo padrão da lista de Leads) */}
+    {emailCandidates && (
+      <Dialog open onOpenChange={v => !v && setEmailCandidates(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mais de um e-mail encontrado</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            {emailCandidates.map(c => (
+              <button
+                key={c.address}
+                onClick={() => applyEmailCandidate(c.address)}
+                className="w-full text-left text-sm px-3 py-2 rounded-lg border hover:bg-muted transition-colors flex items-center justify-between gap-2"
+              >
+                <span className="truncate">{c.address}</span>
+                <span className="text-[10px] text-muted-foreground shrink-0">{c.role}</span>
+              </button>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEmailCandidates(null)}>Fechar sem aplicar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )}
+
+    {/* Confirmação de qualificação por IA — mesmo texto/regra da ação em massa:
+        mostra o consumo antes do clique, nunca move o status do pipeline. */}
+    {qualifyOneConfirm && (
+      <Dialog open onOpenChange={v => !v && setQualifyOneConfirm(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Robot size={16} className="text-violet-600" weight="fill" />
+              Qualificar este lead por IA
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 text-sm">
+            <p>
+              Cota semanal (plano <strong>{qualifyOneConfirm.plan}</strong>): <strong>{qualifyOneConfirm.count}</strong> de{' '}
+              <strong>{qualifyOneConfirm.limit}</strong> qualificações já usadas — renova em{' '}
+              <strong>{qualifyOneConfirm.resets_in} dia{qualifyOneConfirm.resets_in !== 1 ? 's' : ''}</strong>.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Só adiciona uma tag e uma nota explicando a análise — nunca move o status do pipeline. Se o lead
+              não tiver dado suficiente (avaliação, notas ou histórico de WhatsApp), a cota não é consumida.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setQualifyOneConfirm(null)}>Cancelar</Button>
+            <Button onClick={runQualifyOne}>Confirmar e qualificar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )}
+    </>,
     document.body,
   )
 }

@@ -173,7 +173,7 @@ Deno.serve(async (req: Request) => {
     const sbService = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
     const results: Array<{ lead_id: string; tag: string | null; error?: string }> = []
-    let taggedPromising = 0, taggedWeak = 0
+    let taggedPromising = 0, taggedWeak = 0, classifiedNeutral = 0, skippedInsufficientData = 0
     let quotaExhausted = false
     let quotaRemaining = 0
 
@@ -192,6 +192,28 @@ Deno.serve(async (req: Request) => {
         continue
       }
 
+      const { data: messages } = await supabase
+        .from('whatsapp_messages')
+        .select('direction, body, sent_at')
+        .eq('lead_id', leadId)
+        .order('sent_at', { ascending: false })
+        .limit(10)
+
+      // Bloqueio por dado insuficiente (spec 2026-07-26): sem pelo menos UM
+      // sinal real, a IA só responderia "neutro" — gastando cota sem gerar
+      // nenhuma informação nova. Checagem ANTES da reserva de cota, nunca
+      // depois (mesmo espírito da Fase 7.3: nunca gastar sem necessidade).
+      const hasSufficientData =
+        (leadRow.rating != null && leadRow.review_count != null) ||
+        leadRow.business_status != null ||
+        !!(leadRow.notes && leadRow.notes.trim()) ||
+        (messages ?? []).length > 0
+      if (!hasSufficientData) {
+        results.push({ lead_id: leadId, tag: null, error: 'dados_insuficientes' })
+        skippedInsufficientData++
+        continue
+      }
+
       // Cota reservada ANTES da chamada à OpenAI (Fase 7.3) — nunca depois.
       const { data: quotaData, error: quotaErr } = await sbService.rpc('increment_ai_quota', { p_org_id: profile.org_id })
       if (quotaErr) { results.push({ lead_id: leadId, tag: null, error: 'quota_rpc_error' }); continue }
@@ -202,13 +224,6 @@ Deno.serve(async (req: Request) => {
         break // para exatamente aqui — preserva o que já foi processado
       }
       quotaRemaining = Math.max(0, quota.limit - quota.count)
-
-      const { data: messages } = await supabase
-        .from('whatsapp_messages')
-        .select('direction, body, sent_at')
-        .eq('lead_id', leadId)
-        .order('sent_at', { ascending: false })
-        .limit(10)
 
       const history = (messages ?? []).length > 0
         ? [...(messages ?? [])].reverse().map(m => `${m.direction === 'inbound' ? 'Lead' : 'Empresa'}: ${(m.body ?? '').slice(0, 300)}`).join('\n')
@@ -231,12 +246,16 @@ Deno.serve(async (req: Request) => {
           if (tag === 'perfil-promissor-ia') taggedPromising++
           else taggedWeak++
         }
+      } else {
+        classifiedNeutral++
       }
       results.push({ lead_id: leadId, tag })
     }
 
     return new Response(JSON.stringify({
       processed: results.length,
+      classified_neutral: classifiedNeutral,
+      skipped_insufficient_data: skippedInsufficientData,
       tagged_promising: taggedPromising,
       tagged_weak: taggedWeak,
       quota_exhausted: quotaExhausted,

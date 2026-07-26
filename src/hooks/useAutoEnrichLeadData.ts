@@ -28,17 +28,21 @@ function pruneCache() {
 const THROTTLE_MS = 600
 
 /**
- * Enriquece emails de leads .br sem email, automaticamente em background.
+ * Enriquece email E CNPJ de leads .br automaticamente em background, com UMA
+ * única consulta RDAP por domínio (nunca duas) — o mesmo lookup que já
+ * buscava e-mail agora também lê o CNPJ do titular do domínio, se exposto.
  *
  * Funciona porque o RDAP do registro.br tem CORS aberto — chamar do navegador
  * usa o IP residencial do admin, evitando o bloqueio que ocorre quando uma
  * Edge Function compartilhada faz a mesma chamada.
  *
- * Aplica auto SÓ quando o candidato é unambiguous (kind=owner, rank<=2, único).
- * Caso contrário, deixa o lead sem email (admin pode decidir manualmente depois
- * em uma fase futura, se quiser).
+ * E-mail só aplica automático quando o candidato é unambiguous (kind=owner,
+ * rank<=2, único) — caso contrário fica pendente pro picker manual. CNPJ
+ * aplica direto quando o RDAP expõe (não há ambiguidade: um domínio tem no
+ * máximo um titular) — nunca aplicamos CPF, só CNPJ, mesmo que o domínio
+ * pertença a uma pessoa física.
  */
-export function useAutoEnrichLeadEmails(leads: DbLead[] | undefined) {
+export function useAutoEnrichLeadData(leads: DbLead[] | undefined) {
   const qc = useQueryClient()
   const runningRef = useRef(false)
 
@@ -46,9 +50,9 @@ export function useAutoEnrichLeadEmails(leads: DbLead[] | undefined) {
     if (!leads || leads.length === 0) return
 
     pruneCache()
-    // Filtra: sem email + website .br + ainda não tentado nesta sessão
+    // Filtra: website .br + (sem email OU sem cnpj) + ainda não tentado nesta sessão
     const candidates = leads.filter(l =>
-      !l.email &&
+      (!l.email || !l.cnpj) &&
       isDotBrDomain(l.website) &&
       !sessionAttemptedLeads.has(l.id),
     )
@@ -69,31 +73,38 @@ export function useAutoEnrichLeadEmails(leads: DbLead[] | undefined) {
           const result = await rdapLookup(lead.website ?? '', ctrl.signal)
           if (cancelled) break
 
-          if (!result.supported || result.emails.length === 0) {
+          if (!result.supported) {
             sessionDomainCache.set(result.domain, 'skipped')
             continue
           }
 
-          const pick = pickAutoApply(result.emails)
-          if (!pick) {
-            sessionDomainCache.set(result.domain, 'skipped')
-            continue
+          let appliedThisLead = false
+
+          if (!lead.email && result.emails.length > 0) {
+            const pick = pickAutoApply(result.emails)
+            if (pick) {
+              // .is('email', null) evita overwrite caso alguém tenha preenchido manualmente.
+              const { error } = await supabase
+                .from('leads')
+                .update({ email: pick.address, email_source: 'rdap' })
+                .eq('id', lead.id)
+                .is('email', null)
+              if (!error) appliedThisLead = true
+            }
           }
 
-          // Aplica no banco — RLS confirma ownership via JWT.
-          // .is('email', null) evita overwrite caso alguém tenha preenchido manualmente.
-          const { error } = await supabase
-            .from('leads')
-            .update({ email: pick.address, email_source: 'rdap' })
-            .eq('id', lead.id)
-            .is('email', null)
-          if (error) {
-            sessionDomainCache.set(result.domain, 'failed')
-            continue
+          if (!lead.cnpj && result.cnpj) {
+            // .is('cnpj', null) evita overwrite caso alguém tenha preenchido manualmente.
+            const { error } = await supabase
+              .from('leads')
+              .update({ cnpj: result.cnpj })
+              .eq('id', lead.id)
+              .is('cnpj', null)
+            if (!error) appliedThisLead = true
           }
 
-          sessionDomainCache.set(result.domain, 'applied')
-          appliedAny = true
+          sessionDomainCache.set(result.domain, appliedThisLead ? 'applied' : 'skipped')
+          if (appliedThisLead) appliedAny = true
         } catch {
           // silent — não interrompe a fila
         }

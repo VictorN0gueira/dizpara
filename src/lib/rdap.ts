@@ -33,6 +33,8 @@ export interface RdapLookupResult {
   emails: FoundEmail[]
   reason?: string
   notFound?: boolean
+  /** CNPJ do titular do domínio, se o RDAP expuser (nunca CPF — dado pessoal). */
+  cnpj?: string | null
 }
 
 // ─── Extração de domínio ──────────────────────────────────────────────────
@@ -87,7 +89,27 @@ export async function rdapLookup(rawDomain: string, signal?: AbortSignal): Promi
   let rdap: unknown
   try { rdap = await resp.json() } catch { return { supported: true, domain, emails: [], reason: 'JSON inválido' } }
 
-  return { supported: true, domain, emails: extractEmails(rdap) }
+  return { supported: true, domain, emails: extractEmails(rdap), cnpj: extractCnpj(rdap) }
+}
+
+// ─── Extração de CNPJ (titular do domínio) ────────────────────────────────
+//
+// registro.br expõe o identificador do titular em `publicIds` na entidade
+// com role 'registrant'. CNPJ (empresa) vem em texto pleno; CPF (pessoa
+// física) vem mascarado pelo próprio RDAP por ser dado pessoal — por isso só
+// lemos `type === 'cnpj'`, nunca 'cpf', mesmo que viesse sem máscara.
+function extractCnpj(rdap: unknown): string | null {
+  if (!rdap || typeof rdap !== 'object') return null
+  const root = rdap as { entities?: unknown }
+  if (!Array.isArray(root.entities)) return null
+  for (const ent of root.entities) {
+    if (!ent || typeof ent !== 'object') continue
+    const e = ent as { roles?: string[]; publicIds?: Array<{ type?: string; identifier?: string }> }
+    if (!e.roles?.includes('registrant')) continue
+    const cnpjId = e.publicIds?.find(p => p.type === 'cnpj' && p.identifier)
+    if (cnpjId?.identifier) return cnpjId.identifier
+  }
+  return null
 }
 
 // ─── Parseamento ──────────────────────────────────────────────────────────

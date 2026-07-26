@@ -35,7 +35,7 @@ import { invalidateLeads, invalidateSmartLists, invalidateGroups } from '@/lib/i
 import { applyLeadFilters, type LeadFilters } from '@/lib/leadFilters'
 import { resolveSmartList } from '@/pages/SmartLists'
 import { downloadLeadsCsv } from '@/lib/leadsExport'
-import { useAutoEnrichLeadEmails } from '@/hooks/useAutoEnrichLeadEmails'
+import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
 import { rdapLookup, pickAutoApply, isDotBrDomain, type FoundEmail } from '@/lib/rdap'
 import { useOrg } from '@/contexts/OrgContext'
 import { useAuth } from '@/contexts/AuthContext'
@@ -710,10 +710,11 @@ export default function LeadsPage() {
     }
   }, [org?.id, qc])
 
-  // Auto-enriquece emails de leads .br sem email em background (silent).
-  // Roda do navegador do usuário (rdap.registro.br tem CORS aberto) — cada IP
+  // Auto-enriquece email E CNPJ de leads .br sem esses dados, em background
+  // (silent), com uma única consulta RDAP por domínio pros dois. Roda do
+  // navegador do usuário (rdap.registro.br tem CORS aberto) — cada IP
   // residencial fica abaixo do rate limit que bloqueia chamadas do servidor.
-  useAutoEnrichLeadEmails(leads)
+  useAutoEnrichLeadData(leads)
 
   const deleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
@@ -875,7 +876,7 @@ export default function LeadsPage() {
 
   // Fase 4.1 — "Buscar e-mails dos selecionados", grátis (RDAP direto do
   // navegador, sem custo de IA). Reusa pickAutoApply — quando ambíguo (2+
-  // candidatos), antes o lead ficava sem email pra sempre (useAutoEnrichLeadEmails
+  // candidatos), antes o lead ficava sem email pra sempre (useAutoEnrichLeadData
   // já roda isso passivamente pros leads visíveis, mas descarta ambíguos em
   // silêncio). Aqui a ambiguidade vira uma escolha manual em vez de descarte.
   const [findingEmails, setFindingEmails] = useState(false)
@@ -906,7 +907,7 @@ export default function LeadsPage() {
         } else {
           ambiguous.push({ lead, candidates: result.emails, chosen: null })
         }
-        // Mesmo throttle de useAutoEnrichLeadEmails.ts — educado com o registro.br.
+        // Mesmo throttle de useAutoEnrichLeadData.ts — educado com o registro.br.
         await new Promise(r => setTimeout(r, 600))
       }
     } finally {
@@ -918,6 +919,38 @@ export default function LeadsPage() {
       `${applied} e-mail${applied !== 1 ? 's' : ''} aplicado${applied !== 1 ? 's' : ''} automaticamente` +
       (ambiguous.length > 0 ? `, ${ambiguous.length} aguardando sua escolha.` : '.'),
     )
+  }
+
+  // "Descobrir CNPJ" — grátis via RDAP (mesma fonte do e-mail), pra dar
+  // sentido ao "Enriquecer CNPJ" abaixo: leads do Google Maps nunca vêm com
+  // CNPJ, mas o titular de um domínio .br frequentemente é a própria empresa
+  // (o RDAP expõe o CNPJ em texto pleno pra titulares PJ). Sem ambiguidade
+  // — um domínio tem no máximo um titular — então aplica direto, sem picker.
+  const [findingCnpjRdap, setFindingCnpjRdap] = useState(false)
+
+  async function bulkFindCnpj() {
+    const targets = leads.filter(l => selected.has(l.id) && !l.cnpj && isDotBrDomain(l.website))
+    if (targets.length === 0) {
+      toast.info('Nenhum lead selecionado sem CNPJ com site .br.')
+      return
+    }
+    setFindingCnpjRdap(true)
+    let applied = 0
+    try {
+      for (const lead of targets) {
+        const result = await rdapLookup(lead.website ?? '')
+        if (result.supported && result.cnpj) {
+          const { error } = await supabase.from('leads').update({ cnpj: result.cnpj }).eq('id', lead.id).is('cnpj', null)
+          if (!error) applied++
+        }
+        // Mesmo throttle de useAutoEnrichLeadData.ts — educado com o registro.br.
+        await new Promise(r => setTimeout(r, 600))
+      }
+    } finally {
+      setFindingCnpjRdap(false)
+    }
+    if (applied > 0) invalidateLeads(qc)
+    toast.success(`${applied} CNPJ${applied !== 1 ? 's' : ''} descoberto${applied !== 1 ? 's' : ''} via RDAP (grátis).`)
   }
 
   // Fase 4.1 — "CNPJ em massa". enrich-lead-cnpj tem rate limit real de
@@ -1062,7 +1095,7 @@ export default function LeadsPage() {
   interface AiQuota { count: number; limit: number; plan: string; resets_in: number }
   const [qualifyConfirm, setQualifyConfirm] = useState<AiQuota | null>(null)
   const [qualifying, setQualifying] = useState(false)
-  const [qualifyResult, setQualifyResult] = useState<{ processed: number; taggedPromising: number; taggedWeak: number; quotaExhausted: boolean; total: number } | null>(null)
+  const [qualifyResult, setQualifyResult] = useState<{ processed: number; taggedPromising: number; taggedWeak: number; classifiedNeutral: number; skippedInsufficientData: number; quotaExhausted: boolean; total: number } | null>(null)
 
   async function openQualifyConfirm() {
     const { data, error } = await supabase.rpc('get_my_ai_quota' as never)
@@ -1075,7 +1108,7 @@ export default function LeadsPage() {
     setQualifyConfirm(null)
     setQualifying(true)
     const CHUNK = 50 // mesmo limite do qualify-leads-manual (MAX_LEADS_PER_CALL)
-    let processed = 0, taggedPromising = 0, taggedWeak = 0, quotaExhausted = false
+    let processed = 0, taggedPromising = 0, taggedWeak = 0, classifiedNeutral = 0, skippedInsufficientData = 0, quotaExhausted = false
     try {
       const { data: { session } } = await supabase.auth.getSession()
       for (let i = 0; i < ids.length; i += CHUNK) {
@@ -1093,13 +1126,15 @@ export default function LeadsPage() {
         processed += json.processed ?? 0
         taggedPromising += json.tagged_promising ?? 0
         taggedWeak += json.tagged_weak ?? 0
+        classifiedNeutral += json.classified_neutral ?? 0
+        skippedInsufficientData += json.skipped_insufficient_data ?? 0
         if (json.quota_exhausted) { quotaExhausted = true; break }
       }
     } finally {
       setQualifying(false)
     }
     if (taggedPromising + taggedWeak > 0) invalidateLeads(qc)
-    setQualifyResult({ processed, taggedPromising, taggedWeak, quotaExhausted, total: ids.length })
+    setQualifyResult({ processed, taggedPromising, taggedWeak, classifiedNeutral, skippedInsufficientData, quotaExhausted, total: ids.length })
   }
 
   async function applyAmbiguousEmailPicks() {
@@ -1849,15 +1884,39 @@ export default function LeadsPage() {
                   variant="outline"
                   size="sm"
                   className="h-7 text-xs"
-                  disabled={!!cnpjProgress}
-                  onClick={bulkEnrichCnpj}
-                  title="Enriquece dados da empresa a partir do CNPJ já cadastrado (limite de 10/min da API pública)"
+                  disabled={findingCnpjRdap}
+                  onClick={bulkFindCnpj}
+                  title="Descobre o CNPJ via RDAP do domínio .br (grátis, sem custo de IA) — habilita o Enriquecer CNPJ abaixo"
                 >
-                  {cnpjProgress
-                    ? <><CircleNotch size={13} className="animate-spin" /> CNPJ {cnpjProgress.done}/{cnpjProgress.total}</>
-                    : <><IdentificationCard size={13} /> Enriquecer CNPJ</>
-                  }
+                  {findingCnpjRdap ? <CircleNotch size={13} className="animate-spin" /> : <IdentificationCard size={13} />}
+                  {findingCnpjRdap ? 'Buscando…' : 'Descobrir CNPJ'}
                 </Button>
+                {(() => {
+                  // Enriquecer CNPJ só funciona pra leads que JÁ têm um CNPJ
+                  // cadastrado (a função consulta a Receita Federal pelo
+                  // número exato — não descobre CNPJ a partir do nome).
+                  // Leads do Google Maps nunca vêm com CNPJ; só entra se o
+                  // usuário digitar manualmente na edição do lead. Mostrar a
+                  // contagem ANTES do clique evita o "cliquei e não fez nada".
+                  const cnpjEligibleCount = leads.filter(l => selected.has(l.id) && !!l.cnpj).length
+                  return (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs"
+                      disabled={!!cnpjProgress || cnpjEligibleCount === 0}
+                      onClick={bulkEnrichCnpj}
+                      title={cnpjEligibleCount > 0
+                        ? 'Enriquece dados da empresa a partir do CNPJ já cadastrado (limite de 10/min da API pública)'
+                        : 'Nenhum selecionado tem CNPJ cadastrado — Google Maps não fornece CNPJ. Digite o CNPJ manualmente na edição do lead pra habilitar.'}
+                    >
+                      {cnpjProgress
+                        ? <><CircleNotch size={13} className="animate-spin" /> CNPJ {cnpjProgress.done}/{cnpjProgress.total}</>
+                        : <><IdentificationCard size={13} /> Enriquecer CNPJ{cnpjEligibleCount > 0 ? ` (${cnpjEligibleCount})` : ''}</>
+                      }
+                    </Button>
+                  )
+                })()}
                 <Button
                   variant="outline"
                   size="sm"
@@ -2364,6 +2423,20 @@ export default function LeadsPage() {
               <p className="text-xs text-muted-foreground">
                 Só adiciona uma tag e uma nota explicando a análise — nunca move o status do pipeline.
               </p>
+              {(() => {
+                const insufficientCount = leads.filter(l => selected.has(l.id) && !(
+                  (l.rating != null && l.review_count != null) ||
+                  l.business_status != null ||
+                  !!(l.notes && l.notes.trim()) ||
+                  !!lastWaReplyByLead.get(l.id)
+                )).length
+                if (insufficientCount === 0) return null
+                return (
+                  <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
+                    {insufficientCount} de {selected.size} selecionados não têm avaliação, notas ou histórico de WhatsApp suficiente — esses não vão consumir cota (a IA não seria capaz de responder com confiança).
+                  </p>
+                )
+              })()}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setQualifyConfirm(null)}>Cancelar</Button>
@@ -2382,10 +2455,12 @@ export default function LeadsPage() {
             </DialogHeader>
             <div className="space-y-2 text-sm">
               <p>{qualifyResult.processed} de {qualifyResult.total} leads processados.</p>
-              <p className="text-muted-foreground">
-                {qualifyResult.taggedPromising} marcado{qualifyResult.taggedPromising !== 1 ? 's' : ''} como perfil promissor,{' '}
-                {qualifyResult.taggedWeak} como perfil fraco. Os demais ficaram neutros ou já tinham status final.
-              </p>
+              <ul className="text-muted-foreground space-y-0.5 list-disc list-inside">
+                <li>{qualifyResult.taggedPromising} perfil promissor</li>
+                <li>{qualifyResult.taggedWeak} perfil fraco</li>
+                <li>{qualifyResult.classifiedNeutral} avaliados pela IA, sem sinal forte o bastante</li>
+                <li>{qualifyResult.skippedInsufficientData} sem dado suficiente pra avaliar — cota preservada</li>
+              </ul>
               {qualifyResult.quotaExhausted && (
                 <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 space-y-2">
                   <p className="text-xs font-semibold">
