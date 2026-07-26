@@ -38,5 +38,13 @@ export function useLeadSelection() {
     setLastSelectedId(null)
   }, [])
 
-  return { selectedIds, toggle, selectWithRange, clear }
+  // Substitui a seleção inteira por um conjunto arbitrário de ids — usado por
+  // "selecionar todos os visíveis" e atalhos tipo "selecionar todos os quentes"
+  // (Leads.tsx), que não são um toggle de um item só.
+  const selectAll = useCallback((ids: string[]) => {
+    setSelectedIds(new Set(ids))
+    setLastSelectedId(ids.length > 0 ? ids[ids.length - 1] : null)
+  }, [])
+
+  return { selectedIds, toggle, selectWithRange, selectAll, clear }
 }
