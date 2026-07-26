@@ -1400,6 +1400,10 @@ export default function LeadsPage() {
 
       downloadLeadsCsv(target)
 
+      // Fase 7.5 — rastro de quem exportou dado pessoal em massa (LGPD).
+      supabase.rpc('log_export_event' as never, { p_event_type: 'leads_exported', p_count: target.length } as never)
+        .then(({ error }) => { if (error) console.warn('[export] log_export_event falhou:', error.message) })
+
       toast.success(`${target.length} lead${target.length !== 1 ? 's' : ''} exportado${target.length !== 1 ? 's' : ''} com sucesso.`)
     } catch (err) {
       toast.error('Erro ao exportar: ' + (err instanceof Error ? err.message : String(err)))

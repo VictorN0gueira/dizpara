@@ -1,15 +1,16 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   Bell, CheckCircle, WarningCircle, XCircle, Info, Check, MagnifyingGlass,
-  CaretLeft, CaretRight, CaretDown, CaretUp,
+  CaretLeft, CaretRight, CaretDown, CaretUp, Trash,
 } from '@phosphor-icons/react'
 import { useOrg } from '@/contexts/OrgContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { CustomSelect } from '@/components/ui/custom-select'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { DbNotification, NotificationType } from '@/types/database'
 import { categoryOf, CATEGORY_LABELS, type NotificationCategory } from '@/lib/notificationCategory'
 
@@ -59,11 +60,49 @@ export default function NotificationsPage() {
   const { org } = useOrg()
   const { user } = useAuth()
   const qc = useQueryClient()
+  const { confirm, dialog } = useAlertDialog()
   const [page, setPage] = useState(0)
   const [categoryFilter, setCategoryFilter] = useState<'all' | NotificationCategory>('all')
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
+  const [justArrived, setJustArrived] = useState<Set<string>>(new Set())
+
+  // Tempo real (Fase 6, pedido explícito): nova notificação chega enquanto a
+  // tela está aberta → some sem precisar recarregar, com animação de entrada.
+  // Só re-busca (via invalidate) — o Header já toca som/toast globalmente,
+  // aqui é só refletir a lista e destacar a linha nova.
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel(`notifications-page-${org.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `org_id=eq.${org.id}` },
+        (payload) => {
+          const notif = payload.new as DbNotification
+          setJustArrived(prev => new Set(prev).add(notif.id))
+          qc.invalidateQueries({ queryKey: ['notifications-page'] })
+          setTimeout(() => setJustArrived(prev => {
+            const next = new Set(prev)
+            next.delete(notif.id)
+            return next
+          }), 4000)
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `org_id=eq.${org.id}` },
+        () => qc.invalidateQueries({ queryKey: ['notifications-page'] })
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'notifications', filter: `org_id=eq.${org.id}` },
+        () => qc.invalidateQueries({ queryKey: ['notifications-page'] })
+      )
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, qc])
 
   const queryKey = ['notifications-page', org?.id, user?.id, page, categoryFilter, unreadOnly, search]
 
@@ -124,6 +163,34 @@ export default function NotificationsPage() {
     },
   })
 
+  const clearAllMutation = useMutation({
+    mutationFn: async () => {
+      if (!org?.id || !user?.id) return
+      const { error } = await supabase.from('notifications')
+        .delete()
+        .eq('org_id', org.id)
+        .or(`user_id.is.null,user_id.eq.${user.id}`)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      toast.success('Notificações limpas')
+      setPage(0)
+      qc.invalidateQueries({ queryKey: ['notifications-page'] })
+      qc.invalidateQueries({ queryKey: ['notifications', org?.id] })
+    },
+    onError: (e: Error) => toast.error('Erro ao limpar notificações', { description: e.message }),
+  })
+
+  function handleClearAll() {
+    confirm({
+      title: 'Limpar todas as notificações?',
+      description: 'Remove permanentemente todas as notificações da sua organização. Essa ação não pode ser desfeita.',
+      confirmLabel: 'Limpar tudo',
+      variant: 'destructive',
+      onConfirm: () => clearAllMutation.mutate(),
+    })
+  }
+
   async function handleConfirmOptOut(leadId: string, notifId: string) {
     const { error } = await supabase.from('leads').update({
       unsubscribed_whatsapp: true,
@@ -161,10 +228,16 @@ export default function NotificationsPage() {
             <p className="text-sm text-muted-foreground">{total} no total{unreadTotal > 0 ? ` · ${unreadTotal} não lidas nesta página` : ''}</p>
           </div>
         </div>
-        <Button variant="outline" size="sm" onClick={() => markAllMutation.mutate()} disabled={markAllMutation.isPending}>
-          <Check size={14} /> Marcar todas como lidas
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => markAllMutation.mutate()} disabled={markAllMutation.isPending}>
+            <Check size={14} /> Marcar todas como lidas
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleClearAll} disabled={clearAllMutation.isPending || total === 0}>
+            <Trash size={14} /> Limpar notificações
+          </Button>
+        </div>
       </div>
+      {dialog}
 
       {/* Filtros */}
       <div className="flex flex-wrap items-center gap-2">
@@ -210,11 +283,12 @@ export default function NotificationsPage() {
             const isOpen = expanded.has(gi)
             const actionKind = (head.metadata as { action_kind?: string; lead_id?: string } | null)?.action_kind
             const actionLeadId = (head.metadata as { lead_id?: string } | null)?.lead_id
+            const isNew = g.items.some(item => justArrived.has(item.id))
 
             return (
               <div key={head.id}>
                 <div
-                  className={`w-full text-left px-5 py-4 flex items-start gap-3 hover:bg-muted/40 transition-colors ${!head.read ? 'bg-brand-blue/3' : ''}`}
+                  className={`w-full text-left px-5 py-4 flex items-start gap-3 hover:bg-muted/40 transition-colors ${!head.read ? 'bg-brand-blue/3' : ''} ${isNew ? 'animate-fade-in ring-2 ring-inset ring-brand-blue/40 bg-brand-blue/5' : ''}`}
                 >
                   <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 ${meta.bg} ${meta.color}`}>
                     {meta.icon}

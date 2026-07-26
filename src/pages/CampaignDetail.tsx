@@ -553,6 +553,11 @@ export default function CampaignDetailPage() {
   const handleExportCsv = () => {
     try {
       downloadRecipientsCsv(recipients ?? [], campaign?.channel ?? 'whatsapp', id ?? '')
+
+      // Fase 7.5 — rastro de quem exportou dado pessoal em massa (LGPD).
+      supabase.rpc('log_export_event' as never, { p_event_type: 'campaign_recipients_exported', p_count: (recipients ?? []).length, p_metadata: { campaign_id: id } } as never)
+        .then(({ error }) => { if (error) console.warn('[export] log_export_event falhou:', error.message) })
+
       if (!allRecipientsLoaded) {
         toast.warning('CSV exportado, mas esta campanha tem mais destinatários do que o limite de exibição — o arquivo pode estar incompleto.')
       } else {
