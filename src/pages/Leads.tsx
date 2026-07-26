@@ -262,6 +262,9 @@ export default function LeadsPage() {
   // Fase 3 — paridade com Smart Lists: campos que lá já existiam e aqui não.
   const [hasEmailFilter, setHasEmailFilter] = useState(() => urlParams.get('hasEmail') === 'true')
   const [hasPhoneFilter, setHasPhoneFilter] = useState(() => urlParams.get('hasPhone') === 'true')
+  // Leads sem NENHUM canal de contato (email E phone ausentes) — mutuamente
+  // exclusivo com hasEmailFilter/hasPhoneFilter, ver emailPhoneFilterValues abaixo.
+  const [noContactFilter, setNoContactFilter] = useState(() => urlParams.get('noContact') === 'true')
   const [unsubEmailFilter, setUnsubEmailFilter] = useState(() => urlParams.get('unsubEmail') === 'true')
   const [unsubWaFilter, setUnsubWaFilter] = useState(() => urlParams.get('unsubWa') === 'true')
   const [sourceFilter, setSourceFilter] = useState<string | null>(() => urlParams.get('source'))
@@ -283,13 +286,14 @@ export default function LeadsPage() {
     if (myLeadsFilter) np.set('mine', 'true'); else np.delete('mine')
     if (hasEmailFilter) np.set('hasEmail', 'true'); else np.delete('hasEmail')
     if (hasPhoneFilter) np.set('hasPhone', 'true'); else np.delete('hasPhone')
+    if (noContactFilter) np.set('noContact', 'true'); else np.delete('noContact')
     if (unsubEmailFilter) np.set('unsubEmail', 'true'); else np.delete('unsubEmail')
     if (unsubWaFilter) np.set('unsubWa', 'true'); else np.delete('unsubWa')
     if (sourceFilter) np.set('source', sourceFilter); else np.delete('source')
     if (appliedSmartListId) np.set('smartList', appliedSmartListId); else np.delete('smartList')
     setUrlParams(np, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- não inclui urlParams/setUrlParams de propósito: só reage a mudança de filtro, nunca à própria escrita.
-  }, [search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, minScore, sortBy, myLeadsFilter, hasEmailFilter, hasPhoneFilter, unsubEmailFilter, unsubWaFilter, sourceFilter, appliedSmartListId])
+  }, [search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, minScore, sortBy, myLeadsFilter, hasEmailFilter, hasPhoneFilter, noContactFilter, unsubEmailFilter, unsubWaFilter, sourceFilter, appliedSmartListId])
 
   // Fase 3 — "Limpar todos os filtros" + resumo. Não mexe em favoriteFilter
   // (tem semântica própria, ligada à navegação do Sidebar) nem em sortBy
@@ -305,6 +309,7 @@ export default function LeadsPage() {
     myLeadsFilter,
     hasEmailFilter,
     hasPhoneFilter,
+    noContactFilter,
     unsubEmailFilter,
     unsubWaFilter,
     !!sourceFilter,
@@ -323,6 +328,7 @@ export default function LeadsPage() {
     setMyLeadsFilter(false)
     setHasEmailFilter(false)
     setHasPhoneFilter(false)
+    setNoContactFilter(false)
     setUnsubEmailFilter(false)
     setUnsubWaFilter(false)
     setSourceFilter(null)
