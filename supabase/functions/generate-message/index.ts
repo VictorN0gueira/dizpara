@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -151,6 +152,20 @@ ${sanitizedPrompt}
 </topic>
 
 Output ONLY the final message body, ready to send. Do not include any preamble or explanation.`
+
+  // Cota reservada ANTES da chamada à OpenAI/Anthropic (Fase 7.3) — nunca
+  // depois. Peso 0.3 (não 1 cheio): gerar mensagem é uma chamada bem mais
+  // barata que uma qualificação de lead — ver
+  // docs/superpowers/specs/2026-07-26-ai-quota-unification-design.md.
+  // profile é garantidamente não-nulo aqui: se fosse null, `org` também
+  // seria null e a função já teria retornado no gate de plano acima.
+  const quota = await checkAndConsumeAiQuota(adminClient, profile!.org_id, 0.3)
+  if (!quota.ok) {
+    return new Response(JSON.stringify({
+      error: 'Cota de IA esgotada esta semana. Compre qualificações extras em Planos & Faturamento ou aguarde a renovação semanal.',
+      reason: quota.reason,
+    }), { status: 402, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  }
 
   try {
     let text = ''
