@@ -375,7 +375,25 @@ export default function CampaignDetailPage() {
     },
     onSuccess: () => {
       toast.success('Campanha disparada!')
-      invalidateCampaigns(qc)
+      // NÃO chama invalidateCampaigns(qc) aqui — bug real encontrado em
+      // produção (2026-07-27): o fetch que dispara o envio de verdade não é
+      // aguardado (fire-and-forget, de propósito — o lote leva minutos), então
+      // quando este onSuccess roda a Edge Function ainda nem autenticou,
+      // muito menos gravou status='enviando' no banco. invalidateCampaigns
+      // inclui a query ['campaign', id] — invalidá-la aqui refaz a leitura
+      // ANTES da gravação real chegar (ler o banco de novo é sempre mais
+      // rápido que a Edge Function processar), trazendo o 'rascunho' antigo
+      // de volta e fazendo o botão "Disparar" reaparecer — o usuário clica de
+      // novo, mesma corrida se repete, até uma leitura por acaso vir depois
+      // da gravação real. A atualização otimista de onMutate já cobre a UI
+      // imediata; a inscrição realtime em ['campaign', id] (mais acima nesta
+      // tela) sincroniza o status verdadeiro assim que o UPDATE real chegar,
+      // sem essa corrida. Só invalida as queries de LISTA (não a de detalhe).
+      qc.invalidateQueries({ queryKey: ['campaigns'] })
+      qc.invalidateQueries({ queryKey: ['campaigns-stats'] })
+      qc.invalidateQueries({ queryKey: ['campaigns-recent'] })
+      qc.invalidateQueries({ queryKey: ['campaigns-alltime-stats'] })
+      qc.invalidateQueries({ queryKey: ['campaigns-calendar'] })
     },
     onError: (err: Error) => {
       // Reverter atualização otimista em caso de erro de validação
