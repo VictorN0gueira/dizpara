@@ -428,13 +428,19 @@ export function CampaignCreateModal({
       })()
     : null
 
-  // Gate de interativa (Fase 10) — só marketing/sequence, chip maduro. Em
-  // modo multi-instância (várias conexões dividindo a campanha) não há um
-  // "selectedInstance" único pra avaliar aqui — o gate real por chip roda no
-  // envio (send-whatsapp/index.ts, por config), então a UI fica permissiva
-  // nesse caso (o backend protege de qualquer forma) e só bloqueia quando dá
-  // pra saber com certeza que o chip está imaturo.
-  const interactiveAllowedForCampaignType = campaignTypeAllowsInteractive(campaignType)
+  // Gate de interativa (Fase 10) — só marketing/sequence, chip maduro, E a
+  // org com a feature flag ligada (achado real: antes desta correção, o
+  // composer nunca checava `organizations.interactive_messages_enabled` —
+  // só o backend checava, no envio. Resultado: qualquer org via o seletor de
+  // tipos, montava botões, salvava, enviava... e degradava pra texto puro em
+  // silêncio no servidor, sem nenhum aviso em lugar nenhum da UI. A flag é
+  // pra ser um rollout controlado — sem este check, ela nunca controlava a
+  // UI, só o envio). Em modo multi-instância (várias conexões dividindo a
+  // campanha) não há um "selectedInstance" único pra avaliar aqui — o gate
+  // real por chip roda no envio (send-whatsapp/index.ts, por config), então
+  // a UI fica permissiva nesse caso (o backend protege de qualquer forma) e
+  // só bloqueia quando dá pra saber com certeza que o chip está imaturo.
+  const interactiveAllowedForCampaignType = campaignTypeAllowsInteractive(campaignType) && org?.interactive_messages_enabled === true
   const interactiveGate = (channel === 'whatsapp' && selectedInstance?.connected_at)
     ? evaluateInteractiveGate(selectedInstance.connected_at)
     : null
@@ -2046,8 +2052,12 @@ export function CampaignCreateModal({
                           )}
 
                           {/* ── Mensagem interativa por step (Fase 12) — reusa send-whatsapp já
-                               wireado na Fase 7 (sequenceStep.interactive) ── */}
-                          {seqStep.channel === 'whatsapp' && (() => {
+                               wireado na Fase 7 (sequenceStep.interactive). Igual à campanha
+                               simples, gateada pela flag da org (ver comentário em
+                               interactiveAllowedForCampaignType acima) — sequência sempre
+                               "permite" pelo tipo, então sem este check o composer de step
+                               nunca respeitava a flag de rollout. ── */}
+                          {seqStep.channel === 'whatsapp' && org?.interactive_messages_enabled === true && (() => {
                             const stepInstance = whatsappInstances?.find(i => i.id === seqStep.whatsapp_instance_id) ?? null
                             const stepGate = stepInstance?.connected_at
                               ? evaluateInteractiveGate(stepInstance.connected_at)
