@@ -798,6 +798,7 @@ Deno.serve(async (req) => {
     }
 
     let totalSentMulti = 0
+    let totalDedupedMulti = 0
 
     for (const config of instanceConfigs!) {
       if (config.status !== 'active') continue
@@ -978,6 +979,7 @@ Deno.serve(async (req) => {
                 error_kind: 'deduped_today',
               })
               .in('id', skipIds)
+            totalDedupedMulti += skipIds.length
           }
 
           const keepIds = new Set(
@@ -1497,7 +1499,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    return new Response(JSON.stringify({ sent: totalSentMulti, multi_instance: true }), {
+    return new Response(JSON.stringify({ sent: totalSentMulti, deduped: totalDedupedMulti, multi_instance: true }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
