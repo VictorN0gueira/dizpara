@@ -67,6 +67,7 @@ import { LocationEditor } from '@/components/features/messaging/LocationEditor'
 import { ContactEditor } from '@/components/features/messaging/ContactEditor'
 import { CarouselEditor } from '@/components/features/messaging/CarouselEditor'
 import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '@/lib/interactiveGate'
+import { fetchLeadsContactedToday } from '@/lib/leadsContactedToday'
 import { switchKind, type InteractiveStash } from '@/lib/interactive/migrate'
 import { normalizeForPersist, parseStoredInteractive } from '@/lib/interactive/normalize'
 import { validateInteractive, hasErrors } from '@/lib/interactive/validate'
@@ -398,6 +399,26 @@ export function CampaignCreateModal({
   const _watchedInstanceId = useWatch({ control, name: 'whatsapp_instance_id' })
   const _selectedInstanceId = _watchedInstanceId ?? ''
   const selectedInstance = whatsappInstances?.find(i => i.id === _selectedInstanceId) ?? null
+
+  // Visibilidade do cooldown anti-ban (lead_instance_contacted) — os 3 modos
+  // de seleção relevantes (leads/smart_list/groups) convergem pro mesmo
+  // estado `selectedLeads`; whatsapp_groups fica de fora (grupo não é lead,
+  // essa regra não se aplica). Debounce de 400ms pra não disparar uma RPC a
+  // cada clique enquanto o usuário monta a seleção.
+  const [debouncedLeadIds, setDebouncedLeadIds] = useState<string[]>([])
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedLeadIds(recipientMode === 'whatsapp_groups' ? [] : Array.from(selectedLeads))
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [selectedLeads, recipientMode])
+
+  const { data: contactedTodaySet } = useQuery({
+    queryKey: ['leads-contacted-today', selectedInstance?.id, debouncedLeadIds],
+    queryFn: () => fetchLeadsContactedToday(supabase, debouncedLeadIds, selectedInstance!.id),
+    enabled: channel === 'whatsapp' && !!selectedInstance?.id && debouncedLeadIds.length > 0,
+  })
+  const contactedTodayCount = contactedTodaySet?.size ?? 0
 
   // Instância usada pra filtrar/exibir grupos de WhatsApp: campanha simples usa
   // o campo único whatsapp_instance_id (_selectedInstanceId); sequência não tem
@@ -2570,6 +2591,20 @@ export function CampaignCreateModal({
                       </div>
                     )
                   })()}
+
+                  {/* Visibilidade do cooldown anti-ban — avisa ANTES de disparar
+                      quando leads selecionados já foram contatados hoje pela
+                      mesma instância (qualquer campanha). Nunca mostra
+                      contagem de horas — a regra é por dia-calendário. */}
+                  {contactedTodayCount > 0 && (
+                    <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-300/70 dark:border-amber-800/50 rounded-xl text-xs text-amber-700 dark:text-amber-400">
+                      <Warning size={14} className="mt-0.5 shrink-0" />
+                      <span>
+                        <strong>{contactedTodayCount}</strong> de {selectedLeads.size} leads selecionados já {contactedTodayCount > 1 ? 'foram' : 'foi'} contatado{contactedTodayCount > 1 ? 's' : ''} hoje via "{selectedInstance?.instance_name}" —
+                        {contactedTodayCount > 1 ? ' serão pulados' : ' será pulado'} automaticamente se você disparar agora. Fica{contactedTodayCount > 1 ? 'm' : ''} disponíve{contactedTodayCount > 1 ? 'is' : 'l'} novamente a partir de amanhã.
+                      </span>
+                    </div>
+                  )}
 
                   {/* Contador de grupos de WhatsApp selecionados */}
                   {recipientMode === 'whatsapp_groups' && selectedWaGroups.size > 0 && (
