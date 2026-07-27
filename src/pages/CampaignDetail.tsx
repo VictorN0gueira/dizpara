@@ -367,6 +367,19 @@ export default function CampaignDetailPage() {
             : `Falha ao disparar a campanha (erro ${res.status}). Verifique a conexão de envio.`
           toast.error(msg)
           qc.invalidateQueries({ queryKey: ['campaign', id] })
+        } else {
+          // Visibilidade do cooldown anti-ban: `deduped` reflete só o que
+          // ESTE disparo processou agora — campanhas grandes rodam em
+          // lotes, então este número pode não ser o total final. O card de
+          // "pulados por cooldown" na tela da campanha é a fonte completa.
+          const body = await res.json().catch(() => null) as { deduped?: number } | null
+          if (body?.deduped && body.deduped > 0) {
+            toast.warning(
+              `Campanha disparada — mas ${body.deduped} lead${body.deduped > 1 ? 's' : ''} já ${body.deduped > 1 ? 'tinham' : 'tinha'} sido contatado${body.deduped > 1 ? 's' : ''} hoje e ${body.deduped > 1 ? 'foram pulados' : 'foi pulado'}. Veja detalhes na campanha.`,
+              { duration: 6000 },
+            )
+          }
+          qc.invalidateQueries({ queryKey: ['campaign-recipients', id] })
         }
       }).catch(() => {
         toast.error('Não foi possível iniciar o disparo — verifique sua conexão.')
