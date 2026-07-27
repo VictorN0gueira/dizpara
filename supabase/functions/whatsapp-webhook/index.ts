@@ -2,6 +2,17 @@ import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
+import {
+  normalizePhone,
+  isAudioMessage,
+  extractBody,
+  extractInteractiveReply,
+  resolveButtonIntent,
+  getInteractiveOptionLabels,
+  resolveDegradedNumericReply,
+  type EvoMessage,
+  type InteractiveReply,
+} from './extract.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -15,35 +26,6 @@ const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? Deno.env.get(
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
-
-interface EvoMessageKey {
-  id: string
-  remoteJid: string
-  fromMe: boolean
-}
-
-interface EvoAudioMessage {
-  url?: string
-  mimetype?: string
-  seconds?: number
-  ptt?: boolean
-  base64?: string // presente se webhookBase64=true na instância
-}
-
-interface EvoMessage {
-  key: EvoMessageKey
-  message?: {
-    conversation?: string
-    extendedTextMessage?: { text: string }
-    imageMessage?: { caption?: string }
-    videoMessage?: { caption?: string }
-    documentMessage?: { title?: string }
-    audioMessage?: EvoAudioMessage
-    pttMessage?: EvoAudioMessage
-  }
-  pushName?: string
-  messageTimestamp?: number
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
@@ -77,6 +59,23 @@ Deno.serve(async (req: Request) => {
 
     if (!event || !instanceName) {
       return new Response('Invalid payload', { status: 400, headers: CORS })
+    }
+
+    // Normaliza: "messages.upsert" → "MESSAGES_UPSERT"
+    const eventNorm = event.toUpperCase().replace(/\./g, '_')
+
+    // Descarta eventos que não processamos (ex.: MESSAGES_UPDATE — registrado na
+    // Evolution para recibos de entrega/leitura, mas nunca lido aqui) ANTES do
+    // rate limit de 120/min por instância. Sem isso, uma rajada de recibos
+    // MESSAGES_UPDATE (ou qualquer outro evento não tratado) consome o mesmo
+    // orçamento das mensagens reais — em campanha com botões, cliques em massa
+    // podem ser silenciosamente descartados pelo rate limit (a função responde
+    // {ok:true, rate_limited:true} e a Evolution não reenvia), e a sentinela de
+    // engajamento do send-whatsapp interpretaria isso como falso shadow-ban.
+    if (eventNorm !== 'MESSAGES_UPSERT' && eventNorm !== 'CONNECTION_UPDATE') {
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
     }
 
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
@@ -116,9 +115,7 @@ Deno.serve(async (req: Request) => {
       })
     }
 
-    // Normaliza: "messages.upsert" → "MESSAGES_UPSERT"
-    const eventNorm = event.toUpperCase().replace(/\./g, '_')
-
+    // eventNorm já foi validado acima (só chega aqui MESSAGES_UPSERT ou CONNECTION_UPDATE)
     if (eventNorm === 'MESSAGES_UPSERT') {
       const messages: EvoMessage[] = Array.isArray(data) ? data : [data]
       await handleMessages(supabase, messages, instanceId, org_id, instanceName)
@@ -213,7 +210,17 @@ async function handleMessages(
 
     const leadId = leadData.id
 
-    const rawBody = extractBody(msg)
+    // `let`, não `const`: Camada 7 (abaixo, depois de lastRecipient) pode
+    // reescrever pro rótulo resolvido quando for uma resposta numérica a uma
+    // interativa degradada — os usos ANTERIORES a essa reescrita (opt-out por
+    // texto, detecção de sinal) sempre veem o texto original do lead, intacto.
+    let rawBody = extractBody(msg)
+    // Clique estruturado em botão/lista de uma interativa — NUNCA dentro do
+    // body (Camada 2 do contexto de IA). Presença deste valor também é o gate
+    // da Camada 6 abaixo: o texto legível que extractBody() agora produz para
+    // cliques (ex.: "❌ Cancelar") é exatamente o que armaria o opt-out por
+    // regex se um botão sem intent:'parar' explícito casasse com a palavra.
+    const interactiveReply: InteractiveReply | null = extractInteractiveReply(msg)
     const inboundSentAt = msg.messageTimestamp
       ? new Date(msg.messageTimestamp * 1000).toISOString()
       : new Date().toISOString()
@@ -222,8 +229,16 @@ async function handleMessages(
     // Verificado ANTES da transcrição para não gastar créditos Whisper em opt-outs.
     // "0" removido do regex: dígito sozinho é comum em menus numerados e causaria
     // opt-out involuntário quando o lead responde a um menu (ex: "0 para voltar").
+    //
+    // Camada 6 (feature de interativas): quando há clique (interactiveReply),
+    // este regex de texto NUNCA roda — opt-out por clique só pode vir de
+    // intent:'parar' declarado explicitamente no botão pelo criador da
+    // campanha (resolvido mais abaixo, depois de lastRecipient). Sem este
+    // gate, um botão rotulado "Parar" ou "Cancelar" (os rótulos mais naturais
+    // em pt-BR) descadastraria o lead permanentemente ao ser clicado, mesmo
+    // que a campanha nunca tenha marcado essa intenção nele.
     const OPT_OUT = /^(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero)$/i
-    if (OPT_OUT.test((rawBody ?? '').trim())) {
+    if (!interactiveReply && OPT_OUT.test((rawBody ?? '').trim())) {
       await supabase.from('leads').update({
         unsubscribed_whatsapp: true,
         unsubscribed_at: new Date().toISOString(),
@@ -275,8 +290,11 @@ async function handleMessages(
     // humano confirma ou descarta depois (LeadDetailModal). Nunca deixa uma
     // falha aqui bloquear o processamento da mensagem em si.
     let signal: ReturnType<typeof detectOptOutSignal> = null
+    // Camada 6: mesma razão do OPT_OUT acima — detecção heurística de frase
+    // interpreta texto livre; um clique não tem texto livre pra interpretar,
+    // então nunca deve ser lido por este detector.
     try {
-      signal = detectOptOutSignal(rawBody ?? '')
+      signal = interactiveReply ? null : detectOptOutSignal(rawBody ?? '')
       if (signal?.confidence === 'alta') {
         await supabase.from('leads').update({
           contact_pause_at: new Date().toISOString(),
@@ -315,9 +333,11 @@ async function handleMessages(
     // (a campanha pai pode ter whatsapp_instance_id = null). Por isso buscamos ambos os casos:
     // 1) recipient sem step_id (campanha simples): filtra pela instância da campanha pai
     // 2) recipient com step_id (sequência): filtra pela instância do step
+    // `interactive` (jsonb do payload enviado) incluído no select — usado só
+    // pra resolver a intenção declarada de um clique (Camada 5), abaixo.
     const { data: lastRecipientSimple } = await supabase
       .from('campaign_recipients')
-      .select('id, sent_at, campaign_id, campaigns!inner(id, campaign_type, whatsapp_instance_id)')
+      .select('id, sent_at, campaign_id, interactive_degraded, campaigns!inner(id, campaign_type, whatsapp_instance_id, interactive)')
       .eq('lead_id', leadId)
       .eq('campaigns.whatsapp_instance_id', instanceId)
       .is('step_id', null)
@@ -328,7 +348,7 @@ async function handleMessages(
 
     const { data: lastRecipientStep } = await supabase
       .from('campaign_recipients')
-      .select('id, sent_at, campaign_id, campaigns!inner(id, campaign_type), campaign_steps!inner(whatsapp_instance_id)')
+      .select('id, sent_at, campaign_id, interactive_degraded, campaigns!inner(id, campaign_type), campaign_steps!inner(whatsapp_instance_id, interactive)')
       .eq('lead_id', leadId)
       .eq('campaign_steps.whatsapp_instance_id', instanceId)
       .not('step_id', 'is', null)
@@ -338,11 +358,77 @@ async function handleMessages(
       .maybeSingle()
 
     // Determina qual recipient é mais recente entre os dois resultados
-    type RecipientSimple = { id?: string; sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string } } | null
-    type RecipientStep   = { id?: string; sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string } } | null
+    type RecipientSimple = { id?: string; sent_at?: string; campaign_id?: string; interactive_degraded?: boolean; campaigns?: { id?: string; campaign_type?: string; interactive?: unknown } } | null
+    type RecipientStep   = { id?: string; sent_at?: string; campaign_id?: string; interactive_degraded?: boolean; campaigns?: { id?: string; campaign_type?: string }; campaign_steps?: { interactive?: unknown } } | null
     const sentAtSimple = (lastRecipientSimple as RecipientSimple)?.sent_at ?? ''
     const sentAtStep   = (lastRecipientStep   as RecipientStep)?.sent_at   ?? ''
     const lastRecipient = sentAtSimple >= sentAtStep ? lastRecipientSimple : lastRecipientStep
+
+    // `interactive` da campanha OU do step que gerou este clique — usado tanto
+    // pra resolver a intenção declarada (Camada 5) quanto pra montar a linha
+    // compacta de opções oferecidas (Camada 3), abaixo.
+    const interactiveJson = lastRecipient === lastRecipientStep
+      ? (lastRecipientStep as RecipientStep)?.campaign_steps?.interactive
+      : (lastRecipientSimple as RecipientSimple)?.campaigns?.interactive
+
+    // ── Camada 7 — resposta numérica a uma interativa degradada ──────────────
+    // Fechada agora que a Fase 7 (envio) faz degradação de verdade e grava
+    // `interactive_degraded` no recipient. Se a última interativa deste lead
+    // caiu pro texto de fallback numerado (buildFallbackText) e o lead
+    // respondeu só um número, resolve contra a MESMA ordem de opções antes da
+    // IA ver — sem isto "3" é inclassificável. Nunca roda pra um clique real
+    // (interactiveReply já veio estruturado nesse caso, não precisa resolver nada).
+    if (!interactiveReply && lastRecipient?.interactive_degraded && /^\d+$/.test(rawBody.trim())) {
+      const resolvedLabel = resolveDegradedNumericReply(interactiveJson, rawBody.trim())
+      if (resolvedLabel) {
+        console.log(`[whatsapp-webhook] resposta numérica "${rawBody.trim()}" resolvida pra "${resolvedLabel}" (interativa degradada) — lead=${leadId}`)
+        rawBody = resolvedLabel
+      }
+    }
+
+    // ── Camada 5 — intenção declarada no botão (Fase 6 da feature de interativas) ──
+    // Só reply tem `intent` (ver src/lib/interactive/types.ts ReplyButton.intent) —
+    // list rows não têm.
+    const declaredIntent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null =
+      interactiveReply?.kind === 'reply' ? resolveButtonIntent(interactiveJson, interactiveReply.id) : null
+
+    // Populado sempre que há clique com recipient conhecido — inclusive
+    // quando a intenção é 'parar' (métrica de clique nunca deve escamotear
+    // o próprio opt-out; ver Fase 8).
+    const clickCampaignId = (lastRecipient as { campaign_id?: string } | null)?.campaign_id
+    const clickRecipientId = (lastRecipient as { id?: string } | null)?.id ?? null
+    if (interactiveReply && clickCampaignId) {
+      const { error: btnEventErr } = await supabase.from('campaign_button_events').insert({
+        org_id, campaign_id: clickCampaignId, recipient_id: clickRecipientId,
+        button_id: interactiveReply.id, button_label: interactiveReply.label,
+        declared_intent: declaredIntent,
+      })
+      if (btnEventErr) console.error('[whatsapp-webhook] falha ao gravar campaign_button_events:', btnEventErr.message)
+    }
+
+    // intent:'parar' declarado explicitamente no botão — único caminho de
+    // opt-out por clique (Camada 6). Mesma escrita do OPT_OUT por texto acima.
+    if (declaredIntent === 'parar') {
+      await supabase.from('leads').update({
+        unsubscribed_whatsapp: true,
+        unsubscribed_at: new Date().toISOString(),
+        unsubscribed_reason: 'opt_out',
+      }).eq('id', leadId)
+      const { error: optOutBtnErr } = await supabase.from('whatsapp_messages').insert({
+        org_id, instance_id: instanceId, lead_id: leadId, phone,
+        direction: 'inbound', body: rawBody || interactiveReply?.label || '[mídia]', external_id: externalId,
+        status: 'delivered', sent_at: inboundSentAt,
+      })
+      if (optOutBtnErr) console.error('[opt-out] falha ao salvar mensagem de opt-out por botão:', optOutBtnErr.message)
+      continue
+    }
+
+    // Intenções mapeadas que não são 'parar' qualificam direto — grátis,
+    // instantâneo, sem cota de IA (Camada 5). 'talvez' só sinaliza (nenhuma
+    // mudança de status é segura o suficiente pra ser automática).
+    if (declaredIntent) {
+      await applyDeclaredIntentUpdate(supabase, leadId, org_id, declaredIntent)
+    }
 
     // Sentinela de engajamento (A5): grava replied_at no recipient
     // correspondente à resposta do lead — feito ANTES do early-continue de
@@ -365,7 +451,10 @@ async function handleMessages(
     // existe e antes não pontuava nada, porque ninguém lia whatsapp_messages.
     // Nunca soma quando a mensagem foi sinalizada como pedido de parada
     // (detecção acima, alta ou média confiança) — isso não é engajamento.
-    if (!signal) {
+    // Nunca soma por CLIQUE — carrossel/lista podem gerar vários inbounds pro
+    // mesmo lead (um por card/linha tocado), e cada um somaria +20, inflando
+    // o score (3 toques = +60) sem representar 3x mais engajamento real.
+    if (!signal && !interactiveReply) {
       supabase.rpc('increment_lead_score', { p_lead_id: leadId, p_delta: 20, p_factor: 'whatsapp_replied' })
         .then(() => {}, (e: unknown) => console.error('[whatsapp-webhook] increment_lead_score falhou:', e))
     }
@@ -373,7 +462,13 @@ async function handleMessages(
     const isMarketingCampaign =
       (lastRecipient as { campaigns?: { campaign_type?: string } } | null)?.campaigns?.campaign_type === 'marketing'
 
-    if (isMarketingCampaign) {
+    // Exceção do marketing (Camada 6): campanhas 'marketing' hoje bloqueiam
+    // TODA automação pra resposta em texto — mas clique em botão é dado
+    // estruturado, não risco de banimento por resposta "aparentar bot", e
+    // sem esta exceção nenhuma automação/IA jamais veria um clique em
+    // campanha de marketing (justamente onde a maioria das interativas roda,
+    // por decisão do usuário de restringir a feature a marketing+sequência).
+    if (isMarketingCampaign && !interactiveReply) {
       // Salva para auditoria/histórico sem transcrição (sem custo Whisper)
       const marketingBody = rawBody || (isAudioMessage(msg) ? '[áudio]' : '[mídia]')
       const { error: mktErr } = await supabase.from('whatsapp_messages').insert({
@@ -501,6 +596,14 @@ async function handleMessages(
         instance_id: instanceId,
         message_body: body,
         message_history: recentMsgs ?? [],
+        // Camadas 2-5 do contexto de IA: clique estruturado (nunca dentro de
+        // message_body), a lista compacta de opções que foram oferecidas
+        // (Camada 3) e a intenção já resolvida (se houver — evita que
+        // actionAiQualifyLead gaste cota reclassificando o que o botão já
+        // disse de forma exata).
+        interactive_reply: interactiveReply,
+        interactive_options: getInteractiveOptionLabels(interactiveJson),
+        declared_intent: declaredIntent,
       }),
       signal: AbortSignal.timeout(30_000),
     }).then(async r => {
@@ -587,27 +690,47 @@ async function handleConnectionUpdate(
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-function normalizePhone(jid: string): string | null {
-  if (!jid) return null
-  if (jid.endsWith('@g.us')) return null // ignora grupos
-  return jid.replace('@s.whatsapp.net', '').replace(/\D/g, '') || null
-}
+// normalizePhone / isAudioMessage / extractBody / extractInteractiveReply
+// movidos pra ./extract.ts (Fase 6 da feature de interativas).
 
-function isAudioMessage(msg: EvoMessage): boolean {
-  return !!(msg.message?.audioMessage || msg.message?.pttMessage)
-}
+// resolveButtonIntent / getInteractiveOptionLabels / resolveDegradedNumericReply
+// movidos pra ./extract.ts (são puros — sem Deno.serve, testáveis por import direto).
 
-function extractBody(msg: EvoMessage): string {
-  const m = msg.message
-  if (!m) return ''
-  return (
-    m.conversation ??
-    m.extendedTextMessage?.text ??
-    m.imageMessage?.caption ??
-    m.videoMessage?.caption ??
-    m.documentMessage?.title ??
-    ''
-  )
+// Qualificação determinística por clique (Camada 5) — sem chamar a IA, sem
+// gastar cota. Mesma regra de irreversibilidade do actionAiQualifyLead em
+// trigger-processor: 'descartado'/'vendido' só mudam por ação humana.
+// 'talvez' deliberadamente não muda status — é hesitação, não sinal forte o
+// bastante pra qualificar ou descartar automaticamente (ver Camada 4).
+async function applyDeclaredIntentUpdate(
+  supabase: ReturnType<typeof createClient>,
+  leadId: string,
+  orgId: string,
+  intent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano',
+) {
+  try {
+    if (intent === 'interessado') {
+      await supabase.from('leads').update({ status: 'qualificado' })
+        .eq('id', leadId).neq('status', 'descartado').neq('status', 'vendido')
+      await supabase.rpc('increment_lead_score', { p_lead_id: leadId, p_delta: 30, p_factor: 'botao_interessado' })
+        .then(() => {}, (e: unknown) => console.error('[declared-intent] increment_lead_score falhou:', e))
+    } else if (intent === 'sem_interesse') {
+      await supabase.from('leads').update({ status: 'descartado' }).eq('id', leadId)
+    } else if (intent === 'falar_humano') {
+      const { data: leadRow } = await supabase.from('leads').select('name').eq('id', leadId).maybeSingle()
+      const { error: notifErr } = await supabase.from('notifications').insert({
+        org_id: orgId,
+        title: `💬 ${leadRow?.name ?? 'Lead'} quer falar com um humano`,
+        body: 'Clicou em um botão de "falar com atendente" numa campanha de WhatsApp.',
+        type: 'info',
+        link: `/leads?id=${leadId}`,
+        category: 'leads',
+      })
+      if (notifErr) console.error('[declared-intent] falha ao notificar falar_humano:', notifErr.message)
+    }
+    // 'talvez': sem escrita — clique já registrado em campaign_button_events.
+  } catch (e) {
+    console.error(`[declared-intent] falha ao aplicar intent=${intent} lead=${leadId}:`, e)
+  }
 }
 
 // Transcreve áudio de uma mensagem WhatsApp usando OpenAI Whisper.

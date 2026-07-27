@@ -37,8 +37,12 @@ export interface WarmupState {
 /**
  * Calcula o estado de aquecimento a partir da data de conexão da instância.
  * Cronograma conservador para minimizar risco de banimento pela Meta.
+ *
+ * `now` é injetável (default `new Date()`) — todo call-site existente com 1
+ * argumento continua funcionando sem mudança; testes de fronteira de dia
+ * (ex.: dia 10 vs dia 11) passam uma data fixa em vez de depender do relógio.
  */
-export function getWarmupState(connectedAt: string | null | undefined): WarmupState {
+export function getWarmupState(connectedAt: string | null | undefined, now: Date = new Date()): WarmupState {
   if (!connectedAt) {
     // Sem data de conexão registrada — assume dia 1 (conservador) para evitar
     // que números novos sem connected_at enviem sem limite e sejam banidos.
@@ -51,7 +55,7 @@ export function getWarmupState(connectedAt: string | null | undefined): WarmupSt
   }
 
   // dia 1 = primeiras 24h
-  const dayNumber = Math.max(1, Math.floor((Date.now() - connectedMs) / 86_400_000) + 1)
+  const dayNumber = Math.max(1, Math.floor((now.getTime() - connectedMs) / 86_400_000) + 1)
 
   if (dayNumber === 1)  return { dayNumber, isWarmup: true,  maxPerDay: 15,       maxSpeed: 'lento' }
   if (dayNumber === 2)  return { dayNumber, isWarmup: true,  maxPerDay: 25,       maxSpeed: 'lento' }
@@ -67,4 +71,14 @@ export function clampSpeed(requested: SpeedTier, ceiling: SpeedTier): SpeedTier 
   const reqIdx = SPEED_ORDER.indexOf(requested)
   const ceilIdx = SPEED_ORDER.indexOf(ceiling)
   return SPEED_ORDER[Math.min(reqIdx, ceilIdx)]
+}
+
+// Dia em que o número deixa de estar em aquecimento (dia 11), como data
+// absoluta. Fonte única pra qualquer gate que precise de "libera em tal data"
+// (ex.: interactive-gate.ts) — nunca recalcular "+N dias" ad-hoc.
+export function getMaturityDate(connectedAt: string | null | undefined): Date | null {
+  if (!connectedAt) return null
+  const connectedMs = new Date(connectedAt).getTime()
+  if (!Number.isFinite(connectedMs)) return null
+  return new Date(connectedMs + 10 * 86_400_000)
 }

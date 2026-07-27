@@ -101,7 +101,7 @@ const plans: Plan[] = [
     annualMonthly: 60,
     annualTotal: 724,
     period: '/mês',
-    description: 'Para quem quer testar a prospecção',
+    description: 'Para começar a prospectar com o essencial',
     icon: Star,
     accentColor: '#6B7280',
     highlight: false,
@@ -119,11 +119,12 @@ const plans: Plan[] = [
       { icon: Kanban, text: 'Pipeline Kanban' },
       { icon: DownloadSimple, text: 'Export CSV de leads' },
       { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
-      { icon: Headset, text: 'Suporte por e-mail' },
+      { icon: Headset, text: 'Suporte por e-mail e WhatsApp (até 24h úteis)' },
       { icon: Lightning, text: '1 Fluxo PLUS (automação visual)' },
       { icon: WhatsappLogo, text: 'WhatsApp não incluído', disabled: true },
       { icon: Sparkle, text: 'Qualificação automática por IA', disabled: true },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp', disabled: true },
+      { icon: FunnelSimple, text: 'Smart Lists (segmentos dinâmicos)', disabled: true },
     ],
   },
   {
@@ -149,7 +150,7 @@ const plans: Plan[] = [
       { icon: MegaphoneSimple, text: '50 campanhas de WhatsApp/mês' },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
       { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
-      { icon: Sparkle, text: '100 qualificações automáticas por semana' },
+      { icon: Sparkle, text: '100 créditos de IA por semana (qualificação, gerar mensagem e transcrição compartilham a mesma cota)' },
       { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
       { icon: Sparkle, text: 'Transcrição de áudio do WhatsApp' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
@@ -162,7 +163,7 @@ const plans: Plan[] = [
       { icon: DownloadSimple, text: 'Export CSV de leads' },
       { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
       { icon: Lightning, text: '5 Fluxos PLUS (automações visuais)' },
-      { icon: Headset, text: 'Suporte por e-mail' },
+      { icon: Headset, text: 'Suporte por e-mail e WhatsApp (até 24h úteis)' },
     ],
   },
   {
@@ -181,7 +182,7 @@ const plans: Plan[] = [
     annualPriceId: 'price_1TcFbvDEIM6JilOt9xDHS7mP',
     cta: 'Escolher Pro',
     features: [
-      { icon: Sparkle, text: '500 qualificações automáticas por semana' },
+      { icon: Sparkle, text: '500 créditos de IA por semana (qualificação, gerar mensagem e transcrição compartilham a mesma cota)' },
       { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
       { icon: Sparkle, text: 'Transcrição de áudio do WhatsApp' },
       { icon: MapPin, text: '1.300 leads/mês via Google Maps' },
@@ -199,7 +200,7 @@ const plans: Plan[] = [
       { icon: Kanban, text: 'Pipeline Kanban + automações' },
       { icon: ChartBar, text: 'Analytics avançados' },
       { icon: Lightning, text: '10 Fluxos PLUS (automações visuais)' },
-      { icon: Headset, text: 'Suporte prioritário' },
+      { icon: Headset, text: 'Suporte por e-mail e WhatsApp (até 24h úteis)' },
     ],
   },
   {
@@ -215,7 +216,7 @@ const plans: Plan[] = [
     priceId: '', // sem priceId publico — admin atribui manualmente apos contato
     cta: 'Falar com vendas',
     features: [
-      { icon: MapPin, text: 'Volume customizado de leads' },
+      { icon: MapPin, text: '15.000 leads/mês via Google Maps (ajustável)' },
       { icon: Database, text: 'Base de até 25.000 leads guardados' },
       { icon: Broadcast, text: 'Radar de Oportunidades ilimitado' },
       { icon: EnvelopeSimple, text: 'Contas de e-mail conforme demanda' },
@@ -233,22 +234,23 @@ const plans: Plan[] = [
       { icon: ChartBar, text: 'Analytics exclusivos' },
       { icon: Lightning, text: '25 Fluxos PLUS (automações visuais)' },
       { icon: UsersThree, text: 'Onboarding dedicado' },
-      { icon: Headset, text: 'Suporte 24/7 dedicado' },
-      { icon: ShieldCheck, text: 'SLA e contrato comercial' },
+      { icon: Headset, text: 'Canal direto com a equipe' },
+      { icon: ShieldCheck, text: 'Contrato comercial sob medida' },
     ],
   },
 ]
 
 const tableRows = [
-  { label: 'Leads/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: 'Customizado' },
+  { label: 'Leads/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: '15.000 (ajustável)' },
   { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
   { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
-  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
+  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5' },
+  { label: 'Aquecimento automático do número', basico: false, inicial: true, pro: true, business: true },
   { label: 'Campanhas de WhatsApp/mês', basico: '—', inicial: '50', pro: '150', business: '250' },
   { label: 'Campanhas para grupos de WhatsApp', basico: false, inicial: true, pro: true, business: true },
   { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
-  { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },
+  { label: 'Créditos de IA por semana (cota compartilhada)', basico: '—', inicial: '100', pro: '500', business: '5.000' },
   { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },
   { label: 'Transcrição de áudio (WhatsApp)', basico: false, inicial: true, pro: true, business: true },
   { label: 'Campanhas de e-mail', basico: true, inicial: true, pro: true, business: true },
@@ -258,11 +260,11 @@ const tableRows = [
   { label: 'Pipeline Kanban', basico: true, inicial: true, pro: true, business: true },
   { label: 'Agendamento de campanhas', basico: false, inicial: true, pro: true, business: true },
   { label: 'Gerar mensagens com IA', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Analytics avançados', basico: false, inicial: false, pro: true, business: true },
+  { label: 'Analytics', basico: true, inicial: true, pro: true, business: true },
   { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
   { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
-  { label: 'Suporte', basico: 'E-mail', inicial: 'E-mail', pro: 'Prioritário', business: '24/7 dedicado' },
+  { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
 ]
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -1113,7 +1115,7 @@ export default function BillingPage() {
               Anual
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black"
                 style={{ background: 'rgba(188,227,79,0.2)', color: '#5a7a00' }}>
-                -25%
+                -10%
               </span>
             </button>
           </div>
@@ -1327,7 +1329,7 @@ export default function BillingPage() {
               Business
               {plan === 'business' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-lime text-brand-navy">Plano atual</span>}
             </p>
-            <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp · SLA e onboarding dedicado · preço sob consulta</p>
+            <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp · onboarding e contrato comercial sob medida · preço sob consulta</p>
           </div>
         </div>
         <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">
@@ -1495,7 +1497,7 @@ export default function BillingPage() {
           <div>
             <p className="font-bold text-foreground">Precisa de ajuda?</p>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Nossa equipe responde em até 24 horas úteis. Clientes Business têm suporte dedicado 24/7.
+              Nossa equipe responde em até 24 horas úteis. Clientes Business têm um canal direto com a equipe.
             </p>
           </div>
           <a

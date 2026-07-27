@@ -84,13 +84,13 @@ const SECTIONS: Section[] = [
         keywords: ['conta', 'cadastro', 'registro', 'começar', 'login', 'auth'],
         body: (
           <>
-            <P>Criar sua conta no DizPara é rápido e gratuito. Você pode começar com o plano de teste antes de escolher uma assinatura paga.</P>
+            <P>Criar sua conta no DizPara é rápido. Para usar a plataforma você escolhe um plano na primeira entrada — não há período de teste gratuito.</P>
 
             <Screenshot src="/help/00-login.png" alt="Tela de login e cadastro do DizPara" caption="Tela de autenticação — utilize 'Criar conta' para se registrar" />
 
             <H2>Como criar sua conta</H2>
             <Steps items={[
-              'Acesse dizpara.com e clique em "Comece grátis" ou vá direto para dizpara.com/auth.',
+              'Acesse dizpara.com e clique em "Criar conta" ou vá direto para dizpara.com/auth.',
               'Clique na aba "Criar conta" e preencha seu nome, e-mail e senha (mínimo 8 caracteres).',
               'Confirme o e-mail clicando no link que enviamos para a sua caixa de entrada.',
               'Após a confirmação, você será redirecionado para a tela de escolha de plano.',

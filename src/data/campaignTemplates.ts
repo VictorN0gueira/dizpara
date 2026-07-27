@@ -1,3 +1,5 @@
+import type { InteractiveMessage } from '@/lib/interactive/types'
+
 export interface CampaignTemplate {
   id: string
   name: string
@@ -6,6 +8,9 @@ export interface CampaignTemplate {
   subject?: string
   body: string
   tags?: string[]
+  // Botões/lista prontos (Fase 11 da feature de interativas) — opcional, não
+  // quebra nenhum dos templates existentes. Só faz sentido pra channel:'whatsapp'.
+  interactive?: InteractiveMessage
 }
 
 export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
@@ -1071,6 +1076,184 @@ Fique de olho nas nossas próximas edições e novidades:
 
 Até o próximo evento!
 [Nome da empresa]`,
+  },
+
+  // ── Interativos (Fase 11 da feature de interativas) — 2 por nicho, reply +
+  // list, reusando as categorias existentes. "Confirmação de consulta" é o
+  // melhor demo: Confirmar/Remarcar/Cancelar é exatamente o caso de uso que
+  // um botão resolve melhor que texto livre. Nenhum botão de confirmação de
+  // horário usa `intent` — cancelar uma consulta não é pedir pra sair do
+  // WhatsApp (ver Camada 6), então fica pra IA/humano ler o clique normal.
+  {
+    id: 'saude-confirmacao-consulta-wa',
+    name: 'Confirmação de consulta',
+    category: 'Clínica / Saúde',
+    channel: 'whatsapp',
+    body: `Olá, {nome}! 👋
+
+Confirmando sua consulta na [Nome da clínica]:
+
+📅 [data] às [horário]
+👨‍⚕️ [especialidade/profissional]
+
+Você confirma sua presença?`,
+    interactive: {
+      v: 1, kind: 'reply',
+      buttons: [
+        { kind: 'reply', label: 'Confirmar', id: 'opt_confirmar' },
+        { kind: 'reply', label: 'Remarcar', id: 'opt_remarcar' },
+        { kind: 'reply', label: 'Cancelar', id: 'opt_cancelar' },
+      ],
+    },
+  },
+  {
+    id: 'saude-exames-lista-wa',
+    name: 'Agendamento de exames',
+    category: 'Clínica / Saúde',
+    channel: 'whatsapp',
+    body: `Olá, {nome}! A [Nome da clínica] tem horários disponíveis esta semana.
+
+Qual exame você quer agendar?`,
+    interactive: {
+      v: 1, kind: 'list',
+      list: {
+        buttonText: 'Ver exames',
+        sections: [{
+          title: 'Exames disponíveis',
+          rows: [
+            { title: 'Exame de sangue', description: 'Jejum de 8h', rowId: 'row_sangue' },
+            { title: 'Raio-X', description: 'Sem preparo', rowId: 'row_raiox' },
+            { title: 'Ultrassom', description: 'Consulte preparo específico', rowId: 'row_ultrassom' },
+          ],
+        }],
+      },
+    },
+  },
+  {
+    id: 'rest-reserva-confirmacao-wa',
+    name: 'Confirmação de reserva',
+    category: 'Restaurante',
+    channel: 'whatsapp',
+    body: `Oi, {nome}! 🍽️
+
+Sua reserva no [Nome do restaurante]:
+
+📅 [data] às [horário]
+👥 [número de pessoas] pessoas
+
+Confirma?`,
+    interactive: {
+      v: 1, kind: 'reply',
+      buttons: [
+        { kind: 'reply', label: 'Confirmar', id: 'opt_confirmar' },
+        { kind: 'reply', label: 'Remarcar', id: 'opt_remarcar' },
+        { kind: 'reply', label: 'Cancelar', id: 'opt_cancelar' },
+      ],
+    },
+  },
+  {
+    id: 'rest-cardapio-lista-wa',
+    name: 'Cardápio interativo',
+    category: 'Restaurante',
+    channel: 'whatsapp',
+    body: `Oi, {nome}! 😋 Vem ver o que preparamos hoje no [Nome do restaurante]:`,
+    interactive: {
+      v: 1, kind: 'list',
+      list: {
+        buttonText: 'Ver cardápio',
+        sections: [{
+          title: 'Cardápio de hoje',
+          rows: [
+            { title: 'Entradas', description: '[itens e preços]', rowId: 'row_entradas' },
+            { title: 'Pratos principais', description: '[itens e preços]', rowId: 'row_principais' },
+            { title: 'Sobremesas', description: '[itens e preços]', rowId: 'row_sobremesas' },
+          ],
+        }],
+      },
+    },
+  },
+  {
+    id: 'beleza-horario-confirmacao-wa',
+    name: 'Confirmação de horário',
+    category: 'Beleza / Estética',
+    channel: 'whatsapp',
+    body: `Oi, {nome}! 💇
+
+Confirmando seu horário no [Nome do salão/clínica]:
+
+📅 [data] às [horário]
+✂️ [serviço]
+
+Você confirma?`,
+    interactive: {
+      v: 1, kind: 'reply',
+      buttons: [
+        { kind: 'reply', label: 'Confirmar', id: 'opt_confirmar' },
+        { kind: 'reply', label: 'Remarcar', id: 'opt_remarcar' },
+        { kind: 'reply', label: 'Cancelar', id: 'opt_cancelar' },
+      ],
+    },
+  },
+  {
+    id: 'beleza-servicos-lista-wa',
+    name: 'Nossos serviços',
+    category: 'Beleza / Estética',
+    channel: 'whatsapp',
+    body: `Oi, {nome}! ✨ Conheça os serviços do [Nome do salão/clínica]:`,
+    interactive: {
+      v: 1, kind: 'list',
+      list: {
+        buttonText: 'Ver serviços',
+        sections: [{
+          title: 'Serviços',
+          rows: [
+            { title: 'Corte e escova', description: '[preço]', rowId: 'row_corte' },
+            { title: 'Coloração', description: '[preço]', rowId: 'row_coloracao' },
+            { title: 'Tratamentos faciais', description: '[preço]', rowId: 'row_facial' },
+          ],
+        }],
+      },
+    },
+  },
+  {
+    id: 'servicos-followup-orcamento-wa',
+    name: 'Follow-up de orçamento',
+    category: 'Serviços',
+    channel: 'whatsapp',
+    body: `Oi, {nome}! 👋
+
+Faz um tempo que enviamos o orçamento de [serviço] e queremos saber sua opinião.
+
+Ainda tem interesse em seguir com o serviço?`,
+    interactive: {
+      v: 1, kind: 'reply',
+      buttons: [
+        { kind: 'reply', label: 'Tenho interesse', id: 'opt_interesse', intent: 'interessado' },
+        { kind: 'reply', label: 'Ainda não decidi', id: 'opt_talvez', intent: 'talvez' },
+        { kind: 'reply', label: 'Não tenho mais interesse', id: 'opt_sem_interesse', intent: 'sem_interesse' },
+      ],
+    },
+  },
+  {
+    id: 'servicos-catalogo-lista-wa',
+    name: 'Catálogo de serviços',
+    category: 'Serviços',
+    channel: 'whatsapp',
+    body: `Oi, {nome}! Conheça os serviços da [Nome da empresa]:`,
+    interactive: {
+      v: 1, kind: 'list',
+      list: {
+        buttonText: 'Ver serviços',
+        sections: [{
+          title: 'Nossos serviços',
+          rows: [
+            { title: '[Serviço 1]', description: '[descrição breve]', rowId: 'row_servico_1' },
+            { title: '[Serviço 2]', description: '[descrição breve]', rowId: 'row_servico_2' },
+            { title: '[Serviço 3]', description: '[descrição breve]', rowId: 'row_servico_3' },
+          ],
+        }],
+      },
+    },
   },
 ]
 

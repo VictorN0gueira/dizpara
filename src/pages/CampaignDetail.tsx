@@ -45,7 +45,7 @@ import { Progress } from '@/components/ui/progress'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
 import { campaignStatusConfig as statusConfig, recipientStatusConfig } from '@/lib/campaignStatusMeta'
-import { getWarmupState } from '@/lib/warmup'
+import { getWarmupState, MATURE_DAILY_CAP } from '@/lib/warmup'
 import { buildReplyCurveData, computeAvgReplyTimeHours } from '@/lib/replyCurve'
 import { buildTagPerformance } from '@/lib/tagPerformance'
 import { downloadRecipientsCsv } from '@/lib/exportCampaignRecipients'
@@ -591,11 +591,14 @@ export default function CampaignDetailPage() {
   const total = campaign?.total_recipients ?? 0
   const pending = Math.max(0, total - processed)
   const progressPct = total > 0 ? Math.round((processed / total) * 100) : 0
-  // Segundos por mensagem baseado na velocidade configurada (v2: 4-20 min)
+  // Segundos por mensagem baseado na velocidade configurada (v2: 4-30 min).
+  // muito_lento faltava aqui — caía no fallback `?? 600` (10 min), mostrando um
+  // ETA ~3x mais otimista do que o real (30 min/msg) pra quem usa "Máx. Seguro".
   const ETA_PER_MSG: Record<string, number> = {
-    lento:  20 * 60,   // 20 min
-    medio:  10 * 60,   // 10 min
-    rapido:  4 * 60,   //  4 min
+    muito_lento: 30 * 60,  // 30 min
+    lento:       20 * 60,  // 20 min
+    medio:       10 * 60,  // 10 min
+    rapido:       4 * 60,  //  4 min
   }
   const etaSecondsPerMsg = campaign?.channel === 'email' ? 0.2 : (ETA_PER_MSG[campaign?.send_speed ?? 'medio'] ?? 600)
   const etaSeconds = Math.round(pending * etaSecondsPerMsg)
@@ -671,6 +674,34 @@ export default function CampaignDetailPage() {
     },
     enabled: !!id && failedCount > 0,
   })
+
+  // Fase 8 da feature de interativas — pré-requisito de lançamento: sem isto
+  // não há como saber quem clicou, nem distinguir degradação (não é falha,
+  // por isso separado de campaign_error_breakdown acima) de falha real.
+  const { data: interactiveSummary } = useQuery<{ sent_count: number; degraded_count: number; clicked_count: number } | null>({
+    queryKey: ['campaign-interactive-summary', id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('campaign_interactive_summary', { p_campaign_id: id! })
+      if (error) throw error
+      return (data?.[0] ?? null) as { sent_count: number; degraded_count: number; clicked_count: number } | null
+    },
+    enabled: !!id && !isEmail,
+  })
+
+  const { data: buttonBreakdown } = useQuery<{ button_label: string; declared_intent: string | null; count: number }[]>({
+    queryKey: ['campaign-button-breakdown', id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('campaign_button_breakdown', { p_campaign_id: id! })
+      if (error) throw error
+      return (data ?? []) as { button_label: string; declared_intent: string | null; count: number }[]
+    },
+    enabled: !!id && !isEmail && (interactiveSummary?.clicked_count ?? 0) > 0,
+  })
+
+  const hasInteractiveData = !isEmail && (interactiveSummary?.sent_count ?? 0) > 0
+  const clickThroughRate = hasInteractiveData && interactiveSummary!.sent_count > 0
+    ? Math.round((interactiveSummary!.clicked_count / interactiveSummary!.sent_count) * 100)
+    : null
 
   const batchChartData = (batchEvents ?? []).map(evt => ({
     time: new Date(evt.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
@@ -1019,7 +1050,7 @@ export default function CampaignDetailPage() {
       )}
 
       {/* Stats */}
-      <div className={`grid gap-4 ${isEmail ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' : 'grid-cols-2 sm:grid-cols-4'}`}>
+      <div className={`grid gap-4 ${isEmail ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' : `grid-cols-2 sm:grid-cols-4${hasInteractiveData ? ' lg:grid-cols-5' : ''}`}`}>
         {[
           { label: 'Destinatários', value: campaign.total_recipients, icon: Users, color: 'text-brand-blue', bg: 'bg-brand-blue/10' },
           { label: 'Enviados', value: campaign.sent_count, icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-100 dark:bg-green-950/40' },
@@ -1028,6 +1059,17 @@ export default function CampaignDetailPage() {
           ...(isEmail ? [
             { label: 'Aberturas', value: openRate !== null ? `${openRate}%` : '—', icon: Eye, color: 'text-brand-cyan', bg: 'bg-cyan-100 dark:bg-cyan-950/40', sub: `${openedCount} leads` },
             { label: 'Cliques', value: clickRate !== null ? `${clickRate}%` : '—', icon: CursorClick, color: 'text-purple-500', bg: 'bg-purple-100 dark:bg-purple-950/40', sub: `${clickedCount} leads` },
+          ] : []),
+          // Fase 8 da feature de interativas — só aparece quando esta campanha
+          // de fato enviou pelo menos uma mensagem interativa (reply/list).
+          ...(hasInteractiveData ? [
+            {
+              label: 'Cliques em botão',
+              value: clickThroughRate !== null ? `${clickThroughRate}%` : '—',
+              icon: CursorClick, color: 'text-purple-500', bg: 'bg-purple-100 dark:bg-purple-950/40',
+              sub: `${interactiveSummary!.clicked_count} de ${interactiveSummary!.sent_count} leads`
+                + (interactiveSummary!.degraded_count > 0 ? ` · ${interactiveSummary!.degraded_count} entregues como texto` : ''),
+            },
           ] : []),
         ].map(s => (
           <div key={s.label} className="bg-card border rounded-xl p-4 flex items-center gap-3">
@@ -1042,6 +1084,32 @@ export default function CampaignDetailPage() {
           </div>
         ))}
       </div>
+
+      {/* Breakdown por botão (Fase 8 da feature de interativas) — de onde a
+          intenção declarada aparece: "Confirmar (interessado) 41 · Cancelar
+          (sem_interesse) 12". */}
+      {buttonBreakdown && buttonBreakdown.length > 0 && (
+        <div className="bg-card border rounded-xl p-4 space-y-2">
+          <div className="flex items-center gap-2">
+            <CursorClick size={14} className="text-purple-500" />
+            <h3 className="text-sm font-semibold">Cliques por botão</h3>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {buttonBreakdown.map(row => (
+              <span
+                key={`${row.button_label}-${row.declared_intent ?? 'none'}`}
+                className="inline-flex items-center gap-1.5 text-xs bg-muted rounded-full px-3 py-1"
+              >
+                <span className="font-medium">{row.button_label}</span>
+                <span className="text-muted-foreground">{row.count}</span>
+                {row.declared_intent && (
+                  <span className="text-[10px] text-purple-600 dark:text-purple-400">· {row.declared_intent}</span>
+                )}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <CampaignSummaryCard
         campaign={campaign}
@@ -1616,7 +1684,7 @@ export default function CampaignDetailPage() {
             <Hourglass size={20} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" weight="fill" />
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                Número em aquecimento — dia {w.dayNumber} de 14
+                Número em aquecimento — dia {w.dayNumber} de 10
               </p>
               <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1 leading-relaxed">
                 Este WhatsApp foi conectado há pouco tempo. Para reduzir o risco de banimento pela Meta,
@@ -1626,10 +1694,10 @@ export default function CampaignDetailPage() {
                 <li>Dia 1: 15 msgs/dia · apenas lento</li>
                 <li>Dia 2: 25 msgs/dia · apenas lento</li>
                 <li>Dias 3–4: 50 msgs/dia · apenas lento</li>
-                <li>Dias 5–6: 80 msgs/dia · apenas lento</li>
-                <li>Dias 7–10: 150 msgs/dia · até médio</li>
-                <li>Dias 11–14: 250 msgs/dia · até médio</li>
-                <li>Dia 15+: sem limite de aquecimento ✓</li>
+                <li>Dias 5–6: 80 msgs/dia · até médio</li>
+                <li>Dias 7–8: 150 msgs/dia · até médio</li>
+                <li>Dias 9–10: 250 msgs/dia · até rápido</li>
+                <li>Dia 11+: número maduro · até {MATURE_DAILY_CAP.toLocaleString('pt-BR')} msgs/dia</li>
               </ul>
               <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1.5 leading-relaxed">
                 Hoje: <strong>{w.maxPerDay} mensagens/dia</strong>, velocidade máxima <strong>{w.maxSpeed}</strong>.

@@ -1,0 +1,81 @@
+// Orquestra o envio de uma mensagem interativa: monta o payload, envia,
+// classifica a resposta, e degrada pra texto equivalente quando (e só
+// quando) o erro PROVA não-entrega. Fase 7 do plano de "Mensagens
+// Interativas do WhatsApp".
+//
+// Contrato de degradação (decisão travada no plano):
+//   4xx de validação de payload  → degrada pra texto (a Evolution rejeitou o
+//                                   payload — prova que a interativa NUNCA
+//                                   chegou, então mandar o equivalente em
+//                                   texto não duplica nada)
+//   timeout/5xx/rede (status 0
+//   ou >=500)                    → NÃO degrada — devolve o erro verbatim pro
+//                                   chamador, que decide retry exatamente como
+//                                   decide hoje pro envio de texto/mídia (não
+//                                   sabemos se a interativa chegou ou não; se
+//                                   degradasse aqui, um retry automático em
+//                                   cima do 5xx duplicaria a mensagem)
+//
+// Este módulo NÃO decide quota nem gate de maturidade — isso é orquestração
+// que já existe no loop de send-whatsapp/index.ts (por chip, por lote) e
+// continua lá. Este módulo só sabe "dado que eu decidi tentar, tenta, e me
+// diga o que aconteceu".
+
+import { evoFetch, type EvoTarget } from './evolution.ts'
+import { buildInteractivePayload } from './interactive-build.ts'
+import { buildFallbackText } from './interactive-fallback.ts'
+import type { InteractiveMessage } from './interactive-types.ts'
+
+export interface DeliverInteractiveResult {
+  ok: boolean
+  /** true = a interativa falhou com prova de não-entrega e o texto equivalente foi enviado no lugar. */
+  degraded: boolean
+  /** Corpo cru do erro que causou a degradação — vira `campaign_recipients.interactive_degraded_reason`. */
+  degradedReason?: string
+  /** Corpo cru do erro quando `ok:false` — mesmo contrato de `unwrapEvo`, pra `classifyWhatsAppError` continuar funcionando sem mudança. */
+  rawError?: string
+}
+
+/**
+ * `target` já resolvido pelo chamador (mesma estratégia de URL/key que
+ * send-whatsapp já usa — este módulo não resolve env nem Vault). `phone` é o
+ * `number` que a Evolution espera. `bodyText` é o corpo já interpolado e com
+ * spintax resolvido (o mesmo que iria pro `description`/pro fallback).
+ */
+export async function deliverInteractive(
+  target: Pick<EvoTarget, 'baseUrl' | 'apiKey'>,
+  phone: string,
+  msg: InteractiveMessage,
+  bodyText: string,
+  delayMs: number,
+  /** Injetável pra teste — mesma convenção de evoFetch, sem isso não dá pra testar sem rede real. */
+  fetchImpl?: typeof fetch,
+): Promise<DeliverInteractiveResult> {
+  const { path, payload } = buildInteractivePayload(msg, phone, bodyText, delayMs)
+  const result = await evoFetch(target, path, payload, { fetchImpl })
+
+  if (result.ok) return { ok: true, degraded: false }
+
+  const status = result.status
+  const isValidationError = status >= 400 && status < 500
+  if (!isValidationError) {
+    // timeout (status 0) ou 5xx/rede — NÃO degrada, propaga pro chamador decidir retry.
+    return { ok: false, degraded: false, rawError: result.rawError }
+  }
+
+  // 4xx — prova de não-entrega. Degrada pro texto equivalente.
+  const fallbackText = buildFallbackText(bodyText, msg)
+  const fallbackResult = await evoFetch(target, '/message/sendText', {
+    number: phone,
+    text: fallbackText,
+    linkPreview: true,
+  }, { fetchImpl })
+
+  if (fallbackResult.ok) {
+    return { ok: true, degraded: true, degradedReason: result.rawError }
+  }
+
+  // O fallback em texto TAMBÉM falhou — não há mais nada pra degradar; o
+  // chamador trata como falha normal de envio (mesmo caminho de erro de hoje).
+  return { ok: false, degraded: false, rawError: fallbackResult.rawError }
+}

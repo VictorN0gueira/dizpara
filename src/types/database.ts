@@ -1,3 +1,5 @@
+import type { InteractiveMessage } from '@/lib/interactive/types'
+
 export type Plan = 'basico' | 'inicial' | 'pro' | 'business'
 export type TriggerEventType = 'lead_created' | 'lead_status_changed' | 'scheduled' | 'form_submitted' | 'tag_added' | 'message_received'
 export type TriggerActionType = 'send_whatsapp' | 'send_email' | 'add_tag' | 'change_status' | 'remove_tag' | 'add_note' | 'send_webhook' | 'assign_to_group' | 'update_score' | 'ai_qualify_lead'
@@ -34,6 +36,8 @@ export interface DbOrganization {
   cleanup_email_sent_at: string | null
   created_at: string
   updated_at: string
+  // Mensagens interativas (migration 307) — feature flag de rollout controlado
+  interactive_messages_enabled: boolean
 }
 
 export interface DbPlatformAdmin {
@@ -261,7 +265,7 @@ export interface DbCampaign {
   sent_today: number
   sent_today_date: string | null
   pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | 'no_engagement' | null
-  body_variants: { body: string }[] | null
+  body_variants: { body: string; interactive?: InteractiveMessage | null }[] | null
   ab_winner_variant: number | null
   ab_test_sample_pct: number
   ab_test_eval_hours: number
@@ -277,6 +281,8 @@ export interface DbCampaign {
   next_batch_at: string | null
   notes: string | null
   mention_all_groups: boolean
+  // Mensagens interativas (migration 307)
+  interactive: InteractiveMessage | null
 }
 
 export type RecipientErrorKind =
@@ -285,6 +291,8 @@ export type RecipientErrorKind =
   | 'invalid_format'
   | 'instance_disconnected'
   | 'instance_unauthorized'
+  | 'send_timeout'
+  | 'interactive_degraded'
   | 'missing_phone'
   // Email
   | 'recipient_invalid'
@@ -323,6 +331,10 @@ export interface DbCampaignRecipient {
   claimed_at: string | null
   replied_at: string | null
   created_at: string
+  // Mensagens interativas (migration 307)
+  interactive_kind: string | null
+  interactive_degraded: boolean
+  interactive_degraded_reason: string | null
 }
 
 export type InstanceLimitAction = 'wait' | 'redistribute'
@@ -370,6 +382,8 @@ export interface DbCampaignStep {
   retry_count: number
   created_at: string
   updated_at: string
+  // Mensagens interativas (migration 307)
+  interactive: InteractiveMessage | null
 }
 
 export interface DbLeadGroup {
@@ -494,6 +508,9 @@ export interface DbWhatsAppMessage {
   external_id: string | null
   sent_at: string
   created_at: string
+  // Mensagens interativas (migration 307)
+  interactive_reply: Record<string, unknown> | null
+  interactive_sent: InteractiveMessage | null
 }
 
 export interface DbCampaignLog {
@@ -516,6 +533,17 @@ export interface DbCampaignEvent {
   message: string | null
   metadata: Record<string, unknown>
   created_at: string
+}
+
+export interface DbCampaignButtonEvent {
+  id: string
+  org_id: string
+  campaign_id: string
+  recipient_id: string | null
+  button_id: string
+  button_label: string
+  declared_intent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null
+  clicked_at: string
 }
 
 export interface SmartListRule {
@@ -990,6 +1018,8 @@ export interface Database {
       get_instance_campaign_stats: FnDef<Record<string, never>, unknown>
       get_instance_health: FnDef<Record<string, never>, unknown>
       campaign_error_breakdown: FnDef<{ p_campaign_id: string }, { error_kind: string; count: number }[]>
+      campaign_interactive_summary: FnDef<{ p_campaign_id: string }, { sent_count: number; degraded_count: number; clicked_count: number }[]>
+      campaign_button_breakdown: FnDef<{ p_campaign_id: string }, { button_label: string; declared_intent: string | null; count: number }[]>
       campaign_benchmark: FnDef<{ p_campaign_id: string }, {
         sample_size: number | null
         avg_delivery_rate: number | null

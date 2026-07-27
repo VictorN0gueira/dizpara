@@ -56,8 +56,6 @@ import {
   Lightning,
   MegaphoneSimple,
   Star,
-  Clock,
-  ArrowUpRight,
   ArrowUp,
   InstagramLogo,
   LinkedinLogo,
@@ -76,6 +74,7 @@ import {
   Kanban,
   Sparkle,
   ChatsCircle,
+  CursorClick,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
@@ -94,12 +93,17 @@ const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
 // ─── Lottie animation files (bundled locally — evita dependência de CDN + CSP)
 const LOTTIE_ROCKET = '/animations/rocket.json'
 const LOTTIE_PHONE_CHAT = '/animations/phone-chat.json'
-const LOTTIE_WORKFLOW = '/animations/workflow.json' // fallback
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 const features = [
-  // ── Hero (4 principais — exibidas com card completo) ──────────────
+  // ── Hero (exibidas com card completo). Antes desta correção o array não
+  // tinha um campo de tier — a tela usava `.slice(0,4)`/`.slice(4)`, mas
+  // sempre existiram 5 entradas pensadas como "hero" (a 5ª, Qualificação por
+  // IA, caía sem querer no grupo de chips secundários). `tier` deixa a
+  // intenção explícita e a nova feature de mensagens interativas entra como
+  // hero também, junto de WhatsApp nativo.
   {
+    tier: 'hero' as const,
     icon: Broadcast,
     title: 'Radar de Oportunidades',
     description: 'Pare de caçar leads manualmente. Crie um monitor do seu nicho e o DizPara varre o Google Maps toda semana, trazendo negócios novos até você — é só revisar e aceitar.',
@@ -107,6 +111,7 @@ const features = [
     bg: 'bg-brand-cyan/10',
   },
   {
+    tier: 'hero' as const,
     icon: MapPin,
     title: 'Captura via Google Maps',
     description: 'Encontre empresas por categoria e localização. Importamos nome, telefone, site e avaliações automaticamente.',
@@ -114,13 +119,23 @@ const features = [
     bg: 'bg-brand-cyan/10',
   },
   {
+    tier: 'hero' as const,
     icon: WhatsappLogo,
     title: 'WhatsApp nativo',
-    description: 'Conecte seu número via QR code e dispare mensagens em massa com taxa de abertura de 98%.',
+    description: 'Conecte seu número via QR code em 2 minutos. O DizPara aquece o chip automaticamente nos primeiros 10 dias para proteger seu número de bloqueio — depois você dispara no ritmo que quiser.',
     color: 'text-green-500',
     bg: 'bg-green-500/10',
   },
   {
+    tier: 'hero' as const,
+    icon: CursorClick,
+    title: 'Mensagens com botões (após 10 dias de aquecimento do número)',
+    description: 'Envie botões de resposta, listas, PIX e mais direto no WhatsApp — o lead responde com 1 toque e a IA já entende a escolha, sem gastar cota. Libera depois do aquecimento, pra proteger seu número de bloqueio.',
+    color: 'text-brand-blue',
+    bg: 'bg-brand-blue/10',
+  },
+  {
+    tier: 'hero' as const,
     icon: EnvelopeSimple,
     title: 'Disparos por E-mail',
     description: 'Use seu próprio SMTP ou Gmail. Crie campanhas personalizadas e acompanhe entrega em tempo real.',
@@ -128,21 +143,24 @@ const features = [
     bg: 'bg-brand-blue/10',
   },
   {
+    tier: 'hero' as const,
     icon: Sparkle,
     title: 'Qualificação por IA',
-    description: 'O DizPara analisa automaticamente as respostas do WhatsApp com GPT-4o e qualifica leads com interesse genuíno — sem você precisar ler cada conversa.',
+    description: 'Ative a automação de IA e o DizPara passa a ler cada resposta do WhatsApp com GPT-4o e qualificar os leads por você — sem você precisar ler cada conversa.',
     color: 'text-violet-500',
     bg: 'bg-violet-500/10',
   },
   // ── Secundárias (exibidas como chips compactos) ───────────────────
   {
+    tier: 'chip' as const,
     icon: ChartLineUp,
     title: 'Analytics em tempo real',
-    description: 'Acompanhe taxa de entrega, abertura e conversão de cada campanha com gráficos detalhados.',
+    description: 'Acompanhe envios, falhas e respostas de cada campanha com gráficos detalhados. Em e-mail, veja também aberturas e cliques.',
     color: 'text-amber-500',
     bg: 'bg-amber-500/10',
   },
   {
+    tier: 'chip' as const,
     icon: Lightning,
     title: 'Automação de campanhas',
     description: 'Agende disparos para o melhor horário e deixe o DizPara trabalhar enquanto você foca no negócio.',
@@ -150,6 +168,7 @@ const features = [
     bg: 'bg-brand-lime/10',
   },
   {
+    tier: 'chip' as const,
     icon: Kanban,
     title: 'Pipeline Kanban',
     description: 'Visualize seus leads em um funil visual. Arraste cards entre colunas ou deixe as automações mover leads automaticamente.',
@@ -157,6 +176,7 @@ const features = [
     bg: 'bg-brand-blue/10',
   },
   {
+    tier: 'chip' as const,
     icon: Funnel,
     title: 'Smart Lists',
     description: 'Crie segmentos dinâmicos com regras: leads quentes, sem contato há 30 dias, por cidade e muito mais.',
@@ -164,6 +184,7 @@ const features = [
     bg: 'bg-teal-500/10',
   },
   {
+    tier: 'chip' as const,
     icon: FileText,
     title: 'Formulários de Captura',
     description: 'Crie formulários públicos com link e QR Code. Capture leads inbound do seu site, Instagram ou WhatsApp Bio.',
@@ -171,6 +192,7 @@ const features = [
     bg: 'bg-brand-blue/10',
   },
   {
+    tier: 'chip' as const,
     icon: Database,
     title: 'Dedup inteligente',
     description: 'Nunca importe o mesmo lead duas vezes. Detectamos duplicatas pelo ID do Google Maps automaticamente.',
@@ -178,13 +200,15 @@ const features = [
     bg: 'bg-purple-500/10',
   },
   {
+    tier: 'chip' as const,
     icon: ShieldCheck,
     title: 'Multi-empresa seguro',
-    description: 'Isolamento total por empresa garantido por Row Level Security — nenhum dado vaza entre contas.',
+    description: 'Isolamento por empresa no próprio banco, com Row Level Security aplicado em cada consulta.',
     color: 'text-brand-navy',
     bg: 'bg-brand-navy/10',
   },
   {
+    tier: 'chip' as const,
     icon: Export,
     title: 'Export CSV',
     description: 'Exporte seus leads a qualquer momento no formato CSV para usar em outras ferramentas do seu stack.',
@@ -192,6 +216,7 @@ const features = [
     bg: 'bg-rose-500/10',
   },
   {
+    tier: 'chip' as const,
     icon: Buildings,
     title: 'Enriquecimento de empresas',
     description: 'Complete o cadastro do lead com dados oficiais do CNPJ: razão social, porte, CNAE e situação cadastral.',
@@ -199,6 +224,7 @@ const features = [
     bg: 'bg-indigo-500/10',
   },
   {
+    tier: 'chip' as const,
     icon: ArrowsLeftRight,
     title: 'Sequências multicanal',
     description: 'Crie cadências automáticas que combinam E-mail e WhatsApp, com condições de avanço entre as etapas.',
@@ -206,6 +232,7 @@ const features = [
     bg: 'bg-fuchsia-500/10',
   },
   {
+    tier: 'chip' as const,
     icon: ChatsCircle,
     title: 'Disparo para grupos de WhatsApp',
     description: 'Envie campanhas direto para grupos de WhatsApp, não só para contatos individuais — texto, imagem, vídeo ou documento.',
@@ -213,6 +240,7 @@ const features = [
     bg: 'bg-green-500/10',
   },
   {
+    tier: 'chip' as const,
     icon: CalendarCheck,
     title: 'Agendamento de campanhas',
     description: 'Programe seus disparos para o melhor horário e deixe o DizPara enviar no momento certo, sem você acompanhar.',
@@ -229,7 +257,7 @@ const plans = [
     annualMonthly: 60,
     annualTotal: 724,
     period: '/mês',
-    description: 'Para quem quer testar a prospecção',
+    description: 'Para começar a prospectar com o essencial',
     highlight: false,
     badge: null,
     features: [
@@ -244,10 +272,12 @@ const plans = [
       { text: 'Dedup automático por Google Maps ID', included: true },
       { text: '1 usuário (somente admin)', included: true },
       { text: '1 Fluxo PLUS (automação visual)', included: true },
+      { text: 'Pacotes extras de leads sob demanda', included: true },
       { text: 'WhatsApp não incluído', included: false },
       { text: 'Qualificação automática por IA', included: false },
       { text: 'Agendamento de campanhas', included: false },
       { text: 'Campanhas para grupos de WhatsApp', included: false },
+      { text: 'Smart Lists (segmentos dinâmicos)', included: false },
     ],
     cta: 'Começar agora',
     ctaVariant: 'outline' as const,
@@ -269,8 +299,9 @@ const plans = [
       { text: '1 conexão WhatsApp', included: true },
       { text: '50 campanhas de WhatsApp/mês', included: true },
       { text: 'Campanhas para grupos de WhatsApp', included: true },
+      { text: 'Mensagens com botões no WhatsApp (após aquecimento)', included: true },
       { text: '2 contas de e-mail SMTP', included: true },
-      { text: '100 qualificações automáticas por semana', included: true },
+      { text: '100 créditos de IA por semana (qualificação, gerar mensagem e transcrição compartilham a mesma cota)', included: true },
       { text: 'IA qualifica leads no WhatsApp automaticamente', included: true },
       { text: 'Transcrição de áudio do WhatsApp', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
@@ -283,7 +314,6 @@ const plans = [
       { text: '5 Fluxos PLUS (automações visuais)', included: true },
       { text: 'Agendamento de campanhas', included: true },
       { text: 'Gerar mensagens com IA', included: true },
-      { text: 'Suporte prioritário', included: false },
     ],
     cta: 'Começar agora',
     ctaVariant: 'outline' as const,
@@ -299,7 +329,7 @@ const plans = [
     highlight: true,
     badge: 'Mais popular',
     features: [
-      { text: '500 qualificações automáticas por semana', included: true },
+      { text: '500 créditos de IA por semana (qualificação, gerar mensagem e transcrição compartilham a mesma cota)', included: true },
       { text: 'IA qualifica leads no WhatsApp automaticamente', included: true },
       { text: 'Transcrição de áudio do WhatsApp', included: true },
       { text: '1.300 leads capturados/mês via Google Maps', included: true },
@@ -308,17 +338,17 @@ const plans = [
       { text: '3 conexões WhatsApp', included: true },
       { text: '150 campanhas de WhatsApp/mês', included: true },
       { text: 'Campanhas para grupos de WhatsApp', included: true },
+      { text: 'Mensagens com botões no WhatsApp (após aquecimento)', included: true },
       { text: '5 contas de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
       { text: 'Agendamento de campanhas', included: true },
       { text: 'Gerar mensagens com IA', included: true },
       { text: '25 formulários de captura', included: true },
       { text: 'Pipeline Kanban + automações', included: true },
-      { text: 'Dashboard e analytics avançados', included: true },
+      { text: 'Dashboard e analytics', included: true },
       { text: 'Até 10 usuários na equipe', included: true },
       { text: '10 Fluxos PLUS (automações visuais)', included: true },
       { text: 'Pacotes extras de leads sob demanda', included: true },
-      { text: 'Suporte prioritário', included: true },
     ],
     cta: 'Escolher Pro',
     ctaVariant: 'lime' as const,
@@ -326,15 +356,17 @@ const plans = [
 ]
 
 const tableFeatures = [
-  { label: 'Leads capturados/mês', basico: '200', inicial: '450', pro: '1.300', business: 'Customizado' },
+  { label: 'Leads capturados/mês', basico: '200', inicial: '450', pro: '1.300', business: '15.000 (ajustável)' },
   { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
   { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
-  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5+' },
+  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5' },
+  { label: 'Aquecimento automático do número', basico: false, inicial: true, pro: true, business: true },
   { label: 'Campanhas de WhatsApp/mês', basico: '—', inicial: '50', pro: '150', business: '250' },
   { label: 'Campanhas para grupos de WhatsApp', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Mensagens com botões no WhatsApp (após aquecimento)', basico: false, inicial: true, pro: true, business: true },
   { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
-  { label: 'Qualificações IA por semana', basico: '—', inicial: '100', pro: '500', business: 'Customizado' },
+  { label: 'Créditos de IA por semana (cota compartilhada)', basico: '—', inicial: '100', pro: '500', business: '5.000' },
   { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },
   { label: 'Transcrição de áudio (WhatsApp)', basico: false, inicial: true, pro: true, business: true },
   { label: 'Campanhas de e-mail', basico: 'Ilimitadas', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
@@ -345,9 +377,9 @@ const tableFeatures = [
   { label: 'Agendamento de campanhas', basico: false, inicial: true, pro: true, business: true },
   { label: 'Gerar mensagens com IA', basico: false, inicial: true, pro: true, business: true },
   { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Analytics avançados', basico: false, inicial: false, pro: true, business: true },
+  { label: 'Analytics', basico: true, inicial: true, pro: true, business: true },
   { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
-  { label: 'Suporte', basico: 'E-mail', inicial: 'WhatsApp', pro: 'Prioritário', business: 'Dedicado' },
+  { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
 ]
 
 const testimonials = [
@@ -382,7 +414,7 @@ const steps = [
     step: '01',
     icon: MapPin,
     title: 'Capture leads',
-    desc: 'Busque "clínicas médicas em Belo Horizonte" e o DizPara importa centenas de leads com nome, telefone e site — sem nenhuma planilha.',
+    desc: 'Busque "clínicas médicas em Belo Horizonte" e o DizPara importa até 60 empresas por busca — nome, telefone, site e avaliações — sem nenhuma planilha.',
     color: 'text-brand-cyan',
     bg: 'bg-brand-cyan/10',
     border: 'border-brand-cyan/20',
@@ -400,7 +432,7 @@ const steps = [
     step: '03',
     icon: ChartLineUp,
     title: 'Acompanhe resultados',
-    desc: 'Veja em tempo real quem recebeu, abriu e clicou. Use os dados para otimizar suas próximas campanhas e escalar o que funciona.',
+    desc: 'Veja em tempo real quem recebeu e respondeu. Em e-mail, veja também quem abriu e clicou. Use os dados para otimizar suas próximas campanhas e escalar o que funciona.',
     color: 'text-brand-lime',
     bg: 'bg-brand-lime/10',
     border: 'border-brand-lime/20',
@@ -408,158 +440,11 @@ const steps = [
 ]
 
 const stats = [
-  { value: '10M+', label: 'Empresas indexadas no Google Maps' },
-  { value: '98%', label: 'Taxa de entrega de e-mail' },
+  { value: '60+', label: 'Empresas por busca no Google Maps' },
+  { value: '10 dias', label: 'Aquecimento automático do WhatsApp' },
   { value: '<2min', label: 'Para conectar o WhatsApp' },
   { value: '30 dias', label: 'Ciclo de renovação de leads' },
 ]
-
-// ─── News types ───────────────────────────────────────────────────────────────
-interface NewsArticle {
-  title: string
-  description: string
-  link: string
-  pubDate: string
-  source: string
-}
-
-const FALLBACK_NEWS: NewsArticle[] = [
-  {
-    title: 'WhatsApp Business cresce 38% e se consolida como principal canal de vendas B2B no Brasil',
-    description: 'Com mais de 150 milhões de usuários no país, o WhatsApp Business está redefinindo como empresas prospectam e convertem clientes em 2026. Taxas de resposta chegam a 40% contra 6% do e-mail.',
-    link: 'https://rockcontent.com/br/blog/whatsapp-business/',
-    pubDate: '2026-05-14',
-    source: 'ROCK CONTENT',
-  },
-  {
-    title: 'Email marketing supera redes sociais em ROI pelo terceiro ano consecutivo, mostra pesquisa da HubSpot',
-    description: 'Para cada R$1 investido em e-mail marketing, empresas brasileiras retornam em média R$42. O estudo analisou mais de 1.200 campanhas de PMEs em 2025.',
-    link: 'https://blog.hubspot.com/marketing/email-marketing',
-    pubDate: '2026-05-10',
-    source: 'HUBSPOT',
-  },
-  {
-    title: 'Google Maps como ferramenta de prospecção: o novo eldorado do marketing B2B para pequenas empresas',
-    description: 'Empresas que utilizam dados do Google Maps para prospecção reportam redução de 60% no custo de aquisição de clientes. A estratégia combina geolocalização, segmentação por categoria e automação de disparos.',
-    link: 'https://resultadosdigitais.com.br/marketing/prospecao-de-clientes/',
-    pubDate: '2026-05-07',
-    source: 'RESULTADOS DIGITAIS',
-  },
-]
-
-// ─── News section ─────────────────────────────────────────────────────────────
-function formatDate(d: string) {
-  if (!d) return ''
-  try {
-    return new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
-  } catch { return d }
-}
-
-function NewsSection() {
-  const [news, setNews] = useState<NewsArticle[]>(FALLBACK_NEWS)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const RSS = 'https://blog.hubspot.com/marketing/rss.xml'
-    fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(RSS)}&count=3`, { signal: controller.signal })
-      .then(r => r.json())
-      .then(data => {
-        if (data.status === 'ok' && data.items?.length) {
-          setNews(data.items.slice(0, 3).map((item: Record<string, string>) => ({
-            title: item.title,
-            description: (item.description?.replace(/<[^>]*>/g, '').slice(0, 180) ?? '') + '...',
-            link: item.link,
-            pubDate: item.pubDate?.slice(0, 10) || '',
-            source: 'HUBSPOT BLOG',
-          })))
-        }
-      })
-      .catch((err) => { if (err.name !== 'AbortError') { /* keep fallback */ } })
-      .finally(() => setLoading(false))
-    return () => controller.abort()
-  }, [])
-
-  return (
-    <section id="noticias" className="py-24" style={{ background: 'linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)' }}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section header (Trocô-style: title left, image right) */}
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between mb-16 gap-8">
-          <ScrollReveal variant="fadeLeft" className="max-w-xl">
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground mb-3 leading-tight">
-              Fique por dentro do que move o{' '}
-              <span style={{ color: '#0A0A93' }}>marketing digital.</span>
-            </h2>
-            <p className="text-muted-foreground mb-4">
-              Notícias e tendências sobre campanhas, prospecção e automação — atualizadas para sua tomada de decisão.
-            </p>
-            <a
-              href="/blog"
-              className="inline-flex items-center gap-1 font-semibold text-brand-cyan hover:text-brand-blue transition-colors text-sm"
-            >
-              Ver todos os insights <ArrowRight size={14} weight="bold" />
-            </a>
-          </ScrollReveal>
-          {/* Decorative lottie / illustration */}
-          <ScrollReveal variant="fadeRight" className="w-48 h-48 flex-shrink-0 hidden lg:block">
-            <SafeLottie src={LOTTIE_WORKFLOW} style={{ width: '100%', height: '100%' }} />
-          </ScrollReveal>
-        </div>
-
-        {/* News cards (Trocô-style grid) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {(loading ? FALLBACK_NEWS : news).map((article, ni) => (
-            <ScrollReveal key={article.link} variant="fadeUp" delay={ni * 0.1}>
-            <article
-              className="group flex flex-col bg-white border border-border/60 rounded-2xl p-6 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden relative h-full"
-            >
-              {/* Top border accent */}
-              <div
-                className="absolute top-0 left-0 right-0 h-0.5"
-                style={{ background: 'linear-gradient(90deg, #09C0E0, #008BFE)' }}
-              />
-
-              {/* Source + time */}
-              <div className="flex items-center justify-between mb-4">
-                <span
-                  className="text-[10px] font-black tracking-widest px-2.5 py-1 rounded-full text-white"
-                  style={{ background: 'linear-gradient(90deg, #0A0A93, #008BFE)' }}
-                >
-                  {article.source}
-                </span>
-                <div className="flex items-center gap-1 text-muted-foreground">
-                  <Clock size={11} />
-                  <span className="text-[10px]">{formatDate(article.pubDate)}</span>
-                </div>
-              </div>
-
-              {/* Title */}
-              <h3 className="font-bold text-base text-foreground mb-3 leading-snug group-hover:text-brand-blue transition-colors line-clamp-3">
-                {article.title}
-              </h3>
-
-              {/* Excerpt */}
-              <p className="text-sm text-muted-foreground leading-relaxed flex-1 line-clamp-4">
-                {article.description}
-              </p>
-
-              {/* CTA */}
-              <a
-                href={/^https?:\/\//.test(article.link) ? article.link : '#'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 mt-5 text-sm font-semibold text-brand-cyan hover:text-brand-blue transition-colors"
-              >
-                Ler na íntegra <ArrowUpRight size={14} weight="bold" />
-              </a>
-            </article>
-            </ScrollReveal>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
 
 // ─── Animated counter ─────────────────────────────────────────────────────────
 function parseCounterValue(value: string): { prefix: string; num: number; suffix: string } | null {
@@ -950,9 +835,9 @@ export default function LandingPage() {
             </p>
           </ScrollReveal>
 
-          {/* Hero features — 4 principais */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-4">
-            {features.slice(0, 4).map((f, i) => (
+          {/* Hero features */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mb-4">
+            {features.filter(f => f.tier === 'hero').map((f, i) => (
               <ScrollReveal key={f.title} variant="fadeUp" delay={i * 0.09}>
               <div
                 className="group p-6 rounded-2xl bg-white border border-border/60 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-default h-full"
@@ -969,7 +854,7 @@ export default function LandingPage() {
 
           {/* Features secundárias — compactas */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {features.slice(4).map((f, i) => (
+            {features.filter(f => f.tier === 'chip').map((f, i) => (
               <ScrollReveal key={f.title} variant="fadeUp" delay={i * 0.05}>
               <div
                 className="group flex items-center gap-3 px-4 py-3.5 rounded-xl bg-white border border-border/50 hover:border-border hover:shadow-sm transition-all duration-200 cursor-default h-full"
@@ -1007,9 +892,9 @@ export default function LandingPage() {
               <ul className="space-y-3 mb-8">
                 {[
                   { icon: WhatsappLogo, text: 'Conecte seu WhatsApp em menos de 2 minutos via QR code' },
-                  { icon: MapPin, text: 'Capture centenas de leads do Google Maps por categoria e cidade' },
+                  { icon: MapPin, text: 'Capture até 60 empresas por busca no Google Maps, por categoria e cidade' },
                   { icon: MegaphoneSimple, text: 'Dispare mensagens personalizadas com variáveis dinâmicas' },
-                  { icon: ChartLineUp, text: 'Acompanhe entrega e taxa de abertura em tempo real' },
+                  { icon: ChartLineUp, text: 'Acompanhe envios, falhas e respostas em tempo real' },
                 ].map(({ icon: Icon, text }) => (
                   <li key={text} className="flex items-start gap-3">
                     <div className="w-7 h-7 rounded-lg bg-brand-cyan/10 flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -1089,11 +974,11 @@ export default function LandingPage() {
               </div>
               <h3 className="text-xl font-extrabold text-foreground mb-3">Dispara, ouve e converte.</h3>
               <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
-                A IA analisa cada resposta, qualifica o lead automaticamente e move ele pelo funil — sem você precisar tocar em nada.
+                Ative a automação de IA e ela passa a analisar cada resposta, qualificar o lead e mover ele pelo funil — sem você precisar tocar em nada.
               </p>
               <ul className="space-y-3 mb-6">
                 {[
-                  'Qualificação automática por IA ao receber resposta',
+                  'Qualificação por IA ao receber resposta (você ativa em 1 clique)',
                   'Move o lead pelo Pipeline Kanban sem intervenção',
                   'Dispara automações ao mudar de status',
                   'Ideal para cold outreach e captação ativa de clientes',
@@ -1106,7 +991,7 @@ export default function LandingPage() {
               </ul>
               <div className="pt-5 border-t" style={{ borderColor: 'rgba(9,192,224,0.15)' }}>
                 <p className="text-xs italic leading-relaxed" style={{ color: 'rgba(0,0,0,0.4)' }}>
-                  "Clínicas estéticas em SP" → WhatsApp → Lead responde → IA qualifica → Reunião marcada automaticamente.
+                  "Clínicas estéticas em SP" → WhatsApp → Lead responde → IA qualifica → Lead cai como Qualificado no seu Kanban.
                 </p>
               </div>
             </div>
@@ -1128,9 +1013,9 @@ export default function LandingPage() {
               </p>
               <ul className="space-y-3 mb-6">
                 {[
-                  'Envia para milhares sem ativar o pipeline nem a qualificação IA',
-                  'Rastreia entrega, abertura e cliques em tempo real',
-                  'Anti-ban com intervalos aleatórios e limites diários',
+                  'Envia para toda a sua base em ritmo seguro, sem ativar o pipeline nem a qualificação por IA',
+                  'Acompanha envios, falhas e respostas de cada disparo, em tempo real',
+                  'Anti-ban com intervalos aleatórios, aquecimento automático e limites diários',
                   'Ideal para Black Friday, Natal, lançamentos e novidades',
                 ].map(t => (
                   <li key={t} className="flex items-start gap-2.5">
@@ -1141,7 +1026,7 @@ export default function LandingPage() {
               </ul>
               <div className="pt-5 border-t" style={{ borderColor: 'rgba(0,139,254,0.15)' }}>
                 <p className="text-xs italic leading-relaxed" style={{ color: 'rgba(0,0,0,0.4)' }}>
-                  "Feliz Natal! ❄️ Aproveite 20% OFF esta semana." → 3.500 clientes → sem interferir no CRM.
+                  "Feliz Natal! ❄️ Aproveite 20% OFF esta semana." → 350 clientes ao longo da semana → sem interferir no CRM.
                 </p>
               </div>
             </div>
@@ -1249,7 +1134,7 @@ export default function LandingPage() {
                     color: '#3a5200',
                   }}
                 >
-                  -25%
+                  -10%
                 </span>
               </button>
             </div>
@@ -1395,7 +1280,7 @@ export default function LandingPage() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-foreground">Precisa de mais? Plano Business personalizado</p>
-                  <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp · SLA e onboarding dedicado</p>
+                  <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp · onboarding e contrato comercial sob medida</p>
                 </div>
               </div>
               <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">
@@ -1413,7 +1298,7 @@ export default function LandingPage() {
               <div className="flex-1 text-center sm:text-left">
                 <p className="text-sm font-bold text-foreground mb-0.5">Acabou seus leads no meio do mês?</p>
                 <p className="text-xs text-muted-foreground">
-                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 55</strong>. Disponível em todos os planos.
+                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 55</strong>. Disponível nos planos Básico, Starter e Pro.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 justify-center">
@@ -1462,6 +1347,9 @@ export default function LandingPage() {
                 </tbody>
               </table>
             </div>
+            <p className="text-xs text-muted-foreground/70 text-center mt-4">
+              Ao atingir a capacidade da base, novas capturas ficam bloqueadas até você liberar espaço ou fazer upgrade — nenhum lead é apagado.
+            </p>
           </div>
         </div>
       </section>
@@ -1472,7 +1360,7 @@ export default function LandingPage() {
           <ScrollReveal className="text-center mb-16">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-50 border border-amber-200 mb-4">
               <Star size={14} weight="fill" className="text-amber-400" />
-              <span className="text-xs font-black uppercase tracking-widest text-amber-700">+100 empresas</span>
+              <span className="text-xs font-black uppercase tracking-widest text-amber-700">Quem já usa o DizPara</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground">
               O que nossos clientes dizem sobre o DizPara.
@@ -1508,6 +1396,9 @@ export default function LandingPage() {
               </ScrollReveal>
             ))}
           </div>
+          <p className="text-center text-xs text-muted-foreground/70 mt-8">
+            Depoimentos de clientes reais. Resultados variam conforme nicho, oferta e volume de prospecção.
+          </p>
         </div>
       </section>
 
@@ -1529,8 +1420,8 @@ export default function LandingPage() {
 
         <ScrollReveal className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-white/70 text-sm mb-8">
-            <div className="w-2 h-2 rounded-full bg-brand-lime animate-pulse" />
-            Plataforma 100% operacional
+            <div className="w-2 h-2 rounded-full bg-brand-lime" />
+            Feito no Brasil · Suporte em português
           </div>
           <h2 className="text-3xl sm:text-5xl font-extrabold text-white mb-4 leading-tight">
             Comece a transformar sua prospecção hoje.
@@ -1551,12 +1442,9 @@ export default function LandingPage() {
               <ArrowRight size={18} weight="bold" className="group-hover:translate-x-1 transition-transform" />
             </button>
           </Link>
-          <p className="text-white/30 text-sm mt-6">Sem cartão de crédito · Cancele quando quiser</p>
+          <p className="text-white/30 text-sm mt-6">Cancele quando quiser · Sem taxa de setup · Sem fidelidade</p>
         </ScrollReveal>
       </section>
-
-      {/* ─── NOTÍCIAS ─── */}
-      <NewsSection />
 
       {/* ─── FOOTER ─── */}
       <footer className="border-t border-border bg-white">
@@ -1601,7 +1489,6 @@ export default function LandingPage() {
                   { label: 'Recursos', href: '#recursos' },
                   { label: 'Como funciona', href: '#como-funciona' },
                   { label: 'Preços', href: '#pricing' },
-                  { label: 'Notícias', href: '#noticias' },
                   { label: 'Changelog', href: '/changelog' },
                 ].map(item => (
                   <li key={item.label}>
@@ -1673,8 +1560,8 @@ export default function LandingPage() {
               <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="hover:underline">VN One</a>. Todos os direitos reservados.
             </p>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-              Todos os sistemas operacionais
+              <Envelope size={11} />
+              contato@vnone.com.br
             </div>
           </div>
         </div>

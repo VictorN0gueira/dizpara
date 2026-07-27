@@ -23,7 +23,7 @@ export interface WarmupState {
   maxSpeed: SpeedTier
 }
 
-export function getWarmupState(connectedAt: string | null | undefined): WarmupState {
+export function getWarmupState(connectedAt: string | null | undefined, now: Date = new Date()): WarmupState {
   if (!connectedAt) {
     // Alinhado com o backend: sem connected_at assume dia 1 (conservador).
     // Impede que a UI mostre "número maduro" quando o backend aplica limites do dia 1.
@@ -33,7 +33,7 @@ export function getWarmupState(connectedAt: string | null | undefined): WarmupSt
   if (!Number.isFinite(connectedMs)) {
     return { dayNumber: 1, isWarmup: true, maxPerDay: 15, maxSpeed: 'lento' }
   }
-  const dayNumber = Math.max(1, Math.floor((Date.now() - connectedMs) / 86_400_000) + 1)
+  const dayNumber = Math.max(1, Math.floor((now.getTime() - connectedMs) / 86_400_000) + 1)
 
   if (dayNumber === 1)  return { dayNumber, isWarmup: true,  maxPerDay: 15,  maxSpeed: 'lento' }
   if (dayNumber === 2)  return { dayNumber, isWarmup: true,  maxPerDay: 25,  maxSpeed: 'lento' }
@@ -42,4 +42,15 @@ export function getWarmupState(connectedAt: string | null | undefined): WarmupSt
   if (dayNumber <= 8)   return { dayNumber, isWarmup: true,  maxPerDay: 150, maxSpeed: 'medio' }
   if (dayNumber <= 10)  return { dayNumber, isWarmup: true,  maxPerDay: 250, maxSpeed: 'rapido' }
   return { dayNumber, isWarmup: false, maxPerDay: MATURE_DAILY_CAP, maxSpeed: 'rapido' }
+}
+
+// Dia em que o número deixa de estar em aquecimento (dia 11 do cronograma acima),
+// como uma data absoluta. Fonte única pra qualquer UI que precise anunciar "libera em
+// tal data" (banner de aquecimento, cadeado de recursos que exigem chip maduro, etc.) —
+// nunca recalcular "+N dias" ad-hoc em outro componente.
+export function getMaturityDate(connectedAt: string | null | undefined): Date | null {
+  if (!connectedAt) return null
+  const connectedMs = new Date(connectedAt).getTime()
+  if (!Number.isFinite(connectedMs)) return null
+  return new Date(connectedMs + 10 * 86_400_000)
 }

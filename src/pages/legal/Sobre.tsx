@@ -72,7 +72,7 @@ export default function SobrePage() {
                 { num: '2026', label: 'Fundação' },
                 { num: '10k+', label: 'Leads capturados' },
                 { num: '500+', label: 'Campanhas disparadas' },
-                { num: '99,9%', label: 'Uptime' },
+                { num: '100%', label: 'Em português' },
               ].map(stat => (
                 <div key={stat.label} className="bg-white border border-border/60 rounded-2xl p-6 text-center">
                   <p className="text-2xl font-extrabold mb-1" style={{ color: '#0A0A93' }}>{stat.num}</p>

@@ -132,12 +132,9 @@ const AjudaPage      = lazy(() => import('@/pages/legal/Ajuda'))
 const TermosPage     = lazy(() => import('@/pages/legal/Termos'))
 const PrivacidadePage = lazy(() => import('@/pages/legal/Privacidade'))
 const LGPDPage       = lazy(() => import('@/pages/legal/LGPD'))
-const StatusPage     = lazy(() => import('@/pages/legal/Status'))
 const SobrePage      = lazy(() => import('@/pages/legal/Sobre'))
 const BlogPage       = lazy(() => import('@/pages/legal/Blog'))
 const BlogPostPage   = lazy(() => import('@/pages/legal/BlogPost'))
-const ParceirosPage  = lazy(() => import('@/pages/legal/Parceiros'))
-const AfiliadosPage  = lazy(() => import('@/pages/legal/Afiliados'))
 const ChangelogPage  = lazy(() => import('@/pages/legal/Changelog'))
 const DescadastroPage = lazy(() => import('@/pages/Descadastro'))
 const AcceptInvitePage = lazy(() => import('@/pages/AcceptInvite'))
@@ -237,12 +234,9 @@ export default function App() {
         <Route path="/termos" element={<TermosPage />} />
         <Route path="/privacidade" element={<PrivacidadePage />} />
         <Route path="/lgpd" element={<LGPDPage />} />
-        <Route path="/status" element={<StatusPage />} />
         <Route path="/sobre" element={<SobrePage />} />
         <Route path="/blog" element={<BlogPage />} />
         <Route path="/blog/:slug" element={<BlogPostPage />} />
-        <Route path="/parceiros" element={<ParceirosPage />} />
-        <Route path="/afiliados" element={<AfiliadosPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />
         <Route path="/descadastro" element={<DescadastroPage />} />
         <Route path="/accept-invite" element={<Suspense fallback={<PageLoadingFallback />}><AcceptInvitePage /></Suspense>} />

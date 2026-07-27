@@ -5,10 +5,16 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
 import { resolveSpintax } from '../_shared/spintax.ts'
+import { interpolateMessageBody } from '../_shared/message-vars.ts'
 import { jitterDailyCap } from '../_shared/cap-jitter.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
+import { parseStoredInteractive } from '../_shared/interactive-normalize.ts'
+import { interpolateInteractive } from '../_shared/interactive-interpolate.ts'
+import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '../_shared/interactive-gate.ts'
+import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
+import type { InteractiveMessage } from '../_shared/interactive-types.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -41,6 +47,22 @@ const LONG_DELAY_THRESHOLD_MS = 90_000
 // Sinal de chip com problema (throttling/shadow-ban) ou sequência de contatos ruins —
 // continuar disparando só piora. Reseta a cada envio bem-sucedido.
 const CIRCUIT_BREAKER_THRESHOLD = 5
+
+// Circuit breaker de DEGRADAÇÃO de interativa (Fase 7 da feature de
+// interativas) — distinto do CIRCUIT_BREAKER_THRESHOLD acima (que é sobre
+// falha REAL de envio). Degradação não é falha — a mensagem chegou, só como
+// texto — mas 3 degradações consecutivas na mesma instância/lote sinalizam
+// que a Evolution mudou de contrato ou algo está sistematicamente errado no
+// payload; continuar tentando em cada destinatário só soma round-trips
+// inúteis. Reseta a cada envio interativo bem-sucedido (não-degradado).
+const INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD = 3
+
+// Teto diário de mensagens interativas por chip — v1 sem UI de configuração
+// (nenhum campo no composer ainda expõe isso; Fase 10+ pode tornar
+// configurável). Valor conservador: bem abaixo do teto de warm-up maduro
+// (MATURE_DAILY_CAP em warmup.ts) para deixar margem pro restante do volume
+// da campanha ser texto puro, já que só marketing/sequence usam interativa.
+const INTERACTIVE_DAILY_CAP_DEFAULT = 200
 
 // Intervalo de verificação cooperativa de pausa: a cada N mensagens o loop
 // relê o status da campanha para detectar pausa manual do admin.
@@ -298,16 +320,26 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Feature flag por org (Fase 7 da feature de interativas) — kill switch de
+  // rollout: false trata a campanha como se `interactive` fosse sempre null,
+  // sem precisar mexer em nenhuma outra condição abaixo.
+  const { data: orgFlagRow } = await supabase
+    .from('organizations')
+    .select('interactive_messages_enabled')
+    .eq('id', campaign.org_id)
+    .maybeSingle()
+  const orgInteractiveEnabled = orgFlagRow?.interactive_messages_enabled === true
+
   const batchStartedAt = Date.now()
 
   // Para campanhas de sequência: buscar dados específicos do step
   // (body_text, media_url, media_type e a instância WA do step)
   // deno-lint-ignore no-explicit-any
-  let sequenceStep: { body_text: string | null; media_url: string | null; media_type: string | null; whatsapp_instances: any } | null = null
+  let sequenceStep: { body_text: string | null; media_url: string | null; media_type: string | null; interactive: unknown; whatsapp_instances: any } | null = null
   if (step_id) {
     const { data: stepRow } = await supabase
       .from('campaign_steps')
-      .select('body_text, media_url, media_type, whatsapp_instances(*)')
+      .select('body_text, media_url, media_type, interactive, whatsapp_instances(*)')
       .eq('id', step_id)
       .eq('campaign_id', campaign_id)
       .single()
@@ -318,6 +350,21 @@ Deno.serve(async (req) => {
     }
     sequenceStep = stepRow as typeof sequenceStep
   }
+
+  // Interativa da campanha/step (Fase 7) — null em qualquer um destes casos
+  // faz o restante do código se comportar EXATAMENTE como antes desta feature
+  // existir: flag da org desligada, tipo de campanha fora de marketing/sequence
+  // (defesa em profundidade — o composer, Fase 10, já deveria ter impedido isto
+  // na origem), ou o jsonb salvo não é uma interativa reconhecida. Calculado
+  // AQUI (antes da seção de warm-up abaixo) porque o gate por chip do modo
+  // single-instance/legado precisa dele já resolvido.
+  // deno-lint-ignore no-explicit-any
+  const campaignType = (campaign as any).campaign_type as string
+  const rawInteractive = step_id ? sequenceStep?.interactive : (campaign as Record<string, unknown>).interactive
+  const campaignInteractive: InteractiveMessage | null =
+    orgInteractiveEnabled && campaignTypeAllowsInteractive(campaignType)
+      ? parseStoredInteractive(rawInteractive)
+      : null
 
   // Gate: verificar assinatura ativa para chamadas de usuário (não para cron/auto-resume)
   if (callerOrgId !== null) {
@@ -481,6 +528,16 @@ Deno.serve(async (req) => {
   const jitteredMaxPerDay = Number.isFinite(warmup.maxPerDay)
     ? jitterDailyCap(warmup.maxPerDay, instance?.id ?? campaign_id, today)
     : warmup.maxPerDay
+
+  // Gate de interativa POR CHIP (Fase 7), modo single-instance/legado. Em modo
+  // multi-instância `instance` é null por design (achado #5 do plano) — este
+  // gate avalia null → allowed:false, o que é inofensivo aqui porque o loop
+  // multi-instância (mais abaixo) tem seu PRÓPRIO gate por config, recalculado
+  // com o connected_at real de cada chip, e nunca lê esta constante.
+  const chipInteractiveGateLegacy = campaignInteractive
+    ? evaluateInteractiveGate(instance?.connected_at ?? null)
+    : null
+  let legacyConsecDegradations = 0
 
   // ─── Check de warmup por instância (multi-campanha) ──────────────────────
   // Se warmup ativo, soma o sent_today de todas as outras campanhas ativas na
@@ -761,6 +818,15 @@ Deno.serve(async (req) => {
         ? jitterDailyCap(warmupInst.maxPerDay, config.instance_id, today)
         : warmupInst.maxPerDay
 
+      // Gate de interativa POR CHIP (Fase 7) — nunca usa o `warmup` calculado
+      // fora do loop (getWarmupState(null) no modo multi-instância, achado #5
+      // do plano); sempre re-avaliado aqui, por instância, lendo o
+      // connected_at REAL desta instância específica.
+      const chipInteractiveGate = campaignInteractive
+        ? evaluateInteractiveGate(instData.connected_at)
+        : null
+      let instConsecDegradations = 0
+
       // Verificar sent_today desta instância em outras campanhas
       const { data: instSentOthers } = await supabase.rpc('get_instance_sent_today', {
         p_instance_id: config.instance_id,
@@ -1028,7 +1094,20 @@ Deno.serve(async (req) => {
           continue
         }
 
-        // Gravar attempted_at antes de chamar a API — reduz janela de duplicação em crash/timeout
+        // Gravar attempted_at antes de chamar a API — reduz janela de duplicação em crash/timeout.
+        //
+        // Nota (Fase 1.1 da feature de interativas): attempted_at continua sendo
+        // write-only aqui — não virou gate de leitura. Motivo: o risco que motivou essa
+        // tarefa (fallback de interativa duplicando mensagem após timeout) já é fechado
+        // só pela classificação `send_timeout` em _shared/send-errors.ts, que tira o
+        // timeout do próprio AbortSignal de TRANSIENT_ERRORS — ele para de ser
+        // reenviado automaticamente e nunca aciona o fallback texto (Fase 7). O gap
+        // que resta (processo morto ENTRE este write e o catch, sem nem lançar
+        // exceção — não coberto pelo AbortSignal) é uma janela mais estreita ainda,
+        // que só se resolve mexendo em claim_campaign_recipients (SQL) pra checar
+        // attempted_at no reset de claim parado — mudança de escopo maior, adiada
+        // deliberadamente pra não arriscar o caminho de envio em produção sem mais
+        // tempo de teste dedicado.
         await supabase.from('campaign_recipients').update({
           attempted_at: new Date().toISOString(),
         }).eq('id', recipient.id)
@@ -1046,28 +1125,32 @@ Deno.serve(async (req) => {
             rawBody = bodyVariants[variantIdx].body
           }
           rawBody = resolveSpintax(rawBody)
-          const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
-          // Grupos não têm dados de lead — {nome}/{email}/{telefone}/{cidade}/{empresa}
-          // ficam literais no texto (o usuário é avisado disso na UI, Fase 4).
-          // {data}/{hora} não dependem de lead e continuam substituídas normalmente.
-          const bodyRaw = isGroupMulti
-            ? rawBody
-                .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
-                .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
-            : rawBody
-                .replace(/\{nome\}/g, esc(lead!.name))
-                .replace(/\{email\}/g, esc(lead!.email))
-                .replace(/\{telefone\}/g, esc(lead!.phone))
-                .replace(/\{cidade\}/g, esc(lead!.city))
-                .replace(/\{empresa\}/g, esc(lead!.category))
-                .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
-                .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
-          const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
+          // Interpolação + truncamento extraídos pra _shared/message-vars.ts (Fase 5 da
+          // feature de interativas) — mesma lógica, agora compartilhada com o loop
+          // single-instance/legacy abaixo em vez de duplicada byte a byte.
+          const body = interpolateMessageBody(rawBody, isGroupMulti ? null : lead, isGroupMulti, now)
 
           // "@all" — mentionsEveryOne é campo nativo da Evolution API (DTO Metadata,
           // base de sendText/sendMedia) que marca/notifica todos os participantes
           // do grupo, equivalente ao @all do app oficial. Só faz sentido pra grupo.
           const shouldMentionAllMulti = isGroupMulti && (campaign as Record<string, unknown>).mention_all_groups === true
+
+          // Decisão de tentar interativa (Fase 7) — ANTES do if/else de envio,
+          // pra manter o caminho `campaignInteractive === null` idêntico ao de
+          // antes desta feature (a chamada de quota nem executa: o `&&` de
+          // curto-circuito abaixo nunca chega no RPC quando não há interativa).
+          // Mídia da CAMPANHA sempre ganha da interativa (decisão do plano).
+          let interactiveKindSent: string | null = null
+          let interactiveDegradedFlag = false
+          let interactiveDegradedReasonFlag: string | null = null
+          let attemptInteractiveMulti = false
+          if (campaignInteractive && !mediaUrl && chipInteractiveGate?.allowed &&
+              instConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
+            const { data: quotaOkMulti } = await supabase.rpc('check_interactive_quota', {
+              p_instance_id: config.instance_id, p_today: today, p_cap: INTERACTIVE_DAILY_CAP_DEFAULT,
+            })
+            attemptInteractiveMulti = quotaOkMulti === true
+          }
 
           if (mediaUrl && mediaType) {
             const fileName = decodeURIComponent(
@@ -1094,6 +1177,23 @@ Deno.serve(async (req) => {
               signal: AbortSignal.timeout(25_000),
             })
             if (!res.ok) throw new Error(await res.text())
+          } else if (attemptInteractiveMulti) {
+            const interpolatedMulti = interpolateInteractive(campaignInteractive!, isGroupMulti ? null : lead, isGroupMulti, now)
+            const deliverResultMulti = await deliverInteractive(
+              { baseUrl: EVO_URL, apiKey: EVO_KEY }, phone, interpolatedMulti, body, composingDelayMs(body),
+            )
+            if (!deliverResultMulti.ok) throw new Error(deliverResultMulti.rawError ?? 'Falha desconhecida no envio interativo')
+
+            supabase.rpc('consume_interactive_quota', { p_instance_id: config.instance_id, p_today: today })
+              .then(() => {}, (e: unknown) => console.error('[interactive] consume_interactive_quota falhou:', e))
+
+            interactiveKindSent = campaignInteractive!.kind
+            interactiveDegradedFlag = deliverResultMulti.degraded
+            interactiveDegradedReasonFlag = deliverResultMulti.degradedReason ?? null
+            instConsecDegradations = deliverResultMulti.degraded ? instConsecDegradations + 1 : 0
+            if (instConsecDegradations === INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
+              console.warn(`[interactive] circuit breaker aberto — instance=${config.instance_id} campaign=${campaign_id} (${instConsecDegradations} degradações consecutivas, parando de tentar interativa neste lote)`)
+            }
           } else {
             const res = await fetch(`${EVO_URL}/message/sendText/${instName}`, {
               method: 'POST',
@@ -1112,6 +1212,9 @@ Deno.serve(async (req) => {
             status: 'enviado',
             sent_at: new Date().toISOString(),
             variant_index: variantIdx,
+            interactive_kind: interactiveKindSent,
+            interactive_degraded: interactiveDegradedFlag,
+            interactive_degraded_reason: interactiveDegradedReasonFlag,
           }).eq('id', recipient.id)
 
           // Grupo nunca deve tocar leads/Kanban/qualificação por IA — só contato
@@ -1753,7 +1856,10 @@ Deno.serve(async (req) => {
       continue
     }
 
-    // Gravar attempted_at antes de chamar a API — reduz janela de duplicação em crash/timeout
+    // Gravar attempted_at antes de chamar a API — reduz janela de duplicação em crash/timeout.
+    //
+    // Nota (Fase 1.1 da feature de interativas): attempted_at continua sendo write-only
+    // aqui — ver comentário equivalente no modo multi-instância acima para o porquê.
     await supabase.from('campaign_recipients').update({
       attempted_at: new Date().toISOString(),
     }).eq('id', recipient.id)
@@ -1772,28 +1878,28 @@ Deno.serve(async (req) => {
         rawBody = bodyVariants[variantIdx].body
       }
       rawBody = resolveSpintax(rawBody)
-      // Escapa $ porque .replace() trata $$, $&, $1 etc. como padrões especiais no replacement
-      const esc = (s: string | null | undefined): string => (s ?? '').replace(/\$/g, '$$$$')
-      // Grupos não têm dados de lead — {nome}/{email}/{telefone}/{cidade}/{empresa}
-      // ficam literais no texto (o usuário é avisado disso na UI, Fase 4).
-      // {data}/{hora} não dependem de lead e continuam substituídas normalmente.
-      const bodyRaw = isGroupLegacy
-        ? rawBody
-            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
-            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
-        : rawBody
-            .replace(/\{nome\}/g, esc(lead!.name))
-            .replace(/\{email\}/g, esc(lead!.email))
-            .replace(/\{telefone\}/g, esc(lead!.phone))
-            .replace(/\{cidade\}/g, esc(lead!.city))
-            .replace(/\{empresa\}/g, esc(lead!.category))
-            .replace(/\{data\}/g, now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))
-            .replace(/\{hora\}/g, now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }))
-      // WhatsApp limita ~4096 chars; truncar antes para evitar rejeição silenciosa pela Evolution API
-      const body = bodyRaw.length > 3800 ? bodyRaw.slice(0, 3800) + '…' : bodyRaw
+      // Interpolação + truncamento extraídos pra _shared/message-vars.ts (Fase 5 da
+      // feature de interativas) — mesma lógica do loop multi-instância acima,
+      // agora compartilhada em vez de duplicada byte a byte.
+      const body = interpolateMessageBody(rawBody, isGroupLegacy ? null : lead, isGroupLegacy, now)
 
       // "@all" — ver comentário equivalente no modo multi-instância acima.
       const shouldMentionAllLegacy = isGroupLegacy && (campaign as Record<string, unknown>).mention_all_groups === true
+
+      // Decisão de tentar interativa (Fase 7) — ver comentário equivalente no
+      // modo multi-instância acima. Mesma garantia: campaignInteractive===null
+      // deixa este bloco inteiro inerte (curto-circuito no `&&`).
+      let interactiveKindSentLegacy: string | null = null
+      let interactiveDegradedFlagLegacy = false
+      let interactiveDegradedReasonFlagLegacy: string | null = null
+      let attemptInteractiveLegacy = false
+      if (campaignInteractive && !mediaUrl && chipInteractiveGateLegacy?.allowed &&
+          legacyConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD && instance?.id) {
+        const { data: quotaOkLegacy } = await supabase.rpc('check_interactive_quota', {
+          p_instance_id: instance.id, p_today: today, p_cap: INTERACTIVE_DAILY_CAP_DEFAULT,
+        })
+        attemptInteractiveLegacy = quotaOkLegacy === true
+      }
 
       if (mediaUrl && mediaType) {
         const fileName = decodeURIComponent(
@@ -1827,6 +1933,23 @@ Deno.serve(async (req) => {
           signal: AbortSignal.timeout(25_000),
         })
         if (!res.ok) throw new Error(await res.text())
+      } else if (attemptInteractiveLegacy) {
+        const interpolatedLegacy = interpolateInteractive(campaignInteractive!, isGroupLegacy ? null : lead, isGroupLegacy, now)
+        const deliverResultLegacy = await deliverInteractive(
+          { baseUrl: EVO_URL, apiKey: EVO_KEY }, phone, interpolatedLegacy, body, composingDelayMs(body),
+        )
+        if (!deliverResultLegacy.ok) throw new Error(deliverResultLegacy.rawError ?? 'Falha desconhecida no envio interativo')
+
+        supabase.rpc('consume_interactive_quota', { p_instance_id: instance!.id, p_today: today })
+          .then(() => {}, (e: unknown) => console.error('[interactive] consume_interactive_quota falhou:', e))
+
+        interactiveKindSentLegacy = campaignInteractive!.kind
+        interactiveDegradedFlagLegacy = deliverResultLegacy.degraded
+        interactiveDegradedReasonFlagLegacy = deliverResultLegacy.degradedReason ?? null
+        legacyConsecDegradations = deliverResultLegacy.degraded ? legacyConsecDegradations + 1 : 0
+        if (legacyConsecDegradations === INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
+          console.warn(`[interactive] circuit breaker aberto — instance=${instance?.id} campaign=${campaign_id} (${legacyConsecDegradations} degradações consecutivas, parando de tentar interativa neste lote)`)
+        }
       } else {
         const res = await fetch(`${EVO_URL}/message/sendText/${instanceName}`, {
           method: 'POST',
@@ -1849,6 +1972,9 @@ Deno.serve(async (req) => {
         status: 'enviado',
         sent_at: new Date().toISOString(),
         variant_index: variantIdx,
+        interactive_kind: interactiveKindSentLegacy,
+        interactive_degraded: interactiveDegradedFlagLegacy,
+        interactive_degraded_reason: interactiveDegradedReasonFlagLegacy,
       }).eq('id', recipient.id)
 
       // Grupo nunca deve tocar leads/Kanban/qualificação por IA — só contato

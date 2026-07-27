@@ -8,6 +8,7 @@ import {
   Robot,
   CheckCircle,
   DeviceMobile,
+  CursorClick,
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 
@@ -21,7 +22,10 @@ interface WaStep {
 }
 
 // ─── WhatsApp Simulation ──────────────────────────────────────────────────────
-const LOOP_DURATION_MS = 10_000
+// 10s → 11,5s (Fase 14 da feature de mensagens interativas) — o passo 6 novo
+// (clique em botão) precisa de espaço pra aparecer e ser lido antes do loop
+// reiniciar.
+const LOOP_DURATION_MS = 11_500
 
 function WhatsAppMockup() {
   const [visibleSteps, setVisibleSteps] = useState<number[]>([])
@@ -70,9 +74,13 @@ function WhatsAppMockup() {
             <p className="text-[12px] text-white leading-relaxed">
               Olá, <span className="font-bold">*João!*</span> Temos uma promoção exclusiva para você esta semana. Confira agora 👇
             </p>
+            {/* Botões de resposta rápida — mensagens interativas (Fase 14) */}
+            <div className="flex flex-col gap-1 mt-2 pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.15)' }}>
+              <span className="text-[11px] text-[#4fc3f7] text-center font-medium">✅ Tenho interesse</span>
+              <span className="text-[11px] text-[#4fc3f7] text-center font-medium">🤔 Talvez depois</span>
+            </div>
             <div className="flex items-center justify-end gap-1 mt-1">
-              <CheckCircle size={10} weight="fill" className="text-[#4fc3f7]" />
-              <CheckCircle size={10} weight="fill" className="text-[#4fc3f7]" />
+              <CheckCircle size={10} weight="fill" className="text-white/50" />
             </div>
           </div>
         </div>
@@ -91,7 +99,7 @@ function WhatsAppMockup() {
             style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.1)' }}
           >
             <p className="text-[11px] text-white/70 leading-relaxed">
-              ✓ Entregue para <span className="text-white font-semibold">47 leads</span> · ✓✓ Lido por <span className="text-[#4fc3f7] font-semibold">23</span>
+              ✓ Enviado para <span className="text-white font-semibold">47 leads</span> · 💬 <span className="text-[#4fc3f7] font-semibold">5</span> responderam
             </p>
           </div>
         </div>
@@ -109,7 +117,7 @@ function WhatsAppMockup() {
             className="rounded-xl rounded-tl-sm px-3 py-2 max-w-[85%]"
             style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.1)' }}
           >
-            <p className="text-[12px] text-white/80">📱 <span className="font-semibold text-white">Fernanda S.</span> abriu a mensagem</p>
+            <p className="text-[12px] text-white/80">📱 <span className="font-semibold text-white">Fernanda S.</span> respondeu</p>
           </div>
         </div>
       ),
@@ -127,6 +135,26 @@ function WhatsAppMockup() {
             style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.1)' }}
           >
             <p className="text-[12px] text-white/80">📱 <span className="font-semibold text-white">Carlos M.</span> respondeu ✉️</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 6,
+      delayMs: 8000,
+      content: (
+        <div className="flex items-start gap-2">
+          <div className="w-6 h-6 rounded-full bg-[#008BFE] flex items-center justify-center flex-shrink-0 mt-0.5">
+            <CursorClick size={12} weight="fill" className="text-white" />
+          </div>
+          <div
+            className="rounded-xl rounded-tl-sm px-3 py-2 max-w-[90%]"
+            style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.1)' }}
+          >
+            <p className="text-[12px] text-white leading-relaxed">
+              <span className="font-semibold text-white">Roberta P.</span> clicou em <span className="text-[#BCE34F] font-semibold">✅ Tenho interesse</span>
+            </p>
+            <p className="text-[11px] text-white/70 mt-0.5">Lead qualificado automaticamente — sem gastar cota de IA</p>
           </div>
         </div>
       ),
@@ -151,10 +179,11 @@ function WhatsAppMockup() {
       timersRef.current.push(t)
     })
 
-    // Animate progress bar
+    // Animate progress bar — preenche até o passo 6 (clique em botão) aparecer,
+    // deixando ~2s de leitura antes do loop reiniciar (LOOP_DURATION_MS).
     const animateProgress = (now: number) => {
       const elapsed = now - (startRef.current ?? now)
-      const pct = Math.min((elapsed / 8000) * 100, 100)
+      const pct = Math.min((elapsed / 9500) * 100, 100)
       setProgress(pct)
       if (pct < 100) {
         rafRef.current = requestAnimationFrame(animateProgress)
@@ -213,7 +242,7 @@ function WhatsAppMockup() {
       </div>
 
       {/* Messages */}
-      <div className="px-3 py-4 space-y-3 min-h-[260px]">
+      <div className="px-3 py-4 space-y-3 min-h-[300px]">
         <AnimatePresence initial={false}>
           {steps
             .filter((s) => visibleSteps.includes(s.id))
@@ -336,9 +365,12 @@ export function CampaignAnimation() {
 
   const startAutoSwitch = () => {
     if (intervalRef.current) clearInterval(intervalRef.current)
+    // 9,5s (era 8s) — o passo 6 novo (clique em botão) só aparece em 8s;
+    // com o intervalo antigo a aba trocava pra e-mail antes de dar tempo
+    // de ler o passo.
     intervalRef.current = setInterval(() => {
       setActiveTab((prev) => (prev === 'whatsapp' ? 'email' : 'whatsapp'))
-    }, 8000)
+    }, 9500)
   }
 
   useEffect(() => {
@@ -358,7 +390,7 @@ export function CampaignAnimation() {
       icon: WhatsappLogo,
       color: '#25d366',
       bg: 'rgba(37,211,102,0.1)',
-      text: 'WhatsApp com taxa de abertura de 98% — direto no celular do lead',
+      text: 'WhatsApp cai direto no celular do lead — o canal com maior taxa de leitura do Brasil',
     },
     {
       icon: EnvelopeSimple,
@@ -370,7 +402,7 @@ export function CampaignAnimation() {
       icon: Robot,
       color: '#09C0E0',
       bg: 'rgba(9,192,224,0.1)',
-      text: 'IA personaliza cada mensagem com o nome, cidade e contexto do lead',
+      text: 'IA escreve a mensagem para você; variáveis dinâmicas inserem nome, cidade e dados de cada lead',
     },
   ]
 

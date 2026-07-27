@@ -35,6 +35,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
+import { AUTOMATION_WHATSAPP_VARIABLES, AUTOMATION_EMAIL_VARIABLES, AUTOMATION_NOTE_VARIABLES } from '@/lib/messageVariables'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -218,9 +219,12 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
   const emailMessageRef = useRef<HTMLTextAreaElement>(null)
   const noteRef = useRef<HTMLTextAreaElement>(null)
 
-  const waVars = ['{nome}', '{email}', '{telefone}', '{status}', '{score}', '{tags}']
-  const emailVars = ['{nome}', '{email}', '{status}', '{score}']
-  const noteVars = ['{nome}', '{email}', '{status}', '{score}', '{tags}']
+  // Extraídos pra src/lib/messageVariables.ts (Fase 5 da feature de
+  // interativas) — fonte única pra impedir drift entre as 4 listas de
+  // variáveis que existiam soltas (CampaignCreateModal + estas 3 aqui).
+  const waVars = AUTOMATION_WHATSAPP_VARIABLES
+  const emailVars = AUTOMATION_EMAIL_VARIABLES
+  const noteVars = AUTOMATION_NOTE_VARIABLES
 
   const steps = ['Evento', 'Ações', 'Configurar']
 

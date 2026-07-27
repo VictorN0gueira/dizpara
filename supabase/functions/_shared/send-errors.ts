@@ -11,7 +11,9 @@ export type WhatsAppErrorKind =
   | 'instance_unauthorized'  // API key errada / 403
   | 'rate_limited'           // 429
   | 'server_error'           // 5xx
-  | 'network'                // timeout, ECONNREFUSED
+  | 'network'                // ECONNREFUSED, ENOTFOUND, fetch failed
+  | 'send_timeout'           // AbortSignal.timeout() do nosso lado — NAO sabemos se chegou
+  | 'interactive_degraded'   // interativa não pôde ser enviada e caiu pro texto equivalente (não é falha de entrega)
   | 'missing_phone'          // lead sem telefone
   | 'unknown'
 
@@ -37,6 +39,22 @@ export interface ClassifiedError {
 
 export function classifyWhatsAppError(rawError: string): ClassifiedError {
   const e = (rawError || '').toLowerCase()
+
+  // AbortSignal.timeout() do NOSSO lado (não resposta da Evolution) — confirmado em
+  // runtime real (Deno): `TimeoutError: The operation was aborted due to timeout`.
+  // Precisa vir ANTES do branch genérico de rede/timeout (mais abaixo): aquele trata
+  // "não sabemos se a Evolution recebeu ou não" como transitório e reenvia até 3x —
+  // o que é seguro para texto simples, mas some com uma mensagem interativa que
+  // degrada para texto: se o POST na verdade chegou, o retry manda o mesmo conteúdo
+  // de novo, e um fallback-por-cima dobraria isso. `send_timeout` fica FORA de
+  // TRANSIENT_ERRORS (retry-policy.ts) de propósito — não sabemos se entregou, então
+  // não reenviamos automaticamente; fica para o usuário decidir via "Reenviar falhas".
+  if (e.includes('aborted due to timeout')) {
+    return {
+      kind: 'send_timeout',
+      message: 'Não recebemos confirmação de entrega a tempo — não sabemos se a mensagem chegou. Use "Reenviar falhas" se necessário.',
+    }
+  }
 
   // Evolution retorna JSON dentro do body de erro:
   //   {"status":400,"error":"Bad Request","response":{"message":[{"jid":"...","exists":false,"number":"..."}]}}
@@ -240,6 +258,8 @@ export const ERROR_KIND_LABEL: Record<string, string> = {
   rate_limited:           'Limite de envios',
   server_error:           'Erro do servidor',
   network:                'Falha de rede',
+  send_timeout:           'Tempo esgotado — entrega incerta',
+  interactive_degraded:   'Enviado como texto (interativa indisponível)',
   missing_phone:          'Lead sem telefone',
   missing_email:          'Lead sem e-mail',
   unknown:                'Erro desconhecido',

@@ -106,11 +106,23 @@ Deno.serve(async (req: Request) => {
       instance_id?: string  // instância WhatsApp que recebeu a mensagem (isola histórico por conexão)
       group_id?: string     // para lead_in_group
       campaign_id?: string  // para campaign_sent / campaign_replied
+      // Camadas 2-5 do contexto de IA (feature de interativas) — nunca dentro
+      // de message_body. interactive_reply é o clique estruturado; interactive_options
+      // é a lista compacta de rótulos oferecidos; declared_intent já vem resolvido
+      // pelo whatsapp-webhook quando o botão tem `intent` mapeado, pra actionAiQualifyLead
+      // não gastar cota reclassificando o que o botão já disse de forma exata.
+      interactive_reply?: { kind: 'reply' | 'list'; id: string; label: string } | null
+      interactive_options?: string[]
+      declared_intent?: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null
     } = {}
 
     try { body = await req.json() } catch { /* cron call with no body */ }
 
-    const { event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, _depth, instance_id, group_id, campaign_id } = body
+    const {
+      event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history,
+      added_tag, form_id, source, _depth, instance_id, group_id, campaign_id,
+      interactive_reply, interactive_options, declared_intent,
+    } = body
 
     // Proteção de loop: abortar se a profundidade de recursão exceder o limite
     if ((_depth ?? 0) >= 3) {
@@ -121,7 +133,11 @@ Deno.serve(async (req: Request) => {
     }
 
     if (eventType && lead_id && org_id) {
-      await processEventTriggersSafe(supabase, { eventType, lead_id, org_id, old_status, new_status, message_body, message_history, added_tag, form_id, source, depth: _depth ?? 0, instance_id })
+      await processEventTriggersSafe(supabase, {
+        eventType, lead_id, org_id, old_status, new_status, message_body, message_history,
+        added_tag, form_id, source, depth: _depth ?? 0, instance_id,
+        interactive_reply, interactive_options, declared_intent,
+      })
 
       // Disparar flows PLUS — await direto para garantir execução antes do isolate encerrar
       const triggerType = `trigger_${eventType}`
@@ -170,6 +186,9 @@ async function processEventTriggers(
     source?: string
     depth: number
     instance_id?: string
+    interactive_reply?: { kind: 'reply' | 'list'; id: string; label: string } | null
+    interactive_options?: string[]
+    declared_intent?: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null
   },
 ) {
   console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
@@ -227,7 +246,10 @@ async function processEventTriggers(
     for (const action of actionsToRun) {
       // Previne loop: tag_added disparado por automação não executa add_tag novamente
       if (ctx.eventType === 'tag_added' && ctx.source === 'automation' && action.action_type === 'add_tag') continue
-      await executeSingleAction(supabase, trigger, action, lead, ctx.message_body, ctx.depth, ctx.message_history, ctx.instance_id)
+      await executeSingleAction(
+        supabase, trigger, action, lead, ctx.message_body, ctx.depth, ctx.message_history, ctx.instance_id,
+        ctx.interactive_reply, ctx.interactive_options, ctx.declared_intent,
+      )
       ranAny = true
     }
 
@@ -406,6 +428,9 @@ async function executeSingleAction(
   depth = 0,
   message_history?: Array<{ direction: string; body: string; sent_at: string }>,
   instance_id?: string,
+  interactive_reply?: { kind: 'reply' | 'list'; id: string; label: string } | null,
+  interactive_options?: string[],
+  declared_intent?: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null,
 ): Promise<void> {
   // Adapta funções legadas que recebem trigger: injeta action_type/action_payload no objeto
   const triggerWithAction: Trigger = { ...trigger, action_type: action.action_type, action_payload: action.action_payload }
@@ -439,7 +464,10 @@ async function executeSingleAction(
         await actionUpdateScore(supabase, triggerWithAction, lead)
         break
       case 'ai_qualify_lead':
-        await actionAiQualifyLead(supabase, triggerWithAction, lead, message_body, depth, message_history, instance_id)
+        await actionAiQualifyLead(
+          supabase, triggerWithAction, lead, message_body, depth, message_history, instance_id,
+          interactive_reply, interactive_options, declared_intent,
+        )
         break
     }
   } catch (err) {
@@ -862,6 +890,9 @@ async function actionAiQualifyLead(
   depth = 0,
   injectedHistory?: Array<{ direction: string; body: string; sent_at: string }>,
   instance_id?: string,
+  interactive_reply?: { kind: 'reply' | 'list'; id: string; label: string } | null,
+  interactive_options?: string[],
+  declared_intent?: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null,
 ) {
   // Verificação de plano agora feita dentro do increment_ai_quota (SECURITY DEFINER).
   // O RPC retorna ok=false com reason='plan_not_allowed' para planos sem IA.
@@ -869,6 +900,17 @@ async function actionAiQualifyLead(
   // Lead descartado ou vendido: irreversível por IA — só humano pode alterar.
   // Lead qualificado: PODE ser descartado se mandar sinal negativo forte — não bloqueia.
   if (lead.status === 'descartado' || lead.status === 'vendido') return
+
+  // Camada 5 do contexto de IA: intenção já declarada explicitamente no botão
+  // (ver whatsapp-webhook/index.ts) — o clique já É a classificação, exata e
+  // instantânea. Reclassificar de novo via IA gastaria cota pra reproduzir o
+  // que o botão já disse com certeza (e whatsapp-webhook já aplicou a
+  // qualificação determinística correspondente). Retorna ANTES de reservar
+  // cota — garante custo zero, não só "não chama o OpenAI".
+  if (declared_intent) {
+    console.log(`[ai_qualify_lead] lead=${lead.id} intenção já declarada no botão (${declared_intent}) — pulando IA, sem custo de cota`)
+    return
+  }
 
   // Cota reservada ANTES de qualquer chamada paga (Fase 7.3) — nunca depois.
   // Notificações de 80%/100% (e o e-mail de esgotamento) são disparadas
@@ -971,18 +1013,36 @@ async function actionAiQualifyLead(
   // em < 1s receberia o mesmo timestamp que o outbound (diff = 0ms), causando falso negativo.
   // A classificação de bots por CONTEÚDO no prompt do GPT é suficiente e mais precisa.
 
+  // Camada 2 do contexto de IA (feature de interativas): a tag <BOTAO id="…">
+  // é montada AQUI, depois de sanitizeMsg já ter rodado sobre message_body —
+  // nunca é lida de volta de dentro do texto do lead (extractInteractiveReply,
+  // em whatsapp-webhook/extract.ts, só reconhece o clique estruturado real da
+  // Evolution; um lead que digite "<BOTAO id=...>" na mão nunca produz este
+  // campo). Camada 3: lista compacta de rótulos oferecidos, nunca o menu
+  // numerado inteiro — ver bloco de regras do prompt mais abaixo sobre por
+  // que isso importa pra classificação de "bot".
+  const botaoSuffix = interactive_reply
+    ? ` <BOTAO id="${sanitizeMsg(interactive_reply.id)}">${sanitizeMsg(interactive_reply.label)}</BOTAO>${
+        interactive_options?.length ? ` (opções oferecidas: ${interactive_options.map(o => sanitizeMsg(o)).join(' | ')})` : ''
+      }`
+    : ''
+
   // Formata histórico da conversa (mais antiga → mais recente)
-  // Se não há histórico no banco, usa o message_body atual como fallback
+  // Se não há histórico no banco, usa o message_body atual como fallback.
+  // botaoSuffix só é anexado na mensagem ATUAL (última linha inbound) — o
+  // histórico buscado do banco não carrega o clique estruturado por linha,
+  // só o texto/rótulo já salvo em whatsapp_messages.body.
   const history = messages?.length
-    ? [...messages].reverse().map(m => {
+    ? [...messages].reverse().map((m, idx, arr) => {
         const direction = m.direction === 'outbound' ? 'EMPRESA → LEAD' : 'LEAD → EMPRESA'
         const dt = new Date(m.sent_at).toLocaleString('pt-BR', {
           timeZone: 'America/Sao_Paulo',
           day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
         })
-        return `[${direction}] ${dt}: <MSG>${sanitizeMsg(m.body ?? '')}</MSG>`
+        const isCurrentMsg = idx === arr.length - 1 && m.direction === 'inbound'
+        return `[${direction}] ${dt}: <MSG>${sanitizeMsg(m.body ?? '')}</MSG>${isCurrentMsg ? botaoSuffix : ''}`
       }).join('\n')
-    : `[LEAD → EMPRESA]: <MSG>${sanitizeMsg(message_body ?? '')}</MSG>`
+    : `[LEAD → EMPRESA]: <MSG>${sanitizeMsg(message_body ?? '')}</MSG>${botaoSuffix}`
 
   const prompt = `Você é um especialista sênior em análise de intenção comercial via WhatsApp para o mercado brasileiro. Sua missão é classificar respostas de leads com MÁXIMA PRECISÃO — errar custará dinheiro real (qualificar errado desperdiça tempo de vendedor; descartar errado perde cliente).
 
@@ -995,6 +1055,8 @@ Quando houver qualquer dúvida, retorne "neutro".
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 REGRA DE CONTEXTO: Analise a conversa COMPLETA. Uma resposta curta pode ser interesse genuíno se for resposta direta a uma pergunta da empresa. A mesma mensagem isolada pode ser "neutro".
+
+REGRA SOBRE <BOTAO>: quando uma linha do LEAD terminar com <BOTAO id="...">rótulo</BOTAO>, significa que a EMPRESA enviou uma mensagem com botões/lista de opções fixas e o lead ESCOLHEU uma delas — não é o lead digitando um menu, é ele respondendo a um. Isso é uma escolha deliberada entre alternativas fixas e pesa MAIS que texto ambíguo equivalente: leia o rótulo escolhido em relação às outras opções que apareceram entre parênteses ("opções oferecidas: ...") — escolher "Talvez" quando "Confirmar"/"Tenho interesse" também estava disponível é hesitação genuína (classifique como "neutro" com nota da hesitação), não indiferença. Se o rótulo escolhido já é auto-explicativo ("Tenho interesse", "Não, obrigado"), classifique direto por ele, sem precisar de mais contexto.
 
 ══════════════════════════════════════════
 classification: "interesse"
@@ -1113,6 +1175,12 @@ Mensagens com menu numerado e opções digitáveis,
 "Este número não está disponível no WhatsApp",
 "Mensagem não entregue — número inválido",
 Respostas de operadora: "O número que você tentou contatar..."
+
+🤖 NÃO use "bot" para <BOTAO id="...">rótulo</BOTAO> ao final da linha do LEAD:
+isso é o lead RESPONDENDO a um menu que A EMPRESA enviou (mensagem interativa
+com botões/lista) — o oposto de "menu numerado e opções digitáveis" ser sinal
+de bot, que se refere ao lead (ou outro sistema) mandando esse tipo de texto
+por conta própria. Nunca classifique como bot só por causa da tag <BOTAO>.
 
 🤖 NÃO use "bot" para respostas humanizadas de WhatsApp Business → use "neutro":
 "Olá! Recebemos sua mensagem, em breve retornamos" → neutro

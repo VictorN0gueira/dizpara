@@ -55,6 +55,20 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     tone: ZINC,
     actionHint: 'Edite o lead e adicione um telefone.',
   },
+  send_timeout: {
+    label: 'Tempo esgotado',
+    fullLabel: 'Não recebemos confirmação de entrega a tempo',
+    Icon: Clock,
+    tone: AMBER,
+    actionHint: 'Não sabemos se chegou — use "Reenviar falhas" para garantir.',
+  },
+  interactive_degraded: {
+    label: 'Enviado como texto',
+    fullLabel: 'Mensagem interativa não pôde ser enviada — caiu para texto equivalente',
+    Icon: Warning,
+    tone: ZINC,
+    actionHint: 'Não é uma falha de entrega — o lead recebeu o conteúdo em formato de texto.',
+  },
 
   // ─ Email ───────────────────────────────────────────────────────────────
   recipient_invalid: {

@@ -35,7 +35,7 @@ import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { Button } from '@/components/ui/button'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { CampaignCreateModal } from '@/components/features/campaigns/CampaignCreateModal'
-import type { CampaignPrefill } from '@/components/features/campaigns/CampaignCreateModal'
+import type { CampaignPrefill, SequenceStep } from '@/components/features/campaigns/CampaignCreateModal'
 import type { DbCampaign, DbOrgMember, CampaignStatus } from '@/types/database'
 import { formatNumber } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -349,6 +349,7 @@ export default function CampaignsPage() {
       email_config_id: c.email_config_id ?? undefined,
       whatsapp_instance_id: c.whatsapp_instance_id ?? undefined,
       campaign_type: c.campaign_type,
+      interactive: c.interactive,
     })
     setShowCreate(true)
   }
@@ -359,7 +360,7 @@ export default function CampaignsPage() {
     if (c.campaign_type === 'sequence') {
       const { data: rawSteps } = await supabase
         .from('campaign_steps')
-        .select('id, channel, body_text, subject, email_config_id, whatsapp_instance_id, delay_hours, delay_condition, media_url, media_type')
+        .select('id, channel, body_text, subject, email_config_id, whatsapp_instance_id, delay_hours, delay_condition, media_url, media_type, interactive')
         .eq('campaign_id', c.id)
         .order('step_order', { ascending: true })
       const steps = (rawSteps ?? []) as Array<{
@@ -367,6 +368,7 @@ export default function CampaignsPage() {
         email_config_id: string | null; whatsapp_instance_id: string | null
         delay_hours: number; delay_condition: string | null
         media_url: string | null; media_type: string | null
+        interactive: SequenceStep['interactive']
       }>
       existingSteps = steps.map(s => ({
         id: s.id,
@@ -379,6 +381,7 @@ export default function CampaignsPage() {
         delay_condition: (s.delay_condition ?? 'always') as 'always' | 'if_not_opened' | 'if_not_clicked' | 'if_not_replied',
         media_url: s.media_url ?? undefined,
         media_type: s.media_type ?? undefined,
+        interactive: s.interactive,
       }))
     }
 
@@ -399,6 +402,7 @@ export default function CampaignsPage() {
       work_hours_end: c.work_hours_end,
       end_at: c.end_at ?? undefined,
       campaign_type: c.campaign_type,
+      interactive: c.interactive,
       existingSteps,
     })
     setShowCreate(true)

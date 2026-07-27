@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Sparkle, CircleNotch, ArrowClockwise, Check, Warning } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
+import type { InteractiveMessage } from '@/lib/interactive/types'
 
 type Channel = 'whatsapp' | 'email'
 type Tone = 'informal' | 'formal' | 'urgente' | 'amigavel'
@@ -13,9 +14,65 @@ const TONE_OPTIONS: { key: Tone; label: string; desc: string }[] = [
   { key: 'amigavel',  label: 'Empático',  desc: 'Caloroso e próximo' },
 ]
 
+// Presets de intenção (Fase 11 da feature de interativas) — a IA NUNCA
+// inventa botões (custaria parsing + validação + risco de JSON malformado
+// saindo do modelo); a taxonomia de intenção é fixa e fechada, então os 4
+// presets abaixo são estáticos, escolhidos pelo usuário ao lado do texto
+// gerado. 'Confirmar' não mapeia intent nos botões — cancelar/remarcar um
+// compromisso não é pedir pra sair do WhatsApp (ver Camada 6).
+const INTENT_PRESETS: { key: string; label: string; interactive: InteractiveMessage }[] = [
+  {
+    key: 'qualificar',
+    label: 'Qualificar',
+    interactive: {
+      v: 1, kind: 'reply',
+      buttons: [
+        { kind: 'reply', label: 'Tenho interesse', id: 'opt_interesse', intent: 'interessado' },
+        { kind: 'reply', label: 'Talvez depois', id: 'opt_talvez', intent: 'talvez' },
+        { kind: 'reply', label: 'Não tenho interesse', id: 'opt_sem_interesse', intent: 'sem_interesse' },
+      ],
+    },
+  },
+  {
+    key: 'agendar',
+    label: 'Agendar',
+    interactive: {
+      v: 1, kind: 'reply',
+      buttons: [
+        { kind: 'reply', label: 'Quero agendar', id: 'opt_agendar', intent: 'interessado' },
+        { kind: 'reply', label: 'Ainda não', id: 'opt_ainda_nao', intent: 'talvez' },
+      ],
+    },
+  },
+  {
+    key: 'confirmar',
+    label: 'Confirmar',
+    interactive: {
+      v: 1, kind: 'reply',
+      buttons: [
+        { kind: 'reply', label: 'Confirmar', id: 'opt_confirmar' },
+        { kind: 'reply', label: 'Remarcar', id: 'opt_remarcar' },
+        { kind: 'reply', label: 'Cancelar', id: 'opt_cancelar' },
+      ],
+    },
+  },
+  {
+    key: 'pesquisar',
+    label: 'Pesquisar',
+    interactive: {
+      v: 1, kind: 'reply',
+      buttons: [
+        { kind: 'reply', label: 'Ótimo', id: 'opt_otimo' },
+        { kind: 'reply', label: 'Regular', id: 'opt_regular' },
+        { kind: 'reply', label: 'Ruim', id: 'opt_ruim' },
+      ],
+    },
+  },
+]
+
 interface AiMessageGeneratorProps {
   channel: Channel
-  onUse: (message: string) => void
+  onUse: (message: string, interactive?: InteractiveMessage) => void
   onClose: () => void
 }
 
@@ -25,6 +82,7 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [selectedPresetKey, setSelectedPresetKey] = useState<string | null>(null)
 
   async function generate() {
     if (!prompt.trim()) return
@@ -133,6 +191,31 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
             </div>
           </div>
 
+          {/* Presets de intenção (Fase 11) — só WhatsApp, botões prontos com intenção fixa */}
+          {channel === 'whatsapp' && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">
+                Adicionar botões <span className="text-muted-foreground font-normal">(opcional)</span>
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {INTENT_PRESETS.map(p => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => setSelectedPresetKey(prev => prev === p.key ? null : p.key)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
+                      selectedPresetKey === p.key
+                        ? 'border-brand-blue bg-brand-blue/10 text-brand-blue'
+                        : 'border-border text-muted-foreground hover:border-muted-foreground/40'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Generate button */}
           <button
             type="button"
@@ -184,7 +267,11 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
                 </button>
                 <button
                   type="button"
-                  onClick={() => { onUse(result); onClose() }}
+                  onClick={() => {
+                    const preset = INTENT_PRESETS.find(p => p.key === selectedPresetKey)
+                    onUse(result, preset?.interactive)
+                    onClose()
+                  }}
                   className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-brand-blue text-white hover:bg-brand-blue/90 transition-all"
                 >
                   <Check size={12} weight="bold" /> Usar esta mensagem

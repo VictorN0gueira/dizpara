@@ -15,6 +15,11 @@ const PERMANENT_ERRORS = new Set([
 ])
 
 // Erros transitórios: problema de infra/rede — vale tentar de novo até 3x
+//
+// 'send_timeout' fica de FORA de propósito (não readicionar): é o timeout do
+// AbortSignal do NOSSO lado, não uma resposta da Evolution — não sabemos se o
+// envio chegou. Reenviar automaticamente pode duplicar a mensagem (e, pior,
+// duplicar em cima de um fallback texto de uma interativa). Ver _shared/send-errors.ts.
 const TRANSIENT_ERRORS = new Set([
   'server_error',
   'network',

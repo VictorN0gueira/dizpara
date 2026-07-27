@@ -20,8 +20,6 @@ import {
   Image,
   FileText,
   Paperclip,
-  Microphone,
-  Phone,
   VideoCamera,
   Gauge,
   Lightning,
@@ -43,10 +41,9 @@ import { MessageTemplatesModal } from './MessageTemplates'
 import { InstanceHealthBadge } from '@/components/features/connections/InstanceHealthBadge'
 import { AiMessageGenerator } from './AiMessageGenerator'
 import { CampaignContactHealth } from './CampaignContactHealth'
-import { CAMPAIGN_TEMPLATES, TEMPLATE_CATEGORIES } from '@/data/campaignTemplates'
-import type { CampaignTemplate } from '@/data/campaignTemplates'
 import { useOrg } from '@/contexts/OrgContext'
-import { getWarmupState } from '@/lib/warmup'
+import { getWarmupState, MATURE_DAILY_CAP } from '@/lib/warmup'
+import { CAMPAIGN_BODY_VARIABLES } from '@/lib/messageVariables'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -57,6 +54,23 @@ import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySigna
 import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction } from '@/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
 import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
+import { WhatsAppPhonePreview } from '@/components/features/messaging/preview/WhatsAppPhonePreview'
+import { MediaUploadSection } from '@/components/features/messaging/MediaUploadSection'
+import { SectorTemplatesModal } from '@/components/features/messaging/SectorTemplatesModal'
+import { InteractiveKindPicker } from '@/components/features/messaging/InteractiveKindPicker'
+import { ButtonsEditor } from '@/components/features/messaging/ButtonsEditor'
+import { ListEditor } from '@/components/features/messaging/ListEditor'
+import { CtaEditor } from '@/components/features/messaging/CtaEditor'
+import { PixEditor } from '@/components/features/messaging/PixEditor'
+import { PollEditor } from '@/components/features/messaging/PollEditor'
+import { LocationEditor } from '@/components/features/messaging/LocationEditor'
+import { ContactEditor } from '@/components/features/messaging/ContactEditor'
+import { CarouselEditor } from '@/components/features/messaging/CarouselEditor'
+import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '@/lib/interactiveGate'
+import { switchKind, type InteractiveStash } from '@/lib/interactive/migrate'
+import { normalizeForPersist, parseStoredInteractive } from '@/lib/interactive/normalize'
+import { validateInteractive, hasErrors } from '@/lib/interactive/validate'
+import type { InteractiveMessage, InteractiveKind } from '@/lib/interactive/types'
 
 // ── Sequence step definition ──────────────────────────────────────────────────
 export interface SequenceStep {
@@ -72,6 +86,11 @@ export interface SequenceStep {
   media_type?: string
   instance_split_entries?: InstanceSplitEntry[]
   instance_limit_action?: InstanceLimitAction
+  // Botões/lista deste step (Fase 12 da feature de interativas) — mesma
+  // regra da campanha simples: null = texto puro, comportamento idêntico ao
+  // de antes. O gate de campaignType já é satisfeito (sequence sempre
+  // permite), o gate de maturidade do chip é reavaliado por step.
+  interactive?: InteractiveMessage | null
 }
 
 const schema = z.object({
@@ -103,6 +122,10 @@ export interface CampaignPrefill {
   work_hours_end?: string | null
   end_at?: string | null
   campaign_type?: CampaignType
+  // Botões/lista da campanha — nível campanha, um conjunto só (não por
+  // variante). null/undefined = campanha de texto puro, comportamento
+  // idêntico ao de antes desta feature existir.
+  interactive?: InteractiveMessage | null
   initialLeadIds?: string[]
   existingSteps?: SequenceStep[]
   // Pré-seleciona grupo(s) de WhatsApp como destinatário e já abre no modo
@@ -111,15 +134,10 @@ export interface CampaignPrefill {
   initialWaGroups?: { id: string; jid: string; name: string }[]
 }
 
-const VARIABLES: { tag: string; label: string; desc: string; leadOnly?: boolean }[] = [
-  { tag: '{nome}', label: 'Nome', desc: 'Nome do lead', leadOnly: true },
-  { tag: '{email}', label: 'Email', desc: 'Email do lead', leadOnly: true },
-  { tag: '{telefone}', label: 'Telefone', desc: 'Telefone do lead', leadOnly: true },
-  { tag: '{cidade}', label: 'Cidade', desc: 'Cidade do lead', leadOnly: true },
-  { tag: '{empresa}', label: 'Empresa', desc: 'Categoria/empresa', leadOnly: true },
-  { tag: '{data}', label: 'Data', desc: 'Data atual (DD/MM/AAAA)' },
-  { tag: '{hora}', label: 'Hora', desc: 'Hora atual (HH:MM)' },
-]
+// Extraído pra src/lib/messageVariables.ts (Fase 5 da feature de interativas) —
+// fonte única compartilhada com _shared/message-vars.ts, pra impedir drift
+// entre o que o composer oferece e o que o envio sabe interpolar.
+const VARIABLES = CAMPAIGN_BODY_VARIABLES
 
 const STEPS = [
   { title: 'Canal', subtitle: 'Tipo de disparo', icon: MegaphoneSimple },
@@ -127,315 +145,6 @@ const STEPS = [
   { title: 'Destinatários', subtitle: 'Selecionar leads', icon: Users },
   { title: 'Agendamento', subtitle: 'Data e hora do envio', icon: CalendarBlank },
 ]
-
-// ── WhatsApp phone mockup ─────────────────────────────────────────────────────
-function WhatsAppPhonePreview({
-  body,
-  mediaPreviewUrl,
-  mediaType,
-}: {
-  body: string
-  mediaPreviewUrl: string | null
-  mediaType: string | null
-}) {
-  const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-
-  // Replace variables with example values for preview
-  const previewText = body
-    .replace(/\{nome\}/g, 'João Silva')
-    .replace(/\{email\}/g, 'joao@email.com')
-    .replace(/\{telefone\}/g, '(11) 98765-4321')
-    .replace(/\{cidade\}/g, 'São Paulo')
-    .replace(/\{empresa\}/g, 'Restaurante Bom Sabor')
-    .replace(/\{data\}/g, new Date().toLocaleDateString('pt-BR'))
-    .replace(/\{hora\}/g, time)
-    || 'Mensagem da campanha aparecerá aqui...'
-
-  return (
-    <div className="flex flex-col items-center w-full px-3 py-4">
-      <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3">
-        Preview WhatsApp
-      </p>
-
-      {/* Phone frame */}
-      <div className="w-[188px] bg-[#111] rounded-[36px] p-[6px] shadow-2xl border border-white/10 ring-1 ring-white/5">
-        {/* Notch */}
-        <div className="flex justify-center mb-1">
-          <div className="w-12 h-1 bg-[#333] rounded-full" />
-        </div>
-
-        {/* Screen */}
-        <div className="rounded-[28px] overflow-hidden flex flex-col" style={{ height: 360, background: '#E5DDD5' }}>
-
-          {/* WA Header */}
-          <div className="flex items-center gap-2 px-3 py-2 flex-shrink-0" style={{ background: '#075E54' }}>
-            <div
-              className="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold text-[11px] flex-shrink-0"
-              style={{ background: '#128C7E' }}
-            >
-              J
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-white text-[11px] font-semibold leading-tight">João Silva</p>
-              <p className="text-[9px]" style={{ color: 'rgba(255,255,255,0.6)' }}>online</p>
-            </div>
-            <Phone size={12} className="text-white/60" weight="fill" />
-            <VideoCamera size={12} className="text-white/60" weight="fill" />
-          </div>
-
-          {/* Chat background */}
-          <div
-            className="flex-1 p-2 overflow-hidden flex flex-col justify-end gap-1"
-            style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'20\' height=\'20\' viewBox=\'0 0 20 20\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cpath d=\'M0 0h20v20H0V0zm10 17.5c4.14 0 7.5-3.36 7.5-7.5S14.14 2.5 10 2.5 2.5 5.86 2.5 10s3.36 7.5 7.5 7.5z\' fill=\'%23B9B9B9\' fill-opacity=\'0.08\' fill-rule=\'evenodd\'/%3E%3C/svg%3E")' }}
-          >
-            {/* Received message bubble */}
-            <div className="max-w-[88%] self-start">
-              <div
-                className="rounded-b-2xl rounded-tr-2xl shadow-sm overflow-hidden"
-                style={{ background: '#fff' }}
-              >
-                {/* Media preview */}
-                {mediaPreviewUrl && mediaType === 'image' && (
-                  <img
-                    src={mediaPreviewUrl}
-                    alt="preview"
-                    className="w-full object-cover"
-                    style={{ maxHeight: 100 }}
-                  />
-                )}
-                {mediaPreviewUrl && (mediaType === 'document' || mediaType === 'pdf') && (
-                  <div className="flex items-center gap-2 px-2 py-2" style={{ background: '#f0f0f0' }}>
-                    <div className="w-7 h-7 rounded flex items-center justify-center" style={{ background: '#2196F3' }}>
-                      <FileText size={14} className="text-white" weight="fill" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[10px] text-gray-700 font-medium truncate">documento.pdf</p>
-                      <p className="text-[9px] text-gray-400">PDF</p>
-                    </div>
-                  </div>
-                )}
-                {mediaPreviewUrl && mediaType === 'video' && (
-                  <div className="relative flex items-center justify-center" style={{ height: 72, background: '#000' }}>
-                    <VideoCamera size={22} className="text-white/70" weight="fill" />
-                    <span className="absolute bottom-1 right-1 text-white text-[9px] bg-black/50 px-1 rounded">0:15</span>
-                  </div>
-                )}
-
-                {/* Text */}
-                <div className="px-2 py-1.5">
-                  <p className="text-[11px] text-gray-800 whitespace-pre-wrap leading-relaxed break-words">
-                    {previewText.slice(0, 200)}{previewText.length > 200 ? '...' : ''}
-                  </p>
-                  <p className="text-[9px] text-right mt-0.5" style={{ color: '#999' }}>
-                    {time} ✓✓
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* WA Input bar */}
-          <div className="flex items-center gap-1.5 px-2 py-1.5 flex-shrink-0" style={{ background: '#F0F0F0' }}>
-            <div className="flex-1 rounded-full px-3 py-1 flex items-center" style={{ background: '#fff' }}>
-              <p className="text-[9px]" style={{ color: '#aaa' }}>Mensagem</p>
-            </div>
-            <div className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: '#075E54' }}>
-              <Microphone size={10} className="text-white" weight="fill" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <p className="text-[9px] text-muted-foreground mt-2 text-center leading-tight">
-        Prévia de como o destinatário<br />verá a mensagem
-      </p>
-    </div>
-  )
-}
-
-// ── Media upload section ──────────────────────────────────────────────────────
-function MediaUploadSection({
-  mediaFile,
-  mediaPreviewUrl,
-  mediaType,
-  onSelect,
-  onRemove,
-  fileInputRef,
-}: {
-  mediaFile: File | null
-  mediaPreviewUrl: string | null
-  mediaType: string | null
-  onSelect: (e: React.ChangeEvent<HTMLInputElement>) => void
-  onRemove: () => void
-  fileInputRef: React.RefObject<HTMLInputElement>
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label className="flex items-center gap-1.5">
-        <Paperclip size={12} className="text-muted-foreground" />
-        Mídia anexada <span className="text-muted-foreground font-normal">(opcional)</span>
-      </Label>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*,video/mp4,video/quicktime,application/pdf,.doc,.docx"
-        className="hidden"
-        onChange={onSelect}
-      />
-
-      {!mediaFile ? (
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="w-full border-2 border-dashed border-border rounded-xl p-4 flex flex-col items-center gap-2 text-muted-foreground hover:border-brand-blue/40 hover:bg-brand-blue/3 transition-all group"
-        >
-          <div className="flex gap-3">
-            <Image size={20} className="opacity-50 group-hover:opacity-80 group-hover:text-brand-blue transition-all" weight="duotone" />
-            <FileText size={20} className="opacity-50 group-hover:opacity-80 group-hover:text-brand-blue transition-all" weight="duotone" />
-            <VideoCamera size={20} className="opacity-50 group-hover:opacity-80 group-hover:text-brand-blue transition-all" weight="duotone" />
-          </div>
-          <div className="text-center">
-            <p className="text-xs font-medium group-hover:text-brand-blue transition-colors">Clique para anexar arquivo</p>
-            <p className="text-[10px] mt-0.5">Imagem, vídeo, PDF ou documento · Máx 50 MB</p>
-          </div>
-        </button>
-      ) : (
-        <div className="flex items-center gap-3 p-3 rounded-xl border bg-muted/30">
-          {/* Thumbnail / icon */}
-          <div className="w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center border bg-muted">
-            {mediaPreviewUrl && mediaType === 'image' ? (
-              <img src={mediaPreviewUrl} alt="" className="w-full h-full object-cover" />
-            ) : mediaType === 'video' ? (
-              <VideoCamera size={20} className="text-brand-blue" weight="fill" />
-            ) : (
-              <FileText size={20} className="text-brand-blue" weight="fill" />
-            )}
-          </div>
-
-          {/* Info */}
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium truncate">{mediaFile.name}</p>
-            <p className="text-[11px] text-muted-foreground">
-              {(mediaFile.size / 1024 / 1024).toFixed(1)} MB · {
-                mediaType === 'image' ? 'Imagem' :
-                mediaType === 'video' ? 'Vídeo' :
-                'Documento'
-              }
-            </p>
-          </div>
-
-          {/* Actions */}
-          <div className="flex gap-1.5 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="text-[11px] text-brand-blue hover:underline font-medium"
-            >
-              Trocar
-            </button>
-            <button
-              type="button"
-              onClick={onRemove}
-              className="p-1 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-            >
-              <X size={13} />
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ── Modal de templates por setor ─────────────────────────────────────────────
-function SectorTemplatesModal({
-  channel,
-  onSelect,
-  onClose,
-}: {
-  channel: CampaignChannel
-  onSelect: (tpl: CampaignTemplate) => void
-  onClose: () => void
-}) {
-  const [activeCategory, setActiveCategory] = useState<string>('Todos')
-  const filtered = CAMPAIGN_TEMPLATES.filter(
-    t => t.channel === channel && (activeCategory === 'Todos' || t.category === activeCategory),
-  )
-  const categories = ['Todos', ...TEMPLATE_CATEGORIES]
-
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-[calc(100%-2rem)] max-w-[680px] max-h-[90dvh] rounded-2xl bg-background shadow-2xl flex flex-col overflow-hidden animate-scale-in">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b flex-shrink-0">
-          <div>
-            <p className="font-bold text-sm">Templates por Setor</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              {channel === 'email' ? 'Email' : 'WhatsApp'} · clique para usar
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Category tabs */}
-        <div className="flex gap-1.5 px-5 py-3 border-b flex-shrink-0 overflow-x-auto scrollbar-thin">
-          {categories.map(cat => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setActiveCategory(cat)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                activeCategory === cat
-                  ? 'bg-brand-navy text-white shadow-sm'
-                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
-        {/* Template list */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-3">
-          {filtered.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">
-              Nenhum template disponível para {channel === 'email' ? 'email' : 'WhatsApp'} nesta categoria.
-            </p>
-          ) : (
-            filtered.map(tpl => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => onSelect(tpl)}
-                className="w-full text-left p-4 rounded-xl border bg-muted/20 hover:bg-muted/40 hover:border-brand-blue/40 transition-all group"
-              >
-                <div className="flex items-start justify-between gap-3 mb-2">
-                  <div>
-                    <p className="text-sm font-semibold group-hover:text-brand-blue transition-colors">{tpl.name}</p>
-                    <p className="text-[11px] text-muted-foreground">{tpl.category}</p>
-                  </div>
-                  {tpl.subject && (
-                    <p className="text-[11px] text-muted-foreground italic truncate max-w-[200px] flex-shrink-0">
-                      {tpl.subject}
-                    </p>
-                  )}
-                </div>
-                <p className="text-[11px] text-muted-foreground line-clamp-2 whitespace-pre-line">
-                  {tpl.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
-                </p>
-              </button>
-            ))
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
-}
 
 // ── Tipo auxiliar para grupos com membros ─────────────────────────────────────
 interface GroupWithMemberIds {
@@ -588,6 +297,28 @@ export function CampaignCreateModal({
   const [abTestEvalHours, setAbTestEvalHours] = useState(24)
   const variantRefs = useRef<(HTMLTextAreaElement | null)[]>([null, null, null])
 
+  // Interativa (Fase 10 da feature de interativas) — nível campanha, um
+  // conjunto só (não por variante, decisão travada do plano). `interactiveStash`
+  // guarda a forma anterior ao trocar de tipo no picker (switchKind), pra não
+  // perder conteúdo já preenchido se o usuário voltar pro tipo anterior.
+  const [interactiveMsg, setInteractiveMsg] = useState<InteractiveMessage | null>(
+    () => parseStoredInteractive(prefill?.interactive ?? null)
+  )
+  const [interactiveStash, setInteractiveStash] = useState<InteractiveStash>({})
+
+  function handleSelectInteractiveKind(kind: InteractiveKind | null) {
+    if (kind === null) {
+      if (interactiveMsg) {
+        setInteractiveStash(prev => ({ ...prev, [interactiveMsg.kind]: interactiveMsg }))
+      }
+      setInteractiveMsg(null)
+      return
+    }
+    const { next, stash } = switchKind(interactiveMsg, kind, interactiveStash)
+    setInteractiveMsg(next)
+    setInteractiveStash(stash)
+  }
+
   // Media state
   const [mediaFile, setMediaFile] = useState<File | null>(null)
   const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null)
@@ -696,6 +427,18 @@ export function CampaignCreateModal({
         return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' })
       })()
     : null
+
+  // Gate de interativa (Fase 10) — só marketing/sequence, chip maduro. Em
+  // modo multi-instância (várias conexões dividindo a campanha) não há um
+  // "selectedInstance" único pra avaliar aqui — o gate real por chip roda no
+  // envio (send-whatsapp/index.ts, por config), então a UI fica permissiva
+  // nesse caso (o backend protege de qualquer forma) e só bloqueia quando dá
+  // pra saber com certeza que o chip está imaturo.
+  const interactiveAllowedForCampaignType = campaignTypeAllowsInteractive(campaignType)
+  const interactiveGate = (channel === 'whatsapp' && selectedInstance?.connected_at)
+    ? evaluateInteractiveGate(selectedInstance.connected_at)
+    : null
+  const interactivePickerDisabled = !interactiveAllowedForCampaignType || interactiveGate?.allowed === false
 
   // Sincroniza whatsapp_instance_id e instanceSplitEntries com a lista carregada via useQuery.
   // O CustomSelect exibe o primeiro item visualmente mas nunca chama onValueChange automaticamente,
@@ -868,6 +611,25 @@ export function CampaignCreateModal({
     setMediaFile(null)
     setMediaType(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  // Upload por card do carrossel (Fase 13) — imediato, independente por
+  // índice. Ver comentário em CarouselEditor.tsx: isso substitui o desenho
+  // original do plano (lote via Promise.all no submit) porque
+  // validateInteractive já exige imageUrl válido pra liberar salvar.
+  async function uploadCarouselImage(file: File, cardIndex: number): Promise<string> {
+    const MAX_MEDIA_SIZE = 50 * 1024 * 1024
+    if (file.size > MAX_MEDIA_SIZE) {
+      throw new Error(`Imagem muito grande (${(file.size / 1024 / 1024).toFixed(1)} MB). Máximo: 50 MB.`)
+    }
+    const ext = file.name.split('.').pop() ?? 'bin'
+    const path = `${org!.id}/carousel-card-${cardIndex}-${Date.now()}.${ext}`
+    const { error: uploadErr } = await supabase.storage
+      .from('campaign-media')
+      .upload(path, file, { contentType: file.type, upsert: false })
+    if (uploadErr) throw new Error(`Erro ao enviar imagem: ${uploadErr.message}`)
+    const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
+    return publicUrl
   }
 
   function toggleLead(id: string) {
@@ -1184,6 +946,31 @@ export function CampaignCreateModal({
         return
       }
 
+      // Validação da interativa (Fase 10) — passada de EDIÇÃO, bloqueia salvar.
+      // Nunca deveria disparar na prática (o picker já limita o que dá pra
+      // digitar), mas é a rede de segurança contra RLS permissivo (campaigns é
+      // FOR ALL por org, sem validação de coluna — ver arquitetura do plano).
+      if (!isSequence && interactiveMsg) {
+        const issues = validateInteractive(interactiveMsg)
+        if (hasErrors(issues)) {
+          setError(`Mensagem interativa inválida: ${issues.find(i => i.severity === 'error')?.message ?? 'erro desconhecido'}`)
+          setLoading(false)
+          return
+        }
+      }
+      if (isSequence) {
+        for (let stepIdx = 0; stepIdx < sequenceSteps.length; stepIdx++) {
+          const stepInteractive = sequenceSteps[stepIdx].interactive
+          if (!stepInteractive) continue
+          const issues = validateInteractive(stepInteractive)
+          if (hasErrors(issues)) {
+            setError(`Passo ${stepIdx + 1}: mensagem interativa inválida — ${issues.find(i => i.severity === 'error')?.message ?? 'erro desconhecido'}`)
+            setLoading(false)
+            return
+          }
+        }
+      }
+
       // Upload media if selected
       let uploadedMediaUrl: string | null = null
       let uploadedMediaType: string | null = null
@@ -1222,6 +1009,7 @@ export function CampaignCreateModal({
           subject: data.subject || null,
           body_text: isSequence ? null : variantBodies[0],
           body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
+          interactive: isSequence ? null : normalizeForPersist(interactiveMsg),
           email_config_id: isSequence ? null : (data.email_config_id || null),
           whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
           status,
@@ -1315,6 +1103,7 @@ export function CampaignCreateModal({
             status: 'pending' as import('@/types/database').CampaignStepStatus,
             media_url: stepMediaUrls[idx]?.url ?? s.media_url ?? null,
             media_type: stepMediaUrls[idx]?.type ?? s.media_type ?? null,
+            interactive: s.channel === 'whatsapp' ? normalizeForPersist(s.interactive ?? null) : null,
           }))
 
           // Delete steps antigos e re-insere — limpo e simples para rascunho/pausada.
@@ -1372,6 +1161,7 @@ export function CampaignCreateModal({
             subject: isSequence ? null : (data.subject || null),
             body_text: isSequence ? null : variantBodies[0],
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
+            interactive: isSequence ? null : normalizeForPersist(interactiveMsg),
             email_config_id: isSequence ? null : (data.email_config_id || null),
             whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
             total_recipients: selectedLeads.size + selectedWaGroups.size,
@@ -1441,6 +1231,7 @@ export function CampaignCreateModal({
             status: 'pending' as import('@/types/database').CampaignStepStatus,
             media_url: stepMediaUrls[stepIdx]?.url ?? null,
             media_type: stepMediaUrls[stepIdx]?.type ?? null,
+            interactive: s.channel === 'whatsapp' ? normalizeForPersist(s.interactive ?? null) : null,
           }))
 
           const { data: insertedSteps, error: stepsErr } = await supabase
@@ -1568,16 +1359,37 @@ export function CampaignCreateModal({
     {showAiGenerator && (
       <AiMessageGenerator
         channel={channel}
-        onUse={body => updateVariant(activeVariant, body)}
+        onUse={(body, interactive) => {
+          updateVariant(activeVariant, body)
+          // Fase 11: preset de intenção escolhido substitui a interativa atual,
+          // mesma semântica de "sobrescreve tudo" do SectorTemplatesModal.
+          if (interactiveAllowedForCampaignType && interactive) {
+            setInteractiveStash(prev => (interactiveMsg ? { ...prev, [interactiveMsg.kind]: interactiveMsg } : prev))
+            setInteractiveMsg(interactive)
+          }
+        }}
         onClose={() => setShowAiGenerator(false)}
       />
     )}
     {showSectorTemplates && (
       <SectorTemplatesModal
         channel={channel}
+        interactiveLocked={interactivePickerDisabled}
         onSelect={(tpl) => {
           updateVariant(activeVariant, tpl.body)
           if (tpl.subject && channel === 'email') setValue('subject', tpl.subject)
+          // Fase 11: template com botões/lista prontos substitui a interativa
+          // atual (mesma semântica de "template sobrescreve tudo" já usada
+          // pro corpo/assunto) — mesmo se o chip ainda não é maduro pra
+          // enviar, o usuário pode montar agora e o gate impede só o envio.
+          if (interactiveAllowedForCampaignType) {
+            if (tpl.interactive) {
+              setInteractiveStash(prev => (interactiveMsg ? { ...prev, [interactiveMsg.kind]: interactiveMsg } : prev))
+              setInteractiveMsg(tpl.interactive)
+            } else {
+              setInteractiveMsg(null)
+            }
+          }
           setShowSectorTemplates(false)
         }}
         onClose={() => setShowSectorTemplates(false)}
@@ -2232,6 +2044,88 @@ export function CampaignCreateModal({
                               )}
                             </div>
                           )}
+
+                          {/* ── Mensagem interativa por step (Fase 12) — reusa send-whatsapp já
+                               wireado na Fase 7 (sequenceStep.interactive) ── */}
+                          {seqStep.channel === 'whatsapp' && (() => {
+                            const stepInstance = whatsappInstances?.find(i => i.id === seqStep.whatsapp_instance_id) ?? null
+                            const stepGate = stepInstance?.connected_at
+                              ? evaluateInteractiveGate(stepInstance.connected_at)
+                              : null
+                            const stepPickerDisabled = stepGate?.allowed === false
+                            return (
+                              <div className="space-y-2 pt-2 border-t">
+                                <Label className="text-xs flex items-center gap-1.5">
+                                  <ChatsCircle size={12} className="text-muted-foreground" />
+                                  Mensagem interativa <span className="text-muted-foreground font-normal">(opcional)</span>
+                                </Label>
+                                {stepPickerDisabled && stepGate?.reason === 'warmup' && (
+                                  <p className="text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/20 border border-amber-300/70 dark:border-amber-800/50 rounded-lg px-2 py-1">
+                                    Botões e listas liberam no dia {stepGate.dayNumber} de 10 do aquecimento.
+                                  </p>
+                                )}
+                                <InteractiveKindPicker
+                                  selected={seqStep.interactive?.kind ?? null}
+                                  disabled={stepPickerDisabled}
+                                  onSelect={kind => setSequenceSteps(prev => prev.map((s, i) => {
+                                    if (i !== idx) return s
+                                    if (kind === null) return { ...s, interactive: null }
+                                    const { next } = switchKind(s.interactive ?? null, kind, {})
+                                    return { ...s, interactive: next }
+                                  }))}
+                                />
+                                {seqStep.interactive?.kind === 'reply' && (
+                                  <ButtonsEditor
+                                    value={seqStep.interactive}
+                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
+                                  />
+                                )}
+                                {seqStep.interactive?.kind === 'list' && (
+                                  <ListEditor
+                                    value={seqStep.interactive}
+                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
+                                  />
+                                )}
+                                {seqStep.interactive?.kind === 'cta' && (
+                                  <CtaEditor
+                                    value={seqStep.interactive}
+                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
+                                  />
+                                )}
+                                {seqStep.interactive?.kind === 'pix' && (
+                                  <PixEditor
+                                    value={seqStep.interactive}
+                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
+                                  />
+                                )}
+                                {seqStep.interactive?.kind === 'poll' && (
+                                  <PollEditor
+                                    value={seqStep.interactive}
+                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
+                                  />
+                                )}
+                                {seqStep.interactive?.kind === 'location' && (
+                                  <LocationEditor
+                                    value={seqStep.interactive}
+                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
+                                  />
+                                )}
+                                {seqStep.interactive?.kind === 'contact' && (
+                                  <ContactEditor
+                                    value={seqStep.interactive}
+                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
+                                  />
+                                )}
+                                {seqStep.interactive?.kind === 'carousel' && (
+                                  <CarouselEditor
+                                    value={seqStep.interactive}
+                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
+                                    onUploadImage={uploadCarouselImage}
+                                  />
+                                )}
+                              </div>
+                            )
+                          })()}
                         </div>
                       ))}
                     </div>
@@ -2493,6 +2387,65 @@ export function CampaignCreateModal({
                     onRemove={handleRemoveMedia}
                     fileInputRef={fileInputRef as React.RefObject<HTMLInputElement>}
                   />
+
+                  {/* ── Mensagem interativa (Fase 10) — só marketing/sequence, nunca prospecting ── */}
+                  {interactiveAllowedForCampaignType && !isSequence && (
+                    <div className="space-y-2.5 pt-1">
+                      <Label className="flex items-center gap-1.5">
+                        <ChatsCircle size={12} className="text-muted-foreground" />
+                        Mensagem interativa <span className="text-muted-foreground font-normal">(opcional)</span>
+                      </Label>
+
+                      {interactivePickerDisabled && interactiveGate?.reason === 'warmup' && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/20 border border-amber-300/70 dark:border-amber-800/50 rounded-lg px-2.5 py-1.5">
+                          Botões e listas liberam quando o número terminar o aquecimento (dia {interactiveGate.dayNumber} de 10).
+                        </p>
+                      )}
+                      {interactivePickerDisabled && interactiveGate?.reason === 'no_connection' && (
+                        <p className="text-[11px] text-muted-foreground bg-muted/40 border border-dashed rounded-lg px-2.5 py-1.5">
+                          Selecione uma conexão WhatsApp conectada para liberar botões e listas.
+                        </p>
+                      )}
+
+                      <InteractiveKindPicker
+                        selected={interactiveMsg?.kind ?? null}
+                        onSelect={handleSelectInteractiveKind}
+                        disabled={interactivePickerDisabled}
+                      />
+
+                      {interactiveMsg?.kind === 'reply' && (
+                        <ButtonsEditor value={interactiveMsg} onChange={setInteractiveMsg} />
+                      )}
+                      {interactiveMsg?.kind === 'list' && (
+                        <ListEditor value={interactiveMsg} onChange={setInteractiveMsg} />
+                      )}
+                      {interactiveMsg?.kind === 'cta' && (
+                        <CtaEditor value={interactiveMsg} onChange={setInteractiveMsg} />
+                      )}
+                      {interactiveMsg?.kind === 'pix' && (
+                        <PixEditor value={interactiveMsg} onChange={setInteractiveMsg} />
+                      )}
+                      {interactiveMsg?.kind === 'poll' && (
+                        <PollEditor value={interactiveMsg} onChange={setInteractiveMsg} />
+                      )}
+                      {interactiveMsg?.kind === 'location' && (
+                        <LocationEditor value={interactiveMsg} onChange={setInteractiveMsg} />
+                      )}
+                      {interactiveMsg?.kind === 'contact' && (
+                        <ContactEditor value={interactiveMsg} onChange={setInteractiveMsg} />
+                      )}
+                      {interactiveMsg?.kind === 'carousel' && (
+                        <CarouselEditor value={interactiveMsg} onChange={setInteractiveMsg} onUploadImage={uploadCarouselImage} />
+                      )}
+
+                      {interactiveMsg && recipientMode === 'whatsapp_groups' && (
+                        <p className="text-[11px] text-muted-foreground flex items-start gap-1.5 bg-muted/40 border border-dashed rounded-lg px-2.5 py-1.5">
+                          <Warning size={12} className="flex-shrink-0 mt-0.5" />
+                          Em grupo, todo participante vê e pode clicar, mas o clique não é contado em lugar nenhum do DizPara — funciona como um link/atalho, não como qualificação.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   </>
                   )}
                 </>
@@ -3268,7 +3221,7 @@ export function CampaignCreateModal({
                             <div className="flex items-center gap-2 px-3 py-2 bg-amber-100 dark:bg-amber-900/40 border-b border-amber-200 dark:border-amber-800">
                               <Clock size={12} className="text-amber-600 flex-shrink-0" />
                               <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
-                                Número em aquecimento — Dia {warmup.dayNumber} de 14
+                                Número em aquecimento — Dia {warmup.dayNumber} de 10
                               </p>
                               <span className="ml-auto text-[10px] text-amber-600 dark:text-amber-400 font-medium">
                                 Máx. {warmup.maxPerDay} msgs/dia
@@ -3317,7 +3270,7 @@ export function CampaignCreateModal({
                                 })}
                               </div>
                               <p className="text-[10px] text-amber-600/70 dark:text-amber-500/60">
-                                Dia 11+: sem limite · número maduro
+                                Dia 11+: número maduro · até {MATURE_DAILY_CAP.toLocaleString('pt-BR')}/dia
                               </p>
                             </div>
                           </div>
@@ -3492,7 +3445,7 @@ export function CampaignCreateModal({
                               <p className="text-xs font-semibold">Encerramento automático</p>
                               <p className="text-[10px] text-muted-foreground">
                                 {warmupEndDateLabel
-                                  ? `Recomendado: até ${warmupEndDateLabel} (+21 dias da conexão)`
+                                  ? `Recomendado: até ${warmupEndDateLabel} (~3 semanas de execução — não tem relação com o aquecimento do número)`
                                   : 'Parar campanha numa data/hora'}
                               </p>
                             </div>
