@@ -38,12 +38,23 @@ export interface DeliverInteractiveResult {
 
 /**
  * `target` já resolvido pelo chamador (mesma estratégia de URL/key que
- * send-whatsapp já usa — este módulo não resolve env nem Vault). `phone` é o
- * `number` que a Evolution espera. `bodyText` é o corpo já interpolado e com
- * spintax resolvido (o mesmo que iria pro `description`/pro fallback).
+ * send-whatsapp já usa — este módulo não resolve env nem Vault). `instanceName`
+ * é o nome da instância na Evolution — TODOS os endpoints de envio da
+ * Evolution API exigem esse segmento na URL (`/message/sendX/{instanceName}`,
+ * mesmo padrão de `/message/sendText/${instName}` já usado em
+ * send-whatsapp/index.ts para texto/mídia). BUG REAL encontrado em produção
+ * (2026-07-27, primeiro teste end-to-end real deste caminho): esse segmento
+ * nunca era embutido aqui, apesar do comentário em interactive-build.ts já
+ * dizer que era responsabilidade deste módulo — toda mensagem interativa ia
+ * pra `/message/sendButtons` sem instância, a Evolution rejeitava a rota, e o
+ * erro (não reconhecido por classifyWhatsAppError) caía em `error_kind:
+ * 'unknown'`, sem nunca ser logado em lugar nenhum. `phone` é o `number` que
+ * a Evolution espera. `bodyText` é o corpo já interpolado e com spintax
+ * resolvido (o mesmo que iria pro `description`/pro fallback).
  */
 export async function deliverInteractive(
   target: Pick<EvoTarget, 'baseUrl' | 'apiKey'>,
+  instanceName: string,
   phone: string,
   msg: InteractiveMessage,
   bodyText: string,
@@ -52,7 +63,7 @@ export async function deliverInteractive(
   fetchImpl?: typeof fetch,
 ): Promise<DeliverInteractiveResult> {
   const { path, payload } = buildInteractivePayload(msg, phone, bodyText, delayMs)
-  const result = await evoFetch(target, path, payload, { fetchImpl })
+  const result = await evoFetch(target, `${path}/${encodeURIComponent(instanceName)}`, payload, { fetchImpl })
 
   if (result.ok) return { ok: true, degraded: false }
 
@@ -65,7 +76,7 @@ export async function deliverInteractive(
 
   // 4xx — prova de não-entrega. Degrada pro texto equivalente.
   const fallbackText = buildFallbackText(bodyText, msg)
-  const fallbackResult = await evoFetch(target, '/message/sendText', {
+  const fallbackResult = await evoFetch(target, `/message/sendText/${encodeURIComponent(instanceName)}`, {
     number: phone,
     text: fallbackText,
     linkPreview: true,

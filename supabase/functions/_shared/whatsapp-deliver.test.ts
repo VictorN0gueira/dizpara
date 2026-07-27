@@ -3,6 +3,7 @@ import { deliverInteractive } from './whatsapp-deliver.ts'
 import type { InteractiveMessage } from './interactive-types.ts'
 
 const TARGET = { baseUrl: 'https://evo.test', apiKey: 'k' }
+const INSTANCE = 'minhaInstancia'
 
 const REPLY_MSG: InteractiveMessage = {
   v: 1, kind: 'reply', title: 'Confirma?',
@@ -20,8 +21,35 @@ function fakeFetch(responses: { status: number; body?: unknown }[]): typeof fetc
 
 Deno.test('deliverInteractive - sucesso: ok, não degradado', async () => {
   const fetchImpl = fakeFetch([{ status: 200, body: { key: {} } }])
-  const result = await deliverInteractive(TARGET, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
+  const result = await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
   assertEquals(result, { ok: true, degraded: false })
+})
+
+// Regressão do bug real de 2026-07-27: buildInteractivePayload nunca embutia
+// o nome da instância no path (contrato documentado, nunca implementado) —
+// toda mensagem interativa em produção ia pra `/message/sendButtons` sem
+// instância, a Evolution rejeitava a rota, e o erro (não reconhecido por
+// classifyWhatsAppError) virava `error_kind: 'unknown'` sem log nenhum. Este
+// teste falha se esse path voltar a perder o segmento da instância.
+Deno.test('deliverInteractive - URL do envio principal inclui o nome da instância', async () => {
+  let capturedUrl = ''
+  const fetchImpl = (async (url: string) => {
+    capturedUrl = url
+    return new Response(JSON.stringify({ key: {} }), { status: 200 })
+  }) as unknown as typeof fetch
+  await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
+  assertEquals(capturedUrl, 'https://evo.test/message/sendButtons/minhaInstancia')
+})
+
+Deno.test('deliverInteractive - URL do fallback em texto TAMBÉM inclui o nome da instância', async () => {
+  const urls: string[] = []
+  const fetchImpl = (async (url: string) => {
+    urls.push(url)
+    if (urls.length === 1) return new Response('payload inválido', { status: 400 })
+    return new Response(JSON.stringify({}), { status: 200 })
+  }) as unknown as typeof fetch
+  await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
+  assertEquals(urls[1], 'https://evo.test/message/sendText/minhaInstancia')
 })
 
 Deno.test('deliverInteractive - 4xx: degrada e envia texto equivalente com sucesso', async () => {
@@ -29,7 +57,7 @@ Deno.test('deliverInteractive - 4xx: degrada e envia texto equivalente com suces
     { status: 400, body: 'payload inválido' },
     { status: 200, body: { key: {} } },
   ])
-  const result = await deliverInteractive(TARGET, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
+  const result = await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
   assertEquals(result.ok, true)
   assertEquals(result.degraded, true)
   assertEquals(result.degradedReason, 'payload inválido')
@@ -37,7 +65,7 @@ Deno.test('deliverInteractive - 4xx: degrada e envia texto equivalente com suces
 
 Deno.test('deliverInteractive - timeout (status 0): NÃO degrada, propaga o erro', async () => {
   const fetchImpl = (async () => { throw new Error('The operation was aborted due to timeout') }) as unknown as typeof fetch
-  const result = await deliverInteractive(TARGET, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
+  const result = await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
   assertEquals(result.ok, false)
   assertEquals(result.degraded, false)
   assertEquals(result.rawError, 'The operation was aborted due to timeout')
@@ -45,7 +73,7 @@ Deno.test('deliverInteractive - timeout (status 0): NÃO degrada, propaga o erro
 
 Deno.test('deliverInteractive - 5xx: NÃO degrada, propaga o erro', async () => {
   const fetchImpl = fakeFetch([{ status: 503, body: 'Service Unavailable' }])
-  const result = await deliverInteractive(TARGET, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
+  const result = await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
   assertEquals(result.ok, false)
   assertEquals(result.degraded, false)
   assertEquals(result.rawError, 'Service Unavailable')
@@ -56,7 +84,7 @@ Deno.test('deliverInteractive - 4xx e o fallback em texto TAMBÉM falha: reporta
     { status: 422, body: 'payload inválido' },
     { status: 500, body: 'erro no fallback' },
   ])
-  const result = await deliverInteractive(TARGET, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
+  const result = await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
   assertEquals(result.ok, false)
   assertEquals(result.degraded, false)
   assertEquals(result.rawError, 'erro no fallback')
@@ -72,7 +100,7 @@ Deno.test('deliverInteractive - degradação usa o texto de fallback correto (nu
     return new Response(JSON.stringify({}), { status: 200 })
   }) as unknown as typeof fetch
 
-  await deliverInteractive(TARGET, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
+  await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
   assertEquals(
     (capturedBody as { text: string }).text,
     '*Confirma?*\n\nCorpo\n\n1️⃣ Sim\n2️⃣ Não\n\nResponda com o número da opção.',

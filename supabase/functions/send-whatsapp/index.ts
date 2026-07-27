@@ -1180,7 +1180,7 @@ Deno.serve(async (req) => {
           } else if (attemptInteractiveMulti) {
             const interpolatedMulti = interpolateInteractive(campaignInteractive!, isGroupMulti ? null : lead, isGroupMulti, now)
             const deliverResultMulti = await deliverInteractive(
-              { baseUrl: EVO_URL, apiKey: EVO_KEY }, phone, interpolatedMulti, body, composingDelayMs(body),
+              { baseUrl: EVO_URL, apiKey: EVO_KEY }, instName, phone, interpolatedMulti, body, composingDelayMs(body),
             )
             if (!deliverResultMulti.ok) throw new Error(deliverResultMulti.rawError ?? 'Falha desconhecida no envio interativo')
 
@@ -1252,6 +1252,12 @@ Deno.serve(async (req) => {
         } catch (err) {
           const rawMsg = err instanceof Error ? err.message : String(err)
           const classified = classifyWhatsAppError(rawMsg)
+          // Achado real (2026-07-27): erro 'unknown' nunca tinha o texto cru
+          // logado em lugar nenhum — só a mensagem genérica ia pro banco. Foi
+          // exatamente isso que escondeu o bug de path sem instância no envio
+          // interativo até um teste real em produção. Loga só 'unknown' pra
+          // não poluir com os kinds já esperados/classificados.
+          if (classified.kind === 'unknown') console.error(`[send-whatsapp] erro não classificado (recipient=${recipient.id}, campaign=${campaign_id}):`, rawMsg)
           const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
           if (isRetryEligible(classified.kind, currentRetryCount)) {
             // Erro transitório com tentativas restantes: volta para fila de reenvio com backoff exponencial
@@ -1936,7 +1942,7 @@ Deno.serve(async (req) => {
       } else if (attemptInteractiveLegacy) {
         const interpolatedLegacy = interpolateInteractive(campaignInteractive!, isGroupLegacy ? null : lead, isGroupLegacy, now)
         const deliverResultLegacy = await deliverInteractive(
-          { baseUrl: EVO_URL, apiKey: EVO_KEY }, phone, interpolatedLegacy, body, composingDelayMs(body),
+          { baseUrl: EVO_URL, apiKey: EVO_KEY }, instanceName, phone, interpolatedLegacy, body, composingDelayMs(body),
         )
         if (!deliverResultLegacy.ok) throw new Error(deliverResultLegacy.rawError ?? 'Falha desconhecida no envio interativo')
 
