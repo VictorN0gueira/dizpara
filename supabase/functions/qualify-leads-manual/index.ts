@@ -32,6 +32,7 @@ interface LeadRow {
   rating: number | null
   review_count: number | null
   notes: string | null
+  ai_notes: string | null
   tags: string[]
   city: string | null
   business_status: string | null
@@ -70,6 +71,7 @@ Dados do lead:
 - Capital social: ${lead.company_capital_social != null ? `R$ ${lead.company_capital_social.toLocaleString('pt-BR')}` : 'desconhecido'}
 - Regime tributário: ${lead.company_tax_regime ?? 'desconhecido'}
 - Notas do vendedor: ${(lead.notes ?? '').slice(0, 300) || '(sem notas)'}
+- Notas da IA: ${(lead.ai_notes ?? '').slice(0, 300) || '(sem notas da IA)'}
 - Histórico de WhatsApp: ${history}
 
 Classifique o QUANTO ESSE PERFIL PARECE PROMISSOR como cliente, com base só nos dados
@@ -196,7 +198,7 @@ Deno.serve(async (req: Request) => {
     for (const leadId of leadIds) {
       const { data: lead } = await supabase
         .from('leads')
-        .select('id, org_id, name, category, rating, review_count, notes, tags, city, business_status, status, company_legal_nature, company_founded_at, company_capital_social, company_tax_regime')
+        .select('id, org_id, name, category, rating, review_count, notes, ai_notes, tags, city, business_status, status, company_legal_nature, company_founded_at, company_capital_social, company_tax_regime')
         .eq('id', leadId)
         .eq('org_id', profile.org_id)
         .maybeSingle()
@@ -260,9 +262,9 @@ Deno.serve(async (req: Request) => {
       if (tag) {
         const newTags = leadRow.tags.includes(tag) ? leadRow.tags : [...leadRow.tags, tag]
         const noteText = `🤖 Qualificação de perfil por IA em ${nowSaoPaulo()}: ${result.reason} (confiança ${Math.round(result.confidence * 100)}%). Não altera o status do pipeline — decisão humana.`
-        const existingNotes = (leadRow.notes ?? '').trim()
-        const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
-        const { error: updErr } = await supabase.from('leads').update({ tags: newTags, notes: updatedNotes }).eq('id', leadId).eq('org_id', profile.org_id)
+        const existingAiNotes = (leadRow.ai_notes ?? '').trim()
+        const updatedAiNotes = existingAiNotes ? `${existingAiNotes}\n${noteText}` : noteText
+        const { error: updErr } = await supabase.from('leads').update({ tags: newTags, ai_notes: updatedAiNotes }).eq('id', leadId).eq('org_id', profile.org_id)
         if (!updErr) {
           if (tag === 'perfil-promissor-ia') taggedPromising++
           else taggedWeak++
