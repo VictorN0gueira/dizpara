@@ -64,6 +64,55 @@ interface TimelineEvent {
   subtitle?: string
 }
 
+// Ícone animado da IA — blob com o gradiente da marca (mesmo bg-gradient-brand
+// do tailwind.config.ts) morfando de forma continuamente, com um brilho
+// (sparkle) girando no centro pra deixar claro que é IA mesmo em tamanho
+// pequeno. Aprovado via brainstorming visual em 2026-07-27.
+function AiNotesIcon({ size = 30 }: { size?: number }) {
+  const sparkleSize = Math.round(size * 0.46)
+  return (
+    <div style={{ width: size, height: size, position: 'relative', flexShrink: 0 }}>
+      <div
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          background: 'linear-gradient(135deg, #0A0A93 0%, #008BFE 50%, #09C0E0 100%)',
+          filter: 'drop-shadow(0 0 8px rgba(0,139,254,0.55))',
+          animation: 'ai-blob-morph 4s ease-in-out infinite, ai-blob-pulse 2.4s ease-in-out infinite',
+        }}
+      />
+      <svg
+        width={sparkleSize}
+        height={sparkleSize}
+        viewBox="0 0 24 24"
+        fill="none"
+        style={{
+          position: 'relative',
+          zIndex: 2,
+          margin: (size - sparkleSize) / 2,
+          animation: 'ai-sparkle-twinkle 2.4s ease-in-out infinite',
+        }}
+      >
+        <path d="M12 2 L14 9 L21 11 L14 13 L12 20 L10 13 L3 11 L10 9 Z" fill="white" />
+      </svg>
+      <style>{`
+        @keyframes ai-blob-morph {
+          0%, 100% { border-radius: 42% 58% 65% 35% / 45% 45% 55% 55%; }
+          25% { border-radius: 60% 40% 40% 60% / 60% 40% 60% 40%; }
+          50% { border-radius: 35% 65% 55% 45% / 55% 45% 35% 65%; }
+          75% { border-radius: 55% 45% 35% 65% / 40% 60% 40% 60%; }
+        }
+        @keyframes ai-blob-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+        @keyframes ai-sparkle-twinkle {
+          0%, 100% { opacity: .85; transform: scale(1) rotate(0deg); }
+          50% { opacity: 1; transform: scale(1.15) rotate(8deg); }
+        }
+      `}</style>
+    </div>
+  )
+}
+
 function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
@@ -971,6 +1020,29 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                 )}
               </div>
             </Section>
+          )}
+
+          {/* Anotações da IA — separadas das notas pessoais (migration 310).
+              Só-leitura: é o registro do que a IA concluiu, não editável pelo
+              usuário. Some da tela quando não há conteúdo. */}
+          {lead.ai_notes?.trim() && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <AiNotesIcon size={22} />
+                <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                  Anotações da IA
+                </p>
+                <span
+                  className="text-[9px] font-bold px-1.5 py-0.5 rounded-full text-white"
+                  style={{ background: 'linear-gradient(135deg, #0A0A93 0%, #008BFE 50%, #09C0E0 100%)' }}
+                >
+                  IA
+                </span>
+              </div>
+              <div className="w-full text-sm px-3 py-2 rounded-lg border bg-muted/30 whitespace-pre-wrap">
+                {lead.ai_notes}
+              </div>
+            </div>
           )}
 
           {/* Favorito + Notas pessoais (migration 039) */}
