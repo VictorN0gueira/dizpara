@@ -85,6 +85,7 @@ Deno.serve(async (req) => {
       case 'reset_ai_quota':          return withCors(await resetAiQuota(ctx, payload))
       case 'disconnect_wa_instances': return withCors(await disconnectWaInstances(ctx, payload))
       case 'grant_trial':             return withCors(await grantTrial(ctx, payload))
+      case 'set_wa_warmup_level':      return withCors(await setWaWarmupLevel(ctx, payload))
       case 'adjust_whatsapp_campaign_limit': return withCors(await adjustWhatsappCampaignLimit(ctx, payload))
       case 'reset_whatsapp_campaign_quota':  return withCors(await resetWhatsappCampaignQuota(ctx, payload))
       case 'grant_refund_exception':         return withCors(await grantRefundException(ctx, payload))
@@ -1013,6 +1014,53 @@ async function disconnectWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin
     metadata: { reason: String(p.reason ?? 'Admin action'), evo_logout: evoResults },
   })
   return jsonResponse({ ok: true, disconnected: instances.length, evo_logged_out: evoResults.length, audit_id: auditId })
+}
+
+// 3.5. Ajustar manualmente o dia de aquecimento de uma instância WhatsApp
+// (ferramenta de teste — elimina a necessidade de UPDATE via SSH/psql pra
+// simular um número maduro ou num dia específico do warm-up).
+async function setWaWarmupLevel(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.instance_id)) return jsonResponse({ error: 'instance_id inválido' }, 400)
+  const instanceId = String(p.instance_id)
+
+  const targetDay = Number(p.target_day)
+  if (!Number.isInteger(targetDay) || targetDay < 1 || targetDay > 365) {
+    return jsonResponse({ error: 'target_day deve ser um inteiro entre 1 e 365' }, 400)
+  }
+
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
+  const { data: instance, error: fetchErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('id, org_id, instance_name, status, connected_at')
+    .eq('id', instanceId)
+    .maybeSingle()
+  if (fetchErr) throw fetchErr
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+  if (instance.status !== 'connected') {
+    return jsonResponse({ error: 'Só é possível ajustar o aquecimento de uma instância conectada' }, 400)
+  }
+
+  // -1h de margem pra não cair exatamente na borda de virada de dia que
+  // getWarmupState() calcula (Math.floor((now - connectedMs) / 86_400_000) + 1) —
+  // sem isso, um cálculo de borda poderia mostrar target_day - 1 em vez de target_day.
+  const targetConnectedAt = new Date(Date.now() - (targetDay - 1) * 86_400_000 - 3_600_000).toISOString()
+
+  const { error: updateErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .update({ connected_at: targetConnectedAt })
+    .eq('id', instanceId)
+  if (updateErr) throw updateErr
+
+  const auditId = await auditLog(ctx, {
+    action: 'set_wa_warmup_level',
+    target_org_id: instance.org_id,
+    before: { connected_at: instance.connected_at },
+    after: { connected_at: targetConnectedAt, target_day: targetDay },
+    metadata: { reason, instance_name: instance.instance_name },
+  })
+  return jsonResponse({ ok: true, connected_at: targetConnectedAt, day_number: targetDay, audit_id: auditId })
 }
 
 // 4. Conceder trial temporário — ativa org por N dias sem Stripe (admin override)
