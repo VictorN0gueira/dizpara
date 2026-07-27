@@ -422,10 +422,13 @@ export default function Sidebar() {
         </NavLink>
       )}
 
-      {/* Collapse toggle — posicionado na borda direita da sidebar, sem invadir o conteúdo */}
+      {/* Collapse toggle — alinhado ao centro vertical da faixa do logo (60px),
+          nunca à altura da lista de nav. Um valor fixo relativo à lista (ex.:
+          "primeiro item") ficava sobre o ícone ativo quando esse item calhava
+          de cair ali, cortando visualmente o fundo azul do item selecionado. */}
       <button
         onClick={() => setCollapsed(!collapsed)}
-        className="absolute -right-[11px] top-[68px] w-[22px] h-[22px] rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shadow-sm z-20"
+        className="absolute -right-[11px] top-[19px] w-[22px] h-[22px] rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shadow-sm z-20"
         title={collapsed ? 'Expandir menu' : 'Recolher menu'}
       >
         {collapsed ? <CaretRight size={9} /> : <CaretLeft size={9} />}
