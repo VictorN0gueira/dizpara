@@ -72,6 +72,7 @@ export type AdminAction =
   | 'grant_refund_exception'
   | 'update_org_storage_cap'
   | 'recount_leads_stored'
+  | 'set_wa_warmup_level'
 
 export interface DbAdminAuditLog {
   id: string

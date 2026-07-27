@@ -7,7 +7,7 @@ import {
   CreditCard, Users, Lightning, Warning, Trash, ArrowsClockwise,
   WhatsappLogo, EnvelopeSimple, WifiHigh, WifiSlash, QrCode, SmileyXEyes,
   GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain, Plus, Eye, EyeSlash,
-  Database,
+  Database, Thermometer,
 } from '@phosphor-icons/react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { supabase } from '@/lib/supabase'
@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { Plan } from '@/types/database'
+import { getWarmupState } from '@/lib/warmup'
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Dono', admin: 'Admin', member: 'Vendedor' }
 const ROLE_COLORS: Record<string, string> = {
@@ -24,6 +25,15 @@ const ROLE_COLORS: Record<string, string> = {
   admin: 'bg-blue-100 text-blue-700',
   member: 'bg-zinc-100 text-zinc-600',
 }
+
+const WARMUP_DAY_CHIPS: { label: string; day: number }[] = [
+  { label: 'Dia 1', day: 1 },
+  { label: 'Dia 3', day: 3 },
+  { label: 'Dia 5', day: 5 },
+  { label: 'Dia 7', day: 7 },
+  { label: 'Dia 9', day: 9 },
+  { label: 'Maduro', day: 11 },
+]
 
 interface OrgDetail {
   id: string
@@ -362,6 +372,9 @@ export default function AdminOrgDetail() {
   const [trialPlan, setTrialPlan] = useState<'basico'|'inicial'|'pro'|'business'>('inicial')
   const [trialReason, setTrialReason] = useState('')
   const [disconnectReason, setDisconnectReason] = useState('')
+  const [expandedWarmupId, setExpandedWarmupId] = useState<string | null>(null)
+  const [selectedWarmupDay, setSelectedWarmupDay] = useState<number | null>(null)
+  const [warmupReason, setWarmupReason] = useState('')
 
   // ── Estado: CRUD de membros ────────────────────────────────────────────────
   const [showCreateUser, setShowCreateUser] = useState(false)
@@ -388,6 +401,19 @@ export default function AdminOrgDetail() {
   const disconnectWaMutation = useMutation({
     mutationFn: () => adminCall('disconnect_wa_instances', { org_id: orgId, reason: disconnectReason }),
     onSuccess: (d) => { toast.success(`${d['disconnected'] as number} instância(s) desconectada(s)`); invalidate() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  const setWarmupMutation = useMutation({
+    mutationFn: (vars: { instanceId: string; targetDay: number; reason: string }) =>
+      adminCall('set_wa_warmup_level', { instance_id: vars.instanceId, target_day: vars.targetDay, reason: vars.reason }),
+    onSuccess: (d) => {
+      toast.success(`Aquecimento ajustado para dia ${d['day_number'] as number}`)
+      invalidate()
+      qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
+      setExpandedWarmupId(null)
+      setSelectedWarmupDay(null)
+      setWarmupReason('')
+    },
     onError: (e: Error) => toast.error(e.message),
   })
   const grantTrialMutation = useMutation({
@@ -888,17 +914,74 @@ export default function AdminOrgDetail() {
                   qr_pending:   { label: 'Aguard. QR',   cls: 'bg-amber-500/10 text-amber-600 border-amber-500/20',  icon: <QrCode size={11} weight="bold" /> },
                   error:        { label: 'Erro',          cls: 'bg-red-500/10 text-red-500 border-red-500/20',        icon: <SmileyXEyes size={11} weight="bold" /> },
                 }[inst.status] ?? { label: inst.status, cls: 'bg-muted text-muted-foreground border-border', icon: null }
+                const isWarmupOpen = expandedWarmupId === inst.id
                 return (
-                  <div key={inst.id} className="px-5 py-3 flex items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{inst.instance_name}</p>
-                      <p className="text-[11px] text-muted-foreground truncate">
-                        {inst.phone_number ?? (inst.status === 'connected' ? '—' : 'Sem número')}
-                      </p>
+                  <div key={inst.id}>
+                    <div className="px-5 py-3 flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium truncate">{inst.instance_name}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {inst.phone_number ?? (inst.status === 'connected' ? '—' : 'Sem número')}
+                        </p>
+                      </div>
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusMap.cls}`}>
+                        {statusMap.icon}{statusMap.label}
+                      </span>
+                      {inst.status === 'connected' && (
+                        <button
+                          type="button"
+                          title="Ajustar aquecimento"
+                          onClick={() => {
+                            setExpandedWarmupId(isWarmupOpen ? null : inst.id)
+                            setSelectedWarmupDay(null)
+                            setWarmupReason('')
+                          }}
+                          className={`p-1.5 rounded-lg transition-colors flex-shrink-0 ${isWarmupOpen ? 'bg-orange-100 text-orange-600' : 'text-muted-foreground hover:bg-muted'}`}
+                        >
+                          <Thermometer size={14} />
+                        </button>
+                      )}
                     </div>
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusMap.cls}`}>
-                      {statusMap.icon}{statusMap.label}
-                    </span>
+                    {isWarmupOpen && (
+                      <div className="px-5 pb-4 -mt-1 space-y-2.5 bg-orange-50/50 border-t border-orange-100">
+                        <p className="text-[11px] text-muted-foreground pt-3">
+                          Dia atual: <strong>{getWarmupState(inst.connected_at).dayNumber}</strong> de aquecimento — isso muda o teto/velocidade de envio REAL da instância, não é só um contador visual.
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {WARMUP_DAY_CHIPS.map(chip => (
+                            <button
+                              key={chip.day}
+                              type="button"
+                              onClick={() => setSelectedWarmupDay(chip.day)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                                selectedWarmupDay === chip.day
+                                  ? 'bg-orange-500 text-white border-orange-500'
+                                  : 'bg-white text-muted-foreground border-border hover:border-orange-300'
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            placeholder="Motivo (obrigatório, min 5 chars)"
+                            value={warmupReason}
+                            onChange={e => setWarmupReason(e.target.value)}
+                            className="h-8 text-xs border rounded-md px-2 flex-1"
+                          />
+                          <Button
+                            size="sm" variant="outline"
+                            className="text-orange-600 border-orange-300 hover:bg-orange-50"
+                            onClick={() => setWarmupMutation.mutate({ instanceId: inst.id, targetDay: selectedWarmupDay!, reason: warmupReason })}
+                            disabled={setWarmupMutation.isPending || selectedWarmupDay === null || warmupReason.trim().length < 5}
+                          >
+                            {setWarmupMutation.isPending ? <CircleNotch size={13} className="animate-spin" /> : <Thermometer size={13} />}
+                            Aplicar
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )
               })}
