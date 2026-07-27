@@ -1,4 +1,5 @@
 import { QrCode } from '@phosphor-icons/react'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { INTERACTIVE_LIMITS, type InteractiveMessage, type PixButton, type PixKeyType } from '@/lib/interactive/types'
 
 const KEY_TYPE_OPTIONS: { value: PixKeyType; label: string }[] = [
@@ -68,15 +69,12 @@ export function PixEditor({
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">
-          <select
+          <CustomSelect
             value={btn.keyType}
-            onChange={e => update({ keyType: e.target.value as PixKeyType })}
-            className="border border-input rounded-lg px-2.5 py-1.5 text-xs bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue transition-colors"
-          >
-            {KEY_TYPE_OPTIONS.map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
+            onValueChange={v => update({ keyType: v as PixKeyType })}
+            options={KEY_TYPE_OPTIONS}
+            size="sm"
+          />
           <input
             type="text"
             value={btn.key}

@@ -1,8 +1,12 @@
 import { Plus, Trash, ChatCircleDots } from '@phosphor-icons/react'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { INTERACTIVE_LIMITS, type InteractiveMessage, type ReplyButton } from '@/lib/interactive/types'
 
-const INTENT_OPTIONS: { value: NonNullable<ReplyButton['intent']> | ''; label: string }[] = [
-  { value: '', label: 'Sem intenção (a IA classifica)' },
+// 'none' é o sentinela de "sem intenção" — Radix Select (CustomSelect) não
+// aceita value="" em um Item, então o valor real (undefined) é convertido
+// na borda do onValueChange, nunca guardado como string vazia.
+const INTENT_OPTIONS: { value: NonNullable<ReplyButton['intent']> | 'none'; label: string }[] = [
+  { value: 'none', label: 'Sem intenção (a IA classifica)' },
   { value: 'interessado', label: 'Interessado — qualifica direto' },
   { value: 'sem_interesse', label: 'Sem interesse — descarta direto' },
   { value: 'talvez', label: 'Talvez — só sinaliza' },
@@ -90,15 +94,12 @@ export function ButtonsEditor({
                     {labelLen}/{limits.labelChars}
                   </span>
                 </div>
-                <select
-                  value={btn.intent ?? ''}
-                  onChange={e => updateButton(idx, { intent: (e.target.value || undefined) as ReplyButton['intent'] })}
-                  className="w-full border border-input rounded-lg px-2.5 py-1.5 text-[11px] bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue transition-colors"
-                >
-                  {INTENT_OPTIONS.map(opt => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
+                <CustomSelect
+                  value={btn.intent ?? 'none'}
+                  onValueChange={v => updateButton(idx, { intent: (v === 'none' ? undefined : v) as ReplyButton['intent'] })}
+                  options={INTENT_OPTIONS}
+                  size="sm"
+                />
               </div>
               {buttons.length > limits.minButtons && (
                 <button
