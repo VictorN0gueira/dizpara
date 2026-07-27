@@ -196,6 +196,8 @@ export interface DbLead {
   is_favorite: boolean
   favorited_at: string | null
   notes: string | null
+  // Anotações automáticas da IA — separadas das notas pessoais (migration 310)
+  ai_notes: string | null
   // Opt-out / blacklist (migration 044)
   unsubscribed_email: boolean
   unsubscribed_whatsapp: boolean
