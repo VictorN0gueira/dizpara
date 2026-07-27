@@ -99,10 +99,12 @@ export function buildFallbackText(body: string, msg: InteractiveMessage): string
           if (b.kind === 'copy') return `📋 ${b.label}: ${b.copyCode}`
           return `${b.label}`
         }).join('\n')
+        // Não incluir card.imageUrl aqui: o fallback é texto puro (não
+        // renderiza imagem), então um link cru de CDN não ajuda o lead e
+        // parece spam. body/footer já descrevem o card.
         return joinNonEmpty([
           `*${i + 1}. ${card.body}*`,
           card.footer,
-          card.imageUrl,
           buttonLines,
         ], '\n')
       })
