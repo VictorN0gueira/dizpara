@@ -963,6 +963,11 @@ export default function AdminOrgDetail() {
                             </button>
                           ))}
                         </div>
+                        {selectedWarmupDay === 1 && (
+                          <p className="text-[10px] text-amber-600">
+                            Atenção: "Dia 1" deixa connected_at ~1h atrás — o painel de Conexões do próprio cliente pode mostrar "reconectado recentemente" por essa 1h (cosmético, não bloqueia envio).
+                          </p>
+                        )}
                         <div className="flex items-center gap-2">
                           <input
                             placeholder="Motivo (obrigatório, min 5 chars)"
