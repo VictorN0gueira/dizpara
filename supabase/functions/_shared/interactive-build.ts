@@ -58,11 +58,19 @@ export function buildInteractivePayload(
       path: '/message/sendList',
       payload: {
         number: phone,
-        title: msg.title,
+        // BUG REAL confirmado em produção (2026-07-27): a Evolution rejeita
+        // sendList com 400 "instance requires property title"/"footerText"
+        // quando a chave não existe no payload — diferente de sendButtons
+        // (reply/cta/pix), que tolera título/rodapé ausentes. Como title/
+        // footer são opcionais no modelo canônico, `JSON.stringify` omite a
+        // chave quando `undefined` — por isso o `?? ''` aqui: garante que a
+        // propriedade sempre EXISTE (vazia, se não preenchida), sem mudar a
+        // validação de edição (que continua sem exigir esses campos).
+        title: msg.title ?? '',
         description: bodyText,
         // achado do probe: List usa `footerText`, não `footer` (Reply usa `footer`) —
         // a mesma armadilha documentada no plano ("footer vs footerText").
-        footerText: msg.footer,
+        footerText: msg.footer ?? '',
         buttonText: list?.buttonText,
         sections: (list?.sections ?? []).map(s => ({
           title: s.title,
@@ -119,7 +127,9 @@ export function buildInteractivePayload(
         number: phone,
         cards: cards.map(card => ({
           body: card.body,
-          footer: card.footer,
+          // Mesma defesa do bug real de sendList (comentário acima) —
+          // `footer` opcional garantido presente, mesmo vazio.
+          footer: card.footer ?? '',
           imageUrl: card.imageUrl,
           buttons: card.buttons.map(b => {
             if (b.kind === 'url') return { type: 'url', displayText: b.label, url: b.url }
@@ -155,8 +165,10 @@ export function buildInteractivePayload(
         number: phone,
         latitude: loc?.latitude ?? 0,
         longitude: loc?.longitude ?? 0,
-        name: loc?.name,
-        address: loc?.address,
+        // Mesma defesa do bug real de sendList (comentário acima) — name/
+        // address opcionais garantidos presentes, mesmo vazios.
+        name: loc?.name ?? '',
+        address: loc?.address ?? '',
       },
     }
   }
@@ -170,8 +182,10 @@ export function buildInteractivePayload(
         contact: contacts.map(c => ({
           fullName: c.fullName,
           phoneNumber: c.phone,
-          organization: c.organization,
-          email: c.email,
+          // Mesma defesa do bug real de sendList (comentário acima) —
+          // organization/email opcionais garantidos presentes, mesmo vazios.
+          organization: c.organization ?? '',
+          email: c.email ?? '',
         })),
       },
     }

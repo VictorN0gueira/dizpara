@@ -97,7 +97,7 @@ Deno.test('buildInteractivePayload - carousel monta sendCarousel sem title/foote
   assertEquals(req.path, '/message/sendCarousel')
   assertEquals(req.payload.cards, [
     { body: 'Card A', footer: 'Rodapé A', imageUrl: 'https://img/a.png', buttons: [{ type: 'url', displayText: 'Ver', url: 'https://x.com' }] },
-    { body: 'Card B', footer: undefined, imageUrl: 'https://img/b.png', buttons: [{ type: 'reply', displayText: 'Quero', id: 'opt_b' }] },
+    { body: 'Card B', footer: '', imageUrl: 'https://img/b.png', buttons: [{ type: 'reply', displayText: 'Quero', id: 'opt_b' }] },
   ])
 })
 
@@ -132,6 +132,16 @@ Deno.test('buildInteractivePayload - location monta sendLocation', () => {
   })
 })
 
+Deno.test('buildInteractivePayload - location sem name/address: propriedades existem vazias', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'location',
+    location: { latitude: -8.05, longitude: -34.9 },
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  assertEquals(req.payload.name, '')
+  assertEquals(req.payload.address, '')
+})
+
 Deno.test('buildInteractivePayload - contact monta sendContact', () => {
   const msg: InteractiveMessage = {
     v: 1, kind: 'contact',
@@ -140,8 +150,22 @@ Deno.test('buildInteractivePayload - contact monta sendContact', () => {
   const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
   assertEquals(req.path, '/message/sendContact')
   assertEquals(req.payload.contact, [
-    { fullName: 'Maria Silva', phoneNumber: '5511988887777', organization: 'Clínica Y', email: undefined },
+    { fullName: 'Maria Silva', phoneNumber: '5511988887777', organization: 'Clínica Y', email: '' },
   ])
+})
+
+// Regressão do bug real de 2026-07-27: a Evolution rejeita sendList com 400
+// "instance requires property title"/"footerText" quando a chave não existe
+// no payload (sendButtons tolera ausência, sendList não). Sem o `?? ''`,
+// title/footerText ficam `undefined` e o JSON.stringify final omite a chave.
+Deno.test('buildInteractivePayload - list sem title/footer: propriedades existem vazias, não omitidas', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'list',
+    list: { buttonText: 'Ver', sections: [{ title: 'Opções', rows: [{ title: 'A', rowId: 'row_a' }] }] },
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  assertEquals(req.payload.title, '')
+  assertEquals(req.payload.footerText, '')
 })
 
 Deno.test('buildInteractivePayload - reply só considera botões kind=reply (defensivo contra payload misto)', () => {
