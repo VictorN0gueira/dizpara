@@ -1536,6 +1536,7 @@ Deno.serve(async (req) => {
   const legacyClaimedWithLeads = (claimedRows ?? []) as { id: string; lead_id: string | null }[]
   let filteredRecipients = recipients ?? []
 
+  let totalDedupedLegacy = 0
   if (legacyInstanceId && legacyClaimedWithLeads.length > 0) {
     const legacyLeadIds = legacyClaimedWithLeads
       .map(r => r.lead_id)
@@ -1570,6 +1571,7 @@ Deno.serve(async (req) => {
             error_kind: 'deduped_today',
           })
           .in('id', skipIdsLegacy)
+        totalDedupedLegacy += skipIdsLegacy.length
       }
 
       const keepIdsLegacy = new Set(
@@ -2346,7 +2348,7 @@ Deno.serve(async (req) => {
     campaignId: campaign_id, orgId: campaign.org_id, sent, failed, durationMs: Date.now() - batchStartedAt,
   })
 
-  return new Response(JSON.stringify({ sent, failed, remaining: pendingCount ?? 0 }), {
+  return new Response(JSON.stringify({ sent, failed, deduped: totalDedupedLegacy, remaining: pendingCount ?? 0 }), {
     headers: { ...CORS, 'Content-Type': 'application/json' },
   })
 
