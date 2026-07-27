@@ -422,13 +422,18 @@ export default function Sidebar() {
         </NavLink>
       )}
 
-      {/* Collapse toggle — alinhado ao centro vertical da faixa do logo (60px),
-          nunca à altura da lista de nav. Um valor fixo relativo à lista (ex.:
-          "primeiro item") ficava sobre o ícone ativo quando esse item calhava
-          de cair ali, cortando visualmente o fundo azul do item selecionado. */}
+      {/* Collapse toggle — no vão real entre a logo (centrada nos 60px do
+          cabeçalho, termina em ~45.5px medido via Playwright contra produção)
+          e o primeiro ícone de nav (começa em ~72px, py-3 depois da borda do
+          cabeçalho). Nem em top-68px (colidia com o primeiro item ativo) nem
+          em top-19px (colidia com a própria logo) — esse vão de ~26px entre
+          os dois é o único lugar sem nenhum conteúdo por baixo. Botão
+          reduzido de 22px pra 18px de diâmetro pra abrir folga confortável
+          dos dois lados (antes a folga real era de 1-3px, frágil a qualquer
+          variação de zoom/DPI). */}
       <button
         onClick={() => setCollapsed(!collapsed)}
-        className="absolute -right-[11px] top-[19px] w-[22px] h-[22px] rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shadow-sm z-20"
+        className="absolute -right-[10px] top-[50px] w-[18px] h-[18px] rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shadow-sm z-40"
         title={collapsed ? 'Expandir menu' : 'Recolher menu'}
       >
         {collapsed ? <CaretRight size={9} /> : <CaretLeft size={9} />}
