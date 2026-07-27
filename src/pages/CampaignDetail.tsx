@@ -377,7 +377,12 @@ export default function CampaignDetailPage() {
           // Visibilidade do cooldown anti-ban: `deduped` reflete só o que
           // ESTE disparo processou agora — campanhas grandes rodam em
           // lotes, então este número pode não ser o total final. O card de
-          // "pulados por cooldown" na tela da campanha é a fonte completa.
+          // "pulados por cooldown" na tela da campanha reflete o estado
+          // atual do banco (via Realtime) — mais completo que este toast,
+          // mas não é uma fonte 100% exaustiva: a tabela de destinatários
+          // que o alimenta é limitada a 3000 linhas (ver comentário da
+          // query `recipients` abaixo), então campanhas maiores que isso
+          // podem subcontar aqui também.
           const body = await res.json().catch(() => null) as { deduped?: number } | null
           if (body?.deduped && body.deduped > 0) {
             toast.warning(

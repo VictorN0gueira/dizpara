@@ -2068,6 +2068,7 @@ Deno.serve(async (req) => {
 
         return new Response(JSON.stringify({
           sent, failed,
+          deduped: totalDedupedLegacy,
           aborted: true,
           reason: classified.kind,
           message: classified.message,
@@ -2092,7 +2093,7 @@ Deno.serve(async (req) => {
           link: `/campaigns/${campaign_id}`,
         })
         return new Response(JSON.stringify({
-          sent, failed, aborted: true, reason: 'rate_limited', auto_resume_at: autoResumeAt,
+          sent, failed, deduped: totalDedupedLegacy, aborted: true, reason: 'rate_limited', auto_resume_at: autoResumeAt,
         }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
 
@@ -2117,7 +2118,7 @@ Deno.serve(async (req) => {
           link: `/campaigns/${campaign_id}`,
         })
         return new Response(JSON.stringify({
-          sent, failed, aborted: true, reason: 'circuit_breaker', consecutive_failures: consecFailures,
+          sent, failed, deduped: totalDedupedLegacy, aborted: true, reason: 'circuit_breaker', consecutive_failures: consecFailures,
         }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
       // Persiste a contagem incremental pra próxima invocação enxergar
