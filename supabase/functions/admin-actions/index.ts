@@ -85,7 +85,7 @@ Deno.serve(async (req) => {
       case 'reset_ai_quota':          return withCors(await resetAiQuota(ctx, payload))
       case 'disconnect_wa_instances': return withCors(await disconnectWaInstances(ctx, payload))
       case 'grant_trial':             return withCors(await grantTrial(ctx, payload))
-      case 'set_wa_warmup_level':      return withCors(await setWaWarmupLevel(ctx, payload))
+      case 'set_wa_warmup_level':     return withCors(await setWaWarmupLevel(ctx, payload))
       case 'adjust_whatsapp_campaign_limit': return withCors(await adjustWhatsappCampaignLimit(ctx, payload))
       case 'reset_whatsapp_campaign_quota':  return withCors(await resetWhatsappCampaignQuota(ctx, payload))
       case 'grant_refund_exception':         return withCors(await grantRefundException(ctx, payload))
