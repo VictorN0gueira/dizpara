@@ -2419,8 +2419,14 @@ export function CampaignCreateModal({
                     fileInputRef={fileInputRef as React.RefObject<HTMLInputElement>}
                   />
 
-                  {/* ── Mensagem interativa (Fase 10) — só marketing/sequence, nunca prospecting ── */}
-                  {interactiveAllowedForCampaignType && !isSequence && (
+                  {/* ── Mensagem interativa (Fase 10) — só marketing/sequence, nunca prospecting ──
+                      Também nunca em grupos de WhatsApp: confirmado em teste real de produção
+                      (2026-07-27) que o WhatsApp não renderiza botões/lista/etc dentro de um
+                      grupo — a Evolution retorna sucesso, mas nada aparece pros participantes.
+                      O backend já degrada pra texto por segurança (ver send-whatsapp/index.ts),
+                      mas a opção nem deve aparecer aqui — oferecer algo que não funciona como
+                      anunciado é pior que não oferecer. */}
+                  {interactiveAllowedForCampaignType && !isSequence && recipientMode !== 'whatsapp_groups' && (
                     <div className="space-y-2.5 pt-1">
                       <Label className="flex items-center gap-1.5">
                         <ChatsCircle size={12} className="text-muted-foreground" />
@@ -2469,12 +2475,6 @@ export function CampaignCreateModal({
                         <CarouselEditor value={interactiveMsg} onChange={setInteractiveMsg} onUploadImage={uploadCarouselImage} />
                       )}
 
-                      {interactiveMsg && recipientMode === 'whatsapp_groups' && (
-                        <p className="text-[11px] text-muted-foreground flex items-start gap-1.5 bg-muted/40 border border-dashed rounded-lg px-2.5 py-1.5">
-                          <Warning size={12} className="flex-shrink-0 mt-0.5" />
-                          Em grupo, todo participante vê e pode clicar, mas o clique não é contado em lugar nenhum do DizPara — funciona como um link/atalho, não como qualificação.
-                        </p>
-                      )}
                     </div>
                   )}
                   </>
