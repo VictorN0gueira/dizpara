@@ -95,10 +95,24 @@ Deno.test('buildInteractivePayload - carousel monta sendCarousel sem title/foote
   }
   const req = buildInteractivePayload(msg, '5511999998888', 'Corpo', 0)
   assertEquals(req.path, '/message/sendCarousel')
+  assertEquals(req.payload.body, 'Corpo')
   assertEquals(req.payload.cards, [
     { body: 'Card A', footer: 'Rodapé A', imageUrl: 'https://img/a.png', buttons: [{ type: 'url', displayText: 'Ver', url: 'https://x.com' }] },
     { body: 'Card B', footer: '', imageUrl: 'https://img/b.png', buttons: [{ type: 'reply', displayText: 'Quero', id: 'opt_b' }] },
   ])
+})
+
+// Regressão do bug real de 2026-07-27: a Evolution rejeita sendCarousel com
+// 400 "instance requires property \"body\"" na RAIZ do payload — distinto do
+// `body` por card (que já existia). O modelo canônico do plano já apontava
+// esse campo separado; a implementação original nunca o escreveu.
+Deno.test('buildInteractivePayload - carousel inclui "body" na raiz do payload (distinto do body por card)', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'carousel',
+    carousel: { cards: [{ body: 'Card A', imageUrl: 'https://img/a.png', buttons: [{ kind: 'reply', label: 'Quero', id: 'opt_a' }] }] },
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'Confira nossas opções', 0)
+  assertEquals(req.payload.body, 'Confira nossas opções')
 })
 
 Deno.test('buildInteractivePayload - poll usa values (não options) no wire, achado do probe', () => {

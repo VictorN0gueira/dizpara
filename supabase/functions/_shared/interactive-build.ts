@@ -125,6 +125,12 @@ export function buildInteractivePayload(
       path: '/message/sendCarousel',
       payload: {
         number: phone,
+        // BUG REAL confirmado em produção (2026-07-27): a Evolution rejeita
+        // sendCarousel com 400 "instance requires property \"body\"" — o
+        // modelo canônico do plano já indicava esse campo na raiz (distinto
+        // do `description` usado por reply/list), mas a implementação
+        // original só escrevia `body` por card, nunca na raiz do payload.
+        body: bodyText,
         cards: cards.map(card => ({
           body: card.body,
           // Mesma defesa do bug real de sendList (comentário acima) —
