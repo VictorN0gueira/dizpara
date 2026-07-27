@@ -524,7 +524,7 @@ export default function LeadsPage() {
       // Campos explícitos: exclui notes, custom_fields e outros campos pesados não exibidos na tabela
       // Campos extras (whatsapp_valid..business_status) alimentam LeadQualitySignals
       // (Fase 2.0 do plano de melhorias) — mesmos sinais mostrados no Pipeline.
-      let q = supabase.from('leads').select('id,org_id,name,email,phone,website,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,source_id,radar_status,photo_url,whatsapp_valid,cnpj,company_name,company_size,company_cnae,company_state,company_status,company_legal_nature,company_founded_at,company_capital_social,company_tax_regime,review_count,notes,unsubscribed_email,unsubscribed_whatsapp,unsubscribed_at,unsubscribed_reason,email_source,business_status,contact_pause_at,contact_pause_reason,contact_flag_at,contact_flag_reason,address,score_factors,score_updated_at')
+      let q = supabase.from('leads').select('id,org_id,name,email,phone,website,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,source_id,radar_status,photo_url,whatsapp_valid,cnpj,company_name,company_size,company_cnae,company_state,company_status,company_legal_nature,company_founded_at,company_capital_social,company_tax_regime,review_count,notes,ai_notes,unsubscribed_email,unsubscribed_whatsapp,unsubscribed_at,unsubscribed_reason,email_source,business_status,contact_pause_at,contact_pause_reason,contact_flag_at,contact_flag_reason,address,score_factors,score_updated_at')
 
       // Ordenação: 'favorites' (mais recentes dentre os favoritos),
       // 'score' (maior primeiro) ou 'recent' (default)
