@@ -1021,6 +1021,7 @@ export interface Database {
       campaign_error_breakdown: FnDef<{ p_campaign_id: string }, { error_kind: string; count: number }[]>
       campaign_interactive_summary: FnDef<{ p_campaign_id: string }, { sent_count: number; degraded_count: number; clicked_count: number }[]>
       campaign_button_breakdown: FnDef<{ p_campaign_id: string }, { button_label: string; declared_intent: string | null; count: number }[]>
+      get_leads_contacted_today: FnDef<{ p_lead_ids: string[]; p_instance_id: string }, { lead_id: string }[]>
       campaign_benchmark: FnDef<{ p_campaign_id: string }, {
         sample_size: number | null
         avg_delivery_rate: number | null
