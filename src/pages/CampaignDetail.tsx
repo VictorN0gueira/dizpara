@@ -35,6 +35,7 @@ import {
   Tag,
   Printer,
   ChatsCircle,
+  CalendarX,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -177,6 +178,11 @@ export default function CampaignDetailPage() {
   // Detalhes de catálogo dos grupos (participantes, foto, "só admins postam") —
   // não vem no select de campaign_recipients, precisa de join client-side com whatsapp_groups.
   const hasGroupRecipients = (recipients ?? []).some(r => r.recipient_type === 'wa_group')
+  // Visibilidade do cooldown anti-ban — 'pulado' nunca aparece em
+  // campaign_error_breakdown (que só conta 'falhou'), por isso precisa de
+  // um card próprio pra não ficar invisível.
+  const puladosPorCooldown = (recipients ?? []).filter(r => r.status === 'pulado' && r.error_kind === 'deduped_today')
+  const [showPuladosDetail, setShowPuladosDetail] = useState(false)
   const { data: campaignWaGroups } = useQuery<DbWhatsappGroup[]>({
     queryKey: ['campaign-recipients-wa-groups', campaign?.whatsapp_instance_id],
     queryFn: async () => {
@@ -1158,6 +1164,42 @@ export default function CampaignDetailPage() {
               </span>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Visibilidade do cooldown anti-ban — nunca some silenciosamente: se
+          houve pulado por já-contatado-hoje, o card aparece sempre, mesmo
+          fora do card de erros (que não conta isso). */}
+      {puladosPorCooldown.length > 0 && (
+        <div className="bg-card border rounded-xl p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CalendarX size={14} className="text-amber-500" />
+              <h3 className="text-sm font-semibold">
+                {puladosPorCooldown.length} pulado{puladosPorCooldown.length > 1 ? 's' : ''} por cooldown
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPuladosDetail(v => !v)}
+              className="text-[11px] font-medium text-brand-blue hover:underline"
+            >
+              {showPuladosDetail ? 'Esconder' : 'Ver quem'}
+            </button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Já {puladosPorCooldown.length > 1 ? 'foram' : 'foi'} contatado{puladosPorCooldown.length > 1 ? 's' : ''} hoje por outra campanha via a mesma instância de WhatsApp — regra anti-ban, não é falha de envio.
+          </p>
+          {showPuladosDetail && (
+            <div className="divide-y divide-border/60 pt-1">
+              {puladosPorCooldown.map(r => (
+                <div key={r.id} className="flex items-center justify-between py-1.5 text-xs">
+                  <span className="font-medium truncate">{r.leads?.name ?? 'Lead removido'}</span>
+                  <span className="text-muted-foreground flex-shrink-0 ml-2">Disponível a partir de amanhã</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
