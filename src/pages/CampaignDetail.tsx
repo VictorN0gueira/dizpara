@@ -620,8 +620,27 @@ export default function CampaignDetailPage() {
   }
   const etaSecondsPerMsg = campaign?.channel === 'email' ? 0.2 : (ETA_PER_MSG[campaign?.send_speed ?? 'medio'] ?? 600)
   const etaSeconds = Math.round(pending * etaSecondsPerMsg)
-  const etaHours = Math.floor(etaSeconds / 3600)
-  const etaMin = Math.floor((etaSeconds % 3600) / 60)
+
+  // Contagem regressiva visual: sem isso, o "~10min restantes" fica travado
+  // no mesmo número até a próxima atualização real (Realtime ou poll de
+  // 30s), mesmo com o usuário olhando a tela o tempo todo. Este timer local
+  // desce 1s por segundo pra dar sensação de tempo real; sempre que um dado
+  // real chega (etaSeconds muda porque `pending` ou a velocidade mudou), o
+  // primeiro efeito resincroniza o contador com o valor verdadeiro.
+  const [liveEtaSeconds, setLiveEtaSeconds] = useState(etaSeconds)
+  useEffect(() => {
+    setLiveEtaSeconds(etaSeconds)
+  }, [etaSeconds])
+  useEffect(() => {
+    if (campaign?.status !== 'enviando') return
+    const interval = setInterval(() => {
+      setLiveEtaSeconds(s => Math.max(0, s - 1))
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [campaign?.status])
+
+  const etaHours = Math.floor(liveEtaSeconds / 3600)
+  const etaMin = Math.floor((liveEtaSeconds % 3600) / 60)
   const etaText = etaHours > 0
     ? `~${etaHours}h${etaMin > 0 ? ` ${etaMin}min` : ''}`
     : etaMin > 0
