@@ -14,6 +14,7 @@ import { parseStoredInteractive } from '../_shared/interactive-normalize.ts'
 import { interpolateInteractive } from '../_shared/interactive-interpolate.ts'
 import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '../_shared/interactive-gate.ts'
 import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
+import { buildFallbackText } from '../_shared/interactive-fallback.ts'
 import type { InteractiveMessage } from '../_shared/interactive-types.ts'
 
 const CORS = {
@@ -1146,7 +1147,7 @@ Deno.serve(async (req) => {
           let interactiveDegradedFlag = false
           let interactiveDegradedReasonFlag: string | null = null
           let attemptInteractiveMulti = false
-          if (campaignInteractive && !mediaUrl && chipInteractiveGate?.allowed &&
+          if (campaignInteractive && !mediaUrl && !isGroupMulti && chipInteractiveGate?.allowed &&
               instConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
             const { data: quotaOkMulti } = await supabase.rpc('check_interactive_quota', {
               p_instance_id: config.instance_id, p_today: today, p_cap: INTERACTIVE_DAILY_CAP_DEFAULT,
@@ -1197,17 +1198,32 @@ Deno.serve(async (req) => {
               console.warn(`[interactive] circuit breaker aberto — instance=${config.instance_id} campaign=${campaign_id} (${instConsecDegradations} degradações consecutivas, parando de tentar interativa neste lote)`)
             }
           } else {
+            // BUG REAL confirmado em produção (2026-07-27): a Evolution retorna
+            // sucesso pro envio de botões/lista/etc. num JID de grupo, mas o
+            // WhatsApp nunca renderiza — nada chega pros participantes,
+            // silenciosamente. Testado lado a lado: texto puro chega no grupo,
+            // interativa não. Por isso `!isGroupMulti` no gate acima — grupo
+            // NUNCA tenta a interativa real, sempre manda o equivalente em
+            // texto (mesma função usada na degradação por erro 4xx).
+            const textToSendMulti = (campaignInteractive && isGroupMulti)
+              ? buildFallbackText(body, interpolateInteractive(campaignInteractive, null, true, now))
+              : body
             const res = await fetch(`${EVO_URL}/message/sendText/${instName}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
               body: JSON.stringify({
-                number: phone, text: body,
+                number: phone, text: textToSendMulti,
                 delay: composingDelayMs(body), linkPreview: true,
                 ...(shouldMentionAllMulti ? { mentionsEveryOne: true } : {}),
               }),
               signal: AbortSignal.timeout(20_000),
             })
             if (!res.ok) throw new Error(await res.text())
+            if (campaignInteractive && isGroupMulti) {
+              interactiveKindSent = campaignInteractive.kind
+              interactiveDegradedFlag = true
+              interactiveDegradedReasonFlag = 'Grupo de WhatsApp: mensagens interativas não são renderizadas em grupos pelo WhatsApp — enviado como texto.'
+            }
           }
 
           await supabase.from('campaign_recipients').update({
@@ -1903,7 +1919,7 @@ Deno.serve(async (req) => {
       let interactiveDegradedFlagLegacy = false
       let interactiveDegradedReasonFlagLegacy: string | null = null
       let attemptInteractiveLegacy = false
-      if (campaignInteractive && !mediaUrl && chipInteractiveGateLegacy?.allowed &&
+      if (campaignInteractive && !mediaUrl && !isGroupLegacy && chipInteractiveGateLegacy?.allowed &&
           legacyConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD && instance?.id) {
         const { data: quotaOkLegacy } = await supabase.rpc('check_interactive_quota', {
           p_instance_id: instance.id, p_today: today, p_cap: INTERACTIVE_DAILY_CAP_DEFAULT,
@@ -1961,12 +1977,18 @@ Deno.serve(async (req) => {
           console.warn(`[interactive] circuit breaker aberto — instance=${instance?.id} campaign=${campaign_id} (${legacyConsecDegradations} degradações consecutivas, parando de tentar interativa neste lote)`)
         }
       } else {
+        // Mesma correção do modo multi-instância (ver comentário lá): grupo
+        // nunca tenta a interativa real (Evolution "sucede" mas o WhatsApp
+        // não renderiza pra grupo) — manda o equivalente em texto.
+        const textToSendLegacy = (campaignInteractive && isGroupLegacy)
+          ? buildFallbackText(body, interpolateInteractive(campaignInteractive, null, true, now))
+          : body
         const res = await fetch(`${EVO_URL}/message/sendText/${instanceName}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
           body: JSON.stringify({
             number: phone,
-            text: body,
+            text: textToSendLegacy,
             // "digitando..." proporcional ao tamanho do texto antes de enviar
             delay: composingDelayMs(body),
             linkPreview: true,
@@ -1976,6 +1998,11 @@ Deno.serve(async (req) => {
           signal: AbortSignal.timeout(20_000),
         })
         if (!res.ok) throw new Error(await res.text())
+        if (campaignInteractive && isGroupLegacy) {
+          interactiveKindSentLegacy = campaignInteractive.kind
+          interactiveDegradedFlagLegacy = true
+          interactiveDegradedReasonFlagLegacy = 'Grupo de WhatsApp: mensagens interativas não são renderizadas em grupos pelo WhatsApp — enviado como texto.'
+        }
       }
 
       await supabase.from('campaign_recipients').update({
