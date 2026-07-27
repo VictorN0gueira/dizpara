@@ -26,6 +26,7 @@ interface LeadRow {
   name: string
   tags: string[]
   notes: string | null
+  ai_notes: string | null
   status: string
 }
 
@@ -174,7 +175,7 @@ Deno.serve(async (req: Request) => {
     for (const leadId of leadIds) {
       const { data: lead } = await supabase
         .from('leads')
-        .select('id, org_id, name, tags, notes, status')
+        .select('id, org_id, name, tags, notes, ai_notes, status')
         .eq('id', leadId)
         .eq('org_id', profile.org_id)
         .maybeSingle()
@@ -225,9 +226,9 @@ Deno.serve(async (req: Request) => {
       if (tag) {
         const newTags = leadRow.tags.includes(tag) ? leadRow.tags : [...leadRow.tags, tag]
         const noteText = `🤖 Classificação de intenção da resposta por IA em ${nowSaoPaulo()}: ${result.reason} (confiança ${Math.round(result.confidence * 100)}%). Não altera o status do pipeline — decisão humana.`
-        const existingNotes = (leadRow.notes ?? '').trim()
-        const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
-        const { error: updErr } = await supabase.from('leads').update({ tags: newTags, notes: updatedNotes }).eq('id', leadId).eq('org_id', profile.org_id)
+        const existingAiNotes = (leadRow.ai_notes ?? '').trim()
+        const updatedAiNotes = existingAiNotes ? `${existingAiNotes}\n${noteText}` : noteText
+        const { error: updErr } = await supabase.from('leads').update({ tags: newTags, ai_notes: updatedAiNotes }).eq('id', leadId).eq('org_id', profile.org_id)
         if (!updErr) {
           if (tag === 'resposta-interessado-ia') taggedInteressado++
           else if (tag === 'resposta-sem-interesse-ia') taggedSemInteresse++
