@@ -71,6 +71,7 @@ interface Lead {
   custom_fields: Record<string, unknown>
   lead_score: number | null
   notes: string | null
+  ai_notes: string | null
   unsubscribed_email: boolean | null
   unsubscribed_whatsapp: boolean | null
 }
@@ -1362,15 +1363,15 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
       hour: '2-digit', minute: '2-digit',
     })
     const noteText = `❌ Descartado automaticamente via WhatsApp em ${dateStr}.\n\nMensagem: "${(message_body ?? '').slice(0, 200)}"\nMotivo: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
-    const existingNotes = (lead.notes ?? '').trim()
-    const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+    const existingAiNotes = (lead.ai_notes ?? '').trim()
+    const updatedAiNotes = existingAiNotes ? `${existingAiNotes}\n${noteText}` : noteText
     const oldStatus = lead.status
     const newTags = lead.tags.includes('descartado-ia') ? lead.tags : [...lead.tags, 'descartado-ia']
 
     const { data: discarded, error: discardErr } = await supabase.from('leads').update({
       status: 'descartado',
       tags: newTags,
-      notes: updatedNotes,
+      ai_notes: updatedAiNotes,
     }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
     if (discardErr) console.error(`[ai_qualify_lead] erro ao descartar lead ${lead.id}:`, discardErr.message)
 
@@ -1421,8 +1422,8 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     hour: '2-digit', minute: '2-digit',
   })
   const noteText = `✅ Qualificado automaticamente via WhatsApp em ${dateStr}.\n\nMensagem original: "${(message_body ?? '').slice(0, 200)}"\nAnálise da IA: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
-  const existingNotes = (lead.notes ?? '').trim()
-  const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+  const existingAiNotes = (lead.ai_notes ?? '').trim()
+  const updatedAiNotes = existingAiNotes ? `${existingAiNotes}\n${noteText}` : noteText
 
   const oldStatus = lead.status
   const newTags = lead.tags.includes('qualificado-ia') ? lead.tags : [...lead.tags, 'qualificado-ia']
@@ -1431,7 +1432,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   const { data: qualified, error: qualifyErr } = await supabase.from('leads').update({
     status: 'qualificado',
     tags: newTags,
-    notes: updatedNotes,
+    ai_notes: updatedAiNotes,
   }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'qualificado').select('id').maybeSingle()
   if (qualifyErr) console.error(`[ai_qualify_lead] erro ao qualificar lead ${lead.id}:`, qualifyErr.message)
 
