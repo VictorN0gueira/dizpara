@@ -1,7 +1,17 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
+import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shared/stripe-payment-gates.ts'
+
+// Tipo concreto do client criado abaixo (createClient(url, key), sem schema
+// genérico). `ReturnType<typeof createClient>` parece equivalente mas NÃO é:
+// createClient tem overloads genéricas e o TS resolve ReturnType usando a
+// última assinatura (a mais genérica), que degrada .from()/.rpc() pra
+// "never" quando o client passa por um parâmetro de função — cada chamada
+// dentro da função vira erro de tipo (confirmado via deno check). Usar o
+// tipo concreto evita a degradação.
+type DbClient = SupabaseClient<any, 'public', 'public', any, any>
 
 const PLAN_LIMITS: Record<string, number> = {
   basico: 200,
@@ -102,7 +112,7 @@ function gracePeriodEnd(): string {
 // Reutilizado em downgrade, cancelamento e pausa de assinatura.
 // WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
 async function disableExcessFlows(
-  supabase: ReturnType<typeof createClient>,
+  supabase: DbClient,
   orgId: string,
   newPlan: string,
 ): Promise<void> {
@@ -157,6 +167,229 @@ async function sendTransactionalEmail(
   } catch (e) {
     console.error(`[stripe-webhook] email ${type} erro:`, e)
   }
+}
+
+// ── Crédito de top-up de qualificações IA ("ai_topup") ──────────────────────
+// Extraído pra ser reutilizável tanto por checkout.session.completed (fluxo
+// síncrono, cartão) quanto por checkout.session.async_payment_succeeded
+// (Pix/boleto confirmados depois). Retorna Response em erro de banco (o
+// caller deve repassá-la pro Stripe pra disparar retry); retorna null em
+// sucesso ou rejeição válida (já logada internamente).
+async function creditAiTopup(
+  supabase: DbClient,
+  orgId: string,
+  session: Stripe.Checkout.Session,
+): Promise<Response | null> {
+  const { data: subAtWebhook } = await supabase
+    .from('subscriptions')
+    .select('status')
+    .eq('org_id', orgId)
+    .single()
+  const statusAtWebhook = subAtWebhook?.status ?? ''
+  if (!statusAtWebhook || !['active', 'past_due'].includes(statusAtWebhook)) {
+    console.warn(`[stripe-webhook] ai_topup rejeitado: status=${statusAtWebhook} org=${orgId}`)
+    return null
+  }
+
+  const priceId = session.metadata?.price_id ?? ''
+  const qualificationsToAdd = AI_TOPUP_PRICE_TO_QUALIFICATIONS[priceId] ?? null
+  if (!qualificationsToAdd) {
+    console.error(`[stripe-webhook] ai_topup priceId desconhecido: ${priceId}`)
+    return null
+  }
+
+  // Rejeita cobranças com valor zero — previne uso de códigos promocionais 100% off
+  if ((session.amount_total ?? 0) <= 0) {
+    console.warn(`[stripe-webhook] ai_topup rejeitado: amount_total=${session.amount_total} org=${orgId}`)
+    return null
+  }
+
+  const { data: rpcResult, error: rpcErr } = await supabase.rpc('add_extra_ai_qualifications', {
+    p_org_id: orgId,
+    p_amount: qualificationsToAdd,
+    p_stripe_session_id: session.id,
+  })
+  if (rpcErr) {
+    console.error('[stripe-webhook] add_extra_ai_qualifications falhou:', rpcErr)
+    await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { price_id: priceId, qualifications: qualificationsToAdd } })
+    return null
+  }
+  const newTotal = (rpcResult as { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0
+  console.log(`[stripe-webhook] ai_topup ${qualificationsToAdd} qualificações creditadas em ${orgId} (total extra: ${newTotal})`)
+
+  const { error: logAiErr } = await supabase.rpc('log_org_event', {
+    p_org_id:      orgId,
+    p_actor_id:    null,
+    p_event_type:  'extra_ai_purchased',
+    p_entity_name: `${qualificationsToAdd} qualificações IA`,
+    p_metadata:    { count: qualificationsToAdd, amount_cents: session.amount_total ?? 0 },
+  })
+  if (logAiErr) console.warn('[stripe-webhook] log extra_ai falhou:', logAiErr.message)
+
+  const amountTotal = (session.amount_total ?? 0) / 100
+  const amountPaidBrl = `R$ ${amountTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+
+  await sendTransactionalEmail('ai_topup_purchase', {
+    org_id: orgId,
+    qualifications_added: qualificationsToAdd,
+    amount_paid_brl: amountPaidBrl,
+    extra_total: newTotal,
+  })
+  return null
+}
+
+// ── Crédito de top-up de leads ("lead_topup") ────────────────────────────────
+// Mesmo motivo de extração que creditAiTopup, acima.
+async function creditLeadTopup(
+  supabase: DbClient,
+  orgId: string,
+  session: Stripe.Checkout.Session,
+): Promise<Response | null> {
+  // Re-valida status da assinatura no momento do webhook.
+  // O status pode ter mudado entre o create-checkout-session (onde o check
+  // foi feito) e agora (o usuario pode ter cancelado no intervalo).
+  const { data: subAtWebhook } = await supabase
+    .from('subscriptions')
+    .select('status')
+    .eq('org_id', orgId)
+    .single()
+  const statusAtWebhook = subAtWebhook?.status ?? ''
+  if (!statusAtWebhook || !['active', 'past_due'].includes(statusAtWebhook)) {
+    console.warn(`[stripe-webhook] topup rejeitado: status da org ${orgId} = '${statusAtWebhook}' no momento do webhook`)
+    return null
+  }
+
+  // Recupera priceId do line_item (vem nos metadados que setamos no create-checkout)
+  const priceId = session.metadata?.price_id ?? ''
+  const leadsToAdd = leadsFromTopupPriceId(priceId)
+  if (!leadsToAdd) {
+    console.error(`[stripe-webhook] topup priceId desconhecido: ${priceId}`)
+    return null
+  }
+
+  // Rejeita cobranças com valor zero — previne uso de códigos promocionais 100% off
+  if ((session.amount_total ?? 0) <= 0) {
+    console.warn(`[stripe-webhook] lead_topup rejeitado: amount_total=${session.amount_total} org=${orgId}`)
+    return null
+  }
+
+  // Audit trail incluso na RPC
+  const { data: newTotal, error: rpcErr } = await supabase.rpc('add_extra_leads', {
+    p_org_id: orgId,
+    p_amount: leadsToAdd,
+    p_stripe_session_id: session.id,
+  })
+  if (rpcErr) {
+    console.error('[stripe-webhook] add_extra_leads falhou:', rpcErr)
+    await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { price_id: priceId, leads: leadsToAdd } })
+    return null
+  }
+  console.log(`[stripe-webhook] topup ${leadsToAdd} leads creditados em ${orgId} (total extra: ${newTotal})`)
+
+  const { error: logLeadsErr } = await supabase.rpc('log_org_event', {
+    p_org_id:      orgId,
+    p_actor_id:    null,
+    p_event_type:  'extra_leads_purchased',
+    p_entity_name: `${leadsToAdd} leads extras`,
+    p_metadata:    { count: leadsToAdd, amount_cents: session.amount_total ?? 0 },
+  })
+  if (logLeadsErr) console.warn('[stripe-webhook] log extra_leads falhou:', logLeadsErr.message)
+
+  // Email de confirmacao
+  const amountTotal = (session.amount_total ?? 0) / 100
+  const amountPaidBrl = `R$ ${amountTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+
+  // Pega o fim do ciclo atual da org pra incluir no email
+  const { data: org } = await supabase
+    .from('organizations')
+    .select('leads_cycle_start')
+    .eq('id', orgId)
+    .single()
+  const cycleEnd = org?.leads_cycle_start
+    ? new Date(new Date(org.leads_cycle_start).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+    : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+
+  await sendTransactionalEmail('topup_purchase', {
+    org_id: orgId,
+    leads_added: leadsToAdd,
+    amount_paid_brl: amountPaidBrl,
+    cycle_end_date: cycleEnd,
+  })
+  return null
+}
+
+// ── Ativação de assinatura a partir de um Checkout Session já pago ──────────
+// Chamada por checkout.session.completed (payment_status já 'paid' no
+// momento síncrono) e por checkout.session.async_payment_succeeded (Pix/
+// boleto confirmados depois — o mesmo Checkout Session é reentregue quando
+// o pagamento efetivamente cai). Retorna Response em erro de banco (repassar
+// pro Stripe); null em sucesso ou quando a subscription no Stripe ainda não
+// está num status utilizável.
+async function activateSubscriptionFromCheckoutSession(
+  supabase: DbClient,
+  stripe: Stripe,
+  session: Stripe.Checkout.Session,
+  orgId: string,
+): Promise<Response | null> {
+  const customerId = session.customer as string
+  const subscriptionId = session.subscription as string
+
+  const sub = await stripe.subscriptions.retrieve(subscriptionId)
+  const priceId = sub.items.data[0]?.price.id
+  const plan = planFromPriceId(priceId)
+  if (!plan) {
+    console.error(`[stripe-webhook] activateSubscriptionFromCheckoutSession: priceId desconhecido '${priceId}' — subscription nao ativada`)
+    return null
+  }
+
+  // Só concede acesso pago quando a assinatura no Stripe está de fato usável.
+  // payment_status='paid' não implica sub.status='active' — pode já ter sido
+  // cancelada/incompleta por outro motivo entre a criação e a confirmação.
+  if (!isActivatableSubscriptionStatus(sub.status)) {
+    console.warn(`[stripe-webhook] activateSubscriptionFromCheckoutSession: sub.status='${sub.status}' — subscription nao ativada para org ${orgId}`)
+    return null
+  }
+
+  const { error: subErr } = await supabase.from('subscriptions').upsert({
+    org_id: orgId,
+    stripe_customer_id: customerId,
+    stripe_subscription_id: subscriptionId,
+    status: sub.status,
+    plan,
+    current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+    grace_period_end: null,
+    cancel_at_period_end: sub.cancel_at_period_end,
+  }, { onConflict: 'org_id' })
+  if (subErr) {
+    console.error('[stripe-webhook] Falha ao upsert subscription:', subErr)
+    return new Response('Database error', { status: 500 })
+  }
+
+  const { error: logPlanErr } = await supabase.rpc('log_org_event', {
+    p_org_id:      orgId,
+    p_actor_id:    null,
+    p_event_type:  'plan_purchased',
+    p_entity_name: `Plano ${plan}`,
+    p_metadata:    { plan, amount_cents: session.amount_total ?? 0 },
+  })
+  if (logPlanErr) console.warn('[stripe-webhook] log plan_purchased falhou:', logPlanErr.message)
+
+  const { error: orgErr } = await supabase.from('organizations').update({
+    plan,
+    leads_limit: PLAN_LIMITS[plan],
+  }).eq('id', orgId)
+  if (orgErr) {
+    console.error('[stripe-webhook] Falha ao atualizar organization:', orgErr)
+    return new Response('Database error', { status: 500 })
+  }
+
+  await sendTransactionalEmail('purchase', {
+    org_id: orgId,
+    plan,
+    current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+  })
+
+  return null
 }
 
 Deno.serve(async (req) => {
@@ -240,201 +473,97 @@ Deno.serve(async (req) => {
         }
       }
 
+      // Pix/boleto ficam com payment_status='unpaid' até a confirmação chegar
+      // de forma assíncrona (o boleto foi só GERADO, não pago ainda). Ativar
+      // plano/creditar top-up aqui sem essa checagem liberava o produto antes
+      // do pagamento cair — e nunca revogava se ele nunca caísse.
+      // checkout.session.async_payment_succeeded (abaixo) processa quando (e
+      // se) o pagamento efetivamente for confirmado; async_payment_failed
+      // trata a expiração/recusa.
+      if (!isCheckoutSessionPaid(session.payment_status)) {
+        console.log(`[stripe-webhook] checkout.session.completed: payment_status='${session.payment_status}' (pagamento assíncrono pendente) — org ${orgId} aguardando confirmação`)
+        break
+      }
+
       // Bifurcacao: mode='payment' = topup avulso (leads ou IA), mode='subscription' = plano.
       if (session.mode === 'payment') {
         const purpose = session.metadata?.purpose
-
-        // ── TOP-UP DE QUALIFICAÇÕES IA ──────────────────────────────────────────
         if (purpose === 'ai_topup') {
-          const { data: subAtWebhook } = await supabase
-            .from('subscriptions')
-            .select('status')
-            .eq('org_id', orgId)
-            .single()
-          const statusAtWebhook = subAtWebhook?.status ?? ''
-          if (!statusAtWebhook || !['active', 'past_due'].includes(statusAtWebhook)) {
-            console.warn(`[stripe-webhook] ai_topup rejeitado: status=${statusAtWebhook} org=${orgId}`)
-            break
-          }
-
-          const priceId = session.metadata?.price_id ?? ''
-          const qualificationsToAdd = AI_TOPUP_PRICE_TO_QUALIFICATIONS[priceId] ?? null
-          if (!qualificationsToAdd) {
-            console.error(`[stripe-webhook] ai_topup priceId desconhecido: ${priceId}`)
-            break
-          }
-
-          // Rejeita cobranças com valor zero — previne uso de códigos promocionais 100% off
-          if ((session.amount_total ?? 0) <= 0) {
-            console.warn(`[stripe-webhook] ai_topup rejeitado: amount_total=${session.amount_total} org=${orgId}`)
-            break
-          }
-
-          const { data: rpcResult, error: rpcErr } = await supabase.rpc('add_extra_ai_qualifications', {
-            p_org_id: orgId,
-            p_amount: qualificationsToAdd,
-            p_stripe_session_id: session.id,
-          })
-          if (rpcErr) {
-            console.error('[stripe-webhook] add_extra_ai_qualifications falhou:', rpcErr)
-            await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { event_type: event.type, price_id: priceId, qualifications: qualificationsToAdd } })
-            break
-          }
-          const newTotal = (rpcResult as { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0
-          console.log(`[stripe-webhook] ai_topup ${qualificationsToAdd} qualificações creditadas em ${orgId} (total extra: ${newTotal})`)
-
-          const { error: logAiErr } = await supabase.rpc('log_org_event', {
-            p_org_id:      orgId,
-            p_actor_id:    null,
-            p_event_type:  'extra_ai_purchased',
-            p_entity_name: `${qualificationsToAdd} qualificações IA`,
-            p_metadata:    { count: qualificationsToAdd, amount_cents: session.amount_total ?? 0 },
-          })
-          if (logAiErr) console.warn('[stripe-webhook] log extra_ai falhou:', logAiErr.message)
-
-          const amountTotal = (session.amount_total ?? 0) / 100
-          const amountPaidBrl = `R$ ${amountTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-
-          await sendTransactionalEmail('ai_topup_purchase', {
-            org_id: orgId,
-            qualifications_added: qualificationsToAdd,
-            amount_paid_brl: amountPaidBrl,
-            extra_total: newTotal,
-          })
-          break
+          const activationError = await creditAiTopup(supabase, orgId, session)
+          if (activationError) return activationError
+        } else if (purpose === 'lead_topup') {
+          const activationError = await creditLeadTopup(supabase, orgId, session)
+          if (activationError) return activationError
         }
-
-        // ── TOP-UP DE LEADS — credita extra_leads na organizacao ────────────────
-        if (purpose !== 'lead_topup') break
-
-        // Re-valida status da assinatura no momento do webhook.
-        // O status pode ter mudado entre o create-checkout-session (onde o check
-        // foi feito) e agora (o usuario pode ter cancelado no intervalo).
-        const { data: subAtWebhook } = await supabase
-          .from('subscriptions')
-          .select('status')
-          .eq('org_id', orgId)
-          .single()
-        const statusAtWebhook = subAtWebhook?.status ?? ''
-        if (!statusAtWebhook || !['active', 'past_due'].includes(statusAtWebhook)) {
-          console.warn(`[stripe-webhook] topup rejeitado: status da org ${orgId} = '${statusAtWebhook}' no momento do webhook`)
-          break
-        }
-
-        // Recupera priceId do line_item (vem nos metadados que setamos no create-checkout)
-        const priceId = session.metadata?.price_id ?? ''
-        const leadsToAdd = leadsFromTopupPriceId(priceId)
-        if (!leadsToAdd) {
-          console.error(`[stripe-webhook] topup priceId desconhecido: ${priceId}`)
-          break
-        }
-
-        // Rejeita cobranças com valor zero — previne uso de códigos promocionais 100% off
-        if ((session.amount_total ?? 0) <= 0) {
-          console.warn(`[stripe-webhook] lead_topup rejeitado: amount_total=${session.amount_total} org=${orgId}`)
-          break
-        }
-
-        // Audit trail incluso na RPC
-        const { data: newTotal, error: rpcErr } = await supabase.rpc('add_extra_leads', {
-          p_org_id: orgId,
-          p_amount: leadsToAdd,
-          p_stripe_session_id: session.id,
-        })
-        if (rpcErr) {
-          console.error('[stripe-webhook] add_extra_leads falhou:', rpcErr)
-          await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { event_type: event.type, price_id: priceId, leads: leadsToAdd } })
-          break
-        }
-        console.log(`[stripe-webhook] topup ${leadsToAdd} leads creditados em ${orgId} (total extra: ${newTotal})`)
-
-        const { error: logLeadsErr } = await supabase.rpc('log_org_event', {
-          p_org_id:      orgId,
-          p_actor_id:    null,
-          p_event_type:  'extra_leads_purchased',
-          p_entity_name: `${leadsToAdd} leads extras`,
-          p_metadata:    { count: leadsToAdd, amount_cents: session.amount_total ?? 0 },
-        })
-        if (logLeadsErr) console.warn('[stripe-webhook] log extra_leads falhou:', logLeadsErr.message)
-
-        // Email de confirmacao
-        const amountTotal = (session.amount_total ?? 0) / 100
-        const amountPaidBrl = `R$ ${amountTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-
-        // Pega o fim do ciclo atual da org pra incluir no email
-        const { data: org } = await supabase
-          .from('organizations')
-          .select('leads_cycle_start')
-          .eq('id', orgId)
-          .single()
-        const cycleEnd = org?.leads_cycle_start
-          ? new Date(new Date(org.leads_cycle_start).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
-          : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
-
-        await sendTransactionalEmail('topup_purchase', {
-          org_id: orgId,
-          leads_added: leadsToAdd,
-          amount_paid_brl: amountPaidBrl,
-          cycle_end_date: cycleEnd,
-        })
-
         break
       }
 
       // CASO PADRAO: assinatura recorrente
       if (session.mode !== 'subscription') break
 
-      const customerId = session.customer as string
-      const subscriptionId = session.subscription as string
+      {
+        const activationError = await activateSubscriptionFromCheckoutSession(supabase, stripe, session, orgId)
+        if (activationError) return activationError
+      }
 
-      const sub = await stripe.subscriptions.retrieve(subscriptionId)
-      const priceId = sub.items.data[0]?.price.id
-      const plan = planFromPriceId(priceId)
-      if (!plan) {
-        console.error(`[stripe-webhook] checkout.session.completed: priceId desconhecido '${priceId}' — subscription nao ativada`)
+      break
+    }
+
+    // ── PAGAMENTO ASSÍNCRONO CONFIRMADO (Pix, boleto) ───────────────────────────
+    // O Checkout Session chega aqui já com payment_status='paid'. Faz a mesma
+    // validação de org_id de checkout.session.completed (não reaproveita o
+    // break do case anterior — cada case do switch começa do zero).
+    case 'checkout.session.async_payment_succeeded': {
+      const session = event.data.object as Stripe.Checkout.Session
+      const orgId = session.metadata?.org_id
+      if (!orgId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) {
+        console.error(`[stripe-webhook] checkout.session.async_payment_succeeded: org_id inválido '${orgId ?? 'null'}'`)
+        break
+      }
+      // Cross-check: customer existente no banco deve pertencer à mesma org do metadata
+      // (mesma defesa de checkout.session.completed — cada case do switch é isolado)
+      {
+        const customerId = session.customer as string
+        if (customerId) {
+          const { data: existingSub } = await supabase
+            .from('subscriptions')
+            .select('org_id')
+            .eq('stripe_customer_id', customerId)
+            .maybeSingle()
+          if (existingSub && existingSub.org_id !== orgId) {
+            console.error(`[stripe-webhook] SECURITY org_id mismatch: metadata=${orgId} banco=${existingSub.org_id} customer=${customerId}`)
+            break
+          }
+        }
+      }
+
+      if (session.mode === 'payment') {
+        const purpose = session.metadata?.purpose
+        if (purpose === 'ai_topup') {
+          const activationError = await creditAiTopup(supabase, orgId, session)
+          if (activationError) return activationError
+        } else if (purpose === 'lead_topup') {
+          const activationError = await creditLeadTopup(supabase, orgId, session)
+          if (activationError) return activationError
+        }
         break
       }
 
-      const { error: subErr } = await supabase.from('subscriptions').upsert({
-        org_id: orgId,
-        stripe_customer_id: customerId,
-        stripe_subscription_id: subscriptionId,
-        status: 'active',
-        plan,
-        current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
-        grace_period_end: null,
-        cancel_at_period_end: sub.cancel_at_period_end,
-      }, { onConflict: 'org_id' })
-      if (subErr) {
-        console.error('[stripe-webhook] Falha ao upsert subscription:', subErr)
-        return new Response('Database error', { status: 500 })
-      }
+      if (session.mode !== 'subscription') break
 
-      const { error: logPlanErr } = await supabase.rpc('log_org_event', {
-        p_org_id:      orgId,
-        p_actor_id:    null,
-        p_event_type:  'plan_purchased',
-        p_entity_name: `Plano ${plan}`,
-        p_metadata:    { plan, amount_cents: session.amount_total ?? 0 },
-      })
-      if (logPlanErr) console.warn('[stripe-webhook] log plan_purchased falhou:', logPlanErr.message)
+      const activationError = await activateSubscriptionFromCheckoutSession(supabase, stripe, session, orgId)
+      if (activationError) return activationError
+      break
+    }
 
-      const { error: orgErr } = await supabase.from('organizations').update({
-        plan,
-        leads_limit: PLAN_LIMITS[plan],
-      }).eq('id', orgId)
-      if (orgErr) {
-        console.error('[stripe-webhook] Falha ao atualizar organization:', orgErr)
-        return new Response('Database error', { status: 500 })
-      }
-
-      // Email de boas-vindas / compra confirmada
-      await sendTransactionalEmail('purchase', {
-        org_id: orgId,
-        plan,
-        current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
-      })
-
+    // ── PAGAMENTO ASSÍNCRONO FALHOU (Pix expirou, boleto não pago) ──────────────
+    // Nada a revogar — checkout.session.completed nunca ativou/creditou nada
+    // pra essa session (payment_status não era 'paid'). Só loga pra
+    // auditoria; o cliente já vê o cancelamento pelo próprio Stripe Checkout.
+    case 'checkout.session.async_payment_failed': {
+      const session = event.data.object as Stripe.Checkout.Session
+      const orgId = session.metadata?.org_id ?? 'desconhecido'
+      console.warn(`[stripe-webhook] checkout.session.async_payment_failed: pagamento assíncrono falhou/expirou (org ${orgId}, session ${session.id})`)
       break
     }
 
