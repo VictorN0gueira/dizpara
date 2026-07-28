@@ -75,3 +75,21 @@ export function interpolateMessageBody(
   const bodyRaw = interpolateVars(rawBody, lead, isGroup, now)
   return bodyRaw.length > MAX_BODY_CHARS ? bodyRaw.slice(0, MAX_BODY_CHARS) + TRUNCATION_SUFFIX : bodyRaw
 }
+
+// Fase 3.4 da auditoria completa (2026-07-28): legítimo interesse (Art. 7º
+// IX, base legal usada pra campanhas de WhatsApp — ver Blog.tsx) exige
+// direito de oposição facilitado (Art. 18 §2), e nenhuma mensagem avisava
+// como parar de receber — o detector de opt-out (_shared/optOutDetection.ts)
+// já reconhece "pare"/"parar" como pedido de alta confiança, mas o
+// destinatário não tinha como saber disso. "PARAR" (não "sair") por ser a
+// palavra que o Blog já promete publicamente E que bate com uma entrada
+// standalone da lista de ALTA_CONFIANCA (uma resposta só "sair" não bateria
+// com a frase completa "sair da lista" ali).
+//
+// Nunca aplicado a grupo — grupo não tem opt-out individual (o webhook
+// descarta mensagem de grupo antes de checar qualquer sinal de opt-out).
+const OPT_OUT_FOOTER = '\n\n_Para não receber mais mensagens, responda PARAR._'
+
+export function appendOptOutFooter(body: string, isGroup: boolean): string {
+  return isGroup ? body : `${body}${OPT_OUT_FOOTER}`
+}

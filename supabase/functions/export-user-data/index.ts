@@ -86,6 +86,23 @@ Deno.serve(async (req) => {
 
     const orgId = profile.org_id
 
+    // Limite de exportações — sem isso, uma conta owner/admin comprometida
+    // (ou vazada) podia raspar a base inteira da org repetidamente sem
+    // nenhum limite. 5 exports/24h é generoso pro uso legítimo (autoatendimento
+    // ocasional) e contém o caso patológico. Escopo por org, não por usuário —
+    // dois admins da mesma org compartilham a mesma cota.
+    const { data: exportRateOk } = await adminClient.rpc('check_rate_limit', {
+      p_key: `export-user-data:${orgId}`,
+      p_max: 5,
+      p_window_seconds: 86400,
+    })
+    if (exportRateOk === false) {
+      return new Response(JSON.stringify({ error: 'Limite de exportações atingido. Tente novamente em algumas horas.' }), {
+        status: 429,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
     // 2. Dados da organização (sem campos sensíveis de billing)
     const { data: org } = await adminClient
       .from('organizations')

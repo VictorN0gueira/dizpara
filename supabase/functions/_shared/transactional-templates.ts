@@ -505,6 +505,39 @@ export function accountDeletionTemplate(opts: {
   }
 }
 
+// ─── CONFIRMAÇÃO DE SOLICITAÇÃO LGPD (data-subject-request) ─────────
+// Destinatário aqui não é necessariamente cliente de nenhuma org — pode ser
+// um lead capturado por qualquer cliente DizPara solicitando a própria
+// exclusão (LGPD Art. 18, IV). send-transactional-email trata esse tipo sem
+// exigir org_id (ver index.ts).
+export function dataSubjectConfirmationTemplate(opts: {
+  confirmUrl: string
+}): { subject: string; html: string } {
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Recebemos sua solicitação de exclusão de dados pessoais (LGPD Art. 18, IV).
+    </p>
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Para confirmar e iniciar a remoção dos seus dados de todas as listas dos clientes DizPara, clique no botão abaixo.
+    </p>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Este link expira em 1 hora. Se você não fez essa solicitação, ignore este e-mail — nenhuma ação será tomada.
+    </p>
+  `
+
+  return {
+    subject: 'Confirme a exclusão dos seus dados — DizPara',
+    html: wrap({
+      preheader: 'Confirme a exclusão dos seus dados pessoais das listas DizPara.',
+      heading: 'Confirmar exclusão de dados',
+      bodyHtml: body,
+      ctaLabel: 'Confirmar exclusão de dados',
+      ctaUrl: opts.confirmUrl,
+      accent: 'red',
+    }),
+  }
+}
+
 // ─── 5. AVISO DE LIMPEZA DE DADOS (3 dias antes) ─────────────────────
 export function cleanupWarningTemplate(opts: {
   userName: string

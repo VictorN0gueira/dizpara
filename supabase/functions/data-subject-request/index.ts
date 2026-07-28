@@ -142,18 +142,12 @@ async function handlePost(req: Request): Promise<Response> {
   // Monta link de confirmação
   const confirmUrl = `${PUBLIC_API_URL}/functions/v1/data-subject-request?token=${token}`
 
-  // Envia e-mail de confirmação via send-transactional-email — usa o template
-  // genérico de notificação. Se o envio falhar, log + retorna erro ao usuário
-  // (neste caso o titular precisa saber que não receberá o link).
-  const emailBody = JSON.stringify({
-    type: 'data_subject_confirmation',
-    email,
-    confirm_url: confirmUrl,
-  })
-
-  // Chama send-email diretamente pois send-transactional-email requer org_id.
-  // O e-mail é enviado para o próprio titular (não associado a nenhuma org).
-  const emailRes = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+  // send-email é 100% orientado a campanha (exige campaign_id — retornava
+  // 400 aqui, o que fazia ESTE endpoint sempre responder 500). Usa
+  // send-transactional-email (tipo data_subject_confirmation, adicionado
+  // pra dispensar org_id — o titular não é necessariamente cliente de
+  // nenhuma org).
+  const emailRes = await fetch(`${SUPABASE_URL}/functions/v1/send-transactional-email`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${SERVICE_KEY}`,
@@ -161,16 +155,9 @@ async function handlePost(req: Request): Promise<Response> {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      to: email,
-      subject: 'Confirme a exclusão dos seus dados — DizPara',
-      html: `
-        <p>Recebemos sua solicitação de exclusão de dados pessoais (LGPD Art. 18, IV).</p>
-        <p>Para confirmar e iniciar a remoção dos seus dados de todas as listas, clique no link abaixo:</p>
-        <p><a href="${confirmUrl}" style="color:#008BFE">Confirmar exclusão de dados</a></p>
-        <p>Este link expira em 1 hora. Se você não fez essa solicitação, ignore este e-mail.</p>
-        <hr>
-        <p style="font-size:12px;color:#888">DizPara — Tratamento de dados conforme a LGPD.</p>
-      `,
+      type: 'data_subject_confirmation',
+      to_email: email,
+      confirm_url: confirmUrl,
     }),
   })
 
@@ -227,43 +214,57 @@ async function handleGet(req: Request, url: URL): Promise<Response> {
 
   const email: string = request.email
 
-  // Anonimiza o lead em TODAS as organizações.
-  // Preferimos anonimização a deleção para preservar integridade referencial
-  // (campaign_recipients, leads_score_log, etc. referenciam leads.id).
-  // Campos pessoais são substituídos por valores neutros; o registro
-  // permanece como linha fantasma sem dados identificáveis.
-  const { error: updateErr } = await adminClient
+  // Anonimiza o lead em TODAS as organizações onde aparecer, uma de cada vez,
+  // via erase_lead_data() (086_lgpd_lead_erasure.sql, corrigida na Fase 3.3) —
+  // fonte única de anonimização, mesma usada por qualquer erasure futura
+  // disparada de dentro do produto. Preferimos anonimização a deleção para
+  // preservar integridade referencial (campaign_recipients, leads_score_log,
+  // etc. referenciam leads.id).
+  const { data: matchingLeads, error: findErr } = await adminClient
     .from('leads')
-    .update({
-      name: '[removido]',
-      email: null,
-      phone: null,
-      company: null,
-      linkedin_url: null,
-      website: null,
-      custom_data: null,
-      custom_data_raw: null,
-      notes: null,
-      avatar_url: null,
-      // Marca o status para que triggers não reprocessem este lead
-      status: 'descadastrado',
-      tags: [],
-      updated_at: new Date().toISOString(),
-    })
+    .select('id, org_id')
     .eq('email', email)
 
-  if (updateErr) {
-    console.error('[data-subject-request] erro ao anonimizar leads:', updateErr.message)
+  if (findErr) {
+    console.error('[data-subject-request] erro ao buscar leads:', findErr.message)
+    await adminClient.from('data_subject_requests').update({
+      processed: true, processed_at: new Date().toISOString(), error: findErr.message,
+    }).eq('id', request.id)
     return htmlResponse(errorPage('Erro interno ao processar a exclusão. Tente novamente.'), 500)
   }
 
-  // Marca a solicitação como processada para impedir reprocessamento
-  await adminClient
-    .from('data_subject_requests')
-    .update({ processed: true, processed_at: new Date().toISOString() })
-    .eq('id', request.id)
+  let erasedCount = 0
+  const rpcErrors: string[] = []
+  for (const lead of matchingLeads ?? []) {
+    const { data: result, error: rpcErr } = await adminClient.rpc('erase_lead_data', {
+      p_lead_id: lead.id,
+      p_requesting_org_id: lead.org_id,
+    })
+    if (rpcErr) {
+      // Erro de infra (RPC não executou) — falha real, registrada abaixo.
+      rpcErrors.push(`${lead.id}: ${rpcErr.message}`)
+      continue
+    }
+    // ok:false é esperado (lead já apagado antes) — não é falha, só no-op.
+    if ((result as { ok?: boolean } | null)?.ok) erasedCount++
+  }
 
-  console.log(`[data-subject-request] dados anonimizados para: ${email.slice(0, 3)}***`)
+  // Marca a solicitação como processada SEMPRE — sucesso ou falha — pra nunca
+  // mais deixar um token "nem processado, sem rastro do que aconteceu"
+  // (achado real da Fase 3.1: o fluxo anterior falhava em 100% das chamadas
+  // e o token ficava processed=false pra sempre, indistinguível de "usuário
+  // nunca clicou").
+  await adminClient.from('data_subject_requests').update({
+    processed: true,
+    processed_at: new Date().toISOString(),
+    leads_erased_count: erasedCount,
+    error: rpcErrors.length > 0 ? rpcErrors.join('; ').slice(0, 2000) : null,
+  }).eq('id', request.id)
+
+  if (rpcErrors.length > 0) {
+    console.error(`[data-subject-request] falha ao anonimizar ${rpcErrors.length} lead(s) para ${email.slice(0, 3)}***:`, rpcErrors.join('; '))
+  }
+  console.log(`[data-subject-request] ${erasedCount} lead(s) anonimizados para: ${email.slice(0, 3)}***`)
 
   return htmlResponse(confirmationPage(email))
 }

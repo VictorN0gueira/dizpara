@@ -5,7 +5,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
 import { resolveSpintax } from '../_shared/spintax.ts'
-import { interpolateMessageBody } from '../_shared/message-vars.ts'
+import { interpolateMessageBody, appendOptOutFooter } from '../_shared/message-vars.ts'
 import { jitterDailyCap } from '../_shared/cap-jitter.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
@@ -1182,7 +1182,7 @@ Deno.serve(async (req) => {
           // Interpolação + truncamento extraídos pra _shared/message-vars.ts (Fase 5 da
           // feature de interativas) — mesma lógica, agora compartilhada com o loop
           // single-instance/legacy abaixo em vez de duplicada byte a byte.
-          const body = interpolateMessageBody(rawBody, isGroupMulti ? null : lead, isGroupMulti, now)
+          const body = appendOptOutFooter(interpolateMessageBody(rawBody, isGroupMulti ? null : lead, isGroupMulti, now), isGroupMulti)
 
           // "@all" — mentionsEveryOne é campo nativo da Evolution API (DTO Metadata,
           // base de sendText/sendMedia) que marca/notifica todos os participantes
@@ -1970,7 +1970,7 @@ Deno.serve(async (req) => {
       // Interpolação + truncamento extraídos pra _shared/message-vars.ts (Fase 5 da
       // feature de interativas) — mesma lógica do loop multi-instância acima,
       // agora compartilhada em vez de duplicada byte a byte.
-      const body = interpolateMessageBody(rawBody, isGroupLegacy ? null : lead, isGroupLegacy, now)
+      const body = appendOptOutFooter(interpolateMessageBody(rawBody, isGroupLegacy ? null : lead, isGroupLegacy, now), isGroupLegacy)
 
       // "@all" — ver comentário equivalente no modo multi-instância acima.
       const shouldMentionAllLegacy = isGroupLegacy && (campaign as Record<string, unknown>).mention_all_groups === true

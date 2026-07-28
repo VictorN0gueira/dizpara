@@ -25,6 +25,7 @@ import {
   leadStorageExhaustedTemplate,
   accountSuspendedTemplate,
   accountReactivatedTemplate,
+  dataSubjectConfirmationTemplate,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -45,7 +46,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'lead_storage_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'lead_storage_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated' | 'data_subject_confirmation'
 
 interface Payload {
   type: EmailType
@@ -82,6 +83,8 @@ interface Payload {
   user_name?: string
   // account_suspended specific
   reason?: string
+  // data_subject_confirmation specific
+  confirm_url?: string
 }
 
 Deno.serve(async (req) => {
@@ -106,11 +109,16 @@ Deno.serve(async (req) => {
   }
 
   const { type, org_id } = body
-  if (!type || !org_id) {
+  // data_subject_confirmation não tem org_id — quem solicita a exclusão
+  // (LGPD Art. 18, IV) é um lead, não necessariamente cliente de nenhuma org.
+  if (!type || (!org_id && type !== 'data_subject_confirmation')) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated', 'data_subject_confirmation'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
+  }
+  if (type === 'data_subject_confirmation' && !body.to_email) {
+    return jsonResponse({ error: 'data_subject_confirmation requer to_email' }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
     console.error('[send-transactional-email] SMTP secrets nao configurados')
@@ -153,9 +161,11 @@ Deno.serve(async (req) => {
   }
 
   // Resolve dados do plano se nao vieram no payload (so pra tipos que usam plano).
+  // data_subject_confirmation nao tem org_id (nem faz sentido buscar plano —
+  // o destinatario pode nem ser cliente de nenhuma org).
   let plan = body.plan
   let currentPeriodEnd = body.current_period_end
-  if ((!plan || !currentPeriodEnd) && type !== 'account_deletion') {
+  if ((!plan || !currentPeriodEnd) && type !== 'account_deletion' && type !== 'data_subject_confirmation') {
     const { data: sub } = await supabase
       .from('subscriptions')
       .select('plan, current_period_end')
@@ -263,6 +273,12 @@ Deno.serve(async (req) => {
       break
     case 'account_reactivated':
       rendered = accountReactivatedTemplate({ userName })
+      break
+    case 'data_subject_confirmation':
+      if (!body.confirm_url) {
+        return jsonResponse({ error: 'data_subject_confirmation requer confirm_url' }, 400)
+      }
+      rendered = dataSubjectConfirmationTemplate({ confirmUrl: body.confirm_url })
       break
   }
 
