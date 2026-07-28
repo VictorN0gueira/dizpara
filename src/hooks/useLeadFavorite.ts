@@ -1,55 +1,60 @@
-import { useQueryClient } from '@tanstack/react-query'
-import type { InfiniteData } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
-import type { DbLead } from '@/types/database'
+import { useAuth } from '@/contexts/AuthContext'
 
-type ColPage = { leads: DbLead[]; total: number }
-type ColData = InfiniteData<ColPage>
+// Fase 9 da auditoria: até aqui, este hook lia/escrevia `lead.is_favorite`
+// (coluna em `leads`) — mas a migration 152 moveu favoritos pra uma tabela
+// per-user (`lead_favorites`), sem nunca mais tocar essa coluna. Um lead
+// favoritado depois da 152 aparecia com a estrela apagada no Pipeline, e
+// clicar pra "favoritar" na verdade desfavoritava (o RPC via EXISTS real).
+// Reusa o mesmo cache ['user-lead-favorites', userId] de Leads.tsx/Sidebar.tsx.
+type UserFav = { leadId: string; createdAt: string }
 
 export function useLeadFavorite() {
   const qc = useQueryClient()
+  const { user } = useAuth()
 
-  async function toggleFavorite(lead: DbLead) {
-    const newFav = !lead.is_favorite
+  const { data: userFavData } = useQuery<UserFav[]>({
+    queryKey: ['user-lead-favorites', user?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('lead_favorites')
+        .select('lead_id, created_at')
+        .order('created_at', { ascending: false })
+      return ((data as { lead_id: string; created_at: string }[] | null) ?? []).map(r => ({ leadId: r.lead_id, createdAt: r.created_at }))
+    },
+    staleTime: 30_000,
+    enabled: !!user?.id,
+  })
+  const favSet = useMemo(() => new Set(userFavData?.map(f => f.leadId) ?? []), [userFavData])
 
-    // Otimismo: cards do kanban desktop (infinite query)
-    qc.setQueriesData<ColData>(
-      { queryKey: ['pipeline'], type: 'active' },
-      old => {
-        if (!old) return old
-        return {
-          ...old,
-          pages: old.pages.map(p => ({
-            ...p,
-            leads: p.leads.map(l => l.id === lead.id ? { ...l, is_favorite: newFav } : l),
-          })),
-        }
-      }
-    )
+  function isFavorited(leadId: string): boolean {
+    return favSet.has(leadId)
+  }
 
-    // Otimismo: lista do kanban mobile (query simples, sem paginação)
-    qc.setQueriesData<DbLead[]>(
-      { queryKey: ['pipeline-mobile'], type: 'active' },
-      old => old?.map(l => l.id === lead.id ? { ...l, is_favorite: newFav } : l)
-    )
+  async function toggleFavorite(leadId: string) {
+    const wasFav = favSet.has(leadId)
 
-    // Otimismo: badge "Favoritos" na sidebar
-    qc.setQueryData<number>(['leads-favorites-count', lead.org_id], old =>
-      typeof old === 'number' ? Math.max(0, newFav ? old + 1 : old - 1) : old
+    await qc.cancelQueries({ queryKey: ['user-lead-favorites', user?.id] })
+    const prevFavs = qc.getQueryData<UserFav[]>(['user-lead-favorites', user?.id]) ?? []
+    qc.setQueryData<UserFav[]>(
+      ['user-lead-favorites', user?.id],
+      wasFav
+        ? prevFavs.filter(f => f.leadId !== leadId)
+        : [{ leadId, createdAt: new Date().toISOString() }, ...prevFavs],
     )
 
     try {
-      const { error } = await supabase.rpc('toggle_lead_favorite', { p_lead_id: lead.id })
+      const { error } = await supabase.rpc('toggle_lead_favorite', { p_lead_id: leadId })
       if (error) throw error
-      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
+      qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
     } catch {
-      qc.invalidateQueries({ queryKey: ['pipeline'] })
-      qc.invalidateQueries({ queryKey: ['pipeline-mobile'] })
-      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
+      qc.setQueryData(['user-lead-favorites', user?.id], prevFavs)
       toast.error('Erro ao atualizar favorito')
     }
   }
 
-  return { toggleFavorite }
+  return { isFavorited, toggleFavorite }
 }

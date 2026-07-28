@@ -2801,7 +2801,10 @@ export function CampaignCreateModal({
                                 })
                                 setSelectedLeads(new Set(filtered))
                               } catch {
-                                // ignore
+                                // Fase 9 da auditoria: erro engolido em silêncio deixava
+                                // "0 leads selecionados" indistinguível de uma Smart List
+                                // vazia de verdade.
+                                setError('Não foi possível carregar os leads desta Smart List. Tente novamente.')
                               } finally {
                                 setSmartListLoading(false)
                               }

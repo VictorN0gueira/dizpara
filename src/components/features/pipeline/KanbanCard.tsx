@@ -18,7 +18,8 @@ interface KanbanCardProps {
 }
 
 export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, assignedMember = null, isSelected = false, onSelect }: KanbanCardProps) {
-  const { toggleFavorite } = useLeadFavorite()
+  const { isFavorited, toggleFavorite } = useLeadFavorite()
+  const favorited = isFavorited(lead.id)
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
     data: { lead },
@@ -26,7 +27,7 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, as
 
   function handleFavToggle(e: React.MouseEvent) {
     e.stopPropagation()
-    toggleFavorite(lead)
+    toggleFavorite(lead.id)
   }
 
   // Ghost: estrutura esqueleto que acompanha a altura real do card
@@ -94,12 +95,12 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, as
             onClick={handleFavToggle}
             onPointerDown={e => e.stopPropagation()}
             className="p-0.5 rounded hover:bg-muted transition-colors"
-            aria-label={lead.is_favorite ? 'Remover favorito' : 'Marcar favorito'}
+            aria-label={favorited ? 'Remover favorito' : 'Marcar favorito'}
           >
             <Star
               size={12}
-              weight={lead.is_favorite ? 'fill' : 'regular'}
-              className={lead.is_favorite ? 'text-amber-400' : 'text-muted-foreground hover:text-amber-400'}
+              weight={favorited ? 'fill' : 'regular'}
+              className={favorited ? 'text-amber-400' : 'text-muted-foreground hover:text-amber-400'}
             />
           </button>
         </div>

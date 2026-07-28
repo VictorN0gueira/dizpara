@@ -61,9 +61,21 @@ function escapeLike(v: string): string {
   return v.replace(/[%_\\]/g, c => '\\' + c)
 }
 
+// Fase 9 da auditoria: a regra "Favorito" filtrava leads.is_favorite — coluna
+// morta desde a migration 152 (favoritos moveram pra lead_favorites,
+// por-usuário). RLS de lead_favorites já escopa pro usuário atual, então não
+// precisa passar user_id explícito. Só busca se a lista de regras de fato
+// usa is_favorite — evita uma query extra no caso comum.
+async function fetchFavoriteIdsIfNeeded(rules: SmartListRule[]): Promise<string[] | null> {
+  if (!rules.some(r => r.field === 'is_favorite')) return null
+  const { data } = await supabase.from('lead_favorites').select('lead_id')
+  return ((data ?? []) as { lead_id: string }[]).map(r => r.lead_id)
+}
+
 function applyFilters(
   query: ReturnType<typeof supabase['from']>,
   rules: SmartListRule[],
+  favIds: string[] | null = null,
 ): ReturnType<typeof supabase['from']> {
   // Mesmo motivo de src/lib/leadFilters.ts: o tipo do builder encadeado do
   // Supabase muda a cada .eq()/.ilike()/.is() — any é o escape hatch já
@@ -99,9 +111,13 @@ function applyFilters(
         if (value === 'true') q = q.not('phone', 'is', null)
         else q = q.is('phone', null)
         break
-      case 'is_favorite':
-        q = q.eq('is_favorite', value === 'true')
+      case 'is_favorite': {
+        const ids = favIds ?? []
+        q = value === 'true'
+          ? q.in('id', ids.length > 0 ? ids : ['00000000-0000-0000-0000-000000000000'])
+          : q.not('id', 'in', `(${ids.length > 0 ? ids.join(',') : '00000000-0000-0000-0000-000000000000'})`)
         break
+      }
       case 'unsubscribed_email':
         q = q.eq('unsubscribed_email', value === 'true')
         break
@@ -119,6 +135,7 @@ export async function resolveSmartList(orgId: string, filters: SmartListDefiniti
   const allIds: string[] = []
   const PAGE = 1000
   let offset = 0
+  const favIds = await fetchFavoriteIdsIfNeeded(filters.rules)
   while (true) {
     let q = supabase
       .from('leads')
@@ -129,8 +146,12 @@ export async function resolveSmartList(orgId: string, filters: SmartListDefiniti
       // (que alimentam campanhas) — mesmo filtro do Leads.tsx.
       .or('radar_status.is.null,radar_status.eq.aceito')
       .range(offset, offset + PAGE - 1)
-    q = applyFilters(q, filters.rules) as typeof q
-    const { data } = await q
+    q = applyFilters(q, filters.rules, favIds) as typeof q
+    // Fase 9 da auditoria: erro descartado silenciosamente devolvia lista
+    // truncada/vazia "com sucesso" — usada pra montar destinatário de campanha,
+    // então uma falha de rede virava "0 leads selecionados" sem nenhum aviso.
+    const { data, error } = await q
+    if (error) throw error
     const ids = (data ?? []).map((r: { id: string }) => r.id)
     allIds.push(...ids)
     if (ids.length < PAGE) break  // última página — sai do loop
@@ -289,10 +310,14 @@ function SmartListCard({ list, orgId, onEdit, onDelete }: {
   const { data: count, isLoading } = useQuery<number>({
     queryKey: ['smart-list-count', list.id],
     queryFn: async () => {
+      const favIds = await fetchFavoriteIdsIfNeeded(list.filters.rules)
       let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', orgId).neq('status', 'descartado')
         .or('radar_status.is.null,radar_status.eq.aceito')
-      q = applyFilters(q, list.filters.rules)
-      const { count: c } = await q
+      q = applyFilters(q, list.filters.rules, favIds)
+      // Fase 9 da auditoria: erro descartado silenciosamente mostrava "0 leads"
+      // pra uma lista saudável quando a query falhava (não quando de fato tinha 0).
+      const { count: c, error } = await q
+      if (error) throw error
       return c ?? 0
     },
   })
@@ -380,9 +405,10 @@ function SmartListEditor({ initial, onClose, onSaved }: {
     if (!org) return
     setPreviewing(true)
     try {
+      const favIds = await fetchFavoriteIdsIfNeeded(rules)
       let q = supabase.from('leads').select('id', { count: 'exact', head: true }).eq('org_id', org.id).neq('status', 'descartado')
         .or('radar_status.is.null,radar_status.eq.aceito')
-      q = applyFilters(q, rules)
+      q = applyFilters(q, rules, favIds)
       const { count, error } = await q
       if (error) throw error
       setPreviewCount(count ?? 0)

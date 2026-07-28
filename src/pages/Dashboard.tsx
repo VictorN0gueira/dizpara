@@ -236,25 +236,32 @@ export default function DashboardPage() {
     id: string; name: string; email: string | null; phone: string | null;
     lead_score: number | null; category: string | null
   }>>({
-    queryKey: ['dashboard-top-favorites', org?.id],
+    queryKey: ['dashboard-top-favorites', org?.id, user?.id],
     queryFn: async () => {
+      // Fase 9 da auditoria: leads.is_favorite/favorited_at são colunas mortas
+      // desde a migration 152 (favoritos moveram pra lead_favorites, por
+      // usuário) — este widget mostrava sempre os mesmos leads "congelados"
+      // de antes da migration. RLS de lead_favorites já escopa pro usuário atual.
+      const { data: favRows } = await supabase.from('lead_favorites').select('lead_id')
+      const favIds = (favRows ?? []).map(r => r.lead_id as string)
+      if (favIds.length === 0) return []
+
       const { data } = await supabase
         .from('leads')
         .select('id, name, email, phone, lead_score, category')
-        .eq('is_favorite', true)
+        .in('id', favIds)
         // Oportunidades do Radar pendentes/recusadas não são leads de verdade —
         // mesmo filtro do Leads.tsx (podem ter sido favoritadas via o bug do
         // Pipeline que não filtrava por radar_status).
         .or('radar_status.is.null,radar_status.eq.aceito')
         .order('lead_score', { ascending: false, nullsFirst: false })
-        .order('favorited_at', { ascending: false, nullsFirst: false })
         .limit(5)
       return (data ?? []) as Array<{
         id: string; name: string; email: string | null; phone: string | null;
         lead_score: number | null; category: string | null
       }>
     },
-    enabled: !!org?.id,
+    enabled: !!org?.id && !!user?.id,
     staleTime: 60_000,
   })
 

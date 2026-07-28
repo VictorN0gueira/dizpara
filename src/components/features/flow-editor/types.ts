@@ -379,6 +379,11 @@ export const LOGIC_NODES: NodeTypeMeta[] = [
 ]
 
 // Campos do lead disponíveis para condições IF/Switch
+// 'favorited' removido (Fase 9 da auditoria): favoritos são por-usuário desde
+// a migration 152 (tabela lead_favorites), e um trigger de automação não tem
+// um usuário associado pra resolver "favoritado por quem" — getLeadFieldValue
+// no backend nunca implementou esse campo, então a condição sempre resolvia
+// undefined (sempre falsa), silenciosamente, pra quem selecionasse essa opção.
 export const LEAD_FIELDS = [
   { value: 'score', label: 'Score (0-100)' },
   { value: 'status', label: 'Status' },
@@ -386,7 +391,6 @@ export const LEAD_FIELDS = [
   { value: 'name', label: 'Nome' },
   { value: 'email', label: 'Email' },
   { value: 'phone', label: 'Telefone' },
-  { value: 'favorited', label: 'Favoritado' },
 ]
 
 export const IF_OPERATORS: { value: IfOperator; label: string }[] = [

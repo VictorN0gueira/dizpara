@@ -134,6 +134,24 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const { isAdmin, org } = useOrg()
   const { user } = useAuth()
   const { data: teamMembers = [] } = useTeamMembers()
+
+  // Fase 9 da auditoria: lead.is_favorite é uma coluna morta desde a migration
+  // 152 (favoritos moveram pra lead_favorites, per-usuário). O modal pode abrir
+  // com um `lead` vindo do Pipeline/outras telas que nunca atualizam essa
+  // coluna — a fonte real é este mesmo cache que o toggle abaixo já usa.
+  const { data: userFavData } = useQuery<{ leadId: string; createdAt: string }[]>({
+    queryKey: ['user-lead-favorites', user?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('lead_favorites')
+        .select('lead_id, created_at')
+        .order('created_at', { ascending: false })
+      return ((data as { lead_id: string; created_at: string }[] | null) ?? []).map(r => ({ leadId: r.lead_id, createdAt: r.created_at }))
+    },
+    staleTime: 30_000,
+    enabled: !!user?.id,
+  })
+  const isFavorited = userFavData?.some(f => f.leadId === lead.id) ?? false
   const [localAssignedTo, setLocalAssignedTo] = useState<string | null>(lead.assigned_to ?? null)
   const [imgFailed, setImgFailed] = useState(false)
   const initial = lead.name.trim().charAt(0).toUpperCase()
@@ -200,7 +218,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       await qc.cancelQueries({ queryKey: ['user-lead-favorites', user?.id] })
 
       const prevFavs = qc.getQueryData<{ leadId: string; createdAt: string }[]>(['user-lead-favorites', user?.id]) ?? []
-      const wasFav = lead.is_favorite
+      const wasFav = prevFavs.some(f => f.leadId === lead.id)
 
       if (wasFav) {
         qc.setQueryData(['user-lead-favorites', user?.id], prevFavs.filter(f => f.leadId !== lead.id))
@@ -1063,13 +1081,13 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                   onClick={() => toggleFavMutation.mutate()}
                   disabled={toggleFavMutation.isPending}
                   className={`text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                    lead.is_favorite
+                    isFavorited
                       ? 'text-amber-500 hover:text-amber-600'
                       : 'text-muted-foreground hover:text-amber-500'
                   }`}
                 >
-                  <Star size={13} weight={lead.is_favorite ? 'fill' : 'regular'} />
-                  {lead.is_favorite ? 'Favorito' : 'Marcar como favorito'}
+                  <Star size={13} weight={isFavorited ? 'fill' : 'regular'} />
+                  {isFavorited ? 'Favorito' : 'Marcar como favorito'}
                 </button>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] text-muted-foreground/60">

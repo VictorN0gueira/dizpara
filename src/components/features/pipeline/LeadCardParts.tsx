@@ -164,14 +164,19 @@ interface QuickActionsLeadData {
 }
 
 export function CardQuickActions({
-  lead, onEdit, onDetails, onToggleFavorite, className = '',
+  lead, onEdit, onDetails, onToggleFavorite, isFavorited, className = '',
 }: {
   lead: QuickActionsLeadData
   onEdit: () => void
   onDetails: () => void
   onToggleFavorite?: () => void
+  // Fase 9 da auditoria: lead.is_favorite é coluna morta desde a migration 152
+  // (favoritos são por-usuário, em lead_favorites) — quando o chamador sabe o
+  // estado real (via useLeadFavorite), passa aqui em vez de confiar no lead.
+  isFavorited?: boolean
   className?: string
 }) {
+  const favorited = isFavorited ?? lead.is_favorite
   const waHref = lead.phone && !lead.unsubscribed_whatsapp && isBrazilianMobile(lead.phone)
     ? `https://wa.me/${toWaNumber(lead.phone)}`
     : null
@@ -239,14 +244,14 @@ export function CardQuickActions({
       {onToggleFavorite && (
         <button
           onClick={e => { stop(e); onToggleFavorite() }}
-          title={lead.is_favorite ? 'Remover favorito' : 'Marcar favorito'}
-          aria-label={lead.is_favorite ? 'Remover favorito' : 'Marcar favorito'}
+          title={favorited ? 'Remover favorito' : 'Marcar favorito'}
+          aria-label={favorited ? 'Remover favorito' : 'Marcar favorito'}
           className="p-1 rounded hover:bg-muted"
         >
           <Star
             size={12}
-            weight={lead.is_favorite ? 'fill' : 'regular'}
-            className={lead.is_favorite ? 'text-amber-400' : 'text-muted-foreground hover:text-amber-400'}
+            weight={favorited ? 'fill' : 'regular'}
+            className={favorited ? 'text-amber-400' : 'text-muted-foreground hover:text-amber-400'}
           />
         </button>
       )}
