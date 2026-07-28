@@ -231,7 +231,59 @@ Deno.serve(async (req) => {
       console.warn('[auto-resume/next_batch] Falha ao resetar chips rate-limited:', chipResetErr.message)
     }
 
-    return new Response(JSON.stringify({ trigger: 'next_batch', resumed: nextResults.filter(r => r.dispatched).length }), {
+    // Fase 9 da auditoria (achado crítico do Calendário): campanhas 'agendada'
+    // nunca eram disparadas — não existia NENHUM cron/trigger checando
+    // scheduled_at, e nenhuma tela mostra botão "Enviar" para esse status
+    // (só rascunho/erro). Usuário agendava e a campanha ficava presa pra
+    // sempre. Claim atômico limpa scheduled_at (mesmo padrão de next_batch_at
+    // acima) — send-whatsapp/send-email aceitam status='agendada' normalmente
+    // (só rejeitam pausada/concluida/erro) e fazem a transição pra 'enviando'.
+    const { data: scheduledCampaigns } = await supabase
+      .from('campaigns')
+      .select('id, channel')
+      .eq('status', 'agendada')
+      .not('scheduled_at', 'is', null)
+      .lte('scheduled_at', now)
+      .limit(20)
+
+    const scheduledResults: { id: string; dispatched: boolean }[] = []
+    for (const sc of scheduledCampaigns ?? []) {
+      const { data: scClaimed } = await supabase
+        .from('campaigns')
+        .update({ scheduled_at: null })
+        .eq('id', sc.id)
+        .eq('status', 'agendada')
+        .not('scheduled_at', 'is', null)
+        .lte('scheduled_at', now)
+        .select('id')
+        .maybeSingle()
+      if (!scClaimed) continue
+
+      const scFn = sc.channel === 'email' ? 'send-email' : 'send-whatsapp'
+      const scRes = await fetch(`${SUPABASE_URL}/functions/v1/${scFn}`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(20_000),
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
+        body: JSON.stringify({ campaign_id: sc.id }),
+      }).catch(() => null)
+      const scOk = scRes?.ok ?? false
+
+      if (!scOk) {
+        // Dispatch falhou (timeout, função fora do ar) — reagenda pra 5 min em
+        // vez de deixar scheduled_at NULL (que nunca mais bateria no filtro acima).
+        const scRetryAt = new Date(Date.now() + 5 * 60_000).toISOString()
+        await supabase.from('campaigns').update({ scheduled_at: scRetryAt }).eq('id', sc.id)
+        console.warn(`[auto-resume/next_batch] dispatch de campanha agendada falhou para ${sc.id} — reagendado para ${scRetryAt}`)
+      }
+      scheduledResults.push({ id: sc.id, dispatched: scOk })
+      console.log(`[auto-resume/next_batch] campanha agendada=${sc.id} dispatched=${scOk}`)
+    }
+
+    return new Response(JSON.stringify({
+      trigger: 'next_batch',
+      resumed: nextResults.filter(r => r.dispatched).length,
+      scheduled_started: scheduledResults.filter(r => r.dispatched).length,
+    }), {
       headers: { 'Content-Type': 'application/json' },
     })
   }

@@ -140,6 +140,19 @@ export interface CampaignPrefill {
 // entre o que o composer oferece e o que o envio sabe interpolar.
 const VARIABLES = CAMPAIGN_BODY_VARIABLES
 
+// Fase 9 da auditoria (achado crítico do Calendário): `new Date(iso).toISOString().slice(0,16)`
+// sempre devolve a hora em UTC, mas <input type="datetime-local"> (e o
+// CustomCalendar) tratam essa string como hora LOCAL — um scheduled_at de
+// 09:00 BRT salvo no banco (12:00 UTC) reabria no modal mostrando "12:00",
+// e salvar de novo sem notar empurrava o agendamento +3h a cada edição.
+// Usa os getters locais do Date (mesmo padrão já corrigido em 6 Edge
+// Functions no incidente de timezone desta auditoria) em vez de toISOString.
+function toLocalDatetimeValue(iso: string): string {
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 const STEPS = [
   { title: 'Canal', subtitle: 'Tipo de disparo', icon: MegaphoneSimple },
   { title: 'Mensagem', subtitle: 'Texto e mídia', icon: EnvelopeSimple },
@@ -227,7 +240,7 @@ export function CampaignCreateModal({
   const [leadTagFilter, setLeadTagFilter] = useState<string>('todos')
   const [scheduleMode, setScheduleMode] = useState(!!prefill?.scheduled_at)
   const [scheduledAt, setScheduledAt] = useState(
-    prefill?.scheduled_at ? new Date(prefill.scheduled_at).toISOString().slice(0, 16) : ''
+    prefill?.scheduled_at ? toLocalDatetimeValue(prefill.scheduled_at) : ''
   )
 
   // Anti-ban settings
@@ -242,7 +255,7 @@ export function CampaignCreateModal({
   const [workHoursStart, setWorkHoursStart] = useState(prefill?.work_hours_start ?? '08:00')
   const [workHoursEnd, setWorkHoursEnd] = useState(prefill?.work_hours_end ?? '18:00')
   const [endAtEnabled, setEndAtEnabled] = useState(prefill?.end_at != null)
-  const [endAt, setEndAt] = useState(prefill?.end_at ? new Date(prefill.end_at).toISOString().slice(0, 16) : '')
+  const [endAt, setEndAt] = useState(prefill?.end_at ? toLocalDatetimeValue(prefill.end_at) : '')
 
   const [antiBanApplied, setAntiBanApplied] = useState(false)
 
@@ -3205,7 +3218,7 @@ export function CampaignCreateModal({
                               <input
                                 type="datetime-local"
                                 value={endAt}
-                                min={new Date().toISOString().slice(0, 16)}
+                                min={toLocalDatetimeValue(new Date().toISOString())}
                                 onChange={e => setEndAt(e.target.value)}
                                 className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
                               />
@@ -3500,7 +3513,7 @@ export function CampaignCreateModal({
                               <input
                                 type="datetime-local"
                                 value={endAt}
-                                min={new Date().toISOString().slice(0, 16)}
+                                min={toLocalDatetimeValue(new Date().toISOString())}
                                 onChange={e => setEndAt(e.target.value)}
                                 className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
                               />
