@@ -7,8 +7,6 @@ import {
   CalendarBlank,
   EnvelopeSimple,
   UsersThree,
-  Headset,
-  ShieldCheck,
   ChartBar,
   ArrowRight,
   X,
@@ -64,10 +62,7 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
     { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
     { icon: MegaphoneSimple, text: '250 campanhas de WhatsApp/mês' },
     { icon: ChatsCircle,  text: 'Campanhas para grupos de WhatsApp' },
-    { icon: Sparkle,      text: 'Analytics exclusivos' },
     { icon: UsersThree,   text: 'Onboarding dedicado' },
-    { icon: Headset,      text: 'Suporte 24/7 dedicado' },
-    { icon: ShieldCheck,  text: 'SLA e contrato comercial' },
   ],
 }
 
@@ -91,14 +86,11 @@ const DOWNGRADE_LOST: Record<Plan, { icon: React.ElementType; text: string }[]> 
     { icon: MapPin,        text: 'Limite de leads reduzido' },
     { icon: Broadcast,     text: 'Radar reduz para 3 monitores' },
     { icon: MegaphoneSimple, text: 'Reduz para 50 campanhas de WhatsApp/mês' },
-    { icon: ChartBar,      text: 'Analytics avançados' },
   ],
   business: [
     { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
     { icon: MegaphoneSimple, text: 'Reduz para 150 campanhas de WhatsApp/mês' },
     { icon: UsersThree,   text: 'Onboarding dedicado' },
-    { icon: Headset,      text: 'Suporte 24/7 dedicado' },
-    { icon: ShieldCheck,  text: 'SLA e contrato comercial' },
   ],
 }
 

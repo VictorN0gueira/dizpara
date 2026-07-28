@@ -203,7 +203,7 @@ const features = [
     tier: 'chip' as const,
     icon: ShieldCheck,
     title: 'Multi-empresa seguro',
-    description: 'Isolamento por empresa no próprio banco, com Row Level Security aplicado em cada consulta.',
+    description: 'Isolamento por empresa no próprio banco, com Row Level Security protegendo o acesso direto de cada usuário aos dados da sua organização.',
     color: 'text-brand-navy',
     bg: 'bg-brand-navy/10',
   },

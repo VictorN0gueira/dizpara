@@ -45,28 +45,11 @@ const PUBLIC_API_URL = Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.co
 
 interface TrackingLink { id: string; original: string }
 
-// Injeta pixel 1×1 e reescreve links HTTP(S) para rastreamento de cliques.
-// Retorna o HTML modificado e a lista de links a serem persistidos.
-// Todas as campanhas de e-mail incluem o footer de descadastro (LGPD Art. 7º I).
-function buildTrackedHtml(
-  html: string,
-  recipientId: string,
-  baseUrl: string,
-  _campaignType: string,
-): { html: string; links: TrackingLink[] } {
-  const links: TrackingLink[] = []
+// LGPD Art. 7º I: todo e-mail comercial deve incluir link de descadastro,
+// independente de rastreamento (pixel/cliques) estar ligado ou não —
+// desligar tracking_enabled desativa métricas, nunca o opt-out.
+function appendUnsubscribeFooter(html: string, recipientId: string, baseUrl: string, pixel = ''): string {
   const trackBase = `${baseUrl}/functions/v1/track`
-
-  // Reescreve href="https://..." e href='https://...'
-  let result = html.replace(/href=(["'])(https?:\/\/[^"'>\s]+)\1/gi, (_match, q, url) => {
-    const id = crypto.randomUUID()
-    links.push({ id, original: url })
-    return `href=${q}${trackBase}/c/${id}${q}`
-  })
-
-  const pixel = `<img src="${trackBase}/p/${recipientId}" width="1" height="1" border="0" alt="" style="display:none;mso-hide:all">`
-
-  // LGPD Art. 7º I: todo e-mail comercial deve incluir link de descadastro
   const unsubscribeUrl = `${trackBase}/u/${recipientId}`
   const footer = `${pixel}
 <div style="margin-top:40px;padding-top:20px;border-top:1px solid #e2e8f0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
@@ -79,13 +62,32 @@ function buildTrackedHtml(
   </a>
 </div>`
 
-  if (/<\/body>/i.test(result)) {
-    result = result.replace(/<\/body>/i, `${footer}</body>`)
-  } else {
-    result += footer
-  }
+  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, `${footer}</body>`)
+  return html + footer
+}
 
-  return { html: result, links }
+// Injeta pixel 1×1 e reescreve links HTTP(S) para rastreamento de cliques,
+// além do footer de descadastro (sempre presente, ver appendUnsubscribeFooter).
+// Retorna o HTML modificado e a lista de links a serem persistidos.
+function buildTrackedHtml(
+  html: string,
+  recipientId: string,
+  baseUrl: string,
+  _campaignType: string,
+): { html: string; links: TrackingLink[] } {
+  const links: TrackingLink[] = []
+  const trackBase = `${baseUrl}/functions/v1/track`
+
+  // Reescreve href="https://..." e href='https://...'
+  const result = html.replace(/href=(["'])(https?:\/\/[^"'>\s]+)\1/gi, (_match, q, url) => {
+    const id = crypto.randomUUID()
+    links.push({ id, original: url })
+    return `href=${q}${trackBase}/c/${id}${q}`
+  })
+
+  const pixel = `<img src="${trackBase}/p/${recipientId}" width="1" height="1" border="0" alt="" style="display:none;mso-hide:all">`
+
+  return { html: appendUnsubscribeFooter(result, recipientId, baseUrl, pixel), links }
 }
 
 // Verifica horário de funcionamento (UTC-3, Brasília)
@@ -689,11 +691,16 @@ Deno.serve(async (req) => {
       }
 
       let trackingLinks: TrackingLink[] = []
-      // Rastrear apenas se tracking não foi explicitamente desabilitado na campanha
-      if (htmlBody && (campaign as { tracking_enabled?: boolean }).tracking_enabled !== false) {
-        const { html: tracked, links } = buildTrackedHtml(htmlBody, recipient.id, PUBLIC_API_URL, campaign.campaign_type as string ?? 'marketing')
-        htmlBody = tracked
-        trackingLinks = links
+      if (htmlBody) {
+        // Rastrear (pixel + reescrita de links) apenas se não desabilitado na campanha —
+        // o footer de descadastro (LGPD Art. 7º I) sai sempre, nos dois caminhos.
+        if ((campaign as { tracking_enabled?: boolean }).tracking_enabled !== false) {
+          const { html: tracked, links } = buildTrackedHtml(htmlBody, recipient.id, PUBLIC_API_URL, campaign.campaign_type as string ?? 'marketing')
+          htmlBody = tracked
+          trackingLinks = links
+        } else {
+          htmlBody = appendUnsubscribeFooter(htmlBody, recipient.id, PUBLIC_API_URL)
+        }
       }
 
       // Persiste links de tracking com upsert — idempotente em retries da edge function

@@ -482,8 +482,8 @@ export default function AuthPage() {
               className="grid grid-cols-2 gap-2.5 w-full"
             >
               {[
-                { v: '10M+', l: 'empresas para prospectar' },
-                { v: '98%', l: 'entrega garantida' },
+                { v: 'Ao vivo', l: 'busca no Google Maps' },
+                { v: 'Anti-ban', l: 'aquecimento automático de número' },
                 { v: '2min', l: 'para começar' },
                 { v: 'R$0', l: 'sem taxa de setup' },
               ].map(s => (

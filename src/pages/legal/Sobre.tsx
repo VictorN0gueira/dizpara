@@ -18,9 +18,9 @@ const team = [
 
 const values = [
   { title: 'Simplicidade', desc: 'Acreditamos que ferramentas poderosas devem ser simples. Se precisar de manual, repensamos.' },
-  { title: 'Transparência', desc: 'Preços claros, sem taxas ocultas. Dados seus são seus. Ponto.' },
+  { title: 'Transparência', desc: 'Preços claros, sem taxas ocultas. Seus dados só são usados pra operar a plataforma que você contratou.' },
   { title: 'Resultado', desc: 'Não vendemos software, vendemos resultados. Cada feature existe para gerar mais leads qualificados.' },
-  { title: 'Conformidade', desc: 'LGPD não é burocracia pra nós — é respeito ao titular do dado. Operamos 100% em conformidade.' },
+  { title: 'Conformidade', desc: 'LGPD não é burocracia pra nós — é respeito ao titular do dado. Trabalhamos continuamente pra manter o tratamento de dados alinhado à lei.' },
 ]
 
 export default function SobrePage() {
@@ -70,8 +70,8 @@ export default function SobrePage() {
             <div className="grid grid-cols-2 gap-4">
               {[
                 { num: '2026', label: 'Fundação' },
-                { num: '10k+', label: 'Leads capturados' },
-                { num: '500+', label: 'Campanhas disparadas' },
+                { num: 'BR', label: 'Servidor 100% no Brasil' },
+                { num: 'B2B', label: 'Foco em PMEs e MEIs' },
                 { num: '100%', label: 'Em português' },
               ].map(stat => (
                 <div key={stat.label} className="bg-white border border-border/60 rounded-2xl p-6 text-center">

@@ -19,7 +19,7 @@ Estes termos devem ser lidos em conjunto com nossa Política de Privacidade e co
 • Dashboard de acompanhamento de métricas de campanhas;
 • Gestão multi-usuário com isolamento de dados por organização.
 
-O serviço é fornecido em modelo de assinatura mensal, com planos Básico, Starter e Pro.`,
+O serviço é fornecido em modelo de assinatura mensal, com planos Básico, Starter e Pro, além do plano Business (volume customizado, preço definido sob consulta comercial).`,
   },
   {
     title: '3. Cadastro e Conta',

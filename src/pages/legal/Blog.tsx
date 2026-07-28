@@ -200,12 +200,7 @@ export const posts: BlogPostData[] = [
 <p>Enviar a mesma mensagem para 1.000 empresas diferentes é o erro mais comum em prospecção digital. Uma mensagem genérica para uma lista genérica gera resultados genéricos — ou seja, péssimos. A segmentação é o que transforma uma lista de contatos em uma lista de oportunidades reais.</p>
 
 <h2>O impacto real da segmentação</h2>
-<p>Dados de campanhas enviadas pelo DizPara mostram que listas segmentadas por nicho têm:</p>
-<ul>
-  <li><strong>Taxa de abertura 2,8x maior</strong> que listas gerais</li>
-  <li><strong>Taxa de resposta 3,4x maior</strong> no WhatsApp</li>
-  <li><strong>Taxa de descadastro 60% menor</strong> no e-mail</li>
-</ul>
+<p>O padrão observado em marketing B2B é consistente: listas segmentadas por nicho superam listas genéricas em taxa de abertura, taxa de resposta e taxa de descadastro — na prática, quanto mais específico o segmento, maior a percepção de relevância da mensagem.</p>
 <p>A explicação é simples: quando a mensagem parece escrita para aquele tipo específico de empresa, a percepção de relevância dispara.</p>
 
 <h2>Os quatro eixos de segmentação</h2>
