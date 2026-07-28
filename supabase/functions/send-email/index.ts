@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import nodemailer from 'npm:nodemailer'
 import { classifyEmailError } from '../_shared/send-errors.ts'
+import { isRetryEligible, calcRetryAfter, MAX_RETRIES } from '../_shared/retry-policy.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
 
@@ -85,10 +86,6 @@ function buildTrackedHtml(
   }
 
   return { html: result, links }
-}
-
-function isRateLimitError(msg: string): boolean {
-  return /limit|limite|quota|exceed|too many|throttl|5\.4\.5|4\.2\.2/i.test(msg)
 }
 
 // Verifica horário de funcionamento (UTC-3, Brasília)
@@ -498,7 +495,7 @@ Deno.serve(async (req) => {
   const { data: recipients } = claimedIds.length > 0
     ? await supabase
         .from('campaign_recipients')
-        .select('id, lead_id, leads(name, email, phone, city, category, unsubscribed_email, status)')
+        .select('id, lead_id, retry_count, sent_at, attempted_at, leads(name, email, phone, city, category, unsubscribed_email, status)')
         .in('id', claimedIds)
     : { data: [] }
 
@@ -608,6 +605,22 @@ Deno.serve(async (req) => {
       failed++
       continue
     }
+
+    // Idempotência: se sent_at já está preenchido, o e-mail foi entregue mas o
+    // update de status falhou na invocação anterior (recipient voltou pra
+    // 'pendente' pelo reset de órfãos). Marca como enviado sem reenviar —
+    // mesmo padrão de send-whatsapp.
+    if ((recipient as Record<string, unknown>).sent_at) {
+      await supabase.from('campaign_recipients').update({ status: 'enviado' }).eq('id', recipient.id)
+      sent++
+      continue
+    }
+
+    // Gravar attempted_at antes de chamar o SMTP — reduz a janela de duplicação
+    // em crash/timeout (mesmo padrão de send-whatsapp).
+    await supabase.from('campaign_recipients').update({
+      attempted_at: new Date().toISOString(),
+    }).eq('id', recipient.id)
 
     try {
       const now = new Date()
@@ -730,36 +743,58 @@ Deno.serve(async (req) => {
       }
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)
-      if (isRateLimitError(rawMsg)) {
+      const classified = classifyEmailError(rawMsg)
+      const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
+
+      // Rate limit/quota do provedor SMTP: aborta o batch (próximas tentativas na
+      // mesma sessão falhariam igual), mas devolve o recipient pra fila em vez de
+      // marcar 'falhou' permanentemente — ele só teve a má sorte de ser o do
+      // rate-limit, não um problema real de entrega.
+      if (classified.kind === 'rate_limited' || classified.kind === 'quota_exceeded') {
         rateLimited = true
         await supabase.from('campaign_recipients').update({
-          status: 'falhou',
-          error_msg: 'Limite de envios da conta SMTP atingido — o provedor recusou o envio.',
-          error_kind: 'rate_limited',
+          status: 'pendente',
+          retry_count: currentRetryCount + 1,
+          retry_after: calcRetryAfter(currentRetryCount),
+          error_msg: classified.message,
+          error_kind: classified.kind,
         }).eq('id', recipient.id)
-        failed++
         break
       }
-      const classified = classifyEmailError(rawMsg)
-      await supabase.from('campaign_recipients').update({
-        status: 'falhou',
-        error_msg: classified.message,
-        error_kind: classified.kind,
-      }).eq('id', recipient.id)
-      failed++
 
-      // Hard bounce → auto-blacklist so future campaigns skip this lead
-      if (classified.kind === 'recipient_inexistent' || classified.kind === 'recipient_blocked') {
-        const { error: hbErr } = await supabase.from('leads').update({
-          unsubscribed_email: true,
-          unsubscribed_at: new Date().toISOString(),
-          unsubscribed_reason: 'hard_bounce',
-        }).eq('id', recipient.lead_id)
-        if (hbErr) console.error('[send-email] falha ao registrar hard bounce — lead pode receber emails futuros:', hbErr.message)
-        await logCampaignEvent(supabase, {
-          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'hard_bounce_detected', severity: 'info',
-          metadata: { lead_id: recipient.lead_id },
-        })
+      if (isRetryEligible(classified.kind, currentRetryCount)) {
+        // Erro transitório com tentativas restantes: volta pra fila com backoff
+        // exponencial (mesmo padrão de send-whatsapp) — não conta como falhou.
+        await supabase.from('campaign_recipients').update({
+          status: 'pendente',
+          retry_count: currentRetryCount + 1,
+          retry_after: calcRetryAfter(currentRetryCount),
+          error_msg: `Tentativa ${currentRetryCount + 1}/${MAX_RETRIES}: ${classified.message}`,
+          error_kind: classified.kind,
+        }).eq('id', recipient.id)
+      } else {
+        // Erro permanente ou esgotou tentativas: marca definitivamente como falhou
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: classified.message,
+          error_kind: classified.kind,
+          retry_count: currentRetryCount + 1,
+        }).eq('id', recipient.id)
+        failed++
+
+        // Hard bounce → auto-blacklist so future campaigns skip this lead
+        if (classified.kind === 'recipient_inexistent' || classified.kind === 'recipient_blocked') {
+          const { error: hbErr } = await supabase.from('leads').update({
+            unsubscribed_email: true,
+            unsubscribed_at: new Date().toISOString(),
+            unsubscribed_reason: 'hard_bounce',
+          }).eq('id', recipient.lead_id)
+          if (hbErr) console.error('[send-email] falha ao registrar hard bounce — lead pode receber emails futuros:', hbErr.message)
+          await logCampaignEvent(supabase, {
+            campaignId: campaign_id, orgId: campaign.org_id, eventType: 'hard_bounce_detected', severity: 'info',
+            metadata: { lead_id: recipient.lead_id },
+          })
+        }
       }
 
       // ── Circuit-breaker de saúde da conta SMTP ─────────────────────────

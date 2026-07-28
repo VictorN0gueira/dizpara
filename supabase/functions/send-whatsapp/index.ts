@@ -570,7 +570,10 @@ Deno.serve(async (req) => {
     return Number.isFinite(eff) ? eff : null
   })()
   // Distingue: o limite que vai bater é o do warm-up? (pra notificação certa)
-  const limitIsWarmup = warmup.isWarmup &&
+  // Em modo multi-instância `warmup` vem de getWarmupState(null) — sempre
+  // "dia 1 de aquecimento" (achado #5 do plano) — então isso nunca é sobre
+  // warm-up de verdade ali; o gate abaixo usa só campaignLimitHit nesse modo.
+  const limitIsWarmup = !isMultiInstanceMode && warmup.isWarmup &&
     jitteredMaxPerDay <= (campaignDailyLimit ?? Infinity)
 
   // Pausa cooperativa: se o admin pausou a campanha, interrompemos sem
@@ -635,9 +638,22 @@ Deno.serve(async (req) => {
 
   // Verificar limite diário (campanha OU warm-up — o que for menor)
   // Para warmup: checa instanceSentToday (todos as campanhas na mesma instância hoje)
-  if (!isMultiInstanceMode && (instanceCapHit || campaignLimitHit || (dailyLimit !== null && sentToday >= dailyLimit))) {
+  //
+  // Em modo multi-instância, instanceCapHit/dailyLimit vêm de warmup=getWarmupState(null)
+  // (achado #5 do plano) — o teto de warm-up de verdade já é aplicado POR CHIP
+  // dentro do loop abaixo (instCapHit, recalculado com o connected_at real de
+  // cada instância). O que faltava aqui era o teto CONFIGURADO NA CAMPANHA
+  // (campaign.daily_limit, achado 1.2): sem isso, N chips maduros somavam N×
+  // o limite diário que o usuário pediu pra essa campanha especificamente.
+  const dailyLimitHit = isMultiInstanceMode
+    ? campaignLimitHit
+    : (instanceCapHit || campaignLimitHit || (dailyLimit !== null && sentToday >= dailyLimit))
+  if (dailyLimitHit) {
     // Pausar até o reset diário de sent_today
-    await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign_id)
+    // next_batch_step_id preserva qual passo de sequência estava rodando —
+    // sem isso, o passo fica preso em 'running' pra sempre e o watchdog
+    // reabre a mesma pausa a cada ciclo, sem nunca conseguir retomar o certo.
+    await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'daily_limit', next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
     await logCampaignEvent(supabase, {
       campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_daily_limit', severity: 'warning',
     })
@@ -648,7 +664,9 @@ Deno.serve(async (req) => {
         : `Campanha "${campaign.name}" pausada — limite diário atingido`,
       body: limitIsWarmup
         ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/14, limite de ${warmup.maxPerDay} msgs/dia atingido. Retoma amanhã automaticamente ou use "Retomar".`
-        : `Limite de ${dailyLimit} msgs/dia atingido. Retoma amanhã ou use "Retomar".`,
+        // Em multi-instância, dailyLimit vem do warmup bugado (getWarmupState(null))
+        // — o valor real que bateu foi campaignDailyLimit (só ele é checado nesse modo).
+        : `Limite de ${isMultiInstanceMode ? campaignDailyLimit : dailyLimit} msgs/dia atingido. Retoma amanhã ou use "Retomar".`,
       type: 'info',
       link: `/campaigns/${campaign_id}`,
     })
@@ -713,7 +731,7 @@ Deno.serve(async (req) => {
         .eq('recipient_type', 'lead')
         .gte('replied_at', sentinelCampaign.sentinel_baseline_at)
       if (!replyCount || replyCount === 0) {
-        await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'no_engagement' }).eq('id', campaign_id)
+        await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'no_engagement', next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
         await logCampaignEvent(supabase, {
           campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_no_engagement', severity: 'warning',
           metadata: { sentinel_baseline_sent: sentinelCampaign?.sentinel_baseline_sent ?? null },
@@ -820,6 +838,15 @@ Deno.serve(async (req) => {
         ? jitterDailyCap(warmupInst.maxPerDay, config.instance_id, today)
         : warmupInst.maxPerDay
 
+      // Velocidade de anti-ban POR CHIP (Fase 1.3) — mesmo motivo do gate de
+      // interativa acima: `speedCfg`/`sendSpeed` calculados fora do loop usam
+      // getWarmupState(null) (achado #5 do plano — instance é sempre null em
+      // modo multi), que trata TODO chip como dia 1 de aquecimento e força
+      // 'lento' sempre. Recalculado aqui com o connected_at real desta
+      // instância, igual já é feito para o teto diário (jitteredInstMaxPerDay).
+      const sendSpeedInst: SendSpeed = clampSpeed(requestedSpeed, warmupInst.maxSpeed) as SendSpeed
+      const speedCfgInst = SPEED_CONFIG[sendSpeedInst] ?? SPEED_CONFIG.medio
+
       // Gate de interativa POR CHIP (Fase 7) — nunca usa o `warmup` calculado
       // fora do loop (getWarmupState(null) no modo multi-instância, achado #5
       // do plano); sempre re-avaliado aqui, por instância, lendo o
@@ -898,12 +925,25 @@ Deno.serve(async (req) => {
       if (!claimedRowsMulti || claimedRowsMulti.length === 0) continue
 
       const claimedIdsMulti = (claimedRowsMulti as { id: string }[]).map(r => r.id)
+      // Quantos desses slots reservados (instance_daily_quotas.reserved, só
+      // incrementado quando instDailyLimit não é null) viram envio de fato —
+      // usado pra devolver o que sobrar via release_campaign_quota, nos
+      // pontos onde este chip termina sua parte do lote (achado 1.6 do plano:
+      // reserved só crescia, nunca era devolvido, e travava a campanha em
+      // stall silencioso pro resto do dia assim que a cota "enchia" de slots
+      // reservados e nunca gastos).
+      let sentCountThisConfig = 0
       const { data: recipientsMulti } = await supabase
         .from('campaign_recipients')
         .select('id, lead_id, recipient_type, group_jid, group_name, retry_count, sent_at, attempted_at, leads(name, phone, email, city, category, unsubscribed_whatsapp, status, whatsapp_valid, whatsapp_validated_at)')
         .in('id', claimedIdsMulti)
 
-      if (!recipientsMulti || recipientsMulti.length === 0) continue
+      if (!recipientsMulti || recipientsMulti.length === 0) {
+        await supabase.rpc('release_campaign_quota', {
+          p_instance_id: config.instance_id, p_today: today, p_slots: claimedIdsMulti.length,
+        })
+        continue
+      }
 
       // Pré-check de conexão desta instância antes de enviar
       const instName = instData.instance_name as string
@@ -990,7 +1030,14 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (filteredRecipientsMulti.length === 0) continue
+      if (filteredRecipientsMulti.length === 0) {
+        // Todos os slots reservados foram pulados por dedup — nada foi enviado,
+        // devolve a cota inteira (ver comentário em sentCountThisConfig, acima).
+        await supabase.rpc('release_campaign_quota', {
+          p_instance_id: config.instance_id, p_today: today, p_slots: claimedIdsMulti.length,
+        })
+        continue
+      }
       // ── Fim da deduplicação ──────────────────────────────────────────────────
 
       // Loop de envio para esta instância (mesmo código do modo legado, com instData)
@@ -1093,6 +1140,7 @@ Deno.serve(async (req) => {
           }).eq('id', recipient.id)
           if (!isGroupMulti) sentLeadIdsMulti.push(recipient.lead_id as string)
           totalSentMulti++
+          sentCountThisConfig++
           instConsecFailures = 0
           continue
         }
@@ -1266,6 +1314,7 @@ Deno.serve(async (req) => {
 
           if (!isGroupMulti) sentLeadIdsMulti.push(recipient.lead_id as string)
           totalSentMulti++
+          sentCountThisConfig++
           instConsecFailures = 0
         } catch (err) {
           const rawMsg = err instanceof Error ? err.message : String(err)
@@ -1345,10 +1394,15 @@ Deno.serve(async (req) => {
         }
 
         if (i < filteredRecipientsMulti.length - 1) {
-          await antibanDelay(speedCfg.baseMs, randomInterval)
+          await antibanDelay(speedCfgInst.baseMs, randomInterval)
         }
       }
 
+      // Devolve os slots reservados que não viraram envio (falha, break por
+      // pausa cooperativa, etc.) — ver comentário em sentCountThisConfig, acima.
+      await supabase.rpc('release_campaign_quota', {
+        p_instance_id: config.instance_id, p_today: today, p_slots: claimedIdsMulti.length - sentCountThisConfig,
+      })
     }
 
     // Atualizar sent_today da campanha (necessário para painel de progresso e relatórios diários)
@@ -1412,6 +1466,9 @@ Deno.serve(async (req) => {
       await supabase.from('campaigns').update({
         status: 'pausada',
         pause_reason: hasPausedError ? 'error' : 'daily_limit',
+        // Sem isso o passo de sequência (quando houver) fica preso em
+        // 'running' pra sempre — mesmo motivo do gate de daily_limit acima.
+        next_batch_step_id: step_id ?? null,
         ...(campaignNextBatchAt ? { next_batch_at: campaignNextBatchAt } : {}),
       }).eq('id', campaign_id)
 
@@ -1704,7 +1761,7 @@ Deno.serve(async (req) => {
           .update({ status: 'disconnected' })
           .eq('id', instance.id)
         await supabase.from('campaigns')
-          .update({ status: 'pausada', pause_reason: 'error' })
+          .update({ status: 'pausada', pause_reason: 'error', next_batch_step_id: step_id ?? null })
           .eq('id', campaign_id)
         await logCampaignEvent(supabase, {
           campaignId: campaign_id, orgId: campaign.org_id, eventType: 'instance_disconnected', severity: 'error',
@@ -1728,7 +1785,7 @@ Deno.serve(async (req) => {
         .update({ status: 'disconnected' })
         .eq('id', instance.id)
       await supabase.from('campaigns')
-        .update({ status: 'pausada', pause_reason: 'error' })
+        .update({ status: 'pausada', pause_reason: 'error', next_batch_step_id: step_id ?? null })
         .eq('id', campaign_id)
       await logCampaignEvent(supabase, {
         campaignId: campaign_id, orgId: campaign.org_id, eventType: 'instance_disconnected', severity: 'error',
@@ -2074,7 +2131,7 @@ Deno.serve(async (req) => {
           .update({ status: 'disconnected' })
           .eq('id', instance.id)
         await supabase.from('campaigns')
-          .update({ status: 'pausada', pause_reason: 'error' })
+          .update({ status: 'pausada', pause_reason: 'error', next_batch_step_id: step_id ?? null })
           .eq('id', campaign_id)
         await logCampaignEvent(supabase, {
           campaignId: campaign_id, orgId: campaign.org_id, eventType: 'instance_disconnected', severity: 'error',
@@ -2107,7 +2164,7 @@ Deno.serve(async (req) => {
         // Auto-retomar em 30min via next_batch_at — usuário não precisa clicar "Retomar"
         const autoResumeAt = new Date(Date.now() + 30 * 60_000).toISOString()
         await supabase.from('campaigns')
-          .update({ status: 'pausada', pause_reason: 'rate_limit', next_batch_at: autoResumeAt })
+          .update({ status: 'pausada', pause_reason: 'rate_limit', next_batch_at: autoResumeAt, next_batch_step_id: step_id ?? null })
           .eq('id', campaign_id)
         await logCampaignEvent(supabase, {
           campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_rate_limit', severity: 'warning',
@@ -2131,7 +2188,7 @@ Deno.serve(async (req) => {
       consecFailures++
       if (consecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
         await supabase.from('campaigns')
-          .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures })
+          .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures, next_batch_step_id: step_id ?? null })
           .eq('id', campaign_id)
         await logCampaignEvent(supabase, {
           campaignId: campaign_id, orgId: campaign.org_id, eventType: 'circuit_breaker_tripped', severity: 'error',

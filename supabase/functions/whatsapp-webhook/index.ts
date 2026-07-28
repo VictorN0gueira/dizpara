@@ -328,23 +328,29 @@ async function handleMessages(
     // 'marketing' — se sim, salva mensagem sem transcrição e sai sem disparar automações.
     // Feito ANTES da transcrição para não gastar créditos Whisper em respostas de marketing.
     //
-    // Para campanhas normais a instância fica em campaigns.whatsapp_instance_id.
-    // Para campanhas de sequência a instância fica em campaign_steps.whatsapp_instance_id
-    // (a campanha pai pode ter whatsapp_instance_id = null). Por isso buscamos ambos os casos:
-    // 1) recipient sem step_id (campanha simples): filtra pela instância da campanha pai
+    // Para campanhas normais a instância fica em campaigns.whatsapp_instance_id —
+    // EXCETO em modo multi-instância (migration 199), onde cada recipient carrega
+    // o próprio chip em campaign_recipients.whatsapp_instance_id e a campanha
+    // fica com whatsapp_instance_id = NULL de propósito. Pra campanha legada
+    // (single-instance) é o oposto: o recipient nunca recebe esse campo (fica
+    // NULL pra sempre) e a instância real está em campaigns.whatsapp_instance_id.
+    // Por isso os dois casos abaixo:
+    // 1) recipient sem step_id (campanha simples): resolve a instância efetiva
+    //    como whatsapp_instance_id do recipient OU, se nulo, da campanha pai —
+    //    em JS (ver comentário abaixo), não dá pra fazer OR entre coluna
+    //    própria e coluna de recurso embutido no filtro do PostgREST.
     // 2) recipient com step_id (sequência): filtra pela instância do step
+    //    (sequência não faz split por chip — um step usa uma instância fixa).
     // `interactive` (jsonb do payload enviado) incluído no select — usado só
     // pra resolver a intenção declarada de um clique (Camada 5), abaixo.
-    const { data: lastRecipientSimple } = await supabase
+    const { data: recentRecipientsSimple } = await supabase
       .from('campaign_recipients')
-      .select('id, sent_at, campaign_id, interactive_degraded, campaigns!inner(id, campaign_type, whatsapp_instance_id, interactive)')
+      .select('id, sent_at, campaign_id, interactive_degraded, whatsapp_instance_id, campaigns!inner(id, campaign_type, whatsapp_instance_id, interactive)')
       .eq('lead_id', leadId)
-      .eq('campaigns.whatsapp_instance_id', instanceId)
       .is('step_id', null)
       .in('status', ['enviado', 'abriu', 'clicou'])
       .order('sent_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
+      .limit(5)
 
     const { data: lastRecipientStep } = await supabase
       .from('campaign_recipients')
@@ -358,8 +364,15 @@ async function handleMessages(
       .maybeSingle()
 
     // Determina qual recipient é mais recente entre os dois resultados
-    type RecipientSimple = { id?: string; sent_at?: string; campaign_id?: string; interactive_degraded?: boolean; campaigns?: { id?: string; campaign_type?: string; interactive?: unknown } } | null
+    type RecipientSimple = { id?: string; sent_at?: string; campaign_id?: string; interactive_degraded?: boolean; whatsapp_instance_id?: string | null; campaigns?: { id?: string; campaign_type?: string; whatsapp_instance_id?: string | null; interactive?: unknown } } | null
     type RecipientStep   = { id?: string; sent_at?: string; campaign_id?: string; interactive_degraded?: boolean; campaigns?: { id?: string; campaign_type?: string }; campaign_steps?: { interactive?: unknown } } | null
+
+    // Resolve em JS: usa o chip do recipient quando setado (multi-instância),
+    // cai pro da campanha quando não (legado). O array já vem ordenado por
+    // sent_at desc — o primeiro que bater com a instância atual é o mais recente.
+    const lastRecipientSimple = ((recentRecipientsSimple ?? []) as RecipientSimple[]).find(r =>
+      (r?.whatsapp_instance_id ?? r?.campaigns?.whatsapp_instance_id) === instanceId
+    ) ?? null
     const sentAtSimple = (lastRecipientSimple as RecipientSimple)?.sent_at ?? ''
     const sentAtStep   = (lastRecipientStep   as RecipientStep)?.sent_at   ?? ''
     const lastRecipient = sentAtSimple >= sentAtStep ? lastRecipientSimple : lastRecipientStep
