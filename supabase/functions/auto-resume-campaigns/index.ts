@@ -192,7 +192,7 @@ Deno.serve(async (req) => {
       // Claim atômico — previne double-dispatch se dois ticks do cron se sobrepõem
       const { data: rlClaimed } = await supabase
         .from('campaigns')
-        .update({ status: 'enviando', pause_reason: null, next_batch_at: null, next_batch_step_id: null })
+        .update({ status: 'enviando', pause_reason: null, next_batch_at: null, next_batch_step_id: null, consecutive_failures: 0 })
         .eq('id', rlC.id)
         .eq('status', 'pausada')
         .eq('pause_reason', 'rate_limit')
@@ -345,6 +345,7 @@ Deno.serve(async (req) => {
           sent_today: 0,
           sent_today_date: today,
           next_batch_step_id: null,
+          consecutive_failures: 0,
         })
         .eq('id', campaign.id)
         .eq('status', 'pausada')            // só atualiza se ainda estiver pausada

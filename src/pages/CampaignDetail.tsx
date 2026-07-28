@@ -59,11 +59,7 @@ const EmailFunnelChart = lazy(() => import('@/components/charts/LazyCampaignChar
 const ErrorBreakdownChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.ErrorBreakdownChart })))
 const ReplyCurveChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.ReplyCurveChart })))
 
-// Erros permanentes — não adianta reenviar (número/email não vai aceitar)
-const PERMANENT_ERRORS = new Set([
-  'invalid_number', 'invalid_format', 'missing_phone',
-  'recipient_invalid', 'recipient_inexistent', 'recipient_blocked', 'missing_email',
-])
+import { PERMANENT_ERROR_KINDS, NOT_SAFE_FOR_BULK_RETRY_KINDS } from '@/lib/retryEligibility'
 import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup } from '@/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
@@ -181,7 +177,10 @@ export default function CampaignDetailPage() {
   // Visibilidade do cooldown anti-ban — 'pulado' nunca aparece em
   // campaign_error_breakdown (que só conta 'falhou'), por isso precisa de
   // um card próprio pra não ficar invisível.
-  const puladosPorCooldown = (recipients ?? []).filter(r => r.status === 'pulado' && r.error_kind === 'deduped_today')
+  // status 'pendente' (não mais 'pulado') desde a Fase 2.5 da auditoria — o
+  // recipient é reagendado (retry_after = meia-noite BRT seguinte), não
+  // descartado da campanha. error_kind continua marcando o motivo.
+  const puladosPorCooldown = (recipients ?? []).filter(r => r.status === 'pendente' && r.error_kind === 'deduped_today')
   const [showPuladosDetail, setShowPuladosDetail] = useState(false)
   const { data: campaignWaGroups } = useQuery<DbWhatsappGroup[]>({
     queryKey: ['campaign-recipients-wa-groups', campaign?.whatsapp_instance_id],
@@ -506,19 +505,22 @@ export default function CampaignDetailPage() {
     mutationFn: async () => {
       // Verificação local (array limitado a 3000) — detecta o caso óbvio antes de ir ao servidor
       const localRetryable = (recipients ?? []).filter(
-        r => r.status === 'falhou' && !PERMANENT_ERRORS.has(r.error_kind ?? '')
+        r => r.status === 'falhou' && !NOT_SAFE_FOR_BULK_RETRY_KINDS.has(r.error_kind ?? '')
       )
       if (localRetryable.length === 0) throw new Error('Nenhum destinatário com falha retentável')
 
       // UPDATE server-side: processa TODOS os falhou retentáveis, não apenas os 3000 visíveis.
-      // error_kind IS NULL = erro desconhecido/temporário → retentável
-      const permanentList = Array.from(PERMANENT_ERRORS).join(',')
+      // error_kind IS NULL = erro desconhecido/temporário → retentável.
+      // Não zera error_kind (perderia o diagnóstico do que falhou antes) nem
+      // deixa retry_count/retry_after antigos — o retry manual é uma chance
+      // nova, não deve herdar contagem/backoff de tentativas automáticas passadas.
+      const excludedList = Array.from(NOT_SAFE_FOR_BULK_RETRY_KINDS).join(',')
       const { error } = await supabase
         .from('campaign_recipients')
-        .update({ status: 'pendente', error_msg: null, error_kind: null })
+        .update({ status: 'pendente', error_msg: null, retry_count: 0, retry_after: null })
         .eq('campaign_id', id!)
         .eq('status', 'falhou')
-        .or(`error_kind.is.null,error_kind.not.in.(${permanentList})`)
+        .or(`error_kind.is.null,error_kind.not.in.(${excludedList})`)
       if (error) throw new Error(error.message)
 
       // Só volta para rascunho se a campanha não está enviando ativamente.
@@ -697,7 +699,7 @@ export default function CampaignDetailPage() {
 
   const failedRecipients = recipients?.filter(r => r.status === 'falhou') ?? []
   const failedCount = failedRecipients.length
-  const retryableFailedCount = failedRecipients.filter(r => !PERMANENT_ERRORS.has(r.error_kind ?? '')).length
+  const retryableFailedCount = failedRecipients.filter(r => !NOT_SAFE_FOR_BULK_RETRY_KINDS.has(r.error_kind ?? '')).length
   const permanentFailedCount = failedCount - retryableFailedCount
 
   // Agrupa falhas por error_kind pra o banner mostrar contagens claras
@@ -1193,7 +1195,7 @@ export default function CampaignDetailPage() {
             </button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Já {puladosPorCooldown.length > 1 ? 'foram' : 'foi'} contatado{puladosPorCooldown.length > 1 ? 's' : ''} hoje por outra campanha via a mesma instância de WhatsApp — regra anti-ban, não é falha de envio.
+            Já {puladosPorCooldown.length > 1 ? 'foram' : 'foi'} contatado{puladosPorCooldown.length > 1 ? 's' : ''} hoje por outra campanha da empresa (o cooldown vale entre todas as conexões de WhatsApp, não só a mesma) — regra anti-ban, não é falha de envio.
           </p>
           {showPuladosDetail && (
             <div className="divide-y divide-border/60 pt-1">
@@ -1869,7 +1871,7 @@ export default function CampaignDetailPage() {
                       <p className="text-xs text-muted-foreground mt-0.5">{meta.actionHint}</p>
                     )}
                   </div>
-                  {PERMANENT_ERRORS.has(kind) && leadIds.length > 0 && (
+                  {PERMANENT_ERROR_KINDS.has(kind) && leadIds.length > 0 && (
                     <button
                       type="button"
                       onClick={() => tagForReviewMutation.mutate(leadIds)}

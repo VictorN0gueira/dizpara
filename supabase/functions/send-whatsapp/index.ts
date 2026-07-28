@@ -190,6 +190,16 @@ function todayBRT(): string {
   return brt.toISOString().slice(0, 10)
 }
 
+// Meia-noite BRT do dia SEGUINTE a `today` (formato 'YYYY-MM-DD'), em UTC ISO.
+// O cooldown de lead_instance_contacted expira exatamente nesse instante
+// (dedup é por contact_date = today, uma data de calendário BRT, não uma
+// janela rolante de 24h) — usado como retry_after pra reenfileirar recipients
+// pulados por dedup em vez de descartá-los (Fase 2.5 da auditoria).
+function tomorrowBrtMidnightUtc(today: string): string {
+  const todayBrtMidnightUtc = new Date(`${today}T03:00:00.000Z`).getTime()
+  return new Date(todayBrtMidnightUtc + 24 * 60 * 60 * 1000).toISOString()
+}
+
 // ─── Notificação de conclusão ─────────────────────────────────────────────────
 async function insertCompletionNotification(
   // deno-lint-ignore no-explicit-any
@@ -692,61 +702,49 @@ Deno.serve(async (req) => {
   // respondendo normalmente — por isso a contagem aqui é sempre uma query
   // direta em campaign_recipients filtrada por recipient_type='lead', nunca
   // o sent_count cacheado da campanha.
-  const { data: sentinelCampaign } = await supabase
-    .from('campaigns')
-    .select('sentinel_baseline_sent, sentinel_baseline_at')
-    .eq('id', campaign_id)
-    .single()
-  const { count: leadSentCount } = await supabase
+  // Sentinela anti-shadow-ban — janela deslizante sobre os SENTINEL_WINDOW
+  // envios mais recentes a leads (recipient_type='lead' — grupo nunca recebe
+  // replied_at por design, ver migration 271). Zero respostas dentro da
+  // janela é o sinal de restrição silenciosa da Meta.
+  //
+  // Redesenho da Fase 2.4 (achado real do desenho anterior, por baseline
+  // cumulativo desde sentinel_baseline_at): (1) estatisticamente instável —
+  // a 30 envios/3% de taxa de resposta real, P(zero respostas) = 0.97^30 ≈
+  // 40% de falso positivo; com janela de 100, 0.97^100 ≈ 5%. (2) era
+  // one-shot: UMA resposta desarmava a sentinela pra sempre (replyCount
+  // contava TODAS as respostas desde o baseline, nunca reset) — se a
+  // campanha parasse de engajar depois dessa única resposta, nada mais
+  // pausava. A janela deslizante resolve os dois: sem estado persistido
+  // (sempre reavalia do zero a cada invocação, sempre re-armável) e com
+  // amostra maior (mais estável estatisticamente).
+  const SENTINEL_WINDOW = 100
+  const { data: recentLeadSends } = await supabase
     .from('campaign_recipients')
-    .select('id', { count: 'exact', head: true })
+    .select('replied_at')
     .eq('campaign_id', campaign_id)
     .eq('recipient_type', 'lead')
-    .eq('status', 'enviado')
-  if (!sentinelCampaign?.sentinel_baseline_at) {
-    // Nunca armada (campanha pré-existente à feature, ou primeira invocação
-    // desta campanha nova) — arma agora e não avalia nesta invocação, já que
-    // a janela está apenas começando. Mesmo padrão de lazy-arm usado em
-    // maybeScheduleRest para rest_threshold.
-    //
-    // CRÍTICO: também grava sentinel_baseline_sent = contagem de leads
-    // enviados atual (não só sentinel_baseline_at). Sem isso, uma campanha
-    // pré-existente já com muitos envios armaria só o timestamp e manteria
-    // sentinel_baseline_sent no default da migration (0) — a PRÓXIMA
-    // invocação calcularia sentSinceBaseline alto e pausaria a campanha como
-    // 'no_engagement' na hora do deploy, mesmo que ela estivesse recebendo
-    // respostas normalmente. Mesma lógica que resume_campaign() já usa
-    // corretamente ao rearmar após retomada.
-    await supabase.from('campaigns').update({
-      sentinel_baseline_at: new Date().toISOString(),
-      sentinel_baseline_sent: leadSentCount ?? 0,
-    }).eq('id', campaign_id)
-  } else {
-    const sentSinceBaseline = (leadSentCount ?? 0) - (sentinelCampaign?.sentinel_baseline_sent ?? 0)
-    if (sentSinceBaseline >= 30) {
-      const { count: replyCount } = await supabase
-        .from('campaign_recipients')
-        .select('id', { count: 'exact', head: true })
-        .eq('campaign_id', campaign_id)
-        .eq('recipient_type', 'lead')
-        .gte('replied_at', sentinelCampaign.sentinel_baseline_at)
-      if (!replyCount || replyCount === 0) {
-        await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'no_engagement', next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
-        await logCampaignEvent(supabase, {
-          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_no_engagement', severity: 'warning',
-          metadata: { sentinel_baseline_sent: sentinelCampaign?.sentinel_baseline_sent ?? null },
-        })
-        await supabase.from('notifications').insert({
-          org_id: campaign.org_id,
-          title: `Campanha "${campaign.name}" pausada — nenhuma resposta em ${sentSinceBaseline} mensagens`,
-          body: `Taxa de resposta zero é um sinal forte de restrição silenciosa (shadow-ban) pelo WhatsApp/Meta. Revise a mensagem e a lista de leads antes de usar "Retomar".`,
-          type: 'warning',
-          link: `/campaigns/${campaign_id}`,
-        })
-        return new Response(JSON.stringify({ sent: 0, message: 'Paused — no engagement detected', paused: true }), {
-          headers: { ...CORS, 'Content-Type': 'application/json' },
-        })
-      }
+    .in('status', ['enviado', 'abriu', 'clicou'])
+    .order('sent_at', { ascending: false })
+    .limit(SENTINEL_WINDOW)
+
+  if ((recentLeadSends?.length ?? 0) >= SENTINEL_WINDOW) {
+    const repliesInWindow = (recentLeadSends ?? []).filter(r => r.replied_at).length
+    if (repliesInWindow === 0) {
+      await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'no_engagement', next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
+      await logCampaignEvent(supabase, {
+        campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_no_engagement', severity: 'warning',
+        metadata: { sentinel_window: SENTINEL_WINDOW },
+      })
+      await supabase.from('notifications').insert({
+        org_id: campaign.org_id,
+        title: `Campanha "${campaign.name}" pausada — nenhuma resposta nos últimos ${SENTINEL_WINDOW} envios`,
+        body: `Taxa de resposta zero é um sinal forte de restrição silenciosa (shadow-ban) pelo WhatsApp/Meta. Revise a mensagem e a lista de leads antes de usar "Retomar".`,
+        type: 'warning',
+        link: `/campaigns/${campaign_id}`,
+      })
+      return new Response(JSON.stringify({ sent: 0, message: 'Paused — no engagement detected', paused: true }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
     }
   }
 
@@ -1011,12 +1009,17 @@ Deno.serve(async (req) => {
             .map(r => r.id)
 
           if (skipIds.length > 0) {
+            // Adiamento, não descarte — volta pra 'pendente' com retry_after
+            // pra meia-noite BRT (quando o cooldown expira), reenfileirando
+            // pro dia seguinte em vez de perder o lead da campanha pra sempre.
             await supabase.from('campaign_recipients')
               .update({
-                status: 'pulado',
+                status: 'pendente',
+                claimed_at: null,
+                retry_after: tomorrowBrtMidnightUtc(today),
                 error_msg: step_id
-                  ? 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).'
-                  : 'Lead já contatado hoje por outra instância da empresa (cooldown global anti-ban).',
+                  ? 'Lead já contatado hoje nesta instância (deduplicação cross-campanha) — reagendado pra amanhã.'
+                  : 'Lead já contatado hoje por outra instância da empresa (cooldown global anti-ban) — reagendado pra amanhã.',
                 error_kind: 'deduped_today',
               })
               .in('id', skipIds)
@@ -1635,12 +1638,15 @@ Deno.serve(async (req) => {
         .map(r => r.id)
 
       if (skipIdsLegacy.length > 0) {
+        // Adiamento, não descarte — ver comentário equivalente no modo multi-instância acima.
         await supabase.from('campaign_recipients')
           .update({
-            status: 'pulado',
+            status: 'pendente',
+            claimed_at: null,
+            retry_after: tomorrowBrtMidnightUtc(today),
             error_msg: step_id
-              ? 'Lead já contatado hoje nesta instância (deduplicação cross-campanha).'
-              : 'Lead já contatado hoje por outra instância da empresa (cooldown global anti-ban).',
+              ? 'Lead já contatado hoje nesta instância (deduplicação cross-campanha) — reagendado pra amanhã.'
+              : 'Lead já contatado hoje por outra instância da empresa (cooldown global anti-ban) — reagendado pra amanhã.',
             error_kind: 'deduped_today',
           })
           .in('id', skipIdsLegacy)

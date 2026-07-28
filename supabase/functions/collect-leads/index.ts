@@ -653,9 +653,11 @@ Deno.serve(async (req) => {
     refundFromExtras = reservedFromExtras
     const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')
     if (!mapsKey) {
-      return new Response(JSON.stringify({ error: 'GOOGLE_MAPS_API_KEY não configurada' }), {
-        status: 503, headers: { ...CORS, 'Content-Type': 'application/json' },
-      })
+      // throw, não return — a cota já foi reservada (reserve_leads, acima) e o
+      // guard de refund já está armado. Um `return` direto pula o catch abaixo
+      // e vaza leads_used/extra_leads pra sempre (Fase 2.6 da auditoria: era o
+      // único caminho que fazia isso).
+      throw new Error('GOOGLE_MAPS_API_KEY não configurada')
     }
 
     // ── Nichos e Cidades ────────────────────────────────────────────────────────

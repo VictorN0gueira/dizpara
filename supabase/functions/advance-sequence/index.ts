@@ -75,13 +75,32 @@ async function processStep(supabase: any, step: {
     metadata: { step_order: step.step_order },
   })
 
-  // LIMIT: protege contra OOM em campanhas grandes (service_role ignora o default de 1000 do PostgREST)
-  const { data: allRecipients } = await supabase
+  // LIMIT: protege contra OOM em campanhas grandes (service_role ignora o default de 1000 do PostgREST).
+  // { count: 'exact' } reflete o total real que bate no filtro, antes do LIMIT
+  // — usado abaixo só pra avisar quando o corte descarta recipients de verdade
+  // (Fase 2.7 da auditoria: antes o corte era inteiramente silencioso).
+  const RECIPIENTS_LIMIT = 5000
+  const { data: allRecipients, count: totalRecipientsCount } = await supabase
     .from('campaign_recipients')
-    .select('lead_id, status, recipient_type, group_jid, group_name')
+    .select('lead_id, status, recipient_type, group_jid, group_name', { count: 'exact' })
     .eq('campaign_id', step.campaign_id)
     .is('step_id', null)
-    .limit(5000)
+    .limit(RECIPIENTS_LIMIT)
+
+  if ((totalRecipientsCount ?? 0) > RECIPIENTS_LIMIT) {
+    console.warn(`[advance-sequence] step ${step.id}: ${totalRecipientsCount} recipients na raiz, só os ${RECIPIENTS_LIMIT} primeiros avançam pra este step`)
+    await logCampaignEvent(supabase, {
+      campaignId: step.campaign_id, orgId: step.org_id, stepId: step.id, eventType: 'step_recipients_truncated', severity: 'warning',
+      metadata: { step_order: step.step_order, total: totalRecipientsCount, limit: RECIPIENTS_LIMIT },
+    })
+    await supabase.from('notifications').insert({
+      org_id: step.org_id,
+      title: `Sequência com mais de ${RECIPIENTS_LIMIT} leads — parte não avança automaticamente`,
+      body: `Esta campanha tem ${totalRecipientsCount} destinatários. Por limite técnico, o passo ${step.step_order} da sequência processa só os primeiros ${RECIPIENTS_LIMIT}; o restante não recebe este passo. Fale com o suporte se precisar processar todos.`,
+      type: 'warning',
+      link: `/campaigns/${step.campaign_id}`,
+    })
+  }
 
   if (!allRecipients?.length) {
     await supabase.from('campaign_steps').update({ status: 'skipped', completed_at: new Date().toISOString() }).eq('id', step.id)
@@ -250,12 +269,19 @@ async function processStep(supabase: any, step: {
 
   if (invokeError) {
     console.error(`[advance-sequence] invoke ${fnName} falhou:`, invokeError)
-    // Limpa recipients inseridos para evitar orphans — upsert garantiu idempotência
+    // Limpa só 'pendente' — linhas que send-whatsapp/send-email nunca chegou a
+    // reivindicar, seguras pra apagar e reinserir no retry. 'processando' fica
+    // de fora: o invoke tem timeout próprio e pode estourar enquanto a função
+    // continua rodando de verdade do outro lado, com um envio em voo — apagar
+    // essa linha faria o send terminar sem onde gravar 'enviado', e o retry
+    // reenviaria pro mesmo lead (duplicata). Um recipient 'processando'
+    // genuinamente órfão (função morreu) já se autorecupera via o reset de
+    // 4 min em claim_campaign_recipients — não precisa de limpeza manual aqui.
     await supabase.from('campaign_recipients')
       .delete()
       .eq('campaign_id', step.campaign_id)
       .eq('step_id', step.id)
-      .in('status', ['pendente', 'processando'])
+      .eq('status', 'pendente')
 
     // Controle de retentativas: após MAX_STEP_RETRIES falhas consecutivas o step
     // é marcado como 'error' e o usuário é notificado. Entre tentativas volta para
