@@ -22,6 +22,7 @@
 // (logs de campanha, etc.). Campos pessoais substituídos por valores neutros.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -291,6 +292,10 @@ Deno.serve(async (req) => {
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error('[data-subject-request] erro não tratado:', msg)
+    // Fase 8.1 da auditoria: exclusão LGPD é um caminho crítico (Art. 18) que
+    // não reportava nenhuma exceção ao Sentry — falhas só apareciam se
+    // alguém abrisse os logs do container manualmente.
+    await reportToSentry(err, { functionName: 'data-subject-request', extra: { method: req.method, url: req.url } })
     return jsonResponse({ error: 'Erro interno' }, 500)
   }
 })

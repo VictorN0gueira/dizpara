@@ -5,6 +5,7 @@ import { resolveTokens } from './tokens.ts'
 import { shouldSkipRealEffect } from './actionDryRun.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1603,6 +1604,11 @@ async function resumeDelayedRun(
       return
     }
     const msg = err instanceof Error ? err.message : String(err)
+    // Fase 8.1 da auditoria: flow-processor não reportava exceções ao Sentry
+    // — a única forma de ver a falha era abrir flow_automation_runs manualmente.
+    // deno-lint-ignore no-explicit-any
+    const flowAny = flow as any
+    await reportToSentry(err, { functionName: 'flow-processor', orgId: flowAny.org_id, extra: { flow_id: flowAny.id, run_id: pendingRun.id } })
     await finalizeRun(supabase, pendingRun.id, flow.id, 'error', nodesLog, startedAt, msg)
   }
 }

@@ -6,6 +6,7 @@ import { isRetryEligible, calcRetryAfter, MAX_RETRIES } from '../_shared/retry-p
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
 import { isPublicHttpUrl } from '../_shared/evolution.ts'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 // CORS: reflect origin only for known-good origins. Wildcard ('*') would allow
 // any site to call this function with the user's credentials via CSRF.
@@ -754,6 +755,10 @@ Deno.serve(async (req) => {
       const rawMsg = err instanceof Error ? err.message : String(err)
       const classified = classifyEmailError(rawMsg)
       const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
+      // Fase 8.1 da auditoria: send-email não reportava exceções ao Sentry —
+      // a classificação (classifyEmailError) decidia retry, mas o erro
+      // original nunca saía do container, sem stacktrace, sem visibilidade.
+      await reportToSentry(err, { functionName: 'send-email', orgId: campaign.org_id, extra: { campaign_id, recipient_id: recipient.id, error_kind: classified.kind } })
 
       // Rate limit/quota do provedor SMTP: aborta o batch (próximas tentativas na
       // mesma sessão falhariam igual), mas devolve o recipient pra fila em vez de
