@@ -38,6 +38,7 @@ import {
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
+import { hasAnalyticsConsent, setAnalyticsConsent, loadGA, trackPageView } from '@/lib/analytics'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
 import { Button } from '@/components/ui/button'
@@ -546,6 +547,52 @@ function LgpdExportSection() {
   )
 }
 
+function PrivacyConsentSection() {
+  const [consent, setConsent] = useState(() => hasAnalyticsConsent())
+
+  function grant() {
+    setAnalyticsConsent(true)
+    loadGA()
+    trackPageView(window.location.pathname + window.location.search)
+    setConsent(true)
+    toast.success('Consentimento concedido. O replay de sessão do Sentry ativa no próximo carregamento da página.')
+  }
+
+  function revoke() {
+    setAnalyticsConsent(false)
+    setConsent(false)
+    toast.success('Consentimento revogado. Recarregue a página para que o Google Analytics e o replay de sessão do Sentry parem de rodar.')
+  }
+
+  return (
+    <div className="bg-card border rounded-2xl overflow-hidden">
+      <div className="px-6 py-4 border-b">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Privacidade — Cookies e Analytics</p>
+      </div>
+      <div className="px-6">
+        <SettingRow
+          label="Consentimento de cookies"
+          description="Controla o Google Analytics e o replay de sessão do Sentry (grava a tela no momento de um erro, com textos e mídias mascarados por padrão). A captura básica de erros do Sentry continua sempre ativa, com base em legítimo interesse (Art. 7º, IX). Mudanças valem a partir do próximo carregamento da página."
+        >
+          <div className="flex items-center gap-3 max-w-sm">
+            <span className={[
+              'text-xs font-semibold px-2.5 py-1 rounded-full flex-shrink-0',
+              consent ? 'bg-brand-cyan/10 text-brand-cyan' : 'bg-muted text-muted-foreground',
+            ].join(' ')}>
+              {consent ? 'Concedido' : 'Não concedido'}
+            </span>
+            {consent ? (
+              <Button variant="outline" size="sm" onClick={revoke}>Revogar consentimento</Button>
+            ) : (
+              <Button variant="outline" size="sm" onClick={grant}>Conceder consentimento</Button>
+            )}
+          </div>
+        </SettingRow>
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsPage() {
   const { user, signOut } = useAuth()
   const { org, refetch, currentRole } = useOrg()
@@ -950,6 +997,9 @@ export default function SettingsPage() {
 
       {/* LGPD — Portabilidade de dados (visível para todos os membros) */}
       <LgpdExportSection />
+
+      {/* Privacidade — consentimento de cookies/analytics (visível para todos os membros, é por navegador) */}
+      <PrivacyConsentSection />
 
       {/* Zona de risco — apenas dono */}
       {currentRole === 'owner' && <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">

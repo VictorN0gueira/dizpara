@@ -1366,8 +1366,9 @@ export default function LeadsPage() {
               Os dados capturados são informações públicas de estabelecimentos comerciais
               (nome, contato, endereço). A prospecção B2B com dados públicos é permitida
               pela LGPD com base em <strong>legítimo interesse comercial (Art. 7º, IX)</strong>.
-              Todo e-mail enviado inclui link de descadastro. O operador é responsável
-              por contatar apenas estabelecimentos empresariais, não pessoas físicas.
+              Todo e-mail enviado inclui link de descadastro. Você (controlador dos dados
+              destes leads) é responsável por contatar apenas estabelecimentos empresariais,
+              não pessoas físicas.
             </p>
           </div>
           <button

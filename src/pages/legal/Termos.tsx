@@ -70,9 +70,9 @@ A responsabilidade máxima do DizPara está limitada ao valor pago nos últimos 
   },
   {
     title: '9. Privacidade e LGPD',
-    body: `O tratamento de dados pessoais pelo DizPara segue nossa Política de Privacidade e as disposições da Lei nº 13.709/2018 (LGPD). Dados de leads capturados ficam armazenados nos servidores do Supabase (AWS São Paulo - sa-east-1) e nunca são compartilhados com terceiros para fins comerciais.
+    body: `O tratamento de dados pessoais pelo DizPara segue nossa Política de Privacidade e as disposições da Lei nº 13.709/2018 (LGPD). Dados de leads capturados ficam armazenados em servidor próprio (self-hosted, contratado no Brasil) e nunca são compartilhados com terceiros para fins comerciais — apenas com os subprocessadores necessários para operar o serviço, listados na Política de Privacidade.
 
-Consulte nossa Política de LGPD para detalhes sobre seus direitos como titular de dados.`,
+Para os dados dos leads que você captura e contata, você é o controlador dos dados (LGPD) e a VN One atua como operadora, tratando-os apenas por sua instrução. Consulte nossa Política de LGPD para detalhes sobre seus direitos como titular de dados.`,
   },
   {
     title: '10. Rescisão',
@@ -86,7 +86,7 @@ Após o encerramento, os dados são mantidos por 90 dias em backup antes da excl
 
 Caso alguma disposição destes termos seja considerada inválida ou inexequível, as demais permanecem em plena vigência.
 
-Última atualização: 20 de julho de 2026.`,
+Última atualização: 28 de julho de 2026.`,
   },
 ]
 
@@ -114,7 +114,7 @@ export default function TermosPage() {
               <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 20 de julho de 2026</p>
+          <p className="text-white/60">Última atualização: 28 de julho de 2026</p>
         </div>
       </section>
 

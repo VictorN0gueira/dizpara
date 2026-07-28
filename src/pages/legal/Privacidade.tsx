@@ -5,7 +5,11 @@ import { useMeta } from '@/hooks/useMeta'
 const sections = [
   {
     title: '1. Quem somos',
-    body: `A VN One (CNPJ 62.924.262/0001-08), com sede em Recife/PE, é a operadora da plataforma DizPara e controladora dos dados pessoais processados através do serviço.
+    body: `A VN One (CNPJ 62.924.262/0001-08), com sede em Recife/PE, desenvolve e mantém a plataforma DizPara.
+
+Dois papéis diferentes, dependendo do dado:
+• Dados da sua conta (cadastro, faturamento, uso da plataforma): a VN One é CONTROLADORA — decide como e para que esses dados são tratados, pois é ela quem opera o serviço que você contratou.
+• Dados dos leads que você captura e contata pela plataforma: você (ou a empresa que você representa) é o CONTROLADOR — é você quem decide quem contatar, com qual mensagem e para qual finalidade. A VN One atua como OPERADORA, tratando esses dados só por sua instrução, para viabilizar o envio e o armazenamento.
 
 Encarregado de Dados (DPO): contato@vnone.com.br`,
   },
@@ -42,31 +46,37 @@ Dados de terceiros:
   {
     title: '4. Base legal para o tratamento (LGPD)',
     body: `• Execução de contrato (art. 7º, V): dados necessários para prestar o serviço contratado
-• Legítimo interesse (art. 7º, IX): segurança da plataforma, prevenção a fraudes
+• Legítimo interesse (art. 7º, IX): segurança da plataforma, prevenção a fraudes, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps para fins de prospecção B2B (dados de pessoa jurídica/profissional, não de pessoa física em contexto pessoal)
 • Consentimento (art. 7º, I): comunicações de marketing
 • Cumprimento de obrigação legal (art. 7º, II): registros fiscais e contábeis`,
   },
   {
     title: '5. Com quem compartilhamos seus dados',
-    body: `Seus dados são compartilhados somente com:
-• Supabase Inc.: banco de dados e autenticação (servidores na região AWS sa-east-1, Brasil)
-• Stripe Inc.: processamento de pagamentos (certificação PCI DSS nível 1)
-• Google LLC: API de busca de leads (Places API) e métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies; com IP anonimizado)
-• Gateway de mensagens WhatsApp (somente dados necessários para disparo)
-• Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha é enviado, sem dados de identificação pessoal de leads (nome, e-mail, CPF ou telefone). Certificação SOC 2 Type II.
-• OpenAI LLC (EUA): qualificação automática de leads via WhatsApp — apenas histórico de conversa sanitizado, sem dados de identificação direta do lead. Certificação SOC 2 Type II.
+    body: `Nossa infraestrutura roda em um servidor próprio (self-hosted), não em serviços gerenciados de nuvem — corrigimos aqui uma imprecisão de versões anteriores desta política, que citavam incorretamente "Supabase Inc." e "AWS sa-east-1" como local de tratamento.
 
-Transferência internacional: Anthropic e OpenAI processam dados nos EUA com base em legítimo interesse (LGPD art. 7º, IX). Dados de identificação direta (nome, e-mail, CPF, telefone) nunca são transmitidos a modelos de IA.
+Seus dados podem ser tratados pelos seguintes subprocessadores:
+• Servidor de infraestrutura: banco de dados, autenticação e Edge Functions rodam em VPS próprio, contratado no Brasil.
+• Stripe Inc. (EUA): processamento de pagamentos (certificação PCI DSS nível 1).
+• Google LLC: API de busca de leads (Places API); consulta de dados públicos de CNPJ (publica.cnpj.ws) quando você usa o enriquecimento automático; métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies, com IP anonimizado).
+• Evolution API: gateway usado para conectar sua conta de WhatsApp e enviar/receber mensagens pela plataforma.
+• Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha (nicho, tom, objetivo), sem dados de leads.
+• OpenAI LLC (EUA): (a) qualificação automática de respostas de WhatsApp via modelo de texto — envia as últimas mensagens da conversa, incluindo nome/telefone quando esses dados aparecem no texto (por exemplo, numa mensagem automática que os cita); (b) transcrição de mensagens de áudio de WhatsApp via Whisper — o áudio enviado pelo lead é transmitido à OpenAI para gerar o texto transcrito.
+• Provedores de IA que você conectar por conta própria (BYO — "bring your own"): se você cadastrar sua própria credencial de Gemini (Google), Groq, OpenRouter, DeepSeek ou Grok (xAI) para os agentes de IA da plataforma, os dados relevantes da conversa são enviados ao provedor escolhido por você, sob os termos de privacidade dele.
+• Sentry (EUA): monitoramento de erros da aplicação, incluindo replay de sessão (gravação da tela, com textos e mídias mascarados) quando ocorre um erro — ver seção 6 sobre como isso é controlado por consentimento.
+
+Transferência internacional: os subprocessadores acima com sede nos EUA processam dados com base em legítimo interesse (LGPD art. 7º, IX) ou, no caso de comunicações de WhatsApp/e-mail, como parte da execução do serviço que você contratou. Dados de CPF não são coletados nem enviados a nenhum desses provedores.
 
 Não vendemos, alugamos ou compartilhamos seus dados com anunciantes ou parceiros comerciais.`,
   },
   {
     title: '6. Cookies e tecnologias de rastreamento',
-    body: `Cookies estritamente necessários: utilizados para manter sua sessão autenticada e o funcionamento da plataforma. São sempre ativos, pois sem eles o serviço não funciona.
+    body: `Cookies e armazenamento estritamente necessários: utilizados para manter sua sessão autenticada e o funcionamento da plataforma. São sempre ativos, pois sem eles o serviço não funciona.
 
 Cookies de análise (Google Analytics 4): utilizados SOMENTE após o seu consentimento explícito no aviso de cookies exibido no primeiro acesso. Servem para entender de forma agregada como a plataforma é usada (páginas mais visitadas, fluxo de navegação) e priorizar melhorias. Configuramos o Google Analytics com anonimização de IP (anonymize_ip) e sem envio automático de dados sensíveis.
 
-Você pode recusar os cookies de análise no próprio aviso (botão "Recusar") sem qualquer prejuízo ao uso da plataforma, e pode revogar o consentimento a qualquer momento limpando os cookies/armazenamento do navegador. Não utilizamos cookies de publicidade nem compartilhamos dados com redes de anúncios.`,
+Monitoramento de erros (Sentry): a captura básica de erros técnicos (mensagem de erro, stack trace) roda sempre, com base em legítimo interesse (Art. 7º, IX) — nos ajuda a manter a plataforma estável e segura. Já o replay de sessão (gravação da tela no momento do erro, com textos e mídias mascarados por padrão) só é ativado com o mesmo consentimento do aviso de cookies, por ser mais sensível.
+
+Você pode recusar esses itens no próprio aviso (botão "Recusar") sem qualquer prejuízo ao uso da plataforma, e pode revogar ou conceder o consentimento a qualquer momento em Configurações → Privacidade. Não utilizamos cookies de publicidade nem compartilhamos dados com redes de anúncios.`,
   },
   {
     title: '7. Segurança dos dados',
@@ -80,10 +90,12 @@ Você pode recusar os cookies de análise no próprio aviso (botão "Recusar") s
   },
   {
     title: '8. Retenção de dados',
-    body: `• Dados de conta: mantidos enquanto a conta estiver ativa
-• Após cancelamento: dados retidos por 90 dias para possível reativação, depois excluídos permanentemente
-• Logs de acesso: 12 meses
-• Dados fiscais: 5 anos (obrigação legal)`,
+    body: `• Dados de conta: mantidos enquanto a conta existir. Cancelar a assinatura paga interrompe a cobrança, mas NÃO apaga seus dados — a conta continua existindo (com acesso limitado às funcionalidades do plano pago).
+• Exclusão da conta: ao usar a opção "Excluir conta" (Configurações), a organização e todos os dados vinculados são apagados de forma imediata e definitiva — não há período de carência.
+• Leads sem nenhuma interação (envio, resposta, mensagem) há mais de 12 meses: anonimizados automaticamente, preservando o registro apenas para integridade de relatórios históricos.
+• Mensagens de WhatsApp e logs operacionais de campanhas concluídas: 60-90 dias, conforme o tipo de registro.
+• Logs de auditoria administrativa: 2 anos.
+• Dados fiscais: prazo exigido pela legislação tributária aplicável.`,
   },
   {
     title: '9. Seus direitos',
@@ -102,7 +114,7 @@ Para exercer seus direitos: contato@vnone.com.br — respondemos em até 15 dias
     title: '10. Alterações nesta política',
     body: `Podemos atualizar esta política periodicamente. Em caso de mudanças materiais, notificaremos por e-mail com 30 dias de antecedência. O uso continuado após a vigência constitui aceite.
 
-Última atualização: 31 de maio de 2026.`,
+Última atualização: 28 de julho de 2026.`,
   },
 ]
 
@@ -129,7 +141,7 @@ export default function PrivacidadePage() {
               <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 31 de maio de 2026</p>
+          <p className="text-white/60">Última atualização: 28 de julho de 2026</p>
         </div>
       </section>
 

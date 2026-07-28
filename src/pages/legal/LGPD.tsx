@@ -132,14 +132,12 @@ export default function LGPDPage() {
             <h2 className="text-xl font-bold text-foreground mb-4">Medidas técnicas de segurança</h2>
             <div className="grid sm:grid-cols-2 gap-3">
               {[
-                'Dados em trânsito criptografados com TLS 1.3',
-                'Dados em repouso criptografados (AES-256)',
-                'Senhas SMTP com pgp_sym_encrypt',
-                'Row Level Security no banco de dados',
+                'Dados em trânsito criptografados com TLS/HTTPS',
+                'Senhas SMTP criptografadas com pgp_sym_encrypt (AES-256)',
+                'Row Level Security no banco de dados — cada organização só acessa seus próprios dados',
                 'Tokens JWT com expiração curta',
-                'Auditoria de acessos com logs imutáveis',
-                'Servidores localizados no Brasil (AWS sa-east-1)',
-                'Backups automáticos diários criptografados',
+                'Auditoria de acessos com logs de administração',
+                'Servidor próprio (self-hosted), contratado no Brasil',
               ].map(m => (
                 <div key={m} className="flex items-start gap-2.5">
                   <ShieldCheck size={15} weight="fill" className="flex-shrink-0 mt-0.5" style={{ color: '#BCE34F' }} />
