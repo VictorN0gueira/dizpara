@@ -75,11 +75,15 @@ export async function deliverInteractive(
   }
 
   // 4xx — prova de não-entrega. Degrada pro texto equivalente.
+  // delay igual ao de todo outro envio de texto (composingDelayMs em
+  // send-whatsapp/index.ts) — sem isso o fallback chegava instantâneo,
+  // quebrando a humanização que o resto do sistema garante (Fase 6.2).
   const fallbackText = buildFallbackText(bodyText, msg)
   const fallbackResult = await evoFetch(target, `/message/sendText/${encodeURIComponent(instanceName)}`, {
     number: phone,
     text: fallbackText,
     linkPreview: true,
+    delay: delayMs,
   }, { fetchImpl })
 
   if (fallbackResult.ok) {

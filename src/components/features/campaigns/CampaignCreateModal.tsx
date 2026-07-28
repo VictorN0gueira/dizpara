@@ -3381,8 +3381,8 @@ export function CampaignCreateModal({
                           <div className="flex items-center gap-2">
                             <Timer size={13} className="text-brand-blue" />
                             <div>
-                              <p className="text-xs font-semibold">Intervalo aleatório</p>
-                              <p className="text-[10px] text-muted-foreground">Adiciona até 20s de variação entre mensagens</p>
+                              <p className="text-xs font-semibold">Variação extra no intervalo</p>
+                              <p className="text-[10px] text-muted-foreground">Sempre há uma variação de humanização entre mensagens; ligar aumenta essa variação (mais imprevisível, ainda mais parecido com envio manual)</p>
                             </div>
                           </div>
                           <button

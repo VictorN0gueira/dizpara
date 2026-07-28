@@ -315,12 +315,12 @@ Deno.serve(async (req) => {
   // send-whatsapp marca paused_error ao acionar o circuit-breaker.
   // Sem este reset, os chips ficam paused_error indefinidamente e os leads
   // ficam presos (claim_campaign_recipients não consegue reatribuí-los).
+  // RPC (não update direto) porque exclui chips cuja instância está
+  // 'disconnected' — reativar um chip banido/desconectado só faz a
+  // campanha voltar a falhar imediatamente (Fase 6.7 da auditoria).
   const thirtyMinAgo = new Date(Date.now() - 30 * 60_000).toISOString()
   const { error: errorChipResetErr } = await supabase
-    .from('campaign_instance_configs')
-    .update({ status: 'active', next_batch_at: null })
-    .eq('status', 'paused_error')
-    .lte('updated_at', thirtyMinAgo)
+    .rpc('reset_stale_paused_error_chips', { p_cutoff: thirtyMinAgo })
   if (errorChipResetErr) {
     console.warn(`[auto-resume] Falha no reset de chips paused_error: ${errorChipResetErr.message}`)
   }

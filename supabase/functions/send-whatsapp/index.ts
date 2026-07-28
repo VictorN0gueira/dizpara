@@ -15,6 +15,7 @@ import { interpolateInteractive } from '../_shared/interactive-interpolate.ts'
 import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '../_shared/interactive-gate.ts'
 import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
 import { buildFallbackText } from '../_shared/interactive-fallback.ts'
+import { isPublicHttpUrl } from '../_shared/evolution.ts'
 import type { InteractiveMessage } from '../_shared/interactive-types.ts'
 
 const CORS = {
@@ -629,7 +630,7 @@ Deno.serve(async (req) => {
     if (campaign.status !== 'enviando') {
       await supabase.from('campaigns').update({
         status: 'enviando',
-        started_at: new Date().toISOString(),
+        started_at: campaign.started_at ?? new Date().toISOString(),
         next_batch_at: nextWorkAt.toISOString(),
         ...(callerUserId ? { started_by: callerUserId } : {}),
       }).eq('id', campaign_id)
@@ -756,7 +757,7 @@ Deno.serve(async (req) => {
   if (campaign.status !== 'enviando') {
     await supabase.from('campaigns').update({
       status: 'enviando',
-      started_at: new Date().toISOString(),
+      started_at: campaign.started_at ?? new Date().toISOString(),
       next_batch_at: null,
       next_batch_step_id: null,
       ...(callerUserId ? { started_by: callerUserId } : {}),
@@ -776,27 +777,14 @@ Deno.serve(async (req) => {
   // deno-lint-ignore no-explicit-any
   const mediaType = step_id ? (sequenceStep?.media_type ?? null) : ((campaign as any).media_type as string | null ?? null)
 
-  // SSRF guard: rejeitar URLs internas para evitar que a Evolution API acesse recursos internos
+  // SSRF guard: rejeitar URLs internas para evitar que a Evolution API acesse recursos internos.
+  // isPublicHttpUrl (evolution.ts) corrige o bug de IPv6 entre colchetes que a
+  // versão inline anterior tinha (new URL('http://[::1]/').hostname === '[::1]',
+  // não '::1' — os testes de loopback/link-local nunca batiam).
   let mediaUrl = rawMediaUrl
-  if (rawMediaUrl) {
-    try {
-      const u = new URL(rawMediaUrl)
-      const h = u.hostname.toLowerCase()
-      const isInternal =
-        h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
-        /^127\./.test(h) || /^10\./.test(h) ||
-        /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-        h === '169.254.169.254' ||
-        /^::1$/.test(h) || /^fe[89ab][0-9a-f]:/i.test(h) ||
-        /^f[cd][0-9a-f]{2}:/i.test(h) || /^::ffff:/i.test(h)
-      const validProtocol = ['http:', 'https:'].includes(u.protocol)
-      if (isInternal || !validProtocol) {
-        console.warn('[send-whatsapp] mediaUrl bloqueado (SSRF ou protocolo inválido):', rawMediaUrl)
-        mediaUrl = null
-      }
-    } catch {
-      mediaUrl = null
-    }
+  if (rawMediaUrl && !isPublicHttpUrl(rawMediaUrl)) {
+    console.warn('[send-whatsapp] mediaUrl bloqueado (SSRF ou protocolo inválido):', rawMediaUrl)
+    mediaUrl = null
   }
   // deno-lint-ignore no-explicit-any
   const bodyVariants = step_id ? null : ((campaign as any).body_variants as { body: string }[] | null)
@@ -816,6 +804,7 @@ Deno.serve(async (req) => {
 
     let totalSentMulti = 0
     let totalDedupedMulti = 0
+    let totalFailedMulti = 0
 
     for (const config of instanceConfigs!) {
       if (config.status !== 'active') continue
@@ -1071,6 +1060,7 @@ Deno.serve(async (req) => {
               error_msg: 'Grupo sem JID registrado.',
               error_kind: 'missing_phone',
             }).eq('id', recipient.id)
+            totalFailedMulti++
             continue
           }
           phone = recipient.group_jid as string
@@ -1081,6 +1071,7 @@ Deno.serve(async (req) => {
               error_msg: 'Lead foi removido do sistema antes do envio.',
               error_kind: 'lead_deleted',
             }).eq('id', recipient.id)
+            totalFailedMulti++
             continue
           }
           if (lead.status === 'descartado') {
@@ -1089,6 +1080,7 @@ Deno.serve(async (req) => {
               error_msg: 'Lead descartado — não receberá envios.',
               error_kind: 'lead_discarded',
             }).eq('id', recipient.id)
+            totalFailedMulti++
             continue
           }
           // pode_contatar() é a fonte única pra opt-out + pausa de contato (Fase 7.2) —
@@ -1101,6 +1093,7 @@ Deno.serve(async (req) => {
               error_msg: 'Lead descadastrado ou com envio pausado — pediu pra parar via WhatsApp.',
               error_kind: 'recipient_blocked',
             }).eq('id', recipient.id)
+            totalFailedMulti++
             continue
           }
           if (!lead.phone) {
@@ -1109,6 +1102,7 @@ Deno.serve(async (req) => {
               error_msg: 'Lead não tem telefone cadastrado.',
               error_kind: 'missing_phone',
             }).eq('id', recipient.id)
+            totalFailedMulti++
             continue
           }
           const thirtyDaysAgoMulti = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
@@ -1120,6 +1114,7 @@ Deno.serve(async (req) => {
               error_msg: 'Número não encontrado no WhatsApp (verificado recentemente).',
               error_kind: 'invalid_number',
             }).eq('id', recipient.id)
+            totalFailedMulti++
             continue
           }
           phone = lead.phone.replace(/\D/g, '')
@@ -1130,6 +1125,7 @@ Deno.serve(async (req) => {
               error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
               error_kind: 'invalid_phone',
             }).eq('id', recipient.id)
+            totalFailedMulti++
             continue
           }
         }
@@ -1347,6 +1343,7 @@ Deno.serve(async (req) => {
               error_kind: classified.kind,
               retry_count: currentRetryCount + 1,
             }).eq('id', recipient.id)
+            totalFailedMulti++
           }
 
           if (classified.kind === 'instance_disconnected' || classified.kind === 'instance_unauthorized') {
@@ -1575,6 +1572,14 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Fase 6.8 da auditoria: o modo multi-instância nunca chegava no
+    // logBatchSent do fluxo legado (abaixo) — zero eventos batch_sent
+    // justamente no modo de maior risco. Emite aqui, com os totais próprios.
+    await logBatchSent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id, sent: totalSentMulti, failed: totalFailedMulti,
+      durationMs: Date.now() - batchStartedAt,
+    })
+
     return new Response(JSON.stringify({ sent: totalSentMulti, deduped: totalDedupedMulti, multi_instance: true }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -1608,7 +1613,12 @@ Deno.serve(async (req) => {
   // ── Deduplicação cross-campanha (modo legado) ────────────────────────────
   // Recipients de grupo (lead_id NULL) ficam de fora do filtro — dedup por lead
   // não se aplica a grupo, ver comentário equivalente no modo multi-instância.
-  const legacyInstanceId = (campaign as Record<string, unknown>).whatsapp_instance_id as string | null
+  // Fase 6.3 da auditoria: usava só campaign.whatsapp_instance_id, que é NULL
+  // quando a instância está só no step (sequência) — pulava o dedup inteiro e
+  // nunca gravava lead_instance_contacted pra esses casos. `instance` (acima)
+  // já resolve step > campanha, mesmo fallback que Fase 1.1 corrigiu no join
+  // do webhook.
+  const legacyInstanceId = instance?.id ?? null
   const legacyClaimedWithLeads = (claimedRows ?? []) as { id: string; lead_id: string | null }[]
   let filteredRecipients = recipients ?? []
 

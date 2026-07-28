@@ -32,6 +32,7 @@ supabase/.temp
 
 # Claude Code local metadata
 .claude/
+.mcp.json
 
 # Credenciais e segredos locais — NUNCA commitar
 Acessos/

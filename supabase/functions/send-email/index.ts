@@ -5,6 +5,7 @@ import { classifyEmailError } from '../_shared/send-errors.ts'
 import { isRetryEligible, calcRetryAfter, MAX_RETRIES } from '../_shared/retry-policy.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
+import { isPublicHttpUrl } from '../_shared/evolution.ts'
 
 // CORS: reflect origin only for known-good origins. Wildcard ('*') would allow
 // any site to call this function with the user's credentials via CSRF.
@@ -90,14 +91,23 @@ function buildTrackedHtml(
   return { html: appendUnsubscribeFooter(result, recipientId, baseUrl, pixel), links }
 }
 
-// Verifica horário de funcionamento (UTC-3, Brasília)
+// Verifica horário de funcionamento (UTC-3, Brasília).
+// Mesmo padrão de send-whatsapp/index.ts: null/null = filtro desativado pelo
+// usuário (envia a qualquer hora); um único lado nulo usa o padrão 08:00-18:00
+// pro lado que falta, em vez de desativar o filtro inteiro (bug antigo aqui —
+// campanha com só work_hours_start virava 24h/dia por e-mail).
+const DEFAULT_WORK_START = '08:00'
+const DEFAULT_WORK_END = '18:00'
+
 function isWithinWorkHours(start: string | null, end: string | null): boolean {
-  if (!start || !end) return true
+  if (start === null && end === null) return true
+  const s = start || DEFAULT_WORK_START
+  const e = end || DEFAULT_WORK_END
   const brtMs = Date.now() - 3 * 60 * 60 * 1000
   const brt = new Date(brtMs)
   const currentMinutes = brt.getUTCHours() * 60 + brt.getUTCMinutes()
-  const [sh, sm] = start.split(':').map(Number)
-  const [eh, em] = end.split(':').map(Number)
+  const [sh, sm] = s.split(':').map(Number)
+  const [eh, em] = e.split(':').map(Number)
   return currentMinutes >= sh * 60 + (sm || 0) && currentMinutes < eh * 60 + (em || 0)
 }
 
@@ -357,7 +367,7 @@ Deno.serve(async (req) => {
     if (currentStatus !== 'enviando') {
       await supabase.from('campaigns').update({
         status: 'enviando',
-        started_at: new Date().toISOString(),
+        started_at: (campaign as { started_at?: string | null }).started_at ?? new Date().toISOString(),
         next_batch_at: nextWorkAt.toISOString(),
         ...(callerUserId ? { started_by: callerUserId } : {}),
       }).eq('id', campaign_id)
@@ -433,20 +443,11 @@ Deno.serve(async (req) => {
 
   if (mediaUrl) {
     try {
-      // Valida URL para prevenir SSRF — aceita apenas http/https externos
-      const mediaUrlObj = new URL(mediaUrl)
-      const validProtocol = ['http:', 'https:'].includes(mediaUrlObj.protocol)
-      const h = mediaUrlObj.hostname.toLowerCase()
-      const isInternal =
-        h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
-        /^127\./.test(h) || /^10\./.test(h) ||
-        /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-        h === '169.254.169.254' ||
-        // IPv6 privado: loopback, link-local, unique-local, IPv4-mapped
-        /^::1$/.test(h) || /^fe[89ab][0-9a-f]:/i.test(h) ||
-        /^f[cd][0-9a-f]{2}:/i.test(h) || /^::ffff:/i.test(h)
-
-      if (!validProtocol || isInternal) {
+      // Valida URL para prevenir SSRF — aceita apenas http/https externos.
+      // isPublicHttpUrl (evolution.ts) corrige o bug de IPv6 entre colchetes
+      // que a versão inline anterior tinha (new URL('http://[::1]/').hostname
+      // === '[::1]', não '::1' — os testes de loopback/link-local nunca batiam).
+      if (!isPublicHttpUrl(mediaUrl)) {
         console.warn('[send-email] mediaUrl bloqueado (SSRF ou protocolo inválido):', mediaUrl)
       } else {
         const res = await fetch(mediaUrl, {
@@ -730,6 +731,7 @@ Deno.serve(async (req) => {
         attachment: attachmentBuffer
           ? { buffer: attachmentBuffer, filename: attachmentFilename, contentType: attachmentMime }
           : null,
+        unsubscribeUrl: `${PUBLIC_API_URL}/functions/v1/track/u/${recipient.id}`,
       })
 
       await supabase.from('campaign_recipients').update({
@@ -1056,6 +1058,7 @@ async function sendSmtp(opts: {
   text: string
   html?: string
   attachment: { buffer: Uint8Array; filename: string; contentType: string } | null
+  unsubscribeUrl?: string
 }) {
   const transporter = nodemailer.createTransport({
     host: opts.host,
@@ -1073,6 +1076,16 @@ async function sendSmtp(opts: {
     subject: opts.subject,
     text: opts.text,
     ...(opts.html ? { html: opts.html } : {}),
+    // RFC 2369/8058 — exigido pelas regras de remetente em massa do
+    // Gmail/Yahoo (Fase 6.16). O endpoint /u/{id} já responde GET com
+    // confirmação e só executa o descadastro em POST, então é seguro
+    // anunciar suporte a one-click aqui.
+    ...(opts.unsubscribeUrl ? {
+      headers: {
+        'List-Unsubscribe': `<${opts.unsubscribeUrl}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+    } : {}),
   }
 
   if (opts.attachment) {
