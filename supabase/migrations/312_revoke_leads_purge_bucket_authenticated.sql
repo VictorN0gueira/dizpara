@@ -1,0 +1,15 @@
+-- Fase 0.3 da auditoria completa (2026-07-28): leads_in_purge_bucket(uuid,text)
+-- (migration 297, redefinida em 302) é SECURITY DEFINER e continua concedida
+-- direto a `authenticated`, além de service_role. Igual ao bug da Fase 0.2:
+-- qualquer usuário autenticado pode chamar essa função direto via RPC com o
+-- org_id de outra empresa e receber os IDs de leads elegíveis pra purga
+-- daquela org — vazamento cross-tenant.
+--
+-- A função nunca é chamada pelo frontend (grep confirma: só aparece dentro
+-- de outras migrations SQL). A UI usa preview_leads_purge_bucket() e
+-- purge_leads_bucket(), que já derivam a org via my_org_id() antes de
+-- chamar leads_in_purge_bucket internamente — como as duas também são
+-- SECURITY DEFINER, a chamada aninhada continua funcionando sem a grant
+-- direta a `authenticated` (a checagem de EXECUTE ocorre com o papel do
+-- owner da função chamadora, não do usuário original).
+REVOKE EXECUTE ON FUNCTION public.leads_in_purge_bucket(uuid, text) FROM authenticated;

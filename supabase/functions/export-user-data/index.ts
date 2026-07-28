@@ -73,6 +73,17 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Só owner/admin pode exportar a base inteira da org (leads, campanhas,
+    // membros da equipe) — mesmo padrão de create-checkout-session:113-115.
+    // Sem essa checagem, qualquer membro (inclusive um com permissões
+    // restritas) conseguia baixar o dump completo do negócio sem rastro.
+    if (!['owner', 'admin'].includes(profile.role)) {
+      return new Response(JSON.stringify({ error: 'Apenas owner/admin pode exportar os dados da organização' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
     const orgId = profile.org_id
 
     // 2. Dados da organização (sem campos sensíveis de billing)
@@ -151,6 +162,21 @@ Deno.serve(async (req) => {
         team_members: (teamProfiles ?? []).length,
       },
     }
+
+    // Rastro de auditoria — export completo da org é o dump mais sensível
+    // que o produto oferece (leads, campanhas, equipe inteira). Sem log,
+    // não há como saber quem exportou o quê e quando (Fase 0.4 da auditoria).
+    // Erros aqui não bloqueiam o download — log_org_event já engole a
+    // própria exceção (ver migration 170) e não deve impedir o titular de
+    // exercer o direito de portabilidade por uma falha de auditoria.
+    const { error: logExportErr } = await adminClient.rpc('log_org_event', {
+      p_org_id:      orgId,
+      p_actor_id:    user.id,
+      p_event_type:  'account_data_exported',
+      p_entity_name: 'Exportação de dados da conta (LGPD Art. 18, V)',
+      p_metadata:    payload.totals,
+    })
+    if (logExportErr) console.warn('[export-user-data] log account_data_exported falhou:', logExportErr.message)
 
     const fileName = `dizpara-meus-dados-${exportedAt.slice(0, 10)}.json`
 

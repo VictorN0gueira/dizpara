@@ -40,8 +40,11 @@ export async function importLeadsBatch(rows: CsvRow[], orgId: string): Promise<I
     let dupPhones = new Set<string>()
     let dupDomains = new Set<string>()
     if (phones.length > 0 || domains.length > 0) {
+      // org_id não é mais passado — a RPC deriva de my_org_id() internamente
+      // (Fase 0.2 da auditoria, migration 311: evitava vazamento cross-tenant
+      // caso alguém adulterasse o org_id enviado pelo client).
       const { data: dupKeys } = await supabase.rpc('find_existing_duplicate_keys' as never, {
-        p_org_id: orgId, p_phones: phones, p_domains: domains,
+        p_phones: phones, p_domains: domains,
       } as never)
       const keys = (dupKeys ?? []) as { phone_digits: string; domain: string }[]
       dupPhones = new Set(keys.map(k => k.phone_digits).filter(Boolean))
