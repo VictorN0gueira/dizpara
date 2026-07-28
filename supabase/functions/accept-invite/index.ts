@@ -115,6 +115,24 @@ Deno.serve(async (req) => {
     return json({ error: 'Senha muito longa (máximo 72 caracteres)' }, 400, origin)
   }
 
+  // Rate limit por IP no caminho REAL de criação de conta (Fase 7.7 da
+  // auditoria) — o preview acima já tinha, mas este caminho (que chega em
+  // auth.admin.createUser) não tinha nenhum, permitindo tentativas de força
+  // bruta ilimitadas contra tokens de convite.
+  {
+    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+      ?? req.headers.get('x-real-ip')
+      ?? 'unknown'
+    const { data: rateLimitOk } = await supabase.rpc('check_rate_limit', {
+      p_key: `accept_invite_create:${clientIp}`,
+      p_max: 5,
+      p_window_seconds: 3600,
+    })
+    if (!rateLimitOk) {
+      return json({ error: 'Too many requests' }, 429, origin)
+    }
+  }
+
   // ── Re-verifica limite de membros ANTES de criar o usuário ────────────────
   // Fix: um admin poderia fazer downgrade do plano após criar convites.
   // Os convites antigos ainda seriam válidos e excederiam o limite do novo plano.

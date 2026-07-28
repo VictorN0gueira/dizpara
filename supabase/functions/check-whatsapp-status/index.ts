@@ -10,7 +10,6 @@ const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
-const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? ''
 // Domínio branded pro webhook registrado na Evolution API — evita expor o
 // domínio de infraestrutura self-hosted (supabase.vnone.com.br). Separado de
 // SUPABASE_URL (que continua server-to-server, usado só pro client interno).
@@ -28,10 +27,11 @@ function validateEvoUrl(url: string): string {
   return url.replace(/\/$/, '')
 }
 
-async function registerWebhook(instanceName: string, evoUrl: string, apiKey: string): Promise<boolean> {
-  const webhookUrl = WEBHOOK_SECRET
-    ? `${PUBLIC_API_URL}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(WEBHOOK_SECRET)}`
-    : `${PUBLIC_API_URL}/functions/v1/whatsapp-webhook`
+// Fase 7.3 da auditoria: usa o webhook_secret da própria instância (coluna
+// gerada aleatoriamente, migration 323) em vez de um segredo estático global
+// — ver o mesmo comentário em connect-whatsapp/index.ts.
+async function registerWebhook(instanceName: string, evoUrl: string, apiKey: string, webhookSecret: string): Promise<boolean> {
+  const webhookUrl = `${PUBLIC_API_URL}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(webhookSecret)}`
   try {
     const res = await fetch(`${evoUrl}/webhook/set/${encodeURIComponent(instanceName)}`, {
       method: 'POST',
@@ -273,7 +273,7 @@ Deno.serve(async (req) => {
       webhookRegistered = true
       updatePayload.webhook_registered = true
       if (inst.status !== 'connected' || force_register) {
-        await registerWebhook(inst.instance_name, evoUrl, apiKey)
+        await registerWebhook(inst.instance_name, evoUrl, apiKey, inst.webhook_secret)
       }
     } else {
       // When disconnecting, clear webhook registration flag

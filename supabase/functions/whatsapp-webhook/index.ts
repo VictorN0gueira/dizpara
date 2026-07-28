@@ -22,7 +22,6 @@ const CORS = {
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
-const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
@@ -31,26 +30,6 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') {
     return new Response('Method not allowed', { status: 405, headers: CORS })
-  }
-
-  // Validar segredo do webhook enviado pela Evolution API.
-  // Fail-closed: se o segredo não estiver configurado, recusa TODA requisição.
-  // Configure EVOLUTION_WEBHOOK_SECRET no painel do Supabase → Edge Functions → Secrets.
-  // No painel da Evolution API, inclua o token na URL do webhook: ?token=<segredo>.
-  if (!WEBHOOK_SECRET) {
-    console.error('[whatsapp-webhook] EVOLUTION_WEBHOOK_SECRET não configurado — recusando requisição. Configure o segredo no painel do Supabase.')
-    return new Response('Service misconfigured', { status: 503, headers: CORS })
-  }
-
-  // Fail-closed: quando WEBHOOK_SECRET está configurado, TODA requisição deve
-  // apresentar a credencial correta. Sem essa correção, uma requisição sem token
-  // nenhum bypassa completamente a verificação (o if(hasCredential) era ignorado).
-  const urlToken = new URL(req.url).searchParams.get('token') ?? ''
-  const incomingKey = req.headers.get('apikey') ?? req.headers.get('x-api-key') ?? ''
-  const isAuthorized = incomingKey === WEBHOOK_SECRET || urlToken === WEBHOOK_SECRET
-  if (!isAuthorized) {
-    console.error('[whatsapp-webhook] AUTH FAIL — credencial ausente ou inválida.')
-    return new Response('Unauthorized', { status: 401, headers: CORS })
   }
 
   try {
@@ -83,7 +62,7 @@ Deno.serve(async (req: Request) => {
     // Resolve instance_name → row
     const { data: instanceRow } = await supabase
       .from('whatsapp_instances')
-      .select('id, org_id, status')
+      .select('id, org_id, status, webhook_secret')
       .eq('instance_name', instanceName)
       .maybeSingle()
 
@@ -95,7 +74,26 @@ Deno.serve(async (req: Request) => {
       })
     }
 
-    const { id: instanceId, org_id } = instanceRow
+    const { id: instanceId, org_id, webhook_secret: instanceWebhookSecret } = instanceRow
+
+    // Fase 7.3 da auditoria: valida o segredo ESPECÍFICO desta instância
+    // (coluna gerada aleatoriamente, migration 323) — antes disto era um
+    // único segredo estático pra toda a plataforma, e qualquer chamador que
+    // o possuísse conseguia forjar eventos pra QUALQUER org só sabendo o
+    // instance_name (que não é secreto, aparece na UI de Conexões). Só dá
+    // pra validar depois de resolver a instância porque o segredo agora
+    // depende de qual instância o payload diz ser — mesma resposta {ok:true}
+    // tanto pra instância desconhecida quanto pra segredo errado, pra não
+    // dar sinal de que um instance_name existe via diferença de resposta.
+    const urlToken = new URL(req.url).searchParams.get('token') ?? ''
+    const incomingKey = req.headers.get('apikey') ?? req.headers.get('x-api-key') ?? ''
+    const isAuthorized = incomingKey === instanceWebhookSecret || urlToken === instanceWebhookSecret
+    if (!isAuthorized) {
+      console.error(`[whatsapp-webhook] AUTH FAIL instance=${instanceName} — credencial ausente ou inválida.`)
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
 
     // Rate limit: 120 requests/minuto por instância — fail-closed: RPC falha = bloqueia
     const { data: rateOk, error: rateErr } = await supabase.rpc('check_webhook_rate_limit', {

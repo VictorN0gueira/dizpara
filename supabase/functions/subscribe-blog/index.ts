@@ -91,7 +91,7 @@ Deno.serve(async (req) => {
         port: SMTP_PORT,
         secure: SMTP_PORT === 465,
         auth: { user: SMTP_USER, pass: SMTP_PASS },
-        tls: { rejectUnauthorized: false },
+        tls: { rejectUnauthorized: true },
         connectionTimeout: 15000,
         greetingTimeout: 15000,
       })

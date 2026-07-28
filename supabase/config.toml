@@ -44,6 +44,17 @@ enable_signup = false
 [analytics]
 enabled = false
 
+# AVISO (Fase 7.12 da auditoria, 2026-07-28): este deploy é self-hosted via
+# SFTP + `docker compose restart functions` (nunca `supabase functions
+# deploy`) — o `verify_jwt` por função abaixo NUNCA é lido pelo Kong nesse
+# modo, só teria efeito real se algum dia migrarmos pra CLI/managed. O
+# controle real hoje é o env global `FUNCTIONS_VERIFY_JWT` do Kong (ver
+# `Acessos/Servidor VPS.md` / `SUPABASE_INSTALL.md`) — com ele =true, TODAS
+# as funções exigem JWT no gateway, inclusive webhooks externos (Stripe,
+# WhatsApp) que nunca enviam um. Os blocos abaixo documentam a INTENÇÃO de
+# cada função (pública vs. autenticada); a defesa real é sempre a checagem
+# feita dentro do próprio código da função, nunca o gateway isoladamente.
+
 # Webhook endpoints chamados por serviços externos: não validar JWT (segurança via lógica interna)
 [functions.whatsapp-webhook]
 verify_jwt = false
@@ -67,6 +78,12 @@ verify_jwt = false
 # header apikey (sem Authorization). Com verify_jwt=true o gateway bloqueia com 401 e
 # a inscrição quebra. Segurança: validação de e-mail + rate limit por IP na função.
 [functions.subscribe-blog]
+verify_jwt = false
+
+# LGPD Art. 18, IV — pública por design: o titular do dado (que pode nunca ter
+# sido cliente de nenhuma org) solicita exclusão sem estar autenticado.
+# Segurança: token de confirmação com TTL de 1h + fluxo GET-confirma/POST-executa.
+[functions.data-subject-request]
 verify_jwt = false
 
 # Cron interno que avança sequências de campanha multicanal: chamado pelo pg_cron via

@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { validateAuthFields, buildVaultSecretValue, type AuthFields } from './authValidation.ts'
+import { isPublicHttpUrl } from '../_shared/evolution.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -67,13 +68,12 @@ Deno.serve(async (req: Request) => {
   if (!url) {
     return json({ error: 'O campo "url" é obrigatório' }, 400, origin)
   }
-  try {
-    const parsed = new URL(url)
-    if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return json({ error: 'A URL do servidor MCP deve usar http:// ou https://' }, 400, origin)
-    }
-  } catch {
-    return json({ error: 'URL inválida' }, 400, origin)
+  // Fase 7.2 da auditoria: validava só o protocolo, sem denylist de host/IP
+  // privado — qualquer owner/admin podia apontar `url` pra rede interna
+  // (169.254.169.254, localhost, 10.x etc.) e o mcp-discover-tools faria a
+  // requisição por eles, devolvendo o corpo da resposta (SSRF com leitura).
+  if (!isPublicHttpUrl(url)) {
+    return json({ error: 'A URL do servidor MCP deve ser http:// ou https:// pública (não local/privada)' }, 400, origin)
   }
 
   const authFields: AuthFields = {
@@ -90,6 +90,10 @@ Deno.serve(async (req: Request) => {
 
   const validation = validateAuthFields(authFields)
   if (!validation.valid) return json({ error: validation.error }, 400, origin)
+
+  if (authFields.oauth_token_url && !isPublicHttpUrl(authFields.oauth_token_url)) {
+    return json({ error: 'A URL de token OAuth deve ser http:// ou https:// pública (não local/privada)' }, 400, origin)
+  }
 
   const secretValue = buildVaultSecretValue(authFields)
 

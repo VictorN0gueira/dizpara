@@ -8,21 +8,18 @@ const CORS = {
 
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
-// Mesmo fallback usado em whatsapp-webhook: se so EVOLUTION_API_KEY estiver
-// configurada (sem EVOLUTION_WEBHOOK_SECRET), o webhook e registrado com o
-// mesmo valor que a funcao whatsapp-webhook aceita — evita registrar sem
-// token quando ha um secret valido disponivel via fallback.
-const WEBHOOK_SECRET = Deno.env.get('EVOLUTION_WEBHOOK_SECRET') ?? Deno.env.get('EVOLUTION_API_KEY') ?? ''
 // Domínio branded pro webhook registrado na Evolution API — evita expor o
 // domínio de infraestrutura self-hosted (supabase.vnone.com.br).
 const SUPABASE_URL_BASE = (Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com').replace(/\/$/, '')
 
-function buildWebhookUrl(): string {
-  if (!WEBHOOK_SECRET) {
-    console.warn('[connect-whatsapp] EVOLUTION_WEBHOOK_SECRET não configurado — webhook registrado sem token de autenticação')
-    return `${SUPABASE_URL_BASE}/functions/v1/whatsapp-webhook`
-  }
-  return `${SUPABASE_URL_BASE}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(WEBHOOK_SECRET)}`
+// Fase 7.3 da auditoria: cada instância tem seu próprio webhook_secret
+// (coluna gerada aleatoriamente no banco, migration 323) — antes era um
+// único segredo estático pra toda a plataforma, e qualquer chamador que o
+// possuísse forjava eventos pra qualquer org só sabendo o instance_name
+// (que não é secreto). A query string continua sendo o único canal — a
+// Evolution API não suporta headers customizados no webhook que ela dispara.
+function buildWebhookUrl(instanceWebhookSecret: string): string {
+  return `${SUPABASE_URL_BASE}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(instanceWebhookSecret)}`
 }
 
 const WHATSAPP_LIMITS: Record<string, number> = {
@@ -182,7 +179,7 @@ Deno.serve(async (req) => {
           qrcode: true,
           integration: 'WHATSAPP-BAILEYS',
           webhook: {
-            url: buildWebhookUrl(),
+            url: buildWebhookUrl(inst.webhook_secret),
             enabled: true,
             events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'],
             byEvents: false,
@@ -224,7 +221,7 @@ Deno.serve(async (req) => {
   // tanto em instâncias novas quanto existentes (reconexões não recriam a instância,
   // então o webhook ficaria desatualizado sem esta chamada).
   try {
-    const webhookUrl = buildWebhookUrl()
+    const webhookUrl = buildWebhookUrl(inst.webhook_secret)
     const webhookSetRes = await fetch(`${EVO_URL}/webhook/set/${encodeURIComponent(instanceName)}`, {
       method: 'POST',
       signal: AbortSignal.timeout(10_000),

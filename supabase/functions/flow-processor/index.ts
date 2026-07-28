@@ -4,6 +4,7 @@ import { loadAiHistory, saveAiHistory, callAiProvider, type ToolNode } from './a
 import { resolveTokens } from './tokens.ts'
 import { shouldSkipRealEffect } from './actionDryRun.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -238,6 +239,25 @@ Deno.serve(async (req: Request) => {
         })
       }
       trustedOrgId = profile.org_id
+
+      // Fase 7.1 da auditoria: chamada de usuário via JWT não tinha nem
+      // requireActiveSubscription nem rate limit — permitia rodar fluxos
+      // (inclusive em lote, até 100 leads) sem plano ativo e sem limite de
+      // frequência de disparo manual.
+      const subGuard = await requireActiveSubscription(supabase, profile.org_id)
+      if (subGuard) return subGuard
+
+      const { data: rateLimitOk } = await supabase.rpc('check_rate_limit', {
+        p_key: `flow_processor_manual:${trustedOrgId}`,
+        p_max: 30,
+        p_window_seconds: 60,
+      })
+      if (!rateLimitOk) {
+        return new Response(JSON.stringify({ error: 'Too many requests' }), {
+          status: 429,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
     }
 
     // Modo cron: retomar todos os runs com delay agendado que venceram
@@ -434,10 +454,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (flow_id) {
-      // Para chamadas de usuário, validar que o flow pertence ao org do JWT — nunca confiar no payload
+      // Para chamadas de usuário, validar que o flow pertence ao org do JWT — nunca confiar no payload.
+      // Fase 7.1 da auditoria: exigir enabled=true pra chamada de usuário — sem
+      // isso, um fluxo desligado por downgrade/cancelamento (disableExcessFlows
+      // em stripe-webhook) continuava rodando via disparo manual da UI.
+      // Chamadas internas (cron/webhook) não filtram aqui porque já chegam de
+      // um trigger que filtrou enabled=true antes de decidir chamar este flow_id.
       let flowQuery = supabase.from('flow_automations').select('*').eq('id', flow_id)
       if (!isInternal && trustedOrgId) {
-        flowQuery = flowQuery.eq('org_id', trustedOrgId)
+        flowQuery = flowQuery.eq('org_id', trustedOrgId).eq('enabled', true)
       }
       const { data: flow } = await flowQuery.single()
 

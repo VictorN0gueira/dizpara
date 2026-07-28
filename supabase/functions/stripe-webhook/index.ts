@@ -609,13 +609,19 @@ Deno.serve(async (req) => {
       // Cota mensal de campanhas de WhatsApp (migration 279) renova no
       // aniversário da assinatura — reseta o contador do ciclo e as flags
       // de notificação (80%/100%), sem tocar em extra_whatsapp_campaigns.
-      await supabase.from('organizations').update({
-        whatsapp_campaign_limit: WHATSAPP_CAMPAIGN_LIMITS[plan] ?? 0,
-        whatsapp_campaigns_used: 0,
-        whatsapp_campaign_cycle_start: new Date().toISOString(),
-        wa_quota_notified_80: false,
-        wa_quota_notified_100: false,
-      }).eq('id', existing.org_id)
+      // Fase 7.6 da auditoria: só no ciclo real de renovação
+      // ('subscription_cycle') — sem esse filtro, a invoice de proração de
+      // uma troca de plano no meio do ciclo ('subscription_update') também
+      // zerava o contador, dando uma franquia extra de graça.
+      if (invoice.billing_reason === 'subscription_cycle') {
+        await supabase.from('organizations').update({
+          whatsapp_campaign_limit: WHATSAPP_CAMPAIGN_LIMITS[plan] ?? 0,
+          whatsapp_campaigns_used: 0,
+          whatsapp_campaign_cycle_start: new Date().toISOString(),
+          wa_quota_notified_80: false,
+          wa_quota_notified_100: false,
+        }).eq('id', existing.org_id)
+      }
 
       // Email de renovacao confirmada
       const amountPaidBrl = invoice.amount_paid
@@ -1010,6 +1016,23 @@ Deno.serve(async (req) => {
           }).eq('id', existing.org_id)
 
           console.warn(`[stripe-webhook] CHARGEBACK dispute=${dispute.id} org=${existing.org_id} valor=${dispute.amount/100} — acesso suspenso`)
+        } else {
+          // Fase 7.5 da auditoria: disputa sobre cobrança de pagamento único
+          // (top-up de leads/IA) não tem invoice — ficava 100% ignorada, sem
+          // log nem revogação. create-checkout-session grava org_id/purpose/
+          // price_id em payment_intent_data.metadata, e o Stripe copia essa
+          // metadata pro charge — não precisa de outra chamada à API.
+          // Reversão automática de crédito fica pra decisão do usuário (pode
+          // já ter sido consumido); aqui garantimos que não passa em silêncio.
+          const meta = charge.metadata ?? {}
+          const orgIdFromMeta = meta.org_id ?? null
+          const warnMsg = `[stripe-webhook] CHARGEBACK dispute=${dispute.id} charge=${chargeId} valor=${dispute.amount / 100} SEM invoice (compra única) — org=${orgIdFromMeta ?? 'desconhecida'} purpose=${meta.purpose ?? 'desconhecido'} price_id=${meta.price_id ?? '?'}. Revisar manualmente se o crédito (leads/IA) deve ser revogado.`
+          console.warn(warnMsg)
+          await reportToSentry(new Error('Disputa em cobrança sem invoice (top-up) — revisão manual necessária'), {
+            functionName: 'stripe-webhook',
+            orgId: orgIdFromMeta ?? undefined,
+            extra: { event_type: event.type, dispute_id: dispute.id, charge_id: chargeId, metadata: meta, amount: dispute.amount },
+          })
         }
       } catch (e) {
         console.error('[stripe-webhook] charge.dispute.created: erro ao processar:', e)

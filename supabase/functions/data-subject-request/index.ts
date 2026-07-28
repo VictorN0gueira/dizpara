@@ -53,6 +53,15 @@ function jsonResponse(data: unknown, status = 200): Response {
   })
 }
 
+// Fase 7.10 da auditoria: o e-mail do titular era interpolado cru no HTML da
+// página de confirmação — a regex de validação (abaixo) aceitava <, >, ",
+// permitindo HTML/JS injection via um e-mail malicioso na query string.
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]!))
+}
+
 function confirmationPage(email: string): string {
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -63,7 +72,7 @@ function confirmationPage(email: string): string {
 <body><div class="card">
 <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 20px"><polyline points="20 6 9 17 4 12"/></svg>
 <h1>Dados excluídos com sucesso</h1>
-<p>Os dados pessoais associados a <strong>${email}</strong> foram removidos das listas de todos os clientes DizPara.<br><br>Caso receba contatos futuros, utilize o link de descadastro presente em cada mensagem.</p>
+<p>Os dados pessoais associados a <strong>${escapeHtml(email)}</strong> foram removidos das listas de todos os clientes DizPara.<br><br>Caso receba contatos futuros, utilize o link de descadastro presente em cada mensagem.</p>
 </div></body></html>`
 }
 
@@ -91,7 +100,7 @@ async function handlePost(req: Request): Promise<Response> {
   }
 
   // Validação básica de formato de e-mail
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!email || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email)) {
     return jsonResponse({ error: 'E-mail inválido' }, 400)
   }
 
