@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { SUBSCRIPTION_ERROR_MESSAGES } from '../_shared/subscription-guard.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -123,6 +124,30 @@ async function processMonitor(
     // Freio 1: assinatura precisa estar ativa
     const { data: subStatus } = await supabase.rpc('check_subscription_active', { p_org_id: m.org_id })
     if (subStatus !== 'ok') {
+      // Antes era totalmente silencioso (diferente dos freios de cota/teto abaixo,
+      // que já avisam) — usuário só descobria checando /billing por conta própria.
+      // Dedup: no máx. 1 aviso por org a cada 24h (evita repetir a cada monitor
+      // pausado na mesma rodada do cron, e a cada nova rodada enquanto persistir).
+      const windowStart = new Date(Date.now() - 24 * 60 * 60_000).toISOString()
+      const { data: existingSubNotif } = await supabase
+        .from('notifications')
+        .select('id')
+        .eq('org_id', m.org_id)
+        .eq('link', '/billing')
+        .eq('title', 'Radar pausado — assinatura irregular')
+        .gte('created_at', windowStart)
+        .limit(1)
+        .maybeSingle()
+      if (!existingSubNotif) {
+        const subMsg = SUBSCRIPTION_ERROR_MESSAGES[subStatus as string] ?? 'Acesso não autorizado.'
+        await supabase.from('notifications').insert({
+          org_id: m.org_id,
+          title: 'Radar pausado — assinatura irregular',
+          body: `Seus monitores do Radar de Oportunidades pararam de varrer. ${subMsg}`,
+          type: 'warning',
+          link: '/billing',
+        })
+      }
       return { id: m.id, status: 'paused', reason: `subscription:${subStatus}` }
     }
 
@@ -328,6 +353,29 @@ async function processMonitor(
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err)
     console.error(`[run-radar-scans] monitor ${m.id} falhou:`, errMsg)
+    // Antes só ia pro console do container efêmero — ninguém lê. Um monitor podia
+    // ficar quebrado (chave do Maps inválida, cidade não reconhecida, etc.) por
+    // meses sem nenhum aviso. Dedup: no máx. 1 aviso por monitor a cada 24h (cobre
+    // tanto o cron semanal quanto cliques repetidos em "Varrer agora").
+    const windowStart = new Date(Date.now() - 24 * 60 * 60_000).toISOString()
+    const { data: existingFailNotif } = await supabase
+      .from('notifications')
+      .select('id')
+      .eq('org_id', m.org_id)
+      .eq('link', '/radar')
+      .eq('title', 'Radar: monitor com falha')
+      .gte('created_at', windowStart)
+      .limit(1)
+      .maybeSingle()
+    if (!existingFailNotif) {
+      await supabase.from('notifications').insert({
+        org_id: m.org_id,
+        title: 'Radar: monitor com falha',
+        body: `O monitor "${m.query}${m.location ? ` em ${m.location}` : ''}" falhou ao varrer: ${errMsg}. Ele vai tentar novamente na próxima varredura agendada.`,
+        type: 'warning',
+        link: '/radar',
+      })
+    }
     return { id: m.id, status: 'failed', reason: errMsg }
   } finally {
     // Sempre libera o lock e reagenda — falha não trava o monitor para sempre.

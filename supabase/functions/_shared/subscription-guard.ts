@@ -13,7 +13,7 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const ERROR_MESSAGES: Record<string, string> = {
+export const SUBSCRIPTION_ERROR_MESSAGES: Record<string, string> = {
   no_subscription: 'Nenhum plano ativo. Acesse Configurações → Planos para assinar.',
   payment_overdue: 'Pagamento em atraso. Acesse Configurações → Planos para regularizar.',
   suspended:       'Conta suspensa. Entre em contato com o suporte.',
@@ -45,7 +45,7 @@ export async function requireActiveSubscription(
 
   if (result === 'ok') return null // assinatura ativa → deixa passar
 
-  const msg = ERROR_MESSAGES[result as string] ?? 'Acesso não autorizado.'
+  const msg = SUBSCRIPTION_ERROR_MESSAGES[result as string] ?? 'Acesso não autorizado.'
   console.warn(`[subscription-guard] bloqueado org=${orgId} reason=${result}`)
   return new Response(
     JSON.stringify({ error: msg, code: result }),
