@@ -221,6 +221,13 @@ export function CampaignCreateModal({
   const [selectedLeads, setSelectedLeads] = useState<Set<string>>(
     () => new Set(prefill?.initialLeadIds ?? [])
   )
+  // Rastreia quais ids de selectedLeads vieram de seleção manual (aba "Leads"),
+  // separado de quais vieram só por pertencer a um grupo selecionado — sem isso,
+  // desmarcar um grupo removia até leads que o usuário tinha marcado manualmente
+  // e que por coincidência também eram membros daquele grupo.
+  const [manualLeadIds, setManualLeadIds] = useState<Set<string>>(
+    () => new Set(prefill?.initialLeadIds ?? [])
+  )
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
   // Grupos de WhatsApp selecionados como destinatário, chaveados pelo id da linha
   // whatsapp_groups (não pelo jid) — guarda jid+name para persistir em campaign_recipients.
@@ -679,6 +686,12 @@ export function CampaignCreateModal({
       else next.add(id)
       return next
     })
+    setManualLeadIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   }
 
   // Tags presentes nos leads carregados — alimenta o filtro de tag do picker
@@ -759,10 +772,20 @@ export function CampaignCreateModal({
       const next = new Set(selectedLeads)
       contactLeads.forEach(l => next.delete(l.id))
       setSelectedLeads(next)
+      setManualLeadIds(prev => {
+        const nextManual = new Set(prev)
+        contactLeads.forEach(l => nextManual.delete(l.id))
+        return nextManual
+      })
     } else {
       const next = new Set(selectedLeads)
       contactLeads.forEach(l => next.add(l.id))
       setSelectedLeads(next)
+      setManualLeadIds(prev => {
+        const nextManual = new Set(prev)
+        contactLeads.forEach(l => nextManual.add(l.id))
+        return nextManual
+      })
     }
   }
 
@@ -789,7 +812,10 @@ export function CampaignCreateModal({
         setSelectedLeads(prev2 => {
           const next2 = new Set(prev2)
           for (const id of groupLeadIds) {
-            if (!otherGroupLeadIds.has(id)) next2.delete(id)
+            // Não remove um lead que também foi selecionado manualmente na aba
+            // "Leads" — sem esse cheque, desmarcar o grupo apagava a seleção
+            // manual de qualquer lead que por coincidência também fosse membro.
+            if (!otherGroupLeadIds.has(id) && !manualLeadIds.has(id)) next2.delete(id)
           }
           return next2
         })

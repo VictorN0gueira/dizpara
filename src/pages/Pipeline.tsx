@@ -217,6 +217,17 @@ export default function Pipeline() {
     qc.invalidateQueries({ queryKey: ['pipeline-mobile', org?.id] })
   }
 
+  // Mesmo teto das RPCs de tag em massa (108_bulk_tag_limits.sql) — mover/atribuir/
+  // excluir em massa iam direto pro update/delete sem nenhum cap de tamanho.
+  const BULK_ACTION_MAX = 200
+  function checkBulkCap(size: number): boolean {
+    if (size > BULK_ACTION_MAX) {
+      toast.error(`Selecione no máximo ${BULK_ACTION_MAX} leads por operação (${size} selecionados)`)
+      return false
+    }
+    return true
+  }
+
   const bulkMoveMutation = useMutation({
     mutationFn: async ({ ids, status }: { ids: string[]; status: LeadStatus }) => {
       const { error } = await supabase.from('leads').update({ status }).in('id', ids)
@@ -254,6 +265,7 @@ export default function Pipeline() {
   })
 
   function handleBulkDelete() {
+    if (!checkBulkCap(selectedIds.size)) return
     confirm({
       title: `Excluir ${selectedIds.size} lead${selectedIds.size > 1 ? 's' : ''}?`,
       description: 'Essa ação não pode ser desfeita.',
@@ -477,7 +489,7 @@ export default function Pipeline() {
                   variant="outline"
                   size="sm"
                   className="h-7 text-xs"
-                  onClick={() => bulkMoveMutation.mutate({ ids: Array.from(selectedIds), status: s.status })}
+                  onClick={() => { if (checkBulkCap(selectedIds.size)) bulkMoveMutation.mutate({ ids: Array.from(selectedIds), status: s.status }) }}
                 >
                   {s.label}
                 </Button>
@@ -508,7 +520,7 @@ export default function Pipeline() {
               {isAdmin && (
                 <CustomSelect
                   value=""
-                  onValueChange={v => bulkAssignMutation.mutate({ ids: Array.from(selectedIds), memberId: v === 'unassign' ? null : v })}
+                  onValueChange={v => { if (checkBulkCap(selectedIds.size)) bulkAssignMutation.mutate({ ids: Array.from(selectedIds), memberId: v === 'unassign' ? null : v }) }}
                   options={[{ value: 'unassign', label: 'Sem atribuição' }, ...teamMembers.map(m => ({ value: m.id, label: m.name }))]}
                   placeholder="Atribuir para…"
                   size="sm"

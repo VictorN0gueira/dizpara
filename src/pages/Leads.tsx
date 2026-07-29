@@ -503,7 +503,7 @@ export default function LeadsPage() {
         stateFilter,
         minScore,
         favoriteIds: favoriteFilter ? [...userFavSet] : null,
-        myLeadsUserId: (isAdmin && myLeadsFilter && user?.id) ? user.id : null,
+        myLeadsUserId: (myLeadsFilter && user?.id) ? user.id : null,
         ...emailPhoneFilterValues,
         unsubscribedEmail: unsubEmailFilter ? true : null,
         unsubscribedWhatsapp: unsubWaFilter ? true : null,
@@ -1260,7 +1260,7 @@ export default function LeadsPage() {
       q = applyLeadFilters(q, {
         search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, minScore,
         favoriteIds: favoriteFilter ? [...userFavSet] : null,
-        myLeadsUserId: (isAdmin && myLeadsFilter && user?.id) ? user.id : null,
+        myLeadsUserId: (myLeadsFilter && user?.id) ? user.id : null,
         ...emailPhoneFilterValues,
         unsubscribedEmail: unsubEmailFilter ? true : null,
         unsubscribedWhatsapp: unsubWaFilter ? true : null,
@@ -1316,7 +1316,7 @@ export default function LeadsPage() {
           smartListIds: appliedSmartListId ? (smartListIds ?? []) : null,
           minScore,
           favoriteIds: favoriteFilter ? [...userFavSet] : null,
-          myLeadsUserId: (isAdmin && myLeadsFilter && user?.id) ? user.id : null,
+          myLeadsUserId: (myLeadsFilter && user?.id) ? user.id : null,
         }) as typeof q
         const { data: allLeads, error } = await q
         if (error) throw error
@@ -1593,21 +1593,22 @@ export default function LeadsPage() {
               )}
             </button>
 
-            {/* Filtro "Meus leads" — apenas admins (members já têm isolamento via RLS) */}
-            {isAdmin && (
-              <button
-                onClick={() => { setMyLeadsFilter(v => !v); resetPagination(); clearSelection() }}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
-                  myLeadsFilter
-                    ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
-                    : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
-                }`}
-                title={myLeadsFilter ? 'Mostrar todos os leads' : 'Mostrar apenas meus leads'}
-              >
-                <Users size={13} weight={myLeadsFilter ? 'fill' : 'regular'} />
-                Meus leads
-              </button>
-            )}
+            {/* Filtro "Meus leads" — desde a migration 152, member já tem CRUD em
+                todos os leads da org (RLS deixou de isolar por usuário), então
+                esse autofiltro (assigned_to/created_by = eu) passou a ser tão
+                útil pra member filtrar a própria carteira quanto já era pra admin. */}
+            <button
+              onClick={() => { setMyLeadsFilter(v => !v); resetPagination(); clearSelection() }}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                myLeadsFilter
+                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+              }`}
+              title={myLeadsFilter ? 'Mostrar todos os leads' : 'Mostrar apenas meus leads'}
+            >
+              <Users size={13} weight={myLeadsFilter ? 'fill' : 'regular'} />
+              Meus leads
+            </button>
 
             {/* Fase 3 — filtros que o Smart Lists já tinha e o Leads não */}
             <button

@@ -69,7 +69,7 @@ function AddLeadsDialog({
   const { data: availableLeads = [], isLoading } = useQuery<DbLead[]>({
     queryKey: ['available-leads', group.id, existingLeadIds.join(',')],
     queryFn: async () => {
-      let query = supabase
+      const { data, error } = await supabase
         .from('leads')
         .select('id, name, email, phone, city, state, category, status, photo_url, tags, created_at')
         .eq('org_id', group.org_id)
@@ -79,12 +79,14 @@ function AddLeadsDialog({
         .or('radar_status.is.null,radar_status.eq.aceito')
         .order('name')
         .limit(500)
-      if (existingLeadIds.length > 0) {
-        query = query.not('id', 'in', `(${existingLeadIds.join(',')})`)
-      }
-      const { data, error } = await query
       if (error) throw error
-      return (data ?? []) as DbLead[]
+      // Exclusão dos leads já no grupo feita em memória (não via .not('id','in',...))
+      // — um grupo com muitos membros gerava uma URL com centenas/milhares de UUIDs
+      // crus, arriscando estourar o limite de tamanho de URL/header e falhar com
+      // um 4xx silencioso. O candidato já vem limitado a 500 leads, então filtrar
+      // aqui é barato e sem esse risco.
+      const excludeSet = new Set(existingLeadIds)
+      return ((data ?? []) as DbLead[]).filter(l => !excludeSet.has(l.id))
     },
     enabled: open,
   })
