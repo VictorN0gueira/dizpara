@@ -705,7 +705,9 @@ async function traverseGraph(
   if (nodeType.startsWith('trigger_')) {
     const nextEdges = edges.filter(e => e.source === currentNodeId)
     for (const edge of nextEdges) {
-      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, flowId, depth + 1, new Set(visitedPath))
+      // BUG-CRIT FIX: visitedPath é compartilhado (não clonado) entre ramos —
+      // ver comentário na chamada recursiva abaixo.
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, flowId, depth + 1, visitedPath)
     }
     return
   }
@@ -758,7 +760,15 @@ async function traverseGraph(
       : edges.filter(e => e.source === currentNodeId)
 
     for (const edge of nextEdges) {
-      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, flowId, depth + 1, new Set(visitedPath))
+      // BUG-CRIT FIX: antes clonava visitedPath por ramo (new Set(visitedPath)),
+      // então dois ramos de um IF/Switch que convergem no mesmo nó a jusante
+      // (fan-in) não sabiam um do outro e o nó de convergência executava seu
+      // efeito real (enviar WhatsApp/e-mail, mutar lead) uma vez por ramo que
+      // chegasse nele. Compartilhando a mesma instância, um nó já executado
+      // por qualquer ramo é pulado pelos demais — mantém a proteção contra
+      // ciclo (já era detectado por ramo) e garante no máximo 1 execução por
+      // nó por disparo do fluxo.
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, orgId, flowId, depth + 1, visitedPath)
     }
   } catch (err) {
     // BUG-3 FIX: re-propagar DelayScheduledError em vez de engoli-lo no catch do traverseGraph
@@ -1588,8 +1598,13 @@ async function resumeDelayedRun(
 
   try {
     const nextEdges = edges.filter(e => e.source === pendingRun.resume_node_id)
+    // BUG-CRIT FIX: mesmo problema de fan-in do traverseGraph — sem um Set
+    // compartilhado entre os ramos do nó de delay, dois ramos que convergem
+    // depois do resume executariam o nó de convergência duas vezes. O próprio
+    // resume_node_id entra pré-marcado (já executou antes do delay).
+    const visitedPath = new Set<string>([pendingRun.resume_node_id])
     for (const edge of nextEdges) {
-      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, flow.org_id, flow.id, 0)
+      await traverseGraph(supabase, nodes, edges, edge.target, lead, eventData, nodesLog, flow.org_id, flow.id, 0, visitedPath)
     }
     await finalizeRun(supabase, pendingRun.id, flow.id, 'success', nodesLog, startedAt)
   } catch (err) {
