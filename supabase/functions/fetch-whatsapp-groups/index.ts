@@ -271,10 +271,36 @@ Deno.serve(async (req) => {
 
   const syncedCount = upserted?.length ?? rows.length
 
+  // Remove grupos que deixaram de existir (bot removido, grupo excluído) — antes
+  // o upsert só inseria/atualizava, nunca detectava ausência: um grupo removido
+  // continuava selecionável em campanhas novas até falhar no envio. fetchAllGroups
+  // retorna o catálogo completo da instância numa chamada só (sem paginação), então
+  // qualquer group_jid existente no banco que não veio nesta resposta realmente
+  // não existe mais para esta instância. campaign_recipients guarda group_jid/
+  // group_name direto (sem FK pra whatsapp_groups — migration 270), então excluir
+  // aqui não afeta histórico de campanhas já disparadas.
+  const freshJids = new Set(rows.map(r => r.group_jid))
+  const { data: existingGroups } = await supabase
+    .from('whatsapp_groups')
+    .select('group_jid')
+    .eq('instance_id', instance_id)
+  const staleJids = (existingGroups ?? [])
+    .map(g => g.group_jid as string)
+    .filter(jid => !freshJids.has(jid))
+  if (staleJids.length > 0) {
+    const { error: pruneErr } = await supabase
+      .from('whatsapp_groups')
+      .delete()
+      .eq('instance_id', instance_id)
+      .in('group_jid', staleJids)
+    if (pruneErr) console.warn('[fetch-whatsapp-groups] falha ao remover grupos obsoletos:', pruneErr.message)
+    else console.log(`[fetch-whatsapp-groups] org=${profile.org_id} instance=${instanceName} removidos ${staleJids.length} grupo(s) obsoleto(s)`)
+  }
+
   console.log(`[fetch-whatsapp-groups] org=${profile.org_id} instance=${instanceName} synced=${syncedCount}`)
 
   return new Response(
-    JSON.stringify({ synced: syncedCount }),
+    JSON.stringify({ synced: syncedCount, removed: staleJids.length }),
     { headers: { ...CORS, 'Content-Type': 'application/json' } },
   )
 })

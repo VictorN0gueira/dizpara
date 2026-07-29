@@ -15,6 +15,7 @@ export type WhatsAppErrorKind =
   | 'send_timeout'           // AbortSignal.timeout() do nosso lado — NAO sabemos se chegou
   | 'interactive_degraded'   // interativa não pôde ser enviada e caiu pro texto equivalente (não é falha de entrega)
   | 'missing_phone'          // lead sem telefone
+  | 'group_unavailable'      // grupo removeu o número ou deixou de existir — permanente, não adianta reenviar
   | 'unknown'
 
 export type EmailErrorKind =
@@ -128,6 +129,20 @@ export function classifyWhatsAppError(rawError: string): ClassifiedError {
     return {
       kind: 'network',
       message: 'Falha de conexão com o servidor do WhatsApp.',
+    }
+  }
+
+  // Grupo removeu o número (ou nunca foi membro) / grupo deixou de existir —
+  // sinais de erro do protocolo WhatsApp (via Baileys, que a Evolution API usa
+  // por baixo): "not-authorized" quando o número não é mais participante do
+  // grupo, "item-not-found" quando o JID do grupo não existe mais. Sem essa
+  // classificação, caía em 'unknown' (transitório) e era retentado 3x antes de
+  // falhar com mensagem genérica — nunca ia funcionar, o problema é permanente.
+  if (e.includes('not-authorized') || e.includes('item-not-found') ||
+      (e.includes('group') && (e.includes('not found') || e.includes('not exist')))) {
+    return {
+      kind: 'group_unavailable',
+      message: 'O número foi removido deste grupo ou o grupo deixou de existir. Remova-o da lista de destinatários.',
     }
   }
 
@@ -260,6 +275,7 @@ export const ERROR_KIND_LABEL: Record<string, string> = {
   network:                'Falha de rede',
   send_timeout:           'Tempo esgotado — entrega incerta',
   interactive_degraded:   'Enviado como texto (interativa indisponível)',
+  group_unavailable:      'Removido do grupo / grupo não existe mais',
   missing_phone:          'Lead sem telefone',
   missing_email:          'Lead sem e-mail',
   unknown:                'Erro desconhecido',

@@ -474,6 +474,40 @@ function buildGeminiTools(toolNodes: ToolNode[]): GeminiTool[] {
 }
 
 // ============================================================
+// Provider fetch com retry — a chamada principal ao provedor de IA não tinha
+// nenhum retry (diferente de executeHttpTool, que já tenta até 3x em 429/5xx).
+// Um 429 transitório do provedor derrubava o nó inteiro na primeira tentativa.
+// Mesmos parâmetros de backoff de executeHttpTool, pra manter o orçamento de
+// tempo do nó (timeout_sec, padrão 30s/máx 60s) previsível.
+// ============================================================
+
+const PROVIDER_MAX_RETRIES = 3
+const PROVIDER_RETRY_DELAYS_MS = [1000, 2000, 4000]
+const PROVIDER_RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504])
+
+async function fetchAiProviderWithRetry(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; attempt <= PROVIDER_MAX_RETRIES; attempt++) {
+    let resp: Response
+    try {
+      resp = await fetch(url, init)
+    } catch (err) {
+      if (attempt < PROVIDER_MAX_RETRIES && (init.signal as AbortSignal | undefined)?.aborted !== true) {
+        await new Promise<void>(r => setTimeout(r, PROVIDER_RETRY_DELAYS_MS[attempt]))
+        continue
+      }
+      throw err
+    }
+    if (PROVIDER_RETRYABLE_STATUSES.has(resp.status) && attempt < PROVIDER_MAX_RETRIES) {
+      await new Promise<void>(r => setTimeout(r, PROVIDER_RETRY_DELAYS_MS[attempt]))
+      continue
+    }
+    return resp
+  }
+  // Inalcançável (o loop sempre retorna ou lança na última iteração) — só pra satisfazer o compilador.
+  throw new Error('fetchAiProviderWithRetry: esgotou tentativas sem resposta')
+}
+
+// ============================================================
 // Main provider caller
 // ============================================================
 
@@ -533,7 +567,7 @@ export async function callAiProvider(opts: {
         reqBody.tool_choice = 'auto'
       }
 
-      const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+      const res = await fetchAiProviderWithRetry(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(reqBody),
@@ -615,7 +649,7 @@ export async function callAiProvider(opts: {
       }
       if (hasTools && !isLastIter) reqBody.tools = buildAnthropicTools(toolNodes!)
 
-      const res = await fetch(`${baseUrl}/v1/messages`, {
+      const res = await fetchAiProviderWithRetry(`${baseUrl}/v1/messages`, {
         method: 'POST', headers: anthHeaders, body: JSON.stringify(reqBody), signal, redirect: 'manual',
       })
       if (!res.ok) {
@@ -709,7 +743,7 @@ export async function callAiProvider(opts: {
 
       let res: Response
       try {
-        res = await fetch(geminiEndpoint, { method: 'POST', headers: geminiHeaders, body: JSON.stringify(reqBody), signal, redirect: 'manual' })
+        res = await fetchAiProviderWithRetry(geminiEndpoint, { method: 'POST', headers: geminiHeaders, body: JSON.stringify(reqBody), signal, redirect: 'manual' })
       } catch (err) {
         throw new Error(err instanceof Error ? err.message : String(err))
       }

@@ -164,6 +164,15 @@ Deno.serve(async (req) => {
   if (formErr || !form) return json({ error: 'Formulário não encontrado' }, 404)
   if (!form.active) return json({ error: 'Formulário inativo' }, 403)
 
+  // Org suspensa/sem assinatura: continua aceitando a submissão (o lead em si
+  // não tem custo e rejeitar quebraria a experiência do visitante público sem
+  // motivo), mas NÃO dispara automações — send-whatsapp/send-email/flow-processor
+  // (disparo manual) já bloqueiam por requireActiveSubscription; este era o único
+  // caminho que criava lead E disparava ações pagas (ex.: ai_qualify_lead) mesmo
+  // com a org suspensa.
+  const { data: subStatus } = await sb.rpc('check_subscription_active', { p_org_id: form.org_id })
+  const subscriptionActive = subStatus === 'ok'
+
   // ── Validar campos conforme configuração do formulário ────────────────────
   if (Array.isArray(form.fields)) {
     for (const fieldDef of form.fields) {
@@ -346,7 +355,7 @@ Deno.serve(async (req) => {
   }
 
   // Dispara eventos de automação (fire-and-forget) para lead_created e form_submitted
-  if (createdLeadId) {
+  if (createdLeadId && subscriptionActive) {
     const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
     const INTERNAL_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
     const triggerBase = {
