@@ -928,6 +928,13 @@ const FIELD_TYPES: { value: CaptureFormField['type']; label: string }[] = [
   { value: 'date',            label: '📅 Data' },
 ]
 
+// submit-capture-form extrai e-mail/telefone pela CHAVE do campo (email/phone),
+// não pelo tipo — um campo customizado com tipo 'email'/'phone' mas chave
+// diferente (ex. "field_123") tem seu valor jogado silenciosamente em
+// custom_fields, nunca em leads.email/leads.phone. Só a chave reservada pode
+// usar esses tipos (RESERVED_KEY_TYPES já trava o valor pra elas).
+const CUSTOM_FIELD_TYPES = FIELD_TYPES.filter(t => t.value !== 'email' && t.value !== 'phone')
+
 function FormEditor({ initial, orgSlug, onClose, onSaved }: {
   initial: DbCaptureForm | null
   orgSlug: string
@@ -1251,7 +1258,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
                         size="sm"
                         value={f.type}
                         onValueChange={v => updateField(i, { type: v as CaptureFormField['type'] })}
-                        options={FIELD_TYPES}
+                        options={CUSTOM_FIELD_TYPES}
                         className="w-28 flex-shrink-0"
                       />
                     )}

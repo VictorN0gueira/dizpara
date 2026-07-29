@@ -192,7 +192,7 @@ function MobilePipelineColumn({
 }
 
 export default function Pipeline() {
-  const { org } = useOrg()
+  const { org, isAdmin } = useOrg()
   const qc = useQueryClient()
   const { data: teamMembers = [] } = useTeamMembers()
 
@@ -500,14 +500,16 @@ export default function Pipeline() {
                 </Button>
               )}
 
-              <CustomSelect
-                value=""
-                onValueChange={v => bulkAssignMutation.mutate({ ids: Array.from(selectedIds), memberId: v === 'unassign' ? null : v })}
-                options={[{ value: 'unassign', label: 'Sem atribuição' }, ...teamMembers.map(m => ({ value: m.id, label: m.name }))]}
-                placeholder="Atribuir para…"
-                size="sm"
-                className="w-40"
-              />
+              {isAdmin && (
+                <CustomSelect
+                  value=""
+                  onValueChange={v => bulkAssignMutation.mutate({ ids: Array.from(selectedIds), memberId: v === 'unassign' ? null : v })}
+                  options={[{ value: 'unassign', label: 'Sem atribuição' }, ...teamMembers.map(m => ({ value: m.id, label: m.name }))]}
+                  placeholder="Atribuir para…"
+                  size="sm"
+                  className="w-40"
+                />
+              )}
 
               <Button
                 variant="outline"
