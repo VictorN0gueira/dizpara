@@ -95,8 +95,13 @@ function applyFilters(
         else if (op === 'neq') q = q.neq(field, value)
         break
       case 'tags':
+        // not_contains construía o literal de array do Postgres à mão
+        // (`{${value}}`), sem escapar — uma tag com vírgula virava dois
+        // elementos, e uma tag com `}`/`"` quebrava o parser do array e
+        // gerava 400. Passar o array pro `.not()` (mesmo serializador
+        // seguro que `.contains()` já usa) resolve os dois casos.
         if (op === 'contains') q = q.contains('tags', [value])
-        else if (op === 'not_contains') q = q.not('tags', 'cs', `{${value}}`)
+        else if (op === 'not_contains') q = q.not('tags', 'cs', [value])
         break
       case 'city':
       case 'state':

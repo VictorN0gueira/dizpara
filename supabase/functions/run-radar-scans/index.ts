@@ -288,6 +288,32 @@ async function processMonitor(
       throw new Error(comboErrors.join(' | '))
     }
 
+    // Falha PARCIAL (alguns combos ok, outros não) antes ficava sem nenhum sinal —
+    // o monitor reportava 'completed' com 1 nicho/cidade permanentemente quebrado
+    // e ninguém percebia. Notifica (sem lançar — os combos que funcionaram já
+    // inseriram leads normalmente). Dedup: 1 aviso por monitor a cada 24h.
+    if (comboErrors.length > 0) {
+      const windowStart = new Date(Date.now() - 24 * 60 * 60_000).toISOString()
+      const { data: existingPartialNotif } = await supabase
+        .from('notifications')
+        .select('id')
+        .eq('org_id', m.org_id)
+        .eq('link', '/radar')
+        .eq('title', 'Radar: falha parcial no monitor')
+        .gte('created_at', windowStart)
+        .limit(1)
+        .maybeSingle()
+      if (!existingPartialNotif) {
+        await supabase.from('notifications').insert({
+          org_id: m.org_id,
+          title: 'Radar: falha parcial no monitor',
+          body: `O monitor "${m.query}${m.location ? ` em ${m.location}` : ''}" teve ${comboErrors.length} de ${combos.length} combinação(ões) de nicho/cidade falhando nesta varredura: ${comboErrors.join(' | ')}. As demais funcionaram normalmente.`,
+          type: 'warning',
+          link: '/radar',
+        })
+      }
+    }
+
     // Busca 1x os achados desta varredura — reusado pra avaliar auto-aceite
     // E pra montar o preview de destaques da notificação (sem query extra).
     let freshLeads: (ScannedLead & { name: string })[] = []

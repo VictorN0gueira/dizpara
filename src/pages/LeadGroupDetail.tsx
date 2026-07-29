@@ -82,7 +82,8 @@ function AddLeadsDialog({
       if (existingLeadIds.length > 0) {
         query = query.not('id', 'in', `(${existingLeadIds.join(',')})`)
       }
-      const { data } = await query
+      const { data, error } = await query
+      if (error) throw error
       return (data ?? []) as DbLead[]
     },
     enabled: open,
@@ -92,11 +93,12 @@ function AddLeadsDialog({
   const { data: allGroupMembers = [] } = useQuery<{ lead_id: string; group_id: string }[]>({
     queryKey: ['all-group-members-brief', org?.id],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('lead_group_members')
         .select('lead_id, group_id')
         .eq('org_id', org!.id)
         .limit(10000)
+      if (error) throw error
       return (data ?? []) as { lead_id: string; group_id: string }[]
     },
     enabled: open && !!org,
@@ -106,11 +108,12 @@ function AddLeadsDialog({
   const { data: allGroups = [] } = useQuery<{ id: string; name: string }[]>({
     queryKey: ['all-groups-brief', org?.id],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('lead_groups')
         .select('id, name')
         .eq('org_id', org!.id)
         .order('name')
+      if (error) throw error
       return (data ?? []) as { id: string; name: string }[]
     },
     enabled: open && !!org,

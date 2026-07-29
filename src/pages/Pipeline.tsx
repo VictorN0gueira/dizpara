@@ -444,16 +444,21 @@ export default function Pipeline() {
               className="w-40"
             />
 
-            {/* Configurar colunas */}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5"
-              onClick={() => setStagesOpen(true)}
-            >
-              <Gear size={14} />
-              Colunas
-            </Button>
+            {/* Configurar colunas — 143_email_configs_pipeline_stages_admin_only.sql
+                restringe INSERT/UPDATE/DELETE de pipeline_stages a admin/owner no banco;
+                sem esse gate, member abria o painel e só descobria a restrição ao salvar,
+                com um erro genérico. */}
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5"
+                onClick={() => setStagesOpen(true)}
+              >
+                <Gear size={14} />
+                Colunas
+              </Button>
+            )}
           </div>
         </div>
       </div>
