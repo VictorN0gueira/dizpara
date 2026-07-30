@@ -86,6 +86,11 @@ Deno.serve(async (req) => {
       case 'disconnect_wa_instances': return withCors(await disconnectWaInstances(ctx, payload))
       case 'grant_trial':             return withCors(await grantTrial(ctx, payload))
       case 'set_wa_warmup_level':     return withCors(await setWaWarmupLevel(ctx, payload))
+      case 'set_wa_risk_profile':     return withCors(await setWaRiskProfile(ctx, payload))
+      case 'clear_wa_throttle':       return withCors(await clearWaThrottle(ctx, payload))
+      case 'get_wa_instance_health':  return withCors(await getWaInstanceHealth(ctx, payload))
+      case 'get_wa_instance_events':  return withCors(await getWaInstanceEvents(ctx, payload))
+      case 'get_wa_ip_pool_status':   return withCors(await getWaIpPoolStatus(ctx, payload))
       case 'adjust_whatsapp_campaign_limit': return withCors(await adjustWhatsappCampaignLimit(ctx, payload))
       case 'reset_whatsapp_campaign_quota':  return withCors(await resetWhatsappCampaignQuota(ctx, payload))
       case 'grant_refund_exception':         return withCors(await grantRefundException(ctx, payload))
@@ -1061,6 +1066,184 @@ async function setWaWarmupLevel(ctx: Awaited<ReturnType<typeof requireAdmin>>, p
     metadata: { reason, instance_name: instance.instance_name },
   })
   return jsonResponse({ ok: true, connected_at: targetConnectedAt, day_number: targetDay, audit_id: auditId })
+}
+
+// 3.6 (Fase 9.1 do plano Anti-ban v3). Superadmin ajusta livremente entre
+// conservador/equilibrado/agressivo, e pode REVOGAR 'livre' (freio de
+// emergência quando um cliente está queimando número e gerando risco pra
+// plataforma) — mas NUNCA pode ATIVAR 'livre': isso exige o aceite do
+// próprio cliente (gate na migration 348), senão a prova da Fase 3.5 perde
+// o valor evidenciário.
+async function setWaRiskProfile(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.instance_id)) return jsonResponse({ error: 'instance_id inválido' }, 400)
+  const instanceId = String(p.instance_id)
+
+  const targetProfile = String(p.risk_profile ?? '')
+  if (!['conservador', 'equilibrado', 'agressivo'].includes(targetProfile)) {
+    return jsonResponse({
+      error: "risk_profile deve ser 'conservador', 'equilibrado' ou 'agressivo' — ativar 'livre' exige aceite do próprio cliente, o superadmin não pode fazer isso",
+    }, 400)
+  }
+
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
+  const { data: instance, error: fetchErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('id, org_id, instance_name, risk_profile')
+    .eq('id', instanceId)
+    .maybeSingle()
+  if (fetchErr) throw fetchErr
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+
+  const wasUnrestricted = instance.risk_profile === 'livre'
+
+  const { error: updateErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .update({ risk_profile: targetProfile })
+    .eq('id', instanceId)
+  if (updateErr) throw updateErr
+
+  // Evento visível ao cliente (Fase 9.1b) — distinto do genérico
+  // 'risk_profile_changed' que o trigger da migration 351 já grava, pra
+  // deixar claro na linha do tempo do chip que foi uma ação do superadmin.
+  if (wasUnrestricted) {
+    await ctx.adminClient.rpc('log_wa_instance_event', {
+      p_org_id: instance.org_id,
+      p_instance_id: instanceId,
+      p_event_type: 'wa_unrestricted_revoked_by_admin',
+      p_detail: { reason, to: targetProfile },
+    })
+  }
+
+  const auditId = await auditLog(ctx, {
+    action: 'set_wa_risk_profile',
+    target_org_id: instance.org_id,
+    before: { risk_profile: instance.risk_profile },
+    after: { risk_profile: targetProfile },
+    metadata: { reason, instance_name: instance.instance_name, revoked_unrestricted: wasUnrestricted },
+  })
+  return jsonResponse({ ok: true, risk_profile: targetProfile, audit_id: auditId })
+}
+
+// Fase 9.1 do plano Anti-ban v3 — limpa o freio de saúde ativo (Fase 4).
+// Ferramenta de diagnóstico/emergência: o freio é recalculado do zero a
+// cada envio a partir do score atual (throttle_reason/until são só
+// informativos, ver comentário da coluna na migration 349), então limpar
+// aqui não "desliga" a proteção — se o score continuar baixo no próximo
+// envio, o freio volta a ser aplicado sozinho.
+async function clearWaThrottle(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.instance_id)) return jsonResponse({ error: 'instance_id inválido' }, 400)
+  const instanceId = String(p.instance_id)
+
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
+  const { data: instance, error: fetchErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('id, org_id, instance_name, throttle_reason')
+    .eq('id', instanceId)
+    .maybeSingle()
+  if (fetchErr) throw fetchErr
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+
+  const { error: updateErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .update({ throttle_reason: null, throttle_until: null })
+    .eq('id', instanceId)
+  if (updateErr) throw updateErr
+
+  await ctx.adminClient.rpc('log_wa_instance_event', {
+    p_org_id: instance.org_id,
+    p_instance_id: instanceId,
+    p_event_type: 'health_throttle_cleared',
+    p_detail: { reason, cleared_by: 'admin' },
+  })
+
+  const auditId = await auditLog(ctx, {
+    action: 'clear_wa_throttle',
+    target_org_id: instance.org_id,
+    before: { throttle_reason: instance.throttle_reason },
+    after: { throttle_reason: null },
+    metadata: { reason, instance_name: instance.instance_name },
+  })
+  return jsonResponse({ ok: true, audit_id: auditId })
+}
+
+// Fase 9.1 — leitura sob demanda da mesma nota de saúde que o cliente vê
+// (get_instance_health, migration 349/350), usando o bypass de service_role
+// já existente ali (p_org_id) em vez de duplicar a lógica de cálculo.
+async function getWaInstanceHealth(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.instance_id)) return jsonResponse({ error: 'instance_id inválido' }, 400)
+  const instanceId = String(p.instance_id)
+
+  const { data: instance, error: fetchErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('org_id')
+    .eq('id', instanceId)
+    .maybeSingle()
+  if (fetchErr) throw fetchErr
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+
+  const { data: health, error: healthErr } = await ctx.adminClient.rpc('get_instance_health', {
+    p_instance_id: instanceId,
+    p_org_id: instance.org_id,
+  })
+  if (healthErr) throw healthErr
+  return jsonResponse({ data: health })
+}
+
+// Fase 9.1/9.2 — histórico completo do chip (Fase 7) pra qualquer org, pro
+// painel admin renderizar a mesma linha do tempo que o cliente vê.
+async function getWaInstanceEvents(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.instance_id)) return jsonResponse({ error: 'instance_id inválido' }, 400)
+  const limit = Math.min(Math.max(Number(p.limit) || 30, 1), 200)
+  const { data, error } = await ctx.adminClient
+    .from('whatsapp_instance_events')
+    .select('id, event_type, detail, created_at')
+    .eq('instance_id', p.instance_id as string)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  return jsonResponse({ data: data ?? [] })
+}
+
+// Fase 9.3 — visão global do pool de sessões no IP único da VPS: total de
+// instâncias conectadas (hoje sem nenhum teto nem medição), distribuição
+// por org, e quantas estão com freio ativo agora. Só existe aqui — todas as
+// outras consultas do sistema filtram por org_id (não há visão cross-org
+// pro usuário final, corretamente).
+async function getWaIpPoolStatus(ctx: Awaited<ReturnType<typeof requireAdmin>>, _p: Record<string, unknown>) {
+  const { data: rows, error } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('id, org_id, instance_name, throttle_reason, connected_at')
+    .eq('status', 'connected')
+  if (error) throw error
+
+  const instances = rows ?? []
+  const orgIds = Array.from(new Set(instances.map(r => r.org_id)))
+  const orgNameById = new Map<string, string>()
+  if (orgIds.length > 0) {
+    const { data: orgs, error: orgErr } = await ctx.adminClient
+      .from('organizations')
+      .select('id, name')
+      .in('id', orgIds)
+    if (orgErr) throw orgErr
+    for (const o of orgs ?? []) orgNameById.set(o.id, o.name)
+  }
+
+  const byOrgMap = new Map<string, { org_id: string; org_name: string; count: number }>()
+  for (const inst of instances) {
+    const existing = byOrgMap.get(inst.org_id)
+    if (existing) existing.count += 1
+    else byOrgMap.set(inst.org_id, { org_id: inst.org_id, org_name: orgNameById.get(inst.org_id) ?? '—', count: 1 })
+  }
+
+  return jsonResponse({
+    total_connected: instances.length,
+    by_org: Array.from(byOrgMap.values()).sort((a, b) => b.count - a.count),
+    at_risk_count: instances.filter(i => i.throttle_reason).length,
+  })
 }
 
 // 4. Conceder trial temporário — ativa org por N dias sem Stripe (admin override)
