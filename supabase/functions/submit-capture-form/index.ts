@@ -423,6 +423,20 @@ Deno.serve(async (req) => {
       event_type: 'submit',
       session_id: sessionId,
     })
+
+    // Fase 9 da auditoria: só existia notificação em capacidade esgotada
+    // (envio perdido) — dono do formulário nunca era avisado de submissão
+    // bem-sucedida, precisava checar /leads manualmente. Decisão do usuário
+    // (2026-07-30): notificar toda submissão, mesmo padrão do Radar.
+    await sb.from('notifications').insert({
+      org_id: form.org_id,
+      title: `Nova resposta em "${form.title ?? 'Formulário'}"`,
+      body: `${name} preencheu o formulário${email || phone ? ` (${email ?? phone})` : ''}.`,
+      type: 'success',
+      link: '/leads',
+    }).then(({ error }) => {
+      if (error) console.error('[submit-capture-form] falha ao notificar org sobre submissão:', error.message)
+    })
   }
 
   return json({

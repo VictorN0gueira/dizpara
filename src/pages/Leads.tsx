@@ -646,7 +646,6 @@ export default function LeadsPage() {
     onSettled: (_data, _error, leadId) => {
       qc.invalidateQueries({ queryKey: ['user-lead-favorites', user?.id] })
       qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
-      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
       qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
       pendingFavToggleRef.current.delete(leadId)
       setPendingFavToggleIds(prev => {
@@ -887,7 +886,6 @@ export default function LeadsPage() {
         rtInvalidateRef.current = setTimeout(() => {
           qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
           qc.invalidateQueries({ queryKey: ['leads-score-stats', org.id] })
-          qc.invalidateQueries({ queryKey: ['leads-favorites-count', org.id] })
         }, 400)
       })
       .subscribe()
@@ -1320,7 +1318,10 @@ export default function LeadsPage() {
         // export sair maior do que o número anunciado no botão.
         let q = supabase
           .from('leads')
-          .select('id,name,email,phone,city,state,category,status,tags,lead_score,rating,is_favorite,favorited_at,assigned_to,created_by,created_at,source,radar_status,address,website')
+          // is_favorite/favorited_at removidos: coluna morta desde a migration 152
+          // (favoritos viraram per-user em lead_favorites) — downloadLeadsCsv nunca
+          // usou nenhum dos dois, e o valor da coluna nem reflete o favorito real.
+          .select('id,name,email,phone,city,state,category,status,tags,lead_score,rating,assigned_to,created_by,created_at,source,radar_status,address,website')
           .order('created_at', { ascending: false })
           .limit(50000)
         q = applyLeadFilters(q, {

@@ -315,6 +315,11 @@ export default function CaptureFormPublic() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [sessionId] = useState(() => crypto.randomUUID())
+  // Fase 9 da auditoria: consent_given era sempre enviado `true` hardcoded —
+  // não existia nenhum checkbox real, LGPD de fachada. Agora reflete a
+  // escolha real do visitante e bloqueia o envio até ser marcado.
+  const [consentChecked, setConsentChecked] = useState(false)
+  const [consentError, setConsentError] = useState(false)
 
   // Step mode
   const [step, setStep] = useState(0)   // 0=tela de boas-vindas, 1..N=campos
@@ -454,6 +459,11 @@ export default function CaptureFormPublic() {
       return
     }
 
+    if (!consentChecked) {
+      setConsentError(true)
+      return
+    }
+
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -464,7 +474,7 @@ export default function CaptureFormPublic() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${SUPABASE_ANON}`,
         },
-        body: JSON.stringify({ slug, fields: values, consent_given: true, consent_at: new Date().toISOString(), session_id: sessionId }),
+        body: JSON.stringify({ slug, fields: values, consent_given: consentChecked, consent_at: new Date().toISOString(), session_id: sessionId }),
       })
       const data = await res.json()
       if (!res.ok) { setSubmitError(data.error ?? 'Erro ao enviar. Tente novamente.'); return }
@@ -754,15 +764,28 @@ export default function CaptureFormPublic() {
               </div>
             )}
 
-            <p className={`text-[11px] leading-relaxed text-center px-2 ${isDark ? 'text-white/45' : 'text-zinc-400'}`}>
-              Ao enviar este formulário, você concorda que seus dados serão armazenados e
-              utilizados pelo responsável desta página para contato comercial, conforme a{' '}
-              <a href="/privacidade" target="_blank" rel="noopener noreferrer"
-                 className={`underline ${isDark ? 'hover:text-white/70' : 'hover:text-zinc-600'}`}>
-                Política de Privacidade
-              </a>{' '}
-              (LGPD — Lei 13.709/2018).
-            </p>
+            <label className="flex items-start gap-2 px-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={consentChecked}
+                onChange={e => { setConsentChecked(e.target.checked); if (e.target.checked) setConsentError(false) }}
+                className="mt-0.5 flex-shrink-0"
+              />
+              <span className={`text-[11px] leading-relaxed ${isDark ? 'text-white/45' : 'text-zinc-400'}`}>
+                Concordo que meus dados sejam armazenados e utilizados pelo responsável desta
+                página para contato comercial, conforme a{' '}
+                <a href="/privacidade" target="_blank" rel="noopener noreferrer"
+                   className={`underline ${isDark ? 'hover:text-white/70' : 'hover:text-zinc-600'}`}>
+                  Política de Privacidade
+                </a>{' '}
+                (LGPD — Lei 13.709/2018).
+              </span>
+            </label>
+            {consentError && (
+              <p className="text-xs text-red-400 flex items-center gap-1 px-1">
+                <Warning size={11} /> É necessário concordar para enviar o formulário.
+              </p>
+            )}
 
             {/* Honeypot — visível apenas para bots, não para humanos */}
             <input id="_hp_confirm" name="confirm_email" type="text" style={{ display: 'none' }} tabIndex={-1} autoComplete="off" aria-hidden="true" />

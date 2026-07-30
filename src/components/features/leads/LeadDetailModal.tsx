@@ -226,11 +226,6 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         qc.setQueryData(['user-lead-favorites', user?.id], [{ leadId: lead.id, createdAt: new Date().toISOString() }, ...prevFavs])
       }
 
-      // Badge "Favoritos" na sidebar
-      qc.setQueryData<number>(['leads-favorites-count', lead.org_id], old =>
-        typeof old === 'number' ? Math.max(0, wasFav ? old - 1 : old + 1) : old
-      )
-
       return { prevFavs }
     },
     onSuccess: (newState) => {
@@ -245,7 +240,6 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['user-lead-favorites', user?.id] })
       qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
-      qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
       qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
     },
   })

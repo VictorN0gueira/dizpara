@@ -163,21 +163,33 @@ export default function CalendarPage() {
     enabled: !!org?.id,
   })
 
+  // IDs das campanhas do mês visível — reaproveitado pelas 2 queries abaixo
+  // (badge de grupo, passos de sequência). campaignIdsKey estabiliza a
+  // queryKey sem re-fetch a cada render (join de ids muda só quando a lista
+  // de campanhas muda).
+  const campaignIds = useMemo(() => campaigns.map(c => c.id), [campaigns])
+  const campaignIdsKey = campaignIds.slice().sort().join(',')
+
   // IDs de campanha com destinatário de GRUPO de WhatsApp — usado só pra
   // diferenciar visualmente no calendário. RLS já restringe campaign_recipients
   // à org do usuário (via join com campaigns), sem precisar filtrar org_id aqui.
+  // Fase 9 da auditoria: antes buscava TODOS os recipients wa_group da org
+  // inteira (sem filtro de campanha), com .limit(5000) — campanhas além disso
+  // perdiam o badge em silêncio. Escopado só às campanhas do mês visível,
+  // eliminando a necessidade do limit.
   const { data: groupRecipientRows = [] } = useQuery<{ campaign_id: string }[]>({
-    queryKey: ['campaigns-calendar-group-flags', org?.id],
+    queryKey: ['campaigns-calendar-group-flags', org?.id, campaignIdsKey],
     queryFn: async () => {
+      if (campaignIds.length === 0) return []
       const { data, error } = await supabase
         .from('campaign_recipients')
         .select('campaign_id')
         .eq('recipient_type', 'wa_group')
-        .limit(5000)
+        .in('campaign_id', campaignIds)
       if (error) throw error
       return (data ?? []) as { campaign_id: string }[]
     },
-    enabled: !!org?.id,
+    enabled: !!org?.id && campaignIds.length > 0,
   })
   const groupCampaignIds = useMemo(
     () => new Set(groupRecipientRows.map(r => r.campaign_id)),
@@ -187,10 +199,7 @@ export default function CalendarPage() {
   // Passos de sequência (step_order > 1) — antes só a data da campanha raiz
   // (scheduled_at/created_at) aparecia no calendário; passos seguintes, que
   // disparam em datas diferentes (delay_hours depois do passo anterior),
-  // nunca eram mostrados. campaignIdsKey estabiliza a queryKey sem re-fetch
-  // a cada render (join de ids muda só quando a lista de campanhas muda).
-  const campaignIds = useMemo(() => campaigns.map(c => c.id), [campaigns])
-  const campaignIdsKey = campaignIds.slice().sort().join(',')
+  // nunca eram mostrados.
   const { data: sequenceSteps = [] } = useQuery<SequenceStepRow[]>({
     queryKey: ['campaigns-calendar-steps', org?.id, campaignIdsKey],
     queryFn: async () => {
@@ -355,7 +364,14 @@ export default function CalendarPage() {
         // Recipient de grupo novo — reconsulta o Set de IDs pra atualizar o badge
         qc.invalidateQueries({ queryKey: ['campaigns-calendar-group-flags', org.id] })
       })
-      .subscribe()
+      .subscribe((status) => {
+        // Fase 9 da auditoria: conexão caída (erro/timeout) ficava silenciosa —
+        // usuário via dados desatualizados sem saber que o Realtime parou.
+        // Não reconecta automaticamente (o supabase-js já faz isso); só avisa.
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.warn(`[CalendarPage] Realtime status=${status} — atualizações em tempo real podem estar pausadas`)
+        }
+      })
     return () => { supabase.removeChannel(channel) }
   }, [org?.id, qc])
 

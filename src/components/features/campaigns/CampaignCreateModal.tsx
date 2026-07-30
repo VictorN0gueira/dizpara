@@ -415,6 +415,25 @@ export function CampaignCreateModal({
     enabled: !!org?.id && canUseWhatsApp,
   })
 
+  // Fase 9 da auditoria: nada avisava sobre 2 campanhas agendadas pra mesma
+  // instância no mesmo horário — decisão do usuário (2026-07-30): aviso não-
+  // bloqueante, sem impedir a criação (a cota/warmup por instância já convive
+  // bem com isso, é só sinal pro usuário revisar se foi intencional).
+  const { data: scheduledCampaignsForConflict } = useQuery<{ id: string; name: string; scheduled_at: string; whatsapp_instance_id: string | null; email_config_id: string | null; channel: CampaignChannel }[]>({
+    queryKey: ['campaigns-schedule-conflict-check', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .select('id, name, scheduled_at, whatsapp_instance_id, email_config_id, channel')
+        .eq('org_id', org!.id)
+        .eq('status', 'agendada')
+        .not('scheduled_at', 'is', null)
+      if (error) throw error
+      return (data ?? []) as { id: string; name: string; scheduled_at: string; whatsapp_instance_id: string | null; email_config_id: string | null; channel: CampaignChannel }[]
+    },
+    enabled: !!org?.id && scheduleMode,
+  })
+
   // Warmup state — derivado após watch e whatsappInstances estarem disponíveis
   const _watchedInstanceId = useWatch({ control, name: 'whatsapp_instance_id' })
   const _selectedInstanceId = _watchedInstanceId ?? ''
@@ -1420,6 +1439,24 @@ export function CampaignCreateModal({
 
   const channelColor = channel === 'email' ? 'text-brand-blue' : 'text-green-500'
   const StepIcon = STEPS[step].icon
+
+  // Fase 9 da auditoria: campanha agendada pra mesma instância/config no
+  // mesmo horário de outra já agendada — janela de 30min pra considerar
+  // "mesmo horário". Só aviso, não bloqueia (decisão do usuário).
+  const scheduleConflict = (() => {
+    if (!scheduleMode || !scheduledAt || !scheduledCampaignsForConflict) return null
+    const targetTime = new Date(scheduledAt).getTime()
+    const targetKey = channel === 'whatsapp' ? _selectedInstanceId : (watch('email_config_id') ?? '')
+    if (!targetKey) return null
+    const WINDOW_MS = 30 * 60_000
+    return scheduledCampaignsForConflict.find(c => {
+      if (c.id === prefill?.id) return false
+      if (c.channel !== channel) return false
+      const cKey = channel === 'whatsapp' ? c.whatsapp_instance_id : c.email_config_id
+      if (cKey !== targetKey) return false
+      return Math.abs(new Date(c.scheduled_at).getTime() - targetTime) <= WINDOW_MS
+    }) ?? null
+  })()
 
   // Wider modal when step 1 + whatsapp (to accommodate phone preview)
   const showPhonePreview = step === 1 && channel === 'whatsapp'
@@ -3191,6 +3228,16 @@ export function CampaignCreateModal({
                       )}
                       {scheduleMode && !scheduledAt && (
                         <p className="text-xs text-amber-600">Selecione a data e horário para agendar o envio.</p>
+                      )}
+                      {scheduleConflict && (
+                        <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl">
+                          <Warning size={14} className="text-amber-600 flex-shrink-0 mt-0.5" />
+                          <p className="text-xs text-amber-700 dark:text-amber-400">
+                            Já existe "<strong>{scheduleConflict.name}</strong>" agendada pra {' '}
+                            {new Date(scheduleConflict.scheduled_at).toLocaleString('pt-BR')} nesta mesma {channel === 'whatsapp' ? 'instância' : 'conta de e-mail'}.
+                            Isso não impede o envio — as duas vão competir pela mesma cota diária.
+                          </p>
+                        </div>
                       )}
                     </div>
                   )}

@@ -124,10 +124,12 @@ export function GroupFormDialog({
     mutationFn: async (data: GroupForm) => {
       if (initial) {
         const { error } = await supabase.from('lead_groups').update(data).eq('id', initial.id)
-        if (error) throw new Error(error.message)
+        // Fase 9 da auditoria: 23505 = unique_violation (migration 333,
+        // org_id+lower(name)) — sem isso, o erro cru do Postgres vazava.
+        if (error) throw new Error(error.code === '23505' ? 'Já existe um grupo com esse nome' : error.message)
       } else {
         const { error } = await supabase.from('lead_groups').insert({ ...data, description: data.description ?? null, org_id: org!.id })
-        if (error) throw new Error(error.message)
+        if (error) throw new Error(error.code === '23505' ? 'Já existe um grupo com esse nome' : error.message)
       }
     },
     onSuccess: () => {
@@ -412,6 +414,21 @@ export default function LeadGroupsPage() {
     },
     enabled: !!org?.id,
   })
+
+  // Fase 9 da auditoria: sem Realtime, criar/editar/excluir grupo (ou
+  // adicionar/remover membro em outra aba/sessão) só aparecia após reload
+  // manual — contagem de membros e lista ficavam desatualizadas.
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel(`lead-groups-rt-${org.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lead_groups', filter: `org_id=eq.${org.id}` },
+        () => invalidateGroups(qc))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lead_group_members', filter: `org_id=eq.${org.id}` },
+        () => invalidateGroups(qc))
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [org?.id, qc])
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {

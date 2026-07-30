@@ -546,6 +546,20 @@ export default function LeadGroupDetailPage() {
     enabled: !!id,
   })
 
+  // Fase 9 da auditoria: sem Realtime, editar o grupo ou adicionar/remover
+  // membro em outra aba/sessão só aparecia após reload manual.
+  useEffect(() => {
+    if (!id) return
+    const channel = supabase
+      .channel(`lead-group-detail-rt-${id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lead_groups', filter: `id=eq.${id}` },
+        () => qc.invalidateQueries({ queryKey: ['lead-group', id] }))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lead_group_members', filter: `group_id=eq.${id}` },
+        () => qc.invalidateQueries({ queryKey: ['group-members', id] }))
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [id, qc])
+
   const removeMutation = useMutation({
     mutationFn: async (memberId: string) => {
       const { error } = await supabase.from('lead_group_members').delete().eq('id', memberId)

@@ -317,6 +317,15 @@ export default function WhatsAppGroupDetailPage() {
             </Section>
           )}
 
+          {group.last_synced_at && (
+            <Section title="Última sincronização">
+              <p className="text-sm text-foreground flex items-center gap-1.5">
+                <CalendarBlank size={14} className="text-muted-foreground" />
+                {new Date(group.last_synced_at).toLocaleString('pt-BR')}
+              </p>
+            </Section>
+          )}
+
           {group.admins.length > 0 && (
             <Section title={`Admins (${group.admins.length})`}>
               <div className="flex flex-col gap-1.5">

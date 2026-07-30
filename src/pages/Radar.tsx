@@ -106,6 +106,13 @@ function parseTerms(raw: string): string[] {
   return splitTerms(raw).slice(0, MAX_TERMS_PER_FIELD)
 }
 
+// Fase 9 da auditoria: nada avisava sobre monitor duplicado (mesmo nicho×cidade
+// já monitorado) — cota redundante ao Google Maps. Normaliza (minúsculo, sem
+// espaço, ordem dos termos não importa) pra pegar "Padaria,Bar" === "bar, padaria".
+function normalizeTermSet(raw: string): string {
+  return splitTerms(raw).map(t => t.toLowerCase()).sort().join('|')
+}
+
 // Teto mensal: vazio ou não-positivo = sem teto. Sem essa validação, um "0" ou
 // "-5" digitado por engano seria salvo como monthly_lead_cap e pausaria o
 // monitor pra sempre (Freio 3 do backend trata capRemaining <= 0 como esgotado).
@@ -283,6 +290,20 @@ export default function RadarPage() {
       return (data ?? []) as unknown as Monitor[]
     },
   })
+
+  // Monitor já existente com o MESMO nicho×cidade normalizado (ordem dos termos
+  // não importa) — aviso não-bloqueante no form pra evitar cota redundante ao
+  // Google Maps. Exclui o próprio monitor sendo editado.
+  const duplicateMonitor = useMemo(() => {
+    if (!query.trim() || !location.trim() || !monitors) return null
+    const qKey = normalizeTermSet(query)
+    const lKey = normalizeTermSet(location)
+    return monitors.find(m =>
+      m.id !== editingMonitor?.id &&
+      normalizeTermSet(m.query) === qKey &&
+      normalizeTermSet(m.location) === lKey,
+    ) ?? null
+  }, [query, location, monitors, editingMonitor])
 
   const { data: opportunities, isLoading: loadingOpps, isError: errorOpps, refetch: refetchOpps } = useQuery({
     queryKey: ['radar-opportunities', orgId],
@@ -849,6 +870,11 @@ export default function RadarPage() {
                   <Label htmlFor="radar-location">Cidade / região *</Label>
                   <Input id="radar-location" value={location} onChange={e => setLocation(e.target.value)} placeholder="Ex.: Recife PE, Olinda PE" />
                   <p className="text-[11px] text-muted-foreground">Até {MAX_TERMS_PER_FIELD} cidades separadas por vírgula. Cada combinação nicho×cidade conta como uma busca na varredura.</p>
+                  {duplicateMonitor && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                      Já existe {duplicateMonitor.active ? 'um monitor ativo' : 'um monitor pausado'} com esse mesmo nicho e cidade — criar outro vai gastar cota do Google Maps em duplicidade.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
