@@ -240,6 +240,7 @@ async function processMonitor(
     }
 
     let inserted = 0
+    let totalSkipped = 0
     let insertedIds: string[] = []
     const comboErrors: string[] = []
 
@@ -274,6 +275,11 @@ async function processMonitor(
         const json = await res.json() as Record<string, unknown>
         if (!res.ok) throw new Error(String(json.error ?? `Erro ${res.status}`))
         inserted += Number(json.inserted ?? 0)
+        // collect-leads já contava skipped=duplicatas contra a cota da org (comentário
+        // "consumedSlots = insertedCount + totalSkipped") — só nunca era comunicado no
+        // modo Radar (a notificação de skipped normal é pulada de propósito quando
+        // radar_monitor_id está setado). Acumula aqui pra incluir na notificação abaixo.
+        totalSkipped += Number(json.skipped ?? 0)
         if (Array.isArray(json.inserted_ids)) insertedIds.push(...(json.inserted_ids as string[]))
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
@@ -350,6 +356,9 @@ async function processMonitor(
       const autoSuffix = autoAccepted > 0
         ? ` ${autoAccepted} já ${autoAccepted > 1 ? 'foram' : 'foi'} aceito${autoAccepted > 1 ? 's' : ''} automaticamente.`
         : ''
+      const skippedSuffix = totalSkipped > 0
+        ? ` ${totalSkipped} duplicado${totalSkipped > 1 ? 's' : ''} também consumi${totalSkipped > 1 ? 'ram' : 'u'} cota (a consulta foi feita).`
+        : ''
       // Preview dos top achados — heurística leve (sem site pontua mais, nota alta
       // pontua um pouco) só pra ordenar o destaque na notificação; não é o score
       // completo calculado no client (que também considera offer_type do monitor).
@@ -361,7 +370,7 @@ async function processMonitor(
       await supabase.from('notifications').insert({
         org_id: m.org_id,
         title: `🎯 ${inserted} novo${inserted > 1 ? 's' : ''} negócio${inserted > 1 ? 's' : ''} no Radar`,
-        body: `O monitor "${m.query}${m.location ? ` em ${m.location}` : ''}" encontrou ${inserted} oportunidade${inserted > 1 ? 's' : ''} nova${inserted > 1 ? 's' : ''}.${autoSuffix}${highlightSuffix} Revise na Caixa de Oportunidades.`,
+        body: `O monitor "${m.query}${m.location ? ` em ${m.location}` : ''}" encontrou ${inserted} oportunidade${inserted > 1 ? 's' : ''} nova${inserted > 1 ? 's' : ''}.${autoSuffix}${skippedSuffix}${highlightSuffix} Revise na Caixa de Oportunidades.`,
         type: 'success',
         link: '/radar',
       })
@@ -372,6 +381,16 @@ async function processMonitor(
         p_event_type: 'radar_scan_completed',
         p_entity_name: m.query,
         p_metadata: { found: inserted, auto_accepted: autoAccepted, location: m.location },
+      })
+    } else if (totalSkipped > 0) {
+      // Achou só duplicatas (0 leads novos) — sem isso, ficava indistinguível de uma
+      // varredura que realmente não encontrou nada, mesmo tendo consumido cota da org.
+      await supabase.from('notifications').insert({
+        org_id: m.org_id,
+        title: 'Radar: varredura sem novidades',
+        body: `O monitor "${m.query}${m.location ? ` em ${m.location}` : ''}" encontrou ${totalSkipped} resultado${totalSkipped > 1 ? 's' : ''} nesta varredura, mas ${totalSkipped > 1 ? 'todos já eram' : 'já era'} conhecido${totalSkipped > 1 ? 's' : ''} (duplicado${totalSkipped > 1 ? 's' : ''}). A consulta foi feita e consumiu cota normalmente.`,
+        type: 'info',
+        link: '/radar',
       })
     }
 

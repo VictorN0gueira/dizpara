@@ -789,19 +789,14 @@ export function CampaignCreateModal({
     }
   }
 
-  function toggleGroup(group: GroupWithMemberIds) {
-    // Ao adicionar membros do grupo, inclui apenas quem tem o contato do canal
-    const leadsById = new Map((leads ?? []).map(l => [l.id, l]))
-    const groupLeadIds = group.lead_group_members
-      .map(m => m.lead_id)
-      .filter(id => {
-        const lead = leadsById.get(id)
-        if (!lead) return true // lead fora dos 500 carregados: inclui para não perder
-        return channel === 'email' ? !!lead.email : !!lead.phone
-      })
-    setSelectedGroups(prev => {
-      const next = new Set(prev)
-      if (next.has(group.id)) {
+  async function toggleGroup(group: GroupWithMemberIds) {
+    const allMemberIds = group.lead_group_members.map(m => m.lead_id)
+
+    if (selectedGroups.has(group.id)) {
+      // Remover grupo: nenhum contato novo entra, então não precisa da
+      // resolução assíncrona abaixo — só decide o que sai da seleção.
+      setSelectedGroups(prev => {
+        const next = new Set(prev)
         next.delete(group.id)
         // Remove leads que pertencem SOMENTE a este grupo
         const otherGroupLeadIds = new Set(
@@ -811,7 +806,7 @@ export function CampaignCreateModal({
         )
         setSelectedLeads(prev2 => {
           const next2 = new Set(prev2)
-          for (const id of groupLeadIds) {
+          for (const id of allMemberIds) {
             // Não remove um lead que também foi selecionado manualmente na aba
             // "Leads" — sem esse cheque, desmarcar o grupo apagava a seleção
             // manual de qualquer lead que por coincidência também fosse membro.
@@ -819,15 +814,33 @@ export function CampaignCreateModal({
           }
           return next2
         })
-      } else {
-        next.add(group.id)
-        setSelectedLeads(prev2 => {
-          const next2 = new Set(prev2)
-          for (const id of groupLeadIds) next2.add(id)
-          return next2
-        })
-      }
-      return next
+        return next
+      })
+      return
+    }
+
+    // Adicionar grupo: só inclui quem tem o contato do canal. `leads` (aba
+    // "Leads") é limitado a 500 registros — um membro fora desse recorte
+    // antes entrava incondicionalmente ("inclui para não perder"), driblando
+    // o filtro. Busca o contato direto pra quem não está no mapa carregado,
+    // em vez de assumir que tem contato válido.
+    const leadsById = new Map((leads ?? []).map(l => [l.id, l]))
+    const missingIds = allMemberIds.filter(id => !leadsById.has(id))
+    let extraContactById = new Map<string, { email: string | null; phone: string | null }>()
+    if (missingIds.length > 0) {
+      const { data } = await supabase.from('leads').select('id, email, phone').in('id', missingIds)
+      extraContactById = new Map((data ?? []).map(l => [l.id, l]))
+    }
+    const groupLeadIds = allMemberIds.filter(id => {
+      const lead = leadsById.get(id) ?? extraContactById.get(id)
+      return channel === 'email' ? !!lead?.email : !!lead?.phone
+    })
+
+    setSelectedGroups(prev => new Set(prev).add(group.id))
+    setSelectedLeads(prev2 => {
+      const next2 = new Set(prev2)
+      for (const id of groupLeadIds) next2.add(id)
+      return next2
     })
   }
 
@@ -2817,13 +2830,22 @@ export function CampaignCreateModal({
                               try {
                                 const { resolveSmartList } = await import('@/pages/SmartLists')
                                 const ids = await resolveSmartList(org!.id, sl.filters)
-                                // Filtra apenas leads que têm o contato necessário para o canal
+                                // Filtra apenas leads que têm o contato necessário para o canal.
+                                // `leads` (aba "Leads") é limitado a 500 registros — um id fora
+                                // desse recorte antes entrava incondicionalmente ("fora dos 500:
+                                // inclui"), driblando o filtro. Busca o contato direto pra quem
+                                // não está no mapa carregado.
                                 const leadsById = new Map((leads ?? []).map(l => [l.id, l]))
                                 const col = channel === 'email' ? 'email' : 'phone'
+                                const missingIds = ids.filter(id => !leadsById.has(id))
+                                let extraContactById = new Map<string, { email: string | null; phone: string | null }>()
+                                if (missingIds.length > 0) {
+                                  const { data } = await supabase.from('leads').select('id, email, phone').in('id', missingIds)
+                                  extraContactById = new Map((data ?? []).map(l => [l.id, l]))
+                                }
                                 const filtered = ids.filter(id => {
-                                  const lead = leadsById.get(id)
-                                  if (!lead) return true // fora dos 500: inclui
-                                  return !!lead[col]
+                                  const lead = leadsById.get(id) ?? extraContactById.get(id)
+                                  return !!lead?.[col]
                                 })
                                 setSelectedLeads(new Set(filtered))
                               } catch {
