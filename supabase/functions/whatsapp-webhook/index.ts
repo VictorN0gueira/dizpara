@@ -11,6 +11,7 @@ import {
   getInteractiveOptionLabels,
   resolveDegradedNumericReply,
   type EvoMessage,
+  type EvoMessageUpdate,
   type InteractiveReply,
 } from './extract.ts'
 
@@ -43,15 +44,16 @@ Deno.serve(async (req: Request) => {
     // Normaliza: "messages.upsert" → "MESSAGES_UPSERT"
     const eventNorm = event.toUpperCase().replace(/\./g, '_')
 
-    // Descarta eventos que não processamos (ex.: MESSAGES_UPDATE — registrado na
-    // Evolution para recibos de entrega/leitura, mas nunca lido aqui) ANTES do
-    // rate limit de 120/min por instância. Sem isso, uma rajada de recibos
-    // MESSAGES_UPDATE (ou qualquer outro evento não tratado) consome o mesmo
-    // orçamento das mensagens reais — em campanha com botões, cliques em massa
-    // podem ser silenciosamente descartados pelo rate limit (a função responde
-    // {ok:true, rate_limited:true} e a Evolution não reenvia), e a sentinela de
-    // engajamento do send-whatsapp interpretaria isso como falso shadow-ban.
-    if (eventNorm !== 'MESSAGES_UPSERT' && eventNorm !== 'CONNECTION_UPDATE') {
+    // Descarta eventos que não processamos. MESSAGES_UPDATE (recibos de
+    // entrega/leitura) passou a ser processado na Fase 2 do Anti-ban v3 —
+    // é o melhor sinal antecipado de shadow-ban que existe (cai ANTES do
+    // ban). Continua fora do orçamento de rate-limit das mensagens reais
+    // (ver check_webhook_rate_limit abaixo, kind='ack') pelo mesmo motivo
+    // já documentado: uma rajada de recibos não pode consumir o mesmo
+    // orçamento de MESSAGES_UPSERT, senão cliques em massa em campanha com
+    // botões podem ser descartados pelo limite, e a sentinela de
+    // engajamento do send-whatsapp interpretaria como falso shadow-ban.
+    if (eventNorm !== 'MESSAGES_UPSERT' && eventNorm !== 'CONNECTION_UPDATE' && eventNorm !== 'MESSAGES_UPDATE') {
       return new Response(JSON.stringify({ ok: true }), {
         headers: { ...CORS, 'Content-Type': 'application/json' },
       })
@@ -95,9 +97,13 @@ Deno.serve(async (req: Request) => {
       })
     }
 
-    // Rate limit: 120 requests/minuto por instância — fail-closed: RPC falha = bloqueia
+    // Rate limit: 120 requests/minuto por instância — fail-closed: RPC falha = bloqueia.
+    // MESSAGES_UPDATE usa kind='ack', orçamento separado de MESSAGES_UPSERT/
+    // CONNECTION_UPDATE (kind='message' — default da RPC) — ver migration 347.
+    const rateLimitKind = eventNorm === 'MESSAGES_UPDATE' ? 'ack' : 'message'
     const { data: rateOk, error: rateErr } = await supabase.rpc('check_webhook_rate_limit', {
       p_instance_id: instanceId,
+      p_kind: rateLimitKind,
       p_limit: 120,
     })
     if (rateErr) {
@@ -107,16 +113,19 @@ Deno.serve(async (req: Request) => {
       })
     }
     if (rateOk === false) {
-      console.warn(`[whatsapp-webhook] rate limit atingido — instance=${instanceId}`)
+      console.warn(`[whatsapp-webhook] rate limit atingido — instance=${instanceId} kind=${rateLimitKind}`)
       return new Response(JSON.stringify({ ok: true, rate_limited: true }), {
         headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
 
-    // eventNorm já foi validado acima (só chega aqui MESSAGES_UPSERT ou CONNECTION_UPDATE)
+    // eventNorm já foi validado acima (só chega aqui MESSAGES_UPSERT, MESSAGES_UPDATE ou CONNECTION_UPDATE)
     if (eventNorm === 'MESSAGES_UPSERT') {
       const messages: EvoMessage[] = Array.isArray(data) ? data : [data]
       await handleMessages(supabase, messages, instanceId, org_id, instanceName)
+    } else if (eventNorm === 'MESSAGES_UPDATE') {
+      const updates: EvoMessageUpdate[] = Array.isArray(data) ? data : [data]
+      await handleMessagesUpdate(supabase, updates)
     } else if (eventNorm === 'CONNECTION_UPDATE') {
       await handleConnectionUpdate(supabase, instanceId, data)
     }
@@ -133,6 +142,46 @@ Deno.serve(async (req: Request) => {
     })
   }
 })
+
+// ── Recibos de entrega/leitura → taxa de entrega real (Fase 2, Anti-ban v3) ──
+// Correlaciona pelo `keyId` (campo confirmado no main.js real da Evolution —
+// ver comentário em extract.ts) com `campaign_recipients.wa_message_id`,
+// gravado no momento do envio (send-whatsapp/index.ts). Nunca lança: um
+// update que não casa com nenhum recipient (mensagem fora de campanha, ou
+// enviada antes deste deploy) é só um no-op silencioso.
+async function handleMessagesUpdate(
+  supabase: ReturnType<typeof createClient>,
+  updates: EvoMessageUpdate[],
+) {
+  for (const upd of updates) {
+    const keyId = upd.keyId
+    const status = upd.status?.toUpperCase()
+    if (!keyId || !status || upd.fromMe === false) continue
+
+    const nowIso = new Date().toISOString()
+    const patch: Record<string, string> = {}
+    if (status === 'DELIVERY_ACK' || status === 'READ' || status === 'PLAYED') {
+      patch.delivered_at = nowIso // .is('delivered_at', null) abaixo evita sobrescrever um ack anterior
+    }
+    if (status === 'READ' || status === 'PLAYED') {
+      patch.read_at = nowIso
+    }
+    if (Object.keys(patch).length === 0) continue
+
+    try {
+      if (patch.delivered_at) {
+        await supabase.from('campaign_recipients').update({ delivered_at: patch.delivered_at })
+          .eq('wa_message_id', keyId).is('delivered_at', null)
+      }
+      if (patch.read_at) {
+        await supabase.from('campaign_recipients').update({ read_at: patch.read_at })
+          .eq('wa_message_id', keyId).is('read_at', null)
+      }
+    } catch (e) {
+      console.error('[whatsapp-webhook] falha ao processar messages.update (ignorado):', e)
+    }
+  }
+}
 
 // ── Mensagens recebidas → dispara automações ────────────────────────────────
 async function handleMessages(

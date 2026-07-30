@@ -149,3 +149,26 @@ export function unwrapEvo<T>(result: EvoResult<T>): T {
   if (result.ok) return result.data
   throw new Error(result.rawError)
 }
+
+/**
+ * Extrai o id da mensagem (pra correlacionar com o recibo de entrega/leitura
+ * via MESSAGES_UPDATE, Fase 2 do plano Anti-ban v3) do corpo de resposta de
+ * um envio bem-sucedido (`/message/sendText`, `/message/sendMedia`, etc).
+ *
+ * Aceita duas formas confirmadas lendo o main.js REAL do container Evolution
+ * 2.4.0-rc2 em produção (2026-07-30) — não é suposição:
+ *   - `key.id` — formato nativo do objeto WAMessage do Baileys, usado no
+ *     retorno direto do controller de envio.
+ *   - `keyId` — formato achatado que a Evolution usa especificamente pro
+ *     payload do webhook `messages.update` (ver extract.ts).
+ * Nunca lança — retorna null se nenhuma das duas formas casar, o que só
+ * significa que o rastreamento de entrega fica sem dado pra esta mensagem
+ * específica (degradação segura, nunca quebra o envio).
+ */
+export function extractWaMessageId(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null
+  const d = data as Record<string, unknown>
+  const key = d.key as Record<string, unknown> | undefined
+  const id = key?.id ?? d.keyId ?? d.messageId
+  return typeof id === 'string' ? id : null
+}

@@ -91,6 +91,21 @@ export interface EvoMessage {
   messageTimestamp?: number
 }
 
+// Shape confirmado lendo o main.js REAL do container Evolution 2.4.0-rc2 em
+// produção (2026-07-30, Fase 2 do plano Anti-ban v3) — não é suposição
+// baseada em convenção genérica do Baileys. O campo de correlação com o id
+// de mensagem retornado no envio é `keyId` (NÃO `key.id` nem `id` — a
+// Evolution achata o payload). `status` vem como string maiúscula do enum
+// interno do Baileys: 'ERROR' | 'PENDING' | 'SERVER_ACK' | 'DELIVERY_ACK' |
+// 'READ' | 'PLAYED'.
+export interface EvoMessageUpdate {
+  messageId?: string
+  keyId?: string
+  remoteJid?: string
+  fromMe?: boolean
+  status?: string
+}
+
 export function normalizePhone(jid: string): string | null {
   if (!jid) return null
   if (jid.endsWith('@g.us')) return null // ignora grupos

@@ -13,6 +13,7 @@ interface HealthData {
   active_days_7d: number        // dias com disparo nos últimos 7 dias
   recently_reconnected: boolean // reconectada há < 2h (possível ban/restrição)
   reply_rate_pct: number | null // taxa de resposta 7d (migration 263/271) — já pesa -25/-10 no score, nunca era exibida
+  delivery_rate_pct: number | null // taxa de entrega 7d (migration 347, Fase 2 do Anti-ban v3) — melhor early-warning de shadow-ban
 }
 
 interface Props {
@@ -76,6 +77,9 @@ export function InstanceHealthBadge({ instanceId, className = '' }: Props) {
     health.max_consecutive_failures > 0
       ? `${health.max_consecutive_failures} falha${health.max_consecutive_failures !== 1 ? 's' : ''} consecutiva${health.max_consecutive_failures !== 1 ? 's' : ''}`
       : 'Sem falhas consecutivas',
+    health.delivery_rate_pct != null
+      ? `Taxa de entrega (7d): ${health.delivery_rate_pct}%${health.delivery_rate_pct < 80 ? ' — baixa, pode ser sinal de restrição' : ''}`
+      : null,
     health.reply_rate_pct != null
       ? `Taxa de resposta (7d): ${health.reply_rate_pct}%${health.reply_rate_pct < 5 ? ' — baixa, pesa no score' : ''}`
       : null,

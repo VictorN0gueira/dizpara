@@ -15,7 +15,7 @@ import { interpolateInteractive } from '../_shared/interactive-interpolate.ts'
 import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '../_shared/interactive-gate.ts'
 import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
 import { buildFallbackText } from '../_shared/interactive-fallback.ts'
-import { isPublicHttpUrl } from '../_shared/evolution.ts'
+import { isPublicHttpUrl, extractWaMessageId } from '../_shared/evolution.ts'
 import type { InteractiveMessage } from '../_shared/interactive-types.ts'
 
 const CORS = {
@@ -1215,6 +1215,11 @@ Deno.serve(async (req) => {
           let interactiveKindSent: string | null = null
           let interactiveDegradedFlag = false
           let interactiveDegradedReasonFlag: string | null = null
+          // Fase 2 do plano Anti-ban v3: id da mensagem retornado pela Evolution,
+          // pra correlacionar com o recibo de entrega/leitura via MESSAGES_UPDATE
+          // (whatsapp-webhook.ts). null quando a extração falha — degrada
+          // silenciosamente (o envio em si nunca é afetado por isso).
+          let waMessageIdMulti: string | null = null
           let attemptInteractiveMulti = false
           if (campaignInteractive && !mediaUrl && !isGroupMulti && chipInteractiveGate?.allowed &&
               instConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
@@ -1249,12 +1254,14 @@ Deno.serve(async (req) => {
               signal: AbortSignal.timeout(25_000),
             })
             if (!res.ok) throw new Error(await res.text())
+            waMessageIdMulti = extractWaMessageId(await res.json().catch(() => null))
           } else if (attemptInteractiveMulti) {
             const interpolatedMulti = interpolateInteractive(campaignInteractive!, isGroupMulti ? null : lead, isGroupMulti, now)
             const deliverResultMulti = await deliverInteractive(
               { baseUrl: EVO_URL, apiKey: EVO_KEY }, instName, phone, interpolatedMulti, body, composingDelayMs(body),
             )
             if (!deliverResultMulti.ok) throw new Error(deliverResultMulti.rawError ?? 'Falha desconhecida no envio interativo')
+            waMessageIdMulti = extractWaMessageId(deliverResultMulti.data ?? null)
 
             supabase.rpc('consume_interactive_quota', { p_instance_id: config.instance_id, p_today: today })
               .then(() => {}, (e: unknown) => console.error('[interactive] consume_interactive_quota falhou:', e))
@@ -1296,6 +1303,7 @@ Deno.serve(async (req) => {
               signal: AbortSignal.timeout(20_000),
             })
             if (!res.ok) throw new Error(await res.text())
+            waMessageIdMulti = extractWaMessageId(await res.json().catch(() => null))
             if (campaignInteractive && isGroupMulti) {
               interactiveKindSent = campaignInteractive.kind
               interactiveDegradedFlag = true
@@ -1310,6 +1318,7 @@ Deno.serve(async (req) => {
             interactive_kind: interactiveKindSent,
             interactive_degraded: interactiveDegradedFlag,
             interactive_degraded_reason: interactiveDegradedReasonFlag,
+            wa_message_id: waMessageIdMulti,
           }).eq('id', recipient.id)
 
           // Grupo nunca deve tocar leads/Kanban/qualificação por IA — só contato
@@ -2036,6 +2045,9 @@ Deno.serve(async (req) => {
       let interactiveKindSentLegacy: string | null = null
       let interactiveDegradedFlagLegacy = false
       let interactiveDegradedReasonFlagLegacy: string | null = null
+      // Fase 2 do plano Anti-ban v3 — ver comentário equivalente no modo
+      // multi-instância acima.
+      let waMessageIdLegacy: string | null = null
       let attemptInteractiveLegacy = false
       if (campaignInteractive && !mediaUrl && !isGroupLegacy && chipInteractiveGateLegacy?.allowed &&
           legacyConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD && instance?.id) {
@@ -2077,12 +2089,14 @@ Deno.serve(async (req) => {
           signal: AbortSignal.timeout(25_000),
         })
         if (!res.ok) throw new Error(await res.text())
+        waMessageIdLegacy = extractWaMessageId(await res.json().catch(() => null))
       } else if (attemptInteractiveLegacy) {
         const interpolatedLegacy = interpolateInteractive(campaignInteractive!, isGroupLegacy ? null : lead, isGroupLegacy, now)
         const deliverResultLegacy = await deliverInteractive(
           { baseUrl: EVO_URL, apiKey: EVO_KEY }, instanceName, phone, interpolatedLegacy, body, composingDelayMs(body),
         )
         if (!deliverResultLegacy.ok) throw new Error(deliverResultLegacy.rawError ?? 'Falha desconhecida no envio interativo')
+        waMessageIdLegacy = extractWaMessageId(deliverResultLegacy.data ?? null)
 
         supabase.rpc('consume_interactive_quota', { p_instance_id: instance!.id, p_today: today })
           .then(() => {}, (e: unknown) => console.error('[interactive] consume_interactive_quota falhou:', e))
@@ -2125,6 +2139,7 @@ Deno.serve(async (req) => {
           signal: AbortSignal.timeout(20_000),
         })
         if (!res.ok) throw new Error(await res.text())
+        waMessageIdLegacy = extractWaMessageId(await res.json().catch(() => null))
         if (campaignInteractive && isGroupLegacy) {
           interactiveKindSentLegacy = campaignInteractive.kind
           interactiveDegradedFlagLegacy = true
@@ -2139,6 +2154,7 @@ Deno.serve(async (req) => {
         interactive_kind: interactiveKindSentLegacy,
         interactive_degraded: interactiveDegradedFlagLegacy,
         interactive_degraded_reason: interactiveDegradedReasonFlagLegacy,
+        wa_message_id: waMessageIdLegacy,
       }).eq('id', recipient.id)
 
       // Grupo nunca deve tocar leads/Kanban/qualificação por IA — só contato
