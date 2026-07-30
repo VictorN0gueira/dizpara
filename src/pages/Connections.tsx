@@ -875,6 +875,22 @@ function WhatsAppSection() {
     refetchInterval: 60_000,
   })
 
+  // Fase 6.5.2 do plano Anti-ban v3: distinguir "rede" de "ban" na UI. Uma
+  // sonda de conectividade (cron a cada 15min, ver check-asn-connectivity)
+  // detecta throttling do ASN da VPS pela Meta — um efeito de rede
+  // documentado, sem relação com banimento de conta. Sem isso, o cliente vê
+  // instâncias caindo/reconectando e conclui que perdeu o número.
+  const { data: asnStatus } = useQuery<{ degraded: boolean; checks_last_30min: number; last_ok_at: string | null }>({
+    queryKey: ['asn-connectivity-status'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_asn_connectivity_status' as never)
+      if (error) throw error
+      return data as { degraded: boolean; checks_last_30min: number; last_ok_at: string | null }
+    },
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+  })
+
   // Reconciliação automática: ao carregar a página, pra cada instância
   // marcada como 'connected' ou 'qr_pending' no banco, perguntamos pra
   // Evolution o estado REAL. Se ela diz que caiu (ou foi excluída lá),
@@ -1258,6 +1274,21 @@ function WhatsAppSection() {
 
         {/* Banners de alerta de saúde — apenas informativos, nunca bloqueiam ações */}
 
+        {/* Fase 6.5.2: problema de rede detectado — não é banimento */}
+        {asnStatus?.degraded && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-3.5 py-2.5">
+            <span className="text-blue-600 text-base leading-none mt-0.5">🌐</span>
+            <div>
+              <p className="text-xs font-semibold text-blue-800 dark:text-blue-300">
+                Instabilidade de rede detectada — não é problema com seu número
+              </p>
+              <p className="text-[11px] text-blue-700 dark:text-blue-400 mt-0.5 leading-snug">
+                Nosso servidor está com dificuldade momentânea de conexão com o WhatsApp. Isso pode causar quedas ou lentidão para reconectar, mas seu número não está em risco por isso. Deve se normalizar sozinho em minutos.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Alerta crítico: score < 50 */}
         {healthAlerts?.hasCritical && (
           <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5">
@@ -1289,8 +1320,9 @@ function WhatsAppSection() {
           </div>
         )}
 
-        {/* Aviso de reconexão recente */}
-        {healthAlerts?.hasRecentReconnect && (
+        {/* Aviso de reconexão recente — não repete o aviso de rede acima quando
+            a causa já é conhecida (Fase 6.5.2: evita duplicar a mesma notícia). */}
+        {healthAlerts?.hasRecentReconnect && !asnStatus?.degraded && (
           <div className="flex items-start gap-2.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 px-3.5 py-2.5">
             <span className="text-sky-600 text-base leading-none mt-0.5">🔄</span>
             <div>
