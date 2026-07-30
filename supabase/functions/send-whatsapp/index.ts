@@ -179,6 +179,14 @@ function isWithinWorkHours(start: string | null, end: string | null): boolean {
   return currentMinutes >= sh * 60 + (sm || 0) && currentMinutes < eh * 60 + (em || 0)
 }
 
+// Piso de madrugada (Fase 6.1 do plano Anti-ban v3): 00h-06h BRT, o único
+// horário que nenhum perfil (exceto 'livre') pode ultrapassar, mesmo com a
+// janela de horário desligada ou configurada pra cobrir esse período.
+function isMadrugadaFloorActive(): boolean {
+  const brtHour = new Date(Date.now() - 3 * 60 * 60 * 1000).getUTCHours()
+  return brtHour >= 0 && brtHour < 6
+}
+
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
@@ -681,12 +689,26 @@ Deno.serve(async (req) => {
     })
   }
 
-  // Verificar horário de funcionamento
-  if (!isWithinWorkHours(workStart, workEnd)) {
+  // Verificar horário de funcionamento + piso de madrugada (Fase 6.1 do plano
+  // Anti-ban v3). O piso só entra em jogo quando a janela configurada JÁ
+  // permitiria enviar nesse horário (desligada, ou configurada cobrindo a
+  // madrugada) — se a janela normal já bloqueia, comportamento idêntico a
+  // antes. Só o perfil 'livre' ultrapassa o piso (Fase 3.4/3.5). Em modo
+  // multi-instância `instance` é null (achado #5 do plano) — o piso vale pra
+  // campanha inteira até a Fase 8/9 dar ao Modo Livre uma seleção real de
+  // chip; hoje nenhum chip fica em 'livre' de fato (a UI ainda não existe
+  // nesta fase), então isto não regride nada em produção.
+  const withinConfiguredWindow = isWithinWorkHours(workStart, workEnd)
+  const riskProfileForFloor: RiskProfile = isRiskProfile(instance?.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
+  const blockedByMadrugadaFloor = withinConfiguredWindow && isMadrugadaFloorActive() && !isUnrestricted(riskProfileForFloor)
+  if (!withinConfiguredWindow || blockedByMadrugadaFloor) {
     // Fora do horário — agenda next_batch_at para o início do próximo período comercial.
     // Sem isso, uma campanha disparada fora do horário ficaria presa em 'rascunho':
     // o cron next_batch só retoma status='enviando' com next_batch_at definido.
-    const nextWorkAt = calcNextWorkStart(workStart ?? DEFAULT_WORK_START, campaign_id)
+    const nextWorkAt = calcNextWorkStart(
+      blockedByMadrugadaFloor ? '06:00' : (workStart ?? DEFAULT_WORK_START),
+      campaign_id,
+    )
     if (campaign.status !== 'enviando') {
       await supabase.from('campaigns').update({
         status: 'enviando',
