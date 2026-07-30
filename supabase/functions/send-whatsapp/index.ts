@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError } from '../_shared/send-errors.ts'
 import { getWarmupState, clampSpeed, stepDownSpeed, applyVolumeRange } from '../_shared/warmup.ts'
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from '../_shared/risk-profile.ts'
+import { chipPersona } from '../_shared/chip-persona.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
@@ -105,8 +106,14 @@ async function maybeScheduleRest(
   stepId: string | null,
   sendsSinceRest: number,
   restThreshold: number | null,
+  // Fase 6.3.2 do plano Anti-ban v3: quando ainda não há threshold persistido
+  // pra esta campanha, usa o limiar da PERSONA do chip (18-32, fixo por
+  // instância) em vez de um sorteio genérico igual pra qualquer chip da
+  // plataforma — sem isso todo chip converge pra distribuição idêntica
+  // (20-30 uniforme), o que é exatamente o padrão que denuncia automação.
+  personaRestThreshold?: number,
 ): Promise<boolean> {
-  const threshold = restThreshold ?? (20 + Math.floor(Math.random() * 11)) // 20-30
+  const threshold = restThreshold ?? personaRestThreshold ?? (20 + Math.floor(Math.random() * 11)) // 20-30
   if (sendsSinceRest < threshold) {
     if (restThreshold === null) {
       // Primeira vez: persiste o threshold rolado para não recalcular diferente a cada invocação
@@ -545,6 +552,9 @@ Deno.serve(async (req) => {
   let sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
   let speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
   let volumeAdjustedMaxPerDay = warmup.maxPerDay
+  // Personalidade persistente do chip (Fase 6.3 do plano Anti-ban v3) —
+  // descorrelaciona cadência, limiar de descanso e digitação entre chips.
+  const personaLegacy = instance ? chipPersona(instance.id) : null
   let healthThrottleCapMultiplier = 1
 
   // ─── Sinais de saúde — Fases 4 e 5 do plano Anti-ban v3 ────────────────────
@@ -903,6 +913,9 @@ Deno.serve(async (req) => {
 
       // Verificar warmup desta instância (mesmo contrato que modo legado)
       const warmupInst = getWarmupState(instData.connected_at)
+      // Personalidade persistente do chip (Fase 6.3 do plano Anti-ban v3) —
+      // descorrelaciona cadência, limiar de descanso e digitação entre chips.
+      const personaInst = chipPersona(config.instance_id)
       let volumeAdjustedInstMaxPerDay = warmupInst.maxPerDay
       let healthThrottleCapMultiplierInst = 1
 
@@ -1367,7 +1380,7 @@ Deno.serve(async (req) => {
             const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
             const payload: Record<string, unknown> = {
               number: phone, mediatype: mediaType, media: mediaUrl,
-              delay: composingDelayMs(body),
+              delay: composingDelayMs(body, personaInst.typingMsPerChar),
             }
             if (mediaType === 'document') {
               payload.fileName = fileName
@@ -1388,7 +1401,7 @@ Deno.serve(async (req) => {
           } else if (attemptInteractiveMulti) {
             const interpolatedMulti = interpolateInteractive(campaignInteractive!, isGroupMulti ? null : lead, isGroupMulti, now)
             const deliverResultMulti = await deliverInteractive(
-              { baseUrl: EVO_URL, apiKey: EVO_KEY }, instName, phone, interpolatedMulti, body, composingDelayMs(body),
+              { baseUrl: EVO_URL, apiKey: EVO_KEY }, instName, phone, interpolatedMulti, body, composingDelayMs(body, personaInst.typingMsPerChar),
             )
             if (!deliverResultMulti.ok) throw new Error(deliverResultMulti.rawError ?? 'Falha desconhecida no envio interativo')
             waMessageIdMulti = extractWaMessageId(deliverResultMulti.data ?? null)
@@ -1427,7 +1440,7 @@ Deno.serve(async (req) => {
               headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
               body: JSON.stringify({
                 number: phone, text: textToSendMulti,
-                delay: composingDelayMs(body), linkPreview: true,
+                delay: composingDelayMs(body, personaInst.typingMsPerChar), linkPreview: true,
                 ...(shouldMentionAllMulti ? { mentionsEveryOne: true } : {}),
               }),
               signal: AbortSignal.timeout(20_000),
@@ -1578,7 +1591,7 @@ Deno.serve(async (req) => {
         }
 
         if (i < filteredRecipientsMulti.length - 1) {
-          await antibanDelay(speedCfgInst.baseMs, randomInterval)
+          await antibanDelay(Math.round(speedCfgInst.baseMs * personaInst.cadenceMultiplier), randomInterval)
         }
       }
 
@@ -2199,7 +2212,7 @@ Deno.serve(async (req) => {
           mediatype: mediaType,
           media: mediaUrl,
           // "digitando..." proporcional à legenda antes de enviar a mídia
-          delay: composingDelayMs(body),
+          delay: composingDelayMs(body, personaLegacy?.typingMsPerChar),
         }
         if (mediaType === 'document') {
           payload.fileName = fileName
@@ -2223,7 +2236,7 @@ Deno.serve(async (req) => {
       } else if (attemptInteractiveLegacy) {
         const interpolatedLegacy = interpolateInteractive(campaignInteractive!, isGroupLegacy ? null : lead, isGroupLegacy, now)
         const deliverResultLegacy = await deliverInteractive(
-          { baseUrl: EVO_URL, apiKey: EVO_KEY }, instanceName, phone, interpolatedLegacy, body, composingDelayMs(body),
+          { baseUrl: EVO_URL, apiKey: EVO_KEY }, instanceName, phone, interpolatedLegacy, body, composingDelayMs(body, personaLegacy?.typingMsPerChar),
         )
         if (!deliverResultLegacy.ok) throw new Error(deliverResultLegacy.rawError ?? 'Falha desconhecida no envio interativo')
         waMessageIdLegacy = extractWaMessageId(deliverResultLegacy.data ?? null)
@@ -2261,7 +2274,7 @@ Deno.serve(async (req) => {
             number: phone,
             text: textToSendLegacy,
             // "digitando..." proporcional ao tamanho do texto antes de enviar
-            delay: composingDelayMs(body),
+            delay: composingDelayMs(body, personaLegacy?.typingMsPerChar),
             linkPreview: true,
             ...(shouldMentionAllLegacy ? { mentionsEveryOne: true } : {}),
           }),
@@ -2443,7 +2456,7 @@ Deno.serve(async (req) => {
 
     // ── Delay anti-ban entre mensagens (não aplica após a última do lote) ─────
     if (i < filteredRecipients.length - 1) {
-      await antibanDelay(speedCfg.baseMs, randomInterval)
+      await antibanDelay(Math.round(speedCfg.baseMs * (personaLegacy?.cadenceMultiplier ?? 1)), randomInterval)
     }
   }
 
@@ -2559,7 +2572,7 @@ Deno.serve(async (req) => {
         .eq('id', campaign_id)
         .single()
       return restCampaignLegacy
-        ? maybeScheduleRest(supabase, campaign_id, step_id ?? null, restCampaignLegacy.sends_since_rest ?? 0, restCampaignLegacy.rest_threshold ?? null)
+        ? maybeScheduleRest(supabase, campaign_id, step_id ?? null, restCampaignLegacy.sends_since_rest ?? 0, restCampaignLegacy.rest_threshold ?? null, personaLegacy?.restThreshold)
         : false
     })()) {
       console.log('[send-whatsapp] pausa de descanso agendada')
@@ -2586,7 +2599,7 @@ Deno.serve(async (req) => {
         }).eq('id', campaign_id)
         console.log(`[send-whatsapp] next_batch_at agendado para ${nextAt.toISOString()} (${Math.round(speedCfg.baseMs / 60000)} min)`)
       } else {
-        await antibanDelay(speedCfg.baseMs, randomInterval)
+        await antibanDelay(Math.round(speedCfg.baseMs * (personaLegacy?.cadenceMultiplier ?? 1)), randomInterval)
         try {
           await scheduleNextBatch(campaign_id, step_id)
         } catch {

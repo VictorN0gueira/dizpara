@@ -878,12 +878,27 @@ function WhatsAppSection() {
   // Reconciliação automática: ao carregar a página, pra cada instância
   // marcada como 'connected' ou 'qr_pending' no banco, perguntamos pra
   // Evolution o estado REAL. Se ela diz que caiu (ou foi excluída lá),
-  // o status no DizPara é atualizado pra 'disconnected'. Roda 1x por
-  // monte do componente; pra refresh manual o usuário tem o botão de cada card.
+  // o status no DizPara é atualizado pra 'disconnected'. Pra refresh manual
+  // o usuário tem o botão de cada card.
+  //
+  // Fase 6.2.3 do plano Anti-ban v3: o guard original (`useRef`) só evitava
+  // repetir dentro do MESMO mount — navegar pra outra página e voltar pra
+  // /connections disparava 3 chamadas × N instâncias de novo, sem limite.
+  // Persistido em localStorage com intervalo mínimo — a Evolution não muda
+  // de estado tão rápido a ponto de justificar reconciliar de novo em menos
+  // de 5 minutos.
   const reconciledRef = useRef(false)
   useEffect(() => {
     if (!instances || instances.length === 0 || reconciledRef.current) return
+    const RECONCILE_MIN_INTERVAL_MS = 5 * 60 * 1000
+    const lastRunRaw = localStorage.getItem('wa_reconcile_last_run')
+    const lastRun = lastRunRaw ? Number(lastRunRaw) : 0
+    if (Number.isFinite(lastRun) && Date.now() - lastRun < RECONCILE_MIN_INTERVAL_MS) {
+      reconciledRef.current = true
+      return
+    }
     reconciledRef.current = true
+    localStorage.setItem('wa_reconcile_last_run', String(Date.now()))
     const candidates = instances.filter(i =>
       i.status === 'connected' || i.status === 'qr_pending' || i.status === 'disconnected'
     )
