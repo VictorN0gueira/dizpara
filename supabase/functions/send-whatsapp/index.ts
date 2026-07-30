@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError } from '../_shared/send-errors.ts'
-import { getWarmupState, clampSpeed, stepDownSpeed } from '../_shared/warmup.ts'
+import { getWarmupState, clampSpeed, stepDownSpeed, applyVolumeRange } from '../_shared/warmup.ts'
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from '../_shared/risk-profile.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
@@ -536,17 +536,13 @@ Deno.serve(async (req) => {
   // Velocidade efetiva: nunca mais rápida que o teto do warm-up.
   let sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
   let speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
-  // Jitter ±10% no teto diário do warm-up: evita que o mesmo número dispare
-  // sempre o mesmo volume redondo todo dia (padrão detectável de anti-spam).
-  let jitteredMaxPerDay = Number.isFinite(warmup.maxPerDay)
-    ? jitterDailyCap(warmup.maxPerDay, instance?.id ?? campaign_id, today)
-    : warmup.maxPerDay
+  let volumeAdjustedMaxPerDay = warmup.maxPerDay
+  let healthThrottleCapMultiplier = 1
 
-  // ─── Freio automático pela saúde (Fase 4 do plano Anti-ban v3) ────────────
-  // Reduz velocidade e teto quando a nota de saúde cai — NUNCA pausa. 'livre'
-  // desliga esta trava (Fase 3.4). Recalculado a cada envio a partir do
-  // estado atual; throttle_reason/until só existem pro painel (Fase 8)
-  // explicar — não são lidos de volta aqui.
+  // ─── Sinais de saúde — Fases 4 e 5 do plano Anti-ban v3 ────────────────────
+  // Uma chamada só de get_instance_health por envio (compartilhada pelas duas
+  // fases — batchSize=1 já significa 1 RPC extra por mensagem, não duplicar).
+  // 'livre' pula tudo (Fase 3.4): nem o teto vira faixa, nem o freio age.
   if (instance) {
     const riskProfile: RiskProfile = isRiskProfile(instance.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
     if (!isUnrestricted(riskProfile)) {
@@ -554,14 +550,33 @@ Deno.serve(async (req) => {
         p_instance_id: instance.id,
         p_org_id: campaign.org_id,
       })
-      const score = (healthRaw as { score?: number } | null)?.score
+      const health = healthRaw as {
+        score?: number
+        reply_rate_pct?: number | null
+        days_since_last_send?: number | null
+        active_days_7d?: number
+      } | null
+
+      // Fase 5: o teto do warm-up vira faixa (piso/teto) pela resposta real +
+      // decaimento por inatividade — nunca aumenta acima do teto de hoje.
+      if (health && Number.isFinite(warmup.maxPerDay)) {
+        volumeAdjustedMaxPerDay = applyVolumeRange({
+          ceiling: warmup.maxPerDay,
+          replyRatePct: health.reply_rate_pct ?? null,
+          daysSinceLastSend: health.days_since_last_send ?? null,
+          activeDays7d: health.active_days_7d ?? 0,
+        })
+      }
+
+      // Fase 4: freio automático pela nota de saúde — reduz, NUNCA pausa.
+      // throttle_reason/until só existem pro painel (Fase 8) explicar — não
+      // são lidos de volta aqui, o freio é recalculado a cada envio.
+      const score = health?.score
       const throttle = typeof score === 'number' ? getHealthThrottle(riskProfile, score) : null
       if (throttle) {
         sendSpeed = stepDownSpeed(sendSpeed, throttle.speedStepDown) as SendSpeed
         speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
-        if (Number.isFinite(jitteredMaxPerDay)) {
-          jitteredMaxPerDay = Math.max(1, Math.floor(jitteredMaxPerDay * throttle.capMultiplier))
-        }
+        healthThrottleCapMultiplier = throttle.capMultiplier
       }
       const newThrottleReason = throttle?.label ?? null
       if (instance.throttle_reason !== newThrottleReason) {
@@ -571,6 +586,17 @@ Deno.serve(async (req) => {
         }).eq('id', instance.id)
       }
     }
+  }
+
+  // Jitter ±10%: aplicado sobre o teto JÁ ajustado pela Fase 5 (5.3 do plano
+  // — "jitterDailyCap continua aplicado por cima do teto já ajustado, não
+  // substituir"). O freio de saúde (Fase 4) continua multiplicando por cima
+  // do valor jitterado, como já era antes da Fase 5 existir.
+  let jitteredMaxPerDay = Number.isFinite(volumeAdjustedMaxPerDay)
+    ? jitterDailyCap(volumeAdjustedMaxPerDay, instance?.id ?? campaign_id, today)
+    : volumeAdjustedMaxPerDay
+  if (Number.isFinite(jitteredMaxPerDay) && healthThrottleCapMultiplier !== 1) {
+    jitteredMaxPerDay = Math.max(1, Math.floor(jitteredMaxPerDay * healthThrottleCapMultiplier))
   }
 
   // Gate de interativa POR CHIP (Fase 7), modo single-instance/legado. Em modo
@@ -855,9 +881,8 @@ Deno.serve(async (req) => {
 
       // Verificar warmup desta instância (mesmo contrato que modo legado)
       const warmupInst = getWarmupState(instData.connected_at)
-      let jitteredInstMaxPerDay = Number.isFinite(warmupInst.maxPerDay)
-        ? jitterDailyCap(warmupInst.maxPerDay, config.instance_id, today)
-        : warmupInst.maxPerDay
+      let volumeAdjustedInstMaxPerDay = warmupInst.maxPerDay
+      let healthThrottleCapMultiplierInst = 1
 
       // Velocidade de anti-ban POR CHIP (Fase 1.3) — mesmo motivo do gate de
       // interativa acima: `speedCfg`/`sendSpeed` calculados fora do loop usam
@@ -868,22 +893,38 @@ Deno.serve(async (req) => {
       let sendSpeedInst: SendSpeed = clampSpeed(requestedSpeed, warmupInst.maxSpeed) as SendSpeed
       let speedCfgInst = SPEED_CONFIG[sendSpeedInst] ?? SPEED_CONFIG.medio
 
-      // Freio automático pela saúde (Fase 4 do plano Anti-ban v3) — mesma
-      // lógica do modo legado acima, por chip. 'livre' desliga (Fase 3.4).
+      // Sinais de saúde — Fases 4 e 5 do plano Anti-ban v3, por chip. 'livre'
+      // desliga ambas (Fase 3.4). Mesma lógica do modo legado acima.
       const riskProfileInst: RiskProfile = isRiskProfile(instData.risk_profile) ? instData.risk_profile : DEFAULT_RISK_PROFILE
       if (!isUnrestricted(riskProfileInst)) {
         const { data: healthRawInst } = await supabase.rpc('get_instance_health', {
           p_instance_id: config.instance_id,
           p_org_id: campaign.org_id,
         })
-        const scoreInst = (healthRawInst as { score?: number } | null)?.score
+        const healthInst = healthRawInst as {
+          score?: number
+          reply_rate_pct?: number | null
+          days_since_last_send?: number | null
+          active_days_7d?: number
+        } | null
+
+        // Fase 5: teto vira faixa (piso/teto) pela resposta + decaimento por inatividade.
+        if (healthInst && Number.isFinite(warmupInst.maxPerDay)) {
+          volumeAdjustedInstMaxPerDay = applyVolumeRange({
+            ceiling: warmupInst.maxPerDay,
+            replyRatePct: healthInst.reply_rate_pct ?? null,
+            daysSinceLastSend: healthInst.days_since_last_send ?? null,
+            activeDays7d: healthInst.active_days_7d ?? 0,
+          })
+        }
+
+        // Fase 4: freio automático pela nota de saúde — reduz, NUNCA pausa.
+        const scoreInst = healthInst?.score
         const throttleInst = typeof scoreInst === 'number' ? getHealthThrottle(riskProfileInst, scoreInst) : null
         if (throttleInst) {
           sendSpeedInst = stepDownSpeed(sendSpeedInst, throttleInst.speedStepDown) as SendSpeed
           speedCfgInst = SPEED_CONFIG[sendSpeedInst] ?? SPEED_CONFIG.medio
-          if (Number.isFinite(jitteredInstMaxPerDay)) {
-            jitteredInstMaxPerDay = Math.max(1, Math.floor(jitteredInstMaxPerDay * throttleInst.capMultiplier))
-          }
+          healthThrottleCapMultiplierInst = throttleInst.capMultiplier
         }
         const newThrottleReasonInst = throttleInst?.label ?? null
         if ((instData.throttle_reason ?? null) !== newThrottleReasonInst) {
@@ -892,6 +933,15 @@ Deno.serve(async (req) => {
             throttle_until: throttleInst ? new Date(Date.now() + 7 * 86_400_000).toISOString() : null,
           }).eq('id', config.instance_id)
         }
+      }
+
+      // Jitter ±10%: sobre o teto JÁ ajustado pela Fase 5 (5.3 do plano), com
+      // o freio de saúde (Fase 4) multiplicando por cima do valor jitterado.
+      let jitteredInstMaxPerDay = Number.isFinite(volumeAdjustedInstMaxPerDay)
+        ? jitterDailyCap(volumeAdjustedInstMaxPerDay, config.instance_id, today)
+        : volumeAdjustedInstMaxPerDay
+      if (Number.isFinite(jitteredInstMaxPerDay) && healthThrottleCapMultiplierInst !== 1) {
+        jitteredInstMaxPerDay = Math.max(1, Math.floor(jitteredInstMaxPerDay * healthThrottleCapMultiplierInst))
       }
 
       // Gate de interativa POR CHIP (Fase 7) — nunca usa o `warmup` calculado

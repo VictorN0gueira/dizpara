@@ -93,3 +93,63 @@ export function getMaturityDate(connectedAt: string | null | undefined): Date | 
   if (!Number.isFinite(connectedMs)) return null
   return new Date(connectedMs + 10 * 86_400_000)
 }
+
+// ─── Volume conquistado pela resposta (Fase 5 do plano Anti-ban v3) ───────
+//
+// `getWarmupState().maxPerDay` era um número fixo por dia — o teto de HOJE.
+// Aqui ele vira o TETO de uma faixa; o piso é metade dele. A posição dentro
+// da faixa é decidida por dois sinais reais de get_instance_health (Fase 2):
+// taxa de resposta (chip que engaja mantém o teto) e havia quanto tempo o
+// chip está parado (chip dormente que volta a mandar não pula direto pro
+// teto — sobe aos poucos, conforme os dias de uso recente aumentam).
+//
+// Invariante do plano ("não quebrar nada"): o resultado nunca passa do
+// `ceiling` recebido. Chip saudável com resposta boa e uso diário contínuo
+// sai exatamente igual a hoje.
+export interface VolumeRangeInput {
+  /** warmup.maxPerDay do dia atual — o teto da faixa, nunca ultrapassado. */
+  ceiling: number
+  /** get_instance_health.reply_rate_pct — null quando a amostra é pequena demais (<10 envios/7d). */
+  replyRatePct: number | null
+  /** get_instance_health.days_since_last_send — null quando a instância nunca enviou nada. */
+  daysSinceLastSend: number | null
+  /** get_instance_health.active_days_7d — quantos dos últimos 7 dias tiveram pelo menos 1 envio. */
+  activeDays7d: number
+}
+
+export function applyVolumeRange(input: VolumeRangeInput): number {
+  const { ceiling, replyRatePct, daysSinceLastSend, activeDays7d } = input
+  if (!Number.isFinite(ceiling)) return ceiling
+
+  const floor = Math.max(1, Math.round(ceiling * 0.5))
+  const range = ceiling - floor
+
+  // Posição pela resposta: >=5% mantém o teto (igual a hoje), <2% vai pro
+  // piso, entre os dois interpola — mesmos limiares já usados no score de
+  // saúde (migrations 263/271), pra não inventar um terceiro corte arbitrário.
+  let byReply = ceiling
+  if (replyRatePct !== null) {
+    if (replyRatePct < 2) byReply = floor
+    else if (replyRatePct < 5) byReply = Math.round(floor + ((replyRatePct - 2) / 3) * range)
+  }
+
+  // Decaimento/recuperação por atividade. Nunca enviou (daysSinceLastSend
+  // null) → teto: chip novo já é coberto pelo cronograma de warmup, não
+  // precisa de penalidade dupla aqui. Enviou recentemente (<=1 dia) → a
+  // posição sobe com quantos dos últimos 7 dias teve envio, então um chip
+  // que acabou de voltar (activeDays7d=1) recupera aos poucos, não de
+  // uma vez no primeiro envio. Parado há mais de 1 dia → desce conforme o
+  // tempo parado, saturando aos 14 dias (metade do piso já é bem conservador).
+  let byActivity = ceiling
+  if (daysSinceLastSend !== null) {
+    if (daysSinceLastSend > 1) {
+      const t = Math.min((daysSinceLastSend - 1) / 13, 1)
+      byActivity = Math.round(ceiling - t * range)
+    } else {
+      const t = Math.min(activeDays7d / 7, 1)
+      byActivity = Math.round(floor + t * range)
+    }
+  }
+
+  return Math.max(floor, Math.min(byReply, byActivity, ceiling))
+}
