@@ -11,7 +11,7 @@ Dois papéis diferentes, dependendo do dado:
 • Dados da sua conta (cadastro, faturamento, uso da plataforma): a VN One é CONTROLADORA — decide como e para que esses dados são tratados, pois é ela quem opera o serviço que você contratou.
 • Dados dos leads que você captura e contata pela plataforma: você (ou a empresa que você representa) é o CONTROLADOR — é você quem decide quem contatar, com qual mensagem e para qual finalidade. A VN One atua como OPERADORA, tratando esses dados só por sua instrução, para viabilizar o envio e o armazenamento.
 
-Encarregado de Dados (DPO): contato@vnone.com.br`,
+Encarregado de Dados (DPO): Victor Nogueira — contato@vnone.com.br`,
   },
   {
     title: '2. Quais dados coletamos',
@@ -175,7 +175,7 @@ export default function PrivacidadePage() {
 
           <div className="mt-16 p-6 rounded-2xl bg-muted/40 border border-border/60">
             <p className="text-sm text-muted-foreground">
-              Contato do DPO (Encarregado de Dados):{' '}
+              Encarregado de Dados (DPO): Victor Nogueira —{' '}
               <a href="mailto:contato@vnone.com.br" className="font-semibold" style={{ color: '#0A0A93' }}>contato@vnone.com.br</a>
             </p>
           </div>

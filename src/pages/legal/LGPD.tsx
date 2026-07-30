@@ -110,7 +110,7 @@ export default function LGPDPage() {
               <p>
                 Exclusão, correção, oposição e revogação de consentimento têm um canal automático — acesse{' '}
                 <a href="/meus-dados" className="underline font-semibold" style={{ color: '#0A0A93' }}>dizpara.com/meus-dados</a>.
-                Para os demais direitos ou outras dúvidas, entre em contato com nosso Encarregado de Dados (DPO):
+                Para os demais direitos ou outras dúvidas, entre em contato com nosso Encarregado de Dados (DPO), Victor Nogueira:
               </p>
               <div className="flex flex-col sm:flex-row gap-3">
                 <a
