@@ -1,0 +1,40 @@
+-- Migration 344: Fase 5.4 da auditoria de veracidade/LGPD (2026-07-30) —
+-- bucket `lead-photos` deixa de ser público.
+--
+-- Achado: o bucket era PÚBLICO e o nome do arquivo era derivado direto do
+-- `photo_reference` do Google (não um segredo, `upsert: true`), sem escopo
+-- de organização. Qualquer um com a URL acessava a foto de QUALQUER lead de
+-- QUALQUER cliente — contradizendo a afirmação de isolamento por org da
+-- Privacidade.tsx ("cada organização acessa somente seus próprios dados").
+--
+-- Decisão do usuário (via AskUserQuestion): fechar o bucket e divulgar,
+-- em vez de manter público só divulgando.
+--
+-- Implementação (código em collect-leads/index.ts, `resolvePhotoUrl`):
+--   - Caminho no bucket agora é escopado por org: `${orgId}/${fileName}`.
+--   - Bucket privado (UPDATE abaixo) — sem policy de leitura pra
+--     anon/authenticated: só é acessível via URL assinada.
+--   - URL assinada de 10 anos (315.360.000s) em vez de getPublicUrl(). O
+--     titular da foto é um ESTABELECIMENTO (dado já público no Google Maps,
+--     não pessoa física), e usar URL assinada de longa duração evitou ter
+--     que reescrever os 8 pontos do frontend que hoje tratam
+--     `lead.photo_url` como uma URL pronta pra `<img src>` — nenhum precisou
+--     mudar.
+--
+-- Backfill dos 128 leads com foto já existentes em produção: feito por
+-- script (não nesta migration, porque gerar URL assinada exige uma chamada
+-- HTTP à Storage API — psql/SQL puro não alcança isso). Para cada lead,
+-- chamado `POST /storage/v1/object/sign/lead-photos/<filename>` com
+-- `expiresIn: 315360000` e o `photo_url` atualizado pra URL assinada
+-- resultante — MESMO caminho de arquivo de antes (sem mover pra pasta por
+-- org; só as fotos NOVAS, capturadas depois desta migration, ganham o
+-- caminho escopado). Verificado em produção antes e depois: URL pública
+-- antiga → 400 (negada); URL assinada nova → 200, imagem carrega.
+-- 128/128 leads migrados sem falha.
+--
+-- Nota de processo: este UPDATE já foi aplicado diretamente em produção via
+-- SSH/psql, junto do backfill, antes desta migration existir como arquivo —
+-- esta migration só formaliza a mudança no histórico de schema versionado
+-- (idempotente: reaplicar não tem efeito colateral).
+
+UPDATE storage.buckets SET public = false WHERE id = 'lead-photos';

@@ -59,13 +59,31 @@ async function sha256hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
+// Assinatura de 10 anos (em segundos) pra URL de foto — ver comentário abaixo
+// sobre por que o bucket é privado mas a URL continua "efetivamente pública"
+// pela vida útil do lead.
+const PHOTO_SIGNED_URL_TTL_SECONDS = 315_360_000
+
 // Resolve photo_reference → URL permanente no Supabase Storage.
 // As URLs do Google CDN (lh3.googleusercontent.com) expiram em horas.
 // Estratégia: baixar a imagem e fazer upload no bucket lead-photos.
+//
+// Fase 5.4 da auditoria de veracidade/LGPD (2026-07-30): o bucket era
+// PÚBLICO — qualquer um com a URL (nome de arquivo derivado do
+// photo_reference do Google, não um segredo) acessava a foto de QUALQUER
+// lead de QUALQUER organização, contradizendo a afirmação de isolamento por
+// org da Privacidade.tsx. Agora: (1) o caminho no bucket é escopado por
+// orgId; (2) o bucket ficou privado (migration 344); (3) em vez de
+// getPublicUrl(), gera uma URL ASSINADA de longuíssima duração — o titular
+// da foto é um ESTABELECIMENTO (dado já público no Google Maps, não uma
+// pessoa física), então o risco de uma URL "efetivamente permanente" é baixo,
+// e evita ter que trocar como os 8 pontos do frontend que hoje usam
+// `lead.photo_url` como um <img src> direto (nenhum precisou mudar).
 async function resolvePhotoUrl(
   photoRef: string,
   mapsKey: string,
   svcClient: ReturnType<typeof createClient>,
+  orgId: string,
 ): Promise<string | null> {
   const photoApiUrl = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`
   try {
@@ -75,23 +93,29 @@ async function resolvePhotoUrl(
     const contentType = res.headers.get('content-type') ?? 'image/jpeg'
     const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg'
     const fileName = `${photoRef.replace(/[^a-zA-Z0-9_-]/g, '').substring(0, 60)}.${ext}`
+    const path = `${orgId}/${fileName}`
 
     const imageBytes = await res.arrayBuffer()
     if (imageBytes.byteLength === 0) return null
 
     const { error: uploadErr } = await svcClient.storage
       .from('lead-photos')
-      .upload(fileName, imageBytes, { contentType, upsert: true })
+      .upload(path, imageBytes, { contentType, upsert: true })
 
     if (uploadErr) return null
 
-    // getPublicUrl() do SDK constrói a URL a partir do SUPABASE_URL com que o
-    // client foi criado — nesta função é a URL INTERNA do Docker (kong:8000),
-    // usada function-to-Kong. Isso gera um link que só resolve dentro do
-    // container e nunca carrega no navegador. Usa SUPABASE_PUBLIC_URL (o
-    // domínio público) pra montar a URL manualmente.
+    const { data: signedData, error: signErr } = await svcClient.storage
+      .from('lead-photos')
+      .createSignedUrl(path, PHOTO_SIGNED_URL_TTL_SECONDS)
+
+    if (signErr || !signedData?.signedUrl) return null
+
+    // createSignedUrl() do SDK, como getPublicUrl(), constrói a URL a partir
+    // do SUPABASE_URL do client — aqui é a URL INTERNA (kong:8000). Extrai só
+    // o path+query (a partir de "/storage/") e prefixa com o domínio público.
     const publicBase = (Deno.env.get('SUPABASE_PUBLIC_URL') ?? SUPABASE_URL_ENV).replace(/\/$/, '')
-    return `${publicBase}/storage/v1/object/public/lead-photos/${fileName}`
+    const pathAndQuery = signedData.signedUrl.replace(/^https?:\/\/[^/]+/, '')
+    return `${publicBase}${pathAndQuery}`
   } catch {
     return null
   }
@@ -175,6 +199,7 @@ async function fetchDetails(
   places: PlaceBasic[],
   mapsKey: string,
   svcClient: ReturnType<typeof createClient>,
+  orgId: string,
 ): Promise<PlaceFull[]> {
   const all: PlaceFull[] = []
   for (let i = 0; i < places.length; i += FETCH_DETAILS_BATCH) {
@@ -189,12 +214,12 @@ async function fetchDetails(
 
         const [detailRes, photoUrl] = await Promise.all([
           fetch(url).then(r => r.json()),
-          p.photo_reference ? resolvePhotoUrl(p.photo_reference, mapsKey, svcClient) : Promise.resolve(null),
+          p.photo_reference ? resolvePhotoUrl(p.photo_reference, mapsKey, svcClient, orgId) : Promise.resolve(null),
         ])
 
         const detail = detailRes.result ?? {}
         const fallbackRef = detail.photos?.[0]?.photo_reference
-        const resolvedPhoto = photoUrl ?? (fallbackRef ? await resolvePhotoUrl(fallbackRef, mapsKey, svcClient) : null)
+        const resolvedPhoto = photoUrl ?? (fallbackRef ? await resolvePhotoUrl(fallbackRef, mapsKey, svcClient, orgId) : null)
 
         const { city, state } = extractCityState(detail.address_components, p.formatted_address)
 
@@ -797,7 +822,7 @@ Deno.serve(async (req) => {
 
     // ── Fetch details ONLY for new places that will be inserted ───────────────
     const detailedPlaces = newPlacesToInsert.length > 0
-      ? await fetchDetails(newPlacesToInsert, mapsKey, serviceClient)
+      ? await fetchDetails(newPlacesToInsert, mapsKey, serviceClient, orgId)
       : []
 
     // Resolve geocoding result (Promise already resolved — no extra HTTP call)
