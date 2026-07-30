@@ -173,7 +173,7 @@ const SECTIONS: Section[] = [
                     ['Campanhas de e-mail', 'Ilimitadas', 'Ilimitadas', 'Ilimitadas', 'Ilimitadas'],
                     ['Campanhas de WhatsApp/mês', '—', '50', '150', '250'],
                     ['Campanhas para grupos de WhatsApp', '—', '✓', '✓', '✓'],
-                    ['Instâncias WhatsApp', '—', '1', '3', '5+'],
+                    ['Instâncias WhatsApp', '—', '1', '3', '5'],
                     ['Qualificação com IA', '—', '✓', '✓', '✓'],
                     ['Agendamento de campanhas', '—', '✓', '✓', '✓'],
                     ['Gerar mensagens com IA', '—', '✓', '✓', '✓'],
@@ -574,7 +574,7 @@ const SECTIONS: Section[] = [
             <P>O sistema substitui automaticamente as variáveis pelo valor real de cada lead antes de enviar.</P>
 
             <Callout type="tip">
-              {'Campanhas com assunto e conteúdo personalizados têm taxas de abertura até 3x maiores. Sempre use {{nome}} no início do e-mail.'}
+              {'Campanhas com assunto e conteúdo personalizados costumam ter taxas de abertura maiores. Sempre use {{nome}} no início do e-mail.'}
             </Callout>
 
             <H2>Monitorando o disparo</H2>
@@ -606,7 +606,7 @@ const SECTIONS: Section[] = [
             ]} />
 
             <Callout type="warning">
-              O WhatsApp monitora comportamento de disparo em massa. Recomendamos: mensagens curtas e naturais, volume gradual (máx. 200/dia por número), sempre incluir opt-out ("Responda SAIR para não receber mais"). O DizPara pausa automaticamente a campanha se detectar um número alto de mensagens sem nenhuma resposta — sinal de possível restrição silenciosa pelo WhatsApp. Ainda assim, banimentos podem ocorrer mesmo seguindo as boas práticas — veja os Termos de Uso.
+              O WhatsApp monitora comportamento de disparo em massa. Recomendamos: mensagens curtas e naturais, volume gradual (o DizPara aquece o número automaticamente ao longo de 10 dias, começando em 15/dia até um teto de segurança de 1000/dia depois de maduro), sempre incluir opt-out ("Responda SAIR para não receber mais"). O DizPara pausa automaticamente a campanha se detectar um número alto de mensagens sem nenhuma resposta — sinal de possível restrição silenciosa pelo WhatsApp. Ainda assim, banimentos podem ocorrer mesmo seguindo as boas práticas — veja os Termos de Uso.
             </Callout>
           </>
         ),
@@ -917,7 +917,7 @@ const SECTIONS: Section[] = [
             </ul>
 
             <H2>Limites por plano</H2>
-            <P>O número de instâncias simultâneas varia por plano: Starter (1 instância), Pro (3 instâncias), Business (5+ instâncias).</P>
+            <P>O número de instâncias simultâneas varia por plano: Starter (1 instância), Pro (3 instâncias), Business (5 instâncias).</P>
           </>
         ),
       },

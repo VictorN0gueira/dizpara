@@ -69,7 +69,7 @@ export const posts: BlogPostData[] = [
 <p>O Google Maps é o maior banco de dados público de empresas do Brasil — e a maioria dos vendedores ainda prospecta no boca a boca ou comprando listas frias e desatualizadas. Neste artigo você vai ver como extrair centenas de leads qualificados em poucos minutos usando o DizPara.</p>
 
 <h2>Por que o Google Maps é o melhor ponto de partida</h2>
-<p>O Maps tem mais de <strong>200 milhões de estabelecimentos cadastrados</strong> globalmente, com dados constantemente atualizados pelos próprios donos dos negócios. Cada entrada tem nome, endereço, telefone, site, horário de funcionamento, avaliação e categoria — tudo o que um BDR precisa para iniciar uma prospecção.</p>
+<p>O Maps tem uma base gigantesca de estabelecimentos cadastrados, com dados constantemente atualizados pelos próprios donos dos negócios. Cada entrada tem nome, endereço, telefone, site, horário de funcionamento, avaliação e categoria — tudo o que um BDR precisa para iniciar uma prospecção.</p>
 <p>Diferente de listas compradas, os dados do Maps são: recentes (atualizados em tempo real), segmentáveis por categoria e localização, e de acesso público (base legal de legítimo interesse para prospecção B2B).</p>
 
 <h2>Passo a passo: capturando leads no DizPara</h2>
@@ -107,8 +107,8 @@ export const posts: BlogPostData[] = [
 <p>Com tanto barulho em torno de redes sociais e WhatsApp, é fácil subestimar o e-mail. Mas os números não mentem: o e-mail marketing continua sendo o canal digital com <strong>maior retorno sobre investimento</strong> para empresas B2B — especialmente PMEs com orçamento de marketing limitado.</p>
 
 <h2>Os números que justificam o canal</h2>
-<p>Segundo o relatório da Litmus (2024), o e-mail marketing entrega em média <strong>R$ 42 de retorno para cada R$ 1 investido</strong> — um ROI de 4.200%. Para comparar: mídia paga no Google Ads tem ROI médio de 200%, e redes sociais ficam abaixo de 100% para a maioria das PMEs.</p>
-<p>Além disso, 73% dos profissionais de marketing B2B citam o e-mail como o canal principal para geração de leads qualificados. Isso porque o e-mail chega direto na caixa de entrada — sem depender de algoritmo.</p>
+<p>O custo de enviar e-mail é praticamente marginal (o servidor SMTP você já paga, independente do volume), o que torna o canal difícil de superar em retorno sobre investimento quando comparado a mídia paga. É também um canal direto: a mensagem chega na caixa de entrada do decisor sem depender de um algoritmo de distribuição de rede social.</p>
+<p>Para profissionais de marketing B2B, essa combinação — baixo custo marginal e entrega direta — é o motivo pelo qual o e-mail continua no centro da geração de leads qualificados, mesmo com a ascensão de outros canais.</p>
 
 <h2>Por que PMEs têm vantagem no e-mail</h2>
 <p>Grandes empresas têm times dedicados, ferramentas caras e processos longos de aprovação. Uma PME ágil pode:</p>
@@ -131,13 +131,8 @@ export const posts: BlogPostData[] = [
 </ol>
 
 <h2>Métricas para acompanhar</h2>
-<p>No DizPara você acompanha em tempo real: taxa de abertura, cliques por link, descadastros e respostas. As metas médias do mercado B2B brasileiro são:</p>
-<ul>
-  <li>Taxa de abertura: 20–35%</li>
-  <li>Taxa de clique: 2–5%</li>
-  <li>Taxa de descadastro: abaixo de 0,5%</li>
-</ul>
-<p>Se você está abaixo desses números, o problema geralmente está na segmentação da lista — não no texto. Uma lista bem segmentada por nicho e momento de compra muda completamente os resultados.</p>
+<p>No DizPara você acompanha em tempo real: taxa de abertura, cliques por link, descadastros e respostas. Compare sua própria campanha contra a anterior — a métrica que mais importa é a sua tendência, não uma média de mercado genérica que não reflete seu nicho específico.</p>
+<p>Se seus números estão caindo abaixo do que você já alcançou antes, o problema geralmente está na segmentação da lista — não no texto. Uma lista bem segmentada por nicho e momento de compra muda completamente os resultados.</p>
     `,
   },
   {
@@ -150,10 +145,10 @@ export const posts: BlogPostData[] = [
     color: '#25d366',
     sourceUrl: 'https://www.whatsapp.com/business/',
     content: `
-<p>O WhatsApp tem mais de 147 milhões de usuários ativos no Brasil — é o canal de comunicação mais usado no país, de longe. Para prospecção B2B, ele abre uma linha direta com o decisor que o e-mail corporativo muitas vezes não alcança. Mas usar errado pode banir seu número permanentemente.</p>
+<p>O WhatsApp é, disparado, o canal de comunicação mais usado no Brasil — praticamente todo decisor que você quer alcançar já está nele. Para prospecção B2B, ele abre uma linha direta que o e-mail corporativo muitas vezes não alcança. Mas usar errado pode banir seu número permanentemente.</p>
 
 <h2>Por que o WhatsApp funciona para B2B</h2>
-<p>Donos de pequenas e médias empresas frequentemente usam o mesmo número pessoal para negócios. Uma mensagem bem escrita no WhatsApp tem taxa de abertura acima de <strong>90%</strong> — contra 25% do e-mail. O desafio não é ser lido; é não parecer spam.</p>
+<p>Donos de pequenas e médias empresas frequentemente usam o mesmo número pessoal para negócios. Notificação de WhatsApp costuma ser vista quase na hora — bem diferente de um e-mail que pode ficar dias sem ser aberto. O desafio não é ser lido; é não parecer spam.</p>
 
 <h2>As regras do jogo</h2>
 <p>O WhatsApp Business tem critérios rígidos para detectar spam. Seu número é avaliado por:</p>
@@ -166,7 +161,7 @@ export const posts: BlogPostData[] = [
 
 <h2>Boas práticas para proteger seu número</h2>
 <ol>
-  <li><strong>Volume diário:</strong> comece com no máximo 50 mensagens/dia para números novos. Aumente 20% por semana conforme a saúde do número.</li>
+  <li><strong>Volume diário:</strong> comece baixo para números novos e cresça de forma gradual — o DizPara já faz esse aquecimento automaticamente ao longo de 10 dias quando você conecta um número novo, sem precisar calcular manualmente.</li>
   <li><strong>Intervalo entre envios:</strong> o DizPara usa delay aleatório entre mensagens para simular comportamento humano.</li>
   <li><strong>Personalização obrigatória:</strong> use o nome da empresa e/ou da pessoa. "Olá, vi que a {{empresa}} atua em {{nicho}}..." já diferencia do spam genérico.</li>
   <li><strong>Primeira mensagem curta:</strong> apresentação em 2–3 linhas + uma pergunta aberta. Não venda na primeira mensagem.</li>
@@ -189,8 +184,8 @@ export const posts: BlogPostData[] = [
   {
     slug: 'segmentacao-leads-por-nicho',
     category: 'Estratégia',
-    title: 'Segmentação de leads por nicho: como dobrar sua taxa de resposta',
-    excerpt: 'Leads segmentados convertem 3x mais. Aprenda a usar filtros de categoria, cidade, avaliação e palavras-chave para criar listas ultra-segmentadas.',
+    title: 'Segmentação de leads por nicho: como melhorar sua taxa de resposta',
+    excerpt: 'Leads segmentados respondem melhor. Aprenda a usar categoria, cidade, avaliação e termo de busca para criar listas ultra-segmentadas.',
     readTime: '8 min',
     date: '2026-04-21',
     color: '#BCE34F',
@@ -272,7 +267,7 @@ export const posts: BlogPostData[] = [
 <p>A LGPD é mais restritiva para dados de pessoas físicas fora de contexto profissional. Se você prospecta consultores autônomos, freelancers ou profissionais liberais com e-mail pessoal, o risco legal é maior. Nesse caso, o ideal é obter consentimento explícito antes de incluir na lista.</p>
 
 <h2>Resumo prático</h2>
-<p>Empresas que prospectam B2B com o DizPara já estão, por padrão, em conformidade com os principais requisitos da LGPD: dados públicos, prospecção empresarial, opt-out automático em todos os e-mails e retenção limitada de dados. O importante é documentar o processo e nunca ignorar solicitações de exclusão.</p>
+<p>O DizPara oferece mecanismos que ajudam a atender os principais requisitos da LGPD nessa prospecção: opt-out automático em todos os e-mails, canal de solicitação de exclusão/correção/oposição e retenção com prazo definido. Mas a conformidade em si é responsabilidade de quem usa a plataforma como controlador dos dados dos leads — você decide a base legal, o conteúdo e a finalidade de cada contato. O importante é documentar o processo e nunca ignorar solicitações de exclusão.</p>
     `,
   },
   {
@@ -309,7 +304,7 @@ export const posts: BlogPostData[] = [
 <p>Todo lead que responde entra automaticamente no pipeline. Você vê em tempo real: quantos abriram, clicaram, responderam, pediram orçamento ou pediram para parar. O lead score sobe a cada interação positiva, sinalizando quem priorizar.</p>
 
 <h2>Quanto tempo isso economiza na prática</h2>
-<p>Um BDR que prospecta manualmente consegue abordar 30–50 empresas por semana. Com o fluxo automatizado no DizPara, o mesmo profissional gerencia campanhas ativas para 500–1.000 empresas simultaneamente — dedicando seu tempo apenas às conversas que já sinalizaram interesse.</p>
+<p>Um BDR que prospecta manualmente gasta a maior parte do tempo copiando dados e escrevendo a mesma mensagem várias vezes. Com o fluxo automatizado no DizPara, esse mesmo profissional passa a dedicar seu tempo às conversas que já sinalizaram interesse, em vez de à etapa repetitiva de captura e disparo inicial.</p>
 
 <h2>Erros comuns ao automatizar</h2>
 <ul>

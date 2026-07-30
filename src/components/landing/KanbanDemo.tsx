@@ -323,12 +323,12 @@ export function KanbanDemo() {
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Seu funil de vendas{' '}
             <span style={{ background: 'linear-gradient(90deg, #008BFE, #09C0E0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-              se organiza sozinho.
+              se organiza no seu ritmo.
             </span>
           </h2>
           <p className="text-muted-foreground max-w-xl mx-auto">
-            Arraste os cards abaixo para explorar. Na prática, a IA move os leads
-            automaticamente conforme você dispara campanhas.
+            Arraste os cards abaixo para explorar. Na prática, você ativa em 1 clique
+            regras que movem o lead de coluna conforme você dispara campanhas.
           </p>
         </div>
 

@@ -1600,7 +1600,7 @@ export default function BillingPage() {
               {[
                 'Acesso suspenso imediatamente (ou mantido até o fim do ciclo, em caso de reincidência)',
                 `Reembolso de até R$${estimatedRefund.toFixed(2)}, se aplicável, processado automaticamente`,
-                'Seus dados ficam preservados por 30 dias',
+                'Seus dados ficam preservados (sem prazo de expiração) até você excluir a conta',
                 'Para retomar, basta assinar um novo plano',
               ].map((item, i) => (
                 <div key={i} className="flex items-start gap-2.5">

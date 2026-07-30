@@ -510,7 +510,7 @@ export default function AuthPage() {
             >
               {[
                 { v: 'Ao vivo', l: 'busca no Google Maps' },
-                { v: 'Anti-ban', l: 'aquecimento automático de número' },
+                { v: '10 dias', l: 'de aquecimento automático do número' },
                 { v: '2min', l: 'para começar' },
                 { v: 'R$0', l: 'sem taxa de setup' },
               ].map(s => (

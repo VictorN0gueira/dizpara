@@ -419,7 +419,7 @@ const steps = [
 ]
 
 const stats = [
-  { value: '60+', label: 'Empresas por busca no Google Maps' },
+  { value: 'até 60', label: 'Empresas por busca no Google Maps' },
   { value: '10 dias', label: 'Aquecimento automático do WhatsApp' },
   { value: '<2min', label: 'Para conectar o WhatsApp' },
   { value: '30 dias', label: 'Ciclo de renovação de leads' },
@@ -994,7 +994,7 @@ export default function LandingPage() {
                 {[
                   'Envia para toda a sua base em ritmo seguro, sem ativar o pipeline nem a qualificação por IA',
                   'Acompanha envios, falhas e respostas de cada disparo, em tempo real',
-                  'Anti-ban com intervalos aleatórios, aquecimento automático e limites diários',
+                  'Mecanismos de mitigação de risco: intervalos entre mensagens, 10 dias de aquecimento automático do número e limites diários',
                   'Ideal para Black Friday, Natal, lançamentos e novidades',
                 ].map(t => (
                   <li key={t} className="flex items-start gap-2.5">

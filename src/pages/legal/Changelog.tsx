@@ -18,6 +18,18 @@ interface Release {
 
 const releases: Release[] = [
   {
+    version: '1.10.0',
+    date: '2026-07-30',
+    highlight: 'Exclusão de conta corrigida + reforço de LGPD e privacidade',
+    changes: [
+      { type: 'fix', text: 'Corrigido bug crítico que impedia "Excluir conta" de funcionar mesmo com a senha correta — a exclusão agora é confirmada de ponta a ponta' },
+      { type: 'new', text: 'Nova página pública dizpara.com/meus-dados para exercer direitos LGPD (correção, oposição, revogação, eliminação) sem precisar de login' },
+      { type: 'new', text: 'Link "Preferências de cookies" no rodapé, para revogar o consentimento de analytics mesmo sem estar logado' },
+      { type: 'fix', text: 'Fotos de estabelecimentos capturadas do Google Maps deixaram de ser públicas — agora ficam em local privado, escopado por organização' },
+      { type: 'improvement', text: 'Revisão de textos da plataforma e da landing page para remover números e alegações que não refletiam o comportamento real do produto' },
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-07-22',
     highlight: 'Disparo de campanhas para grupos de WhatsApp',
@@ -48,7 +60,7 @@ const releases: Release[] = [
       { type: 'fix', text: 'Excluir conta agora exige confirmação de senha antes de executar — evita exclusões acidentais' },
       { type: 'fix', text: 'Cancelar assinatura agora exige uma confirmação adicional antes de prosseguir' },
       { type: 'fix', text: 'Ferramentas de exportação e exclusão de dados (LGPD) revisadas e corrigidas' },
-      { type: 'improvement', text: 'Revisão completa de segurança antes do lançamento — dados de cada conta continuam isolados e protegidos' },
+      { type: 'improvement', text: 'Revisão de segurança antes do lançamento — dados de cada conta continuam isolados por organização' },
     ],
   },
   {
@@ -141,7 +153,7 @@ const releases: Release[] = [
       { type: 'new', text: 'Disparo de campanhas de e-mail usando seu próprio servidor de envio' },
       { type: 'new', text: 'Dashboard com resumo de leads, campanhas e resultados' },
       { type: 'new', text: 'Cadastro e login com confirmação por e-mail' },
-      { type: 'new', text: 'Dados de cada conta completamente isolados e seguros' },
+      { type: 'new', text: 'Dados de cada conta isolados por organização (Row Level Security no banco de dados)' },
       { type: 'new', text: 'Planos com assinatura mensal via cartão de crédito' },
       { type: 'new', text: 'Exportação de leads em planilha CSV' },
       { type: 'new', text: 'Suporte a múltiplos servidores de e-mail por conta' },

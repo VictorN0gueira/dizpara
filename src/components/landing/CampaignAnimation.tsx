@@ -390,7 +390,7 @@ export function CampaignAnimation() {
       icon: WhatsappLogo,
       color: '#25d366',
       bg: 'rgba(37,211,102,0.1)',
-      text: 'WhatsApp cai direto no celular do lead — o canal com maior taxa de leitura do Brasil',
+      text: 'WhatsApp cai direto no celular do lead — um dos canais com maior taxa de leitura do Brasil',
     },
     {
       icon: EnvelopeSimple,

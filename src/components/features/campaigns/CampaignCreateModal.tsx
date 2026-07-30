@@ -3186,7 +3186,7 @@ export function CampaignCreateModal({
                     // Janela comercial padrão: 08h-18h = 600 min/dia
                     const dailyWindowMin = 600
                     const speedLabel: Record<SendSpeed, string> = {
-                      muito_lento: 'Máx. Seguro',
+                      muito_lento: 'Muito lento',
                       lento: 'Lento',
                       medio: 'Médio',
                       rapido: 'Rápido',
@@ -3525,7 +3525,7 @@ export function CampaignCreateModal({
                           </p>
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             {([
-                              { key: 'muito_lento' as SendSpeed, label: 'Máx. Seguro', desc: '~30 min/msg', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-950/30', border: 'border-blue-300 dark:border-blue-800' },
+                              { key: 'muito_lento' as SendSpeed, label: 'Muito lento', desc: '~30 min/msg', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-950/30', border: 'border-blue-300 dark:border-blue-800' },
                               { key: 'lento' as SendSpeed, label: 'Lento', desc: '~20 min/msg', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-950/30', border: 'border-green-300 dark:border-green-800' },
                               { key: 'medio' as SendSpeed, label: 'Médio', desc: '~10 min/msg', color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800' },
                               { key: 'rapido' as SendSpeed, label: 'Rápido', desc: '~4 min/msg', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-300 dark:border-red-800' },
