@@ -31,6 +31,7 @@ interface RadarMonitor {
   auto_enroll_campaign_id: string | null
   auto_tag: string | null
   monthly_lead_cap: number | null
+  combo_rotation_offset: number
 }
 
 interface ScanResult {
@@ -75,7 +76,7 @@ function previewScore(lead: ScannedLead): number {
 // rodar com frequência e ir drenando a fila aos poucos.
 const MAX_BATCH = 3
 
-const MONITOR_SELECT = 'id, org_id, query, location, max_per_scan, scan_interval_days, auto_accept, auto_accept_criteria, auto_enroll_campaign_id, auto_tag, monthly_lead_cap'
+const MONITOR_SELECT = 'id, org_id, query, location, max_per_scan, scan_interval_days, auto_accept, auto_accept_criteria, auto_enroll_campaign_id, auto_tag, monthly_lead_cap, combo_rotation_offset'
 
 // Múltiplos nichos/cidades por monitor (Task 2.4): query/location aceitam listas
 // separadas por vírgula. Bound duro pra não deixar um monitor multiplicar demais
@@ -119,6 +120,11 @@ async function processMonitor(
   const target = new Date(Date.now() + intervalDays * 86_400_000)
   target.setUTCHours(11, 0, 0, 0) // 08:00 America/Sao_Paulo (UTC-3)
   const nextScan = target.toISOString()
+
+  // Declarado fora do try pra ficar acessível no finally, que sempre persiste
+  // o offset da rotação de combos (mesmo sem mudança, quando o monitor não
+  // chega a montar allCombos por ter falhado num freio anterior).
+  let nextComboOffset = m.combo_rotation_offset
 
   try {
     // Freio 1: assinatura precisa estar ativa
@@ -231,12 +237,20 @@ async function processMonitor(
     const allCombos = queryTerms.flatMap(q => locationTerms.map(loc => ({ q, loc })))
     const totalBudget = Math.min(m.max_per_scan, monthlyBudget)
     // Nunca gasta mais que totalBudget: se há mais combos do que orçamento, roda só
-    // os primeiros N (1 cada) e deixa o resto pra próxima varredura — em vez de
-    // forçar um mínimo de 1 por combo e ultrapassar a cota/teto configurados.
-    const combos = allCombos.slice(0, Math.max(1, Math.min(allCombos.length, totalBudget)))
+    // N (1 cada) e deixa o resto pra próxima varredura — em vez de forçar um
+    // mínimo de 1 por combo e ultrapassar a cota/teto configurados.
+    const comboCount = Math.max(1, Math.min(allCombos.length, totalBudget))
+    // Rotação (round-robin): retoma de onde a varredura anterior parou, em vez
+    // de sempre pegar allCombos[0..N] — senão combos além do orçamento nunca
+    // eram varridos, pra sempre. combo_rotation_offset persiste no finally.
+    const startOffset = allCombos.length > 0 ? m.combo_rotation_offset % allCombos.length : 0
+    const combos = allCombos.length > 0
+      ? Array.from({ length: comboCount }, (_, i) => allCombos[(startOffset + i) % allCombos.length])
+      : []
+    nextComboOffset = allCombos.length > 0 ? (startOffset + comboCount) % allCombos.length : 0
     const perCombo = Math.max(1, Math.floor(totalBudget / combos.length))
     if (combos.length < allCombos.length) {
-      console.warn(`[run-radar-scans] monitor ${m.id}: orçamento (${totalBudget}) menor que o nº de combos (${allCombos.length}) — rodando só ${combos.length} combo(s) nesta varredura`)
+      console.warn(`[run-radar-scans] monitor ${m.id}: orçamento (${totalBudget}) menor que o nº de combos (${allCombos.length}) — rodando ${combos.length} combo(s) a partir do índice ${startOffset} nesta varredura`)
     }
 
     let inserted = 0
@@ -424,9 +438,12 @@ async function processMonitor(
     return { id: m.id, status: 'failed', reason: errMsg }
   } finally {
     // Sempre libera o lock e reagenda — falha não trava o monitor para sempre.
+    // combo_rotation_offset também sempre persiste (mesmo em falha/pausa): se
+    // não mudou (freio anterior a montar allCombos), grava o mesmo valor —
+    // idempotente, não desfaz progresso de rotação já persistido antes.
     await supabase
       .from('radar_monitors')
-      .update({ scanning: false, next_scan_at: nextScan })
+      .update({ scanning: false, next_scan_at: nextScan, combo_rotation_offset: nextComboOffset })
       .eq('id', m.id)
   }
 }
