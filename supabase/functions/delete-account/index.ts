@@ -30,9 +30,16 @@ Deno.serve(async (req) => {
     const authHeader = req.headers.get('Authorization')
     if (!authHeader) throw new Error('Não autorizado')
 
-    // Valida sessão do usuário com chave pública (anon)
+    // Valida sessão do usuário com chave pública (anon). O JWT é forwardado
+    // explicitamente no header — `auth.getUser(jwt)` só VALIDA o token, não
+    // autentica o client pra chamadas seguintes; sem este header, o client
+    // continuaria enviando a anon key como Authorization em .rpc() abaixo,
+    // fazendo delete_operator_account rodar como `anon` (sem EXECUTE) em vez
+    // de `authenticated` — a RPC nunca teria sucesso por esse caminho.
     const jwt = authHeader.replace(/^Bearer\s+/i, '')
-    const userClient = createClient(supabaseUrl, anonKey)
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    })
     const { data: { user }, error: authError } = await userClient.auth.getUser(jwt)
     if (authError || !user) throw new Error('Sessão inválida')
 
