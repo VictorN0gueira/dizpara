@@ -3174,7 +3174,11 @@ export function CampaignCreateModal({
                     />
                   )}
 
-                  {/* Estimativa de duração do disparo */}
+                  {/* Estimativa de duração do disparo — Fase 1.4 do plano Anti-ban v3:
+                      antes tinha janela fixa de 600min (08h-18h) no cálculo mas o texto
+                      exibido dizia "08h-20h" (divergência real), e ignorava o dailyLimit/
+                      workHours que o usuário acabou de configurar nesta mesma tela. Agora
+                      usa os valores reais configurados. */}
                   {channel === 'whatsapp' && !isSequence && selectedLeads.size > 0 && (() => {
                     const baseMin: Record<SendSpeed, number> = {
                       muito_lento: 30,
@@ -3182,9 +3186,16 @@ export function CampaignCreateModal({
                       medio: 10,
                       rapido: 3,
                     }
-                    const totalMin = selectedLeads.size * (baseMin[sendSpeed] ?? 10)
-                    // Janela comercial padrão: 08h-18h = 600 min/dia
-                    const dailyWindowMin = 600
+                    const perMsgMin = baseMin[sendSpeed] ?? 10
+                    const parseHM = (hm: string): number => {
+                      const [h, m] = hm.split(':').map(Number)
+                      return h * 60 + (m || 0)
+                    }
+                    const dailyWindowMin = workHoursEnabled
+                      ? Math.max(1, parseHM(workHoursEnd) - parseHM(workHoursStart))
+                      : 24 * 60
+                    const capacityPerDay = Math.max(1, Math.floor(dailyWindowMin / perMsgMin))
+                    const msgsPerDay = dailyLimitEnabled ? Math.min(dailyLimit, capacityPerDay) : capacityPerDay
                     const speedLabel: Record<SendSpeed, string> = {
                       muito_lento: 'Muito lento',
                       lento: 'Lento',
@@ -3193,14 +3204,17 @@ export function CampaignCreateModal({
                     }
                     let label: string
                     let suffix = ''
-                    if (totalMin <= dailyWindowMin) {
+                    if (selectedLeads.size <= msgsPerDay) {
+                      const totalMin = selectedLeads.size * perMsgMin
                       const h = Math.floor(totalMin / 60)
                       const m = totalMin % 60
                       label = h > 0 ? `${h}h${m > 0 ? ` ${m}min` : ''}` : `${m}min`
                     } else {
-                      const days = Math.ceil(totalMin / dailyWindowMin)
+                      const days = Math.ceil(selectedLeads.size / msgsPerDay)
                       label = `${days} dia${days !== 1 ? 's úteis' : ' útil'}`
-                      suffix = ' (janela 08h-20h)'
+                      const windowText = workHoursEnabled ? `janela ${workHoursStart}-${workHoursEnd}` : 'sem janela de horário'
+                      const limitText = dailyLimitEnabled ? `, limite ${dailyLimit}/dia` : ''
+                      suffix = ` (${windowText}${limitText})`
                     }
                     return (
                       <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">

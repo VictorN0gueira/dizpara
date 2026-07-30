@@ -12,6 +12,7 @@ interface HealthData {
   utilization_pct: number
   active_days_7d: number        // dias com disparo nos últimos 7 dias
   recently_reconnected: boolean // reconectada há < 2h (possível ban/restrição)
+  reply_rate_pct: number | null // taxa de resposta 7d (migration 263/271) — já pesa -25/-10 no score, nunca era exibida
 }
 
 interface Props {
@@ -75,6 +76,9 @@ export function InstanceHealthBadge({ instanceId, className = '' }: Props) {
     health.max_consecutive_failures > 0
       ? `${health.max_consecutive_failures} falha${health.max_consecutive_failures !== 1 ? 's' : ''} consecutiva${health.max_consecutive_failures !== 1 ? 's' : ''}`
       : 'Sem falhas consecutivas',
+    health.reply_rate_pct != null
+      ? `Taxa de resposta (7d): ${health.reply_rate_pct}%${health.reply_rate_pct < 5 ? ' — baixa, pesa no score' : ''}`
+      : null,
     health.has_error_campaign ? 'Circuit-breaker ativo em uma campanha' : null,
     recentReconnect ? '⚠️ Reconectado recentemente (<2h)' : null,
     '—',

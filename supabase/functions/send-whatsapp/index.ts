@@ -1048,7 +1048,14 @@ Deno.serve(async (req) => {
       // ── Fim da deduplicação ──────────────────────────────────────────────────
 
       // Loop de envio para esta instância (mesmo código do modo legado, com instData)
-      let instConsecFailures = 0
+      // Fase 1.1 do plano Anti-ban v3: com batchSize=1 (todo tier), esta
+      // variável zerada a cada invocação nunca ultrapassava 1 — o
+      // circuit-breaker de CIRCUIT_BREAKER_THRESHOLD falhas consecutivas era
+      // estruturalmente inatingível (mesma classe de bug corrigida pela
+      // migration 338 para interactive_consec_degradations). Inicializa do
+      // valor persistido (whatsapp_instances.consec_send_failures, migration
+      // 346) em vez de sempre 0, e é regravado após cada tentativa (abaixo).
+      let instConsecFailures = (instData.consec_send_failures as number | null) ?? 0
       let instMsgsSinceLastCheck = 0
       const sentLeadIdsMulti: string[] = []
       for (let i = 0; i < filteredRecipientsMulti.length; i++) {
@@ -1337,7 +1344,14 @@ Deno.serve(async (req) => {
           if (!isGroupMulti) sentLeadIdsMulti.push(recipient.lead_id as string)
           totalSentMulti++
           sentCountThisConfig++
-          instConsecFailures = 0
+          if (instConsecFailures !== 0) {
+            instConsecFailures = 0
+            const { error: failuresResetErr } = await supabase
+              .from('whatsapp_instances')
+              .update({ consec_send_failures: 0 })
+              .eq('id', config.instance_id)
+            if (failuresResetErr) console.error('[send-whatsapp] falha ao resetar consec_send_failures:', failuresResetErr.message)
+          }
         } catch (err) {
           const rawMsg = err instanceof Error ? err.message : String(err)
           const classified = classifyWhatsAppError(rawMsg)
@@ -1389,6 +1403,14 @@ Deno.serve(async (req) => {
             break
           }
           instConsecFailures++
+          // Fase 1.1: persiste pra sobreviver à próxima invocação (batchSize=1
+          // faz cada mensagem rodar numa invocação nova) — sem isso o
+          // circuit-breaker abaixo nunca dispara de verdade.
+          const { error: failuresPersistErr } = await supabase
+            .from('whatsapp_instances')
+            .update({ consec_send_failures: instConsecFailures })
+            .eq('id', config.instance_id)
+          if (failuresPersistErr) console.error('[send-whatsapp] falha ao persistir consec_send_failures:', failuresPersistErr.message)
           if (instConsecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
             await supabase.from('campaign_instance_configs').update({ status: 'paused_error' }).eq('id', config.id)
             await supabase.from('notifications').insert({
