@@ -300,6 +300,51 @@ function FieldInput({
   }
 }
 
+// ── ConsentNotice — checkbox de opt-in LGPD, compartilhado entre modo clássico e
+// step. Fase 1 da auditoria de veracidade/LGPD (2026-07-30): antes só existia
+// no modo clássico; o modo step tinha apenas um aviso passivo (sem checkbox),
+// então `consentChecked` nunca virava `true` e `doSubmit` abortava em silêncio
+// — todo formulário com layout step perdia 100% dos leads. ────────────────────
+
+function ConsentNotice({
+  checked,
+  onChange,
+  error,
+  isDark,
+}: {
+  checked: boolean
+  onChange: (v: boolean) => void
+  error: boolean
+  isDark: boolean
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="flex items-start gap-2 px-1 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={e => onChange(e.target.checked)}
+          className="mt-0.5 flex-shrink-0"
+        />
+        <span className={`text-[11px] leading-relaxed ${isDark ? 'text-white/45' : 'text-zinc-400'}`}>
+          Concordo que meus dados sejam armazenados e utilizados pelo responsável desta
+          página para contato comercial, conforme a{' '}
+          <a href="/privacidade" target="_blank" rel="noopener noreferrer"
+             className={`underline ${isDark ? 'hover:text-white/70' : 'hover:text-zinc-600'}`}>
+            Política de Privacidade
+          </a>{' '}
+          (LGPD — Lei 13.709/2018).
+        </span>
+      </label>
+      {error && (
+        <p className="text-xs text-red-400 flex items-center gap-1 px-1">
+          <Warning size={11} /> É necessário concordar para enviar o formulário.
+        </p>
+      )}
+    </div>
+  )
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function CaptureFormPublic() {
@@ -633,7 +678,13 @@ export default function CaptureFormPublic() {
                     field={currentField}
                     value={values[currentField.key] ?? ''}
                     onChange={v => setValue(currentField.key, v)}
-                    onAutoAdvance={advanceStep}
+                    // No último passo, NÃO auto-avança (que cairia direto em doSubmit) —
+                    // o usuário ainda precisa ver e marcar o ConsentNotice desta mesma
+                    // tela. Sem este guard, o timeout de auto-avanço (180-240ms) sempre
+                    // dispararia o envio antes do checkbox poder ser marcado, mesmo com
+                    // o fix de 1.1 acima. O botão "confirmar" de auto-avanço (abaixo)
+                    // passa a ser o único caminho de envio pra esses tipos no último passo.
+                    onAutoAdvance={step < totalFields ? advanceStep : undefined}
                     autoFocus
                     isDark={isDark}
                     accent={accent}
@@ -645,17 +696,17 @@ export default function CaptureFormPublic() {
                     </p>
                   )}
 
-                  {/* Aviso LGPD — exibido apenas no último passo antes do envio */}
+                  {/* Consentimento LGPD — checkbox real, exibido apenas no último passo antes
+                      do envio. Antes era só um aviso passivo (sem checkbox), o que deixava
+                      `consentChecked` sempre `false` e o envio abortava em silêncio — ver
+                      comentário em ConsentNotice. */}
                   {step >= totalFields && (
-                    <p className={`text-[11px] leading-relaxed text-center px-2 ${isDark ? 'text-white/45' : 'text-zinc-400'}`}>
-                      Ao enviar este formulário, você concorda que seus dados serão armazenados e
-                      utilizados pelo responsável desta página para contato comercial, conforme a{' '}
-                      <a href="/privacidade" target="_blank" rel="noopener noreferrer"
-                         className={`underline ${isDark ? 'hover:text-white/70' : 'hover:text-zinc-600'}`}>
-                        Política de Privacidade
-                      </a>{' '}
-                      (LGPD — Lei 13.709/2018).
-                    </p>
+                    <ConsentNotice
+                      checked={consentChecked}
+                      onChange={v => { setConsentChecked(v); if (v) setConsentError(false) }}
+                      error={consentError}
+                      isDark={isDark}
+                    />
                   )}
 
                   {/* Botão de avanço — oculto para tipos de auto-avanço (exceto no último campo após seleção) */}
@@ -764,28 +815,12 @@ export default function CaptureFormPublic() {
               </div>
             )}
 
-            <label className="flex items-start gap-2 px-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={consentChecked}
-                onChange={e => { setConsentChecked(e.target.checked); if (e.target.checked) setConsentError(false) }}
-                className="mt-0.5 flex-shrink-0"
-              />
-              <span className={`text-[11px] leading-relaxed ${isDark ? 'text-white/45' : 'text-zinc-400'}`}>
-                Concordo que meus dados sejam armazenados e utilizados pelo responsável desta
-                página para contato comercial, conforme a{' '}
-                <a href="/privacidade" target="_blank" rel="noopener noreferrer"
-                   className={`underline ${isDark ? 'hover:text-white/70' : 'hover:text-zinc-600'}`}>
-                  Política de Privacidade
-                </a>{' '}
-                (LGPD — Lei 13.709/2018).
-              </span>
-            </label>
-            {consentError && (
-              <p className="text-xs text-red-400 flex items-center gap-1 px-1">
-                <Warning size={11} /> É necessário concordar para enviar o formulário.
-              </p>
-            )}
+            <ConsentNotice
+              checked={consentChecked}
+              onChange={v => { setConsentChecked(v); if (v) setConsentError(false) }}
+              error={consentError}
+              isDark={isDark}
+            />
 
             {/* Honeypot — visível apenas para bots, não para humanos */}
             <input id="_hp_confirm" name="confirm_email" type="text" style={{ display: 'none' }} tabIndex={-1} autoComplete="off" aria-hidden="true" />

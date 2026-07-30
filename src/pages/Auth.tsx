@@ -334,6 +334,14 @@ export default function AuthPage() {
   }
 
   async function handleSignup(data: SignupForm) {
+    // Guarda real, não só o `disabled` do botão: pressionar Enter num input do
+    // formulário dispara o submit nativo (signupForm.handleSubmit) mesmo com o
+    // botão desabilitado — o `disabled` não bloqueia o form, só o clique nele.
+    // Fase 1 da auditoria de veracidade/LGPD (2026-07-30).
+    if (!termsAccepted) {
+      toast.error('Você precisa aceitar os Termos de Uso e a Política de Privacidade para criar sua conta.')
+      return
+    }
     setLoading(true)
     try {
       const res = await fetch(`${FUNCTIONS_URL}/auth-signup`, {
@@ -351,13 +359,6 @@ export default function AuthPage() {
         toast.error(body.error ?? 'Erro ao criar conta')
         return
       }
-      // Registrar aceite dos termos (profile criado pelo trigger no signup)
-      if (body.user?.id) {
-        await supabase.from('profiles').update({
-          accepted_terms_at: new Date().toISOString(),
-          terms_version: TERMS_VERSION,
-        }).eq('id', body.user.id)
-      }
       // Confirmação de e-mail está desabilitada (enable_confirmations=false): o
       // signup já retorna a sessão. Fazemos login imediato — setar a sessão dispara
       // o redirect automático para o dashboard (mesmo fluxo do handleLogin). NÃO
@@ -368,6 +369,21 @@ export default function AuthPage() {
           access_token: body.access_token,
           refresh_token: body.refresh_token,
         })
+        // Registrar aceite dos termos — precisa vir DEPOIS do setSession: antes
+        // dela o client não tem `auth.uid()`, a policy `profile_update_own` nega
+        // o UPDATE (0 linhas) e o erro era descartado em silêncio, então nenhum
+        // aceite de cadastro era gravado. Fase 1 da auditoria (2026-07-30).
+        if (body.user?.id) {
+          const { error: acceptError } = await supabase.from('profiles').update({
+            accepted_terms_at: new Date().toISOString(),
+            terms_version: TERMS_VERSION,
+          }).eq('id', body.user.id)
+          if (acceptError) {
+            // Não bloqueia o login (a conta já existe) — mas não deixa passar em
+            // silêncio: o TermsGate vai cobrar o aceite de novo no próximo load.
+            console.error('Falha ao registrar aceite dos termos:', acceptError)
+          }
+        }
         return
       }
       // Fallback: sem token = confirmação de e-mail exigida (fluxo futuro).
