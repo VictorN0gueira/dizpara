@@ -115,8 +115,28 @@ export function KanbanBoard({
     })
 
     try {
-      const { error } = await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id).eq('org_id', orgId)
+      // Compare-and-swap: só move se o status no banco ainda for o que víamos
+      // quando o drag começou. Sem isso, dois usuários movendo o mesmo lead
+      // quase ao mesmo tempo resultava em "last write wins" silencioso — o
+      // segundo UPDATE sempre "ganhava" sem nenhum aviso, mesmo sobrescrevendo
+      // uma decisão de outro usuário tomada segundos antes.
+      const { data: updated, error } = await supabase
+        .from('leads')
+        .update({ status: newStatus })
+        .eq('id', lead.id)
+        .eq('org_id', orgId)
+        .eq('status', lead.status)
+        .select('id')
       if (error) throw error
+      if (!updated || updated.length === 0) {
+        // 0 linhas afetadas = outro usuário já mudou o status deste lead entre
+        // o carregamento e este drag. Desfaz o optimistic e busca o estado real.
+        qc.setQueryData(oldKey, snapOld)
+        qc.setQueryData(newKey, snapNew)
+        qc.invalidateQueries({ queryKey: ['pipeline', orgId] })
+        toast.warning('Este lead já foi movido por outra pessoa — atualizando o quadro.')
+        return
+      }
       // Sincroniza com o servidor em background após sucesso
       qc.invalidateQueries({ queryKey: ['pipeline', orgId, lead.status] })
       qc.invalidateQueries({ queryKey: ['pipeline', orgId, newStatus] })
