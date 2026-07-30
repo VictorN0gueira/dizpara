@@ -40,9 +40,8 @@ const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]
     { icon: MapPin,         text: '450 leads/mês via Google Maps' },
     { icon: Broadcast,      text: 'Radar de Oportunidades: 3 monitores' },
     { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
-    { icon: Sparkle,        text: '100 qualificações automáticas por semana' },
+    { icon: Sparkle,        text: '100 usos de IA por semana (qualificação automática, transcrição de áudio e gerador de mensagens, cota compartilhada)' },
     { icon: CalendarBlank,  text: 'Agendamento de campanhas' },
-    { icon: Sparkle,        text: 'Gerar mensagens com IA' },
     { icon: ChartBar,       text: '5 formulários de captura' },
   ],
   pro: [
@@ -175,7 +174,7 @@ function UpgradeModal({
             Bem-vindo ao plano {PLAN_LABEL[event.to]}!
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Seu plano foi atualizado. Todos os recursos estão liberados agora.
+            Seu plano foi atualizado. Os limites e recursos abaixo já estão liberados (mensagens interativas de WhatsApp continuam sujeitas aos 10 dias de aquecimento do número, se aplicável).
           </p>
         </div>
 

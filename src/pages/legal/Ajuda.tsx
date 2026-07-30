@@ -312,23 +312,23 @@ const SECTIONS: Section[] = [
         keywords: ['ia', 'qualificação', 'ai qualify', 'score', 'classificar'],
         body: (
           <>
-            <P>O DizPara usa IA para analisar cada lead e atribuir um score de qualidade com base no perfil da empresa, avaliações, nicho e dados disponíveis. Isso ajuda você a priorizar os melhores contatos.</P>
+            <P>O DizPara calcula automaticamente um score de qualidade para cada lead, com base em sinais objetivos do perfil da empresa (não é gerado por IA/modelo de linguagem — é uma pontuação por regras, recalculada sozinha sempre que o lead é criado ou atualizado). Isso ajuda você a priorizar os melhores contatos.</P>
 
             <H2>Como funciona</H2>
-            <P>Ao abrir um lead, você verá um botão "Qualificar com IA" no painel lateral. A IA analisa:</P>
+            <P>O cálculo soma e subtrai pontos com base em:</P>
             <ul className="space-y-1 my-3 text-sm text-muted-foreground list-disc list-inside">
-              <li>Tipo de negócio e nicho de mercado</li>
               <li>Avaliação média no Google (1–5 estrelas)</li>
-              <li>Presença de site e redes sociais</li>
-              <li>Quantidade de avaliações (indicador de maturidade)</li>
-              <li>Correspondência com o ICP (perfil ideal de cliente) da sua conta</li>
+              <li>Presença de e-mail, telefone, site e foto do estabelecimento</li>
+              <li>Endereço completo (rua, cidade e estado)</li>
+              <li>Correspondência com palavras-chave de categoria e tags de prioridade configuradas na sua conta</li>
+              <li>Penalidades para nome genérico ou ausência total de contato</li>
             </ul>
 
             <H2>Resultado da qualificação</H2>
-            <P>A IA retorna um score de 0 a 100 e uma classificação: Hot (70–100), Warm (40–69) ou Cold (0–39). Leads Hot têm maior probabilidade de conversão e são destacados na lista.</P>
+            <P>O score vai de 0 a 100 e tem uma classificação: Hot (71–100), Warm (41–70) ou Cold (0–40). Leads Hot têm maior probabilidade de conversão e são destacados na lista.</P>
 
             <Callout type="info">
-              Você tem uma cota semanal de qualificações de IA. O uso é exibido no Dashboard. Para mais qualificações, você pode fazer upgrade do plano.
+              O score é recalculado automaticamente e não consome nenhuma cota — a cota semanal de IA vale para outros recursos (qualificação automática de respostas, transcrição de áudio, geração de mensagens).
             </Callout>
           </>
         ),
@@ -601,7 +601,7 @@ const SECTIONS: Section[] = [
               'Escolha a instância WhatsApp que deseja usar para o disparo.',
               'Selecione os leads destinatários.',
               'Escreva a mensagem. Use {{nome}} e {{empresa}} para personalizar.',
-              'Defina o intervalo entre mensagens (padrão: 8–15s aleatório, reduz risco de bloqueio).',
+              'Defina a velocidade de envio (de ~4 min a ~30 min entre mensagens — o intervalo grande é intencional, reduz risco de bloqueio).',
               'Clique em "Disparar".',
             ]} />
 
@@ -715,7 +715,7 @@ const SECTIONS: Section[] = [
             <H2>Exemplos de Smart Lists úteis</H2>
             <div className="space-y-2 my-3">
               {[
-                { name: 'Hot Leads', rule: 'Score de IA ≥ 70 + Status = Novo' },
+                { name: 'Hot Leads', rule: 'Score ≥ 71 + Status = Novo' },
                 { name: 'Leads sem e-mail', rule: 'Campo e-mail = vazio' },
                 { name: 'Aguardando follow-up', rule: 'Status = Em Contato + Última campanha > 7 dias' },
                 { name: 'Clientes fechados - SP', rule: 'Status = Vendido + Cidade = São Paulo' },

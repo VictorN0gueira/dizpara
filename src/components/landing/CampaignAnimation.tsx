@@ -439,7 +439,7 @@ export function CampaignAnimation() {
                   WebkitTextFillColor: 'transparent',
                 }}
               >
-                em segundos.
+                com um clique.
               </span>
             </h2>
 

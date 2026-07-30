@@ -676,7 +676,7 @@ Deno.serve(async (req) => {
         ? `Campanha "${campaign.name}" pausada — limite de aquecimento atingido`
         : `Campanha "${campaign.name}" pausada — limite diário atingido`,
       body: limitIsWarmup
-        ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/14, limite de ${warmup.maxPerDay} msgs/dia atingido. Retoma amanhã automaticamente ou use "Retomar".`
+        ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/10, limite de ${warmup.maxPerDay} msgs/dia atingido. Retoma amanhã automaticamente ou use "Retomar".`
         // Em multi-instância, dailyLimit vem do warmup bugado (getWarmupState(null))
         // — o valor real que bateu foi campaignDailyLimit (só ele é checado nesse modo).
         : `Limite de ${isMultiInstanceMode ? campaignDailyLimit : dailyLimit} msgs/dia atingido. Retoma amanhã ou use "Retomar".`,
@@ -2379,7 +2379,7 @@ Deno.serve(async (req) => {
           ? `Campanha "${campaign.name}" pausada — limite de aquecimento do dia`
           : `Campanha "${campaign.name}" pausada — limite diário do dia`,
         body: limitIsWarmup
-          ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/14, ${instanceSentToday + sent}/${warmup.maxPerDay} msgs hoje. Retoma amanhã ou use "Retomar".`
+          ? `"${instanceName}" em aquecimento — dia ${warmup.dayNumber}/10, ${instanceSentToday + sent}/${warmup.maxPerDay} msgs hoje. Retoma amanhã ou use "Retomar".`
           : `Limite de ${dailyLimit} msgs/dia atingido. ${remaining} destinatário(s) ficam pra amanhã — ou use "Retomar".`,
         type: 'info',
         link: `/campaigns/${campaign_id}`,

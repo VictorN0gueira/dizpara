@@ -76,18 +76,17 @@ export const posts: BlogPostData[] = [
 <ol>
   <li><strong>Acesse Leads → Capturar do Maps</strong> no menu lateral.</li>
   <li><strong>Digite o nicho</strong> que você quer prospectar. Exemplos: "clínica odontológica", "pet shop", "escritório de contabilidade".</li>
-  <li><strong>Selecione a cidade</strong> (ou use "próximo a" para raio geográfico).</li>
+  <li><strong>Selecione a cidade</strong> onde quer buscar.</li>
   <li>Clique em <strong>Buscar</strong> e aguarde o DizPara varrer o Maps.</li>
   <li>Revise os resultados, marque os leads e clique em <strong>Importar selecionados</strong>.</li>
 </ol>
-<p>Em média, uma busca retorna entre 80 e 300 estabelecimentos em menos de 3 minutos, já com e-mail, telefone e site quando disponíveis no perfil.</p>
+<p>O Google Maps retorna até 60 estabelecimentos por busca, já com e-mail, telefone e site quando disponíveis no perfil — variar a região ou o termo de busca é a forma mais eficiente de capturar mais leads do mesmo nicho.</p>
 
 <h2>Dicas para aumentar a qualidade da lista</h2>
 <ul>
   <li><strong>Filtre por avaliação:</strong> empresas com 4+ estrelas tendem a ter mais estrutura e capacidade de compra.</li>
   <li><strong>Use categorias específicas:</strong> "restaurante" traz ruído; "restaurante japonês" já é um nicho.</li>
   <li><strong>Combine com palavras-chave:</strong> "academia crossfit" vs. "academia" — lista menor, mais qualificada.</li>
-  <li><strong>Evite franquias:</strong> o DizPara detecta automaticamente padrões de rede para você filtrar se quiser.</li>
 </ul>
 
 <h2>O que fazer depois da captura</h2>
@@ -209,13 +208,13 @@ export const posts: BlogPostData[] = [
 <p>Use categorias específicas do Maps, não genéricas. Em vez de "saúde", use "fisioterapia", "nutrição esportiva" ou "clínica de estética". Quanto mais específico o nicho, mais personalizada pode ser a abordagem — e mais alto é o retorno.</p>
 
 <h3>2. Localização geográfica</h3>
-<p>Cidade, bairro ou raio a partir de um ponto. Para serviços locais, bairro é poderoso: "Vi que a [Empresa] fica no Leblon — trabalhamos com outros estabelecimentos da região e…" cria credibilidade imediata.</p>
+<p>Cidade ou bairro. Para serviços locais, bairro é poderoso: "Vi que a [Empresa] fica no Leblon — trabalhamos com outros estabelecimentos da região e…" cria credibilidade imediata.</p>
 
 <h3>3. Avaliação e maturidade</h3>
 <p>Empresas com 4+ estrelas e mais de 50 avaliações tendem a ter mais clientes e capacidade de investimento. Empresas novas (menos de 10 avaliações) podem estar em fase de crescimento e mais abertas a novas soluções. Use esses filtros de acordo com seu produto.</p>
 
-<h3>4. Palavras-chave no perfil</h3>
-<p>O DizPara indexa a descrição completa dos perfis do Maps. Você pode filtrar por palavras como "delivery", "franquia", "24 horas", "drive-thru" — sinais de que aquele negócio tem características específicas que correspondem ao seu ICP (Ideal Customer Profile).</p>
+<h3>4. Termo de busca combinado</h3>
+<p>O termo que você digita é o filtro mais poderoso. "Academia" traz ruído; "academia crossfit" ou "academia de luta" já chega mais perto do seu ICP (Ideal Customer Profile) — combine categoria + característica no próprio termo de busca em vez de filtrar depois.</p>
 
 <h2>Montando um ICP e aplicando nos filtros</h2>
 <p>Antes de buscar, responda:</p>
@@ -294,7 +293,7 @@ export const posts: BlogPostData[] = [
 <p>Defina o nicho e a cidade, capture os leads do Google Maps com o DizPara. Em 3 minutos você tem uma lista de 100–300 empresas com contato. Filtre por avaliação e palavras-chave para chegar ao seu ICP antes de avançar.</p>
 
 <h3>Etapa 2 — Qualificação automática</h3>
-<p>O DizPara usa IA para analisar as conversas de WhatsApp e classificar os leads por interesse: quente, morno ou frio. Com isso, seu time foca energia nas oportunidades que têm mais chance de fechar — sem precisar ler cada conversa manualmente.</p>
+<p>O DizPara usa IA para analisar as conversas de WhatsApp e classificar as respostas dos leads: interessado, sem interesse, com dúvida ou neutra. Com isso, seu time foca energia nas oportunidades que têm mais chance de fechar — sem precisar ler cada conversa manualmente.</p>
 <p>Você também pode criar formulários de qualificação que o lead preenche antes de receber uma proposta, filtrando quem está pronto para comprar de quem ainda está pesquisando.</p>
 
 <h3>Etapa 3 — Disparo multicanal</h3>

@@ -1769,7 +1769,12 @@ export default function CampaignDetailPage() {
           {/* Rodapé informativo */}
           <div className="mt-3 pt-3 border-t border-green-200/60 dark:border-green-800/30 flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ShieldCheck size={11} className="text-green-600 flex-shrink-0" />
-            Delay anti-ban ativo ({campaign?.send_speed === 'lento' ? '~2min' : campaign?.send_speed === 'rapido' ? '~30s' : '~45s'} entre mensagens) · O envio continua mesmo que você navegue para outra página
+            Delay anti-ban ativo ({
+              campaign?.send_speed === 'muito_lento' ? '~30min'
+              : campaign?.send_speed === 'lento' ? '~20min'
+              : campaign?.send_speed === 'rapido' ? '~4min'
+              : '~10min'
+            } entre mensagens) · O envio continua mesmo que você navegue para outra página
           </div>
         </div>
       )}
