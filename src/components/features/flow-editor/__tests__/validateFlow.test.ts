@@ -154,13 +154,27 @@ describe('validateFlow — ai_agent', () => {
     expect(issues.some((i) => i.nodeId === 'ai1' && i.message.includes('Prompt'))).toBe(true)
   })
 
-  it('não retorna erro quando system_prompt está preenchido', () => {
+  it('não retorna erro quando system_prompt está preenchido e há um llm_model conectado', () => {
+    const nodes: FlowNode[] = [
+      makeNode('t1', 'trigger_manual'),
+      makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.' } }),
+      makeNode('lm1', 'llm_model', { payload: { credential_id: 'cred-1' } }),
+    ]
+    const edges: FlowEdge[] = [
+      edge('t1', 'ai1'),
+      { id: 'lm1->ai1', source: 'lm1', target: 'ai1', targetHandle: 'model' } as FlowEdge,
+    ]
+    expect(validateFlow(nodes, edges)).toHaveLength(0)
+  })
+
+  it('retorna erro quando não há llm_model conectado, mesmo com system_prompt preenchido', () => {
     const nodes: FlowNode[] = [
       makeNode('t1', 'trigger_manual'),
       makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.' } }),
     ]
     const edges: FlowEdge[] = [edge('t1', 'ai1')]
-    expect(validateFlow(nodes, edges)).toHaveLength(0)
+    const issues = validateFlow(nodes, edges)
+    expect(issues.some((i) => i.nodeId === 'ai1' && i.message.includes('Modelo de IA'))).toBe(true)
   })
 })
 

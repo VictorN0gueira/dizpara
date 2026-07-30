@@ -155,3 +155,25 @@ describe('getNodeIssues — conectividade', () => {
     expect(getNodeIssues(node, [edge('t1', 'a1')])).toHaveLength(0)
   })
 })
+
+describe('getNodeIssues — ai_agent exige llm_model conectado', () => {
+  it('ai_agent sem nenhuma edge no handle "model" retorna erro', () => {
+    const aiNode = makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.' } })
+    const edges: FlowEdge[] = [{ id: 't1->ai1', source: 't1', target: 'ai1' } as FlowEdge]
+    expect(getNodeIssues(aiNode, edges, [makeNode('t1', 'trigger_manual'), aiNode]).some(i => i.includes('Modelo de IA'))).toBe(true)
+  })
+
+  it('ai_agent com edge no handle "model" apontando pra nó que não é llm_model retorna erro', () => {
+    const aiNode = makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.' } })
+    const notModelNode = makeNode('h1', 'http_tool', { payload: { url: 'https://example.com' } })
+    const edges: FlowEdge[] = [{ id: 'h1->ai1', source: 'h1', target: 'ai1', targetHandle: 'model' } as FlowEdge]
+    expect(getNodeIssues(aiNode, edges, [notModelNode, aiNode]).some(i => i.includes('Modelo de IA'))).toBe(true)
+  })
+
+  it('ai_agent com llm_model conectado no handle "model" não retorna erro de modelo', () => {
+    const aiNode = makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.' } })
+    const modelNode = makeNode('lm1', 'llm_model', { payload: { credential_id: 'cred-1' } })
+    const edges: FlowEdge[] = [{ id: 'lm1->ai1', source: 'lm1', target: 'ai1', targetHandle: 'model' } as FlowEdge]
+    expect(getNodeIssues(aiNode, edges, [modelNode, aiNode]).some(i => i.includes('Modelo de IA'))).toBe(false)
+  })
+})

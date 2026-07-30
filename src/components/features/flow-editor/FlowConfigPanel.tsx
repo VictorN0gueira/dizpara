@@ -249,7 +249,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
   const [showTestModal, setShowTestModal] = useState(false)
 
   const contextVars = selectedNode ? buildContextVars(selectedNode.id, nodes, edges) : LEAD_VARS
-  const nodeIssues = selectedNode ? getNodeIssues(selectedNode, edges) : []
+  const nodeIssues = selectedNode ? getNodeIssues(selectedNode, edges, nodes) : []
 
   // ---- Dados dos nós a montante (último run bem-sucedido) ----
   const upstreamNodes = selectedNode ? getUpstreamNodes(selectedNode.id, nodes, edges) : []

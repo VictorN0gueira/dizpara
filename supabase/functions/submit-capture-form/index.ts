@@ -308,7 +308,27 @@ Deno.serve(async (req) => {
       consent_at: typeof consent_at === 'string' ? consent_at : null,
     }).select('id').single()
 
-    if (leadErr) {
+    if (leadErr?.code === '23505') {
+      // Double-submit concorrente: duas requisições passaram pelo SELECT de dedup
+      // (linha ~275) antes de qualquer uma inserir, e a segunda esbarrou no índice
+      // único leads_org_source_dedup (org_id, source, source_id — migration 001).
+      // A OUTRA requisição já criou o lead com sucesso — reaproveita esse lead em
+      // vez de devolver 503 pro visitante por uma condição que na prática deu certo.
+      const { data: raceLead } = await sb
+        .from('leads')
+        .select('id')
+        .eq('org_id', form.org_id)
+        .eq('source_id', sourceId)
+        .maybeSingle()
+      if (raceLead) {
+        createdLeadId = raceLead.id
+        submitCounted = true
+      } else {
+        // Não deveria acontecer (23505 implica que a linha existe), mas por
+        // segurança não finge sucesso se a releitura não encontrar nada.
+        return json({ error: 'Não foi possível processar sua solicitação agora. Tente novamente em alguns minutos.' }, 503)
+      }
+    } else if (leadErr) {
       console.error('[submit-capture-form] Erro ao criar lead:', leadErr.message)
 
       // Fase 5.4 — maior risco de dano silencioso do plano: o visitante já

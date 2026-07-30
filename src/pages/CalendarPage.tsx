@@ -116,14 +116,28 @@ export default function CalendarPage() {
   const [panelTab,      setPanelTab]      = useState<PanelTab>('all')
   const [brokenImageIds, setBrokenImageIds] = useState<Set<string>>(new Set())
 
+  // Intervalo do mês visível em UTC — new Date(year, month, dia) usa componentes
+  // locais (mesma base de localDateStr/campaignDate abaixo), então o ISO resultante
+  // bate com a mesma "meia-noite local" que o calendário já usa pra bucketizar.
+  // Fim EXCLUSIVO (1º dia do mês seguinte) evita cortar horários tarde no último dia.
+  const monthRangeStartIso = new Date(year, month, 1).toISOString()
+  const monthRangeEndIso = new Date(year, month + 1, 1).toISOString()
+
   const { data: campaigns = [], isLoading } = useQuery<CalendarCampaign[]>({
-    queryKey: ['campaigns-calendar', org?.id],
+    // Antes baixava TODO o histórico de campanhas da org e filtrava por mês em
+    // memória — degradava em orgs com histórico grande. Agora busca só o mês
+    // visível (refaz o fetch ao navegar), com um limit de segurança.
+    queryKey: ['campaigns-calendar', org?.id, year, month],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('campaigns')
         .select('id, name, channel, status, scheduled_at, created_at, sent_count, total_recipients, media_url, media_type, subject, body_text, body_variants')
         .eq('org_id', org!.id)
+        // campaignDate() usa scheduled_at quando presente, senão created_at —
+        // o filtro precisa cobrir os dois casos pra não sumir campanha do mês.
+        .or(`and(scheduled_at.gte.${monthRangeStartIso},scheduled_at.lt.${monthRangeEndIso}),and(scheduled_at.is.null,created_at.gte.${monthRangeStartIso},created_at.lt.${monthRangeEndIso})`)
         .order('created_at', { ascending: false })
+        .limit(1000)
       if (error) throw error
       return (data ?? []) as CalendarCampaign[]
     },

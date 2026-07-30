@@ -22,7 +22,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[]): ValidationIs
 
   for (const node of nodes) {
     const label = getLabel(node)
-    for (const message of getNodeIssues(node, edges)) {
+    for (const message of getNodeIssues(node, edges, nodes)) {
       issues.push({ nodeId: node.id, nodeLabel: label, message })
     }
   }

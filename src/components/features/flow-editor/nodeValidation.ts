@@ -86,7 +86,7 @@ export function getNodeFieldIssues(node: FlowNode): string[] {
 // Validação completa de um node: campos + conectividade
 // ============================================================
 
-export function getNodeIssues(node: FlowNode, edges: FlowEdge[]): string[] {
+export function getNodeIssues(node: FlowNode, edges: FlowEdge[], nodes: FlowNode[] = []): string[] {
   const issues = getNodeFieldIssues(node)
   const isTrigger = typeof node.type === 'string' && node.type.startsWith('trigger_')
 
@@ -96,6 +96,18 @@ export function getNodeIssues(node: FlowNode, edges: FlowEdge[]): string[] {
   } else {
     const connected = edges.some(e => e.source === node.id || e.target === node.id)
     if (!connected) issues.push('Nó sem conexões (órfão)')
+  }
+
+  // getNodeFieldIssues só checa system_prompt (não tem acesso ao grafo) — um
+  // ai_agent sem nenhum llm_model conectado passava validação e só falhava em
+  // runtime com "Credencial de IA não configurada" (mensagem que nem aponta
+  // pro problema real: falta a edge, não a credencial).
+  if (node.type === 'ai_agent') {
+    const modelEdge = edges.find(e => e.target === node.id && e.targetHandle === 'model')
+    const modelNode = modelEdge ? nodes.find(n => n.id === modelEdge.source) : undefined
+    if (!modelNode || modelNode.type !== 'llm_model') {
+      issues.push('Nenhum nó "Modelo de IA" conectado')
+    }
   }
 
   return issues

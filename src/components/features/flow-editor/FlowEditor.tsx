@@ -411,7 +411,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
   const flowValidationCtx = useMemo(() => {
     const nodeIssues: Record<string, string[]> = {}
     for (const node of nodes) {
-      nodeIssues[node.id] = getNodeIssues(node, edges)
+      nodeIssues[node.id] = getNodeIssues(node, edges, nodes)
     }
     return { nodeIssues }
   }, [nodes, edges])
