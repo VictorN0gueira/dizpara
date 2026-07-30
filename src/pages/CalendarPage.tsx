@@ -31,6 +31,26 @@ interface CalendarCampaign {
   body_variants: { body: string }[] | null
 }
 
+interface SequenceStepRow {
+  id: string
+  campaign_id: string
+  step_order: number
+  channel: CampaignChannel
+  delay_hours: number
+  status: string
+  started_at: string | null
+}
+
+interface SequenceStepEntry {
+  id: string
+  campaignId: string
+  campaignName: string
+  stepOrder: number
+  channel: CampaignChannel
+  dateStr: string
+  isEstimated: boolean
+}
+
 const MONTHS_PT = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
@@ -165,6 +185,71 @@ export default function CalendarPage() {
     [groupRecipientRows],
   )
 
+  // Passos de sequência (step_order > 1) — antes só a data da campanha raiz
+  // (scheduled_at/created_at) aparecia no calendário; passos seguintes, que
+  // disparam em datas diferentes (delay_hours depois do passo anterior),
+  // nunca eram mostrados. campaignIdsKey estabiliza a queryKey sem re-fetch
+  // a cada render (join de ids muda só quando a lista de campanhas muda).
+  const campaignIds = useMemo(() => campaigns.map(c => c.id), [campaigns])
+  const campaignIdsKey = campaignIds.slice().sort().join(',')
+  const { data: sequenceSteps = [] } = useQuery<SequenceStepRow[]>({
+    queryKey: ['campaigns-calendar-steps', org?.id, campaignIdsKey],
+    queryFn: async () => {
+      if (campaignIds.length === 0) return []
+      const { data, error } = await supabase
+        .from('campaign_steps')
+        .select('id, campaign_id, step_order, channel, delay_hours, status, started_at')
+        .in('campaign_id', campaignIds)
+        .gt('step_order', 1)
+        .order('step_order', { ascending: true })
+      if (error) throw error
+      return (data ?? []) as SequenceStepRow[]
+    },
+    enabled: !!org?.id && campaignIds.length > 0,
+  })
+
+  // Data de exibição de cada passo: real (started_at) se já rodou, senão
+  // estimada — soma cumulativa de delay_hours de todos os passos anteriores a
+  // partir da data da campanha raiz. Estimativa porque delay_condition
+  // ('if_not_opened'/'if_not_clicked'/'if_not_replied') pode disparar o passo
+  // antes do delay_hours completo se a condição for satisfeita cedo — não dá
+  // pra saber a data exata sem o evento já ter acontecido.
+  const stepEntries = useMemo(() => {
+    const campaignsById = new Map(campaigns.map(c => [c.id, c]))
+    const stepsByCampaign = new Map<string, SequenceStepRow[]>()
+    for (const s of sequenceSteps) {
+      if (!stepsByCampaign.has(s.campaign_id)) stepsByCampaign.set(s.campaign_id, [])
+      stepsByCampaign.get(s.campaign_id)!.push(s)
+    }
+    const entries: SequenceStepEntry[] = []
+    for (const [campaignId, steps] of stepsByCampaign) {
+      const root = campaignsById.get(campaignId)
+      if (!root) continue
+      let cursor = root.scheduled_at ? new Date(root.scheduled_at) : new Date(root.created_at)
+      for (const step of steps.sort((a, b) => a.step_order - b.step_order)) {
+        const isReal = step.started_at != null
+        const date = isReal ? new Date(step.started_at!) : new Date(cursor.getTime() + step.delay_hours * 3_600_000)
+        entries.push({
+          id: step.id,
+          campaignId,
+          campaignName: root.name,
+          stepOrder: step.step_order,
+          channel: step.channel,
+          dateStr: localDateStr(date),
+          isEstimated: !isReal,
+        })
+        cursor = date // próximo passo conta a partir deste, real ou estimado
+      }
+    }
+    return entries
+  }, [sequenceSteps, campaigns])
+
+  const stepsByDate = useMemo(() => {
+    const map = new Map<string, SequenceStepEntry[]>()
+    stepEntries.forEach(s => map.set(s.dateStr, [...(map.get(s.dateStr) ?? []), s]))
+    return map
+  }, [stepEntries])
+
   const monthStart = `${year}-${String(month + 1).padStart(2, '0')}-01`
   const monthEnd   = `${year}-${String(month + 1).padStart(2, '0')}-${String(new Date(year, month + 1, 0).getDate()).padStart(2, '0')}`
 
@@ -297,6 +382,10 @@ export default function CalendarPage() {
   const selectedCampaigns    = panelTab === 'all'
     ? allSelectedCampaigns
     : allSelectedCampaigns.filter(c => c.channel === panelTab)
+  const allSelectedSteps = selectedDate ? (stepsByDate.get(selectedDate) ?? []) : []
+  const selectedSteps    = panelTab === 'all'
+    ? allSelectedSteps
+    : allSelectedSteps.filter(s => s.channel === panelTab)
   const MAX_CHIPS = 2
 
   const statsItems: StatItem[] = [
@@ -433,6 +522,7 @@ export default function CalendarPage() {
 
                 const dateStr      = localDateStr(day)
                 const dayCampaigns = byDate.get(dateStr) ?? []
+                const daySteps     = stepsByDate.get(dateStr) ?? []
                 const isToday      = dateStr === todayStr
                 const isSelected   = dateStr === selectedDate
                 const isCurrentMonth = day.getMonth() === month
@@ -504,6 +594,17 @@ export default function CalendarPage() {
                           </div>
                         )
                       })}
+                      {daySteps.length > 0 && (
+                        <div
+                          className="flex items-center gap-1 px-1 py-0.5 rounded-sm text-[9px] font-semibold bg-muted/30 border-l-2 border-dashed border-muted-foreground/40 overflow-hidden"
+                          title="Passos de sequência (data estimada se ainda não disparou)"
+                        >
+                          <ArrowClockwise size={8} className="flex-shrink-0 text-muted-foreground" />
+                          <span className="truncate flex-1 text-muted-foreground">
+                            {daySteps.length} passo{daySteps.length !== 1 ? 's' : ''} de sequência
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
@@ -666,6 +767,32 @@ export default function CalendarPage() {
                     </Link>
                   )
                 })
+              )}
+
+              {selectedSteps.length > 0 && (
+                <div className="pt-1">
+                  <p className="px-1 pb-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                    Passos de sequência
+                  </p>
+                  <div className="space-y-1.5">
+                    {selectedSteps.map(s => (
+                      <Link key={s.id} to={`/campaigns/${s.campaignId}`}>
+                        <div className="flex items-center gap-2 p-2 rounded-lg border border-dashed hover:border-border hover:bg-muted/30 transition-all">
+                          {s.channel === 'email'
+                            ? <EnvelopeSimple size={12} weight="fill" className="flex-shrink-0 text-brand-blue" />
+                            : <WhatsappLogo   size={12} weight="fill" className="flex-shrink-0 text-green-600" />
+                          }
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-medium truncate">{s.campaignName}</p>
+                            <p className="text-[10px] text-muted-foreground">
+                              Passo {s.stepOrder}{s.isEstimated ? ' · data estimada' : ''}
+                            </p>
+                          </div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
 

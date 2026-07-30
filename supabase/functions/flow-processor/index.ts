@@ -271,7 +271,7 @@ Deno.serve(async (req: Request) => {
       }
       const { data: pendingRuns } = await supabase
         .from('flow_automation_runs')
-        .select('id, flow_id, lead_id, org_id, resume_node_id, resume_event_data, nodes_log')
+        .select('id, flow_id, lead_id, org_id, resume_node_id, resume_event_data, nodes_log, nodes_snapshot, edges_snapshot')
         .eq('status', 'pending')
         .lte('resume_at', new Date().toISOString())
         .limit(50)
@@ -295,7 +295,7 @@ Deno.serve(async (req: Request) => {
     if (resume_run_id) {
       let q = supabase
         .from('flow_automation_runs')
-        .select('id, flow_id, lead_id, org_id, resume_node_id, resume_event_data, nodes_log')
+        .select('id, flow_id, lead_id, org_id, resume_node_id, resume_event_data, nodes_log, nodes_snapshot, edges_snapshot')
         .eq('id', resume_run_id)
         .eq('status', 'pending')
 
@@ -586,11 +586,12 @@ async function executeFlow(
   console.log(`[flow-processor] run criada: ${run?.id}`)
 
   const runId = run?.id
+  // Declarados fora do try pra ficarem acessíveis no catch (BUG-CRIT FIX
+  // abaixo precisa gravar o snapshot do grafo vigente ao agendar um delay).
+  const nodes: FlowNode[] = Array.isArray(flow.nodes) ? flow.nodes : []
+  const edges: FlowEdge[] = Array.isArray(flow.edges) ? flow.edges : []
 
   try {
-    const nodes: FlowNode[] = Array.isArray(flow.nodes) ? flow.nodes : []
-    const edges: FlowEdge[] = Array.isArray(flow.edges) ? flow.edges : []
-
     // Encontra o nó de entrada correto:
     // - se há um entryTriggerType (event que disparou), encontra aquele nó específico
     // - se manual, prefere trigger_manual; cai para qualquer trigger
@@ -631,6 +632,11 @@ async function executeFlow(
           resume_node_id: err.nodeId,
           resume_event_data: err.eventData,
           nodes_log: err.nodesLog,
+          // BUG-CRIT FIX: congela o grafo vigente agora — resumeDelayedRun lê
+          // daqui em vez de flow_automations.nodes/edges (que pode já ter mudado
+          // quando o delay vencer).
+          nodes_snapshot: nodes,
+          edges_snapshot: edges,
         }).eq('id', runId)
       }
       return
@@ -1568,6 +1574,8 @@ async function resumeDelayedRun(
     resume_node_id: string | null
     resume_event_data: Record<string, unknown> | null
     nodes_log: NodeLog[] | null
+    nodes_snapshot: FlowNode[] | null
+    edges_snapshot: FlowEdge[] | null
   },
 ) {
   const { data: flow } = await supabase
@@ -1592,8 +1600,13 @@ async function resumeDelayedRun(
 
   const startedAt = Date.now()
   const nodesLog: NodeLog[] = Array.isArray(pendingRun.nodes_log) ? [...pendingRun.nodes_log] : []
-  const nodes: FlowNode[] = Array.isArray(flow.nodes) ? flow.nodes : []
-  const edges: FlowEdge[] = Array.isArray(flow.edges) ? flow.edges : []
+  // BUG-CRIT FIX: usa o grafo CONGELADO no momento em que o delay foi agendado
+  // (nodes_snapshot/edges_snapshot, gravados pelo catch de DelayScheduledError),
+  // não a versão atual de flow_automations — editar o fluxo enquanto a run está
+  // pendente não muda mais o que o resume executa. Runs 'pending' criadas antes
+  // desta migration não têm snapshot — cai pro grafo atual (comportamento antigo).
+  const nodes: FlowNode[] = Array.isArray(pendingRun.nodes_snapshot) ? pendingRun.nodes_snapshot : (Array.isArray(flow.nodes) ? flow.nodes : [])
+  const edges: FlowEdge[] = Array.isArray(pendingRun.edges_snapshot) ? pendingRun.edges_snapshot : (Array.isArray(flow.edges) ? flow.edges : [])
   const eventData = pendingRun.resume_event_data ?? {}
 
   try {
@@ -1615,6 +1628,11 @@ async function resumeDelayedRun(
         resume_node_id: err.nodeId,
         resume_event_data: err.eventData,
         nodes_log: err.nodesLog,
+        // BUG-CRIT FIX: propaga o MESMO snapshot já em uso nesta execução (não
+        // recongela pro grafo atual) — uma sequência com vários delays seguidos
+        // fica presa ao grafo do primeiro agendamento em toda a cadeia.
+        nodes_snapshot: nodes,
+        edges_snapshot: edges,
       }).eq('id', pendingRun.id)
       return
     }
