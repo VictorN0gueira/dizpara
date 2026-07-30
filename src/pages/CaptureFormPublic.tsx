@@ -306,6 +306,12 @@ function FieldInput({
 // então `consentChecked` nunca virava `true` e `doSubmit` abortava em silêncio
 // — todo formulário com layout step perdia 100% dos leads. ────────────────────
 
+// Versão do texto do aviso abaixo — enviada em toda submissão (Fase 3.3 da
+// auditoria de veracidade/LGPD, 2026-07-30) pra registrar exatamente qual
+// aviso o visitante viu ao consentir. Subir este número sempre que o texto
+// do ConsentNotice mudar de forma que afete o que o titular está aceitando.
+export const CAPTURE_FORM_CONSENT_VERSION = '2026-07-v1'
+
 function ConsentNotice({
   checked,
   onChange,
@@ -519,7 +525,17 @@ export default function CaptureFormPublic() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${SUPABASE_ANON}`,
         },
-        body: JSON.stringify({ slug, fields: values, consent_given: consentChecked, consent_at: new Date().toISOString(), session_id: sessionId }),
+        body: JSON.stringify({
+          slug,
+          fields: values,
+          consent_given: consentChecked,
+          // consent_at não é mais enviado — o backend deriva o timestamp real
+          // no momento da submissão (Fase 3.1); o client não tem como provar
+          // seu próprio relógio, e antes um POST forjado podia embutir
+          // qualquer data aqui.
+          consent_notice_version: CAPTURE_FORM_CONSENT_VERSION,
+          session_id: sessionId,
+        }),
       })
       const data = await res.json()
       if (!res.ok) { setSubmitError(data.error ?? 'Erro ao enviar. Tente novamente.'); return }

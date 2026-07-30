@@ -67,8 +67,16 @@ Deno.serve(async (req) => {
 
   if (!body || typeof body !== 'object') return json({ error: 'Payload inválido' }, 400)
 
-  const { slug, fields, consent_given, consent_at, session_id } = body as Record<string, unknown>
+  const { slug, fields, consent_given, consent_notice_version, session_id } = body as Record<string, unknown>
   const sessionId = typeof session_id === 'string' ? session_id.slice(0, 100) : null
+  // Fase 3 da auditoria de veracidade/LGPD (2026-07-30): consent_given continua
+  // vindo do body (é o único jeito de saber se o visitante marcou o checkbox —
+  // não há como o servidor verificar isso de outra forma), mas consent_at/IP/
+  // user-agent abaixo são derivados no servidor, nunca do cliente.
+  const consentGiven = consent_given === true
+  const now = new Date().toISOString()
+  const userAgent = req.headers.get('user-agent')?.slice(0, 500) ?? null
+  const noticeVersion = typeof consent_notice_version === 'string' ? consent_notice_version.slice(0, 40) : null
 
   if (typeof slug !== 'string' || !slug) return json({ error: 'slug inválido' }, 400)
   if (!isValidSlug(slug)) return json({ error: 'Slug contém caracteres inválidos' }, 400)
@@ -304,8 +312,17 @@ Deno.serve(async (req) => {
       tags: [],
       status: 'novo',
       custom_fields,
-      consent_given: consent_given === true,
-      consent_at: typeof consent_at === 'string' ? consent_at : null,
+      consent_given: consentGiven,
+      // Fase 3 da auditoria de veracidade/LGPD (2026-07-30): consent_at NÃO vem
+      // mais do body — o visitante podia forjar `{consent_given:true,
+      // consent_at:"<qualquer data>"}` sem nenhuma verificação. Agora é o
+      // timestamp do servidor no momento real da submissão. IP/user-agent/versão
+      // do aviso (abaixo) são novos — o ônus da prova do consentimento é do
+      // controlador (Art. 8º §1º da LGPD), e antes nada disso era gravado.
+      consent_at: consentGiven ? now : null,
+      consent_ip: consentGiven ? clientIp : null,
+      consent_user_agent: consentGiven ? userAgent : null,
+      consent_notice_version: consentGiven ? noticeVersion : null,
     }).select('id').single()
 
     if (leadErr?.code === '23505') {
