@@ -6,6 +6,7 @@ export interface LeadLike {
   status: string
   lead_score?: number | null
   tags?: string[] | null
+  created_at?: string | null
   [key: string]: unknown
 }
 
@@ -27,6 +28,9 @@ function interpolateLeadTokens(text: string, lead: LeadLike): string {
     .replace(/\{status\}/g, lead.status)
     .replace(/\{score\}/g, String(lead.lead_score ?? 0))
     .replace(/\{tags\}/g, (lead.tags ?? []).join(', '))
+    .replace(/\{criado_em\}/g, lead.created_at
+      ? new Date(lead.created_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+      : '')
     .replace(/\{ai_response\}/g, (lead.ai_response as string) ?? '')
     .replace(/\{ai_model\}/g, (lead.ai_model as string) ?? '')
 }

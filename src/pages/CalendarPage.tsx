@@ -101,7 +101,6 @@ function dominantStatus(list: CalendarCampaign[]): CampaignStatus | null {
 function formatTime(iso: string | null): string | null {
   if (!iso) return null
   const d = new Date(iso)
-  if (d.getHours() === 0 && d.getMinutes() === 0) return null
   return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 }
 

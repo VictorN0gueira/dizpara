@@ -4,13 +4,19 @@ import { resolveTokens } from './tokens.ts'
 const lead = {
   name: 'Maria', email: 'maria@x.com', phone: '11999999999',
   status: 'novo', lead_score: 80, tags: ['vip', 'quente'],
+  created_at: '2026-03-15T12:00:00.000Z',
   ai_response: 'Olá, tudo bem?', ai_model: 'gpt-4o',
 }
 
-Deno.test('resolveTokens - mantém os 8 tokens de lead funcionando', () => {
-  const text = '{nome} <{email}> {telefone} {status} {score} {tags} | {ai_response} / {ai_model}'
+Deno.test('resolveTokens - mantém os 9 tokens de lead funcionando', () => {
+  const text = '{nome} <{email}> {telefone} {status} {score} {tags} {criado_em} | {ai_response} / {ai_model}'
   const result = resolveTokens(text, lead, [], [])
-  assertEquals(result, 'Maria <maria@x.com> 11999999999 novo 80 vip, quente | Olá, tudo bem? / gpt-4o')
+  assertEquals(result, 'Maria <maria@x.com> 11999999999 novo 80 vip, quente 15/03/2026 | Olá, tudo bem? / gpt-4o')
+})
+
+Deno.test('resolveTokens - {criado_em} vira string vazia quando lead não tem created_at', () => {
+  const leadSemData = { ...lead, created_at: undefined }
+  assertEquals(resolveTokens('{criado_em}', leadSemData, [], []), '')
 })
 
 Deno.test('resolveTokens - resolve {no:alias.campo} simples via nodesLog', () => {

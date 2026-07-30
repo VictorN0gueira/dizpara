@@ -61,6 +61,15 @@ function escapeLike(v: string): string {
   return v.replace(/[%_\\]/g, c => '\\' + c)
 }
 
+// Fase 9 da auditoria: regra sem valor selecionado não é rejeitada em lugar
+// nenhum — vira filtro silenciosamente errado em applyFilters (booleano sem
+// valor cai no branch "Não"; city/state com "contém" vazio vira ilike '%%',
+// que bate com tudo; lead_score vazio vira gte 0, um no-op). Bloqueia salvar
+// e pré-visualizar até toda regra ter um valor real.
+function findIncompleteRuleIndex(rules: SmartListRule[]): number {
+  return rules.findIndex(r => String(r.value ?? '').trim() === '')
+}
+
 // Fase 9 da auditoria: a regra "Favorito" filtrava leads.is_favorite — coluna
 // morta desde a migration 152 (favoritos moveram pra lead_favorites,
 // por-usuário). RLS de lead_favorites já escopa pro usuário atual, então não
@@ -408,6 +417,12 @@ function SmartListEditor({ initial, onClose, onSaved }: {
 
   async function preview() {
     if (!org) return
+    const incompleteIdx = findIncompleteRuleIndex(rules)
+    if (incompleteIdx !== -1) {
+      const fieldLabel = FIELD_OPTIONS.find(f => f.value === rules[incompleteIdx].field)?.label ?? rules[incompleteIdx].field
+      toast.error(`Filtro "${fieldLabel}" está sem valor selecionado`)
+      return
+    }
     setPreviewing(true)
     try {
       const favIds = await fetchFavoriteIdsIfNeeded(rules)
@@ -427,6 +442,12 @@ function SmartListEditor({ initial, onClose, onSaved }: {
   async function save() {
     if (!name.trim()) { toast.error('Nome obrigatório'); return }
     if (!org) return
+    const incompleteIdx = findIncompleteRuleIndex(rules)
+    if (incompleteIdx !== -1) {
+      const fieldLabel = FIELD_OPTIONS.find(f => f.value === rules[incompleteIdx].field)?.label ?? rules[incompleteIdx].field
+      toast.error(`Filtro "${fieldLabel}" está sem valor selecionado`)
+      return
+    }
     setLoading(true)
     try {
       const payload = { name: name.trim(), color, filters: { operator: 'AND' as const, rules }, org_id: org.id, updated_at: new Date().toISOString() }

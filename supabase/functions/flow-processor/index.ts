@@ -158,7 +158,7 @@ class DelayScheduledError extends Error {
   }
 }
 
-const LEAD_SELECT = 'id,org_id,name,phone,email,status,notes,tags,lead_score,custom_fields'
+const LEAD_SELECT = 'id,org_id,name,phone,email,status,notes,tags,lead_score,custom_fields,created_at'
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
