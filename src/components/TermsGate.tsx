@@ -5,7 +5,16 @@ import { Logo } from '@/components/ui/Logo'
 import { useOrg } from '@/contexts/OrgContext'
 
 export function TermsGate() {
-  const { loading, termsAccepted, acceptTerms } = useOrg()
+  const { loading, termsAccepted, acceptTerms, profile } = useOrg()
+  // Fase 2.7 da auditoria de veracidade/LGPD (2026-07-30): antes o gate mostrava
+  // "Bem-vindo à plataforma" tanto no primeiro acesso quanto quando os termos
+  // mudam de versão — o usuário recorrente não tinha nenhum sinal de que algo
+  // mudou, só via o mesmo texto de boas-vindas de novo. `accepted_terms_at` só
+  // é null antes de QUALQUER aceite real (perfis novos via accept-invite, por
+  // exemplo) — todo o resto (inclusive o backfill fabricado da migration 093)
+  // já tem um valor, então isto distingue "nunca aceitou" de "aceitou uma
+  // versão anterior".
+  const isVersionChange = !!profile?.accepted_terms_at
   const [checked, setChecked] = useState(false)
   const [accepting, setAccepting] = useState(false)
   const [accepted, setAccepted] = useState(false)
@@ -113,10 +122,12 @@ export function TermsGate() {
               id="terms-gate-title"
               style={{ fontSize: '20px', fontWeight: 800, color: '#0A0A93', margin: 0, lineHeight: 1.2 }}
             >
-              Bem-vindo à plataforma
+              {isVersionChange ? 'Nossos termos foram atualizados' : 'Bem-vindo à plataforma'}
             </h2>
             <p style={{ fontSize: '13px', color: '#6b7280', marginTop: '6px', lineHeight: 1.5 }}>
-              Antes de continuar, precisamos do seu aceite dos Termos de Uso e Política de Privacidade.
+              {isVersionChange
+                ? 'Revisamos os Termos de Uso e a Política de Privacidade. Para continuar usando o DizPara, precisamos do seu novo aceite.'
+                : 'Antes de continuar, precisamos do seu aceite dos Termos de Uso e Política de Privacidade.'}
             </p>
           </div>
         </div>

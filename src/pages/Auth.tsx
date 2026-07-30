@@ -369,19 +369,30 @@ export default function AuthPage() {
           access_token: body.access_token,
           refresh_token: body.refresh_token,
         })
-        // Registrar aceite dos termos — precisa vir DEPOIS do setSession: antes
-        // dela o client não tem `auth.uid()`, a policy `profile_update_own` nega
-        // o UPDATE (0 linhas) e o erro era descartado em silêncio, então nenhum
-        // aceite de cadastro era gravado. Fase 1 da auditoria (2026-07-30).
+        // Registrar aceite dos termos — precisa vir DEPOIS do setSession (antes
+        // dela o client não tinha `auth.uid()` e o write era negado em
+        // silêncio, Fase 1 da auditoria). Fase 2 substituiu o UPDATE direto em
+        // profiles (agora bloqueado por trigger, migration 339 — repudiável e
+        // sem histórico) pela mesma Edge Function usada pelo TermsGate: grava
+        // com IP real + histórico append-only em terms_acceptances.
         if (body.user?.id) {
-          const { error: acceptError } = await supabase.from('profiles').update({
-            accepted_terms_at: new Date().toISOString(),
-            terms_version: TERMS_VERSION,
-          }).eq('id', body.user.id)
-          if (acceptError) {
-            // Não bloqueia o login (a conta já existe) — mas não deixa passar em
-            // silêncio: o TermsGate vai cobrar o aceite de novo no próximo load.
-            console.error('Falha ao registrar aceite dos termos:', acceptError)
+          try {
+            const acceptRes = await fetch(`${FUNCTIONS_URL}/record-terms-acceptance`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'apikey': ANON_KEY,
+                'Authorization': `Bearer ${body.access_token}`,
+              },
+              body: JSON.stringify({ version: TERMS_VERSION, context: 'signup' }),
+            })
+            if (!acceptRes.ok) {
+              // Não bloqueia o login (a conta já existe) — mas não deixa passar
+              // em silêncio: o TermsGate vai cobrar o aceite de novo no próximo load.
+              console.error('Falha ao registrar aceite dos termos:', await acceptRes.text())
+            }
+          } catch (acceptErr) {
+            console.error('Falha ao registrar aceite dos termos:', acceptErr)
           }
         }
         return

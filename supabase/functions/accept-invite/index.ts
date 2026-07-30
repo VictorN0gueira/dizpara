@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
   )
 
   // ── Valida payload ─────────────────────────────────────────────────────────
-  let body: { token?: string; name?: string; password?: string; preview_only?: boolean }
+  let body: { token?: string; name?: string; password?: string; preview_only?: boolean; terms_accepted?: boolean; terms_version?: string }
   try {
     body = await req.json()
   } catch {
@@ -114,6 +114,16 @@ Deno.serve(async (req) => {
     // bcrypt silently truncates at 72 bytes — be explicit
     return json({ error: 'Senha muito longa (máximo 72 caracteres)' }, 400, origin)
   }
+  // Fase 2.6 da auditoria de veracidade/LGPD (2026-07-30): antes o convite era
+  // um *browsewrap* — "ao criar sua conta você concorda..." sem nenhum ato
+  // afirmativo — e nada gravava o aceite (só acontecia depois, por acidente,
+  // quando o TermsGate disparava no primeiro load por terms_version não estar
+  // setada). Agora exige o checkbox real (validado no client, AcceptInvite.tsx)
+  // e a versão que o usuário viu, e registra o aceite abaixo.
+  const termsVersion = (body.terms_version ?? '').trim()
+  if (body.terms_accepted !== true || !termsVersion) {
+    return json({ error: 'É necessário aceitar os Termos de Uso e a Política de Privacidade' }, 400, origin)
+  }
 
   // Rate limit por IP no caminho REAL de criação de conta (Fase 7.7 da
   // auditoria) — o preview acima já tinha, mas este caminho (que chega em
@@ -186,6 +196,29 @@ Deno.serve(async (req) => {
       }, 409, origin)
     }
     return json({ error: 'Erro ao criar conta. Tente novamente.' }, 500, origin)
+  }
+
+  // ── Registra o aceite dos termos (Fase 2.6) ────────────────────────────────
+  // Não há sessão de cliente ainda (a conta acabou de ser criada via admin
+  // API) — por isso passamos p_user_id explícito. A RPC (migration 339) só
+  // aceita isso vindo de service_role, que é exatamente o client desta function.
+  {
+    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+      ?? req.headers.get('x-real-ip')
+      ?? null
+    const { error: acceptError } = await supabase.rpc('record_terms_acceptance', {
+      p_version: termsVersion,
+      p_context: 'invite',
+      p_ip: clientIp,
+      p_user_agent: req.headers.get('user-agent') ?? null,
+      p_user_id: createdUser.user.id,
+    })
+    if (acceptError) {
+      // Não bloqueia a criação da conta (já aconteceu) — mas não passa em
+      // silêncio: o TermsGate vai cobrar o aceite de novo no primeiro login
+      // se terms_version não tiver sido setada aqui.
+      console.error('[accept-invite] erro ao registrar aceite dos termos:', acceptError)
+    }
   }
 
   // ── Marca convite como aceito ──────────────────────────────────────────────

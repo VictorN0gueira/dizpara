@@ -441,14 +441,33 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     ;(window as Window & { __setPlanChangeEvent?: typeof setPlanChangeEvent }).__setPlanChangeEvent = setPlanChangeEvent
   }
 
+  // Fase 2 da auditoria de veracidade/LGPD (2026-07-30): antes era um UPDATE
+  // direto em profiles — sobrescrevia o aceite anterior (sem histórico) e não
+  // registrava IP/user-agent, tornando o registro repudiável (o próprio
+  // usuário conseguia reescrever accepted_terms_at via PATCH no PostgREST).
+  // Agora passa pela Edge Function record-terms-acceptance, que captura o IP
+  // real (o client não tem acesso confiável a ele) e chama a RPC
+  // record_terms_acceptance (migration 339, SECURITY DEFINER, append-only em
+  // terms_acceptances). O UPDATE direto em profiles agora é bloqueado pra
+  // authenticated (REVOKE + trigger, migration 339).
   async function acceptTerms() {
     if (!user) return
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session) throw new Error('Sessão expirada — faça login novamente.')
+
+    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/record-terms-acceptance`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ version: TERMS_VERSION, context: 'gate' }),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error ?? 'Erro ao registrar aceite dos termos')
+
     const now = new Date().toISOString()
-    const { error } = await supabase.from('profiles').update({
-      accepted_terms_at: now,
-      terms_version: TERMS_VERSION,
-    }).eq('id', user.id)
-    if (error) throw error
     setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: TERMS_VERSION } : p)
   }
 

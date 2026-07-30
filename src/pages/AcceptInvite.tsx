@@ -9,6 +9,7 @@ import { Logo } from '@/components/ui/Logo'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { TERMS_VERSION } from '@/lib/termsVersion'
 
 const schema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
@@ -43,6 +44,12 @@ export default function AcceptInvitePage() {
   const [tokenError, setTokenError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
+  // Fase 2.6 da auditoria de veracidade/LGPD (2026-07-30): antes era só um
+  // texto passivo ("ao criar sua conta você concorda...") — sem ato afirmativo
+  // e sem gravar nada. Agora exige o checkbox real, mesmo padrão do cadastro
+  // normal (Auth.tsx) e do formulário público (CaptureFormPublic.tsx).
+  const [termsAccepted, setTermsAccepted] = useState(false)
+  const [termsError, setTermsError] = useState(false)
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -88,6 +95,12 @@ export default function AcceptInvitePage() {
 
   async function onSubmit(data: FormData) {
     if (!token) return
+    // Guarda real, não só um `disabled`/browsewrap — mesmo padrão do Auth.tsx.
+    if (!termsAccepted) {
+      setTermsError(true)
+      toast.error('Você precisa aceitar os Termos de Uso e a Política de Privacidade.')
+      return
+    }
     setSubmitting(true)
     try {
       const res = await fetch(
@@ -102,6 +115,8 @@ export default function AcceptInvitePage() {
             token,
             name: data.name.trim(),
             password: data.password,
+            terms_accepted: true,
+            terms_version: TERMS_VERSION,
           }),
         },
       )
@@ -218,7 +233,33 @@ export default function AcceptInvitePage() {
                   )}
                 </div>
 
-                <Button type="submit" className="w-full mt-2" disabled={submitting}>
+                <div className="flex items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    id="invite-terms-accept"
+                    checked={termsAccepted}
+                    onChange={e => { setTermsAccepted(e.target.checked); if (e.target.checked) setTermsError(false) }}
+                    className="mt-0.5 h-4 w-4 flex-shrink-0 cursor-pointer rounded"
+                  />
+                  <label htmlFor="invite-terms-accept" className="text-xs leading-relaxed cursor-pointer text-muted-foreground">
+                    Li e concordo com os{' '}
+                    <Link to="/termos" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground transition-colors">
+                      Termos de Uso
+                    </Link>
+                    {' '}e a{' '}
+                    <Link to="/privacidade" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground transition-colors">
+                      Política de Privacidade
+                    </Link>
+                    , incluindo o tratamento dos meus dados conforme a LGPD (Lei 13.709/2018).
+                  </label>
+                </div>
+                {termsError && (
+                  <p className="text-xs text-destructive flex items-center gap-1">
+                    <Warning size={11} /> É necessário aceitar para continuar.
+                  </p>
+                )}
+
+                <Button type="submit" className="w-full mt-2" disabled={submitting || !termsAccepted}>
                   {submitting
                     ? <><CircleNotch size={14} className="animate-spin mr-2" />Criando conta...</>
                     : 'Criar conta e entrar'
@@ -235,13 +276,6 @@ export default function AcceptInvitePage() {
             </>
           )}
         </div>
-
-        <p className="text-center text-xs text-zinc-400 mt-6">
-          Ao criar sua conta você concorda com os{' '}
-          <Link to="/termos" className="underline hover:text-zinc-600 transition-colors">Termos de Uso</Link>
-          {' '}e{' '}
-          <Link to="/privacidade" className="underline hover:text-zinc-600 transition-colors">Política de Privacidade</Link>.
-        </p>
       </div>
     </div>
   )
