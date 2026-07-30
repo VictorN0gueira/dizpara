@@ -64,6 +64,13 @@ export function hasCookieChoice(): boolean {
   try { return localStorage.getItem(CONSENT_KEY) !== null } catch { return false }
 }
 
+/** Limpa a escolha de consentimento — usado pelo link "Preferências de cookies"
+ *  do rodapé público, para visitantes não logados revogarem/refazerem a escolha
+ *  sem precisar acessar Configurações (que exige login). */
+export function resetCookieChoice(): void {
+  try { localStorage.removeItem(CONSENT_KEY) } catch { /* ignore */ }
+}
+
 /** Carrega o GA no boot apenas se já houver consentimento. */
 export function maybeLoadGA(): void {
   if (hasAnalyticsConsent()) loadGA()

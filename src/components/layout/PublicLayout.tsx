@@ -8,6 +8,7 @@ import {
   ArrowUp,
 } from '@phosphor-icons/react'
 import { Logo } from '@/components/ui/Logo'
+import { resetCookieChoice } from '@/lib/analytics'
 
 const COMMERCIAL_WA = '558184451243'
 const WA_URL = `https://wa.me/${COMMERCIAL_WA}?text=${encodeURIComponent('Olá! Quero saber mais sobre o DizPara.')}`
@@ -134,9 +135,18 @@ function PublicFooter() {
             © {new Date().getFullYear()} DizPara —{' '}
               <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="hover:underline">VN One</a>. Todos os direitos reservados.
           </p>
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-            Todos os sistemas operacionais
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => { resetCookieChoice(); window.location.reload() }}
+              className="hover:text-foreground hover:underline transition-colors"
+            >
+              Preferências de cookies
+            </button>
+            <div className="flex items-center gap-1.5">
+              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              Todos os sistemas operacionais
+            </div>
           </div>
         </div>
       </div>

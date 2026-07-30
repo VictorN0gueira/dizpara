@@ -605,6 +605,7 @@ export default function SettingsPage() {
   const [orgSaving, setOrgSaving] = useState(false)
   const [isDeletingAccount, setIsDeletingAccount] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deletePassword, setDeletePassword] = useState('')
   const [avatarUploading, setAvatarUploading] = useState(false)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(
     (user?.user_metadata?.avatar_url as string | undefined) ?? null
@@ -763,7 +764,9 @@ export default function SettingsPage() {
       confirmLabel: 'Sim, deletar tudo',
       variant: 'destructive',
       onConfirm: async () => {
+        const password = deletePassword
         setDeleteConfirmText('')
+        setDeletePassword('')
         setIsDeletingAccount(true)
         try {
           const { data: { session } } = await supabase.auth.getSession()
@@ -775,7 +778,9 @@ export default function SettingsPage() {
               headers: {
                 Authorization: `Bearer ${session.access_token}`,
                 apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+                'Content-Type': 'application/json',
               },
+              body: JSON.stringify({ password }),
             }
           )
           const json = await res.json()
@@ -1007,7 +1012,7 @@ export default function SettingsPage() {
           <p className="text-xs font-semibold text-destructive uppercase tracking-wider">Zona de risco</p>
         </div>
         <div className="px-6">
-          <SettingRow label="Excluir conta" description="Remove permanentemente sua conta, organização, leads, campanhas e todos os dados associados. Esta ação é irreversível e não pode ser desfeita.">
+          <SettingRow label="Excluir conta" description="Remove permanentemente sua conta, organização, leads, campanhas e todos os dados associados, na hora — não há prazo de carência nem backup para recuperação. Esta ação é irreversível e não pode ser desfeita.">
             <div className="flex flex-col gap-2 items-end">
               <input
                 type="text"
@@ -1016,11 +1021,19 @@ export default function SettingsPage() {
                 onChange={e => setDeleteConfirmText(e.target.value)}
                 className="h-8 px-3 text-xs rounded-lg border border-destructive/40 bg-destructive/5 focus:outline-none focus:ring-1 focus:ring-destructive/60 w-52"
               />
+              <input
+                type="password"
+                placeholder="Digite sua senha para confirmar"
+                value={deletePassword}
+                onChange={e => setDeletePassword(e.target.value)}
+                autoComplete="current-password"
+                className="h-8 px-3 text-xs rounded-lg border border-destructive/40 bg-destructive/5 focus:outline-none focus:ring-1 focus:ring-destructive/60 w-52"
+              />
               <Button
                 variant="destructive"
                 size="sm"
                 onClick={handleDeleteAccount}
-                disabled={isDeletingAccount || deleteConfirmText !== (org?.name ?? '')}
+                disabled={isDeletingAccount || deleteConfirmText !== (org?.name ?? '') || !deletePassword}
               >
                 {isDeletingAccount
                   ? <CircleNotch size={14} className="animate-spin mr-1" />

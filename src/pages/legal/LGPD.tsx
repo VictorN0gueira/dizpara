@@ -6,14 +6,14 @@ const rights = [
   { icon: User, title: 'Confirmação e Acesso', desc: 'Confirme se tratamos seus dados e obtenha uma cópia completa.' },
   { icon: ArrowsClockwise, title: 'Correção', desc: 'Corrija dados incompletos, inexatos ou desatualizados.' },
   { icon: Trash, title: 'Eliminação', desc: 'Solicite a eliminação de dados desnecessários ou tratados com irregularidade.' },
-  { icon: Download, title: 'Portabilidade', desc: 'Receba seus dados em formato estruturado (CSV/JSON) para migração.' },
+  { icon: Download, title: 'Portabilidade', desc: 'Receba seus dados em formato estruturado (JSON) para migração.' },
   { icon: XCircle, title: 'Revogação', desc: 'Revogue consentimentos dados anteriormente a qualquer momento.' },
   { icon: Database, title: 'Informação', desc: 'Saiba com quais terceiros compartilhamos seus dados e por quê.' },
 ]
 
 const bases = [
   { label: 'Execução de contrato', desc: 'Art. 7º, V — dados necessários para prestar o serviço contratado (conta, campanhas, leads).' },
-  { label: 'Legítimo interesse', desc: 'Art. 7º, IX — segurança da plataforma, prevenção a fraudes e abuso.' },
+  { label: 'Legítimo interesse', desc: 'Art. 7º, IX — segurança da plataforma, prevenção a fraudes e abuso, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps para prospecção B2B (dados de pessoa jurídica/profissional).' },
   { label: 'Consentimento', desc: 'Art. 7º, I — comunicações de marketing e newsletter (opt-in explícito).' },
   { label: 'Obrigação legal', desc: 'Art. 7º, II — registros fiscais e contábeis obrigatórios por lei.' },
 ]
@@ -43,7 +43,7 @@ export default function LGPDPage() {
             </div>
           </div>
           <p className="text-white/70 max-w-2xl text-lg leading-relaxed">
-            O DizPara está em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD). Entenda como protegemos seus dados e como exercer seus direitos.
+            O DizPara adota as práticas descritas nesta página para atender à Lei Geral de Proteção de Dados Pessoais (LGPD). Entenda como tratamos seus dados e como exercer seus direitos.
           </p>
         </div>
       </section>
@@ -137,7 +137,7 @@ export default function LGPDPage() {
             <div className="grid sm:grid-cols-2 gap-3">
               {[
                 'Dados em trânsito criptografados com TLS/HTTPS',
-                'Senhas SMTP criptografadas com pgp_sym_encrypt (AES-256)',
+                'Senhas SMTP e outras credenciais sensíveis criptografadas no Supabase Vault (pgsodium, XChaCha20-Poly1305)',
                 'Row Level Security no banco de dados — cada organização só acessa seus próprios dados',
                 'Tokens JWT com expiração curta',
                 'Auditoria de acessos com logs de administração',

@@ -57,11 +57,11 @@ Dados de terceiros:
 Seus dados podem ser tratados pelos seguintes subprocessadores:
 • Servidor de infraestrutura: banco de dados, autenticação e Edge Functions rodam em VPS próprio, contratado no Brasil.
 • Stripe Inc. (EUA): processamento de pagamentos (certificação PCI DSS nível 1).
-• Google LLC: API de busca de leads (Places API); consulta de dados públicos de CNPJ (publica.cnpj.ws) quando você usa o enriquecimento automático; métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies, com IP anonimizado).
+• Google LLC: API de busca de leads (Places API); consulta de dados públicos de CNPJ (publica.cnpj.ws) quando você usa o enriquecimento automático; métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies; o GA4 não armazena o endereço IP completo do visitante por padrão).
 • Evolution API: gateway usado para conectar sua conta de WhatsApp e enviar/receber mensagens pela plataforma.
 • Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha (nicho, tom, objetivo), sem dados de leads.
 • OpenAI LLC (EUA): (a) qualificação automática de respostas de WhatsApp via modelo de texto — envia as últimas mensagens da conversa, incluindo nome/telefone quando esses dados aparecem no texto (por exemplo, numa mensagem automática que os cita); (b) transcrição de mensagens de áudio de WhatsApp via Whisper — o áudio enviado pelo lead é transmitido à OpenAI para gerar o texto transcrito.
-• Provedores de IA que você conectar por conta própria (BYO — "bring your own"): se você cadastrar sua própria credencial de Gemini (Google), Groq, OpenRouter, DeepSeek ou Grok (xAI) para os agentes de IA da plataforma, os dados relevantes da conversa são enviados ao provedor escolhido por você, sob os termos de privacidade dele.
+• Provedores de IA que você conectar por conta própria (BYO — "bring your own"): se você cadastrar sua própria credencial de Anthropic, Gemini (Google), Groq, OpenRouter, DeepSeek ou Grok (xAI) para os agentes de IA da plataforma, os dados relevantes da conversa são enviados ao provedor escolhido por você, sob os termos de privacidade dele.
 • Sentry (EUA): monitoramento de erros da aplicação, incluindo replay de sessão (gravação da tela, com textos e mídias mascarados) quando ocorre um erro — ver seção 6 sobre como isso é controlado por consentimento.
 
 Transferência internacional: os subprocessadores acima com sede nos EUA processam dados com base em legítimo interesse (LGPD art. 7º, IX) ou, no caso de comunicações de WhatsApp/e-mail, como parte da execução do serviço que você contratou. Dados de CPF não são coletados nem enviados a nenhum desses provedores.
@@ -72,18 +72,18 @@ Não vendemos, alugamos ou compartilhamos seus dados com anunciantes ou parceiro
     title: '6. Cookies e tecnologias de rastreamento',
     body: `Cookies e armazenamento estritamente necessários: utilizados para manter sua sessão autenticada e o funcionamento da plataforma. São sempre ativos, pois sem eles o serviço não funciona.
 
-Cookies de análise (Google Analytics 4): utilizados SOMENTE após o seu consentimento explícito no aviso de cookies exibido no primeiro acesso. Servem para entender de forma agregada como a plataforma é usada (páginas mais visitadas, fluxo de navegação) e priorizar melhorias. Configuramos o Google Analytics com anonimização de IP (anonymize_ip) e sem envio automático de dados sensíveis.
+Cookies de análise (Google Analytics 4): utilizados SOMENTE após o seu consentimento explícito no aviso de cookies exibido no primeiro acesso. Servem para entender de forma agregada como a plataforma é usada (páginas mais visitadas, fluxo de navegação) e priorizar melhorias. O GA4 não armazena o endereço IP completo do visitante por padrão, e não configuramos envio de dados sensíveis a ele.
 
-Monitoramento de erros (Sentry): a captura básica de erros técnicos (mensagem de erro, stack trace) roda sempre, com base em legítimo interesse (Art. 7º, IX) — nos ajuda a manter a plataforma estável e segura. Já o replay de sessão (gravação da tela no momento do erro, com textos e mídias mascarados por padrão) só é ativado com o mesmo consentimento do aviso de cookies, por ser mais sensível.
+Monitoramento de erros (Sentry): a captura de erros técnicos (mensagem, stack trace, uma trilha de ações recentes na tela — "breadcrumbs" — e uma amostra de dados de performance de navegação) roda sempre, com base em legítimo interesse (Art. 7º, IX) — nos ajuda a manter a plataforma estável e segura. Já o replay de sessão (gravação da tela no momento do erro, com textos e mídias mascarados por padrão) só é ativado com o mesmo consentimento do aviso de cookies, por ser mais sensível.
 
-Você pode recusar esses itens no próprio aviso (botão "Recusar") sem qualquer prejuízo ao uso da plataforma, e pode revogar ou conceder o consentimento a qualquer momento em Configurações → Privacidade. Não utilizamos cookies de publicidade nem compartilhamos dados com redes de anúncios.`,
+Você pode recusar esses itens no próprio aviso (botão "Recusar") sem qualquer prejuízo ao uso da plataforma, e pode revogar ou refazer sua escolha a qualquer momento em "Preferências de cookies" no rodapé do site, ou, se estiver logado, em Configurações → Privacidade. Não utilizamos cookies de publicidade nem compartilhamos dados com redes de anúncios.`,
   },
   {
     title: '7. Segurança dos dados',
     body: `Adotamos as seguintes medidas de segurança:
 • Criptografia TLS/HTTPS em todas as transmissões
 • Senhas de usuário hasheadas com bcrypt (Supabase Auth)
-• Senhas SMTP armazenadas com pgp_sym_encrypt (AES-256)
+• Senhas SMTP e outras credenciais sensíveis armazenadas criptografadas no Supabase Vault (pgsodium, XChaCha20-Poly1305)
 • Row Level Security (RLS) no banco de dados — cada organização acessa somente seus próprios dados
 • Tokens JWT com expiração curta
 • Logs de acesso auditáveis`,
@@ -104,7 +104,7 @@ Você pode recusar esses itens no próprio aviso (botão "Recusar") sem qualquer
 • Acessar cópia dos seus dados
 • Corrigir dados incompletos ou incorretos
 • Solicitar anonimização, bloqueio ou eliminação de dados desnecessários
-• Portabilidade dos dados (formato CSV/JSON)
+• Portabilidade dos dados (formato JSON estruturado)
 • Revogar consentimento a qualquer momento
 • Opor-se a tratamentos baseados em legítimo interesse
 

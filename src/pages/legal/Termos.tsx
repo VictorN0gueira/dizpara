@@ -60,7 +60,7 @@ Os preços podem ser alterados com aviso de 30 dias. O uso continuado após a vi
     title: '7. Propriedade Intelectual',
     body: `O DizPara e todos os seus elementos (código-fonte, design, marca, documentação) são propriedade exclusiva da VN One. A assinatura concede uma licença limitada, não exclusiva e intransferível para usar a plataforma.
 
-Seus dados (leads capturados, conteúdo de campanhas, configurações) permanecem de sua propriedade. Ao encerrar a conta, você tem 30 dias para exportar seus dados.`,
+Seus dados (leads capturados, conteúdo de campanhas, configurações) permanecem de sua propriedade. Exporte o que precisar (Configurações → Exportar meus dados) ANTES de excluir sua conta: a exclusão é imediata e definitiva (ver seção 10), sem prazo posterior para recuperação.`,
   },
   {
     title: '8. Limitação de Responsabilidade',
@@ -76,9 +76,9 @@ Para os dados dos leads que você captura e contata, você é o controlador dos 
   },
   {
     title: '10. Rescisão',
-    body: `Você pode cancelar a assinatura a qualquer momento pelo painel de Faturamento. O acesso permanece ativo até o fim do período já pago. O DizPara pode encerrar contas que violem estes termos, com ou sem aviso prévio.
+    body: `Cancelar a assinatura (painel de Faturamento) e excluir a conta são coisas diferentes: cancelar interrompe a cobrança e mantém seus dados, com acesso limitado às funcionalidades do plano pago (ver seção 8 da Política de Privacidade). O acesso pago permanece ativo até o fim do período já pago.
 
-Após o encerramento, os dados são mantidos por 90 dias em backup antes da exclusão definitiva.`,
+Já a opção "Excluir conta" (Configurações) apaga a organização e todos os dados vinculados de forma IMEDIATA e DEFINITIVA, sem período de carência e sem backup para recuperação posterior — não há como desfazer essa ação depois de confirmada. O DizPara também pode encerrar contas que violem estes termos, com ou sem aviso prévio.`,
   },
   {
     title: '11. Disposições Gerais',
