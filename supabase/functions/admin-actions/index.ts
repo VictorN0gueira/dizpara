@@ -842,7 +842,9 @@ async function getOrgWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
   if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
   const { data, error } = await ctx.adminClient
     .from('whatsapp_instances')
-    .select('id, instance_name, phone_number, status, connected_at, created_at')
+    // Fase 9.2 do plano Anti-ban v3: risk_profile/throttle_reason/throttle_until
+    // pro painel admin renderizar a configuração completa do chip.
+    .select('id, instance_name, phone_number, status, connected_at, created_at, risk_profile, throttle_reason, throttle_until')
     .eq('org_id', p.org_id as string)
     .order('created_at', { ascending: true })
   if (error) throw error

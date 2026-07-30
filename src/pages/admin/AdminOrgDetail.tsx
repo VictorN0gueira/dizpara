@@ -82,6 +82,10 @@ interface WaInstance {
   phone_number: string | null
   status: 'connected' | 'disconnected' | 'qr_pending' | 'error'
   connected_at: string | null
+  // Fase 9.2 do plano Anti-ban v3
+  risk_profile: 'conservador' | 'equilibrado' | 'agressivo' | 'livre'
+  throttle_reason: string | null
+  throttle_until: string | null
 }
 
 interface EmailCfg {
@@ -412,6 +416,31 @@ export default function AdminOrgDetail() {
       qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
       setExpandedWarmupId(null)
       setSelectedWarmupDay(null)
+      setWarmupReason('')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  // Fase 9.1/9.1b do plano Anti-ban v3 — ajusta livremente entre
+  // conservador/equilibrado/agressivo, e revoga 'livre' (o backend rejeita
+  // qualquer tentativa de ATIVAR 'livre' por aqui — exige aceite do cliente).
+  const setRiskProfileMutation = useMutation({
+    mutationFn: (vars: { instanceId: string; riskProfile: string; reason: string }) =>
+      adminCall('set_wa_risk_profile', { instance_id: vars.instanceId, risk_profile: vars.riskProfile, reason: vars.reason }),
+    onSuccess: (d) => {
+      toast.success(`Perfil de risco alterado para ${d['risk_profile'] as string}`)
+      qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
+      setWarmupReason('')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  // Fase 9.1 — freio é recalculado a cada envio; limpar aqui é só
+  // diagnóstico/emergência, não desliga a proteção de verdade.
+  const clearThrottleMutation = useMutation({
+    mutationFn: (vars: { instanceId: string; reason: string }) =>
+      adminCall('clear_wa_throttle', { instance_id: vars.instanceId, reason: vars.reason }),
+    onSuccess: () => {
+      toast.success('Freio de saúde limpo')
+      qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
       setWarmupReason('')
     },
     onError: (e: Error) => toast.error(e.message),
@@ -984,6 +1013,51 @@ export default function AdminOrgDetail() {
                             {setWarmupMutation.isPending ? <CircleNotch size={13} className="animate-spin" /> : <Thermometer size={13} />}
                             Aplicar
                           </Button>
+                        </div>
+
+                        {/* Fase 9.2 do plano Anti-ban v3 — perfil de risco + freio, mesmo motivo acima */}
+                        <div className="pt-2 mt-2 border-t border-orange-100 space-y-2">
+                          <p className="text-[11px] text-muted-foreground">
+                            Perfil de risco atual: <strong>{inst.risk_profile}</strong>
+                            {inst.risk_profile === 'livre' && (
+                              <span className="text-red-600 font-semibold"> — proteções desligadas</span>
+                            )}
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(['conservador', 'equilibrado', 'agressivo'] as const).map(profile => (
+                              <button
+                                key={profile}
+                                type="button"
+                                onClick={() => setRiskProfileMutation.mutate({ instanceId: inst.id, riskProfile: profile, reason: warmupReason })}
+                                disabled={setRiskProfileMutation.isPending || inst.risk_profile === profile || warmupReason.trim().length < 5}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                                  inst.risk_profile === profile
+                                    ? 'bg-brand-cyan text-white border-brand-cyan'
+                                    : 'bg-white text-muted-foreground border-border hover:border-brand-cyan/40'
+                                }`}
+                              >
+                                {profile}
+                              </button>
+                            ))}
+                          </div>
+                          {inst.risk_profile === 'livre' && (
+                            <p className="text-[10px] text-red-600">
+                              Só é possível REVOGAR o Modo Livre por aqui (botão acima leva a "equilibrado") — ativar exige aceite do próprio cliente.
+                            </p>
+                          )}
+                          {inst.throttle_reason && (
+                            <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                              <p className="text-[10px] text-amber-700 flex-1">{inst.throttle_reason}</p>
+                              <Button
+                                size="sm" variant="outline"
+                                className="h-6 text-[10px] px-2 text-amber-700 border-amber-300 hover:bg-amber-100"
+                                onClick={() => clearThrottleMutation.mutate({ instanceId: inst.id, reason: warmupReason })}
+                                disabled={clearThrottleMutation.isPending || warmupReason.trim().length < 5}
+                              >
+                                Limpar freio
+                              </Button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}

@@ -73,6 +73,12 @@ export type AdminAction =
   | 'update_org_storage_cap'
   | 'recount_leads_stored'
   | 'set_wa_warmup_level'
+  // Fase 9 do plano Anti-ban v3
+  | 'set_wa_risk_profile'
+  | 'clear_wa_throttle'
+  | 'get_wa_instance_health'
+  | 'get_wa_instance_events'
+  | 'get_wa_ip_pool_status'
 
 export interface DbAdminAuditLog {
   id: string

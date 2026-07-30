@@ -37,6 +37,12 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   update_org_storage_cap: { label: 'Ajustou base de leads', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
   recount_leads_stored:   { label: 'Recontou base de leads', color: 'bg-violet-500/10 text-violet-500 border-violet-500/30' },
   set_wa_warmup_level:    { label: 'Ajustou aquecimento WA', color: 'bg-orange-500/10 text-orange-500 border-orange-500/30' },
+  // Fase 9 do plano Anti-ban v3
+  set_wa_risk_profile:    { label: 'Ajustou perfil de risco WA', color: 'bg-orange-500/10 text-orange-500 border-orange-500/30' },
+  clear_wa_throttle:      { label: 'Limpou freio de saúde WA', color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
+  get_wa_instance_health: { label: 'Consultou saúde WA',    color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  get_wa_instance_events: { label: 'Consultou histórico WA', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  get_wa_ip_pool_status:  { label: 'Consultou pool de IP',  color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
 }
 
 const PAGE_SIZE = 50
