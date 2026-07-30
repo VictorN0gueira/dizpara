@@ -1367,9 +1367,15 @@ function WhatsAppSection() {
                 {sc.label}
               </span>
 
-              {/* Badge de saúde — informativo, não bloqueia disparos */}
+              {/* Badge de saúde — clique abre o painel completo (Fase 8) */}
               {inst.status === 'connected' && (
-                <InstanceHealthBadge instanceId={inst.id} />
+                <InstanceHealthBadge
+                  instanceId={inst.id}
+                  instanceName={inst.instance_name}
+                  riskProfile={inst.risk_profile}
+                  throttleReason={inst.throttle_reason}
+                  throttleUntil={inst.throttle_until}
+                />
               )}
 
               {/* Badge de webhook — sempre visível para instâncias conectadas */}

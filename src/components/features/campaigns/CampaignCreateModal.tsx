@@ -2344,7 +2344,15 @@ export function CampaignCreateModal({
                                 }))}
                               />
                             </div>
-                            {_selectedInstanceId && <InstanceHealthBadge instanceId={_selectedInstanceId} />}
+                            {selectedInstance && (
+                              <InstanceHealthBadge
+                                instanceId={selectedInstance.id}
+                                instanceName={selectedInstance.instance_name}
+                                riskProfile={selectedInstance.risk_profile}
+                                throttleReason={selectedInstance.throttle_reason}
+                                throttleUntil={selectedInstance.throttle_until}
+                              />
+                            )}
                           </div>
                           {whatsappInstances?.length === 0 && (
                             <p className="text-xs text-amber-600">Nenhuma instância conectada. Configure em Conexões.</p>

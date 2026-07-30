@@ -156,6 +156,10 @@ export interface DbWhatsAppInstance {
   connected_at: string | null
   webhook_registered: boolean
   created_at: string
+  // Fase 3/4 do plano Anti-ban v3 (migrations 348/349)
+  risk_profile: 'conservador' | 'equilibrado' | 'agressivo' | 'livre'
+  throttle_reason: string | null
+  throttle_until: string | null
 }
 
 export type LeadEmailSource = 'google_maps' | 'manual' | 'csv' | 'rdap' | null
