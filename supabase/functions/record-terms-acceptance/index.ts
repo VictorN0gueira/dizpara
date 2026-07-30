@@ -13,8 +13,14 @@
 // esta function não usa service_role, só agrega o que o client não pode
 // declarar por si (IP/user-agent).
 //
-// Recebe: POST { version: string, context?: 'signup' | 'gate' | 'invite' }
+// Recebe: POST { version: string, context?: 'signup' | 'gate' | 'invite' | 'wa_unrestricted' | 'wa_unrestricted_revoked', instance_id?: string }
 // Requer: Authorization: Bearer <jwt do usuário>
+//
+// `instance_id` é obrigatório (e validado do lado da RPC) quando context é
+// 'wa_unrestricted'/'wa_unrestricted_revoked' — Fase 3.5.2 do plano
+// Anti-ban v3, aceite do "Modo Livre" por chip. Reusa a mesma RPC/function
+// de sempre em vez de criar um mecanismo novo (migration 348 estendeu
+// record_terms_acceptance com p_instance_id).
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
@@ -57,6 +63,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}))
     const version = typeof body.version === 'string' ? body.version.trim() : ''
     const context = typeof body.context === 'string' ? body.context : 'gate'
+    const instanceId = typeof body.instance_id === 'string' && body.instance_id ? body.instance_id : null
     if (!version) {
       return new Response(JSON.stringify({ error: 'version é obrigatório' }), {
         status: 400,
@@ -86,6 +93,7 @@ Deno.serve(async (req) => {
       p_context: context,
       p_ip: clientIp,
       p_user_agent: userAgent,
+      p_instance_id: instanceId,
     })
 
     if (error) {
