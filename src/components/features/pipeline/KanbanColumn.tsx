@@ -35,11 +35,15 @@ export function KanbanColumn({
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['pipeline', orgId, stage.status, search, tagFilter, minScore],
     queryFn: async ({ pageParam = 0 }) => {
+      // Fase 9 da auditoria: count:'exact' fazia o Postgres recalcular o
+      // COUNT(*) da coluna inteira em TODA página do scroll infinito, mesmo
+      // só `pages[0].total` (abaixo) sendo lido — páginas seguintes pediam
+      // (e pagavam o custo de) uma contagem que nunca era usada.
       let q = supabase
         .from('leads')
         .select(
           'id,name,email,phone,city,state,tags,status,lead_score,is_favorite,source,created_at,photo_url,assigned_to,whatsapp_valid,company_name,cnpj,company_cnae,rating,review_count,category,website,notes,unsubscribed_email,unsubscribed_whatsapp,consent_given,radar_status',
-          { count: 'exact' }
+          pageParam === 0 ? { count: 'exact' } : {}
         )
         .eq('org_id', orgId)
         .eq('status', stage.status)

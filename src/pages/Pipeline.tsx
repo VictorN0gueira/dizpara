@@ -369,6 +369,15 @@ export default function Pipeline() {
           }
         }
       )
+      .on(
+        // Fase 9 da auditoria: pipeline_stages ficava fora da subscription —
+        // renomear/reordenar/recolorir coluna só aparecia pra outras sessões
+        // depois de staleTime (60s) expirar. Mesmo canal já aberto pra leads,
+        // só mais um listener.
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pipeline_stages', filter: `org_id=eq.${org.id}` },
+        () => qc.invalidateQueries({ queryKey: ['pipeline-stages', org.id] }),
+      )
       .subscribe((status) => {
         if (status !== 'SUBSCRIBED') return
         if (hasSubscribedBefore) {
