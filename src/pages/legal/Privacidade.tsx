@@ -19,7 +19,7 @@ Encarregado de Dados (DPO): contato@vnone.com.br`,
 • Nome, e-mail e senha ao criar conta
 • Dados da empresa (CNPJ, nome fantasia, segmento)
 • Dados de faturamento (processados diretamente pelo Stripe — não armazenamos número do cartão)
-• Configurações de SMTP (host, porta, usuário; senha criptografada com AES-256)
+• Configurações de SMTP (host, porta, usuário; senha criptografada no Supabase Vault)
 • Conteúdo de campanhas criadas
 
 Dados coletados automaticamente:
@@ -33,7 +33,13 @@ Dados de formulários públicos:
 • Dados preenchidos em formulários criados por clientes da DizPara (nome, e-mail, telefone, etc.) são armazenados e disponibilizados ao responsável pelo formulário para fins de contato comercial, com base no consentimento dado no momento do preenchimento.
 
 Dados de terceiros:
-• Informações de empresas obtidas via Google Maps Places API (nome, telefone, e-mail, endereço, website, avaliação, Place ID, foto do estabelecimento — armazenada em local privado, com acesso restrito por link assinado escopado à sua organização)`,
+• Informações de empresas obtidas via Google Maps Places API (nome, telefone, e-mail, endereço, website, avaliação, Place ID, foto do estabelecimento — armazenada em local privado, com acesso restrito por link assinado escopado à sua organização)
+
+Dados gerados pelo uso da plataforma e por agentes de IA:
+• Histórico de buscas de leads: os termos e a localização que você pesquisa ficam salvos, para você reencontrar buscas anteriores.
+• Conteúdo completo das conversas entre o lead e o agente de IA (quando ativado), incluindo anotações que a própria IA registra sobre o lead durante o atendimento.
+• Áudios de WhatsApp enviados pelo lead são transcritos automaticamente (ver OpenAI/Whisper na seção 5); imagens e documentos recebidos não são armazenados pela plataforma — apenas um indicador de que houve mídia.
+• Se você usa a Radar de Grupos do WhatsApp: nomes e telefones dos administradores dos grupos identificados.`,
   },
   {
     title: '3. Para que usamos seus dados',
