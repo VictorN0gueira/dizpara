@@ -588,7 +588,7 @@ const SECTIONS: Section[] = [
         keywords: ['whatsapp', 'campanha whatsapp', 'disparo whatsapp', 'mensagem', 'qr code'],
         body: (
           <>
-            <P>Campanhas de WhatsApp enviam mensagens personalizadas para os telefones dos seus leads usando uma instância WhatsApp conectada. O envio respeita intervalos automáticos, variação de conteúdo (spintax) e pausas de descanso para reduzir o risco de banimento.</P>
+            <P>Campanhas de WhatsApp enviam mensagens personalizadas para os telefones dos seus leads usando uma instância WhatsApp conectada. O envio respeita intervalos automáticos, aquecimento gradual do número e pausas de descanso para reduzir o risco de banimento.</P>
 
             <H2>Pré-requisito: instância WhatsApp conectada</H2>
             <P>Antes de criar uma campanha de WhatsApp, conecte pelo menos uma instância em <strong>Conexões → WhatsApp</strong>. A instância deve estar com status "Conectado" (ícone verde).</P>
@@ -606,8 +606,26 @@ const SECTIONS: Section[] = [
             ]} />
 
             <Callout type="warning">
-              O WhatsApp monitora comportamento de disparo em massa. Recomendamos: mensagens curtas e naturais, volume gradual (o DizPara aquece o número automaticamente ao longo de 10 dias, começando em 15/dia até um teto de segurança de 1000/dia depois de maduro), sempre incluir opt-out ("Responda SAIR para não receber mais"). O DizPara pausa automaticamente a campanha se detectar um número alto de mensagens sem nenhuma resposta — sinal de possível restrição silenciosa pelo WhatsApp. Ainda assim, banimentos podem ocorrer mesmo seguindo as boas práticas — veja os Termos de Uso.
+              O WhatsApp monitora comportamento de disparo em massa. Recomendamos: mensagens curtas e naturais, volume gradual (o DizPara aquece o número automaticamente ao longo de 10 dias, começando em 15/dia até um teto de segurança de 1000/dia depois de maduro), sempre incluir opt-out ("Responda SAIR para não receber mais"). O DizPara reduz automaticamente o ritmo de envio quando a taxa de entrega ou de resposta do número cai — sem pausar a campanha — e também pausa se detectar um número alto de mensagens sem nenhuma resposta, sinal de possível restrição silenciosa pelo WhatsApp. Ainda assim, banimentos podem ocorrer mesmo seguindo as boas práticas — veja os Termos de Uso.
             </Callout>
+
+            <H2>Perfil de risco por número</H2>
+            <P>Cada instância WhatsApp conectada tem um perfil de risco, configurável no badge de saúde ao lado do número (em Conexões). Três perfis controlam o quanto o DizPara protege o número automaticamente:</P>
+            <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li><strong>Conservador</strong> — prioriza a segurança do número acima do volume. Freios mais sensíveis, teto de envio mais baixo.</li>
+              <li><strong>Equilibrado</strong> — o padrão para todo número novo. Balanceia volume e proteção.</li>
+              <li><strong>Agressivo</strong> — para quem já validou o número e quer priorizar volume, aceitando freios mais permissivos.</li>
+            </ul>
+            <P>Os três perfis mantêm todas as proteções ativas — aquecimento, freio por saúde, pausas automáticas, cooldown por lead e o piso de horário que nunca envia entre 00h e 06h. O que muda entre eles é a intensidade dos freios, não se eles existem.</P>
+
+            <H2>Modo Livre</H2>
+            <P>Existe um quarto perfil, o <strong>Modo Livre</strong>, que desliga essas proteções por completo para o número — inclusive o piso de horário de madrugada. Ele existe para quem quer assumir o controle total do ritmo de disparo e está ciente do risco. Ativar exige aceitar um termo específico, que fica registrado com data, hora e IP como prova do aceite. A qualquer momento você pode revogar o Modo Livre e voltar o número ao perfil Equilibrado.</P>
+            <Callout type="warning">
+              O Modo Livre não é uma forma de contornar o descadastro de leads: pedidos de "PARAR" e opt-outs continuam sendo respeitados em qualquer perfil, sem exceção. O que o Modo Livre desliga são as proteções técnicas do número, não os direitos do lead.
+            </Callout>
+
+            <H2>Histórico do número</H2>
+            <P>O badge de saúde de cada instância abre um painel com a nota de saúde, os sinais que a compõem (taxa de entrega, taxa de resposta, dias ativos, falhas recentes) e uma linha do tempo com tudo que aconteceu com aquele número: conexões, desconexões, freios aplicados e removidos, trocas de perfil e ações do suporte. A ideia é que você nunca precise adivinhar o que está acontecendo com o seu número.</P>
           </>
         ),
       },

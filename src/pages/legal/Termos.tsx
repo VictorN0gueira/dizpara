@@ -46,7 +46,9 @@ O DizPara pode suspender contas que violem estas diretrizes sem aviso prévio.`,
 
 O DizPara oferece mecanismos de mitigação de risco (aquecimento gradual de número, controle de velocidade de envio, limites diários, variação de conteúdo, pausas automáticas, entre outros) como cortesia técnica, mas NÃO GARANTE a ausência de banimento e NÃO SE RESPONSABILIZA por banimentos, suspensões, restrições ou qualquer penalidade aplicada pelo WhatsApp/Meta ao número do usuário, nem por perdas financeiras, comerciais ou de qualquer natureza decorrentes dessas ações.
 
-O usuário é o único responsável pela decisão de uso do seu número de WhatsApp para disparo em massa, pelo conteúdo enviado e pelo volume de envio escolhido, e declara estar ciente do risco inerente a essa atividade.`,
+O usuário é o único responsável pela decisão de uso do seu número de WhatsApp para disparo em massa, pelo conteúdo enviado e pelo volume de envio escolhido, e declara estar ciente do risco inerente a essa atividade.
+
+O DizPara oferece, ainda, um "Modo Livre" opcional por número conectado, que desliga as proteções automáticas de ritmo, horário e volume descritas acima mediante aceite de termo específico, com data, hora e IP registrados como prova. Ativar o Modo Livre transfere integralmente ao usuário o risco de banimento que, nos demais perfis, é mitigado por essas proteções — a isenção desta seção 5 se aplica com ainda mais força nesse cenário, já que a própria cautela técnica foi desligada por escolha do usuário. O direito de descadastro do lead (opt-out) nunca é afetado pelo Modo Livre, em nenhuma hipótese.`,
   },
   {
     title: '6. Planos e Pagamento',
