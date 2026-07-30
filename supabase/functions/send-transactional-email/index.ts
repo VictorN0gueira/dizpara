@@ -85,6 +85,7 @@ interface Payload {
   reason?: string
   // data_subject_confirmation specific
   confirm_url?: string
+  request_type?: string
 }
 
 Deno.serve(async (req) => {
@@ -278,7 +279,7 @@ Deno.serve(async (req) => {
       if (!body.confirm_url) {
         return jsonResponse({ error: 'data_subject_confirmation requer confirm_url' }, 400)
       }
-      rendered = dataSubjectConfirmationTemplate({ confirmUrl: body.confirm_url })
+      rendered = dataSubjectConfirmationTemplate({ confirmUrl: body.confirm_url, requestType: body.request_type })
       break
   }
 

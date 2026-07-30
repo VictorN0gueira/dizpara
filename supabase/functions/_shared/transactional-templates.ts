@@ -510,15 +510,45 @@ export function accountDeletionTemplate(opts: {
 // um lead capturado por qualquer cliente DizPara solicitando a própria
 // exclusão (LGPD Art. 18, IV). send-transactional-email trata esse tipo sem
 // exigir org_id (ver index.ts).
+// Fase 4 da auditoria de veracidade/LGPD (2026-07-30): o template só sabia
+// falar de exclusão (Art. 18 IV) — agora cobre os 4 tipos de solicitação que
+// data-subject-request suporta. `requestType` é opcional e default 'erase'
+// pra não quebrar nenhum chamador existente.
+const DATA_SUBJECT_COPY: Record<string, { subject: string; heading: string; intro: string; cta: string }> = {
+  erase: {
+    subject: 'Confirme a exclusão dos seus dados — DizPara',
+    heading: 'Confirmar exclusão de dados',
+    intro: 'Recebemos sua solicitação de exclusão de dados pessoais (LGPD Art. 18, IV). Para confirmar e iniciar a remoção dos seus dados de todas as listas dos clientes DizPara, clique no botão abaixo.',
+    cta: 'Confirmar exclusão de dados',
+  },
+  object: {
+    subject: 'Confirme sua oposição ao tratamento de dados — DizPara',
+    heading: 'Confirmar oposição ao tratamento',
+    intro: 'Recebemos sua solicitação de oposição ao tratamento dos seus dados pessoais (LGPD Art. 18, §2). Para confirmar e parar todo contato futuro dos clientes DizPara que têm seus dados, clique no botão abaixo.',
+    cta: 'Confirmar oposição',
+  },
+  revoke: {
+    subject: 'Confirme a revogação do seu consentimento — DizPara',
+    heading: 'Confirmar revogação de consentimento',
+    intro: 'Recebemos sua solicitação de revogação do consentimento que você deu anteriormente. Para confirmar, clique no botão abaixo.',
+    cta: 'Confirmar revogação',
+  },
+  rectify: {
+    subject: 'Confirme sua solicitação de correção de dados — DizPara',
+    heading: 'Confirmar solicitação de correção',
+    intro: 'Recebemos sua solicitação de correção de dados pessoais (LGPD Art. 18, III). Para confirmar e encaminhar sua solicitação ao responsável pelos seus dados, clique no botão abaixo.',
+    cta: 'Confirmar solicitação',
+  },
+}
+
 export function dataSubjectConfirmationTemplate(opts: {
   confirmUrl: string
+  requestType?: string
 }): { subject: string; html: string } {
+  const copy = DATA_SUBJECT_COPY[opts.requestType ?? 'erase'] ?? DATA_SUBJECT_COPY.erase
   const body = `
     <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
-      Recebemos sua solicitação de exclusão de dados pessoais (LGPD Art. 18, IV).
-    </p>
-    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
-      Para confirmar e iniciar a remoção dos seus dados de todas as listas dos clientes DizPara, clique no botão abaixo.
+      ${copy.intro}
     </p>
     <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
       Este link expira em 1 hora. Se você não fez essa solicitação, ignore este e-mail — nenhuma ação será tomada.
@@ -526,12 +556,12 @@ export function dataSubjectConfirmationTemplate(opts: {
   `
 
   return {
-    subject: 'Confirme a exclusão dos seus dados — DizPara',
+    subject: copy.subject,
     html: wrap({
-      preheader: 'Confirme a exclusão dos seus dados pessoais das listas DizPara.',
-      heading: 'Confirmar exclusão de dados',
+      preheader: copy.intro,
+      heading: copy.heading,
       bodyHtml: body,
-      ctaLabel: 'Confirmar exclusão de dados',
+      ctaLabel: copy.cta,
       ctaUrl: opts.confirmUrl,
       accent: 'red',
     }),

@@ -137,6 +137,7 @@ const BlogPage       = lazy(() => import('@/pages/legal/Blog'))
 const BlogPostPage   = lazy(() => import('@/pages/legal/BlogPost'))
 const ChangelogPage  = lazy(() => import('@/pages/legal/Changelog'))
 const DescadastroPage = lazy(() => import('@/pages/Descadastro'))
+const MeusDadosPage = lazy(() => import('@/pages/MeusDados'))
 const AcceptInvitePage = lazy(() => import('@/pages/AcceptInvite'))
 const ResetPasswordPage = lazy(() => import('@/pages/ResetPassword'))
 
@@ -239,6 +240,7 @@ export default function App() {
         <Route path="/blog/:slug" element={<BlogPostPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />
         <Route path="/descadastro" element={<DescadastroPage />} />
+        <Route path="/meus-dados" element={<MeusDadosPage />} />
         <Route path="/accept-invite" element={<Suspense fallback={<PageLoadingFallback />}><AcceptInvitePage /></Suspense>} />
 
         {/* Rota pública independente — sem PublicRoute (recovery session = user autenticado) */}

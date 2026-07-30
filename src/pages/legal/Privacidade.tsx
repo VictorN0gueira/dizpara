@@ -108,7 +108,7 @@ Você pode recusar esses itens no próprio aviso (botão "Recusar") sem qualquer
 • Revogar consentimento a qualquer momento
 • Opor-se a tratamentos baseados em legítimo interesse
 
-Para exercer seus direitos: contato@vnone.com.br — respondemos em até 15 dias úteis.`,
+Para exercer seus direitos de forma automática (exclusão, correção, oposição ou revogação de consentimento), acesse dizpara.com/meus-dados. Para outras dúvidas: contato@vnone.com.br. Respondemos no prazo legal de 15 dias (LGPD Art. 19, II).`,
   },
   {
     title: '10. Alterações nesta política',

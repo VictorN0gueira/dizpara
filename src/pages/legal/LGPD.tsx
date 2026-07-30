@@ -106,7 +106,11 @@ export default function LGPDPage() {
           <div className="bg-white border border-border/60 rounded-3xl p-8 mb-10">
             <h2 className="text-xl font-bold text-foreground mb-4">Como exercer seus direitos</h2>
             <div className="space-y-4 text-sm text-muted-foreground">
-              <p>Para exercer qualquer direito previsto na LGPD, entre em contato com nosso Encarregado de Dados (DPO):</p>
+              <p>
+                Exclusão, correção, oposição e revogação de consentimento têm um canal automático — acesse{' '}
+                <a href="/meus-dados" className="underline font-semibold" style={{ color: '#0A0A93' }}>dizpara.com/meus-dados</a>.
+                Para os demais direitos ou outras dúvidas, entre em contato com nosso Encarregado de Dados (DPO):
+              </p>
               <div className="flex flex-col sm:flex-row gap-3">
                 <a
                   href="mailto:contato@vnone.com.br?subject=Direitos LGPD"
@@ -117,7 +121,7 @@ export default function LGPDPage() {
                   contato@vnone.com.br
                 </a>
               </div>
-              <p>Prazo de resposta: <strong className="text-foreground">até 15 dias úteis.</strong></p>
+              <p>Prazo de resposta: <strong className="text-foreground">até 15 dias (LGPD Art. 19, II).</strong></p>
               <p>
                 Se não estiver satisfeito com nossa resposta, você pode registrar uma reclamação na ANPD em{' '}
                 <a href="https://www.gov.br/anpd" target="_blank" rel="noopener noreferrer" className="underline" style={{ color: '#0A0A93' }}>

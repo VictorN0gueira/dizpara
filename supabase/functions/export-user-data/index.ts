@@ -73,18 +73,58 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Só owner/admin pode exportar a base inteira da org (leads, campanhas,
-    // membros da equipe) — mesmo padrão de create-checkout-session:113-115.
-    // Sem essa checagem, qualquer membro (inclusive um com permissões
-    // restritas) conseguia baixar o dump completo do negócio sem rastro.
-    if (!['owner', 'admin'].includes(profile.role)) {
-      return new Response(JSON.stringify({ error: 'Apenas owner/admin pode exportar os dados da organização' }), {
-        status: 403,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    const orgId = profile.org_id
+    const isOrgAdmin = ['owner', 'admin'].includes(profile.role)
+
+    // Fase 4.4 da auditoria de veracidade/LGPD (2026-07-30): o dump completo
+    // da org (leads, campanhas, equipe) continua restrito a owner/admin —
+    // mesmo padrão de create-checkout-session:113-115, sem essa checagem
+    // qualquer membro conseguia baixar o dump completo do negócio sem rastro.
+    // MAS um `member` também é titular de dados sobre a PRÓPRIA conta (Art.
+    // 18 V é individual, não "só quem administra a org") — antes ele não
+    // tinha NENHUM jeito de exercer o direito de acesso. Agora recebe um
+    // export pessoal reduzido (só o que é sobre ele mesmo).
+    if (!isOrgAdmin) {
+      const { data: selfRateOk } = await adminClient.rpc('check_rate_limit', {
+        p_key: `export-user-data:self:${user.id}`,
+        p_max: 5,
+        p_window_seconds: 86400,
+      })
+      if (selfRateOk === false) {
+        return new Response(JSON.stringify({ error: 'Limite de exportações atingido. Tente novamente em algumas horas.' }), {
+          status: 429,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const exportedAt = new Date().toISOString()
+      const selfPayload = {
+        exported_at: exportedAt,
+        lgpd_notice: 'Exportação gerada conforme LGPD Art. 18, V. Contém apenas os dados da sua própria conta — o dump completo da organização (leads, campanhas, equipe) é restrito a owner/admin.',
+        user: {
+          id: user.id,
+          email: user.email,
+          created_at: user.created_at,
+          last_sign_in_at: user.last_sign_in_at,
+          profile,
+        },
+      }
+
+      const { error: logSelfErr } = await adminClient.rpc('log_org_event', {
+        p_org_id: orgId, p_actor_id: user.id, p_event_type: 'account_data_exported',
+        p_entity_name: 'Exportação de dados pessoais (LGPD Art. 18, V) — membro', p_metadata: {},
+      })
+      if (logSelfErr) console.warn('[export-user-data] log account_data_exported (self) falhou:', logSelfErr.message)
+
+      return new Response(JSON.stringify(selfPayload, null, 2), {
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="dizpara-meus-dados-${exportedAt.slice(0, 10)}.json"`,
+        },
       })
     }
-
-    const orgId = profile.org_id
 
     // Limite de exportações — sem isso, uma conta owner/admin comprometida
     // (ou vazada) podia raspar a base inteira da org repetidamente sem

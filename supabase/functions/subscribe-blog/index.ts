@@ -20,7 +20,7 @@ import nodemailer from 'npm:nodemailer'
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 }
 
 const SMTP_HOST  = Deno.env.get('BLOG_SMTP_HOST')     ?? Deno.env.get('SMTP_HOST')     ?? 'smtp.hostinger.com'
@@ -37,8 +37,45 @@ function json(body: unknown, status = 200) {
   })
 }
 
+// Fase 4.5 da auditoria de veracidade/LGPD (2026-07-30): `blog_subscribers.
+// unsubscribed` existe desde a migration original mas nenhuma função jamais
+// a atualizava — o único "descadastro" era um mailto: pro contato@vnone.com.br
+// (um humano lendo a caixa, não um mecanismo). One-click, sem token: mesmo
+// padrão de List-Unsubscribe do RFC 8058 — o pior caso de abuso é descadastrar
+// alguém de uma newsletter, não um dado sensível.
+async function handleUnsubscribe(email: string): Promise<Response> {
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  )
+  await supabase.from('blog_subscribers').update({ unsubscribed: true }).eq('email', email)
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Descadastro confirmado — Blog DizPara</title>
+<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f1f5f9}.card{background:#fff;border-radius:16px;box-shadow:0 2px 16px rgba(0,0,0,.08);padding:48px 40px;max-width:420px;text-align:center}h1{font-size:1.25rem;color:#0f172a;margin:0 0 12px}p{font-size:.875rem;color:#64748b;line-height:1.6;margin:0}</style>
+</head>
+<body><div class="card">
+<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 20px"><polyline points="20 6 9 17 4 12"/></svg>
+<h1>Descadastro confirmado</h1>
+<p>Você não receberá mais e-mails da newsletter do Blog DizPara.</p>
+</div></body></html>`
+  return new Response(html, { status: 200, headers: { ...CORS, 'Content-Type': 'text/html; charset=utf-8' } })
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  if (req.method === 'GET') {
+    const url = new URL(req.url)
+    const unsubEmail = (url.searchParams.get('unsubscribe') ?? '').trim().toLowerCase()
+    if (!unsubEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(unsubEmail)) {
+      return json({ error: 'Email inválido' }, 400)
+    }
+    return handleUnsubscribe(unsubEmail)
+  }
+
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
   let email: string
@@ -154,7 +191,7 @@ function confirmationHtml(email: string): string {
     <div style="padding:20px 32px;border-top:1px solid #f0f0f0;background:#fafafa;">
       <p style="margin:0;font-size:12px;color:#aaa;line-height:1.6;">
         Não quer mais receber nossos e-mails?
-        <a href="mailto:contato@vnone.com.br?subject=Descadastro%20newsletter&body=Quero%20me%20descadastrar%3A%20${urlEmail}"
+        <a href="${Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'}/functions/v1/subscribe-blog?unsubscribe=${urlEmail}"
            style="color:#0A0A93;text-decoration:underline;">Clique aqui para se descadastrar</a>.
         <br>DizPara — ns.lab · CNPJ 62.924.262/0001-08
       </p>

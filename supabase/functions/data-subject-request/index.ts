@@ -63,17 +63,42 @@ function escapeHtml(s: string): string {
   }[c]!))
 }
 
-function confirmationPage(email: string): string {
+// Fase 4 da auditoria de veracidade/LGPD (2026-07-30): o fluxo só sabia fazer
+// eliminação (Art. 18 IV). Cada tipo novo tem um título/corpo diferente na
+// página de confirmação — o titular precisa saber qual ação de fato ocorreu.
+type RequestType = 'erase' | 'rectify' | 'object' | 'revoke'
+
+const CONFIRMATION_COPY: Record<RequestType, { title: string; body: (email: string) => string }> = {
+  erase: {
+    title: 'Dados excluídos com sucesso',
+    body: email => `Os dados pessoais associados a <strong>${escapeHtml(email)}</strong> foram removidos das listas de todos os clientes DizPara.<br><br>Caso receba contatos futuros, utilize o link de descadastro presente em cada mensagem.`,
+  },
+  object: {
+    title: 'Oposição registrada com sucesso',
+    body: email => `Você não receberá mais contato dos clientes DizPara que tinham <strong>${escapeHtml(email)}</strong> em sua base — sua oposição ao tratamento foi registrada.`,
+  },
+  revoke: {
+    title: 'Consentimento revogado com sucesso',
+    body: email => `O consentimento associado a <strong>${escapeHtml(email)}</strong> foi revogado, e você não receberá mais contato com base nele.`,
+  },
+  rectify: {
+    title: 'Solicitação de correção recebida',
+    body: email => `Sua solicitação de correção de dados para <strong>${escapeHtml(email)}</strong> foi encaminhada ao responsável pelos seus dados, que fará a correção manualmente.`,
+  },
+}
+
+function confirmationPage(email: string, type: RequestType): string {
+  const copy = CONFIRMATION_COPY[type]
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dados excluídos — DizPara</title>
+<title>${copy.title} — DizPara</title>
 <style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f1f5f9}.card{background:#fff;border-radius:16px;box-shadow:0 2px 16px rgba(0,0,0,.08);padding:48px 40px;max-width:420px;text-align:center}h1{font-size:1.25rem;color:#0f172a;margin:0 0 12px}p{font-size:.875rem;color:#64748b;line-height:1.6;margin:0}</style>
 </head>
 <body><div class="card">
 <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 20px"><polyline points="20 6 9 17 4 12"/></svg>
-<h1>Dados excluídos com sucesso</h1>
-<p>Os dados pessoais associados a <strong>${escapeHtml(email)}</strong> foram removidos das listas de todos os clientes DizPara.<br><br>Caso receba contatos futuros, utilize o link de descadastro presente em cada mensagem.</p>
+<h1>${copy.title}</h1>
+<p>${copy.body(email)}</p>
 </div></body></html>`
 }
 
@@ -91,18 +116,46 @@ function errorPage(message: string): string {
 </div></body></html>`
 }
 
+// Fase 4.2 da auditoria: normaliza telefone BR pro mesmo formato gravado em
+// leads.phone (DDI 55 + DDD + número, só dígitos) — mesma lógica de
+// submit-capture-form/index.ts, duplicada aqui por serem funções isoladas
+// (Deno Deploy não compartilha módulo entre funções sem um import _shared).
+function normalizePhoneBR(raw: string): string | null {
+  const digits = raw.replace(/\D/g, '')
+  if (!digits) return null
+  if (/^55\d{10,11}$/.test(digits)) return digits
+  if (digits.startsWith('0055') && digits.length >= 14) return digits.slice(2)
+  if (digits.startsWith('0') && digits.length >= 11) return '55' + digits.slice(1)
+  if (/^\d{10,11}$/.test(digits)) return '55' + digits
+  return null
+}
+
+const REQUEST_TYPES: RequestType[] = ['erase', 'rectify', 'object', 'revoke']
+
 async function handlePost(req: Request): Promise<Response> {
   let email: string
+  let phone: string | null
+  let requestType: RequestType
+  let details: string | null
   try {
     const body = await req.json()
     email = (body?.email ?? '').trim().toLowerCase()
+    phone = typeof body?.phone === 'string' ? normalizePhoneBR(body.phone) : null
+    requestType = REQUEST_TYPES.includes(body?.request_type) ? body.request_type : 'erase'
+    details = typeof body?.details === 'string' ? body.details.trim().slice(0, 1000) || null : null
   } catch {
     return jsonResponse({ error: 'Body JSON inválido' }, 400)
   }
 
-  // Validação básica de formato de e-mail
+  // Validação básica de formato de e-mail — continua obrigatório mesmo quando
+  // o titular também informa telefone: é o único jeito de entregar o link de
+  // confirmação (nenhum canal de WhatsApp genérico, não-ligado a uma org
+  // específica, existe pra confirmar por telefone).
   if (!email || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email)) {
     return jsonResponse({ error: 'E-mail inválido' }, 400)
+  }
+  if (requestType === 'rectify' && !details) {
+    return jsonResponse({ error: 'Descreva o que precisa ser corrigido' }, 400)
   }
 
   const adminClient = createClient(SUPABASE_URL, SERVICE_KEY)
@@ -142,7 +195,7 @@ async function handlePost(req: Request): Promise<Response> {
   // Armazena a solicitação — tabela criada pela migration abaixo
   const { error: insertErr } = await adminClient
     .from('data_subject_requests')
-    .insert({ email, token, expires_at: expiresAt, processed: false })
+    .insert({ email, phone, token, expires_at: expiresAt, processed: false, request_type: requestType, details })
 
   if (insertErr) {
     console.error('[data-subject-request] erro ao salvar token:', insertErr.message)
@@ -168,6 +221,7 @@ async function handlePost(req: Request): Promise<Response> {
       type: 'data_subject_confirmation',
       to_email: email,
       confirm_url: confirmUrl,
+      request_type: requestType,
     }),
   })
 
@@ -206,7 +260,7 @@ async function handleGet(req: Request, url: URL): Promise<Response> {
   // Busca a solicitação pelo token
   const { data: request, error: fetchErr } = await adminClient
     .from('data_subject_requests')
-    .select('id, email, expires_at, processed')
+    .select('id, email, phone, expires_at, processed, request_type, details')
     .eq('token', token)
     .maybeSingle()
 
@@ -223,60 +277,91 @@ async function handleGet(req: Request, url: URL): Promise<Response> {
   }
 
   const email: string = request.email
+  const phone: string | null = request.phone
+  const requestType: RequestType = (request.request_type as RequestType) ?? 'erase'
 
-  // Anonimiza o lead em TODAS as organizações onde aparecer, uma de cada vez,
-  // via erase_lead_data() (086_lgpd_lead_erasure.sql, corrigida na Fase 3.3) —
-  // fonte única de anonimização, mesma usada por qualquer erasure futura
-  // disparada de dentro do produto. Preferimos anonimização a deleção para
-  // preservar integridade referencial (campaign_recipients, leads_score_log,
-  // etc. referenciam leads.id).
-  const { data: matchingLeads, error: findErr } = await adminClient
-    .from('leads')
-    .select('id, org_id')
-    .eq('email', email)
+  // Fase 4.2 da auditoria: busca por e-mail OU telefone — antes só localizava
+  // por e-mail, e um lead capturado do Google Maps só com telefone (comum:
+  // nem todo estabelecimento tem e-mail público) era impossível de apagar.
+  let leadsQuery = adminClient.from('leads').select('id, org_id').eq('email', email)
+  if (phone) {
+    leadsQuery = adminClient.from('leads').select('id, org_id').or(`email.eq.${email},phone.eq.${phone}`)
+  }
+  const { data: matchingLeads, error: findErr } = await leadsQuery
 
   if (findErr) {
     console.error('[data-subject-request] erro ao buscar leads:', findErr.message)
     await adminClient.from('data_subject_requests').update({
       processed: true, processed_at: new Date().toISOString(), error: findErr.message,
     }).eq('id', request.id)
-    return htmlResponse(errorPage('Erro interno ao processar a exclusão. Tente novamente.'), 500)
+    return htmlResponse(errorPage('Erro interno ao processar a solicitação. Tente novamente.'), 500)
   }
 
-  let erasedCount = 0
+  // Fase 4.1 da auditoria: o fluxo só sabia eliminar (Art. 18 IV). object/revoke
+  // chamam a RPC correspondente por lead encontrado (mesmo padrão de
+  // ownership-check de erase_lead_data). rectify não muda dado automaticamente
+  // (não há como o titular indicar QUAIS campos corrigir por este canal
+  // anônimo) — em vez disso, notifica o responsável pela org com o texto
+  // livre que o titular forneceu, pra correção manual.
+  let affectedCount = 0
   const rpcErrors: string[] = []
-  for (const lead of matchingLeads ?? []) {
-    const { data: result, error: rpcErr } = await adminClient.rpc('erase_lead_data', {
-      p_lead_id: lead.id,
-      p_requesting_org_id: lead.org_id,
-    })
-    if (rpcErr) {
-      // Erro de infra (RPC não executou) — falha real, registrada abaixo.
-      rpcErrors.push(`${lead.id}: ${rpcErr.message}`)
-      continue
+
+  if (requestType === 'rectify') {
+    const orgIds = [...new Set((matchingLeads ?? []).map(l => l.org_id))]
+    for (const orgId of orgIds) {
+      const { error: notifyErr } = await adminClient.from('notifications').insert({
+        org_id: orgId,
+        title: 'Solicitação de correção de dados (LGPD Art. 18, III)',
+        body: `O titular ${email} solicitou correção dos seus dados: "${request.details ?? '(sem detalhes)'}"`,
+        type: 'warning',
+        link: '/leads',
+      })
+      if (notifyErr) { rpcErrors.push(`org ${orgId}: ${notifyErr.message}`); continue }
+      await adminClient.rpc('log_org_event', {
+        p_org_id: orgId, p_actor_id: null, p_event_type: 'lgpd_rectification_requested',
+        p_entity_name: email, p_metadata: { details: request.details },
+      })
+      affectedCount++
     }
-    // ok:false é esperado (lead já apagado antes) — não é falha, só no-op.
-    if ((result as { ok?: boolean } | null)?.ok) erasedCount++
+  } else {
+    const rpcName = requestType === 'erase' ? 'erase_lead_data'
+      : requestType === 'object' ? 'object_to_lead_processing'
+      : 'revoke_lead_consent'
+    for (const lead of matchingLeads ?? []) {
+      const { data: result, error: rpcErr } = await adminClient.rpc(rpcName, {
+        p_lead_id: lead.id,
+        p_requesting_org_id: lead.org_id,
+      })
+      if (rpcErr) {
+        // Erro de infra (RPC não executou) — falha real, registrada abaixo.
+        rpcErrors.push(`${lead.id}: ${rpcErr.message}`)
+        continue
+      }
+      // ok:false é esperado (ex.: lead já apagado antes) — não é falha, só no-op.
+      if ((result as { ok?: boolean } | null)?.ok) affectedCount++
+    }
   }
 
   // Marca a solicitação como processada SEMPRE — sucesso ou falha — pra nunca
   // mais deixar um token "nem processado, sem rastro do que aconteceu"
   // (achado real da Fase 3.1: o fluxo anterior falhava em 100% das chamadas
   // e o token ficava processed=false pra sempre, indistinguível de "usuário
-  // nunca clicou").
+  // nunca clicou"). `leads_erased_count` é reaproveitada pros outros 3 tipos
+  // como "quantos leads/orgs foram afetados" — nome da coluna ficou datado,
+  // mas criar uma nova só pra isso não justificaria o churn de schema.
   await adminClient.from('data_subject_requests').update({
     processed: true,
     processed_at: new Date().toISOString(),
-    leads_erased_count: erasedCount,
+    leads_erased_count: affectedCount,
     error: rpcErrors.length > 0 ? rpcErrors.join('; ').slice(0, 2000) : null,
   }).eq('id', request.id)
 
   if (rpcErrors.length > 0) {
-    console.error(`[data-subject-request] falha ao anonimizar ${rpcErrors.length} lead(s) para ${email.slice(0, 3)}***:`, rpcErrors.join('; '))
+    console.error(`[data-subject-request] falha ao processar (${requestType}) ${rpcErrors.length} item(ns) para ${email.slice(0, 3)}***:`, rpcErrors.join('; '))
   }
-  console.log(`[data-subject-request] ${erasedCount} lead(s) anonimizados para: ${email.slice(0, 3)}***`)
+  console.log(`[data-subject-request] (${requestType}) ${affectedCount} item(ns) afetados para: ${email.slice(0, 3)}***`)
 
-  return htmlResponse(confirmationPage(email))
+  return htmlResponse(confirmationPage(email, requestType))
 }
 
 Deno.serve(async (req) => {
