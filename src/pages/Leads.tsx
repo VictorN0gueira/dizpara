@@ -600,6 +600,21 @@ export default function LeadsPage() {
   const isLeadsListQueryKey = (key: readonly unknown[]) =>
     Array.isArray(key) && key[0] === 'leads' && key.length > 2  // ['leads', orgId, ...]
 
+  // Fase 9 da auditoria: toggle_lead_favorite não é idempotente por valor
+  // desejado (é um toggle real) — clique duplo antes do 1º round-trip
+  // terminar disparava 2 chamadas concorrentes, cada uma alternando o estado
+  // real, estado final imprevisível. Guarda por ref (síncrona) + espelho
+  // reativo pra desabilitar o botão em LeadRow.
+  const pendingFavToggleRef = useRef<Set<string>>(new Set())
+  const [pendingFavToggleIds, setPendingFavToggleIds] = useState<Set<string>>(new Set())
+
+  function handleToggleFavorite(leadId: string) {
+    if (pendingFavToggleRef.current.has(leadId)) return
+    pendingFavToggleRef.current.add(leadId)
+    setPendingFavToggleIds(prev => new Set(prev).add(leadId))
+    toggleFavMutation.mutate(leadId)
+  }
+
   const toggleFavMutation = useMutation({
     mutationFn: async (leadId: string) => {
       const { data, error } = await supabase.rpc('toggle_lead_favorite', { p_lead_id: leadId })
@@ -628,11 +643,17 @@ export default function LeadsPage() {
       }
       toast.error('Não foi possível atualizar o favorito')
     },
-    onSettled: () => {
+    onSettled: (_data, _error, leadId) => {
       qc.invalidateQueries({ queryKey: ['user-lead-favorites', user?.id] })
       qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
       qc.invalidateQueries({ queryKey: ['leads-favorites-count'] })
       qc.invalidateQueries({ queryKey: ['dashboard-top-favorites'] })
+      pendingFavToggleRef.current.delete(leadId)
+      setPendingFavToggleIds(prev => {
+        const next = new Set(prev)
+        next.delete(leadId)
+        return next
+      })
     },
   })
 
@@ -2295,7 +2316,8 @@ export default function LeadsPage() {
                     onToggle={e => selectWithRange(lead.id, e.shiftKey, leads.map(l => l.id))}
                     onView={() => setViewingLead(lead)}
                     onEdit={() => setEditingLead(lead)}
-                    onToggleFavorite={() => toggleFavMutation.mutate(lead.id)}
+                    onToggleFavorite={() => handleToggleFavorite(lead.id)}
+                    isFavoriteToggling={pendingFavToggleIds.has(lead.id)}
                     onDelete={hasPermission('can_delete_leads') ? () => confirm({
                       title: `Excluir "${lead.name}"?`,
                       description: 'Esta ação não pode ser desfeita.',

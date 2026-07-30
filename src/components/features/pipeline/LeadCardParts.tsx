@@ -164,7 +164,7 @@ interface QuickActionsLeadData {
 }
 
 export function CardQuickActions({
-  lead, onEdit, onDetails, onToggleFavorite, isFavorited, className = '',
+  lead, onEdit, onDetails, onToggleFavorite, isFavorited, isTogglingFavorite = false, className = '',
 }: {
   lead: QuickActionsLeadData
   onEdit: () => void
@@ -174,6 +174,10 @@ export function CardQuickActions({
   // (favoritos são por-usuário, em lead_favorites) — quando o chamador sabe o
   // estado real (via useLeadFavorite), passa aqui em vez de confiar no lead.
   isFavorited?: boolean
+  // Desabilita o botão enquanto um toggle pro mesmo lead está em voo — sem
+  // isso, clique duplo em rede lenta dispara 2 chamadas concorrentes de
+  // toggle_lead_favorite (não é idempotente por valor), estado imprevisível.
+  isTogglingFavorite?: boolean
   className?: string
 }) {
   const favorited = isFavorited ?? lead.is_favorite
@@ -244,9 +248,10 @@ export function CardQuickActions({
       {onToggleFavorite && (
         <button
           onClick={e => { stop(e); onToggleFavorite() }}
+          disabled={isTogglingFavorite}
           title={favorited ? 'Remover favorito' : 'Marcar favorito'}
           aria-label={favorited ? 'Remover favorito' : 'Marcar favorito'}
-          className="p-1 rounded hover:bg-muted"
+          className="p-1 rounded hover:bg-muted disabled:opacity-40 disabled:cursor-wait"
         >
           <Star
             size={12}

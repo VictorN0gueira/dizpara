@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
@@ -15,6 +15,13 @@ type UserFav = { leadId: string; createdAt: string }
 export function useLeadFavorite() {
   const qc = useQueryClient()
   const { user } = useAuth()
+  // Guarda por ref (síncrona, imune a timing de re-render) contra o clique
+  // duplo: toggle_lead_favorite não é idempotente por valor desejado (é um
+  // toggle real), então 2 chamadas concorrentes pro mesmo lead alternam o
+  // estado real 2x, deixando o resultado dependente da ordem de chegada das
+  // respostas. `pendingIds` é só o espelho reativo pra UI poder desabilitar.
+  const pendingRef = useRef<Set<string>>(new Set())
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
 
   const { data: userFavData } = useQuery<UserFav[]>({
     queryKey: ['user-lead-favorites', user?.id],
@@ -34,7 +41,15 @@ export function useLeadFavorite() {
     return favSet.has(leadId)
   }
 
+  function isTogglingFavorite(leadId: string): boolean {
+    return pendingIds.has(leadId)
+  }
+
   async function toggleFavorite(leadId: string) {
+    if (pendingRef.current.has(leadId)) return
+    pendingRef.current.add(leadId)
+    setPendingIds(prev => new Set(prev).add(leadId))
+
     const wasFav = favSet.has(leadId)
 
     await qc.cancelQueries({ queryKey: ['user-lead-favorites', user?.id] })
@@ -53,8 +68,15 @@ export function useLeadFavorite() {
     } catch {
       qc.setQueryData(['user-lead-favorites', user?.id], prevFavs)
       toast.error('Erro ao atualizar favorito')
+    } finally {
+      pendingRef.current.delete(leadId)
+      setPendingIds(prev => {
+        const next = new Set(prev)
+        next.delete(leadId)
+        return next
+      })
     }
   }
 
-  return { isFavorited, toggleFavorite }
+  return { isFavorited, toggleFavorite, isTogglingFavorite }
 }

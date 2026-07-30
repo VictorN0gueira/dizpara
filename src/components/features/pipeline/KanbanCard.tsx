@@ -18,8 +18,9 @@ interface KanbanCardProps {
 }
 
 export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, assignedMember = null, isSelected = false, onSelect }: KanbanCardProps) {
-  const { isFavorited, toggleFavorite } = useLeadFavorite()
+  const { isFavorited, toggleFavorite, isTogglingFavorite } = useLeadFavorite()
   const favorited = isFavorited(lead.id)
+  const togglingFavorite = isTogglingFavorite(lead.id)
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
     data: { lead },
@@ -94,7 +95,8 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, as
           <button
             onClick={handleFavToggle}
             onPointerDown={e => e.stopPropagation()}
-            className="p-0.5 rounded hover:bg-muted transition-colors"
+            disabled={togglingFavorite}
+            className="p-0.5 rounded hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-wait"
             aria-label={favorited ? 'Remover favorito' : 'Marcar favorito'}
           >
             <Star

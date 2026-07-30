@@ -74,6 +74,8 @@ interface LeadRowProps {
   onEdit: () => void
   onDelete?: () => void
   onToggleFavorite: () => void
+  /** Desabilita a estrela enquanto um toggle pro mesmo lead está em voo. */
+  isFavoriteToggling?: boolean
 }
 
 function LeadRowImpl({
@@ -87,6 +89,7 @@ function LeadRowImpl({
   onEdit,
   onDelete,
   onToggleFavorite,
+  isFavoriteToggling = false,
 }: LeadRowProps) {
   const s = statusConfig[lead.status]
   const initial = lead.name.trim().charAt(0).toUpperCase()
@@ -108,7 +111,8 @@ function LeadRowImpl({
           {/* Estrela favoritar — sempre visivel, click stop propagation pra nao abrir o lead */}
           <button
             onClick={(e) => { e.stopPropagation(); onToggleFavorite() }}
-            className={`flex-shrink-0 p-0.5 rounded transition-all hover:scale-110 ${
+            disabled={isFavoriteToggling}
+            className={`flex-shrink-0 p-0.5 rounded transition-all hover:scale-110 disabled:opacity-40 disabled:cursor-wait disabled:hover:scale-100 ${
               lead.is_favorite
                 ? 'text-amber-400 drop-shadow-[0_0_4px_rgba(251,191,36,0.5)]'
                 : 'text-muted-foreground/30 hover:text-amber-400'

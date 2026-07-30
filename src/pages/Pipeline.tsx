@@ -58,7 +58,7 @@ function MobilePipelineColumn({
   onCardClick, onEditLead, onAddLead, onMove, selectedIds, onSelect,
 }: MobilePipelineColumnProps) {
   const [movingLeadId, setMovingLeadId] = useState<string | null>(null)
-  const { isFavorited, toggleFavorite } = useLeadFavorite()
+  const { isFavorited, toggleFavorite, isTogglingFavorite } = useLeadFavorite()
 
   const handleMove = async (lead: DbLead, newStatus: LeadStatus) => {
     if (movingLeadId) return
@@ -156,6 +156,7 @@ function MobilePipelineColumn({
             onDetails={() => onCardClick(lead)}
             onToggleFavorite={() => toggleFavorite(lead.id)}
             isFavorited={isFavorited(lead.id)}
+            isTogglingFavorite={isTogglingFavorite(lead.id)}
           />
           <LeadTagsFooter tags={lead.tags} createdAt={lead.created_at} />
           <LeadScoreBar score={lead.lead_score} />
