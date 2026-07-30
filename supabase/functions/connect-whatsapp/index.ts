@@ -105,6 +105,21 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Fase 6.2.1 do plano Anti-ban v3: freio server-side pra criação de
+    // instância — sem isso, um ciclo create→delete→create é infinito (o
+    // limite de plano só conta instâncias vivas). Abrir sessões novas em
+    // sequência no mesmo IP é o gatilho mais citado de ban rápido (6.2.2).
+    const { data: createRateOk } = await supabase.rpc('check_rate_limit', {
+      p_key: `wa_create:${org.id}`,
+      p_max: 5,
+      p_window_seconds: 600,
+    })
+    if (!createRateOk) {
+      return new Response(JSON.stringify({ error: 'Muitas tentativas de criar instância — aguarde alguns minutos.' }), {
+        status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
     const { count } = await supabase
       .from('whatsapp_instances')
       .select('*', { count: 'exact', head: true })
@@ -150,6 +165,21 @@ Deno.serve(async (req) => {
   }
 
   const instanceName = inst.instance_name
+
+  // Fase 6.2.1 do plano Anti-ban v3: freio server-side pra reconexão — hoje
+  // o único freio era `isPending` no cliente (contornável). Escopado por
+  // instância, não por org: um usuário clicando "gerar novo QR" repetido na
+  // MESMA instância é o padrão de abuso, não abrir várias instâncias.
+  const { data: connectRateOk } = await supabase.rpc('check_rate_limit', {
+    p_key: `wa_connect:${dbInstanceId}`,
+    p_max: 10,
+    p_window_seconds: 300,
+  })
+  if (!connectRateOk) {
+    return new Response(JSON.stringify({ error: 'Muitas tentativas de conexão — aguarde alguns minutos e tente novamente.' }), {
+      status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 
   // Pré-check: a instância já existe no Evolution? (caso de "Reconectar"
   // após queda de sessão — a instância continua lá, só desconectada).

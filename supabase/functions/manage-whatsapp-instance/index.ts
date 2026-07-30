@@ -105,6 +105,25 @@ Deno.serve(async (req) => {
   const evoUrl = validateEvoUrl(inst.evolution_url || EVO_URL)
   const apiKey = inst.evolution_key || EVO_KEY
 
+  // Fase 6.2.1 do plano Anti-ban v3: freio server-side pra restart/logout —
+  // hoje só existia `isPending` no cliente (~40/min, contornável). Ciclos de
+  // reconexão em loop são a maior alavanca de infra pra restrição de conta
+  // documentada na pesquisa (Fase 6.4 do plano) — 3.500 ciclos em ~3h
+  // resultaram em restrição de 72h num caso real. `connectionState`/`delete`
+  // ficam de fora: leitura pura e ação terminal, não rotatividade de sessão.
+  if (action === 'restart' || action === 'logout') {
+    const { data: rateOk } = await supabase.rpc('check_rate_limit', {
+      p_key: `wa_${action}:${instance_id}`,
+      p_max: 5,
+      p_window_seconds: 300,
+    })
+    if (!rateOk) {
+      return new Response(JSON.stringify({ error: `Muitas tentativas de ${action === 'restart' ? 'reiniciar' : 'desconectar'} — aguarde alguns minutos.` }), {
+        status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+  }
+
   try {
     switch (action) {
       // ─── DELETE — apaga da Evolution API e do banco ───────────────────────
