@@ -1,0 +1,55 @@
+// Fase 5.4 do plano original (destravado 2026-07-30): Landing.tsx e Billing.tsx
+// mantinham DUAS tabelas comparativas de plano separadas (`tableFeatures` e
+// `tableRows`) — mesma estrutura, dados digitados à mão duas vezes. Já tinham
+// divergido de verdade antes desta correção: Billing.tsx não tinha NENHUMA
+// linha sobre "Mensagens com botões" (a feature existe pra Starter/Pro/
+// Business desde a Fase 5.3/migration 319, mas o comparativo do Billing
+// nunca foi atualizado pra mencionar); Landing.tsx não tinha a linha
+// "Onboarding dedicado" (só Business). Fonte única aqui — os dois arquivos
+// importam o mesmo array, então uma mudança de plano nunca mais diverge
+// entre as duas telas.
+//
+// Escopo desta consolidação: as DUAS TABELAS comparativas (mesma forma nos
+// dois arquivos, risco baixo de unificar). As listas de bullets dos CARDS de
+// plano (Landing `plans[].features` e Billing `plans[].features`) continuam
+// separadas — têm formas diferentes (ícone + destaques curados em ordem
+// específica vs. texto+included simples) e consolidá-las exigiria um
+// redesenho maior, fora do escopo de "parar de divergir no que já existe".
+
+export type PlanFeatureValue = string | boolean
+
+export interface PlanFeatureRow {
+  label: string
+  basico: PlanFeatureValue
+  inicial: PlanFeatureValue
+  pro: PlanFeatureValue
+  business: PlanFeatureValue
+}
+
+export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
+  { label: 'Leads capturados/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: '15.000 (ajustável)' },
+  { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
+  { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
+  { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
+  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5' },
+  { label: 'Aquecimento automático do número', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Campanhas de WhatsApp/mês', basico: '—', inicial: '50', pro: '150', business: '250' },
+  { label: 'Campanhas para grupos de WhatsApp', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Mensagens com botões no WhatsApp (após aquecimento)', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
+  { label: 'Créditos de IA por semana (cota compartilhada)', basico: '—', inicial: '100', pro: '500', business: '5.000' },
+  { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Transcrição de áudio (WhatsApp)', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Campanhas de e-mail', basico: 'Ilimitadas', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
+  { label: 'Formulários de captura', basico: '1', inicial: '5', pro: '25', business: 'Ilimitados' },
+  { label: 'Smart Lists (segmentos)', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Pipeline Kanban', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Export CSV de leads', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Agendamento de campanhas', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Gerar mensagens com IA', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Analytics', basico: true, inicial: true, pro: true, business: true },
+  { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
+  { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
+  { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
+]

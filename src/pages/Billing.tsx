@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useOrg, STORAGE_CAP_LIMITS } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
 import { IntegrationHub } from '@/components/fx/IntegrationHub'
+import { PLAN_FEATURE_MATRIX } from '@/lib/planFeatures'
 import {
   Check,
   Crown,
@@ -36,6 +37,7 @@ import {
   Lock,
   ChatsCircle,
   Database,
+  CursorClick,
 } from '@phosphor-icons/react'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -148,6 +150,7 @@ const plans: Plan[] = [
       { icon: WhatsappLogo, text: '1 conexão WhatsApp' },
       { icon: MegaphoneSimple, text: '50 campanhas de WhatsApp/mês' },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
+      { icon: CursorClick, text: 'Mensagens com botões no WhatsApp (após aquecimento)' },
       { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
       { icon: Sparkle, text: '100 créditos de IA por semana (qualificação, gerar mensagem e transcrição compartilham a mesma cota)' },
       { icon: Sparkle, text: 'IA qualifica leads no WhatsApp automaticamente' },
@@ -190,6 +193,7 @@ const plans: Plan[] = [
       { icon: WhatsappLogo, text: '3 conexões WhatsApp' },
       { icon: MegaphoneSimple, text: '150 campanhas de WhatsApp/mês' },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
+      { icon: CursorClick, text: 'Mensagens com botões no WhatsApp (após aquecimento)' },
       { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: CalendarBlank, text: 'Agendamento de campanhas' },
@@ -221,6 +225,7 @@ const plans: Plan[] = [
       { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
       { icon: MegaphoneSimple, text: '250 campanhas de WhatsApp/mês' },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
+      { icon: CursorClick, text: 'Mensagens com botões no WhatsApp (após aquecimento)' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
       { icon: FileText, text: 'Formulários de captura ilimitados' },
       { icon: FunnelSimple, text: 'Smart Lists (segmentos dinâmicos)' },
@@ -237,32 +242,10 @@ const plans: Plan[] = [
   },
 ]
 
-const tableRows = [
-  { label: 'Leads/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: '15.000 (ajustável)' },
-  { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
-  { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
-  { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
-  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5' },
-  { label: 'Aquecimento automático do número', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Campanhas de WhatsApp/mês', basico: '—', inicial: '50', pro: '150', business: '250' },
-  { label: 'Campanhas para grupos de WhatsApp', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
-  { label: 'Créditos de IA por semana (cota compartilhada)', basico: '—', inicial: '100', pro: '500', business: '5.000' },
-  { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Transcrição de áudio (WhatsApp)', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Campanhas de e-mail', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Export CSV de leads', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Formulários de captura', basico: '1', inicial: '5', pro: '25', business: 'Ilimitados' },
-  { label: 'Smart Lists (segmentos)', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Pipeline Kanban', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Agendamento de campanhas', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Gerar mensagens com IA', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Analytics', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
-  { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
-  { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
-]
+// Fase 5.4 do plano original: fonte única compartilhada com Landing.tsx —
+// era duplicado como `tableRows` aqui e `tableFeatures` lá, e já tinham
+// divergido de verdade (faltava a linha "Mensagens com botões" aqui).
+const tableRows = PLAN_FEATURE_MATRIX
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 // redirectToCheckout: usado APENAS para novos assinantes (sem assinatura ativa).

@@ -497,7 +497,7 @@ Deno.serve(async (req) => {
   const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
 
   // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
-  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null } | null
+  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null } | null
   if (!isMultiInstanceMode && (!instance || instance.status !== 'connected')) {
     return new Response(JSON.stringify({ error: 'Instância WhatsApp não está conectada' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -549,7 +549,9 @@ Deno.serve(async (req) => {
   const chipInteractiveGateLegacy = campaignInteractive
     ? evaluateInteractiveGate(instance?.connected_at ?? null)
     : null
-  let legacyConsecDegradations = 0
+  // Fase 6.1 do plano original: mesma correção do modo multi-instância acima —
+  // inicializa do valor persistido (migration 338) em vez de sempre 0.
+  let legacyConsecDegradations = instance?.interactive_consec_degradations ?? 0
 
   // ─── Check de warmup por instância (multi-campanha) ──────────────────────
   // Se warmup ativo, soma o sent_today de todas as outras campanhas ativas na
@@ -841,7 +843,13 @@ Deno.serve(async (req) => {
       const chipInteractiveGate = campaignInteractive
         ? evaluateInteractiveGate(instData.connected_at)
         : null
-      let instConsecDegradations = 0
+      // Fase 6.1 do plano original: com batchSize=1 (todo tier), esta variável
+      // zerada a cada invocação nunca ultrapassava 1 (o loop abaixo só roda 1x
+      // por invocação) — o circuit-breaker de 3 degradações consecutivas era
+      // estruturalmente inatingível. Inicializa do valor persistido
+      // (whatsapp_instances.interactive_consec_degradations, migration 338)
+      // em vez de sempre 0, e é regravado após cada tentativa (abaixo).
+      let instConsecDegradations = (instData.interactive_consec_degradations as number | null) ?? 0
 
       // Verificar sent_today desta instância em outras campanhas
       const { data: instSentOthers } = await supabase.rpc('get_instance_sent_today', {
@@ -954,6 +962,13 @@ Deno.serve(async (req) => {
               body: `A instância "${instName}" está com sessão "${state}". Reconecte em "Conexões".`,
               type: 'error',
               link: `/campaigns/${campaign_id}`,
+            })
+            // Fase 9 da auditoria: este `continue` pula ANTES do loop de
+            // recipients — o release pós-loop (mais abaixo, linha ~1417) nunca
+            // roda pra este caminho, então os slots reservados via
+            // claim_campaign_recipients ficavam presos até virarem stall.
+            await supabase.rpc('release_campaign_quota', {
+              p_instance_id: config.instance_id, p_today: today, p_slots: claimedIdsMulti.length,
             })
             continue
           }
@@ -1244,6 +1259,14 @@ Deno.serve(async (req) => {
             if (instConsecDegradations === INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
               console.warn(`[interactive] circuit breaker aberto — instance=${config.instance_id} campaign=${campaign_id} (${instConsecDegradations} degradações consecutivas, parando de tentar interativa neste lote)`)
             }
+            // Fase 6.1: persiste pra sobreviver à próxima invocação (batchSize=1
+            // faz cada mensagem rodar numa invocação nova) — sem isso o
+            // circuit-breaker acima nunca dispara de verdade.
+            const { error: degradPersistErr } = await supabase
+              .from('whatsapp_instances')
+              .update({ interactive_consec_degradations: instConsecDegradations })
+              .eq('id', config.instance_id)
+            if (degradPersistErr) console.error('[interactive] falha ao persistir interactive_consec_degradations:', degradPersistErr.message)
           } else {
             // BUG REAL confirmado em produção (2026-07-27): a Evolution retorna
             // sucesso pro envio de botões/lista/etc. num JID de grupo, mas o
@@ -2049,6 +2072,15 @@ Deno.serve(async (req) => {
         if (legacyConsecDegradations === INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
           console.warn(`[interactive] circuit breaker aberto — instance=${instance?.id} campaign=${campaign_id} (${legacyConsecDegradations} degradações consecutivas, parando de tentar interativa neste lote)`)
         }
+        // Fase 6.1: persiste pra sobreviver à próxima invocação (mesmo motivo
+        // do modo multi-instância acima).
+        if (instance?.id) {
+          const { error: degradPersistErrLegacy } = await supabase
+            .from('whatsapp_instances')
+            .update({ interactive_consec_degradations: legacyConsecDegradations })
+            .eq('id', instance.id)
+          if (degradPersistErrLegacy) console.error('[interactive] falha ao persistir interactive_consec_degradations:', degradPersistErrLegacy.message)
+        }
       } else {
         // Mesma correção do modo multi-instância (ver comentário lá): grupo
         // nunca tenta a interativa real (Evolution "sucede" mas o WhatsApp
@@ -2247,28 +2279,50 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Alerta de alta taxa de falhas: ≥50% do lote falhou com mínimo de 5 falhas.
-  // Não dispara se o circuit-breaker já ativou nesta invocação (notificação mais
-  // específica já foi enviada). Evita spam: só alerta uma vez por hora por campanha.
-  const batchTotalWa = sent + failed
-  if (failed >= 5 && batchTotalWa > 0 && failed / batchTotalWa >= 0.5 && consecFailures < CIRCUIT_BREAKER_THRESHOLD) {
-    const oneHourAgo = new Date(Date.now() - 60 * 60_000).toISOString()
-    const { count: recentWaAlert } = await supabase
-      .from('notifications')
-      .select('*', { count: 'exact', head: true })
-      .eq('org_id', campaign.org_id)
-      .eq('link', `/campaigns/${campaign_id}`)
-      .like('title', '%alta taxa%')
-      .gte('created_at', oneHourAgo)
-    if (!recentWaAlert) {
-      const failPct = Math.round((failed / batchTotalWa) * 100)
-      await supabase.from('notifications').insert({
-        org_id: campaign.org_id,
-        title: `Alta taxa de falhas — campanha "${campaign.name}"`,
-        body: `${failPct}% das mensagens neste lote falharam (${failed} de ${batchTotalWa}). Verifique o número de WhatsApp em Conexões.`,
-        type: 'warning',
-        link: `/campaigns/${campaign_id}`,
-      })
+  // Fase 6.1 do plano original: o alerta antigo usava sent/failed locais
+  // (resetados a cada invocação) — com batchSize=1 em todo tier, batchTotalWa
+  // nunca passava de 1, então "failed >= 5" era estruturalmente inatingível.
+  // Substituído por janela deslizante consultada no banco (mesmo padrão já
+  // validado pela sentinela anti-shadow-ban, Fase 2.4) — funciona
+  // independente de quantas mensagens uma única invocação processa.
+  // campaign_id sozinho já escopa a 1 instância no modo legado (diferente do
+  // multi-instância, onde campaign_recipients.whatsapp_instance_id não é
+  // confiavelmente populado pra todo recipient — migration 326 documentou
+  // isso pro caso de grupo; não estendido ao modo multi por essa incerteza).
+  if (!consecFailures || consecFailures < CIRCUIT_BREAKER_THRESHOLD) {
+    const FAILURE_ALERT_WINDOW = 20
+    const FAILURE_ALERT_MIN_SAMPLE = 5
+    const { data: recentAttemptsWa } = await supabase
+      .from('campaign_recipients')
+      .select('status')
+      .eq('campaign_id', campaign_id)
+      .in('status', ['enviado', 'abriu', 'clicou', 'falhou'])
+      .order('attempted_at', { ascending: false })
+      .limit(FAILURE_ALERT_WINDOW)
+    const sampleWa = recentAttemptsWa?.length ?? 0
+    if (sampleWa >= FAILURE_ALERT_MIN_SAMPLE) {
+      const failedInWindowWa = (recentAttemptsWa as { status: string }[]).filter(r => r.status === 'falhou').length
+      const failRateWa = failedInWindowWa / sampleWa
+      if (failRateWa >= 0.5) {
+        const oneHourAgo = new Date(Date.now() - 60 * 60_000).toISOString()
+        const { count: recentWaAlert } = await supabase
+          .from('notifications')
+          .select('*', { count: 'exact', head: true })
+          .eq('org_id', campaign.org_id)
+          .eq('link', `/campaigns/${campaign_id}`)
+          .like('title', '%alta taxa%')
+          .gte('created_at', oneHourAgo)
+        if (!recentWaAlert) {
+          const failPct = Math.round(failRateWa * 100)
+          await supabase.from('notifications').insert({
+            org_id: campaign.org_id,
+            title: `Alta taxa de falhas — campanha "${campaign.name}"`,
+            body: `${failPct}% das últimas ${sampleWa} tentativas falharam (${failedInWindowWa} de ${sampleWa}). Verifique o número de WhatsApp em Conexões.`,
+            type: 'warning',
+            link: `/campaigns/${campaign_id}`,
+          })
+        }
+      }
     }
   }
 

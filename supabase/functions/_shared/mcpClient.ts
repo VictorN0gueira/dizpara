@@ -61,11 +61,21 @@ async function fetchOAuthAccessToken(auth: McpServerAuth): Promise<string> {
   })
   if (auth.oauthScope) params.set('scope', auth.oauthScope)
 
+  // Fase 7.2 da auditoria completa: sem redirect:'manual', um servidor OAuth
+  // malicioso podia responder um 3xx pra um IP privado/interno depois da
+  // validação de host em save-mcp-server já ter passado pra URL original —
+  // fetch seguiria o redirect automaticamente (SSRF via redirect). Com
+  // 'manual', a Deno fetch (spec-compliant) devolve type:'opaqueredirect'
+  // em vez de seguir — tratamos isso como erro, nunca seguimos redirect.
   const res = await fetch(auth.oauthTokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: params.toString(),
+    redirect: 'manual',
   })
+  if (res.type === 'opaqueredirect') {
+    throw new Error('Servidor OAuth tentou redirecionar a requisição — não permitido por segurança')
+  }
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
     throw new Error(`Erro ao obter access token OAuth: ${res.status} ${errBody.slice(0, 300)}`)
@@ -124,7 +134,14 @@ async function mcpRequest(
   const body: Record<string, unknown> = { jsonrpc: '2.0', method, params: params ?? {} }
   if (id !== null) body.id = id
 
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
+  // Fase 7.2 da auditoria completa: mesma proteção do fetch OAuth acima —
+  // sem redirect:'manual', o servidor MCP (URL validada em save-mcp-server)
+  // podia responder um 3xx pra host interno e a Edge Function seguiria,
+  // devolvendo a resposta desse host pro chamador (SSRF com leitura).
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'manual' })
+  if (res.type === 'opaqueredirect') {
+    throw new Error('Servidor MCP tentou redirecionar a requisição — não permitido por segurança')
+  }
   const returnedSessionId = res.headers.get('Mcp-Session-Id') ?? undefined
 
   if (id === null) {

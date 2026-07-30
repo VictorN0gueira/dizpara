@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_ERROR_MESSAGES } from '../_shared/subscription-guard.ts'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -580,6 +581,26 @@ Deno.serve(async (req: Request) => {
     if (!due?.length) {
       return new Response(JSON.stringify({ processed: 0 }), {
         headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Fase 9 da auditoria: cron roda a cada 30min processando só MAX_BATCH=3
+    // monitores por vez (144/dia) — se a base de monitores vencidos crescer
+    // além disso, next_scan_at atrasa indefinidamente sem nenhum sinal.
+    // Reporta ao Sentry (canal de observabilidade da Fase 8) quando o total
+    // de vencidos passa de um múltiplo generoso do lote — nunca bloqueia o
+    // processamento normal, só avisa que o backlog está crescendo.
+    const BACKLOG_ALERT_THRESHOLD = MAX_BATCH * 10
+    const { count: totalDue } = await supabase
+      .from('radar_monitors')
+      .select('id', { count: 'exact', head: true })
+      .eq('active', true)
+      .eq('scanning', false)
+      .lte('next_scan_at', nowIso)
+    if ((totalDue ?? 0) > BACKLOG_ALERT_THRESHOLD) {
+      await reportToSentry(new Error(`Radar: backlog de monitores vencidos (${totalDue} > ${BACKLOG_ALERT_THRESHOLD})`), {
+        functionName: 'run-radar-scans',
+        extra: { totalDue, maxBatch: MAX_BATCH },
       })
     }
 

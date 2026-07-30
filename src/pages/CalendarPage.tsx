@@ -356,11 +356,18 @@ export default function CalendarPage() {
         )
       })
       .on('postgres_changes', {
+        // Fase 9 da auditoria: filtrava só por recipient_type=eq.wa_group, sem
+        // org_id (a coluna não existia — migration 336 adicionou). Sem filtro
+        // de org, o cliente recebia via WebSocket eventos de QUALQUER org da
+        // plataforma. Realtime só aceita 1 condição de filtro por assinatura,
+        // então filtramos por org_id (como os outros listeners deste efeito)
+        // e checamos recipient_type dentro do callback.
         event: 'INSERT',
         schema: 'public',
         table: 'campaign_recipients',
-        filter: 'recipient_type=eq.wa_group',
-      }, () => {
+        filter: `org_id=eq.${org.id}`,
+      }, (payload) => {
+        if ((payload.new as { recipient_type?: string }).recipient_type !== 'wa_group') return
         // Recipient de grupo novo — reconsulta o Set de IDs pra atualizar o badge
         qc.invalidateQueries({ queryKey: ['campaigns-calendar-group-flags', org.id] })
       })

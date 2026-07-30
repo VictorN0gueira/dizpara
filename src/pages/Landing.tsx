@@ -80,6 +80,7 @@ import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
 import { useMeta } from '@/hooks/useMeta'
 import { MouseGlow } from '@/components/fx/MouseGlow'
+import { PLAN_FEATURE_MATRIX } from '@/lib/planFeatures'
 // Animações decorativas abaixo da dobra — lazy para tirar framer-motion e
 // @dnd-kit do bundle de entrada. Sem isso, /auth (e o 1º paint da landing)
 // baixavam ~184kb de @dnd-kit sem necessidade. Carregam sob demanda ao rolar.
@@ -355,32 +356,10 @@ const plans = [
   },
 ]
 
-const tableFeatures = [
-  { label: 'Leads capturados/mês', basico: '200', inicial: '450', pro: '1.300', business: '15.000 (ajustável)' },
-  { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
-  { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
-  { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
-  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5' },
-  { label: 'Aquecimento automático do número', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Campanhas de WhatsApp/mês', basico: '—', inicial: '50', pro: '150', business: '250' },
-  { label: 'Campanhas para grupos de WhatsApp', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Mensagens com botões no WhatsApp (após aquecimento)', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob demanda' },
-  { label: 'Créditos de IA por semana (cota compartilhada)', basico: '—', inicial: '100', pro: '500', business: '5.000' },
-  { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Transcrição de áudio (WhatsApp)', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Campanhas de e-mail', basico: 'Ilimitadas', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
-  { label: 'Formulários de captura', basico: '1', inicial: '5', pro: '25', business: 'Ilimitados' },
-  { label: 'Smart Lists (segmentos)', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Pipeline Kanban', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Export CSV de leads', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Agendamento de campanhas', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Gerar mensagens com IA', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Analytics', basico: true, inicial: true, pro: true, business: true },
-  { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
-  { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
-]
+// Fase 5.4 do plano original: fonte única compartilhada com Billing.tsx —
+// era duplicado como `tableFeatures` aqui e `tableRows` lá, e já tinham
+// divergido de verdade (Billing não mencionava "Mensagens com botões").
+const tableFeatures = PLAN_FEATURE_MATRIX
 
 const testimonials = [
   {

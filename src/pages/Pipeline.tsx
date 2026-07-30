@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { CustomSelect, type SelectOption } from '@/components/ui/custom-select'
 import { KanbanBoard, type PipelineStage } from '@/components/features/pipeline/KanbanBoard'
+import { DEFAULT_PIPELINE_STAGES } from '@/components/features/pipeline/pipelineDefaults'
 import { PipelineStagesSheet } from '@/components/features/pipeline/PipelineStagesSheet'
 import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
 import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
@@ -23,12 +24,7 @@ import { fetchAllOrgTags } from '@/lib/tags'
 import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
 import { invalidateLeads } from '@/lib/invalidate'
 
-const DEFAULT_STAGES: PipelineStage[] = [
-  { status: 'novo',       label: 'Novo',       color: '#09C0E0', position: 0 },
-  { status: 'em_contato', label: 'Em Contato', color: '#008BFE', position: 1 },
-  { status: 'qualificado', label: 'Qualificado', color: '#22c55e', position: 2 },
-  { status: 'descartado', label: 'Descartado', color: '#a1a1aa', position: 3 },
-]
+const DEFAULT_STAGES = DEFAULT_PIPELINE_STAGES
 
 const SCORE_OPTIONS: SelectOption[] = [
   { value: '0',  label: 'Score: todos' },

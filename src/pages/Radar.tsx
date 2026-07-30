@@ -515,7 +515,19 @@ export default function RadarPage() {
           ? `${n} novo${n > 1 ? 's' : ''} negócio${n > 1 ? 's' : ''} encontrado${n > 1 ? 's' : ''}!`
           : 'Varredura concluída — nenhum negócio novo.')
       } else if (result.status === 'paused') {
-        toast.warning(result.reason === 'no_quota' ? 'Cota de leads esgotada — compre um pacote extra pra continuar.' : `Varredura pausada: ${result.reason}`)
+        // Fase 9 da auditoria: `${result.reason}` interpolava direto no toast —
+        // pra 'subscription:payment_overdue' (e outros códigos técnicos vindos
+        // do backend) vazava texto interno pro usuário final. Mapeia pra
+        // mensagens amigáveis conhecidas; qualquer código não mapeado cai num
+        // texto genérico seguro, nunca o valor cru.
+        const PAUSED_REASON_MESSAGES: Record<string, string> = {
+          no_quota: 'Cota de leads esgotada — compre um pacote extra pra continuar.',
+          monthly_cap_reached: 'Este monitor atingiu o teto mensal configurado.',
+        }
+        const friendly = result.reason?.startsWith('subscription:')
+          ? 'Assinatura irregular — verifique o pagamento em Configurações.'
+          : (result.reason ? PAUSED_REASON_MESSAGES[result.reason] : undefined)
+        toast.warning(friendly ?? 'Varredura pausada.')
       } else if (result.status === 'skipped') {
         toast.info('Esse monitor já está sendo varrido agora.')
       } else {
@@ -986,6 +998,12 @@ export default function RadarPage() {
                     Estimativa: até <strong className="text-foreground">{formEstimate}</strong> leads/mês
                     {formComboCount > 1 && ` (orçamento dividido entre ${formComboCount} combinações de nicho×cidade)`}. Consome da sua cota de leads normalmente.
                   </p>
+                  {formComboCount > maxPerScan && (
+                    <p className="text-[11px] text-amber-600">
+                      {formComboCount} combinações, mas o orçamento por varredura é {maxPerScan} — nem toda combinação é
+                      varrida a cada vez (revezamento entre elas ao longo do tempo). Aumente o máximo por varredura pra cobrir todas de uma vez.
+                    </p>
+                  )}
                 </div>
               </div>
 

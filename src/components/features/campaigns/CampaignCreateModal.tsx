@@ -434,6 +434,24 @@ export function CampaignCreateModal({
     enabled: !!org?.id && scheduleMode,
   })
 
+  // Fase 9 da auditoria: o aviso de opt-out (Fase 8.6, abaixo) só existia no
+  // modo "Leads" — nos modos Grupos/Smart List, os leads resolvidos vêm de
+  // fora do array `leads` carregado (pode passar de milhares), então usa a
+  // RPC get_at_risk_recipient_ids (via POST, sem risco de URL longa) em vez
+  // de reusar `displayLeads` como o modo Leads faz.
+  const { data: groupOrSmartListAtRiskIds = [] } = useQuery<string[]>({
+    queryKey: ['campaign-at-risk-recipients', channel, Array.from(selectedLeads).sort().join(',')],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_at_risk_recipient_ids' as never, {
+        p_lead_ids: Array.from(selectedLeads),
+        p_channel: channel,
+      } as never)
+      if (error) throw error
+      return (data ?? []) as unknown as string[]
+    },
+    enabled: recipientMode !== 'leads' && selectedLeads.size > 0,
+  })
+
   // Warmup state — derivado após watch e whatsappInstances estarem disponíveis
   const _watchedInstanceId = useWatch({ control, name: 'whatsapp_instance_id' })
   const _selectedInstanceId = _watchedInstanceId ?? ''
@@ -2702,6 +2720,29 @@ export function CampaignCreateModal({
                       </div>
                     )
                   })()}
+
+                  {/* Fase 9 da auditoria: mesmo aviso acima, mas pros modos Grupos/
+                      Smart List — via RPC (groupOrSmartListAtRiskIds), não os dados
+                      já carregados (que não cobrem leads fora do array `leads`). */}
+                  {recipientMode !== 'leads' && selectedLeads.size > 0 && groupOrSmartListAtRiskIds.length > 0 && (
+                    <div className="flex items-start gap-2 px-3 py-2 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/40 rounded-xl text-xs text-red-700 dark:text-red-400">
+                      <Warning size={14} className="mt-0.5 shrink-0" />
+                      <span className="flex-1">
+                        <strong>{groupOrSmartListAtRiskIds.length}</strong> de {selectedLeads.size} selecionados est{groupOrSmartListAtRiskIds.length > 1 ? 'ão' : 'á'} com
+                        {channel === 'email' ? ' opt-out de e-mail' : ' opt-out, pausados ou sem WhatsApp válido'} — enviar pra eles será bloqueado automaticamente no disparo.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const atRiskSet = new Set(groupOrSmartListAtRiskIds)
+                          setSelectedLeads(prev => new Set([...prev].filter(id => !atRiskSet.has(id))))
+                        }}
+                        className="font-semibold underline whitespace-nowrap flex-shrink-0"
+                      >
+                        Remover da seleção
+                      </button>
+                    </div>
+                  )}
 
                   {/* Visibilidade do cooldown anti-ban — avisa ANTES de disparar
                       quando leads selecionados já foram contatados hoje pela

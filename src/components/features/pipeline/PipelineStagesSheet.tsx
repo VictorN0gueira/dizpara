@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { supabase } from '@/lib/supabase'
 import type { LeadStatus } from '@/types/database'
 import type { PipelineStage } from './KanbanBoard'
+import { DEFAULT_PIPELINE_STAGES } from './pipelineDefaults'
 
 const PALETTE = [
   { color: '#09C0E0', label: 'Cyan' },
@@ -20,12 +21,7 @@ const PALETTE = [
   { color: '#a1a1aa', label: 'Zinc' },
 ]
 
-const DEFAULTS: PipelineStage[] = [
-  { status: 'novo',       label: 'Novo',       color: '#09C0E0', position: 0 },
-  { status: 'em_contato', label: 'Em Contato', color: '#008BFE', position: 1 },
-  { status: 'qualificado', label: 'Qualificado', color: '#22c55e', position: 2 },
-  { status: 'descartado', label: 'Descartado', color: '#a1a1aa', position: 3 },
-]
+const DEFAULTS = DEFAULT_PIPELINE_STAGES
 
 interface PipelineStagesSheetProps {
   open: boolean
