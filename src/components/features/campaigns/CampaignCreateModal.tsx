@@ -474,8 +474,13 @@ export function CampaignCreateModal({
   // ainda ter um passo de WhatsApp configurado — essa e a regra de "mesma
   // instância em todo passo, sem split" são validadas no goNext() do Step 1,
   // quando os passos já existem; aqui é só a decisão inicial de intenção.
-  const groupModeAvailable = canUseWhatsApp && (
-    isSequence || (channel === 'whatsapp' && campaignType === 'marketing' && instanceSplitEntries.length < 2)
+  // Bug real (relatado pelo usuário, 2026-07-30): a condição só exigia
+  // campaignType==='marketing' no ramo NÃO-sequência — em sequência, grupos
+  // ficavam disponíveis mesmo com objetivo "Prospecção" selecionado, violando
+  // a mesma regra de negócio documentada abaixo (grupo nunca vira lead/Kanban/
+  // qualificação por IA — Prospecção faz exatamente isso).
+  const groupModeAvailable = canUseWhatsApp && campaignType === 'marketing' && (
+    isSequence || (channel === 'whatsapp' && instanceSplitEntries.length < 2)
   )
   const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null)
     ? getWarmupState(selectedInstance.connected_at)
@@ -551,14 +556,18 @@ export function CampaignCreateModal({
   // nunca pode virar lead/Kanban/qualificação por IA (restrição de negócio).
   // Limpa a seleção se o usuário mudar de objetivo depois de já ter escolhido
   // grupos (Step 0 é decidido antes do Step 2, mas o usuário pode voltar).
+  // Bug real (relatado pelo usuário, 2026-07-30): a exceção "!isSequence"
+  // abaixo deixava a seleção de grupo intocada ao trocar pra Prospecção EM
+  // sequência — groupModeAvailable escondia o toggle, mas o estado ficava
+  // preso em memória (recipientMode ainda 'whatsapp_groups'), então a
+  // campanha continuava mirando grupos apesar do toggle sumir da tela.
+  // A regra vale igual pra sequência e não-sequência — sem exceção.
   useEffect(() => {
-    // campaignType é ignorado/irrelevante em sequência (campaign_type persiste
-    // sempre 'sequence') — não limpar a seleção de grupo por causa dele aqui.
-    if (!isSequence && campaignType !== 'marketing') {
+    if (campaignType !== 'marketing') {
       setSelectedWaGroups(new Map())
       setRecipientMode(prev => prev === 'whatsapp_groups' ? 'leads' : prev)
     }
-  }, [campaignType, isSequence])
+  }, [campaignType])
 
   // Auto-clamp de velocidade: functional update evita closure stale
   useEffect(() => {
@@ -1201,7 +1210,11 @@ export function CampaignCreateModal({
             status: 'pending' as import('@/types/database').CampaignStepStatus,
             media_url: stepMediaUrls[idx]?.url ?? s.media_url ?? null,
             media_type: stepMediaUrls[idx]?.type ?? s.media_type ?? null,
-            interactive: s.channel === 'whatsapp' ? normalizeForPersist(s.interactive ?? null) : null,
+            // Bug real (relatado pelo usuário, 2026-07-30): sem o check de
+            // recipientMode, um step com botões já configurados ANTES de
+            // ligar "Disparar para grupos" persistia esses dados mesmo com a
+            // UI escondida — mensagem interativa nunca renderiza em grupo.
+            interactive: (s.channel === 'whatsapp' && recipientMode !== 'whatsapp_groups') ? normalizeForPersist(s.interactive ?? null) : null,
           }))
 
           // Delete steps antigos e re-insere — limpo e simples para rascunho/pausada.
@@ -1329,7 +1342,11 @@ export function CampaignCreateModal({
             status: 'pending' as import('@/types/database').CampaignStepStatus,
             media_url: stepMediaUrls[stepIdx]?.url ?? null,
             media_type: stepMediaUrls[stepIdx]?.type ?? null,
-            interactive: s.channel === 'whatsapp' ? normalizeForPersist(s.interactive ?? null) : null,
+            // Bug real (relatado pelo usuário, 2026-07-30): sem o check de
+            // recipientMode, um step com botões já configurados ANTES de
+            // ligar "Disparar para grupos" persistia esses dados mesmo com a
+            // UI escondida — mensagem interativa nunca renderiza em grupo.
+            interactive: (s.channel === 'whatsapp' && recipientMode !== 'whatsapp_groups') ? normalizeForPersist(s.interactive ?? null) : null,
           }))
 
           const { data: insertedSteps, error: stepsErr } = await supabase
@@ -2166,8 +2183,13 @@ export function CampaignCreateModal({
                                simples, gateada pela flag da org (ver comentário em
                                interactiveAllowedForCampaignType acima) — sequência sempre
                                "permite" pelo tipo, então sem este check o composer de step
-                               nunca respeitava a flag de rollout. ── */}
-                          {seqStep.channel === 'whatsapp' && org?.interactive_messages_enabled === true && (() => {
+                               nunca respeitava a flag de rollout. Bug real (relatado pelo
+                               usuário, 2026-07-30): faltava o mesmo `recipientMode !==
+                               'whatsapp_groups'` que a versão não-sequência já tem (ver
+                               abaixo) — mensagens interativas NUNCA renderizam em grupo
+                               (limitação do WhatsApp), mas o composer oferecia mesmo assim
+                               quando "Disparar para grupos" estava ligado. ── */}
+                          {seqStep.channel === 'whatsapp' && org?.interactive_messages_enabled === true && recipientMode !== 'whatsapp_groups' && (() => {
                             const stepInstance = whatsappInstances?.find(i => i.id === seqStep.whatsapp_instance_id) ?? null
                             const stepGate = stepInstance?.connected_at
                               ? evaluateInteractiveGate(stepInstance.connected_at)
