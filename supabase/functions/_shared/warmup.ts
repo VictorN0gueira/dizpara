@@ -73,6 +73,17 @@ export function clampSpeed(requested: SpeedTier, ceiling: SpeedTier): SpeedTier 
   return SPEED_ORDER[Math.min(reqIdx, ceilIdx)]
 }
 
+/**
+ * Reduz `steps` degraus na escada de velocidade (rapido→medio→lento→muito_lento),
+ * nunca abaixo de muito_lento. Usado pelo freio de saúde (Fase 4 do plano
+ * Anti-ban v3, ver _shared/risk-profile.ts) — só backend, mesmo motivo de
+ * clampSpeed não ter espelho no frontend (não faz sentido no cliente).
+ */
+export function stepDownSpeed(tier: SpeedTier, steps: number): SpeedTier {
+  const idx = Math.max(0, SPEED_ORDER.indexOf(tier) - steps)
+  return SPEED_ORDER[idx]
+}
+
 // Dia em que o número deixa de estar em aquecimento (dia 11), como data
 // absoluta. Fonte única pra qualquer gate que precise de "libera em tal data"
 // (ex.: interactive-gate.ts) — nunca recalcular "+N dias" ad-hoc.

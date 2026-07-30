@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError } from '../_shared/send-errors.ts'
-import { getWarmupState, clampSpeed } from '../_shared/warmup.ts'
+import { getWarmupState, clampSpeed, stepDownSpeed } from '../_shared/warmup.ts'
+import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from '../_shared/risk-profile.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
@@ -497,7 +498,7 @@ Deno.serve(async (req) => {
   const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
 
   // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
-  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null } | null
+  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null } | null
   if (!isMultiInstanceMode && (!instance || instance.status !== 'connected')) {
     return new Response(JSON.stringify({ error: 'Instância WhatsApp não está conectada' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -533,13 +534,44 @@ Deno.serve(async (req) => {
   // O cronograma sobe ao longo de ~2 semanas (ver _shared/warmup.ts).
   const warmup = getWarmupState(instance?.connected_at ?? null)
   // Velocidade efetiva: nunca mais rápida que o teto do warm-up.
-  const sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
-  const speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
+  let sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
+  let speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
   // Jitter ±10% no teto diário do warm-up: evita que o mesmo número dispare
   // sempre o mesmo volume redondo todo dia (padrão detectável de anti-spam).
-  const jitteredMaxPerDay = Number.isFinite(warmup.maxPerDay)
+  let jitteredMaxPerDay = Number.isFinite(warmup.maxPerDay)
     ? jitterDailyCap(warmup.maxPerDay, instance?.id ?? campaign_id, today)
     : warmup.maxPerDay
+
+  // ─── Freio automático pela saúde (Fase 4 do plano Anti-ban v3) ────────────
+  // Reduz velocidade e teto quando a nota de saúde cai — NUNCA pausa. 'livre'
+  // desliga esta trava (Fase 3.4). Recalculado a cada envio a partir do
+  // estado atual; throttle_reason/until só existem pro painel (Fase 8)
+  // explicar — não são lidos de volta aqui.
+  if (instance) {
+    const riskProfile: RiskProfile = isRiskProfile(instance.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
+    if (!isUnrestricted(riskProfile)) {
+      const { data: healthRaw } = await supabase.rpc('get_instance_health', {
+        p_instance_id: instance.id,
+        p_org_id: campaign.org_id,
+      })
+      const score = (healthRaw as { score?: number } | null)?.score
+      const throttle = typeof score === 'number' ? getHealthThrottle(riskProfile, score) : null
+      if (throttle) {
+        sendSpeed = stepDownSpeed(sendSpeed, throttle.speedStepDown) as SendSpeed
+        speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
+        if (Number.isFinite(jitteredMaxPerDay)) {
+          jitteredMaxPerDay = Math.max(1, Math.floor(jitteredMaxPerDay * throttle.capMultiplier))
+        }
+      }
+      const newThrottleReason = throttle?.label ?? null
+      if (instance.throttle_reason !== newThrottleReason) {
+        await supabase.from('whatsapp_instances').update({
+          throttle_reason: newThrottleReason,
+          throttle_until: throttle ? new Date(Date.now() + 7 * 86_400_000).toISOString() : null,
+        }).eq('id', instance.id)
+      }
+    }
+  }
 
   // Gate de interativa POR CHIP (Fase 7), modo single-instance/legado. Em modo
   // multi-instância `instance` é null por design (achado #5 do plano) — este
@@ -823,7 +855,7 @@ Deno.serve(async (req) => {
 
       // Verificar warmup desta instância (mesmo contrato que modo legado)
       const warmupInst = getWarmupState(instData.connected_at)
-      const jitteredInstMaxPerDay = Number.isFinite(warmupInst.maxPerDay)
+      let jitteredInstMaxPerDay = Number.isFinite(warmupInst.maxPerDay)
         ? jitterDailyCap(warmupInst.maxPerDay, config.instance_id, today)
         : warmupInst.maxPerDay
 
@@ -833,8 +865,34 @@ Deno.serve(async (req) => {
       // modo multi), que trata TODO chip como dia 1 de aquecimento e força
       // 'lento' sempre. Recalculado aqui com o connected_at real desta
       // instância, igual já é feito para o teto diário (jitteredInstMaxPerDay).
-      const sendSpeedInst: SendSpeed = clampSpeed(requestedSpeed, warmupInst.maxSpeed) as SendSpeed
-      const speedCfgInst = SPEED_CONFIG[sendSpeedInst] ?? SPEED_CONFIG.medio
+      let sendSpeedInst: SendSpeed = clampSpeed(requestedSpeed, warmupInst.maxSpeed) as SendSpeed
+      let speedCfgInst = SPEED_CONFIG[sendSpeedInst] ?? SPEED_CONFIG.medio
+
+      // Freio automático pela saúde (Fase 4 do plano Anti-ban v3) — mesma
+      // lógica do modo legado acima, por chip. 'livre' desliga (Fase 3.4).
+      const riskProfileInst: RiskProfile = isRiskProfile(instData.risk_profile) ? instData.risk_profile : DEFAULT_RISK_PROFILE
+      if (!isUnrestricted(riskProfileInst)) {
+        const { data: healthRawInst } = await supabase.rpc('get_instance_health', {
+          p_instance_id: config.instance_id,
+          p_org_id: campaign.org_id,
+        })
+        const scoreInst = (healthRawInst as { score?: number } | null)?.score
+        const throttleInst = typeof scoreInst === 'number' ? getHealthThrottle(riskProfileInst, scoreInst) : null
+        if (throttleInst) {
+          sendSpeedInst = stepDownSpeed(sendSpeedInst, throttleInst.speedStepDown) as SendSpeed
+          speedCfgInst = SPEED_CONFIG[sendSpeedInst] ?? SPEED_CONFIG.medio
+          if (Number.isFinite(jitteredInstMaxPerDay)) {
+            jitteredInstMaxPerDay = Math.max(1, Math.floor(jitteredInstMaxPerDay * throttleInst.capMultiplier))
+          }
+        }
+        const newThrottleReasonInst = throttleInst?.label ?? null
+        if ((instData.throttle_reason ?? null) !== newThrottleReasonInst) {
+          await supabase.from('whatsapp_instances').update({
+            throttle_reason: newThrottleReasonInst,
+            throttle_until: throttleInst ? new Date(Date.now() + 7 * 86_400_000).toISOString() : null,
+          }).eq('id', config.instance_id)
+        }
+      }
 
       // Gate de interativa POR CHIP (Fase 7) — nunca usa o `warmup` calculado
       // fora do loop (getWarmupState(null) no modo multi-instância, achado #5
