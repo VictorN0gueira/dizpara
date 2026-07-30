@@ -602,6 +602,12 @@ Deno.serve(async (req) => {
           throttle_reason: newThrottleReason,
           throttle_until: throttle ? new Date(Date.now() + 7 * 86_400_000).toISOString() : null,
         }).eq('id', instance.id)
+        // Fase 7 do plano Anti-ban v3 — linha do tempo do chip.
+        supabase.rpc('log_wa_instance_event', {
+          p_org_id: campaign.org_id, p_instance_id: instance.id,
+          p_event_type: newThrottleReason ? 'health_throttle_applied' : 'health_throttle_cleared',
+          p_detail: { reason: newThrottleReason },
+        }).then(() => {}, (e: unknown) => console.error('[antiban] log_wa_instance_event falhou:', e))
       }
     }
   }
@@ -967,6 +973,12 @@ Deno.serve(async (req) => {
             throttle_reason: newThrottleReasonInst,
             throttle_until: throttleInst ? new Date(Date.now() + 7 * 86_400_000).toISOString() : null,
           }).eq('id', config.instance_id)
+          // Fase 7 do plano Anti-ban v3 — linha do tempo do chip.
+          supabase.rpc('log_wa_instance_event', {
+            p_org_id: campaign.org_id, p_instance_id: config.instance_id,
+            p_event_type: newThrottleReasonInst ? 'health_throttle_applied' : 'health_throttle_cleared',
+            p_detail: { reason: newThrottleReasonInst },
+          }).then(() => {}, (e: unknown) => console.error('[antiban] log_wa_instance_event falhou:', e))
         }
       }
 

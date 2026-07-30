@@ -733,6 +733,16 @@ async function handleConnectionUpdate(
     .update(update)
     .eq('id', instanceId)
 
+  // Fase 7 do plano Anti-ban v3 — linha do tempo do chip. Só em transição
+  // real de status (evita ruído se a Evolution reenviar o mesmo evento).
+  if (inst && inst.status !== newStatus) {
+    supabase.rpc('log_wa_instance_event', {
+      p_org_id: inst.org_id, p_instance_id: instanceId,
+      p_event_type: newStatus === 'connected' ? 'connection_established' : newStatus === 'disconnected' ? 'connection_lost' : 'connection_state_changed',
+      p_detail: { from: inst.status, to: newStatus, evolution_state: state },
+    }).then(() => {}, (e: unknown) => console.error('[antiban] log_wa_instance_event falhou:', e))
+  }
+
   // Notifica o usuário só na transição PARA desconectado (evita spam se o
   // mesmo evento chegar mais de uma vez) — antes a queda era silenciosa até
   // o usuário abrir Conexões ou disparar uma campanha.
