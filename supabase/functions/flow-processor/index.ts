@@ -698,7 +698,19 @@ async function traverseGraph(
   depth: number,
   visitedPath: Set<string> = new Set(),
 ) {
-  if (depth > 10) return
+  // Fase 9 da auditoria: profundidade excessiva cortava o ramo em silêncio
+  // total — a run terminava como 'success' mesmo com um ramo abandonado, sem
+  // nenhum sinal de que algo foi truncado. Logado (não bloqueia a run) pra
+  // dar visibilidade quando um fluxo com problema estrutural roda. NÃO
+  // logamos o corte por `visitedPath.has` abaixo: esse branch dispara em todo
+  // fan-in normal (IF/Switch convergindo pro mesmo nó — o comportamento
+  // correto, intencional) tanto quanto num ciclo real, e não há como
+  // distinguir os dois casos aqui — logar geraria ruído constante pro caso
+  // comum sem sinalizar de fato o caso raro.
+  if (depth > 10) {
+    console.warn(`[flow-processor] flow=${flowId} nó ${currentNodeId} cortado por profundidade excessiva (depth>10) — grafo provavelmente tem um loop não intencional`)
+    return
+  }
   if (visitedPath.has(currentNodeId)) return
   visitedPath.add(currentNodeId)
 
@@ -1526,13 +1538,25 @@ function evaluateIfNode(node: FlowNode, lead: Lead): boolean {
 
   const actual = getLeadFieldValue(lead, field)
 
+  // Fase 9 da auditoria: campo ausente/não-numérico numa comparação gt/gte/
+  // lt/lte virava NaN > Number(value) === false, silenciosamente — o fluxo
+  // seguia pelo ramo "não" sem nenhum log indicando que o campo não resolveu
+  // (diferente de um "não" legítimo por valor real menor). Loga só nos 4
+  // operadores numéricos — eq/neq/contains lidam com string por design,
+  // NaN ali não é sinal de nada errado.
+  const isNumericOp = operator === 'gt' || operator === 'gte' || operator === 'lt' || operator === 'lte'
+  const actualNum = isNumericOp ? Number(actual) : NaN
+  if (isNumericOp && Number.isNaN(actualNum)) {
+    console.warn(`[flow-processor] IF node ${node.id}: campo "${field}" não resolveu pra um número (valor: ${JSON.stringify(actual)}) — comparação "${operator}" caiu no fallback "não"`)
+  }
+
   switch (operator) {
     case 'eq': return String(actual) === String(value)
     case 'neq': return String(actual) !== String(value)
-    case 'gt': return Number(actual) > Number(value)
-    case 'gte': return Number(actual) >= Number(value)
-    case 'lt': return Number(actual) < Number(value)
-    case 'lte': return Number(actual) <= Number(value)
+    case 'gt': return actualNum > Number(value)
+    case 'gte': return actualNum >= Number(value)
+    case 'lt': return actualNum < Number(value)
+    case 'lte': return actualNum <= Number(value)
     case 'contains':
       return Array.isArray(actual) ? actual.includes(value) : String(actual).includes(String(value))
     case 'not_contains':

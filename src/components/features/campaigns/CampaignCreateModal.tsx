@@ -3013,11 +3013,30 @@ export function CampaignCreateModal({
                                     </p>
                                   )}
                                 </div>
-                                {group.is_announce && (
-                                  <span className="inline-flex items-center gap-1 self-start text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 flex-shrink-0">
-                                    <MegaphoneSimple size={11} weight="fill" /> Somente admins
-                                  </span>
-                                )}
+                                {group.is_announce && (() => {
+                                  // Fase 9 da auditoria: o badge só informava que o grupo é
+                                  // "somente admins" (announce), sem checar se o NÚMERO
+                                  // CONECTADO de fato é admin desse grupo — sincronizamos
+                                  // group.admins via Evolution API, então dá pra comparar.
+                                  // Sem isso, o usuário só descobre que o envio vai falhar
+                                  // depois de disparar a campanha.
+                                  const connectedPhone = whatsappInstances?.find(i => i.id === groupsInstanceId)?.phone_number
+                                  const isConnectedAdmin = connectedPhone
+                                    ? group.admins.some(a => a.jid.split('@')[0] === connectedPhone)
+                                    : null
+                                  return isConnectedAdmin === false ? (
+                                    <span
+                                      title="O número conectado não é admin deste grupo — o envio vai falhar"
+                                      className="inline-flex items-center gap-1 self-start text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded-full bg-destructive/10 text-destructive flex-shrink-0"
+                                    >
+                                      <MegaphoneSimple size={11} weight="fill" /> Você não é admin
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 self-start text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 flex-shrink-0">
+                                      <MegaphoneSimple size={11} weight="fill" /> Somente admins
+                                    </span>
+                                  )
+                                })()}
                               </button>
                             )
                           })}
