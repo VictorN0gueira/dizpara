@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback } from 'react'
-import { useQueryClient, useQuery, useMutation } from '@tanstack/react-query'
+import { useQueryClient, useQuery, useMutation, useInfiniteQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions, SelectCheckbox } from '@/components/features/pipeline/LeadCardParts'
@@ -67,30 +67,39 @@ function MobilePipelineColumn({
     finally { setMovingLeadId(null) }
   }
 
-  const { data, isLoading } = useQuery({
+  // Mesmo tamanho de página do desktop (KanbanColumn.tsx) — antes era um
+  // .limit(50) fixo sem paginação: estágios com mais de 50 leads ficavam com
+  // o resto inacessível no mobile, sem nenhuma indicação de que faltava algo.
+  const MOBILE_PAGE_SIZE = 30
+
+  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['pipeline-mobile', orgId, stage.status, search, tagFilter, minScore],
-    queryFn: async () => {
+    queryFn: async ({ pageParam = 0 }) => {
       let q = supabase
         .from('leads')
-        .select('*')
+        .select('*', { count: 'exact' })
         .eq('org_id', orgId)
         .eq('status', stage.status)
         // Mesmo filtro do Leads.tsx / KanbanColumn.tsx: oportunidades do Radar
         // ainda pendentes ou recusadas não são leads de verdade.
         .or('radar_status.is.null,radar_status.eq.aceito')
         .order('created_at', { ascending: false })
-        .limit(50)
+        .range(pageParam * MOBILE_PAGE_SIZE, pageParam * MOBILE_PAGE_SIZE + MOBILE_PAGE_SIZE - 1)
       if (search) q = q.ilike('name', `%${search}%`)
       if (tagFilter && tagFilter !== 'all') q = q.contains('tags', [tagFilter])
       if (minScore > 0) q = q.gte('lead_score', minScore)
-      const { data, error } = await q
+      const { data, count, error } = await q
       if (error) throw error
-      return (data ?? []) as DbLead[]
+      return { leads: (data ?? []) as DbLead[], total: count ?? 0 }
     },
+    initialPageParam: 0,
+    getNextPageParam: (last, all) =>
+      last.leads.length === MOBILE_PAGE_SIZE ? all.length : undefined,
     enabled: !!orgId,
   })
 
-  const leads = data ?? []
+  const leads = data?.pages.flatMap(p => p.leads) ?? []
+  const total = data?.pages[0]?.total ?? 0
   const prevStage = stages.find(s => s.position === stage.position - 1)
   const nextStage = stages.find(s => s.position === stage.position + 1)
 
@@ -179,6 +188,16 @@ function MobilePipelineColumn({
           <UserPlus size={24} className="text-muted-foreground/40 mx-auto mb-2" />
           <p className="text-sm text-muted-foreground">Nenhum lead nesta etapa</p>
         </div>
+      )}
+
+      {hasNextPage && (
+        <button
+          onClick={() => fetchNextPage()}
+          disabled={isFetchingNextPage}
+          className="w-full text-xs font-semibold py-2.5 rounded-xl bg-muted/60 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+        >
+          {isFetchingNextPage ? 'Carregando…' : `Carregar mais (${leads.length} de ${total})`}
+        </button>
       )}
 
       <button
