@@ -86,7 +86,7 @@ Já a opção "Excluir conta" (Configurações) apaga a organização e todos os
 
 Caso alguma disposição destes termos seja considerada inválida ou inexequível, as demais permanecem em plena vigência.
 
-Última atualização: 28 de julho de 2026.`,
+Última atualização: 30 de julho de 2026.`,
   },
 ]
 
@@ -114,7 +114,7 @@ export default function TermosPage() {
               <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 28 de julho de 2026</p>
+          <p className="text-white/60">Última atualização: 30 de julho de 2026</p>
         </div>
       </section>
 

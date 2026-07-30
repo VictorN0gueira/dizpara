@@ -40,7 +40,7 @@ Dados de terceiros:
     body: `• Prestação do serviço: criar e gerenciar sua conta, processar pagamentos, armazenar leads e campanhas
 • Comunicações transacionais: confirmação de cadastro, faturas, alertas de limite de cota
 • Segurança: detecção de fraudes, autenticação, auditoria de acesso
-• Melhoria do produto: análise de uso agregada e anonimizada para priorizar funcionalidades
+• Melhoria do produto: análise de como a plataforma é usada, para priorizar funcionalidades (os registros de uso internos — seção 2 — são vinculados ao usuário que gerou a ação, para fins de auditoria e suporte; a análise de métricas do site via Google Analytics, essa sim, é agregada)
 • Comunicações de marketing: apenas com consentimento explícito (você pode cancelar a qualquer momento)`,
   },
   {
@@ -55,16 +55,19 @@ Dados de terceiros:
     body: `Nossa infraestrutura roda em um servidor próprio (self-hosted), não em serviços gerenciados de nuvem — corrigimos aqui uma imprecisão de versões anteriores desta política, que citavam incorretamente "Supabase Inc." e "AWS sa-east-1" como local de tratamento.
 
 Seus dados podem ser tratados pelos seguintes subprocessadores:
-• Servidor de infraestrutura: banco de dados, autenticação e Edge Functions rodam em VPS próprio, contratado no Brasil.
+• Servidor de infraestrutura: banco de dados, autenticação e Edge Functions rodam em VPS próprio, contratado no Brasil. A conexão do seu WhatsApp (Evolution API) roda como um serviço hospedado nesse mesmo VPS — não é um servidor de terceiro à parte.
 • Stripe Inc. (EUA): processamento de pagamentos (certificação PCI DSS nível 1).
 • Google LLC: API de busca de leads (Places API); consulta de dados públicos de CNPJ (publica.cnpj.ws) quando você usa o enriquecimento automático; métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies; o GA4 não armazena o endereço IP completo do visitante por padrão).
+• Registro.br/NIC.br (Brasil): consulta RDAP (WHOIS) do domínio do site do lead, quando você usa o enriquecimento automático de e-mail — busca o contato administrativo/técnico publicamente registrado do domínio.
+• Hostinger (Lituânia/UE): servidor SMTP usado para o envio de e-mails transacionais da própria plataforma (confirmação de conta, convites de equipe, notificações, newsletter do blog) — diferente do SMTP que você mesmo configura para suas campanhas.
 • Evolution API: gateway usado para conectar sua conta de WhatsApp e enviar/receber mensagens pela plataforma.
 • Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha (nicho, tom, objetivo), sem dados de leads.
-• OpenAI LLC (EUA): (a) qualificação automática de respostas de WhatsApp via modelo de texto — envia as últimas mensagens da conversa, incluindo nome/telefone quando esses dados aparecem no texto (por exemplo, numa mensagem automática que os cita); (b) transcrição de mensagens de áudio de WhatsApp via Whisper — o áudio enviado pelo lead é transmitido à OpenAI para gerar o texto transcrito.
-• Provedores de IA que você conectar por conta própria (BYO — "bring your own"): se você cadastrar sua própria credencial de Anthropic, Gemini (Google), Groq, OpenRouter, DeepSeek ou Grok (xAI) para os agentes de IA da plataforma, os dados relevantes da conversa são enviados ao provedor escolhido por você, sob os termos de privacidade dele.
+• OpenAI LLC (EUA): (a) qualificação automática de respostas de WhatsApp via modelo de texto — envia as últimas mensagens da conversa, incluindo nome/telefone quando esses dados aparecem no texto (por exemplo, numa mensagem automática que os cita); (b) transcrição de mensagens de áudio de WhatsApp via Whisper — o áudio enviado pelo lead é transmitido à OpenAI para gerar o texto transcrito; (c) geração de embeddings para a Base de Conhecimento dos agentes de IA, quando você usa esse recurso com a credencial padrão da plataforma.
+• Provedores de IA que você conectar por conta própria (BYO — "bring your own"): se você cadastrar sua própria credencial de Anthropic, Gemini (Google), Groq, OpenRouter, DeepSeek ou Grok (xAI) para os agentes de IA da plataforma, os dados relevantes da conversa são enviados ao provedor escolhido por você, sob os termos de privacidade dele — inclusive DeepSeek (sediada na China, fora do espaço de adequação da LGPD para essa transferência internacional, sob sua própria responsabilidade como controlador desses dados).
 • Sentry (EUA): monitoramento de erros da aplicação, incluindo replay de sessão (gravação da tela, com textos e mídias mascarados) quando ocorre um erro — ver seção 6 sobre como isso é controlado por consentimento.
+• Servidores MCP e webhooks configurados por você: se você conectar um servidor MCP externo ou configurar um webhook de saída nos fluxos de automação, os dados do lead/da conversa relevantes ao gatilho são enviados ao destino que você configurou, sob sua responsabilidade como controlador.
 
-Transferência internacional: os subprocessadores acima com sede nos EUA processam dados com base em legítimo interesse (LGPD art. 7º, IX) ou, no caso de comunicações de WhatsApp/e-mail, como parte da execução do serviço que você contratou. Dados de CPF não são coletados nem enviados a nenhum desses provedores.
+Transferência internacional: os subprocessadores acima com sede fora do Brasil processam dados com base em legítimo interesse (LGPD art. 7º, IX) ou, no caso de comunicações de WhatsApp/e-mail, como parte da execução do serviço que você contratou. Dados de CPF não são coletados nem enviados a nenhum desses provedores.
 
 Não vendemos, alugamos ou compartilhamos seus dados com anunciantes ou parceiros comerciais.`,
   },
@@ -86,7 +89,9 @@ Você pode recusar esses itens no próprio aviso (botão "Recusar") sem qualquer
 • Senhas SMTP e outras credenciais sensíveis armazenadas criptografadas no Supabase Vault (pgsodium, XChaCha20-Poly1305)
 • Row Level Security (RLS) no banco de dados — cada organização acessa somente seus próprios dados
 • Tokens JWT com expiração curta
-• Logs de acesso auditáveis`,
+• Logs de acesso auditáveis
+
+Comunicação de incidentes: em caso de incidente de segurança que possa acarretar risco relevante a você (LGPD, art. 48), notificaremos os titulares afetados e a ANPD, informando a natureza dos dados envolvidos, as medidas técnicas adotadas e as ações de mitigação, dentro do prazo razoável exigido pela lei.`,
   },
   {
     title: '8. Retenção de dados',
@@ -114,7 +119,7 @@ Para exercer seus direitos de forma automática (exclusão, correção, oposiç�
     title: '10. Alterações nesta política',
     body: `Podemos atualizar esta política periodicamente. Em caso de mudanças materiais, notificaremos por e-mail com 30 dias de antecedência. O uso continuado após a vigência constitui aceite.
 
-Última atualização: 28 de julho de 2026.`,
+Última atualização: 30 de julho de 2026.`,
   },
 ]
 
@@ -141,7 +146,7 @@ export default function PrivacidadePage() {
               <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 28 de julho de 2026</p>
+          <p className="text-white/60">Última atualização: 30 de julho de 2026</p>
         </div>
       </section>
 
