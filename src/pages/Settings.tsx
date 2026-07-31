@@ -410,7 +410,7 @@ function DataRetentionSection() {
       <div className="px-6">
         <SettingRow
           label="Limpeza automática"
-          description="Logs históricos são limpos periodicamente para manter o banco de dados saudável. Seus leads nunca são deletados."
+          description="Logs históricos são limpos periodicamente para manter o banco de dados saudável. Seus leads não são apagados por essa limpeza, mas leads sem nenhuma atividade há mais de 12 meses são anonimizados automaticamente (nome, e-mail e telefone removidos), conforme a LGPD."
         >
           <div className="space-y-4 max-w-sm">
             {formattedDate && daysRemaining !== null ? (
@@ -450,6 +450,7 @@ function DataRetentionSection() {
                   'Links de rastreamento de e-mail (> 90 dias)',
                   'Cache de buscas antigas (> 30 dias)',
                   'Notificações lidas (> 30 dias)',
+                  'Leads sem nenhuma atividade há mais de 12 meses (nome, e-mail e telefone anonimizados — o registro não é apagado)',
                 ].map(item => (
                   <li key={item} className="flex items-start gap-2 text-xs text-muted-foreground">
                     <span className="mt-0.5 w-3.5 h-3.5 flex-shrink-0 rounded-full bg-muted flex items-center justify-center">
@@ -463,7 +464,7 @@ function DataRetentionSection() {
 
             <div className="flex items-center gap-2 rounded-lg bg-brand-cyan/8 border border-brand-cyan/20 px-3 py-2">
               <Check size={13} className="text-brand-cyan flex-shrink-0" weight="bold" />
-              <p className="text-xs text-foreground font-medium">Seus leads nunca são deletados</p>
+              <p className="text-xs text-foreground font-medium">Seus leads nunca são apagados — mas podem ser anonimizados após 12 meses de inatividade</p>
             </div>
           </div>
         </SettingRow>

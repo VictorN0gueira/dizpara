@@ -126,7 +126,7 @@ const SECTIONS: Section[] = [
                 { icon: '📁', name: 'Grupos', desc: 'Organização manual de leads' },
                 { icon: '✅', name: 'Smart Lists', desc: 'Listas dinâmicas com filtros automáticos' },
                 { icon: '📝', name: 'Formulários', desc: 'Formulários de captura para seu site' },
-                { icon: '📅', name: 'Calendário', desc: 'Agendamentos e lembretes de follow-up' },
+                { icon: '📅', name: 'Calendário', desc: 'Visão mensal das suas campanhas agendadas' },
                 { icon: '🔌', name: 'Conexões', desc: 'Integrações com e-mail SMTP e WhatsApp' },
                 { icon: '💳', name: 'Faturamento', desc: 'Planos, assinatura e histórico de cobranças' },
                 { icon: '⚙️', name: 'Configurações', desc: 'Perfil, equipe e preferências da conta' },
@@ -785,18 +785,15 @@ const SECTIONS: Section[] = [
               'Defina quais campos são obrigatórios.',
               'Personalize a mensagem de confirmação após o envio.',
               'Clique em "Salvar".',
-              'Copie o código de incorporação (embed) e cole no HTML do seu site.',
+              'Copie o link público do formulário (ou baixe o QR Code) para divulgar.',
             ]} />
 
-            <H2>Incorporando no site</H2>
-            <P>O código gerado é um iframe ou snippet JavaScript que você pode colar em qualquer página web. O formulário é responsivo e se adapta à largura do contêiner.</P>
+            <H2>Divulgando o formulário</H2>
+            <P>Cada formulário tem uma URL pública que você pode compartilhar por WhatsApp, e-mail, redes sociais ou colocar como link na bio. O link leva para uma página de captura standalone, responsiva. Incorporação via embed/iframe direto no seu site ainda não está disponível.</P>
 
             <Callout type="tip">
               Configure uma Automação para que, quando um lead preencher o formulário, ele seja automaticamente adicionado a um grupo ou receba uma campanha de boas-vindas.
             </Callout>
-
-            <H2>Link direto do formulário</H2>
-            <P>Além do embed, cada formulário tem uma URL pública que você pode compartilhar por WhatsApp, e-mail ou redes sociais. O link leva para uma página de captura standalone.</P>
           </>
         ),
       },
@@ -814,26 +811,21 @@ const SECTIONS: Section[] = [
         keywords: ['calendário', 'agendamento', 'follow-up', 'lembrete', 'compromisso'],
         body: (
           <>
-            <P>O Calendário centraliza seus agendamentos, follow-ups e lembretes de prospecção. Visualize compromissos por dia, semana ou mês e nunca perca um contato importante.</P>
+            <P>O Calendário mostra, numa grade mensal, todas as suas campanhas de e-mail e WhatsApp agendadas, em andamento ou já enviadas — organizadas por dia de disparo. Use os filtros de canal e status para focar no que importa.</P>
 
-            <Screenshot src="/help/09-calendario.png" alt="Calendário do DizPara" caption="Calendário — gerencie follow-ups e compromissos de prospecção" />
+            <Screenshot src="/help/09-calendario.png" alt="Calendário do DizPara" caption="Calendário — visualize suas campanhas agendadas por mês" />
 
-            <H2>Criando um evento</H2>
+            <H2>Agendando uma campanha a partir do Calendário</H2>
             <Steps items={[
               'Acesse "Calendário" no menu lateral.',
-              'Clique em qualquer data ou no botão "+ Novo evento".',
-              'Preencha o título, data, horário e descrição.',
-              'Associe o evento a um lead (opcional) para vincular ao histórico do contato.',
-              'Ative o lembrete por e-mail se desejar ser notificado antes do evento.',
-              'Salve o evento.',
+              'Clique numa data livre ou no botão "Nova campanha".',
+              'A data escolhida já vem preenchida na criação da campanha — complete os demais passos normalmente.',
+              'Clique numa campanha existente no calendário para abrir seus detalhes.',
             ]} />
 
-            <H2>Visualizações disponíveis</H2>
-            <ul className="space-y-1 my-3 text-sm text-muted-foreground list-disc list-inside">
-              <li><strong>Mês</strong>: visão geral com todos os eventos do mês</li>
-              <li><strong>Semana</strong>: horários organizados por dia da semana</li>
-              <li><strong>Dia</strong>: agenda detalhada do dia selecionado</li>
-            </ul>
+            <Callout type="tip">
+              O Calendário hoje é focado em campanhas — não existe ainda um evento de agenda genérico (tipo "reunião" ou "ligação") nem lembrete por e-mail. Para follow-up manual de um lead específico, use as notas e tags no cadastro do lead.
+            </Callout>
           </>
         ),
       },
@@ -962,8 +954,8 @@ const SECTIONS: Section[] = [
               {[
                 { title: 'Upgrade de plano', desc: 'Clique em "Alterar plano" e selecione o plano desejado. O novo plano entra em vigor imediatamente e o valor é prorateado.' },
                 { title: 'Downgrade de plano', desc: 'O downgrade entra em vigor no próximo ciclo de faturamento. Você mantém os benefícios do plano atual até o fim do período pago.' },
-                { title: 'Cancelamento', desc: 'Cancele a qualquer momento sem multa. O acesso continua até o fim do período já pago.' },
-                { title: 'Histórico de cobranças', desc: 'Todas as faturas ficam disponíveis para download em PDF na seção de histórico.' },
+                { title: 'Cancelamento', desc: 'Cancele a qualquer momento, sem multa. Na primeira vez, o cancelamento é imediato — sua conta já cai para o plano Básico na hora, com reembolso proporcional aos dias e à cota não utilizados (respeitada uma carência mínima de 2 dias após a renovação). A partir da segunda solicitação, o cancelamento é agendado para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá.' },
+                { title: 'Histórico de cobranças', desc: 'Os recibos de cada cobrança ficam disponíveis para consulta na seção de histórico.' },
               ].map(i => (
                 <div key={i.title} className="p-4 rounded-xl bg-muted/30 border border-border/40">
                   <p className="text-sm font-semibold text-foreground mb-1">{i.title}</p>
@@ -973,13 +965,13 @@ const SECTIONS: Section[] = [
             </div>
 
             <H2>Pagamento</H2>
-            <P>O pagamento é processado via Stripe (cartão de crédito ou débito). Assinaturas são renovadas automaticamente todo mês. Não aceitamos boleto bancário no momento.</P>
+            <P>O pagamento é processado via Stripe (cartão de crédito ou débito). Assinaturas podem ser mensais ou anuais (com desconto), renovadas automaticamente ao fim de cada ciclo. Não aceitamos boleto bancário no momento.</P>
 
-            <H2>Nota fiscal</H2>
-            <P>Notas fiscais eletrônicas são emitidas automaticamente após cada cobrança e enviadas para o e-mail cadastrado na conta.</P>
+            <H2>Recibo e nota fiscal</H2>
+            <P>Após cada cobrança, o Stripe envia automaticamente um recibo de pagamento para o e-mail cadastrado na conta. O DizPara ainda não emite nota fiscal eletrônica de forma automática.</P>
 
             <Callout type="info">
-              Caso precise de NF para CNPJ específico, entre em contato com o suporte antes do faturamento. Uma vez emitida, a NF não pode ser alterada.
+              Se sua empresa precisa de nota fiscal para fins contábeis, fale com o suporte — vamos avaliar como atender esse pedido caso a caso, já que a emissão automática ainda não está disponível.
             </Callout>
           </>
         ),
@@ -1010,8 +1002,8 @@ const SECTIONS: Section[] = [
             <div className="space-y-2 my-3">
               {[
                 { role: 'Owner', desc: 'Acesso total. Pode gerenciar membros, faturamento e configurações da conta.' },
-                { role: 'Admin', desc: 'Acesso total às funcionalidades, exceto cancelamento de assinatura.' },
-                { role: 'Member', desc: 'Acesso às funcionalidades de leads, campanhas e pipeline. Não vê dados de outros membros.' },
+                { role: 'Admin', desc: 'Acesso total às funcionalidades, incluindo faturamento — a menos que o dono restrinja alguma permissão específica para essa pessoa.' },
+                { role: 'Member', desc: 'Acesso às funcionalidades de leads, campanhas e pipeline. Não há isolamento por membro: todos veem os mesmos leads e campanhas da organização.' },
               ].map(r => (
                 <div key={r.role} className="flex gap-3 p-3 rounded-xl bg-muted/30 border border-border/40">
                   <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-white border border-border text-foreground h-fit">{r.role}</span>
@@ -1029,10 +1021,10 @@ const SECTIONS: Section[] = [
             ]} />
 
             <H2>Dados da organização</H2>
-            <P>Atualize o nome da empresa, CNPJ e endereço para que esses dados apareçam nas notas fiscais emitidas automaticamente.</P>
+            <P>Atualize o nome da empresa em Configurações. Para nota fiscal ou dados de CNPJ, fale com o suporte (ver seção de Faturamento acima).</P>
 
             <Callout type="tip">
-              Mantenha o e-mail da conta sempre atualizado — é para ele que enviamos alertas de limite de cota, confirmações de pagamento e notas fiscais.
+              Mantenha o e-mail da conta sempre atualizado — é para ele que enviamos alertas de limite de cota e confirmações de pagamento.
             </Callout>
           </>
         ),

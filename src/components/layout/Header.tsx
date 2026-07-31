@@ -304,7 +304,7 @@ function NotificationBell() {
 export default function Header() {
   const { user, signOut } = useAuth()
   const {
-    org, leadsUsed, leadsLimit, leadsPercent, daysUntilReset, cycleResetDate,
+    org, leadsUsed, leadsLimit, extraLeads, leadsPercent, daysUntilReset, cycleResetDate,
     whatsappCampaignsUsed, whatsappCampaignLimit, whatsappCampaignPercent, whatsappCampaignDaysUntilReset, whatsappCampaignCycleResetDate,
   } = useOrg()
   const location = useLocation()
@@ -346,6 +346,7 @@ export default function Header() {
                 <span className="text-[10px] text-muted-foreground font-medium">Leads</span>
                 <span className="text-[10px] text-muted-foreground tabular-nums">
                   {leadsUsed}/{leadsLimit}
+                  {extraLeads > 0 && <span className="text-brand-cyan"> +{extraLeads}</span>}
                 </span>
               </div>
               <Progress

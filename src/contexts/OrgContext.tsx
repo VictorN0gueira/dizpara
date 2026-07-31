@@ -298,15 +298,19 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   // Rede de segurança pro Realtime de suspensão: o Realtime self-hosted não
   // tem replay/retry — um evento postgres_changes ocasionalmente perdido
   // deixa o usuário com acesso liberado numa org já suspensa até recarregar
-  // a página. Poll leve (só as 2 colunas de suspensão, não o contexto
-  // inteiro) fecha essa lacuna em no máximo ~45s sem depender do Realtime.
+  // a página. Poll leve fecha essa lacuna em no máximo ~45s sem depender do
+  // Realtime — inclui também as colunas de cota (leads/extras/WhatsApp) pelo
+  // mesmo motivo: uma concessão manual do SuperAdmin (achado desta sessão) ou
+  // um top-up processado pelo webhook da Stripe só apareciam pro usuário após
+  // recarregar a página, já que essas colunas não fazem parte de nenhum
+  // evento de Realtime hoje.
   useEffect(() => {
     if (!org?.id) return
     const orgId = org.id
     const interval = setInterval(async () => {
       const { data } = await supabase
         .from('organizations')
-        .select('suspended_at, suspended_reason')
+        .select('suspended_at, suspended_reason, leads_used, leads_limit, extra_leads, extra_ai_qualifications, whatsapp_campaigns_used, whatsapp_campaign_limit')
         .eq('id', orgId)
         .maybeSingle()
       if (data) {
@@ -321,7 +325,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const leadsLimit = org?.leads_limit ?? PLAN_LIMITS[plan]
   // Extras: saldo persistente (migration 034 — nao reseta no ciclo).
   // Consumo so toca aqui depois que o plano esgotou (leads_used == leads_limit).
-  const extraLeads = (org as DbOrganization & { extra_leads?: number })?.extra_leads ?? 0
+  const extraLeads = org?.extra_leads ?? 0
   const planRemaining = Math.max(0, leadsLimit - leadsUsed)
   const effectiveLeadsLimit = leadsLimit + extraLeads
   const leadsRemaining = planRemaining + extraLeads
@@ -480,7 +484,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     setProfile(p => p ? { ...p, accepted_terms_at: now, terms_version: TERMS_VERSION } : p)
   }
 
-  const extraAiQualifications = (org as DbOrganization & { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0
+  const extraAiQualifications = org?.extra_ai_qualifications ?? 0
   const currentRole: OrgRole = (profile?.role ?? 'member') as OrgRole
   const isAdmin = currentRole === 'owner' || currentRole === 'admin'
   const memberLimit = MEMBER_LIMITS[plan]

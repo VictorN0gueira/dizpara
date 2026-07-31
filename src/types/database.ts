@@ -28,6 +28,8 @@ export interface DbOrganization {
   plan: Plan
   leads_used: number
   leads_limit: number
+  extra_leads: number
+  extra_ai_qualifications: number
   leads_cycle_start: string | null
   suspended_at: string | null
   suspended_reason: string | null
@@ -84,6 +86,8 @@ export type AdminAction =
   // Ultimate Code Review Fase 6: cota extra manual persistente (leads/IA)
   | 'grant_extra_leads'
   | 'grant_extra_ai_qualifications'
+  | 'revoke_extra_leads'
+  | 'revoke_extra_ai_qualifications'
 
 export interface DbAdminAuditLog {
   id: string

@@ -47,6 +47,8 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   // Ultimate Code Review Fase 6
   grant_extra_leads:              { label: 'Concedeu leads extras',    color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
   grant_extra_ai_qualifications:  { label: 'Concedeu qualificações IA extras', color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
+  revoke_extra_leads:             { label: 'Removeu leads extras',     color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
+  revoke_extra_ai_qualifications: { label: 'Removeu qualificações IA extras', color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
 }
 
 const PAGE_SIZE = 50

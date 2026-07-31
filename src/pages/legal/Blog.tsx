@@ -74,11 +74,10 @@ export const posts: BlogPostData[] = [
 
 <h2>Passo a passo: capturando leads no DizPara</h2>
 <ol>
-  <li><strong>Acesse Leads → Capturar do Maps</strong> no menu lateral.</li>
+  <li><strong>Acesse Leads</strong> no menu lateral e clique em <strong>Buscar no Maps</strong>.</li>
   <li><strong>Digite o nicho</strong> que você quer prospectar. Exemplos: "clínica odontológica", "pet shop", "escritório de contabilidade".</li>
   <li><strong>Selecione a cidade</strong> onde quer buscar.</li>
-  <li>Clique em <strong>Buscar</strong> e aguarde o DizPara varrer o Maps.</li>
-  <li>Revise os resultados, marque os leads e clique em <strong>Importar selecionados</strong>.</li>
+  <li>Clique em <strong>Buscar</strong> e aguarde o DizPara varrer o Maps — os leads encontrados já entram direto na sua base.</li>
 </ol>
 <p>O Google Maps retorna até 60 estabelecimentos por busca, já com e-mail, telefone e site quando disponíveis no perfil — variar a região ou o termo de busca é a forma mais eficiente de capturar mais leads do mesmo nicho.</p>
 
@@ -285,7 +284,7 @@ export const posts: BlogPostData[] = [
 <h2>O fluxo completo em 4 etapas</h2>
 
 <h3>Etapa 1 — Captura</h3>
-<p>Defina o nicho e a cidade, capture os leads do Google Maps com o DizPara. Em 3 minutos você tem uma lista de 100–300 empresas com contato. Filtre por avaliação e palavras-chave para chegar ao seu ICP antes de avançar.</p>
+<p>Defina o nicho e a cidade, capture os leads do Google Maps com o DizPara. Em poucos minutos você tem uma lista de até 60 empresas com contato por busca — repita para outros bairros ou termos relacionados para ampliar a lista. Filtre por avaliação e palavras-chave para chegar ao seu ICP antes de avançar.</p>
 
 <h3>Etapa 2 — Qualificação automática</h3>
 <p>O DizPara usa IA para analisar as conversas de WhatsApp e classificar as respostas dos leads: interessado, sem interesse, com dúvida ou neutra. Com isso, seu time foca energia nas oportunidades que têm mais chance de fechar — sem precisar ler cada conversa manualmente.</p>

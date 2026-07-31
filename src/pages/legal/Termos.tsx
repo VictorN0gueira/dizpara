@@ -19,7 +19,7 @@ Estes termos devem ser lidos em conjunto com nossa Política de Privacidade e co
 • Dashboard de acompanhamento de métricas de campanhas;
 • Gestão multi-usuário com isolamento de dados por organização.
 
-O serviço é fornecido em modelo de assinatura mensal, com planos Básico, Starter e Pro, além do plano Business (volume customizado, preço definido sob consulta comercial).`,
+O serviço é fornecido em modelo de assinatura (mensal ou anual, à escolha do cliente), com planos Básico, Starter e Pro, além do plano Business (volume customizado, preço definido sob consulta comercial).`,
   },
   {
     title: '3. Cadastro e Conta',
@@ -52,9 +52,9 @@ O DizPara oferece, ainda, um "Modo Livre" opcional por número conectado, que de
   },
   {
     title: '6. Planos e Pagamento',
-    body: `Os planos de assinatura são cobrados mensalmente via cartão de crédito processado pelo Stripe. As cobranças são automáticas na data de renovação.
+    body: `Os planos de assinatura são cobrados mensal ou anualmente (conforme o ciclo escolhido no ato da contratação) via cartão de crédito processado pelo Stripe. As cobranças são automáticas na data de renovação.
 
-Não há reembolso por períodos não utilizados, exceto quando exigido por lei. O downgrade de plano entra em vigor no próximo ciclo. O upgrade é imediato com ajuste proporcional (pro-rata).
+Ao cancelar, a primeira solicitação de cancelamento de cada organização gera reembolso proporcional aos dias e à cota do plano ainda não utilizados, respeitada uma carência mínima de 2 dias após o início do ciclo vigente — o cancelamento é imediato e a conta cai para o plano Básico na hora. Solicitações de cancelamento subsequentes da mesma organização são agendadas para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá. O downgrade de plano entra em vigor no próximo ciclo. O upgrade é imediato com ajuste proporcional (pro-rata).
 
 Os preços podem ser alterados com aviso de 30 dias. O uso continuado após a vigência do reajuste implica aceitação.`,
   },
@@ -78,7 +78,7 @@ Para os dados dos leads que você captura e contata, você é o controlador dos 
   },
   {
     title: '10. Rescisão',
-    body: `Cancelar a assinatura (painel de Faturamento) e excluir a conta são coisas diferentes: cancelar interrompe a cobrança e mantém seus dados, com acesso limitado às funcionalidades do plano pago (ver seção 8 da Política de Privacidade). O acesso pago permanece ativo até o fim do período já pago.
+    body: `Cancelar a assinatura (painel de Faturamento) e excluir a conta são coisas diferentes: cancelar interrompe a cobrança e mantém seus dados. Na primeira solicitação de cancelamento, a conta é rebaixada ao plano Básico imediatamente, com reembolso proporcional (ver seção 6); em solicitações subsequentes, o acesso ao plano pago permanece ativo até o fim do período já pago, sem reembolso (ver seção 8 da Política de Privacidade para o tratamento dos dados nesse período).
 
 Já a opção "Excluir conta" (Configurações) apaga a organização e todos os dados vinculados de forma IMEDIATA e DEFINITIVA, sem período de carência e sem backup para recuperação posterior — não há como desfazer essa ação depois de confirmada. O DizPara também pode encerrar contas que violem estes termos, com ou sem aviso prévio.`,
   },
@@ -88,7 +88,7 @@ Já a opção "Excluir conta" (Configurações) apaga a organização e todos os
 
 Caso alguma disposição destes termos seja considerada inválida ou inexequível, as demais permanecem em plena vigência.
 
-Última atualização: 30 de julho de 2026.`,
+Última atualização: 31 de julho de 2026.`,
   },
 ]
 

@@ -6,7 +6,7 @@ import {
   ArrowLeft, Buildings, CircleNotch, Prohibit, CheckCircle, PencilSimple,
   CreditCard, Users, Lightning, Warning, Trash, ArrowsClockwise,
   WhatsappLogo, EnvelopeSimple, WifiHigh, WifiSlash, QrCode, SmileyXEyes,
-  GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain, Plus, Eye, EyeSlash,
+  GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain, Plus, Minus, Eye, EyeSlash,
   Database, Thermometer,
 } from '@phosphor-icons/react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -384,41 +384,46 @@ export default function AdminOrgDetail() {
 
   // ── Fase 6 (Ultimate Code Review): cota extra manual (persistente, não reseta,
   // consumida só depois da cota do plano) — distinta do limite mensal fixo acima.
-  const [editExtraLeads, setEditExtraLeads] = useState(false)
+  // 'grant' credita, 'revoke' corrige uma concessão feita por engano.
+  const [extraLeadsMode, setExtraLeadsMode] = useState<'grant' | 'revoke' | null>(null)
   const [extraLeadsAmount, setExtraLeadsAmount] = useState('')
   const [extraLeadsReason, setExtraLeadsReason] = useState('')
-  const [editExtraAi, setEditExtraAi] = useState(false)
+  const [extraAiMode, setExtraAiMode] = useState<'grant' | 'revoke' | null>(null)
   const [extraAiAmount, setExtraAiAmount] = useState('')
   const [extraAiReason, setExtraAiReason] = useState('')
 
-  const grantExtraLeadsMutation = useMutation({
+  const extraLeadsMutation = useMutation({
     mutationFn: () => {
       const n = Number(extraLeadsAmount)
       if (!Number.isInteger(n) || n < 1) throw new Error('Quantidade inválida')
       if (extraLeadsReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
-      return adminCall('grant_extra_leads', { org_id: orgId, amount: n, reason: extraLeadsReason.trim() })
+      const action = extraLeadsMode === 'revoke' ? 'revoke_extra_leads' : 'grant_extra_leads'
+      return adminCall(action, { org_id: orgId, amount: n, reason: extraLeadsReason.trim() })
     },
     onSuccess: (d) => {
-      toast.success(`+${extraLeadsAmount} leads extras concedidos (saldo: ${d['extra_leads'] as number})`)
+      const verb = extraLeadsMode === 'revoke' ? 'removidos' : 'concedidos'
+      toast.success(`${extraLeadsAmount} leads extras ${verb} (saldo: ${d['extra_leads'] as number})`)
       invalidate()
-      setEditExtraLeads(false)
+      setExtraLeadsMode(null)
       setExtraLeadsAmount('')
       setExtraLeadsReason('')
     },
     onError: (e: Error) => toast.error(e.message),
   })
 
-  const grantExtraAiMutation = useMutation({
+  const extraAiMutation = useMutation({
     mutationFn: () => {
       const n = Number(extraAiAmount)
       if (!Number.isInteger(n) || n < 1) throw new Error('Quantidade inválida')
       if (extraAiReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
-      return adminCall('grant_extra_ai_qualifications', { org_id: orgId, amount: n, reason: extraAiReason.trim() })
+      const action = extraAiMode === 'revoke' ? 'revoke_extra_ai_qualifications' : 'grant_extra_ai_qualifications'
+      return adminCall(action, { org_id: orgId, amount: n, reason: extraAiReason.trim() })
     },
     onSuccess: (d) => {
-      toast.success(`+${extraAiAmount} qualificações de IA extras concedidas (saldo: ${d['extra_ai_qualifications'] as number})`)
+      const verb = extraAiMode === 'revoke' ? 'removidas' : 'concedidas'
+      toast.success(`${extraAiAmount} qualificações de IA extras ${verb} (saldo: ${d['extra_ai_qualifications'] as number})`)
       invalidate()
-      setEditExtraAi(false)
+      setExtraAiMode(null)
       setExtraAiAmount('')
       setExtraAiReason('')
     },
@@ -793,7 +798,7 @@ export default function AdminOrgDetail() {
                 {org.extra_leads.toLocaleString('pt-BR')} disponíveis — conceder é o equivalente manual ao top-up pago
               </p>
             </div>
-            {editExtraLeads ? (
+            {extraLeadsMode ? (
               <div className="flex flex-col items-end gap-2">
                 <div className="flex items-center gap-2">
                   <Input
@@ -812,19 +817,27 @@ export default function AdminOrgDetail() {
                   />
                   <Button
                     size="sm"
-                    onClick={() => grantExtraLeadsMutation.mutate()}
-                    disabled={grantExtraLeadsMutation.isPending || !extraLeadsAmount.trim() || extraLeadsReason.trim().length < 5}
+                    variant={extraLeadsMode === 'revoke' ? 'destructive' : 'default'}
+                    onClick={() => extraLeadsMutation.mutate()}
+                    disabled={extraLeadsMutation.isPending || !extraLeadsAmount.trim() || extraLeadsReason.trim().length < 5}
                   >
-                    {grantExtraLeadsMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
-                    Conceder
+                    {extraLeadsMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
+                    {extraLeadsMode === 'revoke' ? 'Remover' : 'Conceder'}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => { setEditExtraLeads(false); setExtraLeadsAmount(''); setExtraLeadsReason('') }}>Cancelar</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setExtraLeadsMode(null); setExtraLeadsAmount(''); setExtraLeadsReason('') }}>Cancelar</Button>
                 </div>
               </div>
             ) : (
-              <Button size="sm" variant="outline" onClick={() => setEditExtraLeads(true)}>
-                <Gift size={12} /> Conceder extra
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => setExtraLeadsMode('grant')}>
+                  <Gift size={12} /> Conceder extra
+                </Button>
+                {org.extra_leads > 0 && (
+                  <Button size="sm" variant="outline" onClick={() => setExtraLeadsMode('revoke')}>
+                    <Minus size={12} /> Remover
+                  </Button>
+                )}
+              </div>
             )}
           </div>
 
@@ -1562,7 +1575,7 @@ export default function AdminOrgDetail() {
                 {org.extra_ai_qualifications.toLocaleString('pt-BR')} disponíveis — conceder é o equivalente manual ao top-up pago
               </p>
             </div>
-            {editExtraAi ? (
+            {extraAiMode ? (
               <div className="flex items-center gap-2">
                 <Input
                   type="number"
@@ -1580,18 +1593,26 @@ export default function AdminOrgDetail() {
                 />
                 <Button
                   size="sm"
-                  onClick={() => grantExtraAiMutation.mutate()}
-                  disabled={grantExtraAiMutation.isPending || !extraAiAmount.trim() || extraAiReason.trim().length < 5}
+                  variant={extraAiMode === 'revoke' ? 'destructive' : 'default'}
+                  onClick={() => extraAiMutation.mutate()}
+                  disabled={extraAiMutation.isPending || !extraAiAmount.trim() || extraAiReason.trim().length < 5}
                 >
-                  {grantExtraAiMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
-                  Conceder
+                  {extraAiMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
+                  {extraAiMode === 'revoke' ? 'Remover' : 'Conceder'}
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => { setEditExtraAi(false); setExtraAiAmount(''); setExtraAiReason('') }}>Cancelar</Button>
+                <Button size="sm" variant="ghost" onClick={() => { setExtraAiMode(null); setExtraAiAmount(''); setExtraAiReason('') }}>Cancelar</Button>
               </div>
             ) : (
-              <Button size="sm" variant="outline" onClick={() => setEditExtraAi(true)}>
-                <Gift size={13} /> Conceder extra
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => setExtraAiMode('grant')}>
+                  <Gift size={13} /> Conceder extra
+                </Button>
+                {org.extra_ai_qualifications > 0 && (
+                  <Button size="sm" variant="outline" onClick={() => setExtraAiMode('revoke')}>
+                    <Minus size={13} /> Remover
+                  </Button>
+                )}
+              </div>
             )}
           </div>
 

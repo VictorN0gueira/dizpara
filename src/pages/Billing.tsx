@@ -667,6 +667,10 @@ export default function BillingPage() {
   // Precos mensais e anuais 2026
   const monthlyPriceMap: Record<string, number> = { basico: 67, inicial: 147, pro: 347, business: 0 }
   const annualPriceMap: Record<string, number> = { basico: 724, inicial: 1588, pro: 3748, business: 0 }
+  // Deve ficar em sync com MIN_WINDOW_DAYS em supabase/functions/cancel-subscription/index.ts —
+  // achado 6.5 (Ultimate Code Review): sem essa checagem, o modal prometia reembolso proporcional
+  // mesmo dentro da carência de 2 dias, em que o backend nunca reembolsa.
+  const MIN_WINDOW_DAYS_FRONTEND = 2
   const estimatedRefund = (() => {
     if (!subscription?.current_period_end) return 0
     const periodEnd = new Date(subscription.current_period_end).getTime()
@@ -677,6 +681,8 @@ export default function BillingPage() {
     let price = 0
     if (periodStartRaw) {
       const periodStart = new Date(periodStartRaw).getTime()
+      const daysSinceCycleStart = (now - periodStart) / (1000 * 60 * 60 * 24)
+      if (daysSinceCycleStart < MIN_WINDOW_DAYS_FRONTEND) return 0
       const totalMs = periodEnd - periodStart
       timeFraction = totalMs > 0 ? remainingMs / totalMs : 0
       const isAnnual = totalMs > 32 * 24 * 60 * 60 * 1000
@@ -689,7 +695,9 @@ export default function BillingPage() {
     }
     // Mesma fórmula do backend (cancel-subscription): MIN(tempo restante, cota
     // não usada) — o valor real de fato debitado/reembolsado só é confirmado
-    // no momento do cancelamento (depende também do histórico de reembolsos).
+    // no momento do cancelamento (depende também do histórico de reembolsos e
+    // de reincidência: a partir da 2ª solicitação de cancelamento da mesma
+    // organização, o reembolso é sempre R$0 e o cancelamento vira agendado).
     const leadsFraction = leadsLimit > 0 ? leadsUsed / leadsLimit : 0
     const waFraction = whatsappCampaignLimit > 0 ? whatsappCampaignsUsed / whatsappCampaignLimit : 0
     const usageFraction = Math.max(leadsFraction, waFraction)

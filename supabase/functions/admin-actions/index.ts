@@ -69,6 +69,7 @@ Deno.serve(async (req) => {
       case 'update_org_plan':         return withCors(await updateOrgPlan(ctx, payload))
       case 'update_org_leads':        return withCors(await updateOrgLeads(ctx, payload))
       case 'grant_extra_leads':       return withCors(await grantExtraLeads(ctx, payload))
+      case 'revoke_extra_leads':      return withCors(await revokeExtraLeads(ctx, payload))
       case 'update_org_storage_cap':  return withCors(await updateOrgStorageCap(ctx, payload))
       case 'recount_leads_stored':    return withCors(await recountLeadsStored(ctx, payload))
       case 'create_user_org':         return withCors(await createUserOrg(ctx, payload))
@@ -87,6 +88,7 @@ Deno.serve(async (req) => {
       case 'extend_grace_period':     return withCors(await extendGracePeriod(ctx, payload))
       case 'reset_ai_quota':          return withCors(await resetAiQuota(ctx, payload))
       case 'grant_extra_ai_qualifications': return withCors(await grantExtraAiQualifications(ctx, payload))
+      case 'revoke_extra_ai_qualifications': return withCors(await revokeExtraAiQualifications(ctx, payload))
       case 'disconnect_wa_instances': return withCors(await disconnectWaInstances(ctx, payload))
       case 'grant_trial':             return withCors(await grantTrial(ctx, payload))
       case 'set_wa_warmup_level':     return withCors(await setWaWarmupLevel(ctx, payload))
@@ -264,6 +266,42 @@ async function grantExtraLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p:
     metadata: { reason, amount },
   })
   return jsonResponse({ ok: true, extra_leads: newTotal, audit_id: auditId })
+}
+
+// Contrapartida de grantExtraLeads — corrige uma concessão manual feita por
+// engano. Usa deduct_extra_leads (migration 112, já usada pelo reembolso de
+// topup no stripe-webhook), que satura em 0 em vez de ir negativo.
+async function revokeExtraLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = String(p.org_id)
+  const amount = Number(p.amount)
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100_000) {
+    return jsonResponse({ error: 'amount inválido (1 a 100.000)' }, 400)
+  }
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
+  const { data: before, error: bErr } = await ctx.adminClient
+    .from('organizations').select('id, name, extra_leads').eq('id', orgId).maybeSingle()
+  if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { error: rpcErr } = await ctx.adminClient.rpc('deduct_extra_leads', {
+    p_org_id: orgId,
+    p_amount: amount,
+  })
+  if (rpcErr) throw rpcErr
+
+  const { data: after } = await ctx.adminClient
+    .from('organizations').select('extra_leads').eq('id', orgId).maybeSingle()
+
+  const auditId = await auditLog(ctx, {
+    action: 'revoke_extra_leads',
+    target_org_id: orgId,
+    before: { extra_leads: before.extra_leads },
+    after:  { extra_leads: after?.extra_leads ?? null },
+    metadata: { reason, amount },
+  })
+  return jsonResponse({ ok: true, extra_leads: after?.extra_leads ?? null, audit_id: auditId })
 }
 
 // Fase 5 — capacidade da base (eixo distinto de leads_limit/leads_used, nunca
@@ -1179,6 +1217,40 @@ async function grantExtraAiQualifications(ctx: Awaited<ReturnType<typeof require
 
   const auditId = await auditLog(ctx, {
     action: 'grant_extra_ai_qualifications',
+    target_org_id: orgId,
+    before: { extra_ai_qualifications: before.extra_ai_qualifications },
+    after:  { extra_ai_qualifications: newTotal },
+    metadata: { reason, amount },
+  })
+  return jsonResponse({ ok: true, extra_ai_qualifications: newTotal, audit_id: auditId })
+}
+
+// Contrapartida de grantExtraAiQualifications — corrige uma concessão manual
+// feita por engano. deduct_extra_ai_qualifications (migration 162) satura em
+// 0 em vez de ir negativo.
+async function revokeExtraAiQualifications(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const orgId = String(p.org_id)
+  const amount = Number(p.amount)
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100_000) {
+    return jsonResponse({ error: 'amount inválido (1 a 100.000)' }, 400)
+  }
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
+  const { data: before, error: bErr } = await ctx.adminClient
+    .from('organizations').select('id, name, extra_ai_qualifications').eq('id', orgId).maybeSingle()
+  if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: rpcResult, error: rpcErr } = await ctx.adminClient.rpc('deduct_extra_ai_qualifications', {
+    p_org_id: orgId,
+    p_amount: amount,
+  })
+  if (rpcErr) throw rpcErr
+  const newTotal = (rpcResult as { extra_ai_qualifications?: number } | null)?.extra_ai_qualifications ?? null
+
+  const auditId = await auditLog(ctx, {
+    action: 'revoke_extra_ai_qualifications',
     target_org_id: orgId,
     before: { extra_ai_qualifications: before.extra_ai_qualifications },
     after:  { extra_ai_qualifications: newTotal },

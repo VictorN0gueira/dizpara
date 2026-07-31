@@ -736,9 +736,12 @@ function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  function copyEmbed() {
-    const script = `<script src="${window.location.origin}/embed.js" data-form="${url}"></script>`
-    navigator.clipboard.writeText(script)
+  // Achado 6.13 (Ultimate Code Review): existia um botão "Código embed" que gerava
+  // um <script src="/embed.js">, mas esse arquivo nunca existiu no servidor (404
+  // silencioso) — e mesmo se existisse, X-Frame-Options: DENY global bloquearia
+  // qualquer iframe. Trocado pelo link público real, que já funciona.
+  function copyLink() {
+    navigator.clipboard.writeText(url)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -783,9 +786,9 @@ function QrModal({ url, onClose }: { url: string; onClose: () => void }) {
           <button onClick={downloadQr} className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors">
             Baixar QR Code
           </button>
-          <button onClick={copyEmbed} className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors">
+          <button onClick={copyLink} className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold hover:bg-muted transition-colors">
             {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
-            {copied ? 'Copiado!' : 'Código embed'}
+            {copied ? 'Copiado!' : 'Copiar link'}
           </button>
         </div>
       </div>
