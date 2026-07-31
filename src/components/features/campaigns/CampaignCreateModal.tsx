@@ -99,7 +99,15 @@ const schema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
   channel: z.enum(['email', 'whatsapp']),
   subject: z.string().optional(),
-  body_text: z.string().trim().min(1, 'Mensagem obrigatória'),
+  // Achado real (relatado pelo usuário, 2026-07-31): quando a campanha tem
+  // mensagem interativa configurada, o texto simples vira a legenda/corpo
+  // do card interativo pra reply/list/cta/pix/carousel (description/body no
+  // payload da Evolution — ver interactive-build.ts) — só poll/location/
+  // contact realmente descartam esse texto. Em nenhum dos casos faz sentido
+  // BLOQUEAR o salvamento por falta de texto, então a obrigatoriedade sai
+  // do schema e vira checagem condicional em onSubmit/no avanço de etapa
+  // (skip quando há interactiveMsg).
+  body_text: z.string().trim().optional(),
   email_config_id: z.string().optional(),
   whatsapp_instance_id: z.string().optional(),
   scheduled_at: z.string().optional(),
@@ -954,7 +962,10 @@ export function CampaignCreateModal({
         // Validate each step
         for (let i = 0; i < sequenceSteps.length; i++) {
           const s = sequenceSteps[i]
-          if (!s.body_text.trim()) {
+          // Mesma regra do topo do formulário: mensagem interativa usa o
+          // texto como legenda do card, não como mensagem principal — só
+          // bloqueia por falta de texto quando o passo NÃO tem interativa.
+          if (!(s.channel === 'whatsapp' && s.interactive) && !s.body_text.trim()) {
             setError(`Passo ${i + 1} está sem mensagem.`)
             return
           }
@@ -1011,6 +1022,13 @@ export function CampaignCreateModal({
         const ok = await trigger(fields)
         if (!ok) return
         // Validação manual de campos obrigatórios por canal (z.string().optional() passa string vazia)
+        // Mensagem interativa (WhatsApp) usa o texto como legenda do card, não
+        // como mensagem principal — só bloqueia por falta de texto quando NÃO
+        // há interativa configurada (achado real, 2026-07-31).
+        if (!(channel === 'whatsapp' && interactiveMsg) && !watch('body_text')?.trim()) {
+          setFieldError('body_text', { message: 'Mensagem obrigatória' })
+          return
+        }
         if (channel === 'whatsapp' && !watch('whatsapp_instance_id')) {
           setFieldError('whatsapp_instance_id', { message: 'Selecione uma instância do WhatsApp' })
           return
