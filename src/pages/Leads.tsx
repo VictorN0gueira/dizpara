@@ -30,6 +30,10 @@ import {
   Check,
   ChatCircleText,
   Lightbulb,
+  ArrowSquareOut,
+  Phone,
+  Globe,
+  TextAa,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -1128,6 +1132,11 @@ export default function LeadsPage() {
     mesmo_telefone: 'Mesmo telefone',
     mesmo_site: 'Mesmo site',
     nome_similar: 'Nome parecido',
+  }
+  const MATCH_REASON_ICON: Record<string, React.ReactNode> = {
+    mesmo_telefone: <Phone size={11} weight="fill" />,
+    mesmo_site: <Globe size={11} weight="fill" />,
+    nome_similar: <TextAa size={11} weight="fill" />,
   }
   // Os pares podem envolver leads fora da página atual — busca direta em vez
   // de depender do array `leads` (só a página carregada), senão o clique só
@@ -2524,6 +2533,11 @@ export default function LeadsPage() {
           <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>Prováveis duplicados</DialogTitle>
+              {!loadingDuplicates && duplicatePairs.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {duplicatePairs.length} par{duplicatePairs.length !== 1 ? 'es' : ''} encontrado{duplicatePairs.length !== 1 ? 's' : ''}
+                </p>
+              )}
             </DialogHeader>
             {loadingDuplicates ? (
               <div className="flex justify-center py-8"><CircleNotch size={22} className="animate-spin text-muted-foreground/40" /></div>
@@ -2532,29 +2546,42 @@ export default function LeadsPage() {
             ) : (
               <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
                 {duplicatePairs.map(pair => (
-                  <div key={`${pair.lead_id_a}-${pair.lead_id_b}`} className="border rounded-xl p-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1">
+                  <div
+                    key={`${pair.lead_id_a}-${pair.lead_id_b}`}
+                    className="border rounded-xl p-3 hover:border-brand-blue/40 hover:bg-brand-blue/[0.02] transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded-md">
+                        {MATCH_REASON_ICON[pair.match_reason]}
+                        {MATCH_REASON_LABEL[pair.match_reason] ?? pair.match_reason}
+                      </span>
+                    </div>
+                    <div className="space-y-1">
                       <button
-                        className="text-xs font-semibold hover:text-brand-blue hover:underline truncate block"
+                        className="group flex items-start gap-1.5 w-full text-left"
                         onClick={() => openLeadById(pair.lead_id_a)}
                       >
-                        {pair.lead_name_a}
+                        <span className="text-xs font-semibold leading-snug line-clamp-2 group-hover:text-brand-blue group-hover:underline">
+                          {pair.lead_name_a}
+                        </span>
+                        <ArrowSquareOut size={11} className="mt-0.5 flex-shrink-0 text-muted-foreground/0 group-hover:text-brand-blue/70 transition-colors" />
                       </button>
+                      <div className="h-px bg-border/60" />
                       <button
-                        className="text-xs font-semibold hover:text-brand-blue hover:underline truncate block"
+                        className="group flex items-start gap-1.5 w-full text-left"
                         onClick={() => openLeadById(pair.lead_id_b)}
                       >
-                        {pair.lead_name_b}
+                        <span className="text-xs font-semibold leading-snug line-clamp-2 group-hover:text-brand-blue group-hover:underline">
+                          {pair.lead_name_b}
+                        </span>
+                        <ArrowSquareOut size={11} className="mt-0.5 flex-shrink-0 text-muted-foreground/0 group-hover:text-brand-blue/70 transition-colors" />
                       </button>
                     </div>
-                    <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-md flex-shrink-0">
-                      {MATCH_REASON_LABEL[pair.match_reason] ?? pair.match_reason}
-                    </span>
                   </div>
                 ))}
               </div>
             )}
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-[10px] text-muted-foreground mt-3 pt-3 border-t border-border/60">
               Detecção determinística (telefone, site ou nome+cidade parecidos) — sem custo de IA.
               Clique num nome pra abrir o lead e decidir o que fazer (editar, excluir).
             </p>
