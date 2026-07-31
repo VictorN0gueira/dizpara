@@ -25,9 +25,21 @@ ALTER TABLE public._system_config ENABLE ROW LEVEL SECURITY;
 -- Sem policies = nenhum acesso via PostgREST/authenticated.
 -- Apenas funções SECURITY DEFINER e service_role acessam diretamente.
 
+-- Ultimate Code Review Fase 0.1 (CRÍTICO): esta migration já rodou em produção
+-- com o valor real da service_role JWT (vazada, bypassa toda RLS) em texto
+-- puro na segunda linha do INSERT abaixo — e como usa `ON CONFLICT DO UPDATE`,
+-- toda reexecução completa das migrations (supabase db reset / staging novo)
+-- REINJETA a chave vazada em _system_config, mesmo depois de rotacionada no
+-- painel Supabase (a nova key nunca chegaria aqui, mas o UPSERT sobrescreveria
+-- qualquer valor manual colocado depois via UPDATE direto). Corrigido para
+-- semear vazio: a migration 190 (que roda depois) já prioriza o Vault
+-- ('storage_service_role_key' em vault.decrypted_secrets) e só cai neste
+-- _system_config como fallback — um ambiente novo funciona assim que o
+-- operador popular o Vault (ver "AÇÃO MANUAL OBRIGATÓRIA" no fim da 190),
+-- sem nunca precisar (nem poder) reintroduzir o segredo aqui no git.
 INSERT INTO public._system_config (key, value) VALUES
   ('storage_supabase_url',      'https://ekexwfgkvimblauzuybn.supabase.co'),
-  ('storage_service_role_key',  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVrZXh3ZmdrdmltYmxhdXp1eWJuIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3ODkzMjQ0MSwiZXhwIjoyMDk0NTA4NDQxfQ.2TjYxjEuhc-KUX_ynbaYJPhViPWLezZx7Au4Fll7Gvk')
+  ('storage_service_role_key',  '')
 ON CONFLICT (key) DO UPDATE
   SET value = EXCLUDED.value, updated_at = NOW();
 

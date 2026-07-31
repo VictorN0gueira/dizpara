@@ -38,7 +38,15 @@ CREATE INDEX IF NOT EXISTS idx_flow_automations_org_trigger
 
 -- Realtime habilitado para atualização ao vivo nas telas
 ALTER TABLE public.flow_automations REPLICA IDENTITY FULL;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.flow_automations;
+-- Ultimate Code Review Fase 0.4: guarda de idempotência (ver 174).
+DO $$ BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'flow_automations'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.flow_automations;
+  END IF;
+END $$;
 
 -- ============================================================
 -- Tabela de logs de execução
@@ -77,7 +85,15 @@ CREATE INDEX IF NOT EXISTS idx_flow_runs_lead
 
 -- Realtime para aparecer ao vivo no log de execuções
 ALTER TABLE public.flow_automation_runs REPLICA IDENTITY FULL;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.flow_automation_runs;
+-- Ultimate Code Review Fase 0.4: guarda de idempotência (ver 174).
+DO $$ BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'flow_automation_runs'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.flow_automation_runs;
+  END IF;
+END $$;
 
 -- ============================================================
 -- Atualizar updated_at automaticamente

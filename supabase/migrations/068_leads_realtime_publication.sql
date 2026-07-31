@@ -5,4 +5,12 @@
 -- A notificação aparecia (tabela notifications estava na publicação), mas
 -- o card no Pipeline Kanban só atualizava após reload manual.
 
-alter publication supabase_realtime add table public.leads;
+-- Ultimate Code Review Fase 0.4: guarda de idempotência (ver 174).
+DO $$ BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'leads'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.leads;
+  END IF;
+END $$;

@@ -837,16 +837,33 @@ Deno.serve(async (req) => {
       // Desativar flows excedentes antes de rebaixar o plano para inicial (limite=5)
       await disableExcessFlows(supabase, existing.org_id, 'inicial')
 
-      await supabase.from('subscriptions').update({
+      const { error: pausedSubErr } = await supabase.from('subscriptions').update({
         status: 'paused',
         grace_period_end: null,
       }).eq('stripe_subscription_id', sub.id)
 
+      // Achado 0.3 (Ultimate Code Review): antes da migration 354 largar o
+      // CHECK de subscriptions.status para incluir 'paused', este UPDATE
+      // sempre falhava com 23514 e o erro era descartado — o downgrade de
+      // organizations abaixo rodava de qualquer forma, deixando o estado
+      // inconsistente (status desatualizado, ex. 'active', com o plano já
+      // rebaixado). Um erro real aqui agora aborta antes do downgrade, e a
+      // Stripe reentrega o evento (500) em vez de deixar a org num estado
+      // que nenhum caminho de retry corrige sozinho.
+      if (pausedSubErr) {
+        console.error(`[stripe-webhook] customer.subscription.paused: erro ao atualizar subscriptions:`, pausedSubErr)
+        return new Response('Database error', { status: 500 })
+      }
+
       // Downgrade para Starter enquanto pausado — sem cobrança = sem features Pro
-      await supabase.from('organizations').update({
+      const { error: pausedOrgErr } = await supabase.from('organizations').update({
         plan: 'inicial',
         leads_limit: PLAN_LIMITS['inicial'],
       }).eq('id', existing.org_id)
+      if (pausedOrgErr) {
+        console.error(`[stripe-webhook] customer.subscription.paused: erro ao atualizar organizations:`, pausedOrgErr)
+        return new Response('Database error', { status: 500 })
+      }
 
       console.log(`[stripe-webhook] assinatura ${sub.id} pausada — org ${existing.org_id} movida para inicial`)
       break

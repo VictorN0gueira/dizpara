@@ -158,23 +158,41 @@ Deno.serve(async (req) => {
   // de qualquer uma escrever em subscription_refunds — o lock cobre as duas.
   // canceling_since permite roubar locks expirados (crash após adquirir o lock).
   const lockNow = new Date().toISOString()
-  const { count: freshLockCount } = await supabase
+  const { count: freshLockCount, error: freshLockErr } = await supabase
     .from('subscriptions')
     .update({ status: 'canceling', canceling_since: lockNow } as Record<string, unknown>)
     .eq('org_id', profile.org_id)
     .not('status', 'in', '("canceled","canceling")')
     .select('*', { count: 'exact', head: true })
 
+  // Achado 0.2 (Ultimate Code Review): antes da migration 354 largar o CHECK
+  // de subscriptions.status para incluir 'canceling', este UPDATE sempre
+  // falhava com 23514 (check_violation) e o erro era descartado — freshLockCount
+  // ficava null tanto num erro real de banco quanto em "0 linhas elegíveis"
+  // (org já em canceled/canceling), fazendo TODO cancelamento cair no roubo
+  // de lock stale e depois no 409 "já está em andamento" para sempre. Um erro
+  // de banco real (não check_violation) agora é distinguido e devolve 500
+  // em vez de mentir dizendo que há um cancelamento concorrente.
+  if (freshLockErr) {
+    console.error('[cancel-subscription] erro ao adquirir lock de cancelamento:', freshLockErr)
+    return json({ error: 'Erro ao iniciar cancelamento. Tente novamente.' }, 500)
+  }
+
   if (!freshLockCount || freshLockCount === 0) {
     // Tenta roubar lock expirado (> 10 min — indica crash anterior que nunca liberou)
     const staleThreshold = new Date(Date.now() - 10 * 60 * 1000).toISOString()
-    const { count: staleLockCount } = await supabase
+    const { count: staleLockCount, error: staleLockErr } = await supabase
       .from('subscriptions')
       .update({ status: 'canceling', canceling_since: lockNow } as Record<string, unknown>)
       .eq('org_id', profile.org_id)
       .eq('status', 'canceling')
       .lt('canceling_since', staleThreshold)
       .select('*', { count: 'exact', head: true })
+
+    if (staleLockErr) {
+      console.error('[cancel-subscription] erro ao roubar lock stale de cancelamento:', staleLockErr)
+      return json({ error: 'Erro ao iniciar cancelamento. Tente novamente.' }, 500)
+    }
 
     if (!staleLockCount || staleLockCount === 0) {
       return json({ error: 'Cancelamento já está em andamento. Aguarde.' }, 409)

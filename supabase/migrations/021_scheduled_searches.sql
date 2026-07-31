@@ -46,4 +46,13 @@ create policy "isolamento_org_scheduled_searches" on public.scheduled_searches
   with check (org_id = public.my_org_id());
 
 -- Realtime — para o frontend receber atualizações de status em tempo real
-alter publication supabase_realtime add table public.scheduled_searches;
+-- Ultimate Code Review Fase 0.4: guarda de idempotência (ver 174 para o
+-- caso que motivou — falha se a migration set for reaplicado).
+DO $$ BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'scheduled_searches'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.scheduled_searches;
+  END IF;
+END $$;

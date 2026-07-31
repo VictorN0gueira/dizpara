@@ -24,9 +24,19 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  -- Ultimate Code Review Fase 0.1 (CRÍTICO): esta migration já rodou em produção
+  -- e este arquivo NUNCA é reaplicado no banco atual — editá-lo aqui não muda
+  -- nada em produção (a migration 190, que roda depois, já substitui esta
+  -- função por uma versão sem segredo hardcoded). A edição existe só para
+  -- sanear a ÁRVORE do git: o valor original aqui era uma service_role JWT
+  -- (bypassa toda RLS) em texto puro. Como um `supabase db reset`/staging novo
+  -- reexecuta os arquivos NA ORDEM, sem este saneamento a JWT vazada ficava
+  -- transientemente ativa num trigger real entre esta migration e a 190. A
+  -- rotação da key em si é ação manual fora do git (painel Supabase — ver
+  -- bloco final da migration 190).
   PERFORM net.http_post(
     url     := 'https://ekexwfgkvimblauzuybn.supabase.co/functions/v1/trigger-processor',
-    headers := '{"Content-Type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVrZXh3ZmdrdmltYmxhdXp1eWJuIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3ODkzMjQ0MSwiZXhwIjoyMDk0NTA4NDQxfQ.2TjYxjEuhc-KUX_ynbaYJPhViPWLezZx7Au4Fll7Gvk"}'::jsonb,
+    headers := '{"Content-Type":"application/json"}'::jsonb,
     body    := jsonb_build_object(
       'event',      'lead_status_changed',
       'lead_id',    NEW.id::text,

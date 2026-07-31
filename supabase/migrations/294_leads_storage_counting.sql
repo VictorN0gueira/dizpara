@@ -72,45 +72,39 @@ CREATE TRIGGER trg_count_leads_deleted_capacity
 -- Anonimização LGPD (erase_lead_data, migration 086) é UPDATE, não DELETE —
 -- a linha continua existindo, só com lgpd_erased_at preenchido. Sem este
 -- trigger, o estoque nunca cairia quando um titular pede exclusão.
-CREATE OR REPLACE FUNCTION public._trg_count_leads_erased()
+--
+-- Ultimate Code Review Fase 0.5 (CRÍTICO): a versão original aqui combinava
+-- transition tables (REFERENCING ... TABLE) com column list (AFTER UPDATE OF
+-- lgpd_erased_at) no mesmo trigger — Postgres rejeita essa combinação com
+-- "transition tables cannot be specified for triggers with column lists".
+-- A própria migration 295 (mais adiante nesta cadeia) documenta o erro real
+-- de deploy e substitui por um trigger ROW-level. Corrigido aqui, na origem,
+-- para que um `supabase db reset`/ambiente novo não aborte NO MEIO deste
+-- arquivo — o que também impedia o `cron.schedule('recount-leads-stored')`
+-- logo abaixo de ser criado, já que a migration inteira roda numa única
+-- transação. A 295 continua no repositório e permanece um no-op idempotente
+-- (CREATE OR REPLACE da mesma função/trigger) — não precisa ser removida.
+CREATE OR REPLACE FUNCTION public._trg_count_lead_erased()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  -- Recém-anonimizados (NULL -> NOT NULL): saem da contagem.
-  UPDATE public.organizations o
-  SET leads_stored = GREATEST(0, leads_stored - sub.cnt)
-  FROM (
-    SELECT n.org_id, count(*) AS cnt
-    FROM new_rows n JOIN old_rows d ON d.id = n.id
-    WHERE d.lgpd_erased_at IS NULL AND n.lgpd_erased_at IS NOT NULL
-    GROUP BY n.org_id
-  ) sub
-  WHERE o.id = sub.org_id;
-
-  -- Reversão (NOT NULL -> NULL) — não existe caminho de código pra isso hoje,
-  -- mas mantido por simetria/defesa: nunca deixar o contador só andar num sentido.
-  UPDATE public.organizations o
-  SET leads_stored = leads_stored + sub.cnt
-  FROM (
-    SELECT n.org_id, count(*) AS cnt
-    FROM new_rows n JOIN old_rows d ON d.id = n.id
-    WHERE d.lgpd_erased_at IS NOT NULL AND n.lgpd_erased_at IS NULL
-    GROUP BY n.org_id
-  ) sub
-  WHERE o.id = sub.org_id;
-
-  RETURN NULL;
+  IF OLD.lgpd_erased_at IS NULL AND NEW.lgpd_erased_at IS NOT NULL THEN
+    UPDATE public.organizations SET leads_stored = GREATEST(0, leads_stored - 1) WHERE id = NEW.org_id;
+  ELSIF OLD.lgpd_erased_at IS NOT NULL AND NEW.lgpd_erased_at IS NULL THEN
+    -- Reversão — sem caminho de código hoje, mantido por simetria/defesa.
+    UPDATE public.organizations SET leads_stored = leads_stored + 1 WHERE id = NEW.org_id;
+  END IF;
+  RETURN NEW;
 END;
 $$;
 
 DROP TRIGGER IF EXISTS trg_count_leads_erased ON public.leads;
 CREATE TRIGGER trg_count_leads_erased
   AFTER UPDATE OF lgpd_erased_at ON public.leads
-  REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
-  FOR EACH STATEMENT EXECUTE FUNCTION public._trg_count_leads_erased();
+  FOR EACH ROW EXECUTE FUNCTION public._trg_count_lead_erased();
 
 -- Cron de recontagem — reparo de drift (migração de dados fora dos triggers,
 -- bug futuro, restauração de backup). Roda de madrugada, fora do horário de

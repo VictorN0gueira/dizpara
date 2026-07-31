@@ -27,10 +27,15 @@ BEGIN
   -- Chama trigger-processor via pg_net de forma assíncrona.
   -- Envolvido em exception handler para que falhas do pg_net nunca
   -- revertam o UPDATE do lead.
+  -- Ultimate Code Review Fase 0.1 (CRÍTICO): mesmo saneamento de árvore do git
+  -- feito em 060 (ver comentário lá) — esta migration já rodou em produção e
+  -- nunca é reaplicada; a 190 redefine esta função com Vault + X-Internal-Token
+  -- logo depois. Editar aqui só remove a service_role JWT em texto puro do
+  -- histórico versionado, sem qualquer efeito no banco atual.
   BEGIN
     PERFORM net.http_post(
       url     := 'https://ekexwfgkvimblauzuybn.supabase.co/functions/v1/trigger-processor',
-      headers := '{"Content-Type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVrZXh3ZmdrdmltYmxhdXp1eWJuIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3ODkzMjQ0MSwiZXhwIjoyMDk0NTA4NDQxfQ.2TjYxjEuhc-KUX_ynbaYJPhViPWLezZx7Au4Fll7Gvk"}'::jsonb,
+      headers := '{"Content-Type":"application/json"}'::jsonb,
       body    := jsonb_build_object(
         'event',      'lead_status_changed',
         'lead_id',    NEW.id::text,
