@@ -556,6 +556,21 @@ Deno.serve(async (req) => {
   // travando o número em "Dia 1/10" pra sempre (connected_at não muda).
   const riskProfile: RiskProfile = instance && isRiskProfile(instance.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
   const unrestricted = instance != null && isUnrestricted(riskProfile)
+  // Sinal agregado pra gates que são da CAMPANHA inteira, não de um chip só
+  // (sentinela de engajamento, pausa de descanso multi-instância) — Fase 3.4
+  // do plano Anti-ban v3 (achado real, 2026-07-31). Em modo multi-instância
+  // `unrestricted` sozinho é sempre false (instance é null por design), então
+  // só isenta esses gates quando TODOS os chips ativos da campanha são Livre
+  // — misturar perfis continua protegido pelo chip não-Livre.
+  let campaignFullyUnrestricted = unrestricted
+  if (isMultiInstanceMode && instanceConfigs && instanceConfigs.length > 0) {
+    const { data: configInstancesForUnrestrictedCheck } = await supabase
+      .from('whatsapp_instances')
+      .select('risk_profile')
+      .in('id', instanceConfigs.map((c) => c.instance_id))
+    campaignFullyUnrestricted = !!configInstancesForUnrestrictedCheck && configInstancesForUnrestrictedCheck.length > 0 &&
+      configInstancesForUnrestrictedCheck.every((i) => i.risk_profile === 'livre')
+  }
   // Velocidade efetiva: nunca mais rápida que o teto do warm-up — exceto em Modo Livre.
   let sendSpeed: SendSpeed = unrestricted ? requestedSpeed : (clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed)
   let speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
@@ -634,7 +649,7 @@ Deno.serve(async (req) => {
   // multi-instância (mais abaixo) tem seu PRÓPRIO gate por config, recalculado
   // com o connected_at real de cada chip, e nunca lê esta constante.
   const chipInteractiveGateLegacy = campaignInteractive
-    ? evaluateInteractiveGate(instance?.connected_at ?? null)
+    ? evaluateInteractiveGate(instance?.connected_at ?? null, new Date(), unrestricted)
     : null
   // Fase 6.1 do plano original: mesma correção do modo multi-instância acima —
   // inicializa do valor persistido (migration 338) em vez de sempre 0.
@@ -822,16 +837,21 @@ Deno.serve(async (req) => {
   // (sempre reavalia do zero a cada invocação, sempre re-armável) e com
   // amostra maior (mais estável estatisticamente).
   const SENTINEL_WINDOW = 100
-  const { data: recentLeadSends } = await supabase
-    .from('campaign_recipients')
-    .select('replied_at')
-    .eq('campaign_id', campaign_id)
-    .eq('recipient_type', 'lead')
-    .in('status', ['enviado', 'abriu', 'clicou'])
-    .order('sent_at', { ascending: false })
-    .limit(SENTINEL_WINDOW)
+  // Fase 3.4 do plano Anti-ban v3 — sentinela de engajamento desligada em
+  // Modo Livre (achado real, 2026-07-31). `campaignFullyUnrestricted` já
+  // trata o caso multi-instância (só isenta quando todos os chips são Livre).
+  const { data: recentLeadSends } = campaignFullyUnrestricted
+    ? { data: [] as { replied_at: string | null }[] }
+    : await supabase
+      .from('campaign_recipients')
+      .select('replied_at')
+      .eq('campaign_id', campaign_id)
+      .eq('recipient_type', 'lead')
+      .in('status', ['enviado', 'abriu', 'clicou'])
+      .order('sent_at', { ascending: false })
+      .limit(SENTINEL_WINDOW)
 
-  if ((recentLeadSends?.length ?? 0) >= SENTINEL_WINDOW) {
+  if (!campaignFullyUnrestricted && (recentLeadSends?.length ?? 0) >= SENTINEL_WINDOW) {
     const repliesInWindow = (recentLeadSends ?? []).filter(r => r.replied_at).length
     if (repliesInWindow === 0) {
       await supabase.from('campaigns').update({ status: 'pausada', pause_reason: 'no_engagement', next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
@@ -1005,7 +1025,7 @@ Deno.serve(async (req) => {
       // do plano); sempre re-avaliado aqui, por instância, lendo o
       // connected_at REAL desta instância específica.
       const chipInteractiveGate = campaignInteractive
-        ? evaluateInteractiveGate(instData.connected_at)
+        ? evaluateInteractiveGate(instData.connected_at, new Date(), unrestrictedInst)
         : null
       // Fase 6.1 do plano original: com batchSize=1 (todo tier), esta variável
       // zerada a cada invocação nunca ultrapassava 1 (o loop abaixo só roda 1x
@@ -1151,7 +1171,9 @@ Deno.serve(async (req) => {
         .filter((id): id is string => id !== null)
       let filteredRecipientsMulti = recipientsMulti
 
-      if (dedupeLeadIds.length > 0) {
+      // Fase 3.4 do plano Anti-ban v3 — cooldown de 1 contato/lead/dia entre
+      // chips desligado em Modo Livre (achado real, 2026-07-31).
+      if (dedupeLeadIds.length > 0 && !unrestrictedInst) {
         // Cooldown global: um lead contatado hoje por QUALQUER chip da empresa é
         // pulado — reduz o volume total de contatos "novos" por dia por lead,
         // sinal que pesa no anti-spam do WhatsApp. Exceção: follow-up de
@@ -1387,10 +1409,16 @@ Deno.serve(async (req) => {
           let attemptInteractiveMulti = false
           if (campaignInteractive && !mediaUrl && !isGroupMulti && chipInteractiveGate?.allowed &&
               instConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
-            const { data: quotaOkMulti } = await supabase.rpc('check_interactive_quota', {
-              p_instance_id: config.instance_id, p_today: today, p_cap: INTERACTIVE_DAILY_CAP_DEFAULT,
-            })
-            attemptInteractiveMulti = quotaOkMulti === true
+            // Fase 3.4 do plano Anti-ban v3 — teto diário de interativas (200/chip)
+            // também é desligado em Modo Livre (achado real, 2026-07-31).
+            if (unrestrictedInst) {
+              attemptInteractiveMulti = true
+            } else {
+              const { data: quotaOkMulti } = await supabase.rpc('check_interactive_quota', {
+                p_instance_id: config.instance_id, p_today: today, p_cap: INTERACTIVE_DAILY_CAP_DEFAULT,
+              })
+              attemptInteractiveMulti = quotaOkMulti === true
+            }
           }
 
           if (mediaUrl && mediaType) {
@@ -1584,7 +1612,11 @@ Deno.serve(async (req) => {
             .update({ consec_send_failures: instConsecFailures })
             .eq('id', config.instance_id)
           if (failuresPersistErr) console.error('[send-whatsapp] falha ao persistir consec_send_failures:', failuresPersistErr.message)
-          if (instConsecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+          // Fase 3.4 do plano Anti-ban v3 — circuit breaker desligado em Modo
+          // Livre (achado real, 2026-07-31). O contador continua sendo
+          // persistido acima (métrica visível no painel de saúde), só a
+          // pausa automática é que não age.
+          if (instConsecFailures >= CIRCUIT_BREAKER_THRESHOLD && !unrestrictedInst) {
             await supabase.from('campaign_instance_configs').update({ status: 'paused_error' }).eq('id', config.id)
             await supabase.from('notifications').insert({
               org_id: campaign.org_id,
@@ -1758,12 +1790,18 @@ Deno.serve(async (req) => {
       }
     } else if ((activeConfigCount ?? 0) > 0) {
       // Ainda há instâncias ativas e leads pendentes — agendar próximo lote
+      // Fase 3.4 do plano Anti-ban v3 (achado real, 2026-07-31): a pausa de
+      // descanso é um contador ÚNICO por campanha (campaigns.sends_since_rest),
+      // não por chip — `campaignFullyUnrestricted` (calculado no topo do
+      // handler) só isenta quando TODOS os chips ativos desta campanha estão
+      // em Livre; misturar perfis continua usando o contador compartilhado,
+      // protegendo o(s) chip(s) não-Livre.
       const { data: restCampaignMulti } = await supabase
         .from('campaigns')
         .select('sends_since_rest, rest_threshold')
         .eq('id', campaign_id)
         .single()
-      const tookRestMulti = restCampaignMulti
+      const tookRestMulti = (restCampaignMulti && !campaignFullyUnrestricted)
         ? await maybeScheduleRest(supabase, campaign_id, step_id ?? null, restCampaignMulti.sends_since_rest ?? 0, restCampaignMulti.rest_threshold ?? null)
         : false
       if (tookRestMulti) {
@@ -1841,7 +1879,9 @@ Deno.serve(async (req) => {
   let filteredRecipients = recipients ?? []
 
   let totalDedupedLegacy = 0
-  if (legacyInstanceId && legacyClaimedWithLeads.length > 0) {
+  // Fase 3.4 do plano Anti-ban v3 — cooldown de 1 contato/lead/dia entre
+  // chips desligado em Modo Livre (achado real, 2026-07-31).
+  if (legacyInstanceId && legacyClaimedWithLeads.length > 0 && !unrestricted) {
     const legacyLeadIds = legacyClaimedWithLeads
       .map(r => r.lead_id)
       .filter((id): id is string => id !== null)
@@ -2215,10 +2255,16 @@ Deno.serve(async (req) => {
       let attemptInteractiveLegacy = false
       if (campaignInteractive && !mediaUrl && !isGroupLegacy && chipInteractiveGateLegacy?.allowed &&
           legacyConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD && instance?.id) {
-        const { data: quotaOkLegacy } = await supabase.rpc('check_interactive_quota', {
-          p_instance_id: instance.id, p_today: today, p_cap: INTERACTIVE_DAILY_CAP_DEFAULT,
-        })
-        attemptInteractiveLegacy = quotaOkLegacy === true
+        // Fase 3.4 do plano Anti-ban v3 — teto diário de interativas (200/chip)
+        // também é desligado em Modo Livre (achado real, 2026-07-31).
+        if (unrestricted) {
+          attemptInteractiveLegacy = true
+        } else {
+          const { data: quotaOkLegacy } = await supabase.rpc('check_interactive_quota', {
+            p_instance_id: instance.id, p_today: today, p_cap: INTERACTIVE_DAILY_CAP_DEFAULT,
+          })
+          attemptInteractiveLegacy = quotaOkLegacy === true
+        }
       }
 
       if (mediaUrl && mediaType) {
@@ -2436,7 +2482,10 @@ Deno.serve(async (req) => {
       // Várias seguidas = chip com restrição/throttling ou sequência de números
       // ruins. Pausa antes de piorar; reseta a cada envio OK.
       consecFailures++
-      if (consecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+      // Fase 3.4 do plano Anti-ban v3 — circuit breaker desligado em Modo
+      // Livre (achado real, 2026-07-31). O contador continua sendo
+      // persistido abaixo, só a pausa automática é que não age.
+      if (consecFailures >= CIRCUIT_BREAKER_THRESHOLD && !unrestricted) {
         await supabase.from('campaigns')
           .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures, next_batch_step_id: step_id ?? null })
           .eq('id', campaign_id)
@@ -2587,6 +2636,9 @@ Deno.serve(async (req) => {
         link: `/campaigns/${campaign_id}`,
       })
     } else if (await (async () => {
+      // Fase 3.4 do plano Anti-ban v3 — pausas de descanso desligadas em
+      // Modo Livre (achado real, 2026-07-31).
+      if (unrestricted) return false
       const { data: restCampaignLegacy } = await supabase
         .from('campaigns')
         .select('sends_since_rest, rest_threshold')

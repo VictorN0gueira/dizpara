@@ -16,13 +16,23 @@ export interface InteractiveGate {
   unlocksAt: string | null // ISO — null quando não há connectedAt pra calcular
 }
 
-export function evaluateInteractiveGate(connectedAt: string | null | undefined, now: Date = new Date()): InteractiveGate {
+// Achado real (pedido do usuário, 2026-07-31): Modo Livre (Fase 3.4 do plano
+// Anti-ban v3) desliga TAMBÉM o gate de maturidade das mensagens
+// interativas — este gate nunca tinha ficado ciente do risk_profile, então
+// um chip em Livre continuava preso em "libera no dia 10" pra sempre. O
+// terceiro parâmetro é opcional e default false pra não quebrar chamadores
+// existentes que ainda não passam o risk_profile.
+export function evaluateInteractiveGate(
+  connectedAt: string | null | undefined,
+  now: Date = new Date(),
+  unrestricted = false,
+): InteractiveGate {
   if (!connectedAt) {
     return { allowed: false, reason: 'no_connection', dayNumber: 1, unlocksAt: null }
   }
   const warmup = getWarmupState(connectedAt, now)
   const maturityDate = getMaturityDate(connectedAt)
-  if (warmup.isWarmup) {
+  if (warmup.isWarmup && !unrestricted) {
     return {
       allowed: false,
       reason: 'warmup',

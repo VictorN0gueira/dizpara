@@ -38,6 +38,20 @@ Deno.test('evaluateInteractiveGate - unlocksAt é exatamente connectedAt + 10 di
   assertEquals(gate.unlocksAt, expected)
 })
 
+Deno.test('evaluateInteractiveGate - dia 1 (warmup) libera quando unrestricted=true (Modo Livre)', () => {
+  const now = new Date('2026-01-15T12:00:00Z')
+  const gate = evaluateInteractiveGate(daysAgo(0, now), now, true)
+  assertEquals(gate.allowed, true)
+  assertEquals(gate.reason, 'ok')
+})
+
+Deno.test('evaluateInteractiveGate - unrestricted=false (default) preserva o bloqueio de warmup', () => {
+  const now = new Date('2026-01-15T12:00:00Z')
+  const gate = evaluateInteractiveGate(daysAgo(0, now), now, false)
+  assertEquals(gate.allowed, false)
+  assertEquals(gate.reason, 'warmup')
+})
+
 Deno.test('campaignTypeAllowsInteractive - marketing e sequence permitidos, prospecting não', () => {
   assertEquals(campaignTypeAllowsInteractive('marketing'), true)
   assertEquals(campaignTypeAllowsInteractive('sequence'), true)

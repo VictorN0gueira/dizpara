@@ -67,6 +67,7 @@ import { LocationEditor } from '@/components/features/messaging/LocationEditor'
 import { ContactEditor } from '@/components/features/messaging/ContactEditor'
 import { CarouselEditor } from '@/components/features/messaging/CarouselEditor'
 import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '@/lib/interactiveGate'
+import { isUnrestricted } from '@/lib/riskProfile'
 import { fetchLeadsContactedToday } from '@/lib/leadsContactedToday'
 import { switchKind, type InteractiveStash } from '@/lib/interactive/migrate'
 import { normalizeForPersist, parseStoredInteractive } from '@/lib/interactive/normalize'
@@ -531,7 +532,7 @@ export function CampaignCreateModal({
   // só bloqueia quando dá pra saber com certeza que o chip está imaturo.
   const interactiveAllowedForCampaignType = campaignTypeAllowsInteractive(campaignType) && org?.interactive_messages_enabled === true
   const interactiveGate = (channel === 'whatsapp' && selectedInstance?.connected_at)
-    ? evaluateInteractiveGate(selectedInstance.connected_at)
+    ? evaluateInteractiveGate(selectedInstance.connected_at, new Date(), isUnrestricted(selectedInstance.risk_profile))
     : null
   const interactivePickerDisabled = !interactiveAllowedForCampaignType || interactiveGate?.allowed === false
 
@@ -2216,7 +2217,7 @@ export function CampaignCreateModal({
                           {seqStep.channel === 'whatsapp' && org?.interactive_messages_enabled === true && recipientMode !== 'whatsapp_groups' && (() => {
                             const stepInstance = whatsappInstances?.find(i => i.id === seqStep.whatsapp_instance_id) ?? null
                             const stepGate = stepInstance?.connected_at
-                              ? evaluateInteractiveGate(stepInstance.connected_at)
+                              ? evaluateInteractiveGate(stepInstance.connected_at, new Date(), isUnrestricted(stepInstance.risk_profile))
                               : null
                             const stepPickerDisabled = stepGate?.allowed === false
                             return (
