@@ -3,6 +3,7 @@ import nodemailer from 'npm:nodemailer'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
+import { assertEvoHost } from '../_shared/evolution.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,6 +12,13 @@ const corsHeaders = {
 
 const EVOLUTION_API_URL = Deno.env.get('EVOLUTION_API_URL') ?? ''
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+// Fase 2.6 (ALTO): inst.evolution_url vem do banco (whatsapp_instances) sem
+// validação de host antes de virar destino de fetch — mesmo guard usado em
+// manage-whatsapp-instance/check-whatsapp-status, agora via helper
+// compartilhado (_shared/evolution.ts) em vez de reimplementar.
+const EVO_URL_HOSTNAME = (() => {
+  try { return new URL(EVOLUTION_API_URL).hostname } catch { return '' }
+})()
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
@@ -546,7 +554,13 @@ async function actionSendWhatsApp(
 
   const { data: vaultEvoKey } = await supabase.rpc('get_evolution_key', { p_instance_id: inst.id })
 
-  const evoUrl = inst.evolution_url || EVOLUTION_API_URL
+  let evoUrl: string
+  try {
+    evoUrl = assertEvoHost(inst.evolution_url || EVOLUTION_API_URL, EVO_URL_HOSTNAME)
+  } catch (e) {
+    console.error(`[actionSendWhatsApp] evolution_url inválida para instância ${inst.id}:`, e)
+    return
+  }
   const apiKey = (vaultEvoKey as string | null) || EVO_KEY
   if (!apiKey) {
     console.error(`[actionSendWhatsApp] API key não encontrada para instância ${inst.id} — mensagem não enviada`)

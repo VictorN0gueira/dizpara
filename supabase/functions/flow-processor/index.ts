@@ -6,6 +6,7 @@ import { shouldSkipRealEffect } from './actionDryRun.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { assertEvoHost } from '../_shared/evolution.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -17,6 +18,11 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 const EVOLUTION_API_URL = Deno.env.get('EVOLUTION_API_URL') ?? ''
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
+// Fase 2.6 (ALTO): mesmo guard de trigger-processor — evolution_url do
+// banco nunca era validada contra o host esperado antes do fetch.
+const EVO_URL_HOSTNAME = (() => {
+  try { return new URL(EVOLUTION_API_URL).hostname } catch { return '' }
+})()
 
 // Blocklist SSRF — impede acesso a redes privadas
 // Testamos o hostname isolado (após parse) para evitar bypass via userinfo (http://user@169.254.169.254)
@@ -860,7 +866,7 @@ async function executeActionNode(
         if (!instance) throw new Error(`Instância WhatsApp ${instanceId} não encontrada para este org`)
 
         const instanceName = instance.instance_name ?? instanceId
-        const evoUrl = instance.evolution_url || EVOLUTION_API_URL
+        const evoUrl = assertEvoHost(instance.evolution_url || EVOLUTION_API_URL, EVO_URL_HOSTNAME)
 
         let number: string
         if (target === 'group') {
