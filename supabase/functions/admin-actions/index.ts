@@ -2,6 +2,7 @@
 // Padrão: valida JWT → checa is_platform_admin → executa com service_role → audit log.
 // Nenhuma outra função admin deve aceitar mutações — toda escrita passa por aqui.
 
+import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import {
   requireAdmin, auditLog, jsonResponse, corsHeaders, AdminAuthError,
   isTargetPlatformAdmin, isValidUuid, isValidEmail,
@@ -153,13 +154,25 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
   // Atualiza a subscription para refletir o plano e desbloquear o acesso (sem mexer em Stripe).
   // Usa check-then-update-or-insert porque UPDATE silencioso não cria linha quando não existe.
   const { data: existingSub } = await ctx.adminClient
-    .from('subscriptions').select('id').eq('org_id', orgId).maybeSingle()
+    .from('subscriptions').select('id, stripe_subscription_id').eq('org_id', orgId).maybeSingle()
 
   let subErr: { message: string } | null = null
   if (existingSub) {
+    // Ultimate Code Review 5.9: forçar status='active' incondicionalmente
+    // sobrescrevia o status REAL de uma assinatura Stripe genuína (ex.:
+    // 'past_due'/'canceled' vindo de webhook) — um admin só trocando o
+    // plano/limite de uma org já preservava acesso mesmo sem pagamento em
+    // dia, até o próximo evento do Stripe corrigir (se é que corrigia). Só
+    // força 'active' quando a assinatura já é admin-gerenciada (sentinel
+    // admin_trial_*/admin_grant_* ou sem stripe_subscription_id nenhum) —
+    // pra uma assinatura Stripe real, o status continua sendo domínio do
+    // webhook, não desta action.
+    const isAdminManaged = !existingSub.stripe_subscription_id
+      || existingSub.stripe_subscription_id.startsWith('admin_trial_')
+      || existingSub.stripe_subscription_id.startsWith('admin_grant_')
     const { error } = await ctx.adminClient
       .from('subscriptions')
-      .update({ plan: newPlan, status: 'active' })
+      .update(isAdminManaged ? { plan: newPlan, status: 'active' } : { plan: newPlan })
       .eq('org_id', orgId)
     subErr = error ?? null
   } else {
@@ -408,17 +421,32 @@ async function suspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
     .single()
   if (error) throw error
 
+  // Ultimate Code Review 5.2: suspender a org não parava campanhas já em
+  // andamento/agendadas — send-whatsapp/send-email agora bloqueiam o envio
+  // real (mesma checagem de assinatura vale pra chamadas de cron), mas sem
+  // isto a campanha ficava reagendando o próprio dispatch a cada 5 min pra
+  // sempre, sem nunca parar nem avisar o dono do motivo. pause_reason
+  // dedicado ('org_suspended', migration 371) garante que as rotinas de
+  // auto-resume (que só tratam 'rate_limit'/'daily_limit') nunca reativem
+  // isso sozinhas — só uma ação explícita do dono depois de desuspender.
+  const { data: pausedCampaigns } = await ctx.adminClient
+    .from('campaigns')
+    .update({ status: 'pausada', pause_reason: 'org_suspended' })
+    .eq('org_id', orgId)
+    .in('status', ['enviando', 'agendada'])
+    .select('id')
+
   const auditId = await auditLog(ctx, {
     action: 'suspend_org',
     target_org_id: orgId,
     before, after,
-    metadata: { reason },
+    metadata: { reason, campaigns_paused: (pausedCampaigns ?? []).length },
   })
 
   // Fire-and-forget: nao bloqueia a resposta da action esperando o SMTP.
   sendTransactionalEmail('account_suspended', { org_id: orgId, reason })
 
-  return jsonResponse({ ok: true, audit_id: auditId, after })
+  return jsonResponse({ ok: true, audit_id: auditId, after, campaigns_paused: (pausedCampaigns ?? []).length })
 }
 
 async function unsuspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
@@ -656,13 +684,58 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
     }
   }
 
+  // Ultimate Code Review 5.9: deleteOrg não cancelava a assinatura Stripe
+  // nem desconectava as instâncias WhatsApp na Evolution API antes de
+  // apagar tudo do nosso banco. Resultado: (a) um cliente com assinatura
+  // Stripe real continuava sendo cobrado todo ciclo — sem login, sem org,
+  // sem NENHUM jeito de cancelar sozinho; (b) a sessão WhatsApp ficava viva
+  // na Evolution, potencialmente recebendo/enviando mensagens vinculadas a
+  // uma org que não existe mais aqui. Mesmo padrão best-effort já usado em
+  // manage-whatsapp-instance (não bloqueia a exclusão se a chamada externa falhar).
+  const { data: subToCancel } = await ctx.adminClient
+    .from('subscriptions').select('stripe_subscription_id, status').eq('org_id', orgId).maybeSingle()
+  let stripeCancelResult: 'canceled' | 'skipped' | 'failed' = 'skipped'
+  if (subToCancel?.stripe_subscription_id &&
+      !subToCancel.stripe_subscription_id.startsWith('admin_trial_') &&
+      !subToCancel.stripe_subscription_id.startsWith('admin_grant_') &&
+      !['canceled', 'incomplete_expired'].includes(subToCancel.status ?? '')) {
+    try {
+      const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
+      if (stripeKey) {
+        const stripe = new Stripe(stripeKey, { apiVersion: '2024-11-20.acacia' })
+        await stripe.subscriptions.cancel(subToCancel.stripe_subscription_id)
+        stripeCancelResult = 'canceled'
+      }
+    } catch (stripeErr) {
+      console.error('[admin-actions] deleteOrg: falha ao cancelar subscription no Stripe:', stripeErr)
+      stripeCancelResult = 'failed'
+    }
+  }
+
+  const { data: instancesToLogout } = await ctx.adminClient
+    .from('whatsapp_instances').select('instance_name').eq('org_id', orgId)
+  const logoutResults = await Promise.allSettled(
+    (instancesToLogout ?? []).map(inst =>
+      fetch(`${EVO_URL}/instance/delete/${encodeURIComponent(inst.instance_name)}`, {
+        method: 'DELETE',
+        headers: { apikey: EVO_KEY },
+      })
+    )
+  )
+  const instancesLoggedOut = logoutResults.filter(r => r.status === 'fulfilled').length
+
   // Grava audit log ANTES da deleção — FK de target_org_id ainda existe.
   // Se gravado depois, a FK referencia um registro deletado → violação de FK → erro.
   const auditId = await auditLog(ctx, {
     action: 'delete_org',
     target_org_id: orgId,
     before,
-    metadata: { planned_user_deletes: userIds.length },
+    metadata: {
+      planned_user_deletes: userIds.length,
+      stripe_cancel_result: stripeCancelResult,
+      instances_logout_attempted: (instancesToLogout ?? []).length,
+      instances_logout_succeeded: instancesLoggedOut,
+    },
   })
 
   // 1) Deletar auth.users PRIMEIRO — cascade limpa profile (profiles.id FK ON DELETE CASCADE).
@@ -761,6 +834,11 @@ async function resetUserPassword(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
   if (newPassword.length < 8 || newPassword.length > 128) {
     return jsonResponse({ error: 'Senha deve ter entre 8 e 128 caracteres' }, 400)
   }
+  // Ultimate Code Review 5.8: esta é a ação mais equivalente a um takeover de
+  // conta que o painel oferece — motivo obrigatório, igual às outras ações
+  // administrativas sensíveis (grantTrial etc.).
+  const reason = String(p.reason ?? '').trim()
+  if (!reason) return jsonResponse({ error: 'Informe o motivo da redefinição de senha' }, 400)
 
   // Anti-lateral-movement: não permite mexer em outro platform admin.
   // Pra resetar senha de outro admin, revogue o admin dele primeiro.
@@ -776,12 +854,27 @@ async function resetUserPassword(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
   const { error } = await ctx.adminClient.auth.admin.updateUserById(userId, { password: newPassword })
   if (error) throw error
 
+  // Ultimate Code Review 5.8: sem isto, uma sessão já aberta (refresh token
+  // válido) continuava funcionando normalmente após a troca de senha — um
+  // takeover silencioso não derrubava a vítima nem exigia novo login dela.
+  const { error: revokeErr } = await ctx.adminClient.rpc('revoke_user_sessions', { p_user_id: userId })
+  if (revokeErr) console.error('[admin-actions] falha ao revogar sessões após reset de senha:', revokeErr.message)
+
   // Audit NÃO grava senha — apenas que aconteceu
   const auditId = await auditLog(ctx, {
     action: 'reset_user_password',
     target_user_id: userId,
-    metadata: { email: user.email },
+    metadata: { email: user.email, reason },
   })
+
+  // Ultimate Code Review 5.8: notifica o titular — sem isto, a troca de senha
+  // por um superadmin era completamente invisível pra quem foi afetado.
+  const { data: targetProfile } = await ctx.adminClient
+    .from('profiles').select('name').eq('id', userId).maybeSingle()
+  sendTransactionalEmail('password_reset_by_admin', {
+    to_email: user.email, user_name: targetProfile?.name ?? '', reason,
+  })
+
   return jsonResponse({ ok: true, audit_id: auditId })
 }
 
@@ -848,6 +941,12 @@ async function listAllUsersWithEmail(ctx: Awaited<ReturnType<typeof requireAdmin
     ((profiles ?? []) as ProfileRow[]).map(p => [p.id, p])
   )
 
+  // Ultimate Code Review 5.7: dump de e-mail/nome/role/org de TODOS os
+  // usuários da plataforma, cross-org — o mais sensível entre os "reads
+  // sem audit". admin-read (removida na Fase 2.13) auditava a mesma ação;
+  // admin-actions nunca tinha equivalente.
+  await auditLog(ctx, { action: 'list_all_users_with_email', metadata: { count: userIds.length } })
+
   return jsonResponse({
     data: (users as AuthUser[]).map(u => ({
       id: u.id, email: u.email ?? null, ...(profileMap.get(u.id) ?? {}),
@@ -876,6 +975,9 @@ async function getOrgEmailConfigs(ctx: Awaited<ReturnType<typeof requireAdmin>>,
     .eq('org_id', p.org_id as string)
     .order('created_at', { ascending: true })
   if (error) throw error
+  // Ultimate Code Review 5.7: expõe from_email/smtp_host de uma org — PII
+  // do negócio do cliente, sem rastro nenhum de quem consultou.
+  await auditLog(ctx, { action: 'get_org_email_configs', target_org_id: p.org_id as string })
   return jsonResponse({ data: data ?? [] })
 }
 
@@ -1277,6 +1379,9 @@ async function getWaInstanceEvents(ctx: Awaited<ReturnType<typeof requireAdmin>>
     .order('created_at', { ascending: false })
     .limit(limit)
   if (error) throw error
+  // Ultimate Code Review 5.7: histórico de eventos de uma instância WhatsApp
+  // de cliente, sem rastro nenhum de quem consultou.
+  await auditLog(ctx, { action: 'get_wa_instance_events', metadata: { instance_id: p.instance_id } })
   return jsonResponse({ data: data ?? [] })
 }
 
@@ -1390,10 +1495,14 @@ async function grantTrial(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
 // 5a. Leitura: log de auditoria da org (últimas 50 ações)
 async function getOrgAuditLog(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
   if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  // Ultimate Code Review 5.10: filtra por target_org_id_snapshot (migration
+  // 374), não pela coluna com FK ON DELETE SET NULL — senão o histórico de
+  // uma org já excluída (o caso que mais importa investigar) some sozinho
+  // quando o próprio delete_org dispara o cascade.
   const { data, error } = await ctx.adminClient
     .from('admin_audit_log')
     .select('id, created_at, action, admin_id, before, after, metadata')
-    .eq('target_org_id', String(p.org_id))
+    .eq('target_org_id_snapshot', String(p.org_id))
     .order('created_at', { ascending: false })
     .limit(50)
   if (error) throw error
@@ -1464,6 +1573,11 @@ async function getOrgRefundHistory(ctx: Awaited<ReturnType<typeof requireAdmin>>
     .select('refund_exceptions_granted')
     .eq('id', orgId)
     .maybeSingle()
+
+  // Ultimate Code Review 5.7: expõe card_fingerprint/billing_email/
+  // account_email/ip_address — inclusive cruzando com OUTRAS orgs — sem
+  // rastro nenhum de quem consultou.
+  await auditLog(ctx, { action: 'get_org_refund_history', target_org_id: orgId })
 
   return jsonResponse({
     refunds: (refunds ?? []).map(r => ({

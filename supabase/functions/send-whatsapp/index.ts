@@ -394,11 +394,15 @@ Deno.serve(async (req) => {
       ? parseStoredInteractive(rawInteractive)
       : null
 
-  // Gate: verificar assinatura ativa para chamadas de usuário (não para cron/auto-resume)
-  if (callerOrgId !== null) {
-    const subGuard = await requireActiveSubscription(supabase, campaign.org_id)
-    if (subGuard) return subGuard
-  }
+  // Ultimate Code Review 5.2: este gate rodava só "para chamadas de usuário
+  // (não para cron/auto-resume)" — mas é exatamente o caminho dos crons
+  // (auto-resume-campaigns, advance-sequence) que continua despachando
+  // mensagens de uma org suspensa/inadimplente no meio de uma campanha já
+  // em andamento. check_subscription_active() é só por org_id (já resolvido
+  // aqui, de `campaign.org_id`) — não depende de quem está chamando, então
+  // não há razão pra pular esta checagem quando o caller é service_role.
+  const subGuard = await requireActiveSubscription(supabase, campaign.org_id)
+  if (subGuard) return subGuard
 
   // Verificar que a campanha pertence ao org do chamador (para chamadas via JWT de usuário)
   if (callerOrgId !== null && campaign.org_id !== callerOrgId) {

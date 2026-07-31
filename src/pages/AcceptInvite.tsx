@@ -11,9 +11,17 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { TERMS_VERSION } from '@/lib/termsVersion'
 
+// Ultimate Code Review 5.11: só exigia 8 caracteres, sem nenhuma checagem de
+// complexidade — "12345678" passava, enquanto o cadastro normal (Auth.tsx
+// signupSchema) já exige maiúscula+número+símbolo. Mesma política aqui, pra
+// não deixar o caminho de convite mais fraco que o de cadastro direto.
 const schema = z.object({
   name: z.string().trim().min(2, 'Mínimo 2 caracteres'),
-  password: z.string().min(8, 'Mínimo 8 caracteres'),
+  password: z.string()
+    .min(8, 'Mínimo 8 caracteres')
+    .regex(/[A-Z]/, 'Deve conter pelo menos 1 letra maiúscula')
+    .regex(/[0-9]/, 'Deve conter pelo menos 1 número')
+    .regex(/[^A-Za-z0-9]/, 'Deve conter pelo menos 1 símbolo (ex: @, #, !)'),
   confirmPassword: z.string(),
 }).refine(data => data.password === data.confirmPassword, {
   message: 'As senhas não coincidem',
@@ -216,7 +224,7 @@ export default function AcceptInvitePage() {
                     <Lock size={12} className="text-muted-foreground" />
                     Senha (mínimo 8 caracteres)
                   </Label>
-                  <Input id="password" type="password" autoComplete="new-password" placeholder="••••••••" {...register('password')} />
+                  <Input id="password" type="password" autoComplete="new-password" placeholder="Mín. 8 car., 1 maiúsc., 1 número, 1 símbolo" {...register('password')} />
                   {errors.password && (
                     <p className="text-xs text-destructive">{errors.password.message}</p>
                   )}

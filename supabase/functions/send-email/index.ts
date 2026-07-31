@@ -247,11 +247,13 @@ Deno.serve(async (req) => {
 
   const batchStartedAt = Date.now()
 
-  // Gate: verificar assinatura ativa para chamadas de usuário
-  if (callerOrgId !== null) {
-    const subGuard = await requireActiveSubscription(supabase, campaign.org_id)
-    if (subGuard) return subGuard
-  }
+  // Ultimate Code Review 5.2: mesma correção de send-whatsapp — este gate só
+  // rodava "para chamadas de usuário", deixando o caminho dos crons
+  // (auto-resume-campaigns/advance-sequence, service_role) continuar
+  // despachando e-mail de uma org suspensa/inadimplente. A checagem é só
+  // por org_id, sem dependência do caller.
+  const subGuard = await requireActiveSubscription(supabase, campaign.org_id)
+  if (subGuard) return subGuard
 
   // Busca nome de quem disparou (started_by) ou criou (created_by) para atribuição em notificações.
   // Executado uma vez aqui para reusar em todas as notificações de conclusão abaixo.

@@ -26,6 +26,7 @@ import {
   accountSuspendedTemplate,
   accountReactivatedTemplate,
   dataSubjectConfirmationTemplate,
+  passwordResetByAdminTemplate,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -46,7 +47,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'lead_storage_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated' | 'data_subject_confirmation'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'lead_storage_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated' | 'data_subject_confirmation' | 'password_reset_by_admin'
 
 interface Payload {
   type: EmailType
@@ -115,7 +116,7 @@ Deno.serve(async (req) => {
   if (!type || (!org_id && type !== 'data_subject_confirmation')) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated', 'data_subject_confirmation'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated', 'data_subject_confirmation', 'password_reset_by_admin'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
   if (type === 'data_subject_confirmation' && !body.to_email) {
@@ -274,6 +275,12 @@ Deno.serve(async (req) => {
       break
     case 'account_reactivated':
       rendered = accountReactivatedTemplate({ userName })
+      break
+    case 'password_reset_by_admin':
+      rendered = passwordResetByAdminTemplate({
+        userName,
+        reason: body.reason ?? 'Redefinida por um administrador da plataforma',
+      })
       break
     case 'data_subject_confirmation':
       if (!body.confirm_url) {

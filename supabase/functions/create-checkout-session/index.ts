@@ -130,10 +130,14 @@ Deno.serve(async (req) => {
   // server-side é obrigatória como defesa em profundidade — qualquer chamada
   // direta à API (DevTools, Postman, script) seria bloqueada aqui.
   if (mode === 'subscription') {
+    // Ultimate Code Review 5.1: 'incomplete' faltava — uma assinatura Stripe
+    // real existe aguardando confirmação de pagamento (3DS/SCA); sem essa
+    // checagem o guard deixava passar e criava uma SEGUNDA assinatura pro
+    // mesmo customer.
     const hasRealActiveSub = !!subscription?.stripe_subscription_id &&
       !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
       !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
-      ['active', 'past_due', 'trialing'].includes(subscription.status ?? '')
+      ['active', 'past_due', 'trialing', 'incomplete'].includes(subscription.status ?? '')
 
     if (hasRealActiveSub) {
       return json({

@@ -319,6 +319,47 @@ export function accountSuspendedTemplate(opts: {
   }
 }
 
+// ─── 3b2. SENHA REDEFINIDA POR UM ADMINISTRADOR DA PLATAFORMA ───
+// Ultimate Code Review 5.8: resetUserPassword (admin-actions) trocava a
+// senha sem nunca avisar o titular da conta — um takeover via superadmin
+// comprometido/mal-intencionado passava despercebido até a vítima tentar
+// logar e falhar. Este e-mail é o que torna a ação visível pra quem foi
+// afetado, independente do que aconteça no painel administrativo.
+export function passwordResetByAdminTemplate(opts: {
+  userName: string
+  reason: string
+}): { subject: string; html: string } {
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. A senha da sua conta no DizPara foi <strong>redefinida por um administrador da plataforma</strong>.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3f2;border:1px solid #fecdca;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#b42318;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Motivo informado</p>
+        <p style="margin:0;color:#7f1d1d;font-size:14px;line-height:1.6">${escapeHtml(opts.reason)}</p>
+      </td></tr>
+    </table>
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 8px;font-size:14px">
+      Todas as sessões abertas com a senha anterior foram encerradas. Se você não solicitou essa mudança, entre em contato imediatamente.
+    </p>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Dúvidas? Responda este e-mail ou escreva pra <a href="mailto:contato@vnone.com.br" style="color:#008BFE">contato@vnone.com.br</a>.
+    </p>
+  `
+
+  return {
+    subject: `Sua senha foi redefinida por um administrador — DizPara`,
+    html: wrap({
+      preheader: `Um administrador da plataforma redefiniu a senha da sua conta.`,
+      heading: `Senha redefinida`,
+      bodyHtml: body,
+      ctaLabel: 'Falar com o suporte',
+      ctaUrl: 'mailto:contato@vnone.com.br',
+      accent: 'red',
+    }),
+  }
+}
+
 // ─── 3c. CONTA REATIVADA (pagamento recuperado automaticamente) ───
 export function accountReactivatedTemplate(opts: {
   userName: string

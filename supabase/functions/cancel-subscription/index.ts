@@ -258,18 +258,38 @@ Deno.serve(async (req) => {
     .select('*', { count: 'exact', head: true })
     .eq('org_id', profile.org_id)
 
+  // Ultimate Code Review 5.9: `ipAddress` vem de X-Forwarded-For — cabeçalho
+  // livremente controlado pelo cliente (Kong não tem real_ip/trusted proxy
+  // configurado, confirmado na investigação do achado 2.8). Interpolar isso
+  // (ou qualquer um dos outros sinais) direto num `.or()` permitia injetar
+  // sintaxe de filtro do PostgREST — na pior hipótese, forjar um valor que
+  // quebra a query; como `{ count }` nunca checava `error`, uma query
+  // malformada silenciosamente virava `count=null→0`, zerando a contagem de
+  // reincidência cross-signal e permitindo reembolsos repetidos pra sempre.
+  // Fix: uma consulta `.eq()` parametrizada por sinal (sem interpolação em
+  // filtro nenhum) em vez de um único `.or()` construído por concatenação.
+  // Conta a UNIÃO de linhas que batem em QUALQUER sinal (mesma semântica do
+  // `.or()` original) — busca os ids por sinal e deduplica num Set, em vez
+  // de somar/tirar máximo de contagens isoladas (que sub-contaria linhas
+  // que só batem por um sinal cada).
   let crossSignalRefundCount = 0
-  const crossFilters: string[] = []
-  if (cardFingerprint) crossFilters.push(`card_fingerprint.eq.${cardFingerprint}`)
-  if (billingEmail) crossFilters.push(`billing_email.eq.${billingEmail}`)
-  if (accountEmail) crossFilters.push(`account_email.eq.${accountEmail}`)
-  if (ipAddress) crossFilters.push(`ip_address.eq.${ipAddress}`)
-  if (crossFilters.length > 0) {
-    const { count } = await supabase
-      .from('subscription_refunds')
-      .select('*', { count: 'exact', head: true })
-      .or(crossFilters.join(','))
-    crossSignalRefundCount = count ?? 0
+  // deno-lint-ignore no-explicit-any
+  const crossSignalQueries: Promise<{ data: { id: string }[] | null; error: any }>[] = []
+  if (cardFingerprint) crossSignalQueries.push(Promise.resolve(supabase.from('subscription_refunds').select('id').eq('card_fingerprint', cardFingerprint)))
+  if (billingEmail) crossSignalQueries.push(Promise.resolve(supabase.from('subscription_refunds').select('id').eq('billing_email', billingEmail)))
+  if (accountEmail) crossSignalQueries.push(Promise.resolve(supabase.from('subscription_refunds').select('id').eq('account_email', accountEmail)))
+  if (ipAddress) crossSignalQueries.push(Promise.resolve(supabase.from('subscription_refunds').select('id').eq('ip_address', ipAddress)))
+  if (crossSignalQueries.length > 0) {
+    const results = await Promise.all(crossSignalQueries)
+    const matchedIds = new Set<string>()
+    for (const r of results) {
+      if (r.error) {
+        console.error('[cancel-subscription] erro ao checar sinal cross-org de reembolso:', r.error)
+        continue
+      }
+      for (const row of r.data ?? []) matchedIds.add(row.id)
+    }
+    crossSignalRefundCount = matchedIds.size
   }
   const priorRefundCount = Math.max(orgRefundCount ?? 0, crossSignalRefundCount)
 

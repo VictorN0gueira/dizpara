@@ -418,6 +418,15 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       subscription?.status === 'canceled' ||
       subscription?.status === 'unpaid' ||
       subscription?.status === 'paused' ||   // Stripe pause: backend bloqueia, UI deve explicar
+      // Ultimate Code Review 5.1: 'incomplete'/'incomplete_expired' (pagamento
+      // inicial nunca confirmado — 3DS/SCA falhou ou expirou) e 'canceling'
+      // (lock atômico do cancel-subscription; a assinatura já está sendo
+      // encerrada de fato, ver achado 6.2) não caíam em nenhuma das
+      // condições acima nem em needsPlan — a org tinha acesso liberado com
+      // uma assinatura que nunca funcionou de verdade.
+      subscription?.status === 'incomplete' ||
+      subscription?.status === 'incomplete_expired' ||
+      subscription?.status === 'canceling' ||
       (subscription?.status === 'past_due' && !isInGrace)
     )
   // Nota: removida a condição `!!stripe_subscription_id` — um trial cancelado

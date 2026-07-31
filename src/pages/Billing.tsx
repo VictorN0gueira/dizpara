@@ -817,6 +817,7 @@ export default function BillingPage() {
     canceling:  { label: 'Cancelando…',          dot: '#f59e0b', text: 'text-amber-400' },
     unpaid:     { label: 'Inadimplente',         dot: '#ef4444', text: 'text-red-400' },
     incomplete: { label: 'Incompleto',           dot: '#f59e0b', text: 'text-amber-400' },
+    incomplete_expired: { label: 'Pagamento expirado', dot: '#ef4444', text: 'text-red-400' },
     paused:     { label: 'Pausado',              dot: '#a1a1aa', text: 'text-zinc-400' },
   }
   // Quando status='trialing' SEM stripe_subscription_id = user nunca assinou,
@@ -829,11 +830,17 @@ export default function BillingPage() {
 
   // Assinatura Stripe real e ativa — troca de plano via change-plan (subscriptions.update),
   // NÃO via novo checkout. Criar novo checkout com assinatura ativa gera cobrança dupla.
+  // Ultimate Code Review 5.1: 'incomplete' faltava aqui — uma assinatura
+  // Stripe real existe (aguardando 3DS/SCA), mas caía no caminho de
+  // "sem assinatura" e o botão de assinar chamava redirectToCheckout,
+  // criando uma SEGUNDA assinatura pro mesmo customer em vez de reaproveitar
+  // a pendente (o guard server-side em create-checkout-session tem a mesma
+  // correção).
   const hasActiveSub =
     !!subscription?.stripe_subscription_id &&
     !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
     !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
-    ['active', 'past_due'].includes(subscription.status ?? '')
+    ['active', 'past_due', 'incomplete'].includes(subscription.status ?? '')
   const currentStatus = subscription?.status
     ? (isAwaitingFirstSubscription
         ? { label: 'Aguardando assinatura', dot: '#f59e0b', text: 'text-amber-400' }
