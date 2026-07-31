@@ -20,6 +20,8 @@
 // `.instance` como o endpoint connectionState): [{ name,
 // connectionStatus: 'open'|'close'|'connecting', disconnectionReasonCode,
 // disconnectionAt, ... }].
+import { extractPhoneNumber } from './wa-duplicate-phone.ts'
+
 // deno-lint-ignore no-explicit-any
 type SupabaseLike = any
 
@@ -59,6 +61,7 @@ export async function markInstanceDisconnected(
 export interface EvoBulkInstance {
   name?: string
   connectionStatus?: string
+  ownerJid?: string
 }
 
 // Pura — separada pra ser testável sem mocks de rede/DB (deno test).
@@ -80,7 +83,7 @@ export async function reconcileConnectedInstances(
   opts: { instanceIds?: string[] } = {},
 ): Promise<ReconcileResult> {
   let query = supabase.from('whatsapp_instances')
-    .select('id, org_id, instance_name, status')
+    .select('id, org_id, instance_name, status, phone_number')
     .eq('status', 'connected')
   if (opts.instanceIds && opts.instanceIds.length > 0) {
     query = query.in('id', opts.instanceIds)
@@ -106,6 +109,29 @@ export async function reconcileConnectedInstances(
       instanceId: inst.id, orgId: inst.org_id, instanceName: inst.instance_name, previousStatus: inst.status,
     })
   }
+
+  // Achado real (pedido do usuário, 2026-07-31): a checagem de número
+  // duplicado (mesma org ou entre orgs) depende de `phone_number` estar
+  // preenchido. Se a chamada de fetchInstances falhar transitoriamente no
+  // exato momento do connect (best-effort em check-whatsapp-status), o campo
+  // fica NULL pra sempre e essa instância nunca é pega como duplicata (nem
+  // como duplicada, nem como a original já ocupando o número) — furo na
+  // proteção. Esta reconciliação, que já faz a MESMA chamada bulk a cada
+  // 10min, é o lugar barato de preencher isso de volta assim que o dado
+  // ficar disponível — sem custo de rede extra.
+  const evoByName = new Map<string, EvoBulkInstance>()
+  for (const item of list) if (item?.name) evoByName.set(item.name, item)
+  const staleIds = new Set(stale.map((i) => i.id))
+  for (const inst of instances) {
+    if (staleIds.has(inst.id)) continue
+    if (inst.phone_number) continue
+    const evoItem = evoByName.get(inst.instance_name)
+    if (!evoItem || String(evoItem.connectionStatus ?? '').toLowerCase() !== 'open') continue
+    const phoneNumber = extractPhoneNumber(evoItem as Record<string, unknown>)
+    if (!phoneNumber) continue
+    await supabase.from('whatsapp_instances').update({ phone_number: phoneNumber }).eq('id', inst.id)
+  }
+
   return {
     checked: instances.length,
     disconnected: stale.map((i) => ({ instance_id: i.id, instance_name: i.instance_name })),

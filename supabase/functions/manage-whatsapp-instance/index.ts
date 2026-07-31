@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -249,6 +250,21 @@ Deno.serve(async (req) => {
 
         // Sincronizar status no banco se divergir
         if (inst.status !== newStatus) {
+          // Achado real (pedido do usuário, 2026-07-31): um número não pode
+          // ficar 'connected' em duas instâncias ao mesmo tempo — nem na
+          // mesma org, nem em orgs diferentes. Esta ação também marcava
+          // 'connected' sem checar nada — ver _shared/wa-duplicate-phone.ts.
+          if (newStatus === 'connected') {
+            const dup = await blockIfDuplicatePhone(supabase, evoUrl, apiKey, {
+              instanceId: instance_id, instanceName, orgId: profile.org_id,
+            })
+            if (dup.isDuplicate) {
+              return new Response(JSON.stringify({
+                ok: false, action: 'connectionState', error: 'duplicate_phone',
+                message: `O número +${dup.phoneNumber} já está conectado em outra instância. Desconecte-o primeiro ou use um número diferente.`,
+              }), { status: 409, headers: { ...CORS, 'Content-Type': 'application/json' } })
+            }
+          }
           const update: Record<string, unknown> = { status: newStatus }
           if (newStatus === 'disconnected') {
             update.qr_code = null

@@ -2,6 +2,7 @@ import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
+import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
 import {
   normalizePhone,
   isAudioMessage,
@@ -738,6 +739,22 @@ async function handleConnectionUpdate(
     .select('org_id, instance_name, status')
     .eq('id', instanceId)
     .maybeSingle()
+
+  // Achado real (pedido do usuário, 2026-07-31): um número não pode ficar
+  // 'connected' em duas instâncias ao mesmo tempo — nem na mesma org, nem em
+  // orgs diferentes. Essa checagem já existia em check-whatsapp-status (o
+  // polling da tela de QR), mas este webhook — o caminho em tempo real que a
+  // Evolution usa de verdade pra avisar de uma conexão — marcava 'connected'
+  // sem checar nada. Ver _shared/wa-duplicate-phone.ts.
+  if (newStatus === 'connected' && inst) {
+    const result = await blockIfDuplicatePhone(supabase, EVO_URL, EVO_KEY, {
+      instanceId, instanceName: inst.instance_name, orgId: inst.org_id,
+    })
+    if (result.isDuplicate) {
+      console.warn(`[whatsapp-webhook] instância ${instanceId} bloqueada — número duplicado (já conectado em "${result.duplicateInstanceName}")`)
+      return
+    }
+  }
 
   const update: Record<string, unknown> = { status: newStatus }
   if (newStatus === 'disconnected') {
