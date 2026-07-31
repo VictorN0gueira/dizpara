@@ -31,6 +31,8 @@ import { Label } from '@/components/ui/label'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { NicheSuggestions } from '@/components/features/leads/NicheSuggestions'
 
+const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
+
 const schema = z.object({
   query: z.string().trim().min(2, 'Mínimo 2 caracteres'),
   location: z.string().trim().min(2, 'Informe a cidade ou região para buscar'),
@@ -141,10 +143,11 @@ function getQueryVariations(query: string): string[] {
 
 export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const {
-    org, leadsUsed, extraLeads, effectiveLeadsLimit,
+    org, plan, leadsUsed, extraLeads, effectiveLeadsLimit,
     leadsRemaining, isOverLeadsLimit, isNearLeadsLimit,
     daysUntilReset, cycleResetDate,
   } = useOrg()
+  const isBusinessPlan = plan === 'business'
   const { user } = useAuth()
   const remaining = leadsRemaining
   const usedPercent = effectiveLeadsLimit > 0 ? Math.min(100, Math.round((leadsUsed / effectiveLeadsLimit) * 100)) : 0
@@ -537,20 +540,35 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     </div>
                   </div>
                   <p className="text-xs text-foreground mb-3">
-                    Pra continuar capturando agora, voce pode <strong>comprar um pacote extra</strong> (resposta imediata) ou{' '}
+                    {isBusinessPlan
+                      ? <>Seu plano Business tem acordo de volume à parte — <strong>fale com nosso time comercial</strong> pra liberar mais leads agora ou{' '}</>
+                      : <>Pra continuar capturando agora, voce pode <strong>comprar um pacote extra</strong> (resposta imediata) ou{' '}</>
+                    }
                     {daysUntilReset !== null && daysUntilReset > 0
                       ? <>aguardar o reset do ciclo em <strong>{daysUntilReset} {daysUntilReset === 1 ? 'dia' : 'dias'}</strong>.</>
                       : <>aguardar a renovacao do seu ciclo.</>
                     }
                   </p>
                   <div className="flex gap-2 flex-wrap">
-                    <a
-                      href="/billing#topup"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
-                      style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
-                    >
-                      Comprar pacote extra →
-                    </a>
+                    {isBusinessPlan ? (
+                      <a
+                        href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Meu limite de leads do plano Business foi atingido e preciso ajustar o volume.')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
+                        style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                      >
+                        Falar com especialista →
+                      </a>
+                    ) : (
+                      <a
+                        href="/billing#topup"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
+                        style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                      >
+                        Comprar pacote extra →
+                      </a>
+                    )}
                     <a
                       href="/billing"
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-border bg-card hover:bg-muted/40 transition-colors"
@@ -572,7 +590,19 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Restam <strong>{remaining.toLocaleString('pt-BR')}</strong> leads.
                       {' '}
-                      <a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a> antes de estourar.
+                      {isBusinessPlan ? (
+                        <a
+                          href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Estou perto do limite de leads do plano Business e preciso ajustar o volume.')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline hover:text-brand-blue"
+                        >
+                          Falar com especialista
+                        </a>
+                      ) : (
+                        <a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a>
+                      )}
+                      {' '}antes de estourar.
                     </p>
                   </div>
                 </div>
