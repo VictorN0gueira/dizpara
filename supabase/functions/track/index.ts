@@ -33,21 +33,37 @@ const PIXEL_HEADERS = {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204 })
 
-  // Rate limit: 100 req/min per IP — prevents DoS flood on this public endpoint.
-  // UUIDs are random so IDOR risk is low, but without a rate limit an attacker
-  // can enumerate open/click events or hammer the scoring RPCs.
   const sb   = createClient(SUPABASE_URL, SERVICE_KEY)
   const clientIp = req.headers.get('cf-connecting-ip')
     ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
     ?? 'unknown'
+  const path = new URL(req.url).pathname
+
+  // Ultimate Code Review 4.2: o rate limit rodava ANTES de rotear — um POST
+  // de descadastro (opt-out, RFC 8058) vindo de um IP que já tinha estourado
+  // o limite de abertura/clique (100/min, fácil de bater atrás de um NAT
+  // corporativo/CGNAT compartilhado com quem só abre e-mails) recebia
+  // silenciosamente 200 + pixel GIF — o cliente de e-mail (Gmail/Yahoo)
+  // interpreta 200 como "descadastro confirmado" e o titular nunca mais é
+  // avisado, mas nada é de fato gravado: o opt-out se perde sem rastro.
+  //
+  // Fix: rotear primeiro; abertura/clique (só telemetria, sem obrigação
+  // legal) seguem limitados a 100/min/IP com fallback silencioso (não revela
+  // rate-limit a quem só está abrindo e-mail). O descadastro usa um bucket
+  // próprio, bem mais folgado (não é um endpoint de alto volume — é um clique
+  // humano isolado), e se REALMENTE estourar, devolve 429 de verdade em vez
+  // de fingir sucesso — um 429 faz o cliente de e-mail tentar de novo; um 200
+  // falso enterra o pedido de descadastro pra sempre.
+  const isUnsub = /\/u\/[0-9a-f-]{36}/i.test(path)
+  const rateLimitKey = isUnsub ? `track:unsub:${clientIp}` : `track:${clientIp}`
+  const rateLimitMax = isUnsub ? 20 : 100
   const { data: rateOk } = await sb.rpc('check_rate_limit', {
-    p_key: `track:${clientIp}`, p_max: 100, p_window_seconds: 60,
+    p_key: rateLimitKey, p_max: rateLimitMax, p_window_seconds: 60,
   })
   if (rateOk === false) {
+    if (isUnsub) return new Response('Muitas tentativas. Aguarde um minuto e tente novamente.', { status: 429 })
     return new Response(PIXEL_GIF, { headers: PIXEL_HEADERS }) // silently return pixel — don't leak rate-limit info
   }
-
-  const path = new URL(req.url).pathname
 
   // ── Pixel de abertura: /p/{recipient_id} ──────────────────────────────────
   const openMatch = path.match(/\/p\/([0-9a-f-]{36})/i)

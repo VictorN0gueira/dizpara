@@ -150,8 +150,11 @@ async function handlePost(req: Request): Promise<Response> {
   // Validação básica de formato de e-mail — continua obrigatório mesmo quando
   // o titular também informa telefone: é o único jeito de entregar o link de
   // confirmação (nenhum canal de WhatsApp genérico, não-ligado a uma org
-  // específica, existe pra confirmar por telefone).
-  if (!email || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email)) {
+  // específica, existe pra confirmar por telefone). Exclui também `,` e `)`
+  // — Ultimate Code Review 4.1: eram os metacaracteres que permitiam escapar
+  // do `.or()` usado no handleGet (removido abaixo, mas a validação fica
+  // como defesa em profundidade pros outros usos do e-mail nesta function).
+  if (!email || !/^[^\s@<>",)]+@[^\s@<>",)]+\.[^\s@<>",)]+$/.test(email)) {
     return jsonResponse({ error: 'E-mail inválido' }, 400)
   }
   if (requestType === 'rectify' && !details) {
@@ -280,15 +283,35 @@ async function handleGet(req: Request, url: URL): Promise<Response> {
   const phone: string | null = request.phone
   const requestType: RequestType = (request.request_type as RequestType) ?? 'erase'
 
-  // Fase 4.2 da auditoria: busca por e-mail OU telefone — antes só localizava
-  // por e-mail, e um lead capturado do Google Maps só com telefone (comum:
-  // nem todo estabelecimento tem e-mail público) era impossível de apagar.
-  let leadsQuery = adminClient.from('leads').select('id, org_id').eq('email', email)
-  if (phone) {
-    leadsQuery = adminClient.from('leads').select('id, org_id').or(`email.eq.${email},phone.eq.${phone}`)
-  }
-  const { data: matchingLeads, error: findErr } = await leadsQuery
+  // Ultimate Code Review 4.1: a versão anterior interpolava email/phone num
+  // único `.or(email.eq.X,phone.eq.Y)` — dois problemas. (1) injeção de
+  // filtro: `,`/`)` no e-mail escapavam a sintaxe do `.or()` do PostgREST.
+  // (2) mais grave: o token de confirmação só prova posse do e-mail, nunca
+  // do telefone — um atacante podia submeter o PRÓPRIO e-mail (recebe e
+  // confirma o link normalmente) junto com o TELEFONE de um estranho, e o
+  // `.or()` apagava/anonimizava qualquer lead cujo telefone batesse, em
+  // qualquer org, sem o titular real daquele telefone ter pedido nada.
+  //
+  // Fix: duas buscas separadas (sem interpolação em filtro nenhuma — `.eq()`
+  // do supabase-js é parametrizado). Match por e-mail é sempre aceito (é o
+  // único identificador cuja posse foi de fato confirmada pelo clique no
+  // link). Match por telefone só é aceito quando o lead correspondente NÃO
+  // tem e-mail próprio (o caso legítimo documentado abaixo: lead raspado do
+  // Maps só com telefone) — um lead com email+phone só é alcançável pelo
+  // e-mail que o titular de fato confirmou.
+  const { data: emailLeads, error: emailFindErr } = await adminClient
+    .from('leads').select('id, org_id').eq('email', email)
 
+  let phoneLeads: { id: string; org_id: string }[] = []
+  let phoneFindErr = null
+  if (phone) {
+    const phoneRes = await adminClient
+      .from('leads').select('id, org_id, email').eq('phone', phone)
+    phoneFindErr = phoneRes.error
+    phoneLeads = (phoneRes.data ?? []).filter(l => !l.email)
+  }
+
+  const findErr = emailFindErr ?? phoneFindErr
   if (findErr) {
     console.error('[data-subject-request] erro ao buscar leads:', findErr.message)
     await adminClient.from('data_subject_requests').update({
@@ -296,6 +319,11 @@ async function handleGet(req: Request, url: URL): Promise<Response> {
     }).eq('id', request.id)
     return htmlResponse(errorPage('Erro interno ao processar a solicitação. Tente novamente.'), 500)
   }
+
+  const matchingLeads = [
+    ...(emailLeads ?? []),
+    ...phoneLeads.filter(pl => !(emailLeads ?? []).some(el => el.id === pl.id)),
+  ]
 
   // Fase 4.1 da auditoria: o fluxo só sabia eliminar (Art. 18 IV). object/revoke
   // chamam a RPC correspondente por lead encontrado (mesmo padrão de

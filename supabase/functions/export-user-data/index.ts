@@ -150,10 +150,12 @@ Deno.serve(async (req) => {
       .eq('id', orgId)
       .maybeSingle()
 
-    // 3. Leads (campos públicos — sem custom_data_raw para evitar dados de terceiros)
+    // 3. Leads — inclui custom_fields (Ultimate Code Review 4.5: são os
+    // próprios dados submetidos via formulário público, que antes ficavam
+    // de fora do export de portabilidade).
     const { data: leads } = await adminClient
       .from('leads')
-      .select('id, name, phone, email, company, status, tags, score, created_at, updated_at, source')
+      .select('id, name, phone, email, company, status, tags, score, custom_fields, created_at, updated_at, source')
       .eq('org_id', orgId)
       .order('created_at', { ascending: false })
       .limit(10000)
@@ -192,6 +194,56 @@ Deno.serve(async (req) => {
       .select('id, name, role, created_at')
       .eq('org_id', orgId)
 
+    // Ultimate Code Review 4.5: export incompleto — faltavam whatsapp_messages
+    // (maior volume de PII do produto), campaign_recipients, terms_acceptances
+    // (a própria prova de consentimento do titular), org_activity_log e o
+    // histórico de cobrança. Limits seguem o mesmo padrão já usado acima
+    // (leads/campaigns) — best-effort, não é uma garantia de "tudo, sempre".
+
+    // 9. Mensagens de WhatsApp — conteúdo das conversas com os leads da org
+    const { data: whatsappMessages } = await adminClient
+      .from('whatsapp_messages')
+      .select('id, lead_id, phone, direction, body, media_url, media_type, status, sent_at, created_at')
+      .eq('org_id', orgId)
+      .order('created_at', { ascending: false })
+      .limit(10000)
+
+    // 10. Destinatários de campanha — histórico de envio por lead
+    const { data: campaignRecipientsExport } = await adminClient
+      .from('campaign_recipients')
+      .select('id, campaign_id, lead_id, status, sent_at, error_msg, created_at')
+      .in('campaign_id', (campaigns ?? []).map(c => c.id))
+      .order('created_at', { ascending: false })
+      .limit(10000)
+
+    // 11. Aceites de termos — prova do consentimento (nunca alterada, só lida)
+    const { data: termsAcceptances } = await adminClient
+      .from('terms_acceptances')
+      .select('id, user_id, terms_version, accepted_at, context, ip_address, user_agent')
+      .eq('org_id', orgId)
+      .order('accepted_at', { ascending: false })
+
+    // 12. Trilha de auditoria da org
+    const { data: activityLog } = await adminClient
+      .from('org_activity_log')
+      .select('id, actor_id, event_type, entity_name, metadata, created_at')
+      .eq('org_id', orgId)
+      .order('created_at', { ascending: false })
+      .limit(5000)
+
+    // 13. Histórico de cobrança — assinatura atual + reembolsos concedidos
+    const { data: subscription } = await adminClient
+      .from('subscriptions')
+      .select('stripe_customer_id, stripe_subscription_id, status, plan, current_period_end, cancel_at_period_end, created_at, updated_at')
+      .eq('org_id', orgId)
+      .maybeSingle()
+
+    const { data: refundHistory } = await adminClient
+      .from('subscription_refunds')
+      .select('refund_amount_cents, stripe_refund_id, billing_email, created_at')
+      .eq('org_id', orgId)
+      .order('created_at', { ascending: false })
+
     const exportedAt = new Date().toISOString()
 
     const payload = {
@@ -211,12 +263,24 @@ Deno.serve(async (req) => {
       custom_field_definitions: customFields ?? [],
       tags: tags ?? [],
       whatsapp_instances: whatsappInstances ?? [],
+      whatsapp_messages: whatsappMessages ?? [],
+      campaign_recipients: campaignRecipientsExport ?? [],
+      terms_acceptances: termsAcceptances ?? [],
+      activity_log: activityLog ?? [],
+      billing: {
+        subscription: subscription ?? null,
+        refund_history: refundHistory ?? [],
+      },
       totals: {
         leads: (leads ?? []).length,
         campaigns: (campaigns ?? []).length,
         custom_fields: (customFields ?? []).length,
         tags: (tags ?? []).length,
         team_members: (teamProfiles ?? []).length,
+        whatsapp_messages: (whatsappMessages ?? []).length,
+        campaign_recipients: (campaignRecipientsExport ?? []).length,
+        terms_acceptances: (termsAcceptances ?? []).length,
+        activity_log: (activityLog ?? []).length,
       },
     }
 

@@ -246,12 +246,12 @@ function CustomFieldsSection() {
   async function deleteField(id: string, name: string) {
     confirm({
       title: `Excluir o campo "${name}"?`,
-      description: 'O campo será removido permanentemente. Dados já salvos nos leads ficam no histórico mas não poderão mais ser editados por este campo.',
+      description: 'O campo e os valores já preenchidos nos leads serão apagados permanentemente.',
       confirmLabel: 'Excluir campo',
       variant: 'destructive',
       onConfirm: async () => {
-        const { error } = await supabase.from('lead_custom_field_definitions').delete().eq('id', id)
-        if (error) {
+        const { data, error } = await supabase.rpc('delete_custom_field_definition', { p_field_id: id })
+        if (error || !data?.ok) {
           toast.error('Erro ao excluir campo')
         } else {
           toast.success('Campo removido')

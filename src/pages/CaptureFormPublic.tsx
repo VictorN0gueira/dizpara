@@ -528,6 +528,7 @@ export default function CaptureFormPublic() {
         body: JSON.stringify({
           slug,
           fields: values,
+          _hp: hp,
           consent_given: consentChecked,
           // consent_at não é mais enviado — o backend deriva o timestamp real
           // no momento da submissão (Fase 3.1); o client não tem como provar

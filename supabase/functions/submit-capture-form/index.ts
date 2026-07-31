@@ -113,22 +113,6 @@ Deno.serve(async (req) => {
     return json({ ok: true })
   }
 
-  // E-mail é extraído aqui (usado no dedup e na criação do lead), mas o FORMATO
-  // só é validado no switch por tipo abaixo (case 'email') — não mais fixo pela
-  // chave 'email', pra respeitar o type real configurado no editor do formulário.
-  const email = sanitizedFields.email?.trim() || null
-
-  // Bloquear domínios de email descartáveis mais comuns
-  const DISPOSABLE_DOMAINS = [
-    'tempmail.io', 'throwaway.email', 'mailinator.com', 'guerrillamail.com',
-    'trashmail.com', 'yopmail.com', 'sharklasers.com', 'guerrillamailblock.com',
-    'grr.la', 'guerrillamail.info', 'spam4.me', 'maildrop.cc',
-  ]
-  const emailDomain = email?.split('@')[1]?.toLowerCase()
-  if (emailDomain && DISPOSABLE_DOMAINS.includes(emailDomain)) {
-    return json({ error: 'Use um endereço de email permanente' }, 400)
-  }
-
   // ── Inicializar Supabase com service_role (necessário para bypass RLS) ──────
   const sb = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -171,6 +155,40 @@ Deno.serve(async (req) => {
 
   if (formErr || !form) return json({ error: 'Formulário não encontrado' }, 404)
   if (!form.active) return json({ error: 'Formulário inativo' }, 403)
+
+  // Ultimate Code Review 4.8/29.1 (ALTO): `sanitizedFields` validava formato/
+  // tamanho de QUALQUER chave enviada, mas nunca checava se essa chave era
+  // uma das que o formulário de fato declara em `form.fields`. Um POST direto
+  // no slug de uma pesquisa (só campos `rating`/`multiple_choice`, sem
+  // `email`/`phone` configurados) ainda conseguia injetar `email`/`phone` de
+  // um terceiro — extraídos incondicionalmente de `sanitizedFields` antes
+  // desta correção — criando um lead forjado com dado de quem nunca deu
+  // consentimento algum, capaz de disparar automação de contato pra esse
+  // terceiro. Fix: descarta qualquer chave que não esteja em `form.fields`
+  // ANTES de extrair email/phone/name ou montar `custom_fields` — o formulário
+  // só pode receber exatamente o que ele mesmo declara.
+  const declaredKeys = new Set(
+    Array.isArray(form.fields) ? form.fields.map((f: { key: string }) => f.key) : []
+  )
+  for (const key of Object.keys(sanitizedFields)) {
+    if (!declaredKeys.has(key)) delete sanitizedFields[key]
+  }
+
+  // E-mail é extraído aqui (usado no dedup e na criação do lead), mas o FORMATO
+  // só é validado no switch por tipo abaixo (case 'email') — não mais fixo pela
+  // chave 'email', pra respeitar o type real configurado no editor do formulário.
+  const email = sanitizedFields.email?.trim() || null
+
+  // Bloquear domínios de email descartáveis mais comuns
+  const DISPOSABLE_DOMAINS = [
+    'tempmail.io', 'throwaway.email', 'mailinator.com', 'guerrillamail.com',
+    'trashmail.com', 'yopmail.com', 'sharklasers.com', 'guerrillamailblock.com',
+    'grr.la', 'guerrillamail.info', 'spam4.me', 'maildrop.cc',
+  ]
+  const emailDomain = email?.split('@')[1]?.toLowerCase()
+  if (emailDomain && DISPOSABLE_DOMAINS.includes(emailDomain)) {
+    return json({ error: 'Use um endereço de email permanente' }, 400)
+  }
 
   // Org suspensa/sem assinatura: continua aceitando a submissão (o lead em si
   // não tem custo e rejeitar quebraria a experiência do visitante público sem

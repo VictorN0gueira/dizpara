@@ -1007,6 +1007,7 @@ export interface Database {
       resume_campaign: FnDef<{ p_id: string }, void>
       restart_campaign: FnDef<{ p_id: string }, number>
       delete_campaign: FnDef<{ p_campaign_id: string }, void>
+      delete_custom_field_definition: FnDef<{ p_field_id: string }, { ok: boolean; error?: string; leads_cleaned?: number }>
       update_campaign_instance_split: FnDef<{
         p_campaign_id: string
         p_entries: { instance_id: string; split_pct: number; sort_order: number }[]

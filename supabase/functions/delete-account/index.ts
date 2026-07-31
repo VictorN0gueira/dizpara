@@ -128,6 +128,24 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Ultimate Code Review 4.4: quando quem se exclui é o owner único, a RPC
+    // abaixo apaga a org inteira (CASCADE em profiles), mas `profiles.id` só
+    // tem FK PARA `auth.users` (nunca o contrário) — o CASCADE nunca alcança
+    // as contas de autenticação dos colegas. Antes desta função só apagar o
+    // `auth.users` do próprio chamador, admins/members da org excluída
+    // viravam "logins zumbis": autenticam normalmente, `my_org_id()` retorna
+    // null (perfil já não existe), e não têm caminho nenhum de autoexclusão
+    // (`delete_operator_account` lançaria "Perfil não encontrado"). O e-mail
+    // e demais dados em `auth.users` sobreviviam pra sempre.
+    //
+    // Captura os colegas ANTES da RPC (o profile deles ainda existe nesse
+    // momento) — só usados se a RPC de fato apagar a org.
+    const { data: colleagueProfiles } = await adminClient
+      .from('profiles')
+      .select('id')
+      .eq('org_id', profile?.org_id ?? '00000000-0000-0000-0000-000000000000')
+      .neq('id', user.id)
+
     // Executa deleção em cascata via RPC (validação de ownership dentro da função).
     // userClient é necessário aqui: a RPC valida `auth.uid() = p_user_id` internamente;
     // com adminClient (service_role), auth.uid() retorna NULL e a RPC lança "Não autorizado".
@@ -136,6 +154,18 @@ Deno.serve(async (req) => {
       p_user_id: user.id,
     })
     if (rpcErr) throw new Error(rpcErr.message)
+
+    // Org foi apagada (era o owner único) — limpa auth.users de cada colega
+    // que ficaria zumbi. Best-effort: falha aqui não deve impedir a exclusão
+    // da própria conta do chamador, já em andamento; erros só são logados.
+    if (data?.org_deleted && colleagueProfiles?.length) {
+      for (const colleague of colleagueProfiles) {
+        const { error: colleagueDelErr } = await adminClient.auth.admin.deleteUser(colleague.id)
+        if (colleagueDelErr) {
+          console.error(`[delete-account] falha ao remover auth.users do colega ${colleague.id} após exclusão de org:`, colleagueDelErr.message)
+        }
+      }
+    }
 
     // Remove da auth.users — só service_role pode fazer isso
     const { error: authDelErr } = await adminClient.auth.admin.deleteUser(user.id)
