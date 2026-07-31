@@ -149,6 +149,28 @@ export interface CampaignPrefill {
 // entre o que o composer oferece e o que o envio sabe interpolar.
 const VARIABLES = CAMPAIGN_BODY_VARIABLES
 
+// Ultimate Code Review Fase 1.2 (CRÍTICO): o bucket `campaign-media` deixou
+// de ser público (migration 355) — qualquer pessoa sem login lia
+// /storage/v1/object/public/campaign-media/<org_id>/<arquivo>, inclusive
+// propostas comerciais em PDF/DOCX anexadas a campanhas. Com o bucket
+// privado, `getPublicUrl()` devolve uma URL que sempre 400 — trocado por
+// `createSignedUrl()` nos 4 pontos de upload deste arquivo. TTL de 10 anos
+// espelha exatamente o padrão já em produção para `lead-photos`
+// (collect-leads/index.ts, PHOTO_SIGNED_URL_TTL_SECONDS) — sem esse prazo
+// longo, mídia de campanha enviada há meses pararia de carregar no preview
+// e na Evolution API sem nenhum mecanismo de renovação hoje.
+const CAMPAIGN_MEDIA_SIGNED_URL_TTL_SECONDS = 315_360_000
+
+async function signCampaignMediaUrl(path: string): Promise<string> {
+  const { data, error } = await supabase.storage
+    .from('campaign-media')
+    .createSignedUrl(path, CAMPAIGN_MEDIA_SIGNED_URL_TTL_SECONDS)
+  if (error || !data?.signedUrl) {
+    throw new Error(`Erro ao gerar link da mídia: ${error?.message ?? 'signedUrl ausente'}`)
+  }
+  return data.signedUrl
+}
+
 // Fase 9 da auditoria (achado crítico do Calendário): `new Date(iso).toISOString().slice(0,16)`
 // sempre devolve a hora em UTC, mas <input type="datetime-local"> (e o
 // CustomCalendar) tratam essa string como hora LOCAL — um scheduled_at de
@@ -736,8 +758,7 @@ export function CampaignCreateModal({
       .from('campaign-media')
       .upload(path, file, { contentType: file.type, upsert: false })
     if (uploadErr) throw new Error(`Erro ao enviar imagem: ${uploadErr.message}`)
-    const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
-    return publicUrl
+    return signCampaignMediaUrl(path)
   }
 
   function toggleLead(id: string) {
@@ -1134,8 +1155,7 @@ export function CampaignCreateModal({
             .from('campaign-media')
             .upload(path, mediaFile, { contentType: mediaFile.type, upsert: false })
           if (uploadErr) throw new Error(`Erro ao enviar mídia: ${uploadErr.message}`)
-          const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
-          uploadedMediaUrl = publicUrl
+          uploadedMediaUrl = await signCampaignMediaUrl(path)
           uploadedMediaType = mediaType
         } finally {
           setIsUploading(false)
@@ -1234,8 +1254,8 @@ export function CampaignCreateModal({
               .from('campaign-media')
               .upload(path, media.file, { contentType: media.file.type, upsert: false })
             if (uploadErr) throw new Error(`Erro ao enviar mídia do step ${idx + 1}: ${uploadErr.message}`)
-            const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
-            stepMediaUrls[idx] = { url: publicUrl, type: media.type }
+            const signedUrl = await signCampaignMediaUrl(path)
+            stepMediaUrls[idx] = { url: signedUrl, type: media.type }
           }
 
           // Monta o novo conjunto de steps — preserva media_url existente se não houver novo upload
@@ -1349,8 +1369,8 @@ export function CampaignCreateModal({
               .from('campaign-media')
               .upload(path, media.file, { contentType: media.file.type, upsert: false })
             if (uploadErr) throw new Error(`Erro ao enviar mídia do step ${idx + 1}: ${uploadErr.message}`)
-            const { data: { publicUrl } } = supabase.storage.from('campaign-media').getPublicUrl(path)
-            stepMediaUrls[idx] = { url: publicUrl, type: media.type }
+            const signedUrl = await signCampaignMediaUrl(path)
+            stepMediaUrls[idx] = { url: signedUrl, type: media.type }
           }
 
           // Pre-validate multi-instance entries before any DB writes
