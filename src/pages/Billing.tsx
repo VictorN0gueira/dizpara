@@ -399,11 +399,10 @@ function TableCell({ value }: { value: boolean | string }) {
 
 // ─── Seção de pacotes extras de leads ─────────────────────────────────────────
 function TopUpSection({
-  leadsUsed, effectiveLimit, plan, isAwaitingFirstSubscription,
+  leadsUsed, effectiveLimit, isAwaitingFirstSubscription,
 }: {
   leadsUsed: number
   effectiveLimit: number
-  plan: string
   isAwaitingFirstSubscription: boolean
 }) {
   const [loadingTopup, setLoadingTopup] = useState<string | null>(null)
@@ -414,10 +413,6 @@ function TopUpSection({
   // Top-ups so fazem sentido pra usuarios com assinatura ativa. Se ainda nao
   // assinou nada, nao mostra a secao (priorizar a venda do plano).
   if (isAwaitingFirstSubscription) return null
-
-  // Plano Business e customizado — top-ups nao se aplicam (ele tem acordo a parte).
-  // Mostra apenas pra Inicial e Pro.
-  if (plan === 'business') return null
 
   return (
     <div className="space-y-4">
@@ -1328,7 +1323,6 @@ export default function BillingPage() {
       <TopUpSection
         leadsUsed={leadsUsed}
         effectiveLimit={effectiveLeadsLimit}
-        plan={plan}
         isAwaitingFirstSubscription={isAwaitingFirstSubscription}
       />
 

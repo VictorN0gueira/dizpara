@@ -81,6 +81,9 @@ export type AdminAction =
   | 'get_wa_ip_pool_status'
   // Correção pós-plano (2026-07-31): reconciliação de conexão sob demanda
   | 'force_recheck_wa_connection'
+  // Ultimate Code Review Fase 6: cota extra manual persistente (leads/IA)
+  | 'grant_extra_leads'
+  | 'grant_extra_ai_qualifications'
 
 export interface DbAdminAuditLog {
   id: string

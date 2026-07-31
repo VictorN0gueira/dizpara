@@ -42,6 +42,8 @@ interface OrgDetail {
   plan: Plan
   leads_used: number
   leads_limit: number
+  extra_leads: number
+  extra_ai_qualifications: number
   leads_cycle_start: string | null
   leads_storage_cap: number | null
   leads_stored: number
@@ -151,7 +153,7 @@ export default function AdminOrgDetail() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('organizations')
-        .select('id, name, slug, plan, leads_used, leads_limit, leads_cycle_start, leads_storage_cap, leads_stored, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, created_at')
+        .select('id, name, slug, plan, leads_used, leads_limit, extra_leads, extra_ai_qualifications, leads_cycle_start, leads_storage_cap, leads_stored, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, created_at')
         .eq('id', orgId)
         .maybeSingle()
       if (error) throw error
@@ -379,6 +381,49 @@ export default function AdminOrgDetail() {
   const [expandedWarmupId, setExpandedWarmupId] = useState<string | null>(null)
   const [selectedWarmupDay, setSelectedWarmupDay] = useState<number | null>(null)
   const [warmupReason, setWarmupReason] = useState('')
+
+  // ── Fase 6 (Ultimate Code Review): cota extra manual (persistente, não reseta,
+  // consumida só depois da cota do plano) — distinta do limite mensal fixo acima.
+  const [editExtraLeads, setEditExtraLeads] = useState(false)
+  const [extraLeadsAmount, setExtraLeadsAmount] = useState('')
+  const [extraLeadsReason, setExtraLeadsReason] = useState('')
+  const [editExtraAi, setEditExtraAi] = useState(false)
+  const [extraAiAmount, setExtraAiAmount] = useState('')
+  const [extraAiReason, setExtraAiReason] = useState('')
+
+  const grantExtraLeadsMutation = useMutation({
+    mutationFn: () => {
+      const n = Number(extraLeadsAmount)
+      if (!Number.isInteger(n) || n < 1) throw new Error('Quantidade inválida')
+      if (extraLeadsReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
+      return adminCall('grant_extra_leads', { org_id: orgId, amount: n, reason: extraLeadsReason.trim() })
+    },
+    onSuccess: (d) => {
+      toast.success(`+${extraLeadsAmount} leads extras concedidos (saldo: ${d['extra_leads'] as number})`)
+      invalidate()
+      setEditExtraLeads(false)
+      setExtraLeadsAmount('')
+      setExtraLeadsReason('')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const grantExtraAiMutation = useMutation({
+    mutationFn: () => {
+      const n = Number(extraAiAmount)
+      if (!Number.isInteger(n) || n < 1) throw new Error('Quantidade inválida')
+      if (extraAiReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
+      return adminCall('grant_extra_ai_qualifications', { org_id: orgId, amount: n, reason: extraAiReason.trim() })
+    },
+    onSuccess: (d) => {
+      toast.success(`+${extraAiAmount} qualificações de IA extras concedidas (saldo: ${d['extra_ai_qualifications'] as number})`)
+      invalidate()
+      setEditExtraAi(false)
+      setExtraAiAmount('')
+      setExtraAiReason('')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
 
   // ── Estado: CRUD de membros ────────────────────────────────────────────────
   const [showCreateUser, setShowCreateUser] = useState(false)
@@ -734,6 +779,51 @@ export default function AdminOrgDetail() {
             ) : (
               <Button size="sm" variant="outline" onClick={() => { setEditLeads(true); setLeadsLimitInput(String(org.leads_limit)) }}>
                 <PencilSimple size={12} /> Ajustar
+              </Button>
+            )}
+          </div>
+
+          {/* Leads extras (saldo persistente — distinto do limite mensal acima: nunca reseta, só é
+              consumido depois que o limite do ciclo esgota, igual ao top-up self-service pago) */}
+          <div className="px-6 py-4 flex items-center gap-4 border-t">
+            <Gift size={18} className="text-muted-foreground" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold">Leads extras (saldo, não reseta)</p>
+              <p className="text-xs text-muted-foreground">
+                {org.extra_leads.toLocaleString('pt-BR')} disponíveis — conceder é o equivalente manual ao top-up pago
+              </p>
+            </div>
+            {editExtraLeads ? (
+              <div className="flex flex-col items-end gap-2">
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    placeholder="Qtd."
+                    value={extraLeadsAmount}
+                    onChange={e => setExtraLeadsAmount(e.target.value)}
+                    className="h-9 w-24"
+                  />
+                  <Input
+                    placeholder="Motivo (obrigatório)"
+                    value={extraLeadsReason}
+                    onChange={e => setExtraLeadsReason(e.target.value)}
+                    className="h-9 w-56"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => grantExtraLeadsMutation.mutate()}
+                    disabled={grantExtraLeadsMutation.isPending || !extraLeadsAmount.trim() || extraLeadsReason.trim().length < 5}
+                  >
+                    {grantExtraLeadsMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
+                    Conceder
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setEditExtraLeads(false); setExtraLeadsAmount(''); setExtraLeadsReason('') }}>Cancelar</Button>
+                </div>
+              </div>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setEditExtraLeads(true)}>
+                <Gift size={12} /> Conceder extra
               </Button>
             )}
           </div>
@@ -1461,6 +1551,48 @@ export default function AdminOrgDetail() {
               {resetAiQuotaMutation.isPending ? <CircleNotch size={13} className="animate-spin" /> : <ArrowsClockwise size={13} />}
               Resetar quota IA
             </Button>
+          </div>
+
+          {/* ── Conceder qualificações de IA extras (saldo persistente — não reseta,
+              consumido só depois da cota semanal esgotar, igual ao top-up pago) ── */}
+          <div className="p-6 flex items-center justify-between gap-4 border-t">
+            <div>
+              <p className="text-sm font-semibold">Qualificações de IA extras (saldo, não reseta)</p>
+              <p className="text-xs text-muted-foreground">
+                {org.extra_ai_qualifications.toLocaleString('pt-BR')} disponíveis — conceder é o equivalente manual ao top-up pago
+              </p>
+            </div>
+            {editExtraAi ? (
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={1}
+                  placeholder="Qtd."
+                  value={extraAiAmount}
+                  onChange={e => setExtraAiAmount(e.target.value)}
+                  className="h-9 w-24"
+                />
+                <Input
+                  placeholder="Motivo (obrigatório)"
+                  value={extraAiReason}
+                  onChange={e => setExtraAiReason(e.target.value)}
+                  className="h-9 w-56"
+                />
+                <Button
+                  size="sm"
+                  onClick={() => grantExtraAiMutation.mutate()}
+                  disabled={grantExtraAiMutation.isPending || !extraAiAmount.trim() || extraAiReason.trim().length < 5}
+                >
+                  {grantExtraAiMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
+                  Conceder
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => { setEditExtraAi(false); setExtraAiAmount(''); setExtraAiReason('') }}>Cancelar</Button>
+              </div>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setEditExtraAi(true)}>
+                <Gift size={13} /> Conceder extra
+              </Button>
+            )}
           </div>
 
           {/* ── Desconectar instâncias WhatsApp ──────────────────────────────── */}

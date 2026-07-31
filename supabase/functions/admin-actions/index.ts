@@ -68,6 +68,7 @@ Deno.serve(async (req) => {
     switch (action) {
       case 'update_org_plan':         return withCors(await updateOrgPlan(ctx, payload))
       case 'update_org_leads':        return withCors(await updateOrgLeads(ctx, payload))
+      case 'grant_extra_leads':       return withCors(await grantExtraLeads(ctx, payload))
       case 'update_org_storage_cap':  return withCors(await updateOrgStorageCap(ctx, payload))
       case 'recount_leads_stored':    return withCors(await recountLeadsStored(ctx, payload))
       case 'create_user_org':         return withCors(await createUserOrg(ctx, payload))
@@ -85,6 +86,7 @@ Deno.serve(async (req) => {
       // ── Novas ações admin ────────────────────────────────────────────────────
       case 'extend_grace_period':     return withCors(await extendGracePeriod(ctx, payload))
       case 'reset_ai_quota':          return withCors(await resetAiQuota(ctx, payload))
+      case 'grant_extra_ai_qualifications': return withCors(await grantExtraAiQualifications(ctx, payload))
       case 'disconnect_wa_instances': return withCors(await disconnectWaInstances(ctx, payload))
       case 'grant_trial':             return withCors(await grantTrial(ctx, payload))
       case 'set_wa_warmup_level':     return withCors(await setWaWarmupLevel(ctx, payload))
@@ -225,6 +227,43 @@ async function updateOrgLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
     after,
   })
   return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+// Ultimate Code Review Fase 6 — cota extra manual, DISTINTA do limite mensal
+// fixo (updateOrgLeads acima, que reseta todo ciclo). Espelha exatamente o
+// top-up self-service pago (migration 034/stripe-webhook): soma em
+// extra_leads, saldo persistente que só é consumido depois da cota do plano
+// esgotar e nunca reseta sozinho. Usa a mesma RPC add_extra_leads com
+// p_stripe_session_id=null (sem idempotência por sessão — não é compra).
+async function grantExtraLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = String(p.org_id)
+  const amount = Number(p.amount)
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100_000) {
+    return jsonResponse({ error: 'amount inválido (1 a 100.000)' }, 400)
+  }
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
+  const { data: before, error: bErr } = await ctx.adminClient
+    .from('organizations').select('id, name, extra_leads').eq('id', orgId).maybeSingle()
+  if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: newTotal, error: rpcErr } = await ctx.adminClient.rpc('add_extra_leads', {
+    p_org_id: orgId,
+    p_amount: amount,
+    p_stripe_session_id: null,
+  })
+  if (rpcErr) throw rpcErr
+
+  const auditId = await auditLog(ctx, {
+    action: 'grant_extra_leads',
+    target_org_id: orgId,
+    before: { extra_leads: before.extra_leads },
+    after:  { extra_leads: newTotal },
+    metadata: { reason, amount },
+  })
+  return jsonResponse({ ok: true, extra_leads: newTotal, audit_id: auditId })
 }
 
 // Fase 5 — capacidade da base (eixo distinto de leads_limit/leads_used, nunca
@@ -1108,6 +1147,44 @@ async function resetAiQuota(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Re
     after:  { count: 0, week_start: weekStart },
   })
   return jsonResponse({ ok: true, week_start: weekStart, previous_count: quota?.count ?? 0, audit_id: auditId })
+}
+
+// Ultimate Code Review Fase 6 — mesma ideia de grantExtraLeads, mas pro eixo
+// de qualificações de IA. Espelha o top-up self-service pago (migration 162):
+// soma em extra_ai_qualifications, saldo persistente consumido só depois da
+// cota semanal do plano esgotar (increment_ai_quota já implementa essa
+// ordem), nunca reseta sozinho — diferente de resetAiQuota acima, que zera a
+// cota semanal em vez de dar um extra.
+async function grantExtraAiQualifications(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const orgId = String(p.org_id)
+  const amount = Number(p.amount)
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100_000) {
+    return jsonResponse({ error: 'amount inválido (1 a 100.000)' }, 400)
+  }
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
+  const { data: before, error: bErr } = await ctx.adminClient
+    .from('organizations').select('id, name, extra_ai_qualifications').eq('id', orgId).maybeSingle()
+  if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: rpcResult, error: rpcErr } = await ctx.adminClient.rpc('add_extra_ai_qualifications', {
+    p_org_id: orgId,
+    p_amount: amount,
+    p_stripe_session_id: null,
+  })
+  if (rpcErr) throw rpcErr
+  const newTotal = (rpcResult as { extra_ai_qualifications?: number } | null)?.extra_ai_qualifications ?? null
+
+  const auditId = await auditLog(ctx, {
+    action: 'grant_extra_ai_qualifications',
+    target_org_id: orgId,
+    before: { extra_ai_qualifications: before.extra_ai_qualifications },
+    after:  { extra_ai_qualifications: newTotal },
+    metadata: { reason, amount },
+  })
+  return jsonResponse({ ok: true, extra_ai_qualifications: newTotal, audit_id: auditId })
 }
 
 // 3. Desconectar todas as instâncias WhatsApp da org (medida de segurança)

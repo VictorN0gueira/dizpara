@@ -540,33 +540,30 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     </div>
                   </div>
                   <p className="text-xs text-foreground mb-3">
-                    {isBusinessPlan
-                      ? <>Seu plano Business tem acordo de volume à parte — <strong>fale com nosso time comercial</strong> pra liberar mais leads agora ou{' '}</>
-                      : <>Pra continuar capturando agora, voce pode <strong>comprar um pacote extra</strong> (resposta imediata) ou{' '}</>
-                    }
+                    Pra continuar capturando agora, voce pode <strong>comprar um pacote extra</strong> (resposta imediata)
+                    {isBusinessPlan && <> ou <strong>falar com nosso time comercial</strong> pra um acordo de volume maior</>}
+                    {' '}ou{' '}
                     {daysUntilReset !== null && daysUntilReset > 0
                       ? <>aguardar o reset do ciclo em <strong>{daysUntilReset} {daysUntilReset === 1 ? 'dia' : 'dias'}</strong>.</>
                       : <>aguardar a renovacao do seu ciclo.</>
                     }
                   </p>
                   <div className="flex gap-2 flex-wrap">
-                    {isBusinessPlan ? (
+                    <a
+                      href="/billing#topup"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
+                      style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                    >
+                      Comprar pacote extra →
+                    </a>
+                    {isBusinessPlan && (
                       <a
-                        href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Meu limite de leads do plano Business foi atingido e preciso ajustar o volume.')}`}
+                        href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Meu limite de leads do plano Business foi atingido e preciso de um acordo de volume maior.')}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
-                        style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-border bg-card hover:bg-muted/40 transition-colors"
                       >
-                        Falar com especialista →
-                      </a>
-                    ) : (
-                      <a
-                        href="/billing#topup"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
-                        style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
-                      >
-                        Comprar pacote extra →
+                        Falar com especialista
                       </a>
                     )}
                     <a
@@ -590,18 +587,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Restam <strong>{remaining.toLocaleString('pt-BR')}</strong> leads.
                       {' '}
-                      {isBusinessPlan ? (
-                        <a
-                          href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Estou perto do limite de leads do plano Business e preciso ajustar o volume.')}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="underline hover:text-brand-blue"
-                        >
-                          Falar com especialista
-                        </a>
-                      ) : (
-                        <a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a>
-                      )}
+                      <a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a>
                       {' '}antes de estourar.
                     </p>
                   </div>
