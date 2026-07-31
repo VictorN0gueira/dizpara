@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { mcpListTools, type McpServerAuth } from '../_shared/mcpClient.ts'
+import { isPublicHttpUrl } from '../_shared/evolution.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -63,6 +64,15 @@ Deno.serve(async (req: Request) => {
     .eq('org_id', orgId)
     .single()
   if (serverErr || !server) return json({ error: 'Servidor MCP não encontrado para esta organização' }, 404, origin)
+
+  // Fase 2.7 (ALTO): revalida o host mesmo tendo confiado em save-mcp-server
+  // no momento do cadastro — a RLS de mcp_servers (357/363) só passou a
+  // restringir escrita a owner/admin nesta mesma rodada de correção; até
+  // então (e em qualquer lacuna futura de RLS) um UPDATE direto via
+  // PostgREST podia trocar a URL para um alvo interno sem passar pelo gate.
+  if (!isPublicHttpUrl(server.url)) {
+    return json({ error: 'A URL cadastrada para este servidor MCP não é mais válida (rede privada/local).' }, 400, origin)
+  }
 
   const { data: keyData } = await supabase.rpc('get_mcp_server_key', {
     p_server_id: serverId,
