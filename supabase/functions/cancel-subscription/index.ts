@@ -1,6 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsApp } from '../_shared/cors.ts'
+import { hasPermission } from '../_shared/permissions.ts'
 
 // Deve permanecer em sync com migration 134 / plan_leads_limit() SQL.
 const PLAN_LIMITS: Record<string, number> = {
@@ -43,12 +44,15 @@ Deno.serve(async (req) => {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('org_id, role')
+    .select('org_id, role, permissions')
     .eq('id', user.id)
     .single()
   if (!profile) return json({ error: 'Perfil não encontrado' }, 404)
   if (!['owner', 'admin'].includes(profile.role)) {
     return json({ error: 'Apenas administradores podem gerenciar a assinatura' }, 403)
+  }
+  if (!hasPermission(profile, 'can_access_billing')) {
+    return json({ error: 'Você não tem permissão para gerenciar a assinatura' }, 403)
   }
 
   // Ação: 'cancel' (padrão, corpo vazio como sempre foi) ou 'reactivate'

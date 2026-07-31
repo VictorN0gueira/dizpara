@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
+import { hasPermission } from '../_shared/permissions.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -43,12 +44,18 @@ Deno.serve(async (req) => {
     const adminClient = createClient(supabaseUrl, serviceKey)
     const { data: profile } = await adminClient
       .from('profiles')
-      .select('org_id, role')
+      .select('org_id, role, permissions')
       .eq('id', user.id)
       .single()
     if (!profile) throw new Error('Perfil não encontrado')
     if (!['owner', 'admin'].includes(profile.role)) {
       return new Response(JSON.stringify({ error: 'Apenas administradores podem testar conexões SMTP' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    if (!hasPermission(profile, 'can_access_connections')) {
+      return new Response(JSON.stringify({ error: 'Você não tem permissão para gerenciar conexões' }), {
         status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })

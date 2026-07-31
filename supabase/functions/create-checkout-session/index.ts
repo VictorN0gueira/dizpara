@@ -2,6 +2,7 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
 import { corsApp } from '../_shared/cors.ts'
+import { hasPermission } from '../_shared/permissions.ts'
 
 // SUBSCRIPTION_PRICES é a allowlist ÚNICA compartilhada com change-plan (_shared/
 // stripe-prices.ts). Defesa em profundidade contra:
@@ -106,12 +107,15 @@ Deno.serve(async (req) => {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('org_id, role')
+    .select('org_id, role, permissions')
     .eq('id', user.id)
     .single()
   if (!profile) return json({ error: 'Perfil não encontrado' }, 404)
   if (!['owner', 'admin'].includes(profile.role)) {
     return json({ error: 'Apenas administradores podem realizar compras' }, 403)
+  }
+  if (!hasPermission(profile, 'can_access_billing')) {
+    return json({ error: 'Você não tem permissão para gerenciar a assinatura' }, 403)
   }
 
   // Busca subscription atual (customer_id + status para guards abaixo)
