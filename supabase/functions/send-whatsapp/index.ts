@@ -519,6 +519,14 @@ Deno.serve(async (req) => {
   // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
   const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null } | null
   if (!isMultiInstanceMode && (!instance || instance.status !== 'connected')) {
+    // Ultimate Code Review 5.6: try_count_whatsapp_campaign_dispatch (acima)
+    // já debitou a cota mensal do ciclo antes deste check — sem isto, uma
+    // campanha que nunca chega a enviar 1 mensagem (chip nunca ficou online)
+    // perdia a vaga até o fim do ciclo, sem "restart_campaign" ajudar (exige
+    // a campanha já ter rodado). A RPC só estorna se realmente nada foi
+    // enviado ainda (sent_count=0, nenhum recipient saiu de 'pendente').
+    const { error: releaseErr } = await supabase.rpc('release_whatsapp_campaign_quota', { p_campaign_id: campaign_id })
+    if (releaseErr) console.error('[send-whatsapp] falha ao estornar cota de campanha:', releaseErr.message)
     return new Response(JSON.stringify({ error: 'Instância WhatsApp não está conectada' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
