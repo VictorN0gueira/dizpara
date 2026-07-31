@@ -17,7 +17,7 @@ Encarregado de Dados (DPO): Victor Nogueira — contato@vnone.com.br`,
     title: '2. Quais dados coletamos',
     body: `Dados que você nos fornece diretamente:
 • Nome, e-mail e senha ao criar conta
-• Dados da empresa (CNPJ, nome fantasia, segmento)
+• Nome da organização (usado para identificar sua conta e nos comunicados)
 • Dados de faturamento (processados diretamente pelo Stripe — não armazenamos número do cartão)
 • Configurações de SMTP (host, porta, usuário; senha criptografada no Supabase Vault)
 • Conteúdo de campanhas criadas

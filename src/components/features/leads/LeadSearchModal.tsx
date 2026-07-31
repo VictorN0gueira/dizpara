@@ -59,7 +59,7 @@ const TIPS = [
   { icon: Buildings, text: 'Use o nome do segmento: "Dentista", "Academia", "Imobiliária"' },
   { icon: MapPin, text: 'Informe a cidade para resultados mais precisos' },
   { icon: Lightning, text: 'Leads já coletados são ignorados automaticamente' },
-  { icon: ShieldCheck, text: 'Dados direto do Google Maps — sempre atualizados' },
+  { icon: ShieldCheck, text: 'Dados direto do Google Maps — pode haver cache de buscas recentes' },
 ]
 
 const QUANTITY_PRESETS = [5, 15, 50, 100, 250, 500]

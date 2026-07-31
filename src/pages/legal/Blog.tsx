@@ -177,7 +177,7 @@ export const posts: BlogPostData[] = [
 
 <h2>Quando escalar para sequência de follow-up</h2>
 <p>Se não houver resposta em 48h, envie um follow-up curto: "Oi [Nome], só confirmando que recebi minha mensagem anterior. Posso te mandar mais detalhes por aqui ou por e-mail, o que preferir?" — e pare aí. Insistência além de dois contatos aumenta bloqueios e não converte.</p>
-<p>O DizPara permite configurar essas sequências com condições: "se não abriu, enviar follow-up em X dias; se abriu mas não respondeu, enviar variação diferente".</p>
+<p>O DizPara permite configurar essas sequências com condições por etapa: "se não abriu o e-mail" ou "se não clicou", no e-mail; "se não respondeu", no WhatsApp — cada etapa dispara um follow-up automático em X dias quando a condição escolhida se confirma.</p>
     `,
   },
   {

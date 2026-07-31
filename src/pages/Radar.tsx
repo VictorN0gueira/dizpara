@@ -188,12 +188,12 @@ function frequencyLabel(f: Frequency): string {
 }
 function frequencyDescription(f: Frequency): string {
   return f === 'diaria' ? 'Todo dia às 8h da manhã'
-    : f === 'quinzenal' ? 'A cada 15 dias, às 8h da manhã'
+    : f === 'quinzenal' ? 'A cada 14 dias, às 8h da manhã'
     : 'Toda semana, às 8h da manhã'
 }
 // Subtexto mostrado dentro de cada opção do seletor (cadência + horário)
 function frequencySub(f: Frequency): string {
-  return f === 'diaria' ? 'Todo dia · 8h' : f === 'quinzenal' ? 'A cada 15 dias · 8h' : 'A cada 7 dias · 8h'
+  return f === 'diaria' ? 'Todo dia · 8h' : f === 'quinzenal' ? 'A cada 14 dias · 8h' : 'A cada 7 dias · 8h'
 }
 
 function timeAgo(iso: string): string {
