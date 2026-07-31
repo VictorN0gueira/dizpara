@@ -131,6 +131,24 @@ Deno.serve(async (req) => {
       }), { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
 
+    // Fase 2.2 (CRÍTICO): instance_name é texto livre sem UNIQUE até a
+    // migration 358 — checagem explícita aqui (sem filtro de org) devolve um
+    // erro claro em vez do 23514 genérico do banco, e fecha o vetor de
+    // sequestro: sem isso, criar uma instância com o MESMO nome de outra org
+    // faz o passo seguinte (pré-check na Evolution) encontrar a sessão real
+    // da vítima já conectada e reaproveitá-la, redirecionando webhook e
+    // envio pra esta org.
+    const { data: nameCollision } = await supabase
+      .from('whatsapp_instances')
+      .select('id')
+      .eq('instance_name', instance_name)
+      .maybeSingle()
+    if (nameCollision) {
+      return new Response(JSON.stringify({ error: 'Este nome de instância já está em uso. Escolha outro nome.' }), {
+        status: 409, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
     // Create DB record
     const { data: newInst, error: insertErr } = await supabase
       .from('whatsapp_instances')

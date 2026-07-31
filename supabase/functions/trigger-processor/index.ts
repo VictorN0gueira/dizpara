@@ -574,14 +574,16 @@ async function actionSendWhatsApp(
       mediaPayload.caption = message
     }
     if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
-    res = await fetch(`${evoUrl}/message/sendMedia/${inst.instance_name}`, {
+    // Fase 2.3 (CRÍTICO): instance_name é texto livre sem validação de
+    // caracteres no servidor — encodeURIComponent fecha o path traversal.
+    res = await fetch(`${evoUrl}/message/sendMedia/${encodeURIComponent(inst.instance_name ?? '')}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: apiKey },
       body: JSON.stringify(mediaPayload),
       signal: AbortSignal.timeout(25_000),
     })
   } else {
-    res = await fetch(`${evoUrl}/message/sendText/${inst.instance_name}`, {
+    res = await fetch(`${evoUrl}/message/sendText/${encodeURIComponent(inst.instance_name ?? '')}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

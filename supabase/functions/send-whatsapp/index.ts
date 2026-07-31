@@ -1129,7 +1129,7 @@ Deno.serve(async (req) => {
       try {
         const ctrl = new AbortController()
         const tid = setTimeout(() => ctrl.abort(), 8000)
-        const stateRes = await fetch(`${EVO_URL}/instance/connectionState/${instName}`, {
+        const stateRes = await fetch(`${EVO_URL}/instance/connectionState/${encodeURIComponent(instName)}`, {
           headers: { 'apikey': EVO_KEY },
           signal: ctrl.signal,
         })
@@ -1439,7 +1439,7 @@ Deno.serve(async (req) => {
               payload.caption = body
             }
             if (shouldMentionAllMulti) payload.mentionsEveryOne = true
-            const res = await fetch(`${EVO_URL}/message/sendMedia/${instName}`, {
+            const res = await fetch(`${EVO_URL}/message/sendMedia/${encodeURIComponent(instName)}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
               body: JSON.stringify(payload),
@@ -1484,7 +1484,7 @@ Deno.serve(async (req) => {
             const textToSendMulti = (campaignInteractive && isGroupMulti)
               ? buildFallbackText(body, interpolateInteractive(campaignInteractive, null, true, now))
               : body
-            const res = await fetch(`${EVO_URL}/message/sendText/${instName}`, {
+            const res = await fetch(`${EVO_URL}/message/sendText/${encodeURIComponent(instName)}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
               body: JSON.stringify({
@@ -2021,7 +2021,7 @@ Deno.serve(async (req) => {
   try {
     const ctrl = new AbortController()
     const tid = setTimeout(() => ctrl.abort(), 8000)
-    const stateRes = await fetch(`${EVO_URL}/instance/connectionState/${instanceName}`, {
+    const stateRes = await fetch(`${EVO_URL}/instance/connectionState/${encodeURIComponent(instanceName)}`, {
       headers: { 'apikey': EVO_KEY },
       signal: ctrl.signal,
     })
@@ -2290,7 +2290,7 @@ Deno.serve(async (req) => {
         }
         if (shouldMentionAllLegacy) payload.mentionsEveryOne = true
 
-        const res = await fetch(`${EVO_URL}/message/sendMedia/${instanceName}`, {
+        const res = await fetch(`${EVO_URL}/message/sendMedia/${encodeURIComponent(instanceName)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
           body: JSON.stringify(payload),
@@ -2334,7 +2334,7 @@ Deno.serve(async (req) => {
         const textToSendLegacy = (campaignInteractive && isGroupLegacy)
           ? buildFallbackText(body, interpolateInteractive(campaignInteractive, null, true, now))
           : body
-        const res = await fetch(`${EVO_URL}/message/sendText/${instanceName}`, {
+        const res = await fetch(`${EVO_URL}/message/sendText/${encodeURIComponent(instanceName)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
           body: JSON.stringify({

@@ -128,7 +128,9 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const res = await fetch(`${EVO_URL}/instance/connectionState/${inst.instance_name}`, {
+    // Fase 2.3 (CRÍTICO): instance_name é texto livre sem validação de
+    // caracteres no servidor — encodeURIComponent fecha o path traversal.
+    const res = await fetch(`${EVO_URL}/instance/connectionState/${encodeURIComponent(inst.instance_name)}`, {
       headers: { 'apikey': EVO_KEY },
     })
 

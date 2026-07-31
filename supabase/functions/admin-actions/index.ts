@@ -707,6 +707,10 @@ async function updateUserProfile(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
     }, 403)
   }
 
+  const { data: before } = await ctx.adminClient
+    .from('profiles').select('id, name, role, org_id').eq('id', userId).maybeSingle()
+  if (!before) return jsonResponse({ error: 'Usuário não encontrado' }, 404)
+
   const updates: Record<string, unknown> = {}
   if (typeof p.name === 'string') {
     const n = p.name.trim()
@@ -716,15 +720,26 @@ async function updateUserProfile(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
   }
   if (typeof p.role === 'string') {
     if (!['owner', 'admin', 'member'].includes(p.role)) return jsonResponse({ error: 'Role inválido' }, 400)
+    // Ultimate Code Review Fase 28.1 (CRÍTICO): sem esta checagem, o painel
+    // admin conseguia promover um segundo membro a 'owner' na mesma org —
+    // quebrando a invariante "1 dono por org" que o resto do sistema protege
+    // com unhas e dentes (update_member_role/182 proíbe explicitamente
+    // conceder 'owner'; a migration 275 existiu só para reparar orgs que
+    // ficaram sem dono nenhum). Promoção a owner só é aceita se o alvo já
+    // for o único owner (no-op) ou se a org realmente não tiver nenhum.
+    if (p.role === 'owner' && before.org_id) {
+      const { data: existingOwner } = await ctx.adminClient
+        .from('profiles').select('id').eq('org_id', before.org_id).eq('role', 'owner')
+        .neq('id', userId).maybeSingle()
+      if (existingOwner) {
+        return jsonResponse({ error: 'Esta organização já tem um dono — rebaixe-o antes de promover outro usuário' }, 409)
+      }
+    }
     updates.role = p.role
   }
   if (Object.keys(updates).length === 0) {
     return jsonResponse({ error: 'Nada para atualizar' }, 400)
   }
-
-  const { data: before } = await ctx.adminClient
-    .from('profiles').select('id, name, role, org_id').eq('id', userId).maybeSingle()
-  if (!before) return jsonResponse({ error: 'Usuário não encontrado' }, 404)
 
   const { data: after, error } = await ctx.adminClient
     .from('profiles').update(updates).eq('id', userId).select('id, name, role, org_id').single()
@@ -893,6 +908,17 @@ async function deleteUser(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
     if ((count ?? 0) <= 1) {
       return jsonResponse({
         error: 'Este é o único usuário da org — use "Excluir organização" para deletar org+usuário juntos',
+      }, 400)
+    }
+    // Ultimate Code Review Fase 28.2 (CRÍTICO): o bloqueio acima só cobre
+    // "é o único usuário da org" — mas apagar o OWNER de uma org com vários
+    // membros deixava a org sem dono nenhum e sem caminho de recuperação
+    // pela UI (que depende de role==='owner' pra liberar exclusão de conta,
+    // campos customizados, retenção de dados etc.). Exige rebaixar o owner
+    // antes de excluí-lo, preservando a mesma invariante de 28.1.
+    if (profile.role === 'owner') {
+      return jsonResponse({
+        error: 'Não é possível excluir o dono da organização — rebaixe-o a admin/member antes de excluir',
       }, 400)
     }
   }
@@ -1474,6 +1500,16 @@ async function createOrgMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p:
   const { data: org } = await ctx.adminClient
     .from('organizations').select('id, name').eq('id', orgId).maybeSingle()
   if (!org) return jsonResponse({ error: 'Organização não encontrada' }, 404)
+
+  // Ultimate Code Review Fase 28.1 (CRÍTICO): mesma invariante de
+  // updateUserProfile — nunca criar um segundo owner na mesma org.
+  if (role === 'owner') {
+    const { data: existingOwner } = await ctx.adminClient
+      .from('profiles').select('id').eq('org_id', orgId).eq('role', 'owner').maybeSingle()
+    if (existingOwner) {
+      return jsonResponse({ error: 'Esta organização já tem um dono — não é possível criar outro' }, 409)
+    }
+  }
 
   // Verifica se email já tem conta
   const { data: emailExists } = await ctx.adminClient.rpc('check_email_exists', { p_email: email })

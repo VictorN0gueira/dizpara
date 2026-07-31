@@ -102,6 +102,15 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Fase 2.3 (CRÍTICO): instance_name é texto livre definido pelo próprio
+  // usuário na criação (connect-whatsapp), sem validação de caracteres no
+  // servidor — só no cliente. Interpolado cru num path de URL, um valor tipo
+  // "../instance/logout/<instancia-de-outra-org>" escapa do segmento
+  // pretendido quando o `..` é colapsado pela camada HTTP. Mantido SEM
+  // encoding aqui na variável (é comparado por igualdade crua contra a
+  // resposta da Evolution em wa-duplicate-phone.ts, linha 266 abaixo) —
+  // o encodeURIComponent é aplicado individualmente em cada fetch(...) que
+  // monta uma URL, não na variável em si.
   const instanceName = inst.instance_name
   const evoUrl = validateEvoUrl(inst.evolution_url || EVO_URL)
   const apiKey = inst.evolution_key || EVO_KEY
@@ -130,7 +139,7 @@ Deno.serve(async (req) => {
       // ─── DELETE — apaga da Evolution API e do banco ───────────────────────
       case 'delete': {
         // Tenta apagar da Evolution API (não falha se a instância não existir lá)
-        await fetch(`${evoUrl}/instance/delete/${instanceName}`, {
+        await fetch(`${evoUrl}/instance/delete/${encodeURIComponent(instanceName)}`, {
           method: 'DELETE',
           headers: { apikey: apiKey },
         }).catch(e => console.warn('Evolution API delete warning:', e))
@@ -151,7 +160,7 @@ Deno.serve(async (req) => {
 
       // ─── LOGOUT — desconecta da Evolution API, mantém registro no banco ──
       case 'logout': {
-        const res = await fetch(`${evoUrl}/instance/logout/${instanceName}`, {
+        const res = await fetch(`${evoUrl}/instance/logout/${encodeURIComponent(instanceName)}`, {
           method: 'DELETE',
           headers: { apikey: apiKey },
         })
@@ -189,7 +198,7 @@ Deno.serve(async (req) => {
 
       // ─── RESTART — reinicia a instância na Evolution API ─────────────────
       case 'restart': {
-        const res = await fetch(`${evoUrl}/instance/restart/${instanceName}`, {
+        const res = await fetch(`${evoUrl}/instance/restart/${encodeURIComponent(instanceName)}`, {
           method: 'POST',
           headers: { apikey: apiKey },
         })
@@ -225,7 +234,7 @@ Deno.serve(async (req) => {
 
       // ─── CONNECTION STATE — consulta estado atual na Evolution API ────────
       case 'connectionState': {
-        const res = await fetch(`${evoUrl}/instance/connectionState/${instanceName}`, {
+        const res = await fetch(`${evoUrl}/instance/connectionState/${encodeURIComponent(instanceName)}`, {
           headers: { apikey: apiKey },
         })
 
