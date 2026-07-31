@@ -300,6 +300,26 @@ async function handleMessages(
       } catch (e) {
         console.error('[opt-out] falha ao salvar mensagem de opt-out:', e)
       }
+      // Achado real (relatado pelo usuário, 2026-07-31): este é o caminho de
+      // MAIOR confiança (match exato de "PARAR"/"STOP"/etc, sem precisar de
+      // confirmação humana) — mas era o único que não avisava ninguém. O
+      // caminho de confiança MÉDIA (detectOptOutSignal, mais abaixo) já
+      // notificava a org. Sem isso, quem testasse o opt-out não via nenhuma
+      // confirmação em lugar nenhum do sistema, mesmo o backend tendo
+      // funcionado corretamente (unsubscribed_whatsapp já protegia os envios
+      // via pode_contatar() em send-whatsapp — isto é só visibilidade).
+      const { data: optedOutLead } = await supabase
+        .from('leads').select('name').eq('id', leadId).maybeSingle()
+      await supabase.from('notifications').insert({
+        org_id,
+        title: `🚫 ${optedOutLead?.name ?? 'Lead'} se descadastrou do WhatsApp`,
+        body: 'Respondeu pedindo para parar de receber mensagens. Envios futuros para este contato foram bloqueados automaticamente.',
+        type: 'warning',
+        link: `/leads?id=${leadId}`,
+        category: 'leads',
+      }).then(({ error }) => {
+        if (error) console.warn('[opt-out] notificação falhou:', error.message)
+      })
       continue // Do NOT trigger automations for opt-out
     }
 
