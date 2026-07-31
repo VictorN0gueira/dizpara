@@ -6,6 +6,7 @@ import {
   requireAdmin, auditLog, jsonResponse, corsHeaders, AdminAuthError,
   isTargetPlatformAdmin, isValidUuid, isValidEmail,
 } from '../_shared/admin-auth.ts'
+import { reconcileConnectedInstances } from '../_shared/wa-connection-check.ts'
 
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
@@ -88,6 +89,7 @@ Deno.serve(async (req) => {
       case 'set_wa_warmup_level':     return withCors(await setWaWarmupLevel(ctx, payload))
       case 'set_wa_risk_profile':     return withCors(await setWaRiskProfile(ctx, payload))
       case 'clear_wa_throttle':       return withCors(await clearWaThrottle(ctx, payload))
+      case 'force_recheck_wa_connection': return withCors(await forceRecheckWaConnection(ctx, payload))
       case 'get_wa_instance_health':  return withCors(await getWaInstanceHealth(ctx, payload))
       case 'get_wa_instance_events':  return withCors(await getWaInstanceEvents(ctx, payload))
       case 'get_wa_ip_pool_status':   return withCors(await getWaIpPoolStatus(ctx, payload))
@@ -1170,6 +1172,48 @@ async function clearWaThrottle(ctx: Awaited<ReturnType<typeof requireAdmin>>, p:
     metadata: { reason, instance_name: instance.instance_name },
   })
   return jsonResponse({ ok: true, audit_id: auditId })
+}
+
+// Fecha o gap da Fase 9.1 do plano Anti-ban v3 ("forçar re-diagnóstico de
+// saúde", nunca implementado) — achado em produção (2026-07-31): a detecção
+// de queda de conexão é reativa (webhook, abrir "Conexões", campanha ativa)
+// e uma instância pode ficar 'connected' no banco por horas depois de cair
+// de verdade. Reusa o mesmo motor da reconciliação periódica
+// (_shared/wa-connection-check.ts, check-wa-connections), sob demanda e para
+// uma instância só — sem exigir "reason": não é uma decisão de negócio, é
+// só corrigir o status pra bater com a realidade.
+async function forceRecheckWaConnection(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.instance_id)) return jsonResponse({ error: 'instance_id inválido' }, 400)
+  const instanceId = String(p.instance_id)
+
+  const { data: instance, error: fetchErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('id, org_id, instance_name, status')
+    .eq('id', instanceId)
+    .maybeSingle()
+  if (fetchErr) throw fetchErr
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+
+  const result = await reconcileConnectedInstances(ctx.adminClient, EVO_URL, EVO_KEY, { instanceIds: [instanceId] })
+  const wasCorrected = result.disconnected.length > 0
+
+  const auditId = await auditLog(ctx, {
+    action: 'force_recheck_wa_connection',
+    target_org_id: instance.org_id,
+    before: { status: instance.status },
+    after: { status: wasCorrected ? 'disconnected' : instance.status },
+    metadata: { instance_name: instance.instance_name },
+  })
+  return jsonResponse({
+    ok: true,
+    audit_id: auditId,
+    corrected: wasCorrected,
+    message: wasCorrected
+      ? 'Status corrigido: a instância estava marcada como conectada mas a Evolution reporta desconectada.'
+      : instance.status === 'connected'
+        ? 'Confirmado: a instância está de fato conectada.'
+        : `Instância já está marcada como "${instance.status}" — nada a corrigir.`,
+  })
 }
 
 // Fase 9.1 — leitura sob demanda da mesma nota de saúde que o cliente vê

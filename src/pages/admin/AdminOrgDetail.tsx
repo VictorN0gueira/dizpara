@@ -445,6 +445,19 @@ export default function AdminOrgDetail() {
     },
     onError: (e: Error) => toast.error(e.message),
   })
+  // Correção pós-plano Anti-ban v3 (2026-07-31) — fecha o gap da Fase 9.1
+  // ("forçar re-diagnóstico"): a detecção de queda de conexão é reativa e
+  // pode ficar stale por horas. Sem "reason" — é uma correção de status, não
+  // uma decisão de negócio.
+  const forceRecheckConnectionMutation = useMutation({
+    mutationFn: (vars: { instanceId: string }) =>
+      adminCall('force_recheck_wa_connection', { instance_id: vars.instanceId }),
+    onSuccess: (d) => {
+      toast.success(d['message'] as string)
+      qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
   const grantTrialMutation = useMutation({
     mutationFn: () => adminCall('grant_trial', { org_id: orgId, days: trialDays, plan: trialPlan, reason: trialReason }),
     onSuccess: (d) => { toast.success(`Trial concedido: plano ${d['plan'] as string} por ${d['days'] as number} dia(s)`); invalidate(); setTrialReason('') },
@@ -1023,6 +1036,21 @@ export default function AdminOrgDetail() {
                               <span className="text-red-600 font-semibold"> — proteções desligadas</span>
                             )}
                           </p>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] text-muted-foreground">
+                              Status de conexão: <strong>{inst.status}</strong>
+                            </p>
+                            <Button
+                              size="sm" variant="outline"
+                              className="h-6 text-[10px] px-2"
+                              onClick={() => forceRecheckConnectionMutation.mutate({ instanceId: inst.id })}
+                              disabled={forceRecheckConnectionMutation.isPending}
+                              title="Confere o status real na Evolution API — corrige se estiver desatualizado"
+                            >
+                              {forceRecheckConnectionMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <ArrowsClockwise size={12} />}
+                              Reverificar conexão
+                            </Button>
+                          </div>
                           <div className="flex flex-wrap gap-1.5">
                             {(['conservador', 'equilibrado', 'agressivo'] as const).map(profile => (
                               <button

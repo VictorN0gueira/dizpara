@@ -43,6 +43,7 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   get_wa_instance_health: { label: 'Consultou saúde WA',    color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
   get_wa_instance_events: { label: 'Consultou histórico WA', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
   get_wa_ip_pool_status:  { label: 'Consultou pool de IP',  color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  force_recheck_wa_connection: { label: 'Forçou reconciliação de conexão WA', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
 }
 
 const PAGE_SIZE = 50
