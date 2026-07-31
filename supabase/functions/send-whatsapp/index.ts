@@ -548,10 +548,18 @@ Deno.serve(async (req) => {
   // Número recém-conectado tem teto de mensagens/dia e velocidade limitada.
   // O cronograma sobe ao longo de ~2 semanas (ver _shared/warmup.ts).
   const warmup = getWarmupState(instance?.connected_at ?? null)
-  // Velocidade efetiva: nunca mais rápida que o teto do warm-up.
-  let sendSpeed: SendSpeed = clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed
+  // Fase 3.4 do plano Anti-ban v3 — Modo Livre desliga TAMBÉM o teto/
+  // velocidade BASE do aquecimento, não só os freios das Fases 4-5. Achado
+  // real em produção (2026-07-31): só o freio por saúde e a faixa de volume
+  // estavam sendo pulados aqui; o clamp de velocidade e o teto diário do
+  // warm-up abaixo continuavam ativos mesmo com risk_profile='livre',
+  // travando o número em "Dia 1/10" pra sempre (connected_at não muda).
+  const riskProfile: RiskProfile = instance && isRiskProfile(instance.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
+  const unrestricted = instance != null && isUnrestricted(riskProfile)
+  // Velocidade efetiva: nunca mais rápida que o teto do warm-up — exceto em Modo Livre.
+  let sendSpeed: SendSpeed = unrestricted ? requestedSpeed : (clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed)
   let speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
-  let volumeAdjustedMaxPerDay = warmup.maxPerDay
+  let volumeAdjustedMaxPerDay = unrestricted ? Infinity : warmup.maxPerDay
   // Personalidade persistente do chip (Fase 6.3 do plano Anti-ban v3) —
   // descorrelaciona cadência, limiar de descanso e digitação entre chips.
   const personaLegacy = instance ? chipPersona(instance.id) : null
@@ -561,54 +569,51 @@ Deno.serve(async (req) => {
   // Uma chamada só de get_instance_health por envio (compartilhada pelas duas
   // fases — batchSize=1 já significa 1 RPC extra por mensagem, não duplicar).
   // 'livre' pula tudo (Fase 3.4): nem o teto vira faixa, nem o freio age.
-  if (instance) {
-    const riskProfile: RiskProfile = isRiskProfile(instance.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
-    if (!isUnrestricted(riskProfile)) {
-      const { data: healthRaw } = await supabase.rpc('get_instance_health', {
-        p_instance_id: instance.id,
-        p_org_id: campaign.org_id,
+  if (instance && !unrestricted) {
+    const { data: healthRaw } = await supabase.rpc('get_instance_health', {
+      p_instance_id: instance.id,
+      p_org_id: campaign.org_id,
+    })
+    const health = healthRaw as {
+      score?: number
+      reply_rate_pct?: number | null
+      days_since_last_send?: number | null
+      active_days_7d?: number
+    } | null
+
+    // Fase 5: o teto do warm-up vira faixa (piso/teto) pela resposta real +
+    // decaimento por inatividade — nunca aumenta acima do teto de hoje.
+    if (health && Number.isFinite(warmup.maxPerDay)) {
+      volumeAdjustedMaxPerDay = applyVolumeRange({
+        ceiling: warmup.maxPerDay,
+        replyRatePct: health.reply_rate_pct ?? null,
+        daysSinceLastSend: health.days_since_last_send ?? null,
+        activeDays7d: health.active_days_7d ?? 0,
       })
-      const health = healthRaw as {
-        score?: number
-        reply_rate_pct?: number | null
-        days_since_last_send?: number | null
-        active_days_7d?: number
-      } | null
+    }
 
-      // Fase 5: o teto do warm-up vira faixa (piso/teto) pela resposta real +
-      // decaimento por inatividade — nunca aumenta acima do teto de hoje.
-      if (health && Number.isFinite(warmup.maxPerDay)) {
-        volumeAdjustedMaxPerDay = applyVolumeRange({
-          ceiling: warmup.maxPerDay,
-          replyRatePct: health.reply_rate_pct ?? null,
-          daysSinceLastSend: health.days_since_last_send ?? null,
-          activeDays7d: health.active_days_7d ?? 0,
-        })
-      }
-
-      // Fase 4: freio automático pela nota de saúde — reduz, NUNCA pausa.
-      // throttle_reason/until só existem pro painel (Fase 8) explicar — não
-      // são lidos de volta aqui, o freio é recalculado a cada envio.
-      const score = health?.score
-      const throttle = typeof score === 'number' ? getHealthThrottle(riskProfile, score) : null
-      if (throttle) {
-        sendSpeed = stepDownSpeed(sendSpeed, throttle.speedStepDown) as SendSpeed
-        speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
-        healthThrottleCapMultiplier = throttle.capMultiplier
-      }
-      const newThrottleReason = throttle?.label ?? null
-      if (instance.throttle_reason !== newThrottleReason) {
-        await supabase.from('whatsapp_instances').update({
-          throttle_reason: newThrottleReason,
-          throttle_until: throttle ? new Date(Date.now() + 7 * 86_400_000).toISOString() : null,
-        }).eq('id', instance.id)
-        // Fase 7 do plano Anti-ban v3 — linha do tempo do chip.
-        supabase.rpc('log_wa_instance_event', {
-          p_org_id: campaign.org_id, p_instance_id: instance.id,
-          p_event_type: newThrottleReason ? 'health_throttle_applied' : 'health_throttle_cleared',
-          p_detail: { reason: newThrottleReason },
-        }).then(() => {}, (e: unknown) => console.error('[antiban] log_wa_instance_event falhou:', e))
-      }
+    // Fase 4: freio automático pela nota de saúde — reduz, NUNCA pausa.
+    // throttle_reason/until só existem pro painel (Fase 8) explicar — não
+    // são lidos de volta aqui, o freio é recalculado a cada envio.
+    const score = health?.score
+    const throttle = typeof score === 'number' ? getHealthThrottle(riskProfile, score) : null
+    if (throttle) {
+      sendSpeed = stepDownSpeed(sendSpeed, throttle.speedStepDown) as SendSpeed
+      speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
+      healthThrottleCapMultiplier = throttle.capMultiplier
+    }
+    const newThrottleReason = throttle?.label ?? null
+    if (instance.throttle_reason !== newThrottleReason) {
+      await supabase.from('whatsapp_instances').update({
+        throttle_reason: newThrottleReason,
+        throttle_until: throttle ? new Date(Date.now() + 7 * 86_400_000).toISOString() : null,
+      }).eq('id', instance.id)
+      // Fase 7 do plano Anti-ban v3 — linha do tempo do chip.
+      supabase.rpc('log_wa_instance_event', {
+        p_org_id: campaign.org_id, p_instance_id: instance.id,
+        p_event_type: newThrottleReason ? 'health_throttle_applied' : 'health_throttle_cleared',
+        p_detail: { reason: newThrottleReason },
+      }).then(() => {}, (e: unknown) => console.error('[antiban] log_wa_instance_event falhou:', e))
     }
   }
 
@@ -657,7 +662,7 @@ Deno.serve(async (req) => {
 
   // Limite diário efetivo: o MENOR entre o da campanha e o teto do warm-up/maduro.
   // Usa instanceSentToday (total da instância), não só desta campanha.
-  const instanceCapHit = Number.isFinite(warmup.maxPerDay) && instanceSentToday >= jitteredMaxPerDay
+  const instanceCapHit = !unrestricted && Number.isFinite(warmup.maxPerDay) && instanceSentToday >= jitteredMaxPerDay
   const campaignLimitHit = campaignDailyLimit !== null && sentToday >= campaignDailyLimit
   const dailyLimit: number | null = (() => {
     const campLimit = campaignDailyLimit ?? Infinity
@@ -668,7 +673,7 @@ Deno.serve(async (req) => {
   // Em modo multi-instância `warmup` vem de getWarmupState(null) — sempre
   // "dia 1 de aquecimento" (achado #5 do plano) — então isso nunca é sobre
   // warm-up de verdade ali; o gate abaixo usa só campaignLimitHit nesse modo.
-  const limitIsWarmup = !isMultiInstanceMode && warmup.isWarmup &&
+  const limitIsWarmup = !isMultiInstanceMode && !unrestricted && warmup.isWarmup &&
     jitteredMaxPerDay <= (campaignDailyLimit ?? Infinity)
 
   // Pausa cooperativa: se o admin pausou a campanha, interrompemos sem
@@ -922,7 +927,12 @@ Deno.serve(async (req) => {
       // Personalidade persistente do chip (Fase 6.3 do plano Anti-ban v3) —
       // descorrelaciona cadência, limiar de descanso e digitação entre chips.
       const personaInst = chipPersona(config.instance_id)
-      let volumeAdjustedInstMaxPerDay = warmupInst.maxPerDay
+      // Fase 3.4 do plano Anti-ban v3 — mesma correção do modo legado: Modo
+      // Livre desliga TAMBÉM o teto/velocidade BASE do aquecimento, não só os
+      // freios das Fases 4-5 (achado real em produção, 2026-07-31).
+      const riskProfileInst: RiskProfile = isRiskProfile(instData.risk_profile) ? instData.risk_profile : DEFAULT_RISK_PROFILE
+      const unrestrictedInst = isUnrestricted(riskProfileInst)
+      let volumeAdjustedInstMaxPerDay = unrestrictedInst ? Infinity : warmupInst.maxPerDay
       let healthThrottleCapMultiplierInst = 1
 
       // Velocidade de anti-ban POR CHIP (Fase 1.3) — mesmo motivo do gate de
@@ -931,13 +941,12 @@ Deno.serve(async (req) => {
       // modo multi), que trata TODO chip como dia 1 de aquecimento e força
       // 'lento' sempre. Recalculado aqui com o connected_at real desta
       // instância, igual já é feito para o teto diário (jitteredInstMaxPerDay).
-      let sendSpeedInst: SendSpeed = clampSpeed(requestedSpeed, warmupInst.maxSpeed) as SendSpeed
+      let sendSpeedInst: SendSpeed = unrestrictedInst ? requestedSpeed : (clampSpeed(requestedSpeed, warmupInst.maxSpeed) as SendSpeed)
       let speedCfgInst = SPEED_CONFIG[sendSpeedInst] ?? SPEED_CONFIG.medio
 
       // Sinais de saúde — Fases 4 e 5 do plano Anti-ban v3, por chip. 'livre'
       // desliga ambas (Fase 3.4). Mesma lógica do modo legado acima.
-      const riskProfileInst: RiskProfile = isRiskProfile(instData.risk_profile) ? instData.risk_profile : DEFAULT_RISK_PROFILE
-      if (!isUnrestricted(riskProfileInst)) {
+      if (!unrestrictedInst) {
         const { data: healthRawInst } = await supabase.rpc('get_instance_health', {
           p_instance_id: config.instance_id,
           p_org_id: campaign.org_id,
@@ -1029,7 +1038,7 @@ Deno.serve(async (req) => {
       }
       const { count: instSentThisCampaign } = await instCountQuery
       const instTotalToday = (instSentThisCampaign ?? 0) + (typeof instSentOthers === 'number' ? instSentOthers : 0)
-      const instCapHit = Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= jitteredInstMaxPerDay
+      const instCapHit = !unrestrictedInst && Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= jitteredInstMaxPerDay
 
       if (instCapHit) {
         if (config.on_limit_action === 'redistribute') {
@@ -2552,7 +2561,7 @@ Deno.serve(async (req) => {
 
   // Verificar se atingiu limite diário neste lote
   const hitDailyLimit = (campaignDailyLimit !== null && newSentToday >= campaignDailyLimit)
-    || (Number.isFinite(warmup.maxPerDay) && (instanceSentToday + sent) >= jitteredMaxPerDay)
+    || (!unrestricted && Number.isFinite(warmup.maxPerDay) && (instanceSentToday + sent) >= jitteredMaxPerDay)
 
   if (pendingCount && pendingCount > 0) {
     if (hitDailyLimit) {

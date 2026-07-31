@@ -500,7 +500,13 @@ export function CampaignCreateModal({
   const groupModeAvailable = canUseWhatsApp && campaignType === 'marketing' && (
     isSequence || (channel === 'whatsapp' && instanceSplitEntries.length < 2)
   )
-  const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null)
+  // Achado real (relatado pelo usuário, 2026-07-31): esta tela sempre calculava
+  // o cronograma de aquecimento a partir de connected_at, ignorando o
+  // risk_profile — um chip em Modo Livre continuava aparecendo travado em
+  // "Dia 1 de 10, máx 15/dia" mesmo com as proteções desligadas de verdade no
+  // backend (Fase 3.4 do plano Anti-ban v3). `warmup` vira null pra 'livre',
+  // o que já esconde o banner de aquecimento e o rótulo de teto sugerido.
+  const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null && selectedInstance.risk_profile !== 'livre')
     ? getWarmupState(selectedInstance.connected_at)
     : null
   const warmupEndDateLabel = (warmup?.isWarmup && selectedInstance?.connected_at)
@@ -3474,6 +3480,18 @@ export function CampaignCreateModal({
                         </button>
                       </div>
                       <div className="p-4 space-y-4">
+
+                        {/* Modo Livre — nunca deve dar pra esquecer que está ligado (Fase 8.5 do plano) */}
+                        {selectedInstance?.risk_profile === 'livre' && (
+                          <div className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 px-3 py-2.5">
+                            <p className="text-[11px] font-bold text-red-700 dark:text-red-400">
+                              Modo Livre ativo — sem limites automáticos de aquecimento, velocidade ou pausas
+                            </p>
+                            <p className="text-[10px] text-red-600 dark:text-red-500 mt-0.5">
+                              As proteções deste número estão desligadas por escolha sua. O risco de banimento é integralmente seu.
+                            </p>
+                          </div>
+                        )}
 
                         {/* Warmup banner — exibido quando a instância está em aquecimento */}
                         {warmup?.isWarmup && (
