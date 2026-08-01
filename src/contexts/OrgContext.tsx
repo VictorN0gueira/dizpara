@@ -27,6 +27,8 @@ const EMAIL_LIMITS: Record<Plan, number> = { basico: 1, inicial: 2, pro: 5, busi
 const MONITOR_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 9999 }
 // Fluxos PLUS — automações visuais. Manter em sync com migration 230 e _shared/plan-limits.ts
 const FLOW_AUTOMATIONS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pro: 10, business: 25 }
+// Gatilhos de automação (não conta is_system). Manter em sync com migration 417.
+const TRIGGERS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pro: 10, business: 25 }
 // Campanhas de WhatsApp DISPARADAS por ciclo (não é nº de mensagens — cada
 // campanha conta 1). Só WhatsApp; e-mail continua ilimitado. Automações/Fluxos
 // não contam nessa cota. Manter em sync com migration 279 e _shared/plan-limits.ts
@@ -94,6 +96,7 @@ interface OrgContextValue {
   isAdmin: boolean           // owner ou admin — acesso total
   memberLimit: number        // limite de membros para o plano atual
   flowAutomationsLimit: number // limite de Fluxos PLUS para o plano atual
+  triggersLimit: number      // limite de gatilhos de automação para o plano atual (não conta is_system)
   hasPermission: (key: PermissionKey) => boolean
 }
 
@@ -506,6 +509,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const isAdmin = currentRole === 'owner' || currentRole === 'admin'
   const memberLimit = MEMBER_LIMITS[plan]
   const flowAutomationsLimit = FLOW_AUTOMATIONS_LIMITS[plan]
+  const triggersLimit = TRIGGERS_LIMITS[plan]
 
   function hasPermission(key: PermissionKey): boolean {
     if (currentRole === 'owner') return true
@@ -575,6 +579,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       isAdmin,
       memberLimit,
       flowAutomationsLimit,
+      triggersLimit,
       hasPermission,
     }}>
       {children}

@@ -416,12 +416,25 @@ export default function RadarPage() {
   // ── Mutations ───────────────────────────────────────────────────────────────
   // Monta o jsonb de critérios a partir do estado do formulário — chaves ausentes
   // (não marcadas / vazias) não restringem nada no backend.
+  // Fase 26.12: sem clamp, `min_rating: 45` salvava sem erro e o critério
+  // nunca casava com nenhum resultado real do Google (rating é 0-5) — toda
+  // varredura seguinte queimava cota sem nunca aceitar nada. `Number('4,5')`
+  // (vírgula decimal, comum em pt-BR) também virava NaN → null, desativando
+  // o filtro em silêncio mesmo com o campo preenchido na tela.
   function buildAutoAcceptCriteria(): AutoAcceptCriteria {
     const c: AutoAcceptCriteria = {}
     if (critNoWebsite) c.require_no_website = true
     if (critPhone) c.require_phone = true
-    if (critMinRating.trim()) c.min_rating = Number(critMinRating)
-    if (critMaxReviews.trim()) c.max_reviews = Number(critMaxReviews)
+    if (critMinRating.trim()) {
+      const parsed = Number(critMinRating.trim().replace(',', '.'))
+      if (!Number.isFinite(parsed)) throw new Error('Nota mínima inválida — use um número entre 0 e 5.')
+      c.min_rating = Math.min(5, Math.max(0, parsed))
+    }
+    if (critMaxReviews.trim()) {
+      const parsed = Number(critMaxReviews.trim().replace(',', '.'))
+      if (!Number.isFinite(parsed)) throw new Error('Máximo de avaliações inválido — use um número inteiro.')
+      c.max_reviews = Math.max(0, Math.round(parsed))
+    }
     if (critOnlyOperational) c.only_operational = true
     return c
   }
@@ -1226,7 +1239,18 @@ export default function RadarPage() {
               </Button>
               <Button
                 size="sm"
-                onClick={() => acceptOpps.mutate(selected.size > 0 ? [...selected] : filteredOpps.map(o => o.id))}
+                onClick={() => {
+                  const targets = selected.size > 0 ? [...selected] : filteredOpps.map(o => o.id)
+                  // Fase 26.12: "Aceitar" agia sobre todos os filtrados sem
+                  // confirmação, ao contrário de "Recusar" — e não há desfazer
+                  // (a oportunidade vira lead de verdade na base).
+                  confirm({
+                    title: `Aceitar ${targets.length} oportunidade${targets.length > 1 ? 's' : ''}?`,
+                    description: 'As aceitas viram leads na sua base imediatamente. Não há desfazer por aqui — pra reverter, exclua o lead depois.',
+                    confirmLabel: 'Aceitar',
+                    onConfirm: () => acceptOpps.mutate(targets),
+                  })
+                }}
                 disabled={acceptOpps.isPending || archiveOpps.isPending}
               >
                 {acceptOpps.isPending ? <CircleNotch size={14} className="animate-spin" /> : <CheckCircle size={14} weight="fill" />}

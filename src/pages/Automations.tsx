@@ -32,6 +32,7 @@ import {
   ShieldCheck,
   CaretDown,
   CaretUp,
+  TestTube,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
@@ -45,6 +46,7 @@ import { CustomCalendar } from '@/components/ui/custom-calendar'
 import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig, DbWhatsappGroup } from '@/types/database'
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/data/automationTemplates'
 import FlowAutomationsList from '@/components/features/flow-editor/FlowAutomationsList'
+import { TestTriggerModal } from '@/components/features/automations/TestTriggerModal'
 import { FlowEditor } from '@/components/features/flow-editor/FlowEditor'
 import { FlowVersionHistoryPanel } from '@/components/features/flow-editor/FlowVersionHistoryPanel'
 import type { FlowAutomation, FlowNode, FlowEdge } from '@/components/features/flow-editor/types'
@@ -60,7 +62,7 @@ const EVENT_CONFIG: Record<TriggerEventType, { label: string; desc: string; icon
 }
 
 // ── Configuração de ações ─────────────────────────────────────────────────────
-const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; icon: React.ElementType; color: string; plan?: string; onlyEvents?: TriggerEventType[] }> = {
+export const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; icon: React.ElementType; color: string; plan?: string; onlyEvents?: TriggerEventType[] }> = {
   send_whatsapp:   { label: 'Enviar WhatsApp',    desc: 'Mensagem pelo WhatsApp',                       icon: WhatsappLogo,   color: 'text-green-500' },
   send_email:      { label: 'Enviar Email',       desc: 'Mensagem por email',                           icon: EnvelopeSimple, color: 'text-brand-blue' },
   add_tag:         { label: 'Adicionar tag',      desc: 'Tag no lead automaticamente',                  icon: Tag,            color: 'text-brand-cyan' },
@@ -80,7 +82,7 @@ const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: string; ic
   },
 }
 
-const STATUS_OPTIONS: { value: string; label: string }[] = [
+export const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: 'novo', label: 'Novo' },
   { value: 'em_contato', label: 'Em contato' },
   { value: 'qualificado', label: 'Qualificado' },
@@ -177,6 +179,9 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
 
   const [loading, setLoading] = useState(false)
   const [waInstances, setWaInstances] = useState<DbWhatsAppInstance[]>([])
+  // Fase 26.10: waInstances agora traz todas as instâncias (ver load acima);
+  // esta é a lista restrita usada pra validação e pra oferecer NOVAS escolhas.
+  const connectedWaInstances = waInstances.filter(i => i.status === 'connected')
   const [emailConfigs, setEmailConfigs] = useState<DbEmailConfig[]>([])
   const [groups, setGroups] = useState<{ id: string; name: string; color: string }[]>([])
   const [captureForms, setCaptureForms] = useState<{ id: string; title: string }[]>([])
@@ -230,8 +235,14 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
 
   useEffect(() => {
     const load = async () => {
+      // Fase 26.10: busca TODAS as instâncias (não só 'connected') pra que a
+      // instância já configurada num gatilho existente — se desconectada —
+      // continue aparecendo no seletor em vez de o valor "desaparecer" e o
+      // usuário achar que precisa escolher de novo. connectedWaInstances
+      // (abaixo) segue sendo a fonte pra validação e pra oferecer NOVAS
+      // escolhas.
       const [wa, emails, groups_, forms_] = await Promise.allSettled([
-        supabase.from('whatsapp_instances').select('id,instance_name,phone_number,status').eq('status', 'connected'),
+        supabase.from('whatsapp_instances').select('id,instance_name,phone_number,status'),
         supabase.from('email_configs').select('id,name,from_email'),
         supabase.from('lead_groups').select('id,name,color').order('name'),
         supabase.from('capture_forms').select('id,title').eq('active', true).order('title'),
@@ -301,7 +312,7 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
       const p = getPayload(at)
       if (at === 'send_whatsapp') {
         if (!p.instance_id) {
-          toast.error(waInstances.length === 0
+          toast.error(connectedWaInstances.length === 0
             ? 'Conecte uma instância WhatsApp em Conexões antes de criar este gatilho'
             : 'Selecione uma instância WhatsApp')
           return
@@ -385,7 +396,14 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
       }
       onSuccess()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao salvar')
+      // Fase 26.13: migration 417 bloqueia via trigger BEFORE INSERT com
+      // HINT 'plan_limit_exceeded:triggers' — mensagem amigável com CTA.
+      const pgError = err as { hint?: string; message?: string }
+      if (pgError?.hint === 'plan_limit_exceeded:triggers') {
+        toast.error(`${pgError.message ?? 'Limite de gatilhos atingido'}. Faça upgrade em Faturamento pra criar mais.`)
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Erro ao salvar')
+      }
     } finally {
       setLoading(false)
     }
@@ -692,21 +710,37 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                           <>
                             <div className="space-y-1.5">
                               <Label className="text-xs">Instância WhatsApp</Label>
-                              {waInstances.length === 0 ? (
+                              {connectedWaInstances.length === 0 && !p.instance_id ? (
                                 <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
                                   Nenhuma instância conectada. Conecte uma em Conexões primeiro.
                                 </p>
                               ) : (
-                                <CustomSelect
-                                  value={p.instance_id ?? ''}
-                                  onValueChange={v => setPayload(at, prev => ({ ...prev, instance_id: v, group_jid: '', group_name: '' }))}
-                                  placeholder="Selecione uma instância..."
-                                  options={waInstances.map(i => ({
-                                    value: i.id,
-                                    label: i.instance_name,
-                                    sublabel: i.phone_number ? `+${i.phone_number}` : undefined,
-                                  }))}
-                                />
+                                <>
+                                  <CustomSelect
+                                    value={p.instance_id ?? ''}
+                                    onValueChange={v => setPayload(at, prev => ({ ...prev, instance_id: v, group_jid: '', group_name: '' }))}
+                                    placeholder="Selecione uma instância..."
+                                    options={(() => {
+                                      // Fase 26.10: se a instância já configurada estiver
+                                      // desconectada, mantém ela visível na lista (com aviso)
+                                      // em vez de deixar o valor "desaparecer" do seletor.
+                                      const current = waInstances.find(i => i.id === p.instance_id && i.status !== 'connected')
+                                      const base = connectedWaInstances.map(i => ({
+                                        value: i.id,
+                                        label: i.instance_name,
+                                        sublabel: i.phone_number ? `+${i.phone_number}` : undefined,
+                                      }))
+                                      return current
+                                        ? [{ value: current.id, label: `${current.instance_name} — desconectado`, sublabel: current.phone_number ? `+${current.phone_number}` : undefined }, ...base]
+                                        : base
+                                    })()}
+                                  />
+                                  {waInstances.find(i => i.id === p.instance_id && i.status !== 'connected') && (
+                                    <p className="text-xs text-destructive">
+                                      Esta instância está desconectada — escolha outra ou reconecte-a em Conexões.
+                                    </p>
+                                  )}
+                                </>
                               )}
                             </div>
 
@@ -1039,11 +1073,12 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
 
 // ── Página principal ──────────────────────────────────────────────────────────
 export default function AutomationsPage() {
-  const { org, isAdmin } = useOrg()
+  const { org, isAdmin, triggersLimit } = useOrg()
   // 'inicial' tem 100 qualificações IA/semana (migration 099)
   const isAiAllowed = ['inicial', 'pro', 'business'].includes(org?.plan ?? '')
   const qc = useQueryClient()
   const [modal, setModal] = useState<DbTrigger | 'new' | null>(null)
+  const [testingTrigger, setTestingTrigger] = useState<DbTrigger | null>(null)
   const [prefillTemplate, setPrefillTemplate] = useState<AutomationTemplate | undefined>(undefined)
   const [showTemplates, setShowTemplates] = useState(true)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -1163,6 +1198,10 @@ export default function AutomationsPage() {
     },
     enabled: !!org?.id,
   })
+  // Fase 26.13: limite por plano (migration 417) não conta gatilhos is_system
+  // (seedados pela plataforma) — o contador/gate na UI segue a mesma regra.
+  const userTriggersCount = (triggers ?? []).filter(t => !t.is_system).length
+  const isAtTriggerLimit = userTriggersCount >= triggersLimit
 
   const toggleMutation = useMutation({
     mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
@@ -1249,6 +1288,14 @@ export default function AutomationsPage() {
         />
       )}
 
+      {testingTrigger && org?.id && (
+        <TestTriggerModal
+          trigger={testingTrigger}
+          orgId={org.id}
+          onClose={() => setTestingTrigger(null)}
+        />
+      )}
+
       {/* Modal de confirmação de deleção */}
       {confirmDeleteId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -1326,12 +1373,24 @@ export default function AutomationsPage() {
           <h2 className="text-2xl font-bold">Automações</h2>
           <p className="text-sm text-muted-foreground mt-1">
             {triggers?.length ?? 0} gatilho{(triggers?.length ?? 0) !== 1 ? 's' : ''} configurado{(triggers?.length ?? 0) !== 1 ? 's' : ''}
+            {' '}· {userTriggersCount}/{triggersLimit} do plano
           </p>
         </div>
-        <Button onClick={() => { setPrefillTemplate(undefined); setModal('new') }} className="btn-shimmer">
+        <Button
+          onClick={() => { setPrefillTemplate(undefined); setModal('new') }}
+          className="btn-shimmer"
+          disabled={isAtTriggerLimit}
+          title={isAtTriggerLimit ? `Limite de ${triggersLimit} gatilho(s) atingido para o seu plano` : undefined}
+        >
           <Plus size={16} /> Novo gatilho
         </Button>
       </div>
+      {isAtTriggerLimit && (
+        <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
+          Limite de {triggersLimit} gatilho{triggersLimit !== 1 ? 's' : ''} atingido para o seu plano.{' '}
+          {isAdmin ? 'Faça upgrade em Faturamento pra criar mais.' : 'Peça ao administrador pra fazer upgrade.'}
+        </p>
+      )}
 
       {/* Explicação rápida */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1501,6 +1560,15 @@ export default function AutomationsPage() {
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {/* Fase 26.13: testar sempre é seguro (nunca executa ação
+                      real) — disponível pra gatilhos de sistema e do usuário */}
+                  <button
+                    onClick={() => setTestingTrigger(trigger)}
+                    className="p-2 rounded-xl text-muted-foreground hover:text-brand-blue hover:bg-brand-blue/10 transition-colors"
+                    title="Testar gatilho com um lead (simulado, sem executar ações reais)"
+                  >
+                    <TestTube size={15} />
+                  </button>
                   {trigger.is_system ? (
                     // Gatilho de sistema: apenas admin pode pausar/retomar
                     <>

@@ -165,7 +165,13 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   // Notas (bonus migration 039): editavel inline, salva no blur ou via botao.
   const [notes, setNotes] = useState(lead.notes ?? '')
   const [notesDirty, setNotesDirty] = useState(false)
-  useEffect(() => { setNotes(lead.notes ?? ''); setNotesDirty(false) }, [lead.id, lead.notes])
+  // Troca de lead: sempre resincroniza (abrindo um lead diferente).
+  useEffect(() => { setNotes(lead.notes ?? ''); setNotesDirty(false) }, [lead.id])
+  // Fase 26.11: NÃO resincroniza quando só lead.notes muda com o modal aberto
+  // no MESMO lead (ex.: uma automação grava em leads.notes via Realtime
+  // enquanto o usuário está digitando) — isso apagava o texto sendo digitado
+  // antes de salvar. Só ressincroniza se o campo ainda não foi tocado.
+  useEffect(() => { if (!notesDirty) setNotes(lead.notes ?? '') }, [lead.notes, notesDirty])
 
   const notesRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -267,9 +273,20 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 
   const resubscribeMutation = useMutation({
     mutationFn: async (channel: 'email' | 'whatsapp') => {
+      // unsubscribed_at/unsubscribed_reason são colunas compartilhadas pelos dois
+      // canais (migration 044). Só zeramos o rastro de opt-out quando o OUTRO
+      // canal também não estiver mais bloqueado — senão perdemos a prova
+      // documental do opt-out ainda ativo no outro canal.
+      const otherChannelStillBlocked = channel === 'email' ? lead.unsubscribed_whatsapp : lead.unsubscribed_email
       const update = channel === 'email'
-        ? { unsubscribed_email: false, unsubscribed_at: null, unsubscribed_reason: null }
-        : { unsubscribed_whatsapp: false, unsubscribed_at: null, unsubscribed_reason: null }
+        ? {
+            unsubscribed_email: false,
+            ...(otherChannelStillBlocked ? {} : { unsubscribed_at: null, unsubscribed_reason: null }),
+          }
+        : {
+            unsubscribed_whatsapp: false,
+            ...(otherChannelStillBlocked ? {} : { unsubscribed_at: null, unsubscribed_reason: null }),
+          }
       const { error } = await supabase.from('leads').update(update).eq('id', lead.id)
       if (error) throw error
     },
@@ -450,15 +467,20 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     body: string
     sent_at: string
   }
+  // Fase 26.11: histórico travado em 20 mensagens sem paginação nem
+  // contagem podia esconder a mensagem de STOP original de leads com
+  // muita conversa. waMessagesLimit cresce sob demanda ("Carregar mais").
+  const [waMessagesLimit, setWaMessagesLimit] = useState(20)
+  useEffect(() => { setWaMessagesLimit(20) }, [lead.id])
   const { data: waMessages = [], isLoading: loadingWaMessages } = useQuery<WhatsAppMessageRow[]>({
-    queryKey: ['lead-whatsapp-messages', lead.id],
+    queryKey: ['lead-whatsapp-messages', lead.id, waMessagesLimit],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('whatsapp_messages')
         .select('id, direction, body, sent_at')
         .eq('lead_id', lead.id)
         .order('sent_at', { ascending: false })
-        .limit(20)
+        .limit(waMessagesLimit)
       if (error) throw error
       return (data ?? []) as WhatsAppMessageRow[]
     },
@@ -1128,7 +1150,11 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                       </div>
                     </div>
                     <button
-                      onClick={() => resubscribeMutation.mutate('email')}
+                      onClick={() => {
+                        if (window.confirm('Reativar este lead para e-mail? Ele voltará a receber campanhas e automações por esse canal.')) {
+                          resubscribeMutation.mutate('email')
+                        }
+                      }}
                       disabled={resubscribeMutation.isPending}
                       className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:underline flex-shrink-0"
                     >
@@ -1149,7 +1175,11 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                       </div>
                     </div>
                     <button
-                      onClick={() => resubscribeMutation.mutate('whatsapp')}
+                      onClick={() => {
+                        if (window.confirm('Reativar este lead para WhatsApp? Ele voltará a receber campanhas e automações por esse canal.')) {
+                          resubscribeMutation.mutate('whatsapp')
+                        }
+                      }}
                       disabled={resubscribeMutation.isPending}
                       className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:underline flex-shrink-0"
                     >
@@ -1224,23 +1254,34 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                 ) : waMessages.length === 0 ? (
                   <p className="text-xs text-muted-foreground/60 text-center py-2">Nenhuma mensagem registrada ainda.</p>
                 ) : (
-                  <div className="max-h-48 overflow-y-auto space-y-1.5 rounded-xl border p-2 bg-muted/20">
-                    {[...waMessages].reverse().map(m => (
-                      <div
-                        key={m.id}
-                        className={`text-xs rounded-lg px-2.5 py-1.5 max-w-[85%] ${
-                          m.direction === 'inbound'
-                            ? 'bg-background border mr-auto'
-                            : 'bg-brand-blue/10 text-brand-navy dark:text-blue-300 ml-auto'
-                        }`}
+                  <>
+                    <div className="max-h-48 overflow-y-auto space-y-1.5 rounded-xl border p-2 bg-muted/20">
+                      {[...waMessages].reverse().map(m => (
+                        <div
+                          key={m.id}
+                          className={`text-xs rounded-lg px-2.5 py-1.5 max-w-[85%] ${
+                            m.direction === 'inbound'
+                              ? 'bg-background border mr-auto'
+                              : 'bg-brand-blue/10 text-brand-navy dark:text-blue-300 ml-auto'
+                          }`}
+                        >
+                          <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                          <p className="text-[9px] text-muted-foreground/60 mt-0.5">
+                            {new Date(m.sent_at).toLocaleString('pt-BR')}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    {waMessages.length >= waMessagesLimit && (
+                      <button
+                        type="button"
+                        onClick={() => setWaMessagesLimit(l => l + 20)}
+                        className="w-full text-[11px] text-muted-foreground hover:text-foreground text-center py-1"
                       >
-                        <p className="whitespace-pre-wrap break-words">{m.body}</p>
-                        <p className="text-[9px] text-muted-foreground/60 mt-0.5">
-                          {new Date(m.sent_at).toLocaleString('pt-BR')}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
+                        Carregar mensagens mais antigas
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </Section>

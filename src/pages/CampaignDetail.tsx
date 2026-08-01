@@ -136,21 +136,30 @@ export default function CampaignDetailPage() {
     refetchInterval: campaign?.status === 'enviando' ? 15_000 : false,
   })
 
-  // Instâncias disponíveis para o seletor de edição de split — só carrega quando abrindo o editor
-  const { data: availableInstances } = useQuery<Array<{ id: string; instance_name: string; phone_number: string | null }>>({
-    queryKey: ['available-instances-for-split'],
+  // Instâncias disponíveis para o seletor de edição de split — só carrega quando abrindo o editor.
+  // Fase 26.10: precisa trazer TODAS as instâncias (não só 'connected') pra
+  // que o chip atualmente atribuído — se estiver desconectado — sempre tenha
+  // um <option> correspondente no <select>. Sem isso, o select ficava sem
+  // nenhuma option com o value atual e o navegador renderizava a primeira
+  // option da lista (outra conexão qualquer), fazendo o usuário achar que o
+  // split já apontava pra ela — e salvar sem querer com o chip caído.
+  const { data: availableInstances } = useQuery<Array<{ id: string; instance_name: string; phone_number: string | null; status: string }>>({
+    queryKey: ['available-instances-for-split', org?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('whatsapp_instances')
-        .select('id, instance_name, phone_number')
+        .select('id, instance_name, phone_number, status')
         .eq('org_id', org!.id)
-        .eq('status', 'connected')
         .order('instance_name', { ascending: true })
       if (error) throw error
-      return (data ?? []) as Array<{ id: string; instance_name: string; phone_number: string | null }>
+      return (data ?? []) as Array<{ id: string; instance_name: string; phone_number: string | null; status: string }>
     },
     enabled: editingSplit,
   })
+  // Só instâncias conectadas podem ser oferecidas como NOVA escolha (troca ou
+  // "adicionar conexão") — a instância atual de um chip pode ser exibida
+  // mesmo desconectada, mas nunca é seguro direcionar tráfego novo pra uma.
+  const connectedInstances = (availableInstances ?? []).filter(i => i.status === 'connected')
 
   const { data: recipients, isLoading: loadingRecipients } = useQuery<RecipientWithLead[]>({
     queryKey: ['campaign-recipients', id],
@@ -503,25 +512,28 @@ export default function CampaignDetailPage() {
 
   const retryFailedMutation = useMutation({
     mutationFn: async () => {
-      // Verificação local (array limitado a 3000) — detecta o caso óbvio antes de ir ao servidor
-      const localRetryable = (recipients ?? []).filter(
-        r => r.status === 'falhou' && !NOT_SAFE_FOR_BULK_RETRY_KINDS.has(r.error_kind ?? '')
-      )
-      if (localRetryable.length === 0) throw new Error('Nenhum destinatário com falha retentável')
-
-      // UPDATE server-side: processa TODOS os falhou retentáveis, não apenas os 3000 visíveis.
+      // Fase 26.8: a verificação de "há algo pra retentar" tinha que ser feita
+      // no array local (capado em 3000, ver allRecipientsLoaded) — em
+      // campanhas grandes isso bloqueava o reenvio com "Nenhum destinatário
+      // com falha retentável" mesmo havendo falhas retentáveis reais fora da
+      // janela carregada. Agora o UPDATE server-side é a única fonte de
+      // verdade: processa TODOS os falhou retentáveis (não só os 3000
+      // visíveis) e usamos .select('id') pra saber quantas linhas ele
+      // realmente afetou.
       // error_kind IS NULL = erro desconhecido/temporário → retentável.
       // Não zera error_kind (perderia o diagnóstico do que falhou antes) nem
       // deixa retry_count/retry_after antigos — o retry manual é uma chance
       // nova, não deve herdar contagem/backoff de tentativas automáticas passadas.
       const excludedList = Array.from(NOT_SAFE_FOR_BULK_RETRY_KINDS).join(',')
-      const { error } = await supabase
+      const { data: updated, error } = await supabase
         .from('campaign_recipients')
         .update({ status: 'pendente', error_msg: null, retry_count: 0, retry_after: null })
         .eq('campaign_id', id!)
         .eq('status', 'falhou')
         .or(`error_kind.is.null,error_kind.not.in.(${excludedList})`)
+        .select('id')
       if (error) throw new Error(error.message)
+      if (!updated || updated.length === 0) throw new Error('Nenhum destinatário com falha retentável')
 
       // Só volta para rascunho se a campanha não está enviando ativamente.
       // Se estiver 'enviando', a edge function já está rodando e vai pegar os
@@ -680,8 +692,15 @@ export default function CampaignDetailPage() {
     : (recipients ?? [])
 
   const filteredRecipients = tableRecipients.filter(r => {
-    // 'processando' é estado interno temporário — exibe na aba 'pendente'
-    const displayStatus = r.status === 'processando' ? 'pendente' : r.status
+    // 'processando' é estado interno temporário — exibe na aba 'pendente'.
+    // Fase 26.11: 'abriu'/'clicou' são progressões de 'enviado' (tracking de
+    // e-mail) — sem essa normalização a aba "Enviados" escondia todo lead
+    // que abriu ou clicou, e a soma das abas nunca fechava com o card.
+    const displayStatus = r.status === 'processando'
+      ? 'pendente'
+      : (r.status === 'abriu' || r.status === 'clicou')
+        ? 'enviado'
+        : r.status
     if (filter !== 'todos' && displayStatus !== filter) return false
     if (filter === 'falhou' && errorKindFilter !== 'todos' && (r.error_kind ?? 'unknown') !== errorKindFilter) return false
     if (search) {
@@ -701,6 +720,12 @@ export default function CampaignDetailPage() {
   const failedCount = failedRecipients.length
   const retryableFailedCount = failedRecipients.filter(r => !NOT_SAFE_FOR_BULK_RETRY_KINDS.has(r.error_kind ?? '')).length
   const permanentFailedCount = failedCount - retryableFailedCount
+  // Fase 26.8: acima de 3000 destinatários, failedRecipients vem do array
+  // capado (allRecipientsLoaded=false) e pode não conter todas as falhas
+  // reais — usamos campaign.failed_count (contador autoritativo do servidor)
+  // pra nunca escondermos o botão de reenvio quando há falhas fora da janela
+  // carregada. O número exato só é confiável quando tudo foi carregado.
+  const showRetryButton = allRecipientsLoaded ? retryableFailedCount > 0 : (campaign?.failed_count ?? 0) > 0
 
   // Agrupa falhas por error_kind pra o banner mostrar contagens claras
   const failedByKind = failedRecipients.reduce<Record<string, number>>((acc, r) => {
@@ -814,6 +839,12 @@ export default function CampaignDetailPage() {
 
   const saveSplit = async () => {
     if (!id) return
+    // Fase 26.10: a validação de soma=100 sozinha deixa passar um chip com
+    // 0% (ex.: [100, 0]) — a soma bate, mas o chip nunca recebe tráfego.
+    if (editEntries.some(e => e.split_pct <= 0)) {
+      toast.error('Todo chip precisa de pelo menos 1% de distribuição')
+      return
+    }
     const total = editEntries.reduce((sum, e) => sum + e.split_pct, 0)
     if (total !== 100) {
       toast.error(`A soma dos splits deve ser 100% (atual: ${total}%)`)
@@ -949,26 +980,39 @@ export default function CampaignDetailPage() {
           )}
 
           <div className="flex gap-2 flex-wrap">
-            {retryableFailedCount > 0 && !isSequence && (
+            {/* Fase 26.9: reenviar falhas zera o backoff que protegia o chip
+                (retry_count/retry_after) — mesmo nível de risco que Pausar/
+                Reiniciar, então merece o mesmo gate de admin/owner e
+                confirmação. */}
+            {showRetryButton && !isSequence && isAdmin && (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => retryFailedMutation.mutate()}
+                onClick={() => confirm({
+                  title: 'Reenviar destinatários com falha?',
+                  description: 'Os destinatários com falha retentável voltam para "pendente" e são reprocessados. O contador de tentativas e o backoff automático são zerados.',
+                  confirmLabel: 'Reenviar falhas',
+                  onConfirm: () => retryFailedMutation.mutate(),
+                })}
                 disabled={retryFailedMutation.isPending}
               >
                 <ArrowClockwise size={14} className={retryFailedMutation.isPending ? 'animate-spin' : ''} />
-                Reenviar falhas ({retryableFailedCount})
+                Reenviar falhas{allRecipientsLoaded ? ` (${retryableFailedCount})` : ''}
               </Button>
             )}
-          {permanentFailedCount > 0 && retryableFailedCount === 0 && (
+          {permanentFailedCount > 0 && retryableFailedCount === 0 && allRecipientsLoaded && (
             <span className="text-xs text-muted-foreground flex items-center gap-1 px-2">
               <XCircle size={13} className="text-destructive" />
               {permanentFailedCount} falha{permanentFailedCount !== 1 ? 's' : ''} permanente{permanentFailedCount !== 1 ? 's' : ''} (sem reenvio)
             </span>
           )}
 
-          {/* Pausar: visível enquanto envia — apenas admin/owner */}
-          {isAdmin && campaign.status === 'enviando' && (
+          {/* Pausar: visível enquanto envia ou agendada — apenas admin/owner.
+              Fase 26.9: pause_campaign (RPC) sempre aceitou 'agendada', mas a
+              UI só mostrava este botão para 'enviando' — uma campanha
+              agendada não tinha NENHUMA ação disponível na tela, incluindo
+              impedi-la de disparar no horário marcado. */}
+          {isAdmin && ['enviando', 'agendada'].includes(campaign.status) && (
             <Button
               variant="outline"
               size="sm"
@@ -1261,20 +1305,21 @@ export default function CampaignDetailPage() {
               <div className="space-y-2">
                 {editEntries.map((entry, idx) => {
                   const inst = availableInstances?.find(i => i.id === entry.instance_id)
+                  const instDisconnected = !!inst && inst.status !== 'connected'
                   return (
                     <div key={idx} className="flex items-center gap-2 rounded-lg border bg-muted/30 p-2.5">
                       {/* Seletor de instância */}
                       <select
                         value={entry.instance_id}
                         onChange={e => setEditEntries(prev => prev.map((en, i) => i === idx ? { ...en, instance_id: e.target.value } : en))}
-                        className="flex-1 min-w-0 text-xs bg-transparent border border-input rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-brand-blue"
+                        className={`flex-1 min-w-0 text-xs bg-transparent border rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-brand-blue ${instDisconnected ? 'border-destructive text-destructive' : 'border-input'}`}
                       >
                         {inst && (
                           <option value={entry.instance_id}>
-                            {inst.instance_name}{inst.phone_number ? ` (${inst.phone_number})` : ''}
+                            {inst.instance_name}{inst.phone_number ? ` (${inst.phone_number})` : ''}{instDisconnected ? ' — desconectado' : ''}
                           </option>
                         )}
-                        {(availableInstances ?? [])
+                        {connectedInstances
                           .filter(i => i.id !== entry.instance_id && !editEntries.some((en, j) => j !== idx && en.instance_id === i.id))
                           .map(i => (
                             <option key={i.id} value={i.id}>
@@ -1310,13 +1355,13 @@ export default function CampaignDetailPage() {
                 })}
               </div>
 
-              {/* Adicionar chip */}
-              {(availableInstances ?? []).some(i => !editEntries.some(en => en.instance_id === i.id)) && (
+              {/* Adicionar chip — só oferece instâncias conectadas (Fase 26.10) */}
+              {connectedInstances.some(i => !editEntries.some(en => en.instance_id === i.id)) && (
                 <button
                   onClick={() => {
-                    const next = (availableInstances ?? []).find(i => !editEntries.some(en => en.instance_id === i.id))
+                    const next = connectedInstances.find(i => !editEntries.some(en => en.instance_id === i.id))
                     if (!next) return
-                    setEditEntries(prev => [...prev, { id: '', instance_id: next.id, split_pct: 0 }])
+                    setEditEntries(prev => [...prev, { id: '', instance_id: next.id, split_pct: 1 }])
                   }}
                   className="flex items-center gap-1 text-[11px] text-brand-blue hover:text-brand-blue/80 transition-colors"
                 >
@@ -1466,6 +1511,11 @@ export default function CampaignDetailPage() {
             ) : abWinner == null && (
               <span className="text-[10px] bg-purple-500/15 text-purple-600 dark:text-purple-400 font-medium px-2 py-0.5 rounded-full">
                 Aguardando {campaign.ab_test_eval_hours ?? 24}h
+              </span>
+            )}
+            {!allRecipientsLoaded && (
+              <span className="text-[10px] bg-amber-500/15 text-amber-600 dark:text-amber-400 font-medium px-2 py-0.5 rounded-full">
+                Campanha grande — números abaixo podem estar incompletos
               </span>
             )}
           </div>

@@ -1241,7 +1241,9 @@ export function MessageTemplatesModal({ channel, onSelect, onClose }: MessageTem
     if (activeCategory !== 'all' && t.category !== activeCategory) return false
     if (search.trim()) {
       const q = search.toLowerCase()
-      return t.label.toLowerCase().includes(q) || t.preview.toLowerCase().includes(q)
+      // Fase 26.13: a busca não olhava o body — um termo que só aparece no
+      // corpo da mensagem (não no label/preview) nunca encontrava o template.
+      return t.label.toLowerCase().includes(q) || t.preview.toLowerCase().includes(q) || t.body.toLowerCase().includes(q)
     }
     return true
   })
@@ -1281,8 +1283,13 @@ export function MessageTemplatesModal({ channel, onSelect, onClose }: MessageTem
           </div>
 
           <div className="flex gap-1.5 overflow-x-auto scrollbar-thin pb-0.5">
+            {/* Fase 26.13: categorias de nicho (contador, advogado, personal, ...)
+                só existem como templates 'whatsapp' — no canal e-mail elas
+                apareciam clicáveis e sempre vazias. Esconde qualquer categoria
+                sem NENHUM template compatível com o canal atual. */}
             {CATEGORIES.filter(c =>
-              c.key === 'all' || c.key !== 'email' || channel === 'email'
+              c.key === 'all' ||
+              (c.key === 'email' ? channel === 'email' : TEMPLATES.some(t => t.category === c.key && (t.channel === 'both' || t.channel === channel)))
             ).map(cat => {
               const Icon = cat.icon
               return (

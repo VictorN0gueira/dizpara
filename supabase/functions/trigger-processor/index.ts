@@ -94,10 +94,15 @@ interface Lead {
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
-  // Somente chamadas internas são aceitas via x-internal-token (INTERNAL_FUNCTION_TOKEN).
-  // Falha-fechado: se o secret não estiver configurado, recusa tudo.
+  // Somente chamadas internas (cron/webhook, via x-internal-token) OU um
+  // usuário autenticado testando um gatilho (Fase 26.13, "Testar gatilho")
+  // podem chamar esta function. Falha-fechado: sem token interno configurado
+  // e sem Bearer válido, recusa tudo.
   const internalToken = req.headers.get('x-internal-token') ?? ''
-  if (!INTERNAL_FUNCTION_TOKEN || internalToken !== INTERNAL_FUNCTION_TOKEN) {
+  const authHeader = req.headers.get('authorization') ?? ''
+  const isInternal = !!INTERNAL_FUNCTION_TOKEN && internalToken === INTERNAL_FUNCTION_TOKEN
+  const isUserAuth = authHeader.startsWith('Bearer ')
+  if (!isInternal && !isUserAuth) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -130,6 +135,11 @@ Deno.serve(async (req: Request) => {
       interactive_reply?: { kind: 'reply' | 'list'; id: string; label: string } | null
       interactive_options?: string[]
       declared_intent?: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null
+      // Fase 26.13 — "Testar gatilho": nunca executa ações de verdade, só
+      // avalia se as condições casariam e lista o que rodaria.
+      test_trigger?: boolean
+      trigger_id?: string
+      test_lead_id?: string
     } = {}
 
     try { body = await req.json() } catch { /* cron call with no body */ }
@@ -138,7 +148,91 @@ Deno.serve(async (req: Request) => {
       event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history,
       added_tag, form_id, source, _depth, instance_id, group_id, campaign_id,
       interactive_reply, interactive_options, declared_intent,
+      test_trigger, trigger_id, test_lead_id,
     } = body
+
+    // ── Modo "Testar gatilho" — só usuário autenticado, nunca executa ações ──
+    if (test_trigger) {
+      if (!isUserAuth) {
+        return new Response(JSON.stringify({ error: 'Forbidden' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      if (!trigger_id || !test_lead_id) {
+        return new Response(JSON.stringify({ error: 'trigger_id e test_lead_id são obrigatórios' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const jwt = authHeader.replace('Bearer ', '')
+      const { data: { user }, error: userError } = await supabase.auth.getUser(jwt)
+      if (userError || !user) {
+        return new Response(JSON.stringify({ error: 'Token inválido' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      const { data: profile } = await supabase.from('profiles').select('org_id').eq('id', user.id).maybeSingle()
+      const trustedOrgId = profile?.org_id
+      if (!trustedOrgId) {
+        return new Response(JSON.stringify({ error: 'Usuário sem organização' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const { data: testTrigger } = await supabase
+        .from('triggers')
+        .select('*')
+        .eq('id', trigger_id)
+        .eq('org_id', trustedOrgId)
+        .single()
+      if (!testTrigger) {
+        return new Response(JSON.stringify({ error: 'Gatilho não encontrado' }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const { data: testLead } = await supabase
+        .from('leads')
+        .select('*')
+        .eq('id', test_lead_id)
+        .eq('org_id', trustedOrgId)
+        .single()
+      if (!testLead) {
+        return new Response(JSON.stringify({ error: 'Lead não encontrado' }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const matched = matchesConditions(testTrigger.conditions ?? {}, testLead as Lead, {
+        old_status, new_status, message_body, added_tag, form_id,
+      })
+
+      const actions = ((testTrigger.actions as TriggerAction[] | null) ?? []).length > 0
+        ? (testTrigger.actions as TriggerAction[])
+        : (testTrigger.action_type ? [{ action_type: testTrigger.action_type, action_payload: testTrigger.action_payload }] as TriggerAction[] : [])
+
+      return new Response(JSON.stringify({
+        ok: true,
+        matched,
+        event_type: testTrigger.event_type,
+        would_run_actions: matched ? actions : [],
+        simulated: true,
+      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+
+    // A partir daqui, só chamadas internas (cron/webhook) — nunca payload de usuário.
+    if (!isInternal) {
+      return new Response(JSON.stringify({ error: 'Forbidden' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     // Proteção de loop: abortar se a profundidade de recursão exceder o limite
     if ((_depth ?? 0) >= 3) {
