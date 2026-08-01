@@ -132,6 +132,17 @@ export interface CampaignPrefill {
   work_hours_end?: string | null
   end_at?: string | null
   campaign_type?: CampaignType
+  // Achado 16.4: sem esses dois, o modal de edição sempre reiniciava o A/B
+  // pros defaults (20%/24h), sobrescrevendo silenciosamente o valor real ao
+  // salvar sem o usuário tocar nesses campos.
+  ab_test_sample_pct?: number
+  ab_test_eval_hours?: number
+  // Achado 16.4: "Duplicar campanha" não carregava mídia nem anti-ban
+  // (send_speed/daily_limit/random_interval/work_hours) — a campanha nova
+  // saía sempre com os defaults do zod schema, silenciosamente diferente
+  // da original que o usuário pediu pra copiar.
+  media_url?: string
+  media_type?: string
   // Botões/lista da campanha — nível campanha, um conjunto só (não por
   // variante). null/undefined = campanha de texto puro, comportamento
   // idêntico ao de antes desta feature existir.
@@ -345,8 +356,8 @@ export function CampaignCreateModal({
       : [prefill?.body_text ?? '']
   )
   const [activeVariant, setActiveVariant] = useState(0)
-  const [abTestSamplePct, setAbTestSamplePct] = useState(20)
-  const [abTestEvalHours, setAbTestEvalHours] = useState(24)
+  const [abTestSamplePct, setAbTestSamplePct] = useState(prefill?.ab_test_sample_pct ?? 20)
+  const [abTestEvalHours, setAbTestEvalHours] = useState(prefill?.ab_test_eval_hours ?? 24)
   const variantRefs = useRef<(HTMLTextAreaElement | null)[]>([null, null, null])
 
   // Interativa (Fase 10 da feature de interativas) — nível campanha, um
@@ -403,16 +414,37 @@ export function CampaignCreateModal({
     })
   }
 
-  // Revoke blob URL on unmount to prevent memory leaks
+  // Achado 16.3: com deps `[]`, essa closure de cleanup capturava
+  // mediaPreviewUrl/seqStepMedia do MOMENTO DO MOUNT (null/{}) pra sempre —
+  // qualquer blob URL selecionado depois nunca era revogado no unmount real,
+  // só os intermediários (via o revoke dentro dos próprios setState acima).
+  // Refs mantidos em sincronia a cada render resolvem sem precisar colocar
+  // os valores no array de deps (o que rodaria o cleanup a cada mudança,
+  // não só no unmount).
+  const mediaPreviewUrlRef = useRef(mediaPreviewUrl)
+  mediaPreviewUrlRef.current = mediaPreviewUrl
+  const seqStepMediaRef = useRef(seqStepMedia)
+  seqStepMediaRef.current = seqStepMedia
+
   useEffect(() => {
     return () => {
-      if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl)
-      Object.values(seqStepMedia).forEach(m => { if (m?.preview) URL.revokeObjectURL(m.preview) })
+      if (mediaPreviewUrlRef.current) URL.revokeObjectURL(mediaPreviewUrlRef.current)
+      Object.values(seqStepMediaRef.current).forEach(m => { if (m?.preview) URL.revokeObjectURL(m.preview) })
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const isDuplicate = !!prefill?.name && !isEditing
+
+  // Achado 16.3: clicar no backdrop (ou no X) fechava o modal na hora,
+  // mesmo depois do usuário ter avançado por várias etapas do wizard —
+  // sem nenhum confirm(), o progresso de uma sequência de 4 etapas some
+  // com um clique acidental fora do modal.
+  function handleRequestClose() {
+    if (step > 0 && !window.confirm('Sair agora descarta o progresso desta campanha. Deseja mesmo sair?')) {
+      return
+    }
+    onClose()
+  }
 
   const { register, handleSubmit, formState: { errors }, watch, control, setValue, trigger, setError: setFieldError } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -1341,8 +1373,12 @@ export function CampaignCreateModal({
             total_recipients: selectedLeads.size + selectedWaGroups.size,
             status,
             scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
-            media_url: isSequence ? null : uploadedMediaUrl,
-            media_type: isSequence ? null : uploadedMediaType,
+            // Achado 16.4: duplicar campanha sem trocar a mídia perdia o
+            // anexo — uploadedMediaUrl só é setado quando um arquivo NOVO é
+            // selecionado nesta sessão. Cai pro media_url do prefill (a
+            // campanha original) quando não há upload novo.
+            media_url: isSequence ? null : (uploadedMediaUrl ?? prefill?.media_url ?? null),
+            media_type: isSequence ? null : (uploadedMediaType ?? prefill?.media_type ?? null),
             campaign_type: isSequence ? 'sequence' : campaignType,
             ab_test_sample_pct: variantBodies.length >= 2 ? abTestSamplePct : 20,
             ab_test_eval_hours: variantBodies.length >= 2 ? abTestEvalHours : 24,
@@ -1628,7 +1664,7 @@ export function CampaignCreateModal({
     )}
     {createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={handleRequestClose} />
 
       <div className={`relative flex w-[calc(100%-2rem)] ${modalMaxW} ${modalHeight} rounded-3xl shadow-2xl overflow-hidden animate-scale-in transition-all duration-300`}>
 
@@ -1716,7 +1752,7 @@ export function CampaignCreateModal({
               <h3 className="text-lg font-bold">{STEPS[step].title}</h3>
             </div>
             <button
-              onClick={onClose}
+              onClick={handleRequestClose}
               className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
             >
               <X size={17} />

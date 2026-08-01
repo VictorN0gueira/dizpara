@@ -280,9 +280,25 @@ export function TeamSection() {
   }
 
   async function removeMember(memberId: string, memberName: string) {
+    // Achado 16.5: remove_org_member apaga auth.users em CASCADE — leads.
+    // assigned_to e org_activity_log.actor_id têm ON DELETE SET NULL
+    // (migrations 137/170), então excluir o membro desatribui todos os
+    // leads dele silenciosamente e apaga a autoria dele em TODO o
+    // histórico do Activity Log, retroativamente. O confirm original não
+    // avisava nada disso. Busca a contagem real de leads antes de mostrar
+    // o aviso.
+    const { count: assignedLeadsCount } = await supabase
+      .from('leads')
+      .select('id', { count: 'exact', head: true })
+      .eq('assigned_to', memberId)
+
+    const leadsWarning = assignedLeadsCount && assignedLeadsCount > 0
+      ? ` ${assignedLeadsCount} lead${assignedLeadsCount !== 1 ? 's' : ''} atribuído${assignedLeadsCount !== 1 ? 's' : ''} a ${memberName} ${assignedLeadsCount !== 1 ? 'ficarão' : 'ficará'} sem responsável.`
+      : ''
+
     confirm({
       title: `Remover ${memberName}?`,
-      description: 'O acesso desse membro será revogado imediatamente. Esta ação não pode ser desfeita.',
+      description: `O acesso desse membro será revogado imediatamente e a conta será excluída — irreversível.${leadsWarning} A autoria dele no histórico de atividades também será perdida.`,
       confirmLabel: 'Remover membro',
       variant: 'destructive',
       onConfirm: async () => {

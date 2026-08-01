@@ -27,6 +27,31 @@ const notifMeta: Record<NotificationType, { icon: React.ReactNode; color: string
   info:    { icon: <Info size={16} weight="fill" />, color: 'text-brand-blue', bg: 'bg-blue-100 dark:bg-blue-900/30' },
 }
 
+// Achado 16.6: o termo de busca ia cru pro .or() do PostgREST — que usa
+// vírgula e parênteses como gramática do próprio filtro. Digitar "Silva,
+// Ltda" ou "(promo)" derrubava a busca com 400 (mesma classe de bug já
+// mapeada em leadFilters.ts, achado 27.1 — aqui corrigido por completo,
+// escapando também os separadores, não só os curingas de LIKE).
+function escapeOrFilterTerm(v: string): string {
+  return v.replace(/[%_\\]/g, c => '\\' + c).replace(/[,()]/g, '')
+}
+
+// Achado 16.6: notifications.link vinha cru pra window.location.href — um
+// valor "javascript:..." (inserido por qualquer caminho que grave nessa
+// coluna sem validar esquema) executaria como XSS ao clicar. Só aceita
+// caminho interno relativo ("/...") ou URL http(s) absoluta.
+function safeNotificationLink(link: string | null | undefined): string | null {
+  if (!link) return null
+  if (link.startsWith('/')) return link
+  try {
+    const parsed = new URL(link)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return link
+  } catch {
+    return null
+  }
+  return null
+}
+
 function timeAgo(iso: string): string {
   const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
   if (diff < 60) return 'agora'
@@ -65,7 +90,12 @@ export default function NotificationsPage() {
   const [categoryFilter, setCategoryFilter] = useState<'all' | NotificationCategory>('all')
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [search, setSearch] = useState('')
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
+  // Achado 16.6: chaveado por índice do array (`gi`) antes — como `groups`
+  // é recomputado a cada refetch (Realtime, paginação, filtro), uma
+  // notificação nova entrando no topo desloca todos os índices seguintes,
+  // fazendo o grupo "aberto" errado aparecer expandido. Chaveia pelo id
+  // (estável) do primeiro item do grupo em vez da posição no array.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [justArrived, setJustArrived] = useState<Set<string>>(new Set())
 
   // Tempo real (Fase 6, pedido explícito): nova notificação chega enquanto a
@@ -119,7 +149,10 @@ export default function NotificationsPage() {
 
       if (unreadOnly) q = q.eq('read', false)
       if (categoryFilter !== 'all') q = q.eq('category', categoryFilter)
-      if (search.trim()) q = q.or(`title.ilike.%${search.trim()}%,body.ilike.%${search.trim()}%`)
+      if (search.trim()) {
+        const term = escapeOrFilterTerm(search.trim())
+        q = q.or(`title.ilike.%${term}%,body.ilike.%${term}%`)
+      }
 
       const { data, count, error } = await q
       if (error) throw error
@@ -276,11 +309,11 @@ export default function NotificationsPage() {
             <p className="text-sm text-muted-foreground">Nenhuma notificação encontrada</p>
           </div>
         ) : (
-          groups.map((g, gi) => {
+          groups.map((g) => {
             const head = g.items[0]
             const meta = notifMeta[head.type]
             const isBurst = g.items.length > 1
-            const isOpen = expanded.has(gi)
+            const isOpen = expanded.has(head.id)
             const actionKind = (head.metadata as { action_kind?: string; lead_id?: string } | null)?.action_kind
             const actionLeadId = (head.metadata as { lead_id?: string } | null)?.lead_id
             const isNew = g.items.some(item => justArrived.has(item.id))
@@ -299,7 +332,8 @@ export default function NotificationsPage() {
                         className="text-left"
                         onClick={() => {
                           markReadMutation.mutate(g.items.filter(n => !n.read).map(n => n.id))
-                          if (head.link) window.location.href = head.link
+                          const safeLink = safeNotificationLink(head.link)
+                          if (safeLink) window.location.href = safeLink
                         }}
                       >
                         <p className={`text-sm font-semibold leading-snug ${!head.read ? 'text-foreground' : 'text-foreground/80'}`}>
@@ -323,7 +357,7 @@ export default function NotificationsPage() {
                         <button
                           onClick={() => setExpanded(prev => {
                             const next = new Set(prev)
-                            if (next.has(gi)) next.delete(gi); else next.add(gi)
+                            if (next.has(head.id)) next.delete(head.id); else next.add(head.id)
                             return next
                           })}
                           className="flex items-center gap-1 text-[11px] text-brand-blue hover:text-brand-navy"

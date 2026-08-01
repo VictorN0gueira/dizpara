@@ -242,9 +242,15 @@ Deno.serve(async (req) => {
     // sempre. Claim atômico limpa scheduled_at (mesmo padrão de next_batch_at
     // acima) — send-whatsapp/send-email aceitam status='agendada' normalmente
     // (só rejeitam pausada/concluida/erro) e fazem a transição pra 'enviando'.
+    // Achado 16.6: sem teto de tentativas, uma falha PERSISTENTE (chip
+    // quebrado, função fora do ar por horas) fazia a campanha reagendar de
+    // 5 em 5 minutos pra sempre — nunca virava erro, nunca avisava o
+    // usuário. MAX_DISPATCH_RETRIES=12 ≈ 1h de tentativas antes de desistir.
+    const MAX_DISPATCH_RETRIES = 12
+
     const { data: scheduledCampaigns } = await supabase
       .from('campaigns')
-      .select('id, channel')
+      .select('id, channel, org_id, name, dispatch_retry_count')
       .eq('status', 'agendada')
       .not('scheduled_at', 'is', null)
       .lte('scheduled_at', now)
@@ -273,11 +279,32 @@ Deno.serve(async (req) => {
       const scOk = scRes?.ok ?? false
 
       if (!scOk) {
-        // Dispatch falhou (timeout, função fora do ar) — reagenda pra 5 min em
-        // vez de deixar scheduled_at NULL (que nunca mais bateria no filtro acima).
-        const scRetryAt = new Date(Date.now() + 5 * 60_000).toISOString()
-        await supabase.from('campaigns').update({ scheduled_at: scRetryAt }).eq('id', sc.id)
-        console.warn(`[auto-resume/next_batch] dispatch de campanha agendada falhou para ${sc.id} — reagendado para ${scRetryAt}`)
+        const nextRetryCount = (sc.dispatch_retry_count ?? 0) + 1
+        if (nextRetryCount >= MAX_DISPATCH_RETRIES) {
+          // Desiste depois de MAX_DISPATCH_RETRIES tentativas — vira erro
+          // visível em vez de retry silencioso pra sempre.
+          await supabase.from('campaigns').update({
+            status: 'erro',
+            dispatch_retry_count: nextRetryCount,
+          }).eq('id', sc.id)
+          await supabase.from('notifications').insert({
+            org_id: sc.org_id,
+            title: `Falha ao disparar campanha agendada`,
+            body: `A campanha "${sc.name}" não pôde ser disparada após ${nextRetryCount} tentativas e foi marcada como erro. Verifique a conexão e reagende manualmente.`,
+            type: 'error',
+            link: `/campaigns/${sc.id}`,
+          })
+          console.error(`[auto-resume/next_batch] campanha agendada=${sc.id} desistiu após ${nextRetryCount} tentativas — status=erro`)
+        } else {
+          // Dispatch falhou (timeout, função fora do ar) — reagenda pra 5 min em
+          // vez de deixar scheduled_at NULL (que nunca mais bateria no filtro acima).
+          const scRetryAt = new Date(Date.now() + 5 * 60_000).toISOString()
+          await supabase.from('campaigns').update({
+            scheduled_at: scRetryAt,
+            dispatch_retry_count: nextRetryCount,
+          }).eq('id', sc.id)
+          console.warn(`[auto-resume/next_batch] dispatch de campanha agendada falhou para ${sc.id} (tentativa ${nextRetryCount}/${MAX_DISPATCH_RETRIES}) — reagendado para ${scRetryAt}`)
+        }
       }
       scheduledResults.push({ id: sc.id, dispatched: scOk })
       console.log(`[auto-resume/next_batch] campanha agendada=${sc.id} dispatched=${scOk}`)

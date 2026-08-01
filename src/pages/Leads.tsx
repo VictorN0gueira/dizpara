@@ -41,6 +41,7 @@ import { invalidateLeads, invalidateSmartLists, invalidateGroups } from '@/lib/i
 import { applyLeadFilters, type LeadFilters } from '@/lib/leadFilters'
 import { fetchFavoriteIdsIfNeeded } from '@/pages/SmartLists'
 import { downloadLeadsCsv } from '@/lib/leadsExport'
+import { runInIdChunks, fetchInIdChunks } from '@/lib/idChunks'
 import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
 import { useLeadEnrichmentActions } from '@/hooks/useLeadEnrichmentActions'
 import { AmbiguousEmailPickerDialog } from '@/components/features/leads/AmbiguousEmailPickerDialog'
@@ -916,8 +917,10 @@ export default function LeadsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
-      const { error } = await supabase.from('leads').delete().in('id', ids)
-      if (error) throw error
+      // Achado 16.2: `ids` pode vir de "selecionar todos os N que batem com
+      // o filtro" (milhares de leads) — um `.in('id', ids)` só, sem chunk,
+      // gera 414 (URI Too Long) antes de chegar no Postgres.
+      await runInIdChunks(ids, chunk => supabase.from('leads').delete().in('id', chunk))
     },
     onMutate: async (ids) => {
       await qc.cancelQueries({ queryKey: ['leads'] })
@@ -980,8 +983,7 @@ export default function LeadsPage() {
 
   const updateStatusMutation = useMutation({
     mutationFn: async ({ ids, status }: { ids: string[]; status: LeadStatus }) => {
-      const { error } = await supabase.from('leads').update({ status }).in('id', ids)
-      if (error) throw error
+      await runInIdChunks(ids, chunk => supabase.from('leads').update({ status }).in('id', chunk))
     },
     onSuccess: () => {
       clearSelection()
@@ -997,8 +999,7 @@ export default function LeadsPage() {
   // caminho onde membros não-admin podem se auto-atribuir).
   const bulkAssignMutation = useMutation({
     mutationFn: async ({ ids, memberId }: { ids: string[]; memberId: string | null }) => {
-      const { error } = await supabase.from('leads').update({ assigned_to: memberId }).in('id', ids)
-      if (error) throw error
+      await runInIdChunks(ids, chunk => supabase.from('leads').update({ assigned_to: memberId }).in('id', chunk))
     },
     onSuccess: () => {
       clearSelection()
@@ -1289,7 +1290,13 @@ export default function LeadsPage() {
   })
 
   function toggleAll() {
-    if (selected.size === leads.length) clearSelection()
+    // Achado 16.4: comparar só contra `leads.length` (a página carregada)
+    // fazia o checkbox do cabeçalho aparecer desmarcado mesmo com uma
+    // seleção maior ativa (ex.: "Selecionar todos os 5.000") — e clicar
+    // nele SUBSTITUÍA essa seleção grande pelos ids só da página atual,
+    // perdendo silenciosamente milhares de leads já selecionados. Qualquer
+    // seleção não vazia limpa; só marca a página quando não há nada selecionado.
+    if (selected.size > 0) clearSelection()
     else selectAll(leads.map(l => l.id))
   }
 
@@ -1332,8 +1339,17 @@ export default function LeadsPage() {
       let target: DbLead[]
 
       if (selected.size > 0) {
-        // Export only the selected leads (already in memory)
-        target = leads.filter(l => selected.has(l.id))
+        // Achado 16.2: `selected` pode conter ids de leads fora da página
+        // carregada (ex.: "Selecionar todos os N que batem com o filtro")
+        // — filtrar só o array `leads` em memória perdia toda seleção que
+        // não estivesse na página atual, exportando um CSV muito menor do
+        // que o número anunciado no botão. Busca direto do banco por id.
+        target = await fetchInIdChunks(Array.from(selected), chunk =>
+          supabase
+            .from('leads')
+            .select('id,name,email,phone,city,state,category,status,tags,lead_score,rating,assigned_to,created_by,created_at,source,radar_status,address,website')
+            .in('id', chunk) as unknown as PromiseLike<{ data: DbLead[] | null; error: { message: string } | null }>
+        )
       } else {
         // Fetch ALL leads matching current filters (no pagination limit)
         // Colunas explícitas para evitar trazer campos pesados (notes, custom_fields)
@@ -1787,7 +1803,7 @@ export default function LeadsPage() {
                   {tagFilter && (
                     <span
                       className="ml-0.5 hover:text-destructive"
-                      onClick={e => { e.stopPropagation(); setTagFilter(null); setShowTagDropdown(false) }}
+                      onClick={e => { e.stopPropagation(); setTagFilter(null); setShowTagDropdown(false); resetPagination(); clearSelection() }}
                     >
                       <X size={11} />
                     </span>
@@ -2287,7 +2303,7 @@ export default function LeadsPage() {
               {/* Desktop/tablet: table header */}
               <div className="hidden md:flex px-5 py-2.5 border-b items-center gap-3 bg-muted/30 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                 <button onClick={toggleAll} className="flex-shrink-0 w-9 flex justify-center">
-                  {selected.size === leads.length && leads.length > 0
+                  {selected.size > 0
                     ? <CheckSquare size={15} className="text-brand-blue" />
                     : <Square size={15} />
                   }

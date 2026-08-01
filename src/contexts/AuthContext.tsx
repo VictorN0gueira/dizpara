@@ -24,7 +24,17 @@ function readStoredSession(): { session: Session | null; user: User | null } {
     )
     if (!key) return { session: null, user: null }
     const parsed = JSON.parse(localStorage.getItem(key) ?? 'null')
-    const session: Session | null = parsed?.currentSession ?? parsed?.session ?? null
+    // Achado 16.5: supabase-js v2 grava o Session DIRETO nessa chave (sem
+    // wrapper) — `{access_token, refresh_token, expires_at, user, ...}`.
+    // `parsed?.currentSession`/`parsed?.session` é o formato v1, que nunca
+    // bate com o que o v2 realmente escreve — `session` ficava sempre null
+    // aqui, e a inicialização síncrona (evitar o flash de loading no F5)
+    // nunca funcionava de verdade, caindo sempre no caminho assíncrono via
+    // getSession() abaixo. Mantém o fallback v1 só por segurança, mas
+    // prioriza o formato v2 real.
+    const session: Session | null = parsed?.access_token
+      ? (parsed as Session)
+      : (parsed?.currentSession ?? parsed?.session ?? null)
     if (!session) return { session: null, user: null }
     // Descarta se expirado (Supabase vai renovar via getSession, mas evitamos flash errado)
     const exp = session.expires_at

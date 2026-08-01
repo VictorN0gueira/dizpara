@@ -314,7 +314,16 @@ export function OrgProvider({ children }: { children: ReactNode }) {
         .eq('id', orgId)
         .maybeSingle()
       if (data) {
-        setOrg(prev => prev && prev.id === orgId ? { ...prev, ...data } : prev)
+        // Achado 16.5: `{...prev, ...data}` criava um objeto NOVO a cada
+        // 45s mesmo quando nenhuma das colunas polladas mudou de verdade —
+        // como `org` é o value do Context, qualquer nova referência
+        // re-renderiza toda a árvore de consumidores do useOrg() a cada
+        // ciclo. Só monta objeto novo quando algo realmente mudou.
+        setOrg(prev => {
+          if (!prev || prev.id !== orgId) return prev
+          const changed = (Object.keys(data) as (keyof typeof data)[]).some(k => prev[k] !== data[k])
+          return changed ? { ...prev, ...data } : prev
+        })
       }
     }, 45_000)
     return () => clearInterval(interval)

@@ -40,6 +40,10 @@ export interface DbOrganization {
   updated_at: string
   // Mensagens interativas (migration 307) — feature flag de rollout controlado
   interactive_messages_enabled: boolean
+  // Cota de campanhas WhatsApp disparadas por ciclo (migrations 279/375) —
+  // type drift real: colunas existem desde a 279, nunca foram adicionadas aqui.
+  whatsapp_campaigns_used: number
+  whatsapp_campaign_limit: number
 }
 
 export interface DbPlatformAdmin {

@@ -350,6 +350,18 @@ export default function CampaignsPage() {
       whatsapp_instance_id: c.whatsapp_instance_id ?? undefined,
       campaign_type: c.campaign_type,
       interactive: c.interactive,
+      // Achado 16.4: faltavam aqui — sem eles, duplicar sempre resetava a
+      // campanha nova pros defaults do zod schema, silenciosamente diferente
+      // do anti-ban e da mídia configurados na campanha original.
+      send_speed: c.send_speed,
+      daily_limit: c.daily_limit,
+      random_interval: c.random_interval,
+      work_hours_start: c.work_hours_start,
+      work_hours_end: c.work_hours_end,
+      ab_test_sample_pct: c.ab_test_sample_pct,
+      ab_test_eval_hours: c.ab_test_eval_hours,
+      media_url: c.media_url ?? undefined,
+      media_type: c.media_type ?? undefined,
     })
     setShowCreate(true)
   }
@@ -370,19 +382,51 @@ export default function CampaignsPage() {
         media_url: string | null; media_type: string | null
         interactive: SequenceStep['interactive']
       }>
-      existingSteps = steps.map(s => ({
-        id: s.id,
-        channel: (s.channel ?? 'email') as 'email' | 'whatsapp',
-        body_text: s.body_text ?? '',
-        subject: s.subject ?? '',
-        email_config_id: s.email_config_id ?? '',
-        whatsapp_instance_id: s.whatsapp_instance_id ?? '',
-        delay_hours: s.delay_hours ?? 0,
-        delay_condition: (s.delay_condition ?? 'always') as 'always' | 'if_not_opened' | 'if_not_clicked' | 'if_not_replied',
-        media_url: s.media_url ?? undefined,
-        media_type: s.media_type ?? undefined,
-        interactive: s.interactive,
-      }))
+
+      // Achado 16.1 (CRÍTICO, Ultimate Code Review): campaign_instance_configs
+      // por step nunca era carregado aqui — o modal de edição sempre partia de
+      // instance_split_entries vazio, e o save (CampaignCreateModal:1300)
+      // decide se reinsere o split multi-instância com base só nesse campo.
+      // Resultado real: editar (e salvar) uma sequência com steps
+      // multi-instância apagava o split de TODOS os steps, deixando-os sem
+      // nenhuma conexão configurada (nem scalar, nem split — ambos ficam null).
+      const stepIds = steps.map(s => s.id)
+      const { data: rawStepConfigs } = stepIds.length > 0
+        ? await supabase
+            .from('campaign_instance_configs')
+            .select('id, step_id, instance_id, split_pct, on_limit_action')
+            .in('step_id', stepIds)
+            .order('sort_order', { ascending: true })
+        : { data: [] }
+      const configsByStep = new Map<string, Array<{ id: string; instance_id: string; split_pct: number; on_limit_action: string }>>()
+      for (const cfg of (rawStepConfigs ?? []) as Array<{ id: string; step_id: string; instance_id: string; split_pct: number; on_limit_action: string }>) {
+        const list = configsByStep.get(cfg.step_id) ?? []
+        list.push({ id: cfg.id, instance_id: cfg.instance_id, split_pct: cfg.split_pct, on_limit_action: cfg.on_limit_action })
+        configsByStep.set(cfg.step_id, list)
+      }
+
+      existingSteps = steps.map(s => {
+        const stepConfigs = configsByStep.get(s.id) ?? []
+        return {
+          id: s.id,
+          channel: (s.channel ?? 'email') as 'email' | 'whatsapp',
+          body_text: s.body_text ?? '',
+          subject: s.subject ?? '',
+          email_config_id: s.email_config_id ?? '',
+          whatsapp_instance_id: s.whatsapp_instance_id ?? '',
+          delay_hours: s.delay_hours ?? 0,
+          delay_condition: (s.delay_condition ?? 'always') as 'always' | 'if_not_opened' | 'if_not_clicked' | 'if_not_replied',
+          media_url: s.media_url ?? undefined,
+          media_type: s.media_type ?? undefined,
+          interactive: s.interactive,
+          instance_split_entries: stepConfigs.length >= 2
+            ? stepConfigs.map(cfg => ({ id: cfg.id, instance_id: cfg.instance_id, split_pct: cfg.split_pct }))
+            : undefined,
+          instance_limit_action: stepConfigs.length >= 2
+            ? (stepConfigs[0].on_limit_action as 'wait' | 'redistribute')
+            : undefined,
+        }
+      })
     }
 
     setPrefill({
@@ -402,6 +446,8 @@ export default function CampaignsPage() {
       work_hours_end: c.work_hours_end,
       end_at: c.end_at ?? undefined,
       campaign_type: c.campaign_type,
+      ab_test_sample_pct: c.ab_test_sample_pct,
+      ab_test_eval_hours: c.ab_test_eval_hours,
       interactive: c.interactive,
       existingSteps,
     })

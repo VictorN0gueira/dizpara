@@ -21,6 +21,7 @@ interface CalendarCampaign {
   channel: CampaignChannel
   status: CampaignStatus
   scheduled_at: string | null
+  started_at: string | null
   created_at: string
   sent_count: number
   total_recipients: number
@@ -74,7 +75,12 @@ function localDateStr(d: Date): string {
 }
 
 function campaignDate(c: CalendarCampaign): string {
-  return localDateStr(c.scheduled_at ? new Date(c.scheduled_at) : new Date(c.created_at))
+  // Achado 16.6: auto-resume-campaigns zera scheduled_at (claim atômico) ao
+  // disparar uma campanha 'agendada' — sem o fallback pra started_at, a
+  // campanha caía direto pra created_at (pode ser um mês bem diferente do
+  // que ela foi agendada/disparada de verdade) e "sumia" do mês certo.
+  const iso = c.scheduled_at ?? c.started_at ?? c.created_at
+  return localDateStr(new Date(iso))
 }
 
 function buildGrid(year: number, month: number): (Date | null)[] {
@@ -150,11 +156,11 @@ export default function CalendarPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('campaigns')
-        .select('id, name, channel, status, scheduled_at, created_at, sent_count, total_recipients, media_url, media_type, subject, body_text, body_variants')
+        .select('id, name, channel, status, scheduled_at, started_at, created_at, sent_count, total_recipients, media_url, media_type, subject, body_text, body_variants')
         .eq('org_id', org!.id)
-        // campaignDate() usa scheduled_at quando presente, senão created_at —
-        // o filtro precisa cobrir os dois casos pra não sumir campanha do mês.
-        .or(`and(scheduled_at.gte.${monthRangeStartIso},scheduled_at.lt.${monthRangeEndIso}),and(scheduled_at.is.null,created_at.gte.${monthRangeStartIso},created_at.lt.${monthRangeEndIso})`)
+        // campaignDate() usa scheduled_at, senão started_at, senão created_at
+        // — o filtro precisa cobrir os três casos pra não sumir campanha do mês.
+        .or(`and(scheduled_at.gte.${monthRangeStartIso},scheduled_at.lt.${monthRangeEndIso}),and(scheduled_at.is.null,started_at.gte.${monthRangeStartIso},started_at.lt.${monthRangeEndIso}),and(scheduled_at.is.null,started_at.is.null,created_at.gte.${monthRangeStartIso},created_at.lt.${monthRangeEndIso})`)
         .order('created_at', { ascending: false })
         .limit(1000)
       if (error) throw error
@@ -216,6 +222,32 @@ export default function CalendarPage() {
     enabled: !!org?.id && campaignIds.length > 0,
   })
 
+  // Achado 16.6: os passos acima só cobrem sequências cuja campanha-RAIZ cai
+  // no mês visível (via campaignIds, derivado da query já filtrada por mês).
+  // Uma sequência criada em janeiro com um passo disparando em fevereiro
+  // (delay_hours grande) nunca aparecia ao navegar pra fevereiro, porque a
+  // raiz nunca entrava em campaignIds. Query separada busca passos REAIS
+  // (já disparados — started_at é fato, não estimativa) que caem no mês
+  // visível direto pelo started_at, com o nome da campanha via embed —
+  // sem depender da raiz estar no mês corrente.
+  const { data: crossMonthRealSteps = [] } = useQuery<Array<SequenceStepRow & { campaigns: { name: string } | null }>>({
+    queryKey: ['campaigns-calendar-cross-month-steps', org?.id, year, month],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaign_steps')
+        .select('id, campaign_id, step_order, channel, delay_hours, status, started_at, campaigns!inner(name, org_id)')
+        .eq('campaigns.org_id', org!.id)
+        .gt('step_order', 1)
+        .not('started_at', 'is', null)
+        .gte('started_at', monthRangeStartIso)
+        .lt('started_at', monthRangeEndIso)
+        .limit(200)
+      if (error) throw error
+      return (data ?? []) as unknown as Array<SequenceStepRow & { campaigns: { name: string } | null }>
+    },
+    enabled: !!org?.id,
+  })
+
   // Data de exibição de cada passo: real (started_at) se já rodou, senão
   // estimada — soma cumulativa de delay_hours de todos os passos anteriores a
   // partir da data da campanha raiz. Estimativa porque delay_condition
@@ -249,8 +281,24 @@ export default function CalendarPage() {
         cursor = date // próximo passo conta a partir deste, real ou estimado
       }
     }
+    // Mescla os passos reais de sequências cuja raiz está fora do mês
+    // visível — dedupa por campaign_id pra não repetir o que o loop acima
+    // já cobriu (raiz no mês corrente).
+    const rootedCampaignIds = new Set(stepsByCampaign.keys())
+    for (const s of crossMonthRealSteps) {
+      if (rootedCampaignIds.has(s.campaign_id)) continue
+      entries.push({
+        id: s.id,
+        campaignId: s.campaign_id,
+        campaignName: s.campaigns?.name ?? '—',
+        stepOrder: s.step_order,
+        channel: s.channel,
+        dateStr: localDateStr(new Date(s.started_at!)),
+        isEstimated: false,
+      })
+    }
     return entries
-  }, [sequenceSteps, campaigns])
+  }, [sequenceSteps, campaigns, crossMonthRealSteps])
 
   const stepsByDate = useMemo(() => {
     const map = new Map<string, SequenceStepEntry[]>()

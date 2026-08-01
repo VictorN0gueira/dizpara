@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import {
@@ -154,6 +154,15 @@ function NotificationBell() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications', org?.id] }),
   })
 
+  // Achado 16.4: `navigate` (useNavigate) não é referencialmente estável
+  // entre trocas de rota nesta versão do react-router — mantê-lo nas deps
+  // do efeito abaixo fazia o canal Realtime de notificações desinscrever e
+  // reinscrever a cada navegação, gerando reconexões desnecessárias no
+  // Supabase Realtime. Ref sincronizado a cada render resolve sem perder o
+  // valor atual dentro do callback de clique do toast.
+  const navigateRef = useRef(navigate)
+  navigateRef.current = navigate
+
   // Realtime: nova notificação chega → atualiza lista + toast
   useEffect(() => {
     if (!org?.id) return
@@ -180,7 +189,7 @@ function NotificationBell() {
           toastFn(notif.title, {
             description: notif.body ? notif.body.slice(0, 120) + (notif.body.length > 120 ? '…' : '') : undefined,
             action: notif.link
-              ? { label: 'Ver', onClick: () => navigate(notif.link!) }
+              ? { label: 'Ver', onClick: () => navigateRef.current(notif.link!) }
               : undefined,
             duration: 8000,
           })
@@ -188,7 +197,7 @@ function NotificationBell() {
       )
       .subscribe()
     return () => { supabase.removeChannel(channel) }
-  }, [org?.id, qc, navigate])
+  }, [org?.id, qc])
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
