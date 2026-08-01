@@ -1,0 +1,23 @@
+-- Incidente real reportado pelo usuário em produção (2026-08-01): leads
+-- capturados via busca manual vindo sem telefone, site, cidade/estado e
+-- foto — "antes vinha com tudo".
+--
+-- Causa raiz: achado 14.A desta mesma auditoria migrou collect-leads da
+-- Places API legada pra Places API (New), mudando o FORMATO do que é
+-- gravado em lead_search_cache (agora inclui telefone/site/foto/cidade/
+-- estado numa chamada só — antes só nome/endereço/rating/tipos, porque
+-- telefone/site vinham de uma chamada de Details SEPARADA que nunca era
+-- cacheada). O cache é GLOBAL, chaveado só por hash(query+location), com
+-- TTL de 30 dias (collect-leads/index.ts, CACHE_TTL_DAYS) — SEM nenhuma
+-- invalidação ligada à mudança de formato. Qualquer query+localização
+-- pesquisada nos ~30 dias ANTES da 14.A (ex.: "Restaurante"/"São Paulo",
+-- pesquisada em 2026-07-18) continua batendo o cache e servindo o
+-- formato ANTIGO incompleto pra sempre dentro da janela de TTL —
+-- silenciosamente, sem erro, porque o cache HIT é "válido" por idade.
+--
+-- Fix: purga a tabela inteira. É só uma otimização de custo (evita
+-- rechamar a Text Search paga) — nenhum dado de lead já capturado depende
+-- dela. Toda busca a partir de agora volta a chamar a API ao vivo e
+-- recachear no formato novo e completo.
+
+TRUNCATE TABLE public.lead_search_cache;
