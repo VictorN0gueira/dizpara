@@ -172,12 +172,46 @@ async function mcpHandshake(url: string, authHeaders: Record<string, string>): P
   return sessionId
 }
 
+// Fase 30.1: teto de descrição — sem isso, um servidor MCP malicioso ou
+// comprometido pode injetar uma `description` gigante que vai direto pro
+// prompt do LLM (prompt injection por volume/conteúdo).
+const MAX_TOOL_DESCRIPTION_CHARS = 2000
+// Teto de quantidade — evita que um servidor MCP ofereça uma lista
+// absurdamente longa (custo de prompt, UI travando o dropdown).
+const MAX_TOOLS_COUNT = 100
+
+// Fase 30.1: o retorno de tools/list de um servidor MCP externo nunca era
+// validado antes de ser oferecido ao agente de IA — puro type-cast. Um
+// servidor malicioso/comprometido podia injetar uma `description`
+// manipuladora (vetor de prompt injection) ou nomes duplicados, colapsando
+// o dropdown de seleção de ferramenta em McpToolConfigPanel.tsx.
+function sanitizeMcpTools(rawTools: unknown[]): McpToolDef[] {
+  const seen = new Set<string>()
+  const out: McpToolDef[] = []
+  for (const raw of rawTools) {
+    if (out.length >= MAX_TOOLS_COUNT) break
+    if (!raw || typeof raw !== 'object') continue
+    const t = raw as Record<string, unknown>
+    if (typeof t.name !== 'string' || t.name.trim().length === 0 || t.name.length > 200) continue
+    if (seen.has(t.name)) continue
+    seen.add(t.name)
+    const description = typeof t.description === 'string'
+      ? t.description.slice(0, MAX_TOOL_DESCRIPTION_CHARS)
+      : undefined
+    const inputSchema = t.inputSchema && typeof t.inputSchema === 'object'
+      ? t.inputSchema as Record<string, unknown>
+      : {}
+    out.push({ name: t.name, description, inputSchema })
+  }
+  return out
+}
+
 export async function mcpListTools(url: string, auth: McpServerAuth): Promise<McpToolDef[]> {
   const authHeaders = await buildAuthHeaders(auth)
   const sessionId = await mcpHandshake(url, authHeaders)
   const { result } = await mcpRequest(url, authHeaders, 'tools/list', {}, 2, sessionId)
-  const tools = (result as { tools?: McpToolDef[] } | undefined)?.tools ?? []
-  return tools
+  const rawTools = (result as { tools?: unknown[] } | undefined)?.tools ?? []
+  return sanitizeMcpTools(rawTools)
 }
 
 export async function mcpCallTool(

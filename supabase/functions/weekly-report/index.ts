@@ -132,10 +132,15 @@ Deno.serve(async (req) => {
         .eq('org_id', org.id)
         .gte('created_at', weekAgoIso)
         .gte('lead_score', 71),
+      // Fase 30.2: faltava o mesmo filtro de semana que hotResp já tem —
+      // sem isso, "Top leads quentes" mostrava sempre os 3 leads mais
+      // quentes de TODA a história da org, sem relação com a semana do
+      // relatório (os mesmos 3 leads antigos toda semana).
       supabase
         .from('leads')
         .select('id, name, lead_score, category, city')
         .eq('org_id', org.id)
+        .gte('created_at', weekAgoIso)
         .gte('lead_score', 71)
         .order('lead_score', { ascending: false, nullsFirst: false })
         .limit(3),

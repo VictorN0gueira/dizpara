@@ -36,10 +36,16 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   )
 
+  // Fase 30.4: ORDER BY por cursor real — sem isso, LIMIT sem ordenação não
+  // garante rotação (acima de MAX_INSTANCES_PER_RUN, instâncias excedentes
+  // podiam nunca ser sincronizadas). `groups_synced_at ASC NULLS FIRST`
+  // prioriza quem nunca sincronizou ou sincronizou há mais tempo — mesmo
+  // princípio de cursor usado em run-radar-scans (next_scan_at ASC).
   const { data: instances, error: instErr } = await supabase
     .from('whatsapp_instances')
     .select('id, org_id, instance_name, evolution_url, evolution_key')
     .eq('status', 'connected')
+    .order('groups_synced_at', { ascending: true, nullsFirst: true })
     .limit(MAX_INSTANCES_PER_RUN)
 
   if (instErr) {
@@ -67,6 +73,11 @@ Deno.serve(async (req) => {
       const msg = err instanceof Error ? err.message : String(err)
       console.error(`[run-whatsapp-groups-sync] instância ${inst.id} falhou:`, msg)
       results.push({ instance_id: inst.id, org_id: inst.org_id, synced: 0, removed: 0, error: msg })
+    } finally {
+      // Marca como processada mesmo em erro — senão uma instância com erro
+      // persistente (chip caído, evolution_url ruim) ficaria travada no topo
+      // do cursor pra sempre, impedindo a rotação alcançar as demais.
+      await supabase.from('whatsapp_instances').update({ groups_synced_at: new Date().toISOString() }).eq('id', inst.id)
     }
   }
 

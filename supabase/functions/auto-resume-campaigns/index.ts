@@ -334,9 +334,14 @@ Deno.serve(async (req) => {
 
   for (const campaign of rateLimitCampaigns ?? []) {
     // Claim atômico — limpa next_batch_at e muda status para enviando
+    // Fase 30.5: faltava consecutive_failures:0 — o handler irmão (trigger
+    // next_batch, mesma operação lógica de retomar rate_limit) já zerava.
+    // Dependendo de qual trigger do cron chegasse primeiro, a campanha
+    // retomava carregando a contagem de falhas antiga e podia repausar no
+    // primeiro erro em vez de dar uma chance nova.
     const { data: claimed } = await supabase
       .from('campaigns')
-      .update({ status: 'enviando', pause_reason: null, next_batch_at: null, next_batch_step_id: null })
+      .update({ status: 'enviando', pause_reason: null, next_batch_at: null, next_batch_step_id: null, consecutive_failures: 0 })
       .eq('id', campaign.id)
       .eq('status', 'pausada')
       .eq('pause_reason', 'rate_limit')

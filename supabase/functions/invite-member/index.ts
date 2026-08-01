@@ -123,7 +123,11 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
   const { data: { user }, error: authError } = await supabaseUser.auth.getUser(jwt)
   if (authError || !user) return json({ error: 'Não autorizado' }, 401, origin)
 
-  // ── Valida papel do caller (deve ser owner ou admin) ──────────────────────
+  // ── Valida papel do caller (deve ser owner) ────────────────────────────────
+  // Fase 30.7: comentário dizia "owner ou admin", mas o código sempre exigiu
+  // owner (linha abaixo) — corrigido pra refletir o comportamento real.
+  // Ampliar pra admin também é uma decisão de produto/segurança separada,
+  // fora do escopo desta correção.
   const { data: callerProfile } = await supabase
     .from('profiles')
     .select('org_id, role')
@@ -167,7 +171,11 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
     let token = invite.token
     const isExpired = new Date(invite.expires_at).getTime() < Date.now()
 
-    if (action === 'resend' && isExpired) {
+    // Fase 30.7: `get_link` devolvia o token expirado sem avisar nem renovar
+    // — "Copiar link" na UI copiava silenciosamente um link morto. Renova
+    // igual ao `resend`, só sem reenviar o e-mail (o botão é "copiar", não
+    // "reenviar" — reenviar email nesse caso surpreenderia o usuário).
+    if (isExpired) {
       const { data: refreshed, error: refreshErr } = await supabase
         .from('org_invites')
         .update({ token: crypto.randomUUID(), expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString() })

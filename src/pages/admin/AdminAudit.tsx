@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ListChecks, CircleNotch, CaretRight, CaretDown, DownloadSimple, X } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -67,11 +68,15 @@ export default function AdminAudit() {
 
   const hasActiveFilter = actionFilter !== 'all' || adminFilter !== 'all' || orgFilter !== 'all' || !!dateFrom || !!dateTo
 
-  const { data: logs = [], isLoading, isFetching } = useQuery<AuditRow[]>({
+  const { data: queryResult, isLoading, isFetching } = useQuery<{ logs: AuditRow[]; total: number }>({
     queryKey: ['admin-audit', actionFilter, adminFilter, orgFilter, dateFrom, dateTo, limit],
     queryFn: async () => {
+      // Fase 30.8: count:'exact' pra saber se `logs` (a página carregada) é
+      // só parte dos resultados filtrados — sem isso, "Exportar CSV" exportava
+      // silenciosamente uma fração do total (500 filtrados podiam virar um
+      // CSV de 50), grave numa tela de auditoria/compliance.
       let q = supabase.from('admin_audit_log')
-        .select('*')
+        .select('*', { count: 'exact' })
         .order('created_at', { ascending: false })
         .limit(limit)
       if (actionFilter !== 'all') q = q.eq('action', actionFilter)
@@ -84,14 +89,19 @@ export default function AdminAudit() {
         end.setDate(end.getDate() + 1)
         q = q.lt('created_at', end.toISOString())
       }
-      const { data, error } = await q
+      const { data, error, count } = await q
       if (error) throw error
-      return (data ?? []) as AuditRow[]
+      return { logs: (data ?? []) as AuditRow[], total: count ?? (data ?? []).length }
     },
     placeholderData: prev => prev,
   })
+  const logs = queryResult?.logs ?? []
+  const totalCount = queryResult?.total ?? 0
 
   function exportCsv() {
+    if (logs.length < totalCount) {
+      toast.warning(`Exportando ${logs.length} de ${totalCount} resultados filtrados — clique em "Carregar mais" até esgotar a lista pra exportar tudo.`)
+    }
     // ip_address omitido do CSV (dado pessoal — LGPD Art. 5º)
     const headers = ['created_at', 'admin_id', 'admin_name', 'action', 'target_org_id', 'target_org_name', 'target_user_id', 'before', 'after', 'metadata']
     const rows = logs.map(l => [
