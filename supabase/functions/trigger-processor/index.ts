@@ -4,6 +4,7 @@ import { reportToSentry } from '../_shared/sentry-report.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { assertEvoHost } from '../_shared/evolution.ts'
+import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -600,17 +601,28 @@ async function actionSendWhatsApp(
 
   const { data: instance } = await supabase
     .from('whatsapp_instances')
-    .select('id, evolution_url, instance_name, status')
+    .select('id, evolution_url, instance_name, status, connected_at, risk_profile')
     .eq('id', payload.instance_id)
     .eq('org_id', trigger.org_id)
     .single()
 
   if (!instance) return
-  const inst = instance as { id: string; evolution_url: string | null; instance_name: string | null; status: string | null }
+  const inst = instance as {
+    id: string; evolution_url: string | null; instance_name: string | null; status: string | null
+    connected_at: string | null; risk_profile: string | null
+  }
   // Fase 23 (tabela de proteções): send-whatsapp aborta se o chip não estiver
   // 'connected'; trigger-processor martelava a Evolution mesmo com o chip caído.
   if (inst.status !== 'connected') {
     console.warn(`[actionSendWhatsApp] instância ${inst.id} não está conectada (status=${inst.status}) — mensagem não enviada`)
+    return
+  }
+  // Fase 23.3: mesmo aquecimento/freio de saúde/piso de madrugada que uma
+  // campanha já respeita no mesmo chip — antes, um gatilho ignorava as 12
+  // proteções que send-whatsapp acumulou em 3 fases do plano Anti-ban v3.
+  const guardResult = await checkWhatsAppSendGuard(supabase, inst, trigger.org_id)
+  if (guardResult.blocked) {
+    console.warn(`[actionSendWhatsApp] bloqueado por anti-ban (${guardResult.reason}) — instância ${inst.id}`)
     return
   }
 
@@ -777,9 +789,18 @@ async function actionAddTag(
   // Só atualiza se a tag ainda não existe
   if (lead.tags.includes(tagToAdd)) return
 
-  const newTags = [...lead.tags, tagToAdd]
-  await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
+  // Fase 23.8: RPC atômica evita a race de leitura-escrita entre ações
+  // concorrentes no mesmo lead (fireEventAsync roda fora do lock de dedup).
+  const { data: result, error: tagErr } = await supabase.rpc('add_lead_tag_atomic', {
+    p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tagToAdd,
+  })
+  if (tagErr) {
+    console.error(`[actionAddTag] falha ao adicionar tag "${tagToAdd}":`, tagErr.message)
+    return
+  }
+  const { tags: newTags, changed } = result as { tags: string[]; changed: boolean }
   lead.tags = newTags // mantém snapshot in-memory em sync para actions subsequentes no mesmo trigger
+  if (!changed) return // outra ação concorrente já adicionou a mesma tag
 
   // Dispara evento tag_added para outros gatilhos encadeados (depth propagado para proteção de loop)
   await fireEventAsync({
@@ -835,11 +856,18 @@ async function actionRemoveTag(
   if (!payload.tag?.trim()) return
 
   const tagToRemove = payload.tag.trim()
-  const newTags = lead.tags.filter(t => t !== tagToRemove)
+  if (!lead.tags.includes(tagToRemove)) return // Tag não existia — sem alteração
 
-  if (newTags.length === lead.tags.length) return // Tag não existia — sem alteração
-
-  await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
+  // Fase 23.8: RPC atômica evita a race de leitura-escrita entre ações
+  // concorrentes no mesmo lead.
+  const { data: result, error: tagErr } = await supabase.rpc('remove_lead_tag_atomic', {
+    p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tagToRemove,
+  })
+  if (tagErr) {
+    console.error(`[actionRemoveTag] falha ao remover tag "${tagToRemove}":`, tagErr.message)
+    return
+  }
+  const { tags: newTags } = result as { tags: string[]; changed: boolean }
   lead.tags = newTags // mantém snapshot in-memory em sync para actions subsequentes
 }
 
@@ -859,10 +887,13 @@ async function actionAddNote(
     hour: '2-digit', minute: '2-digit',
   })
   const entry = `[${timestamp}] ${noteText}`
-  const existing = (lead.notes ?? '').trim()
-  const updatedNotes = existing ? `${existing}\n${entry}` : entry
 
-  await supabase.from('leads').update({ notes: updatedNotes }).eq('id', lead.id).eq('org_id', lead.org_id)
+  // Fase 23.8: RPC atômica (concatenação no mesmo UPDATE) evita perder uma
+  // nota concorrente escrita por outra ação no mesmo lead.
+  const { error: noteErr } = await supabase.rpc('append_lead_note_atomic', {
+    p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: entry,
+  })
+  if (noteErr) console.error(`[actionAddNote] falha ao anexar nota:`, noteErr.message)
 }
 
 async function actionSendWebhook(
@@ -1453,8 +1484,10 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
 
   // Lead suspeito (IA corporativa no lado do cliente) — tag sem qualificar
   if (classification === 'suspeito' && confidence >= 0.90) {
-    const newTags = lead.tags.includes('lead-suspeito-ia') ? lead.tags : [...lead.tags, 'lead-suspeito-ia']
-    const { error: suspErr } = await supabase.from('leads').update({ tags: newTags }).eq('id', lead.id).eq('org_id', lead.org_id)
+    // Fase 23.8: RPC atômica evita a race de leitura-escrita entre ações concorrentes.
+    const { error: suspErr } = await supabase.rpc('add_lead_tag_atomic', {
+      p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: 'lead-suspeito-ia',
+    })
     if (suspErr) console.error(`[ai_qualify_lead] erro ao taggear suspeito ${lead.id}:`, suspErr.message)
     return
   }
@@ -1471,15 +1504,22 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
       hour: '2-digit', minute: '2-digit',
     })
     const noteText = `❌ Descartado automaticamente via WhatsApp em ${dateStr}.\n\nMensagem: "${(message_body ?? '').slice(0, 200)}"\nMotivo: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
-    const existingAiNotes = (lead.ai_notes ?? '').trim()
-    const updatedAiNotes = existingAiNotes ? `${existingAiNotes}\n${noteText}` : noteText
     const oldStatus = lead.status
-    const newTags = lead.tags.includes('descartado-ia') ? lead.tags : [...lead.tags, 'descartado-ia']
+
+    // Fase 23.8: tag e ai_notes via RPC atômica (evita a race de
+    // leitura-escrita); status via UPDATE com WHERE guard (já era atômico —
+    // neq('status','descartado') impede double-fire concorrente).
+    const { error: tagErr } = await supabase.rpc('add_lead_tag_atomic', {
+      p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: 'descartado-ia',
+    })
+    if (tagErr) console.error(`[ai_qualify_lead] erro ao taggear descarte ${lead.id}:`, tagErr.message)
+    const { error: aiNoteErr } = await supabase.rpc('append_lead_ai_note_atomic', {
+      p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: noteText,
+    })
+    if (aiNoteErr) console.error(`[ai_qualify_lead] erro ao anexar ai_notes ${lead.id}:`, aiNoteErr.message)
 
     const { data: discarded, error: discardErr } = await supabase.from('leads').update({
       status: 'descartado',
-      tags: newTags,
-      ai_notes: updatedAiNotes,
     }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
     if (discardErr) console.error(`[ai_qualify_lead] erro ao descartar lead ${lead.id}:`, discardErr.message)
 
@@ -1510,9 +1550,10 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   // automaticamente eliminaria leads reais. Deixamos para o usuário decidir.
   if (classification === 'bot' && confidence >= 0.90) {
     if (!lead.tags.includes('bot-detectado')) {
-      const { error: botErr } = await supabase.from('leads').update({
-        tags: [...lead.tags, 'bot-detectado'],
-      }).eq('id', lead.id).eq('org_id', lead.org_id)
+      // Fase 23.8: RPC atômica evita a race de leitura-escrita.
+      const { error: botErr } = await supabase.rpc('add_lead_tag_atomic', {
+        p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: 'bot-detectado',
+      })
       if (botErr) console.error(`[ai_qualify_lead] erro ao taggear bot ${lead.id}:`, botErr.message)
     }
     console.log(`[ai_qualify_lead] lead ${lead.id} — bot/IVR detectado, tag adicionada (sem descarte)`)
@@ -1530,17 +1571,24 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     hour: '2-digit', minute: '2-digit',
   })
   const noteText = `✅ Qualificado automaticamente via WhatsApp em ${dateStr}.\n\nMensagem original: "${(message_body ?? '').slice(0, 200)}"\nAnálise da IA: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
-  const existingAiNotes = (lead.ai_notes ?? '').trim()
-  const updatedAiNotes = existingAiNotes ? `${existingAiNotes}\n${noteText}` : noteText
 
   const oldStatus = lead.status
-  const newTags = lead.tags.includes('qualificado-ia') ? lead.tags : [...lead.tags, 'qualificado-ia']
+
+  // Fase 23.8: tag e ai_notes via RPC atômica (evita a race de
+  // leitura-escrita); status via UPDATE com WHERE guard (já era atômico —
+  // neq('status','qualificado') previne double-fire concorrente).
+  const { error: tagErr2 } = await supabase.rpc('add_lead_tag_atomic', {
+    p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: 'qualificado-ia',
+  })
+  if (tagErr2) console.error(`[ai_qualify_lead] erro ao taggear qualificação ${lead.id}:`, tagErr2.message)
+  const { error: aiNoteErr2 } = await supabase.rpc('append_lead_ai_note_atomic', {
+    p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: noteText,
+  })
+  if (aiNoteErr2) console.error(`[ai_qualify_lead] erro ao anexar ai_notes ${lead.id}:`, aiNoteErr2.message)
 
   // Atualização atômica: apenas se status ainda não for 'qualificado' (previne race condition)
   const { data: qualified, error: qualifyErr } = await supabase.from('leads').update({
     status: 'qualificado',
-    tags: newTags,
-    ai_notes: updatedAiNotes,
   }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'qualificado').select('id').maybeSingle()
   if (qualifyErr) console.error(`[ai_qualify_lead] erro ao qualificar lead ${lead.id}:`, qualifyErr.message)
 

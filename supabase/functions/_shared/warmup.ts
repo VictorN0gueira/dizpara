@@ -117,6 +117,23 @@ export interface VolumeRangeInput {
   activeDays7d: number
 }
 
+// Data de hoje em BRT (YYYY-MM-DD) — mesma conta usada em send-whatsapp
+// (todayBRT local) e agora reexportada pra _shared/whatsapp-send-guard.ts
+// (Fase 23.3) sem duplicar a lógica num terceiro lugar.
+export function todayBRT(): string {
+  const brt = new Date(Date.now() - 3 * 60 * 60 * 1000)
+  return brt.toISOString().slice(0, 10)
+}
+
+// Piso de madrugada (Fase 6.1 do plano Anti-ban v3): 00h-06h BRT, o único
+// horário que nenhum perfil (exceto 'livre') pode ultrapassar, mesmo com a
+// janela de horário comercial desligada. Mesma lógica de send-whatsapp
+// (isMadrugadaFloorActive local), reexportada aqui pra Fase 23.3.
+export function isMadrugadaFloorActive(): boolean {
+  const brtHour = new Date(Date.now() - 3 * 60 * 60 * 1000).getUTCHours()
+  return brtHour >= 0 && brtHour < 6
+}
+
 export function applyVolumeRange(input: VolumeRangeInput): number {
   const { ceiling, replyRatePct, daysSinceLastSend, activeDays7d } = input
   if (!Number.isFinite(ceiling)) return ceiling

@@ -7,6 +7,7 @@ import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { assertEvoHost } from '../_shared/evolution.ts'
+import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -944,7 +945,7 @@ async function executeActionNode(
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
           .from('whatsapp_instances')
-          .select('instance_name, evolution_url, status')
+          .select('instance_name, evolution_url, status, connected_at, risk_profile')
           .eq('id', instanceId)
           .eq('org_id', orgId)
           .single()
@@ -955,6 +956,13 @@ async function executeActionNode(
         // estiver 'connected'; flow-processor martelava a Evolution mesmo caído.
         if (instance.status !== 'connected') {
           nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: `instância não conectada (status=${instance.status})` } })
+          return
+        }
+        // Fase 23.3: mesmo aquecimento/freio de saúde/piso de madrugada que
+        // uma campanha já respeita no mesmo chip.
+        const guardResult = await checkWhatsAppSendGuard(supabase, { id: instanceId, connected_at: instance.connected_at, risk_profile: instance.risk_profile }, orgId)
+        if (guardResult.blocked) {
+          nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: `bloqueado por anti-ban (${guardResult.reason})` } })
           return
         }
 
@@ -1461,9 +1469,9 @@ async function executeLeadOperation(
     // BUG-1 FIX: a tabela lead_notes não existe; notas ficam em leads.notes (coluna text)
     const note = String(payload.note ?? '').trim()
     if (note) {
-      const existing = lead.notes ? String(lead.notes) : ''
-      const updated = existing ? `${existing}\n\n${note}` : note
-      await supabase.from('leads').update({ notes: updated }).eq('id', lead.id).eq('org_id', lead.org_id)
+      // Fase 23.8: RPC atômica (concatenação no mesmo UPDATE) evita perder
+      // uma nota concorrente escrita por outra ação no mesmo lead.
+      await supabase.rpc('append_lead_note_atomic', { p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: note })
     }
   } else if (operation === 'favorite') {
     await supabase.from('leads').update({ is_favorite: true }).eq('id', lead.id).eq('org_id', lead.org_id)
@@ -1471,16 +1479,11 @@ async function executeLeadOperation(
     await supabase.from('leads').update({ is_favorite: false }).eq('id', lead.id).eq('org_id', lead.org_id)
   } else if (operation === 'add_tag') {
     const tag = String(payload.tag ?? '').trim()
-    if (tag) {
-      const tags = Array.from(new Set([...(lead.tags ?? []), tag]))
-      await supabase.from('leads').update({ tags }).eq('id', lead.id).eq('org_id', lead.org_id)
-    }
+    // Fase 23.8: RPC atômica evita a race de leitura-escrita entre ações concorrentes.
+    if (tag) await supabase.rpc('add_lead_tag_atomic', { p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tag })
   } else if (operation === 'remove_tag') {
     const tag = String(payload.tag ?? '').trim()
-    if (tag) {
-      const tags = (lead.tags ?? []).filter(t => t !== tag)
-      await supabase.from('leads').update({ tags }).eq('id', lead.id).eq('org_id', lead.org_id)
-    }
+    if (tag) await supabase.rpc('remove_lead_tag_atomic', { p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tag })
   } else if (operation === 'assign_to_group') {
     const groupId = String(payload.group_id ?? '').trim()
     if (groupId) {
@@ -1529,25 +1532,20 @@ async function executeTagOperation(
     if (!tag) return
     // Remover do catálogo de tags (org-scoped)
     await supabase.from('tags').delete().eq('org_id', orgId).eq('name', tag)
-    // Propagar para todos os leads do org que possuem a tag
+    // Propagar para todos os leads do org que possuem a tag — Fase 23.8: RPC
+    // atômica por lead evita a race de leitura-escrita com outras ações
+    // concorrentes nos mesmos leads.
     const { data: affected } = await supabase
-      .from('leads').select('id, tags').eq('org_id', orgId).contains('tags', [tag])
+      .from('leads').select('id').eq('org_id', orgId).contains('tags', [tag])
     for (const affLead of (affected ?? [])) {
-      const newTags = ((affLead.tags ?? []) as string[]).filter(t => t !== tag)
-      await supabase.from('leads').update({ tags: newTags }).eq('id', affLead.id).eq('org_id', orgId)
+      await supabase.rpc('remove_lead_tag_atomic', { p_lead_id: affLead.id, p_org_id: orgId, p_tag: tag })
     }
   } else if (operation === 'add_to_lead' || operation === 'add_tag') {
     const tag = String(payload.tag ?? '').trim()
-    if (tag) {
-      const tags = Array.from(new Set([...(lead.tags ?? []), tag]))
-      await supabase.from('leads').update({ tags }).eq('id', lead.id).eq('org_id', lead.org_id)
-    }
+    if (tag) await supabase.rpc('add_lead_tag_atomic', { p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tag })
   } else if (operation === 'remove_from_lead' || operation === 'remove_tag') {
     const tag = String(payload.tag ?? '').trim()
-    if (tag) {
-      const tags = (lead.tags ?? []).filter(t => t !== tag)
-      await supabase.from('leads').update({ tags }).eq('id', lead.id).eq('org_id', lead.org_id)
-    }
+    if (tag) await supabase.rpc('remove_lead_tag_atomic', { p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tag })
   }
 }
 
