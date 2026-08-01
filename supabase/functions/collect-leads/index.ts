@@ -99,111 +99,135 @@ function extractCityState(
 
 // ── Google Maps API helpers ───────────────────────────────────────────────────
 
-async function textSearch(searchQuery: string, mapsKey: string): Promise<PlaceBasic[]> {
-  const places: PlaceBasic[] = []
-  let nextPageToken: string | undefined
+// Fase 14 da auditoria (achado 14.A): migração da Text Search + Place
+// Details LEGADAS pra Places API (New) — o fieldMask abaixo traz telefone,
+// site, nota/avaliações e endereço detalhado JUNTO com a busca, eliminando
+// a chamada de Details por lead que era o maior driver de custo (crescia
+// ~10x mais rápido que o nº de buscas, por ser "por lead" e não "por
+// busca"). Confirmado por chamada de teste real em 2026-08-01 (ver
+// instrucoes/google-places-api.md): o SKU cobrado é Text Search Enterprise
+// + Atmosphere (rating/userRatingCount entram nesse tier), mas substitui
+// integralmente a Details API separada — menos chamadas totais no fim.
+//
+// Nova API do Places devolve addressComponents com longText/shortText (New)
+// em vez de long_name/short_name (legado) — mapAddressComponentsNew() faz a
+// ponte pra extractCityState() continuar funcionando sem mudança.
+interface AddressComponentNew {
+  longText?: string
+  shortText?: string
+  types?: string[]
+}
+function mapAddressComponentsNew(components: AddressComponentNew[] | undefined): AddressComponent[] {
+  return (components ?? []).map(c => ({
+    long_name: c.longText ?? '',
+    short_name: c.shortText ?? '',
+    types: c.types ?? [],
+  }))
+}
+
+interface PlaceNew {
+  id: string
+  displayName?: { text?: string }
+  formattedAddress?: string
+  addressComponents?: AddressComponentNew[]
+  nationalPhoneNumber?: string
+  internationalPhoneNumber?: string
+  websiteUri?: string
+  rating?: number
+  userRatingCount?: number
+  types?: string[]
+  businessStatus?: string
+  photos?: { name: string }[]
+}
+
+const PLACES_NEW_FIELD_MASK = [
+  'nextPageToken',
+  'places.id', 'places.displayName', 'places.formattedAddress', 'places.addressComponents',
+  'places.nationalPhoneNumber', 'places.internationalPhoneNumber', 'places.websiteUri',
+  'places.rating', 'places.userRatingCount', 'places.types', 'places.businessStatus', 'places.photos',
+].join(',')
+
+async function textSearch(searchQuery: string, mapsKey: string): Promise<PlaceFull[]> {
+  const places: PlaceFull[] = []
+  let pageToken: string | undefined
 
   for (let page = 0; page < 3; page++) {
-    // O next_page_token do Google fica válido só após alguns segundos. Antes, a página
-    // seguinte era pedida com espera fixa de 2s e, se o token ainda não estivesse pronto,
-    // o Google respondia INVALID_REQUEST → caía no break e PERDÍAMOS as páginas 2 e 3
-    // (por isso buscas em capitais voltavam ~20-25 em vez de até 60). Agora reintenta a
-    // MESMA página com backoff curto enquanto o token não amadurece — extrai as 3 páginas
-    // das chamadas que já fazemos, sem multiplicar consultas (custo praticamente igual).
-    let json: { status?: string; results?: unknown[]; next_page_token?: string } | undefined
-    for (let attempt = 0; attempt < 4; attempt++) {
-      if (nextPageToken) await new Promise(r => setTimeout(r, attempt === 0 ? 2000 : 1800))
-      const url = new URL('https://maps.googleapis.com/maps/api/place/textsearch/json')
-      url.searchParams.set('query', searchQuery)
-      url.searchParams.set('key', mapsKey)
-      url.searchParams.set('language', 'pt-BR')
-      if (nextPageToken) url.searchParams.set('pagetoken', nextPageToken)
-
-      const res = await fetch(url)
-      json = await res.json()
-      // Token ainda não maduro → espera mais e tenta de novo (só faz sentido em páginas >0)
-      if (json?.status === 'INVALID_REQUEST' && nextPageToken) continue
+    const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': mapsKey,
+        'X-Goog-FieldMask': PLACES_NEW_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        textQuery: searchQuery,
+        languageCode: 'pt-BR',
+        ...(pageToken ? { pageToken } : {}),
+      }),
+    })
+    const json = await res.json() as { places?: PlaceNew[]; nextPageToken?: string; error?: unknown }
+    if (!res.ok || json.error) {
+      console.warn('[collect-leads] Places API (New) searchText falhou:', JSON.stringify(json.error ?? { status: res.status }))
       break
     }
-    if (!json || (json.status !== 'OK' && json.status !== 'ZERO_RESULTS')) break
-    places.push(...((json.results ?? []) as (PlaceBasic & { photos?: { photo_reference: string }[] })[]).map((r) => ({
-      ...r,
-      photo_reference: r.photos?.[0]?.photo_reference,
-    })))
-    nextPageToken = json.next_page_token
-    if (!nextPageToken) break
+
+    for (const p of json.places ?? []) {
+      const { city, state } = extractCityState(mapAddressComponentsNew(p.addressComponents), p.formattedAddress)
+      // "BUSINESS_STATUS_UNSPECIFIED" é o default do Google quando não sabe — trata
+      // como ausente (undefined), não como um status confirmado, mesma semântica que
+      // o resto do código já espera de "business_status" opcional.
+      const businessStatus = p.businessStatus && p.businessStatus !== 'BUSINESS_STATUS_UNSPECIFIED'
+        ? p.businessStatus
+        : undefined
+      places.push({
+        place_id: p.id,
+        name: p.displayName?.text ?? '',
+        formatted_address: p.formattedAddress,
+        rating: p.rating,
+        user_ratings_total: p.userRatingCount,
+        business_status: businessStatus,
+        types: p.types,
+        photo_reference: p.photos?.[0]?.name,
+        formatted_phone_number: p.nationalPhoneNumber,
+        international_phone_number: p.internationalPhoneNumber,
+        website: p.websiteUri,
+        city, state,
+      })
+    }
+
+    pageToken = json.nextPageToken
+    if (!pageToken) break
   }
   return places
 }
 
-const FETCH_DETAILS_BATCH = 25
+const RESOLVE_PHOTO_BATCH = 25
 
-async function fetchDetails(
-  places: PlaceBasic[],
+// Fase 14 da auditoria (achado 14.A): a antiga fetchDetails() fazia 1
+// chamada de Place Details POR LEAD só pra pegar telefone/site/foto — a
+// Places API (New) já devolve tudo isso dentro da própria Text Search
+// (textSearch() acima). Só resta resolver a URL da FOTO de verdade (baixar
+// bytes + subir pro Storage), e isso continua condicional a deferPhoto
+// (achado 14.3: sob demanda, só no accept em modo Radar).
+async function resolvePhotosForPlaces(
+  places: PlaceFull[],
   mapsKey: string,
-  // any: mesmo motivo do svcClient de getPlacesWithCache acima — place_details_cache
-  // não está no generic Database do client, e o tipo estrito resolve pra `never`.
   // deno-lint-ignore no-explicit-any
   svcClient: any,
   orgId: string,
-  // Fase 14 da auditoria (achado 14.3, decisão do usuário): "foto sob
-  // demanda" — no modo Radar, a foto só é baixada/enviada pro Storage quando
-  // o cliente ACEITA a oportunidade (resolve-lead-photos), não em toda
-  // varredura. Aqui só captura QUAL é a referência da foto (photo_reference),
-  // sem chamar a Photo API nem tocar o Storage — sem custo de download,
-  // sem storage ocupado por leads que nunca serão aceitos.
   deferPhoto: boolean,
 ): Promise<PlaceFull[]> {
+  if (deferPhoto) return places // photo_reference já está setado por textSearch(); nada a baixar agora
+
   const all: PlaceFull[] = []
-  for (let i = 0; i < places.length; i += FETCH_DETAILS_BATCH) {
-    const chunk = places.slice(i, i + FETCH_DETAILS_BATCH)
+  for (let i = 0; i < places.length; i += RESOLVE_PHOTO_BATCH) {
+    const chunk = places.slice(i, i + RESOLVE_PHOTO_BATCH)
     const results = await Promise.allSettled(
       chunk.map(async (p) => {
-        // Fase 14 da auditoria (achado 14.4): cache global de Place Details
-        // por place_id, TTL 30d — telefone/site/fotos de um estabelecimento
-        // raramente mudam de um dia pro outro, então não paga a Details API
-        // de novo pro mesmo place_id dentro dessa janela (compartilhado entre
-        // orgs, igual à decisão do achado 14.2 pra Text Search).
-        const { data: cachedDetail } = await svcClient
-          .from('place_details_cache')
-          .select('details, cached_at')
-          .eq('place_id', p.place_id)
-          .maybeSingle()
-
-        const cacheAgeDays = cachedDetail
-          ? (Date.now() - new Date(cachedDetail.cached_at).getTime()) / 86_400_000
-          : Infinity
-
-        // deno-lint-ignore no-explicit-any
-        let detail: any
-        if (cachedDetail && cacheAgeDays < CACHE_TTL_DAYS) {
-          detail = cachedDetail.details
-        } else {
-          const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
-          url.searchParams.set('place_id', p.place_id)
-          url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos,address_components')
-          url.searchParams.set('key', mapsKey)
-          url.searchParams.set('language', 'pt-BR')
-
-          const detailRes = await fetch(url).then(r => r.json())
-          detail = detailRes.result ?? {}
-
-          const { error: cacheWriteErr } = await svcClient.from('place_details_cache').upsert(
-            { place_id: p.place_id, details: detail, cached_at: new Date().toISOString() },
-            { onConflict: 'place_id' },
-          )
-          if (cacheWriteErr) console.warn('[collect-leads] place details cache write error:', cacheWriteErr.message)
-        }
-
-        const fallbackRef = detail.photos?.[0]?.photo_reference
-        const finalPhotoRef: string | undefined = p.photo_reference ?? fallbackRef ?? undefined
-        const resolvedPhoto = (!deferPhoto && finalPhotoRef)
-          ? await resolvePhotoUrl(finalPhotoRef, mapsKey, svcClient, orgId, Deno.env.get('SUPABASE_PUBLIC_URL') ?? SUPABASE_URL_ENV)
+        const resolvedPhoto = p.photo_reference
+          ? await resolvePhotoUrl(p.photo_reference, mapsKey, svcClient, orgId, Deno.env.get('SUPABASE_PUBLIC_URL') ?? SUPABASE_URL_ENV)
           : null
-
-        const { city, state } = extractCityState(detail.address_components, p.formatted_address)
-
-        return { ...p, ...detail, photo_url: resolvedPhoto, photo_reference: finalPhotoRef, city, state } as PlaceFull
+        return { ...p, photo_url: resolvedPhoto } as PlaceFull
       }),
     )
     all.push(...results
@@ -290,8 +314,8 @@ async function geocodeLocation(
 // ── Cache layer ───────────────────────────────────────────────────────────────
 
 type PlaceLookupResult =
-  | { places: PlaceBasic[]; fromCache: true; apiCalled: false }
-  | { places: PlaceBasic[]; fromCache: false; apiCalled: true }
+  | { places: PlaceFull[]; fromCache: true; apiCalled: false }
+  | { places: PlaceFull[]; fromCache: false; apiCalled: true }
 
 async function getPlacesWithCache(
   searchQuery: string,
@@ -321,17 +345,28 @@ async function getPlacesWithCache(
   if (cached?.place_data?.length > 0) {
     const ageDays = (Date.now() - new Date(cached.searched_at).getTime()) / 86_400_000
     if (ageDays < CACHE_TTL_DAYS) {
-      return { places: cached.place_data as PlaceBasic[], fromCache: true, apiCalled: false }
+      return { places: cached.place_data as PlaceFull[], fromCache: true, apiCalled: false }
     }
   }
 
   const places = await textSearch(searchQuery, mapsKey)
 
   if (places.length > 0) {
-    const placeData = places.map(p => ({
+    // Fase 14 da auditoria (achado 14.A): guarda o objeto JÁ COMPLETO (a
+    // Places API New devolve telefone/site/foto/endereço numa chamada só —
+    // ver textSearch()). Antes só guardava um subconjunto (nome/endereço/
+    // rating/tipos) porque telefone/site vinham de uma chamada de Details
+    // SEPARADA, feita depois, por lead — cachear tudo aqui garante que um
+    // HIT de cache também tenha telefone/site/foto, sem precisar de nenhuma
+    // segunda chamada.
+    const placeData: PlaceFull[] = places.map(p => ({
       place_id: p.place_id, name: p.name,
       formatted_address: p.formatted_address, rating: p.rating, types: p.types,
       user_ratings_total: p.user_ratings_total, business_status: p.business_status,
+      formatted_phone_number: p.formatted_phone_number,
+      international_phone_number: p.international_phone_number,
+      website: p.website, photo_reference: p.photo_reference,
+      city: p.city, state: p.state,
     }))
     const { error: cacheWriteErr } = await svcClient.from('lead_search_cache').upsert(
       { org_id: orgId, query_hash: hash, query_text: queryText, location_text: locationText ?? null, place_data: placeData, searched_at: new Date().toISOString() },
@@ -740,7 +775,7 @@ Deno.serve(async (req) => {
 
     // ── Collect loop ───────────────────────────────────────────────────────────
     const seenPlaceIds = new Set<string>()
-    const newPlacesToInsert: PlaceBasic[] = []
+    const newPlacesToInsert: PlaceFull[] = []
     let totalSkipped = 0
     let apiCallsUsed = 0
     let cacheHitsUsed = 0
@@ -844,9 +879,12 @@ Deno.serve(async (req) => {
       }
     }
 
-    // ── Fetch details ONLY for new places that will be inserted ───────────────
+    // ── Resolve fotos ONLY para as novas que vão ser inseridas ─────────────────
+    // (telefone/site/endereço já vieram completos de textSearch/getPlacesWithCache
+    // — Places API New, achado 14.A. Só falta decidir a foto: sob demanda no
+    // Radar, imediata na busca manual — achado 14.3.)
     const detailedPlaces = newPlacesToInsert.length > 0
-      ? await fetchDetails(newPlacesToInsert, mapsKey, serviceClient, orgId, !!body.radar_monitor_id)
+      ? await resolvePhotosForPlaces(newPlacesToInsert, mapsKey, serviceClient, orgId, !!body.radar_monitor_id)
       : []
 
     // Resolve geocoding result (Promise already resolved — no extra HTTP call)

@@ -32,7 +32,16 @@ export async function resolvePhotoUrl(
   orgId: string,
   supabasePublicUrl: string,
 ): Promise<string | null> {
-  const photoApiUrl = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`
+  // Fase 14 da auditoria (achado 14.A): desde a migração pra Places API
+  // (New), textSearch() grava photo_reference no formato NOVO
+  // ("places/PLACE_ID/photos/PHOTO_ID"). Leads capturados ANTES da migração
+  // (ainda pendentes no Radar, foto não resolvida por serem "sob demanda" —
+  // achado 14.3) podem ter o formato LEGADO (um token opaco sem "/"). Os
+  // dois formatos usam endpoints de Photo diferentes — detecta pelo prefixo.
+  const isNewFormat = photoRef.startsWith('places/')
+  const photoApiUrl = isNewFormat
+    ? `https://places.googleapis.com/v1/${photoRef}/media?maxWidthPx=400&key=${mapsKey}`
+    : `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`
   try {
     const res = await fetch(photoApiUrl, { redirect: 'follow' })
     if (!res.ok) return null
