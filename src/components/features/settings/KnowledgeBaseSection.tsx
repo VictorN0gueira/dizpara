@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { CustomSelect } from '@/components/ui/custom-select'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
 
 const inputCls =
   'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'
@@ -15,6 +16,11 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
 const KB_FILES_BUCKET = 'knowledge-base-files'
 const MAX_TEXT_LENGTH = 50000
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
+// Fase 13 da auditoria (13.10): espelha MAX_DOCUMENTS_PER_ORG de
+// supabase/functions/knowledge-base-ingest/index.ts — antes o teto só
+// existia no backend, e o usuário só descobria depois de preencher o
+// formulário inteiro e receber um 400 de "limite atingido".
+const MAX_DOCUMENTS_PER_ORG = 20
 const ALLOWED_EXTENSIONS = ['pdf', 'txt', 'md']
 
 const EMBEDDING_PROVIDERS = [
@@ -30,6 +36,7 @@ type KbCredential = { id: string; name: string }
 
 export function KnowledgeBaseSection() {
   const { org } = useOrg()
+  const { confirm, dialog } = useAlertDialog()
   const qc = useQueryClient()
   const [showForm, setShowForm] = useState(false)
   const [title, setTitle] = useState('')
@@ -209,6 +216,12 @@ export function KnowledgeBaseSection() {
       return
     }
     setIsSaving(true)
+    // Fase 13 da auditoria (13.10): declarado FORA do try — uma falha de
+    // rede no fetch() do ingest (timeout, DNS, conexão caída) pulava direto
+    // pro catch sem passar pelo cleanup de storagePath (que só existia no
+    // branch `!res.ok`), deixando o arquivo recém-enviado órfão pra sempre
+    // no bucket. Agora o catch também tem acesso pra limpar.
+    let storagePath: string | undefined
     try {
       const { data: sessionData } = await supabase.auth.getSession()
       const token = sessionData.session?.access_token
@@ -217,7 +230,6 @@ export function KnowledgeBaseSection() {
         return
       }
 
-      let storagePath: string | undefined
       let fileName: string | undefined
       if (file) {
         const path = `${org.id}/${crypto.randomUUID()}-${file.name}`
@@ -257,6 +269,7 @@ export function KnowledgeBaseSection() {
       qc.invalidateQueries({ queryKey: ['kb-documents', org?.id] })
       qc.invalidateQueries({ queryKey: ['kb-locked-provider', org?.id] })
     } catch {
+      if (storagePath) await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
       toast.error('Erro de conexão ao processar documento')
     } finally {
       setIsSaving(false)
@@ -290,14 +303,19 @@ export function KnowledgeBaseSection() {
 
   return (
     <div className="bg-card border rounded-2xl overflow-hidden">
+      {dialog}
       <div className="px-5 py-4 border-b flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold">Base de Conhecimento</h3>
-          <p className="text-xs text-muted-foreground">Documentos que o Agente de IA pode consultar</p>
+          <p className="text-xs text-muted-foreground">
+            Documentos que o Agente de IA pode consultar · {documents.length}/{MAX_DOCUMENTS_PER_ORG}
+          </p>
         </div>
         <button
           onClick={() => setShowForm((v) => !v)}
-          className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+          disabled={documents.length >= MAX_DOCUMENTS_PER_ORG}
+          title={documents.length >= MAX_DOCUMENTS_PER_ORG ? `Limite de ${MAX_DOCUMENTS_PER_ORG} documentos atingido — apague um documento existente antes de adicionar outro` : undefined}
+          className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white"
         >
           <Plus size={14} />
           Adicionar documento
@@ -483,7 +501,13 @@ export function KnowledgeBaseSection() {
                 </button>
               )}
               <button
-                onClick={() => handleDelete(doc.id, doc.storage_path)}
+                onClick={() => confirm({
+                  title: `Apagar "${doc.title}"?`,
+                  description: `O documento e os ${doc.chunk_count} pedaços indexados (embeddings pagos) serão excluídos permanentemente, junto com o arquivo original no armazenamento. Essa ação não pode ser desfeita.`,
+                  confirmLabel: 'Apagar documento',
+                  variant: 'destructive',
+                  onConfirm: () => handleDelete(doc.id, doc.storage_path),
+                })}
                 className="text-red-500 hover:text-red-600"
                 aria-label="Apagar documento"
               >

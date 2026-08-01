@@ -404,11 +404,18 @@ export default function LeadGroupsPage() {
   const { data: groups = [], isLoading } = useQuery<GroupWithMembers[]>({
     queryKey: ['lead-groups', org?.id],
     queryFn: async () => {
+      // Fase 13 da auditoria (13.10): o embed lead_group_members(...) é um
+      // LEFT JOIN — o teto padrão de 1000 linhas do PostgREST se aplica ao
+      // resultado JUNTO (produto cartesiano grupos×membros), não por grupo.
+      // Sem .limit() explícito, org com muitos grupos/membros tem contagem
+      // (group.lead_group_members.length) truncada de forma imprevisível,
+      // distribuída entre os grupos conforme a ordem física das linhas.
       const { data, error } = await supabase
         .from('lead_groups')
         .select('*, lead_group_members(id, leads(id, name))')
         .eq('org_id', org!.id)
         .order('created_at', { ascending: false })
+        .limit(50000)
       if (error) throw error
       return (data ?? []) as unknown as GroupWithMembers[]
     },

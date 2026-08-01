@@ -75,13 +75,18 @@ function findIncompleteRuleIndex(rules: SmartListRule[]): number {
 // por-usuário). RLS de lead_favorites já escopa pro usuário atual, então não
 // precisa passar user_id explícito. Só busca se a lista de regras de fato
 // usa is_favorite — evita uma query extra no caso comum.
-async function fetchFavoriteIdsIfNeeded(rules: SmartListRule[]): Promise<string[] | null> {
+export async function fetchFavoriteIdsIfNeeded(rules: SmartListRule[]): Promise<string[] | null> {
   if (!rules.some(r => r.field === 'is_favorite')) return null
   const { data } = await supabase.from('lead_favorites').select('lead_id')
   return ((data ?? []) as { lead_id: string }[]).map(r => r.lead_id)
 }
 
-function applyFilters(
+// Fase 13 da auditoria (13.7): exportada pra Leads.tsx poder compor as regras
+// da Smart List DIRETO na mesma query de leads (list/count/export), em vez de
+// resolver pra um array de IDs primeiro e filtrar por `.in('id', [...])` — que
+// em org grande (Business: até 15.000 leads) gera uma URL de ~560KB e cai em
+// 414/400 no Kong. Composto como filtro de coluna normal, não tem esse teto.
+export function applyFilters(
   query: ReturnType<typeof supabase['from']>,
   rules: SmartListRule[],
   favIds: string[] | null = null,
@@ -144,8 +149,20 @@ function applyFilters(
 }
 
 export async function resolveSmartList(orgId: string, filters: SmartListDefinition): Promise<string[]> {
+  // Fase 13 da auditoria: sem regra nenhuma, applyFilters não aplica filtro
+  // algum e a query de baixo devolveria TODOS os leads da org — o inverso do
+  // que uma Smart List vazia deveria significar. Isso acontece de verdade
+  // quando delete_tag remove a única regra restante de uma lista. Fail-closed:
+  // lista sem regra resolve pra 0 leads, nunca pra org inteira.
+  if (filters.rules.length === 0) return []
+
   // Sem .limit() explícito, PostgREST retorna no máximo 1000 linhas (default).
   // Busca em batches de 1000 para cobrir planos business (até 15.000 leads).
+  // Fase 13 da auditoria (13.6): .range() sem .order() não garante página
+  // estável — o Postgres pode devolver a mesma linha em duas páginas (rows
+  // duplicadas na lista final) ou pular uma linha inteira (lead nunca entra
+  // na campanha) se houver qualquer escrita concorrente entre as chamadas.
+  // .order('id') fixa um cursor determinístico.
   const allIds: string[] = []
   const PAGE = 1000
   let offset = 0
@@ -159,6 +176,7 @@ export async function resolveSmartList(orgId: string, filters: SmartListDefiniti
       // Oportunidades do Radar pendentes/recusadas não entram em Smart Lists
       // (que alimentam campanhas) — mesmo filtro do Leads.tsx.
       .or('radar_status.is.null,radar_status.eq.aceito')
+      .order('id')
       .range(offset, offset + PAGE - 1)
     q = applyFilters(q, filters.rules, favIds) as typeof q
     // Fase 9 da auditoria: erro descartado silenciosamente devolvia lista
@@ -266,7 +284,9 @@ export default function SmartListsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold">Smart Lists</h2>
-          <p className="text-sm text-muted-foreground mt-1">Segmentos dinâmicos que se atualizam automaticamente</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Segmentos dinâmicos — sempre atualizados ao visualizar ou filtrar leads. Ao usar numa campanha, a lista de destinatários é fixada no momento da criação.
+          </p>
         </div>
         <Button onClick={openNew}><Plus size={16} weight="bold" /> Nova smart list</Button>
       </div>

@@ -145,10 +145,6 @@ function renderDetail(entry: LogEntry): string {
   }
 }
 
-function matchesCategory(eventType: string, prefix: string): boolean {
-  if (!prefix) return true
-  return prefix.split('|').some(p => eventType.startsWith(p))
-}
 
 function oldestVisibleDate(): string {
   // Eventos operacionais vivem 60 dias; essa é a data de corte que os usuários enxergam
@@ -195,14 +191,20 @@ export function ActivityLogSection() {
         : filters.actorId === '__system__' ? '00000000-0000-0000-0000-000000000000'
         : filters.actorId || null
 
+      // Fase 13 da auditoria (13.9): o filtro de categoria agora vai pro RPC
+      // (array de prefixos startsWith, mesma semântica que matchesCategory
+      // já tinha) em vez de só filtrar as PAGE_SIZE linhas já paginadas —
+      // sem isso, paginação e "Nenhuma atividade" mentiam sobre o total real.
+      const prefixesParam = filters.categoryPrefix ? filters.categoryPrefix.split('|') : null
+
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data, error } = await (supabase.rpc as any)('get_org_activity_log', {
-        p_limit:      PAGE_SIZE,
-        p_offset:     page * PAGE_SIZE,
-        p_event_type: null,
-        p_actor_id:   actorParam,
-        p_from:       fromDate,
-        p_to:         null,
+        p_limit:               PAGE_SIZE,
+        p_offset:              page * PAGE_SIZE,
+        p_event_type_prefixes: prefixesParam,
+        p_actor_id:            actorParam,
+        p_from:                fromDate,
+        p_to:                  null,
       })
       if (error) throw error
       return (data ?? []) as LogEntry[]
@@ -210,11 +212,6 @@ export function ActivityLogSection() {
     enabled: !!org?.id,
     staleTime: 30_000,
   })
-
-  // Client-side category filter
-  const filtered = filters.categoryPrefix
-    ? rows.filter(r => matchesCategory(r.event_type, filters.categoryPrefix))
-    : rows
 
   const totalCount = rows[0]?.total_count ?? 0
   const totalPages = Math.ceil(totalCount / PAGE_SIZE)
@@ -290,7 +287,7 @@ export function ActivityLogSection() {
 
         {totalCount > 0 && (
           <span className="ml-auto text-[11px] text-muted-foreground">
-            {filters.categoryPrefix ? `${filtered.length} de ` : ''}{totalCount} evento{totalCount !== 1 ? 's' : ''}
+            {filters.categoryPrefix ? `${rows.length} de ` : ''}{totalCount} evento{totalCount !== 1 ? 's' : ''}
           </span>
         )}
       </div>
@@ -306,7 +303,7 @@ export function ActivityLogSection() {
           <Warning size={16} weight="fill" />
           Erro ao carregar histórico
         </div>
-      ) : filtered.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 gap-2 text-center">
           <Clock size={32} className="text-muted-foreground/40" weight="duotone" />
           <p className="text-sm font-medium text-muted-foreground">Nenhuma atividade encontrada</p>
@@ -327,7 +324,7 @@ export function ActivityLogSection() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
-              {filtered.map(entry => {
+              {rows.map(entry => {
                 const conf = EVENT_CONFIG[entry.event_type] ?? {
                   label:  entry.event_type,
                   badge:  'bg-muted text-muted-foreground border-border',

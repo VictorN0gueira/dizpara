@@ -39,7 +39,7 @@ import { supabase } from '@/lib/supabase'
 import { fetchAllOrgTags } from '@/lib/tags'
 import { invalidateLeads, invalidateSmartLists, invalidateGroups } from '@/lib/invalidate'
 import { applyLeadFilters, type LeadFilters } from '@/lib/leadFilters'
-import { resolveSmartList } from '@/pages/SmartLists'
+import { fetchFavoriteIdsIfNeeded } from '@/pages/SmartLists'
 import { downloadLeadsCsv } from '@/lib/leadsExport'
 import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
 import { useLeadEnrichmentActions } from '@/hooks/useLeadEnrichmentActions'
@@ -473,9 +473,15 @@ export default function LeadsPage() {
     staleTime: 60_000,
   })
   const appliedSmartList = smartListsData.find(sl => sl.id === appliedSmartListId) ?? null
-  const { data: smartListIds } = useQuery<string[]>({
-    queryKey: ['smart-list-resolved-ids', org?.id, appliedSmartListId],
-    queryFn: async () => resolveSmartList(org!.id, appliedSmartList!.filters),
+  // Fase 13 da auditoria (13.7): antes resolvia a Smart List pra um array de
+  // IDs (resolveSmartList) e filtrava a lista de leads por `.in('id', ids)`.
+  // Agora as regras são compostas direto na query de leads (applyLeadFilters
+  // -> smartListRules) — só falta resolver o favIds quando a lista tem uma
+  // regra is_favorite (fetchFavoriteIdsIfNeeded já retorna null sem round
+  // trip quando a lista não usa essa regra).
+  const { data: smartListFavIds } = useQuery<string[] | null>({
+    queryKey: ['smart-list-fav-ids', org?.id, appliedSmartListId],
+    queryFn: async () => fetchFavoriteIdsIfNeeded(appliedSmartList!.filters.rules),
     enabled: !!org?.id && !!appliedSmartList,
     staleTime: 30_000,
   })
@@ -483,15 +489,16 @@ export default function LeadsPage() {
   const [saveSmartListName, setSaveSmartListName] = useState('')
 
   const { data, isLoading, isFetching } = useQuery<{ leads: DbLead[]; total: number; hasMore: boolean }>({
-    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey, hasEmailFilter, hasPhoneFilter, noContactFilter, unsubEmailFilter, unsubWaFilter, sourceFilter, appliedSmartListId, smartListIds],
+    queryKey: ['leads', org?.id, search, statusFilter, tagFilter, formFilter, categoryFilter, stateFilter, favoriteFilter, minScore, sortBy, cursor, pageIndex, myLeadsFilter, favIdsKey, hasEmailFilter, hasPhoneFilter, noContactFilter, unsubEmailFilter, unsubWaFilter, sourceFilter, appliedSmartListId, smartListFavIds],
     queryFn: async () => {
       // Favoritos: retorna vazio imediatamente sem chamada ao banco
       if (favoriteFilter && userFavSet.size === 0) {
         return { leads: [], total: 0, hasMore: false }
       }
-      // Smart list aplicada mas ids ainda resolvendo — espera em vez de
-      // mostrar "0 leads" por um instante (mesmo motivo do guard acima).
-      if (appliedSmartListId && smartListIds === undefined) {
+      // Smart list aplicada e a regra dela usa is_favorite, mas os favIds
+      // ainda estão resolvendo — espera em vez de aplicar a regra sem
+      // filtro (mesmo motivo do guard acima).
+      if (appliedSmartList?.filters.rules.some(r => r.field === 'is_favorite') && smartListFavIds === undefined) {
         return { leads: [], total: 0, hasMore: false }
       }
 
@@ -512,7 +519,8 @@ export default function LeadsPage() {
         unsubscribedEmail: unsubEmailFilter ? true : null,
         unsubscribedWhatsapp: unsubWaFilter ? true : null,
         source: sourceFilter,
-        smartListIds: appliedSmartListId ? (smartListIds ?? []) : null,
+        smartListRules: appliedSmartList ? appliedSmartList.filters.rules : null,
+        smartListFavIds: appliedSmartList ? (smartListFavIds ?? null) : null,
       }
 
       // Query de total (separada, sem paginação)
@@ -1293,7 +1301,8 @@ export default function LeadsPage() {
         unsubscribedEmail: unsubEmailFilter ? true : null,
         unsubscribedWhatsapp: unsubWaFilter ? true : null,
         source: sourceFilter,
-        smartListIds: appliedSmartListId ? (smartListIds ?? []) : null,
+        smartListRules: appliedSmartList ? appliedSmartList.filters.rules : null,
+        smartListFavIds: appliedSmartList ? (smartListFavIds ?? null) : null,
       }) as typeof q
       const { data, error } = await q
       if (error) throw error
@@ -1344,7 +1353,8 @@ export default function LeadsPage() {
           unsubscribedEmail: unsubEmailFilter ? true : null,
           unsubscribedWhatsapp: unsubWaFilter ? true : null,
           source: sourceFilter,
-          smartListIds: appliedSmartListId ? (smartListIds ?? []) : null,
+          smartListRules: appliedSmartList ? appliedSmartList.filters.rules : null,
+        smartListFavIds: appliedSmartList ? (smartListFavIds ?? null) : null,
           minScore,
           favoriteIds: favoriteFilter ? [...userFavSet] : null,
           myLeadsUserId: (myLeadsFilter && user?.id) ? user.id : null,

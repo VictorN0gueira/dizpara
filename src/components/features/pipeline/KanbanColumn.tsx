@@ -53,6 +53,12 @@ export function KanbanColumn({
         .or('radar_status.is.null,radar_status.eq.aceito')
         .order('lead_score', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false })
+        // Fase 13 da auditoria (13.10): sem desempate final, leads com o
+        // mesmo lead_score E created_at (comum em importações em lote) não
+        // têm ordem estável entre páginas do scroll infinito — o Postgres
+        // pode devolver o mesmo lead em duas páginas (card duplicado) ou
+        // pular um inteiro (card sumido).
+        .order('id', { ascending: false })
         .range(pageParam * PAGE_SIZE, pageParam * PAGE_SIZE + PAGE_SIZE - 1)
 
       if (search)    q = q.ilike('name', `%${search}%`)

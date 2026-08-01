@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
-import type { LeadStatus } from '@/types/database'
+import type { LeadStatus, SmartListRule } from '@/types/database'
+import { applyFilters as applySmartListRules } from '@/pages/SmartLists'
 
 // Fonte única de verdade dos predicados de filtro da tela de Leads.
 // ANTES desta função, os mesmos filtros eram escritos 3x (query de contagem,
@@ -28,8 +29,15 @@ export interface LeadFilters {
   unsubscribedEmail?: boolean | null
   unsubscribedWhatsapp?: boolean | null
   source?: string | null
-  /** null = nenhuma Smart List aplicada; array = restringe a esses ids (resolveSmartList) */
-  smartListIds?: string[] | null
+  // Fase 13 da auditoria (13.7): antes resolvia a Smart List pra um array de
+  // IDs e filtrava com `.in('id', ids)` — em org grande isso é uma URL de
+  // centenas de KB, 414/400 no Kong. Agora as regras da lista são compostas
+  // como filtros de coluna normais na MESMA query (ver applySmartListRules
+  // abaixo), sem nenhum teto de tamanho.
+  /** null = nenhuma Smart List aplicada */
+  smartListRules?: SmartListRule[] | null
+  /** resultado de fetchFavoriteIdsIfNeeded(smartListRules) — só relevante se a lista tiver uma regra is_favorite */
+  smartListFavIds?: string[] | null
 }
 
 // Escapa caracteres especiais do LIKE/ILIKE — sem isso, buscar "50%" ou
@@ -77,7 +85,9 @@ export function applyLeadFilters(
   if (filters.unsubscribedEmail != null) q = q.eq('unsubscribed_email', filters.unsubscribedEmail)
   if (filters.unsubscribedWhatsapp != null) q = q.eq('unsubscribed_whatsapp', filters.unsubscribedWhatsapp)
   if (filters.source) q = q.eq('source', filters.source)
-  if (filters.smartListIds) q = q.in('id', filters.smartListIds)
+  if (filters.smartListRules && filters.smartListRules.length > 0) {
+    q = applySmartListRules(q, filters.smartListRules, filters.smartListFavIds ?? null) as typeof q
+  }
 
   return q
 }
