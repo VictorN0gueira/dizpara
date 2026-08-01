@@ -1148,24 +1148,44 @@ async function executeActionNode(
         finalUrl += (finalUrl.includes('?') ? '&' : '?') + qs
       }
 
-      // Autenticação — credenciais aplicadas mas NUNCA logadas
+      // Autenticação — credenciais aplicadas mas NUNCA logadas.
+      // Fase 26.6 (ALTO): segredo real vem do Vault via auth_credential_id
+      // (migration 415) — auth_token/auth_password/auth_key_value só são
+      // lidos em texto puro pra fluxos antigos ainda não migrados.
       const authMode = String(payload.auth_mode ?? 'none')
-      if (authMode === 'bearer' && payload.auth_token) {
-        headers['Authorization'] = `Bearer ${String(payload.auth_token)}`
+      let httpSecret: string | null = null
+      if (authMode !== 'none') {
+        if (payload.auth_credential_id) {
+          const { data: credSecret, error: credErr } = await supabase.rpc('get_http_tool_credential_secret', {
+            p_credential_id: String(payload.auth_credential_id), p_org_id: orgId,
+          })
+          if (credErr) console.error('[executeActionNode:http] falha ao resolver credencial:', credErr.message)
+          httpSecret = typeof credSecret === 'string' ? credSecret : null
+        } else if (authMode === 'bearer') {
+          httpSecret = payload.auth_token ? String(payload.auth_token) : null
+        } else if (authMode === 'basic') {
+          httpSecret = payload.auth_password ? String(payload.auth_password) : null
+        } else if (authMode === 'api_key_header' || authMode === 'header' || authMode === 'api_key_query') {
+          httpSecret = payload.auth_key_value ? String(payload.auth_key_value) : null
+        }
+        if (httpSecret && /[\r\n\0]/.test(httpSecret)) httpSecret = null
+      }
+      if (authMode === 'bearer' && httpSecret) {
+        headers['Authorization'] = `Bearer ${httpSecret}`
       } else if (authMode === 'basic' && payload.auth_username) {
         // btoa requer Latin-1; sanitizar para evitar InvalidCharacterError com Unicode
         const safe = (s: string) => s.replace(/[^\x00-\xFF]/g, '?')
-        const creds = btoa(`${safe(String(payload.auth_username))}:${safe(String(payload.auth_password ?? ''))}`)
+        const creds = btoa(`${safe(String(payload.auth_username))}:${safe(httpSecret ?? '')}`)
         headers['Authorization'] = `Basic ${creds}`
       } else if ((authMode === 'api_key_header' || authMode === 'header') && payload.auth_key_name) {
         const keyName = String(payload.auth_key_name)
         if (RESERVED_HEADERS.has(keyName.toLowerCase())) {
           throw new Error(`auth_key_name não pode sobrescrever header reservado: ${keyName}`)
         }
-        headers[sanitizeHeaderKey(keyName)] = sanitizeHeaderValue(String(payload.auth_key_value ?? ''))
+        headers[sanitizeHeaderKey(keyName)] = sanitizeHeaderValue(httpSecret ?? '')
       } else if (authMode === 'api_key_query' && payload.auth_key_name) {
         const sep = finalUrl.includes('?') ? '&' : '?'
-        finalUrl += `${sep}${encodeURIComponent(String(payload.auth_key_name))}=${encodeURIComponent(String(payload.auth_key_value ?? ''))}`
+        finalUrl += `${sep}${encodeURIComponent(String(payload.auth_key_name))}=${encodeURIComponent(httpSecret ?? '')}`
       }
 
       // SSRF check após montar URL final (inclui query params e auth)

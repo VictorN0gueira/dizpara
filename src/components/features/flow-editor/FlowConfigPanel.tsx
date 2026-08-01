@@ -8,6 +8,7 @@ import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe, Robot,
 } from '@phosphor-icons/react'
 import { AiAgentConfigPanel } from './AiAgentConfigPanel'
+import { HttpAuthCredentialField } from './HttpAuthCredentialField'
 import { LlmModelConfigPanel } from './LlmModelConfigPanel'
 import { HttpToolConfigPanel } from './HttpToolConfigPanel'
 import { KnowledgeBaseToolConfigPanel } from './KnowledgeBaseToolConfigPanel'
@@ -1546,17 +1547,14 @@ function ActionPayloadFields({
           />
         </div>
 
+        {/* Fase 26.6 (ALTO): segredo salvo no Vault via HttpAuthCredentialField
+            (auth_credential_id) — nunca mais em texto puro no JSON do fluxo. */}
         {authMode === 'bearer' && (
-          <div className={fieldCls}>
-            <label className={labelCls}>Token</label>
-            <input
-              className={inputCls}
-              type="password"
-              placeholder="eyJ…"
-              value={(payload.auth_token as string) ?? ''}
-              onChange={(e) => patchPayload({ auth_token: e.target.value })}
-            />
-          </div>
+          <HttpAuthCredentialField
+            credentialId={payload.auth_credential_id as string | undefined}
+            secretLabel="Token"
+            onSaved={(id) => patchPayload({ auth_credential_id: id, auth_token: undefined })}
+          />
         )}
 
         {authMode === 'basic' && (
@@ -1571,16 +1569,11 @@ function ActionPayloadFields({
                 onChange={(e) => patchPayload({ auth_username: e.target.value })}
               />
             </div>
-            <div className={fieldCls}>
-              <label className={labelCls}>Senha</label>
-              <input
-                className={inputCls}
-                type="password"
-                placeholder="••••••••"
-                value={(payload.auth_password as string) ?? ''}
-                onChange={(e) => patchPayload({ auth_password: e.target.value })}
-              />
-            </div>
+            <HttpAuthCredentialField
+              credentialId={payload.auth_credential_id as string | undefined}
+              secretLabel="Senha"
+              onSaved={(id) => patchPayload({ auth_credential_id: id, auth_password: undefined })}
+            />
           </>
         )}
 
@@ -1598,16 +1591,11 @@ function ActionPayloadFields({
                 onChange={(e) => patchPayload({ auth_key_name: e.target.value })}
               />
             </div>
-            <div className={fieldCls}>
-              <label className={labelCls}>Valor</label>
-              <input
-                className={inputCls}
-                type="password"
-                placeholder="••••••••"
-                value={(payload.auth_key_value as string) ?? ''}
-                onChange={(e) => patchPayload({ auth_key_value: e.target.value })}
-              />
-            </div>
+            <HttpAuthCredentialField
+              credentialId={payload.auth_credential_id as string | undefined}
+              secretLabel="Valor"
+              onSaved={(id) => patchPayload({ auth_credential_id: id, auth_key_value: undefined })}
+            />
           </>
         )}
 

@@ -799,6 +799,18 @@ export interface DbAiAgentCredential {
   created_at: string
 }
 
+// Fase 26.6 (Ultimate Code Review): credencial de nó HTTP no Vault — mesmo
+// padrão de DbAiAgentCredential, sem "provider" (não é atrelada a um
+// serviço de IA fixo).
+export interface DbHttpToolCredential {
+  id: string
+  org_id: string
+  created_by: string | null
+  label: string | null
+  vault_secret_id: string
+  created_at: string
+}
+
 export interface DbAiAgentMessage {
   id: string
   org_id: string

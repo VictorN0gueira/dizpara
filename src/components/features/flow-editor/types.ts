@@ -468,6 +468,12 @@ export interface HttpToolPayload {
   body_form?: Array<{ key: string; value: string }>
   body_content_type?: string
   auth_mode?: 'none' | 'bearer' | 'basic' | 'api_key_header' | 'api_key_query'
+  // Fase 26.6 (Ultimate Code Review — ALTO): o segredo em si (Bearer token,
+  // senha, valor de API key) não fica mais aqui em texto puro — vive no
+  // Vault (http_tool_credentials, migration 415), referenciado por este id.
+  // auth_token/auth_password/auth_key_value seguem tipados só pra ler fluxos
+  // antigos ainda não migrados (nunca escritos por composer novo).
+  auth_credential_id?: string
   auth_token?: string
   auth_username?: string
   auth_password?: string

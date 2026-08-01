@@ -25,6 +25,10 @@ export type HttpToolPayload = {
   body_json?: string
   body_form?: KV[]
   auth_mode?: 'none' | 'bearer' | 'basic' | 'api_key_header' | 'api_key_query'
+  // Fase 26.6: segredo real vive no Vault (http_tool_credentials, migration
+  // 415), referenciado por este id. auth_token/auth_password/auth_key_value
+  // seguem tipados só pra ler fluxos antigos ainda não migrados.
+  auth_credential_id?: string
   auth_token?: string
   auth_username?: string
   auth_password?: string
@@ -111,7 +115,34 @@ export function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Pro
   })
 }
 
-async function executeHttpTool(tool: HttpToolNode, toolArgs: Record<string, unknown>): Promise<string> {
+// Fase 26.6 (ALTO): resolve o segredo real (Vault, via auth_credential_id)
+// em vez de ler auth_token/auth_password/auth_key_value em texto puro do
+// payload. Fluxos antigos ainda não migrados (sem auth_credential_id) caem
+// no fallback legado — nunca quebra uma integração já configurada.
+async function resolveHttpToolSecret(
+  supabase: ReturnType<typeof createClient>,
+  orgId: string,
+  payload: HttpToolPayload,
+): Promise<string | null> {
+  if (payload.auth_credential_id) {
+    const { data, error } = await supabase.rpc('get_http_tool_credential_secret', {
+      p_credential_id: payload.auth_credential_id, p_org_id: orgId,
+    })
+    if (error) { console.error('[executeHttpTool] falha ao resolver credencial:', error.message); return null }
+    return typeof data === 'string' ? data : null
+  }
+  if (payload.auth_mode === 'bearer') return payload.auth_token ?? null
+  if (payload.auth_mode === 'basic') return payload.auth_password ?? null
+  if (payload.auth_mode === 'api_key_header' || payload.auth_mode === 'api_key_query') return payload.auth_key_value ?? null
+  return null
+}
+
+async function executeHttpTool(
+  tool: HttpToolNode,
+  toolArgs: Record<string, unknown>,
+  supabase: ReturnType<typeof createClient>,
+  orgId: string,
+): Promise<string> {
   const p = tool.payload
   const rawUrl = p.url ?? ''
 
@@ -144,8 +175,12 @@ async function executeHttpTool(tool: HttpToolNode, toolArgs: Record<string, unkn
   }
 
   const authMode = p.auth_mode ?? 'none'
+  let resolvedSecret = authMode === 'none' ? null : await resolveHttpToolSecret(supabase, orgId, p)
+  if (resolvedSecret && /[\r\n\0]/.test(resolvedSecret)) {
+    resolvedSecret = null
+  }
   if (authMode === 'api_key_query' && p.auth_key_name) {
-    urlObj.searchParams.set(p.auth_key_name, p.auth_key_value ?? '')
+    urlObj.searchParams.set(p.auth_key_name, resolvedSecret ?? '')
   }
 
   // Fase 25.5 (MÉDIO): o nó action/http (index.ts) já sanitiza CRLF em
@@ -169,12 +204,12 @@ async function executeHttpTool(tool: HttpToolNode, toolArgs: Record<string, unkn
   for (const { key, value } of (p.headers_kv ?? [])) {
     if (key) headers[key] = value
   }
-  if (authMode === 'bearer' && p.auth_token) {
-    headers['Authorization'] = `Bearer ${p.auth_token}`
+  if (authMode === 'bearer' && resolvedSecret) {
+    headers['Authorization'] = `Bearer ${resolvedSecret}`
   } else if (authMode === 'basic' && p.auth_username) {
-    headers['Authorization'] = `Basic ${btoa(`${p.auth_username}:${p.auth_password ?? ''}`)}`
+    headers['Authorization'] = `Basic ${btoa(`${p.auth_username}:${resolvedSecret ?? ''}`)}`
   } else if (authMode === 'api_key_header' && p.auth_key_name) {
-    headers[p.auth_key_name] = p.auth_key_value ?? ''
+    headers[p.auth_key_name] = resolvedSecret ?? ''
   }
 
   // Build body — AI-provided body takes priority over static body.
@@ -654,7 +689,7 @@ export async function callAiProvider(opts: {
               ? await raceWithSignal(executeKnowledgeBaseTool(matchedTool, args, supabase, orgId), signal)
               : matchedTool.type === 'mcp_tool'
                 ? await raceWithSignal(executeMcpTool(matchedTool, args, supabase, orgId), signal)
-                : await raceWithSignal(executeHttpTool(matchedTool, args), signal)
+                : await raceWithSignal(executeHttpTool(matchedTool, args, supabase, orgId), signal)
           : JSON.stringify({ error: `Ferramenta '${tc.function.name}' não encontrada` })
         toolResultMsgs.push({ role: 'tool', tool_call_id: tc.id, content: toolResult })
       }
@@ -735,7 +770,7 @@ export async function callAiProvider(opts: {
                 ? await raceWithSignal(executeKnowledgeBaseTool(matchedTool, args, supabase, orgId), signal)
                 : matchedTool.type === 'mcp_tool'
                   ? await raceWithSignal(executeMcpTool(matchedTool, args, supabase, orgId), signal)
-                  : await raceWithSignal(executeHttpTool(matchedTool, args), signal)
+                  : await raceWithSignal(executeHttpTool(matchedTool, args, supabase, orgId), signal)
             : JSON.stringify({ error: `Ferramenta '${tuBlock.name!}' não encontrada` })
           return { type: 'tool_result', tool_use_id: tuBlock.id!, content: toolResult }
         })
@@ -824,7 +859,7 @@ export async function callAiProvider(opts: {
                 ? await raceWithSignal(executeKnowledgeBaseTool(matchedTool, fc.args ?? {}, supabase, orgId), signal)
                 : matchedTool.type === 'mcp_tool'
                   ? await raceWithSignal(executeMcpTool(matchedTool, fc.args ?? {}, supabase, orgId), signal)
-                  : await raceWithSignal(executeHttpTool(matchedTool, fc.args ?? {}), signal)
+                  : await raceWithSignal(executeHttpTool(matchedTool, fc.args ?? {}, supabase, orgId), signal)
             : JSON.stringify({ error: `Ferramenta '${fc.name}' não encontrada` })
           return { functionResponse: { name: fc.name, response: { content: toolResult } } }
         })

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { CaretDown, CaretRight } from '@phosphor-icons/react'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { VarChips } from './FlowConfigPanel'
+import { HttpAuthCredentialField } from './HttpAuthCredentialField'
 import { HTTP_METHODS, FLOW_VARS } from './types'
 import type { HttpToolPayload } from './types'
 
@@ -166,17 +167,14 @@ export function HttpToolConfigPanel({ node, onChangeData, vars = FLOW_VARS }: Pr
         />
       </div>
 
+      {/* Fase 26.6 (ALTO): segredo salvo no Vault via HttpAuthCredentialField
+          (auth_credential_id) — nunca mais em texto puro no JSON do fluxo. */}
       {authMode === 'bearer' && (
-        <div className={fieldCls}>
-          <label className={labelCls}>Token</label>
-          <input
-            className={inputCls}
-            type="password"
-            placeholder="eyJ…"
-            value={payload.auth_token ?? ''}
-            onChange={(e) => patchPayload({ auth_token: e.target.value })}
-          />
-        </div>
+        <HttpAuthCredentialField
+          credentialId={payload.auth_credential_id}
+          secretLabel="Token"
+          onSaved={(id) => patchPayload({ auth_credential_id: id, auth_token: undefined })}
+        />
       )}
 
       {authMode === 'basic' && (
@@ -191,16 +189,11 @@ export function HttpToolConfigPanel({ node, onChangeData, vars = FLOW_VARS }: Pr
               onChange={(e) => patchPayload({ auth_username: e.target.value })}
             />
           </div>
-          <div className={fieldCls}>
-            <label className={labelCls}>Senha</label>
-            <input
-              className={inputCls}
-              type="password"
-              placeholder="••••••••"
-              value={payload.auth_password ?? ''}
-              onChange={(e) => patchPayload({ auth_password: e.target.value })}
-            />
-          </div>
+          <HttpAuthCredentialField
+            credentialId={payload.auth_credential_id}
+            secretLabel="Senha"
+            onSaved={(id) => patchPayload({ auth_credential_id: id, auth_password: undefined })}
+          />
         </>
       )}
 
@@ -216,16 +209,11 @@ export function HttpToolConfigPanel({ node, onChangeData, vars = FLOW_VARS }: Pr
               onChange={(e) => patchPayload({ auth_key_name: e.target.value })}
             />
           </div>
-          <div className={fieldCls}>
-            <label className={labelCls}>Valor</label>
-            <input
-              className={inputCls}
-              type="password"
-              placeholder="••••••••"
-              value={payload.auth_key_value ?? ''}
-              onChange={(e) => patchPayload({ auth_key_value: e.target.value })}
-            />
-          </div>
+          <HttpAuthCredentialField
+            credentialId={payload.auth_credential_id}
+            secretLabel="Valor"
+            onSaved={(id) => patchPayload({ auth_credential_id: id, auth_key_value: undefined })}
+          />
         </>
       )}
 
