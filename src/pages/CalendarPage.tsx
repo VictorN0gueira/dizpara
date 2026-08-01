@@ -238,9 +238,17 @@ export default function CalendarPage() {
   const { data: crossMonthRealSteps = [] } = useQuery<Array<SequenceStepRow & { campaigns: { name: string } | null }>>({
     queryKey: ['campaigns-calendar-cross-month-steps', org?.id, year, month],
     queryFn: async () => {
+      // Fase 17.6 (Ultimate Code Review, achado real via varredura de menu):
+      // campaigns!inner ficou ambíguo depois que campaigns.next_batch_step_id
+      // (FK reversa pra campaign_steps.id, usada pelo watchdog de sequência)
+      // criou um SEGUNDO caminho de embed entre as duas tabelas — PostgREST
+      // não consegue mais escolher sozinho qual FK usar (PGRST201). Essa
+      // query quebrava com 400 em TODA visita ao Calendário, silenciosamente
+      // (query isolada, sem afetar o resto da página). Hint explícito da FK
+      // certa (campaign_id, não next_batch_step_id) resolve.
       const { data, error } = await supabase
         .from('campaign_steps')
-        .select('id, campaign_id, step_order, channel, delay_hours, status, started_at, campaigns!inner(name, org_id)')
+        .select('id, campaign_id, step_order, channel, delay_hours, status, started_at, campaigns!campaign_steps_campaign_id_fkey!inner(name, org_id)')
         .eq('campaigns.org_id', org!.id)
         .gt('step_order', 1)
         .not('started_at', 'is', null)

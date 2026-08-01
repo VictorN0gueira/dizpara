@@ -221,9 +221,17 @@ export default function DashboardPage() {
   const { data: connectionsCount } = useQuery({
     queryKey: ['connections-count', org?.id],
     queryFn: async () => {
+      // Fase 17.6 (Ultimate Code Review, achado real via varredura de menu):
+      // select('*') em email_configs pede TODAS as colunas, incluindo
+      // smtp_password — que não tem GRANT de SELECT pra authenticated
+      // (correto, nunca deveria voltar pro cliente). Postgres recusa a
+      // query inteira com 403 mesmo sendo um head:true/count só. O widget
+      // "Conexões" do Dashboard mostrava 0 e-mails conectados sempre,
+      // mesmo com contas verificadas. select('id') pede uma coluna com
+      // GRANT normal — count exato sem tocar em nada sensível.
       const [{ count: emailCount }, { count: waCount }] = await Promise.all([
-        supabase.from('email_configs').select('*', { count: 'exact', head: true }).eq('is_verified', true),
-        supabase.from('whatsapp_instances').select('*', { count: 'exact', head: true }).eq('status', 'connected'),
+        supabase.from('email_configs').select('id', { count: 'exact', head: true }).eq('is_verified', true),
+        supabase.from('whatsapp_instances').select('id', { count: 'exact', head: true }).eq('status', 'connected'),
       ])
       return { email: emailCount ?? 0, whatsapp: waCount ?? 0 }
     },
