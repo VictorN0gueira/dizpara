@@ -148,6 +148,22 @@ async function executeHttpTool(tool: HttpToolNode, toolArgs: Record<string, unkn
     urlObj.searchParams.set(p.auth_key_name, p.auth_key_value ?? '')
   }
 
+  // Fase 25.5 (MÉDIO): o nó action/http (index.ts) já sanitiza CRLF em
+  // headers antes de montar a requisição — este tool (usado pelo agente de
+  // IA) não tinha a mesma trava. Header com \r\n embutido (copiado de algum
+  // lugar com caractere invisível, por exemplo) pode injetar headers extras
+  // ou dividir a requisição. Valida ANTES do loop de retry — sem isso, um
+  // header inválido fazia o fetch lançar e o catch retentava 3x com o MESMO
+  // header quebrado, gastando todo o orçamento de tentativas à toa.
+  if (/[\r\n\0]/.test(p.url ?? '')) {
+    return JSON.stringify({ error: 'URL inválida: caracteres de controle proibidos' })
+  }
+  for (const { key, value } of (p.headers_kv ?? [])) {
+    if (key && /[\r\n\0]/.test(key + value)) {
+      return JSON.stringify({ error: `Header inválido ("${key}"): caracteres de controle proibidos` })
+    }
+  }
+
   // Build headers
   const headers: Record<string, string> = { 'User-Agent': 'DizPara-FlowProcessor/1.0' }
   for (const { key, value } of (p.headers_kv ?? [])) {
@@ -963,6 +979,13 @@ export async function executeCalculatorTool(
   toolArgs: Record<string, unknown>,
 ): Promise<string> {
   const expression = String(toolArgs.expression ?? '')
+  // Fase 25.7 (BAIXO): parseUnary/parsePrimary recorrem por caractere — uma
+  // expressão gigante estoura a pilha (RangeError). Já contido pelo
+  // try/catch abaixo, mas um cap evita o custo de recursão inútil antes de
+  // nem começar a parsear.
+  if (expression.length > 500) {
+    return JSON.stringify({ error: 'Expressão matemática muito longa (máx. 500 caracteres)' })
+  }
   try {
     const result = evaluateMathExpression(expression)
     return JSON.stringify({ result })
