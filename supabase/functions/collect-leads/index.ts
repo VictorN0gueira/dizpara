@@ -547,6 +547,21 @@ Deno.serve(async (req) => {
     // Lê o body cedo para captar org_id no caso de chamada interna
     const body: CollectRequest & { org_id?: string } = await req.json()
 
+    // Fase 27.7: `query` nunca era validada — string vazia ou ausente virava
+    // "undefined em Recife"/" em Recife" na busca (ver niches/nicheList abaixo),
+    // e isso só era descoberto DEPOIS de reservar cota e pagar a Text Search.
+    // Falha aqui, antes de qualquer reserva de cota ou chamada ao Google Maps.
+    if (typeof body.query !== 'string' || body.query.trim().length === 0) {
+      return new Response(JSON.stringify({ error: 'query é obrigatória' }), {
+        status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    if (body.query.length > 500) {
+      return new Response(JSON.stringify({ error: 'query muito longa (máx 500 caracteres)' }), {
+        status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
     // Cliente para queries — service role em chamada interna, contexto do user no JWT mode
     const supabase = isInternalCall
       ? createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
@@ -629,32 +644,43 @@ Deno.serve(async (req) => {
       const notifiedAt = (org as { storage_exhausted_notified_at?: string | null }).storage_exhausted_notified_at
       const shouldNotify = !notifiedAt || (Date.now() - new Date(notifiedAt).getTime()) > 24 * 60 * 60 * 1000
       if (shouldNotify) {
+        // Fase 27.12: as 3 escritas abaixo eram fire-and-forget (sem await)
+        // imediatamente antes do `return` — no runtime edge, o isolate pode
+        // ser encerrado assim que a resposta HTTP é enviada, perdendo o
+        // throttle/notificação/e-mail (mesmo raciocínio documentado ~350
+        // linhas abaixo, no dispatch de lead_created).
         const svc = createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
-        svc.from('organizations').update({ storage_exhausted_notified_at: new Date().toISOString() }).eq('id', orgId)
-          .then(({ error }) => { if (error) console.error('[collect-leads] falha ao marcar throttle storage_exhausted:', error.message) })
-        svc.from('notifications').insert({
+        const { error: throttleErr } = await svc.from('organizations')
+          .update({ storage_exhausted_notified_at: new Date().toISOString() }).eq('id', orgId)
+        if (throttleErr) console.error('[collect-leads] falha ao marcar throttle storage_exhausted:', throttleErr.message)
+        const { error: notifErr } = await svc.from('notifications').insert({
           org_id: orgId,
           title: '🚫 Base de leads no limite',
           body: `A base de leads atingiu ${storageStored.toLocaleString('pt-BR')}/${(storageCap ?? 0).toLocaleString('pt-BR')} — novas capturas (incluindo o Radar) ficam pausadas até você liberar espaço ou fazer upgrade.`,
           type: 'error',
           link: '/leads',
-        }).then(({ error }) => { if (error) console.error('[collect-leads] falha ao notificar org sobre base esgotada:', error.message) })
-        fetch(`${SUPABASE_URL_ENV}/functions/v1/send-transactional-email`, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-            'X-Internal-Token': INTERNAL_FUNCTION_TOKEN,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            type: 'lead_storage_exhausted',
-            org_id: orgId,
-            leads_stored: storageStored,
-            storage_cap: storageCap,
-            plan: org.plan,
-          }),
-          signal: AbortSignal.timeout(10_000),
-        }).catch((e: unknown) => console.error('[collect-leads] email lead_storage_exhausted erro:', e))
+        })
+        if (notifErr) console.error('[collect-leads] falha ao notificar org sobre base esgotada:', notifErr.message)
+        try {
+          await fetch(`${SUPABASE_URL_ENV}/functions/v1/send-transactional-email`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+              'X-Internal-Token': INTERNAL_FUNCTION_TOKEN,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              type: 'lead_storage_exhausted',
+              org_id: orgId,
+              leads_stored: storageStored,
+              storage_cap: storageCap,
+              plan: org.plan,
+            }),
+            signal: AbortSignal.timeout(10_000),
+          })
+        } catch (e: unknown) {
+          console.error('[collect-leads] email lead_storage_exhausted erro:', e)
+        }
       }
       return new Response(JSON.stringify({
         error: 'Base de leads no limite do plano. Libere espaço ou faça upgrade antes de buscar novos leads.',

@@ -45,14 +45,25 @@ export function buildCampaignInsights(
     const entries = Object.entries(variantStats).map(([vi, s]) => ({
       vi: Number(vi),
       rate: s.sent > 0 ? s.opened / s.sent : 0,
+      sent: s.sent,
     }))
     entries.sort((a, b) => b.rate - a.rate)
     const [best, second] = entries
+    // Fase 27.16: dividir por `second.rate || 0.01` produzia percentuais
+    // absurdos ("Variante A teve 5000% mais aberturas") sempre que a segunda
+    // variante tinha zero aberturas — 0.01 é um denominador artificial, não
+    // uma taxa real. Uma taxa saindo de 0 pra qualquer valor positivo não é
+    // uma "diferença percentual" (seria matematicamente infinita).
     if (best && second && best.rate > second.rate) {
-      const diffPct = Math.round(((best.rate - second.rate) / (second.rate || 0.01)) * 100)
-      if (diffPct >= 10) {
+      if (second.rate > 0) {
+        const diffPct = Math.round(((best.rate - second.rate) / second.rate) * 100)
+        if (diffPct >= 10) {
+          const label = String.fromCharCode(65 + best.vi)
+          insights.push(`Variante ${label} teve ${diffPct}% mais aberturas que as demais.`)
+        }
+      } else if (best.rate > 0 && second.sent >= 10) {
         const label = String.fromCharCode(65 + best.vi)
-        insights.push(`Variante ${label} teve ${diffPct}% mais aberturas que as demais.`)
+        insights.push(`Variante ${label} teve aberturas; as demais não tiveram nenhuma.`)
       }
     }
   }

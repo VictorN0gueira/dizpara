@@ -2135,13 +2135,29 @@ export default function LeadsPage() {
                   // usuário digitar manualmente na edição do lead. Mostrar a
                   // contagem ANTES do clique evita o "cliquei e não fez nada".
                   const cnpjEligibleCount = leads.filter(l => selected.has(l.id) && !!l.cnpj).length
+                  // Fase 27.15: ação paga e sem cancelamento no meio — acima
+                  // de 10 leads (mesmo teto usado em Radar.tsx), confirma
+                  // antes com a estimativa real de tempo (limite 10/min).
+                  const handleBulkEnrichCnpj = () => {
+                    if (cnpjEligibleCount <= 10) {
+                      bulkEnrichCnpj()
+                      return
+                    }
+                    const estimatedMinutes = Math.ceil((cnpjEligibleCount * 6.5) / 60)
+                    confirm({
+                      title: `Enriquecer CNPJ de ${cnpjEligibleCount} leads?`,
+                      description: `A API pública tem limite de 10/min, então isso leva cerca de ${estimatedMinutes} minuto${estimatedMinutes > 1 ? 's' : ''} — e não é possível cancelar no meio.`,
+                      confirmLabel: 'Enriquecer',
+                      onConfirm: bulkEnrichCnpj,
+                    })
+                  }
                   return (
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-7 text-xs"
                       disabled={!!cnpjProgress || cnpjEligibleCount === 0}
-                      onClick={bulkEnrichCnpj}
+                      onClick={handleBulkEnrichCnpj}
                       title={cnpjEligibleCount > 0
                         ? 'Enriquece dados da empresa a partir do CNPJ já cadastrado (limite de 10/min da API pública)'
                         : 'Nenhum selecionado tem CNPJ cadastrado — Google Maps não fornece CNPJ. Digite o CNPJ manualmente na edição do lead pra habilitar.'}

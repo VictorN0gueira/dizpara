@@ -2,6 +2,16 @@
 // backend (supabase/functions/_shared/warmup.ts). Usado pela UI pra
 // exibir avisos de número novo. Manter os dois em sincronia.
 //
+// Fase 27.16: este espelho é DELIBERADAMENTE incompleto — não replica
+// `applyVolumeRange` (_shared/warmup.ts) nem `getHealthThrottle`
+// (_shared/risk-profile.ts), porque o segundo depende do score de saúde
+// atual da instância (valor ao vivo, não algo que dá pra derivar só de
+// `connected_at` no cliente). Isso significa que `maxPerDay` aqui é o TETO
+// TEÓRICO do dia de aquecimento — se a saúde do chip estiver ruim, o
+// backend (send-whatsapp) aplica um freio adicional e envia MENOS do que
+// este valor mostra. É seguro (o backend nunca envia mais do que o real),
+// só pode confundir quem olha o número aqui esperando que seja exato.
+//
 // Cronograma 10 dias:
 //   Dia 1       → 15 msgs/dia,  apenas lento
 //   Dia 2       → 25 msgs/dia,  apenas lento

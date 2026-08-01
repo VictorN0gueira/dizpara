@@ -60,6 +60,13 @@ export function useMeta({
   title, description, canonical, ogImage,
   structuredData, ogType = 'website', publishedTime, articleSection,
 }: MetaOptions = {}) {
+  // Fase 27.17: `structuredData` é um objeto — callers que passam um literal
+  // inline (`useMeta({ structuredData: { ... } })`) criam uma referência nova
+  // a cada render, fazendo o dep array mudar sempre e o efeito (título,
+  // JSON-LD) ser desmontado/remontado a cada render, piscando o <title> e
+  // reinjetando o <script> sem necessidade. Depender do conteúdo
+  // serializado, não da referência, resolve pra qualquer caller.
+  const structuredDataKey = structuredData ? JSON.stringify(structuredData) : undefined
   useEffect(() => {
     const fullTitle = title ? `${title} — ${BASE}` : DEFAULT_TITLE
     const desc = description ?? DEFAULT_DESC
@@ -114,5 +121,6 @@ export function useMeta({
       }
       document.getElementById(STRUCTURED_DATA_ID)?.remove()
     }
-  }, [title, description, canonical, ogImage, structuredData, ogType, publishedTime, articleSection])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- structuredDataKey (conteúdo serializado) substitui structuredData (referência) de propósito, ver comentário acima
+  }, [title, description, canonical, ogImage, structuredDataKey, ogType, publishedTime, articleSection])
 }

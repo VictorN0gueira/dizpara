@@ -27,6 +27,7 @@ import {
   accountReactivatedTemplate,
   dataSubjectConfirmationTemplate,
   passwordResetByAdminTemplate,
+  htmlToPlainText,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -310,6 +311,10 @@ Deno.serve(async (req) => {
       to: recipientEmail,
       subject: rendered.subject,
       html: rendered.html,
+      // Fase 27.13: fallback text/plain — clientes que bloqueiam HTML (ou o
+      // notification legal data_subject_confirmation, cujo único CTA fica
+      // ilegível sem HTML) continuam com o conteúdo e o link acionável.
+      text: htmlToPlainText(rendered.html),
     })
     console.log(`[send-transactional-email] type=${type} org=${org_id} to=${recipientEmail} messageId=${info.messageId}`)
     return jsonResponse({ ok: true, type, to: recipientEmail, message_id: info.messageId })

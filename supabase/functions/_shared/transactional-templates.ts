@@ -77,6 +77,27 @@ function escapeHtml(s: string): string {
   }[c]!))
 }
 
+// Fase 27.13: nenhum transacional tinha parte text/plain — pior no
+// data_subject_confirmation (notificação legal cujo único botão de
+// confirmação fica ilegível sem HTML). Fallback genérico em vez de duplicar
+// texto em cada um dos 13 templates: extrai o link do CTA antes de descartar
+// as tags (senão o único jeito de agir na mensagem se perde no plain text).
+export function htmlToPlainText(html: string): string {
+  const ctaMatch = html.match(/<a\s[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/)
+  const withoutHead = html.replace(/<head[\s\S]*?<\/head>/i, '')
+  const withoutHiddenPreheader = withoutHead.replace(/<div style="display:none[\s\S]*?<\/div>/i, '')
+  const text = withoutHiddenPreheader
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|td|tr|h1|h2|h3|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return ctaMatch ? `${text}\n\n${ctaMatch[2].trim()}: ${ctaMatch[1]}` : text
+}
+
 function formatBrazilianDate(iso: string): string {
   try {
     const d = new Date(iso)
@@ -114,7 +135,7 @@ function wrap(opts: {
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f4f4f5;margin:0;padding:24px">
 <div style="display:none;font-size:1px;color:#f4f4f5;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden">${escapeHtml(opts.preheader)}</div>
 <table cellpadding="0" cellspacing="0" border="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.05)">
-  <tr><td style="background:${accent.bg};padding:28px;text-align:center">
+  <tr><td bgcolor="${accent.color}" style="background:${accent.bg};padding:28px;text-align:center">
     <div style="font-size:24px;font-weight:800;color:#ffffff;letter-spacing:-0.5px">DizPara</div>
   </td></tr>
   <tr><td style="padding:36px 32px 24px">
@@ -829,118 +850,11 @@ export function leadStorageExhaustedTemplate(opts: {
   }
 }
 
-// ─── 7. RELATÓRIO SEMANAL ───────────────────────────────────────────
-export function weeklyReportTemplate(opts: {
-  userName: string
-  orgName: string
-  weekStart: string
-  weekEnd: string
-  leadsCapturados: number
-  campanhasEnviadas: number
-  whatsappEnviados: number
-  emailsEnviados: number
-  leadsQualificados: number
-  taxaResposta: number
-}): { subject: string; html: string } {
-  const startFormatted = formatBrazilianDate(opts.weekStart)
-  const endFormatted = formatBrazilianDate(opts.weekEnd)
-
-  function statBox(value: string, label: string, color: string): string {
-    return `<td style="width:50%;padding:5px">
-      <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f4f4f5;border-radius:10px">
-        <tr><td style="padding:14px 16px">
-          <p style="margin:0;color:${color};font-size:22px;font-weight:800;line-height:1">${escapeHtml(value)}</p>
-          <p style="margin:4px 0 0;color:#71717a;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.4px">${escapeHtml(label)}</p>
-        </td></tr>
-      </table>
-    </td>`
-  }
-
-  const leadsStr = opts.leadsCapturados.toLocaleString('pt-BR')
-  const qualStr  = opts.leadsQualificados.toLocaleString('pt-BR')
-  const whatsStr = opts.whatsappEnviados.toLocaleString('pt-BR')
-  const emailStr = opts.emailsEnviados.toLocaleString('pt-BR')
-  const campStr  = opts.campanhasEnviadas.toLocaleString('pt-BR')
-  const taxaStr  = `${opts.taxaResposta.toFixed(1)}%`
-
-  const body = `
-    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
-      Olá <strong>${escapeHtml(opts.userName)}</strong>! Aqui está o resumo semanal de <strong>${startFormatted}</strong> a <strong>${endFormatted}</strong> para <strong>${escapeHtml(opts.orgName)}</strong>.
-    </p>
-    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 6px">
-      <tr>${statBox(leadsStr, 'Leads capturados', '#0A0A93')}${statBox(qualStr, 'Qualificados por IA', '#7c3aed')}</tr>
-    </table>
-    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 6px">
-      <tr>${statBox(whatsStr, 'WhatsApp enviados', '#16a34a')}${statBox(emailStr, 'E-mails enviados', '#0369a1')}</tr>
-    </table>
-    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px">
-      <tr>${statBox(campStr, 'Campanhas ativas', '#b45309')}${statBox(taxaStr, 'Taxa de resposta', '#0A0A93')}</tr>
-    </table>
-    <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
-      Acesse a plataforma para ver o relatório completo com análise de leads, funil de conversão e oportunidades do Radar de Oportunidades.
-    </p>
-  `
-
-  return {
-    subject: `Relatório semanal DizPara — ${startFormatted} a ${endFormatted}`,
-    html: wrap({
-      preheader: `${leadsStr} leads capturados e ${whatsStr} mensagens enviadas esta semana. Confira o resumo.`,
-      heading: `Relatório semanal 📊`,
-      bodyHtml: body,
-      ctaLabel: 'Ver relatório completo',
-      ctaUrl: `${APP_URL}/analytics`,
-      accent: 'blue',
-    }),
-  }
-}
-
-// ─── 8. CONVITE DE EQUIPE ────────────────────────────────────────────
-export function teamInviteTemplate(opts: {
-  inviterName: string
-  orgName: string
-  role: string
-  inviteUrl: string
-  expiresInHours?: number
-}): { subject: string; html: string } {
-  const roleLabels: Record<string, string> = {
-    admin: 'Administrador',
-    member: 'Membro',
-    viewer: 'Visualizador',
-  }
-  const roleLabel = roleLabels[opts.role] ?? opts.role
-  const expiryNote = opts.expiresInHours
-    ? `Link expira em <strong>${opts.expiresInHours} horas</strong>.`
-    : 'Link expira em <strong>48 horas</strong>.'
-
-  const body = `
-    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
-      <strong>${escapeHtml(opts.inviterName)}</strong> convidou você para fazer parte da organização <strong>${escapeHtml(opts.orgName)}</strong> no DizPara — plataforma de prospecção B2B com leads do Google Maps, campanhas por WhatsApp e qualificação com IA.
-    </p>
-    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f4f4f5;border-radius:12px;margin:0 0 24px">
-      <tr><td style="padding:18px 22px">
-        <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Detalhes do convite</p>
-        <p style="margin:0;color:#0A0A93;font-size:18px;font-weight:800">${escapeHtml(opts.orgName)}</p>
-        <p style="margin:8px 0 0;color:#52525b;font-size:13px">Perfil de acesso: <strong>${escapeHtml(roleLabel)}</strong></p>
-        <p style="margin:4px 0 0;color:#71717a;font-size:12px">Convidado por ${escapeHtml(opts.inviterName)}</p>
-      </td></tr>
-    </table>
-    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
-      Se você não esperava este convite, pode ignorar este e-mail com segurança. ${expiryNote}
-    </p>
-  `
-
-  return {
-    subject: `${opts.inviterName} convidou você para o DizPara — ${opts.orgName}`,
-    html: wrap({
-      preheader: `Você foi convidado para ${opts.orgName} com perfil de ${roleLabel}. Aceite para começar.`,
-      heading: `Convite para a equipe 🎉`,
-      bodyHtml: body,
-      ctaLabel: 'Aceitar convite',
-      ctaUrl: opts.inviteUrl,
-      accent: 'blue',
-    }),
-  }
-}
+// Fase 27.16: weeklyReportTemplate e teamInviteTemplate foram removidos daqui
+// (código morto — nunca importados; weekly-report/index.ts usa seu próprio
+// buildWeeklyReportHtml inline, e invite-member/index.ts tem seu próprio HTML
+// divergente). Unificar as 3 identidades visuais paralelas é o achado 21.1,
+// escopo maior — fora daqui.
 
 // ─── 6. ALERTA DE INADIMPLÊNCIA (1 dia pra suspensão) ──────────────
 export function gracePeriodWarningTemplate(opts: {

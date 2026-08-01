@@ -26,10 +26,19 @@ export function useLeadFavorite() {
   const { data: userFavData } = useQuery<UserFav[]>({
     queryKey: ['user-lead-favorites', user?.id],
     queryFn: async () => {
-      const { data } = await supabase
+      // Fase 27.11: descartar `error` aqui reintroduz exatamente o bug que o
+      // comentário do topo do arquivo diz ter corrigido — com favSet vazio
+      // (por erro, não por "zero favoritos"), clicar pra favoritar chama a
+      // RPC de toggle real vendo o EXISTS verdadeiro no banco e desfavorita.
+      // Lançar o erro deixa a query em estado isError, distinguível de
+      // "carregou e não tem favorito nenhum". `.limit()` explícito evita o
+      // corte silencioso do default do PostgREST acima de 1000 linhas.
+      const { data, error } = await supabase
         .from('lead_favorites')
         .select('lead_id, created_at')
         .order('created_at', { ascending: false })
+        .limit(5000)
+      if (error) throw error
       return ((data as { lead_id: string; created_at: string }[] | null) ?? []).map(r => ({ leadId: r.lead_id, createdAt: r.created_at }))
     },
     staleTime: 30_000,

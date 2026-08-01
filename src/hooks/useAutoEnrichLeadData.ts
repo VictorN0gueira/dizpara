@@ -2,12 +2,15 @@ import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { invalidateLeads } from '@/lib/invalidate'
-import { rdapLookup, pickAutoApply, isDotBrDomain } from '@/lib/rdap'
+import { rdapLookup, pickAutoApply, isDotBrDomain, extractDomain } from '@/lib/rdap'
 import type { DbLead } from '@/types/database'
+import type { RdapLookupResult } from '@/lib/rdap'
 
 // Cache dos domínios JÁ processados pra não bater no mesmo domínio duas vezes
-// numa sessão (vários leads podem compartilhar domínio — ex: filiais).
-const sessionDomainCache = new Map<string, 'applied' | 'skipped' | 'failed'>()
+// numa sessão (vários leads podem compartilhar domínio — ex: filiais). Guarda
+// o resultado inteiro (não só um status) pra poder reaplicar email/cnpj num
+// outro lead da mesma filial sem repetir a consulta RDAP.
+const sessionDomainCache = new Map<string, RdapLookupResult | 'failed'>()
 // Cache de leads já tentados nesta sessão (evita reprocessar entre re-renders)
 const sessionAttemptedLeads = new Set<string>()
 
@@ -69,14 +72,21 @@ export function useAutoEnrichLeadData(leads: DbLead[] | undefined) {
         if (cancelled) break
         sessionAttemptedLeads.add(lead.id)
 
+        const domain = extractDomain(lead.website)
+        const cached = domain ? sessionDomainCache.get(domain) : undefined
+        const isCacheHit = cached !== undefined
+
         try {
-          const result = await rdapLookup(lead.website ?? '', ctrl.signal)
+          const result: RdapLookupResult | 'failed' = isCacheHit
+            ? (cached as RdapLookupResult | 'failed')
+            : await rdapLookup(lead.website ?? '', ctrl.signal)
           if (cancelled) break
 
-          if (!result.supported) {
-            sessionDomainCache.set(result.domain, 'skipped')
+          if (result === 'failed' || !result.supported) {
+            if (!isCacheHit && domain) sessionDomainCache.set(domain, result)
             continue
           }
+          if (!isCacheHit && domain) sessionDomainCache.set(domain, result)
 
           let appliedThisLead = false
 
@@ -103,14 +113,18 @@ export function useAutoEnrichLeadData(leads: DbLead[] | undefined) {
             if (!error) appliedThisLead = true
           }
 
-          sessionDomainCache.set(result.domain, appliedThisLead ? 'applied' : 'skipped')
           if (appliedThisLead) appliedAny = true
         } catch {
-          // silent — não interrompe a fila
+          // Falha real de rede (não a 'Falha de rede' que rdapLookup já
+          // devolve como valor normal) — cacheia como 'failed' pra não repetir
+          // pra outro lead do mesmo domínio nesta sessão.
+          if (!isCacheHit && domain) sessionDomainCache.set(domain, 'failed')
         }
 
-        // Throttle: espera antes do próximo
-        if (!cancelled) await new Promise(r => setTimeout(r, THROTTLE_MS))
+        // Throttle: só espera quando de fato consultou a rede — um hit de
+        // cache (domínio já resolvido nesta sessão) não precisa ser educado
+        // com o registro.br porque não gerou requisição nenhuma.
+        if (!cancelled && !isCacheHit) await new Promise(r => setTimeout(r, THROTTLE_MS))
       }
 
       if (appliedAny && !cancelled) invalidateLeads(qc)

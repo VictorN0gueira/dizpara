@@ -131,11 +131,16 @@ export function useLeadEnrichmentActions({
       return
     }
     setCnpjProgress({ done: 0, total: targets.length })
-    const { data: { session } } = await supabase.auth.getSession()
     let okCount = 0
     for (let i = 0; i < targets.length; i++) {
       const lead = targets[i]
       try {
+        // Fase 27.15: capturar a sessão UMA vez fora do loop guardava um
+        // access_token que expira (~1h) antes de um lote grande terminar —
+        // a partir de ~550 leads (550 * 6.5s ≈ 1h) tudo virava 401 contado
+        // como falha, sem aviso. Ler a sessão a cada iteração pega o token
+        // já renovado em background pelo supabase-js (autoRefreshToken).
+        const { data: { session } } = await supabase.auth.getSession()
         const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/enrich-lead-cnpj`, {
           method: 'POST',
           headers: {

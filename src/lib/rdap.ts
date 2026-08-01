@@ -66,10 +66,14 @@ export async function rdapLookup(rawDomain: string, signal?: AbortSignal): Promi
     return { supported: false, domain, emails: [], reason: 'Apenas domínios .br são suportados' }
   }
 
+  // Fase 27.9: `signal ?? AbortSignal.timeout(8_000)` descartava o timeout
+  // inteiro sempre que um `signal` era passado (caso do useAutoEnrichLeadData)
+  // — um servidor que aceita a conexão e nunca responde travava a chamada
+  // indefinidamente. AbortSignal.any mantém as duas causas de cancelamento.
   let resp: Response
   try {
     resp = await fetch(`${RDAP_BASE}${encodeURIComponent(domain)}`, {
-      signal: signal ?? AbortSignal.timeout(8_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8_000)]) : AbortSignal.timeout(8_000),
       headers: { 'Accept': 'application/rdap+json' },
     })
   } catch {
