@@ -135,9 +135,16 @@ export function purchaseTemplate(opts: {
   userName: string
   plan: string
   currentPeriodEnd: string
+  amountPaidBrl?: string
 }): { subject: string; html: string } {
   const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
-  const planPrice = PLAN_PRICES[opts.plan] ?? '—'
+  // Fase 27.6 (Ultimate Code Review, ALTO): sempre usava PLAN_PRICES (preço
+  // mensal cheio) rotulado com "/mês" — quem paga anual (-10%, valor à vista
+  // diferente) ou um price ID legado recebia o e-mail com preço e período
+  // errados. amountPaidBrl vem do valor real cobrado no Stripe
+  // (session.amount_total); sem "/mês" fixo, igual ao padrão já usado em
+  // renewalTemplate.
+  const planPrice = opts.amountPaidBrl ?? PLAN_PRICES[opts.plan] ?? '—'
   const planLeads = PLAN_LEADS[opts.plan] ?? '—'
   const planWhatsappCampaigns = PLAN_WHATSAPP_CAMPAIGNS[opts.plan] ?? '—'
   const nextBilling = formatBrazilianDate(opts.currentPeriodEnd)
@@ -150,7 +157,7 @@ export function purchaseTemplate(opts: {
       <tr><td style="padding:18px 22px">
         <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Plano contratado</p>
         <p style="margin:0;color:#0A0A93;font-size:20px;font-weight:800">${planLabel}</p>
-        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planPrice}/mês · ${planLeads} leads/mês${(PLAN_WHATSAPP_LIMITS[opts.plan] ?? 0) > 0 ? ` · ${planWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planPrice} · ${planLeads} leads/mês${(PLAN_WHATSAPP_LIMITS[opts.plan] ?? 0) > 0 ? ` · ${planWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
         <p style="margin:6px 0 0;color:#71717a;font-size:12px">Próxima cobrança: ${nextBilling}</p>
       </td></tr>
     </table>

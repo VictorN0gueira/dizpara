@@ -383,10 +383,19 @@ async function activateSubscriptionFromCheckoutSession(
     return new Response('Database error', { status: 500 })
   }
 
+  // Fase 27.6 (Ultimate Code Review, ALTO): sem amount_paid_brl, o e-mail de
+  // compra sempre mostrava o preço mensal cheio (PLAN_PRICES) rotulado
+  // "/mês" — quem pagou anual ou um price ID legado via checkout recebia
+  // preço e período errados. session.amount_total é o valor real cobrado.
+  const purchaseAmountBrl = session.amount_total != null
+    ? `R$ ${(session.amount_total / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+    : undefined
+
   await sendTransactionalEmail('purchase', {
     org_id: orgId,
     plan,
     current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+    amount_paid_brl: purchaseAmountBrl,
   })
 
   return null

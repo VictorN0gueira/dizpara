@@ -181,7 +181,10 @@ Deno.serve(async (req) => {
   let rendered: { subject: string; html: string }
   switch (type) {
     case 'purchase':
-      rendered = purchaseTemplate({ userName, plan, currentPeriodEnd })
+      rendered = purchaseTemplate({
+        userName, plan, currentPeriodEnd,
+        amountPaidBrl: body.amount_paid_brl,
+      })
       break
     case 'renewal':
       rendered = renewalTemplate({
