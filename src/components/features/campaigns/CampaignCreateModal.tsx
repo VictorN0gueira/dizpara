@@ -1030,7 +1030,13 @@ export function CampaignCreateModal({
             setError(`Passo ${i + 1} (Email): preencha o assunto do email.`)
             return
           }
-          if (s.channel === 'whatsapp' && !s.whatsapp_instance_id) {
+          // Achado 16.1: essa checagem exigia a instância ESCALAR mesmo num
+          // passo legitimamente multi-instância — onde whatsapp_instance_id
+          // é null por design (o split vive em instance_split_entries). Sem
+          // o `&& < 2`, era IMPOSSÍVEL salvar a edição de qualquer sequência
+          // multi-instância: a validação bloqueava antes mesmo de chegar no
+          // save que reinsere campaign_instance_configs.
+          if (s.channel === 'whatsapp' && !s.whatsapp_instance_id && (s.instance_split_entries?.length ?? 0) < 2) {
             setError(`Passo ${i + 1} (WhatsApp): selecione uma instância WhatsApp.`)
             return
           }
