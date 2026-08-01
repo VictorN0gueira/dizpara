@@ -142,27 +142,37 @@ Deno.serve(async (req: Request) => {
     }
 
     if (eventType && lead_id && org_id) {
-      await processEventTriggersSafe(supabase, {
+      const didProcess = await processEventTriggersSafe(supabase, {
         eventType, lead_id, org_id, old_status, new_status, message_body, message_history,
         added_tag, form_id, source, depth: _depth ?? 0, instance_id,
         interactive_reply, interactive_options, declared_intent,
       })
 
-      // Disparar flows PLUS — await direto para garantir execução antes do isolate encerrar
-      const triggerType = `trigger_${eventType}`
-      console.log(`[trigger-processor] chamando flow-processor: triggerType=${triggerType} lead_id=${lead_id} org_id=${org_id} hasToken=${INTERNAL_FUNCTION_TOKEN.length > 0}`)
-      const fpRes = await fetch(`${SUPABASE_URL}/functions/v1/flow-processor`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-internal-token': INTERNAL_FUNCTION_TOKEN },
-        body: JSON.stringify({
-          trigger_type: triggerType,
-          lead_id,
-          org_id,
-          triggered_by: triggerType,
-          event_data: { old_status, new_status, message_body, added_tag, form_id, instance_id, group_id, campaign_id },
-        }),
-      }).catch(e => { console.warn('[trigger-processor] flow-processor fetch erro:', e); return null })
-      console.log(`[trigger-processor] flow-processor respondeu: status=${fpRes?.status ?? 'null'}`)
+      // Fase 10.7 (ALTO): só dispara os flows PLUS quando esta invocação de
+      // fato processou o evento (lock de dedup adquirido) — antes, essa
+      // chamada rodava incondicionalmente, fora da proteção do lock. Uma
+      // rajada de 3 webhooks quase simultâneos pro mesmo lead fazia o MESMO
+      // fluxo PLUS disparar 3 vezes, mesmo com só 1 delas realmente
+      // processando os gatilhos legados.
+      if (didProcess) {
+        // Disparar flows PLUS — await direto para garantir execução antes do isolate encerrar
+        const triggerType = `trigger_${eventType}`
+        console.log(`[trigger-processor] chamando flow-processor: triggerType=${triggerType} lead_id=${lead_id} org_id=${org_id} hasToken=${INTERNAL_FUNCTION_TOKEN.length > 0}`)
+        const fpRes = await fetch(`${SUPABASE_URL}/functions/v1/flow-processor`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-internal-token': INTERNAL_FUNCTION_TOKEN },
+          body: JSON.stringify({
+            trigger_type: triggerType,
+            lead_id,
+            org_id,
+            triggered_by: triggerType,
+            event_data: { old_status, new_status, message_body, added_tag, form_id, instance_id, group_id, campaign_id },
+          }),
+        }).catch(e => { console.warn('[trigger-processor] flow-processor fetch erro:', e); return null })
+        console.log(`[trigger-processor] flow-processor respondeu: status=${fpRes?.status ?? 'null'}`)
+      } else {
+        console.log(`[trigger-processor] flow-processor NÃO chamado — lock ocupado (a invocação que detém o lock já cobre este evento)`)
+      }
     } else {
       await processScheduledTriggers(supabase)
     }
@@ -201,6 +211,16 @@ async function processEventTriggers(
   },
 ) {
   console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
+
+  // Fase 10.2 (ALTO): trigger-processor nunca checava assinatura ativa —
+  // uma org suspensa continuava disparando gatilhos (WhatsApp, e-mail, IA)
+  // indefinidamente pelo caminho automático. Checa uma vez aqui, no único
+  // ponto de entrada por evento, antes de resolver/executar qualquer ação.
+  const { data: subStatus, error: subErr } = await supabase.rpc('check_subscription_active', { p_org_id: ctx.org_id })
+  if (subErr || subStatus !== 'ok') {
+    console.warn(`[processEventTriggers] execução bloqueada — org=${ctx.org_id} sem assinatura ativa (${subErr ? 'erro na checagem: ' + subErr.message : subStatus})`)
+    return
+  }
 
   // Lock é gerenciado pelo wrapper processEventTriggersSafe (depth=0).
   // Aqui não adquirimos lock para evitar dupla aquisição em chamadas recursivas (depth>0).
@@ -280,8 +300,14 @@ async function processEventTriggers(
 async function processEventTriggersSafe(
   supabase: ReturnType<typeof createClient>,
   ctx: Parameters<typeof processEventTriggers>[1],
-) {
-  if (ctx.depth !== 0) return processEventTriggers(supabase, ctx)
+): Promise<boolean> {
+  // Fase 10.7 (ALTO): retorna se esta invocação de fato processou o evento
+  // (lock adquirido) — o chamador usa isso pra decidir se dispara os flows
+  // PLUS (ver comentário completo no call site no handler principal).
+  if (ctx.depth !== 0) {
+    await processEventTriggers(supabase, ctx)
+    return true
+  }
 
   const MAX_REPROCESS = 3
 
@@ -297,7 +323,7 @@ async function processEventTriggersSafe(
       // Já em processamento — o processador ativo detectará as mensagens novas
       // após liberar o lock e reprocessará automaticamente. Sem espera.
       console.log(`[processEventTriggers] lead=${ctx.lead_id} lock ocupado (cycle=${cycle}) — processador ativo irá reprocessar`)
-      return
+      return false
     }
 
     try {
@@ -333,6 +359,7 @@ async function processEventTriggersSafe(
 
     console.log(`[processEventTriggers] lead=${ctx.lead_id} mensagens novas detectadas após cycle=${cycle} — reprocessando (${cycle + 1}/${MAX_REPROCESS})`)
   }
+  return true
 }
 
 async function processScheduledTriggers(supabase: ReturnType<typeof createClient>) {
@@ -359,6 +386,15 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
       if (cond.repeat === 'daily' && now.getTime() - lastFired.getTime() < 23 * 60 * 60 * 1000) continue
       if (cond.repeat === 'weekly' && now.getTime() - lastFired.getTime() < 6.5 * 24 * 60 * 60 * 1000) continue
       if (!cond.repeat) continue
+    }
+
+    // Fase 10.2 (ALTO): este loop varre gatilhos agendados de TODAS as orgs
+    // num único cron — sem esta checagem, uma org suspensa continuava
+    // recebendo disparos agendados (WhatsApp, e-mail, IA) normalmente.
+    const { data: subStatus, error: subErr } = await supabase.rpc('check_subscription_active', { p_org_id: trigger.org_id })
+    if (subErr || subStatus !== 'ok') {
+      console.warn(`[processScheduledTriggers] gatilho ${trigger.id} pulado — org=${trigger.org_id} sem assinatura ativa (${subErr ? 'erro na checagem: ' + subErr.message : subStatus})`)
+      continue
     }
 
     // Limite de 100 leads por disparo agendado para evitar timeout da Edge Function.
@@ -692,7 +728,7 @@ async function actionAddTag(
   lead.tags = newTags // mantém snapshot in-memory em sync para actions subsequentes no mesmo trigger
 
   // Dispara evento tag_added para outros gatilhos encadeados (depth propagado para proteção de loop)
-  fireEventAsync({
+  await fireEventAsync({
     event: 'tag_added',
     lead_id: lead.id,
     org_id: lead.org_id,
@@ -723,7 +759,7 @@ async function actionChangeStatus(
   lead.status = payload.status // mantém snapshot in-memory em sync para actions subsequentes
 
   // Cascateia lead_status_changed para outros gatilhos encadeados
-  fireEventAsync({
+  await fireEventAsync({
     event: 'lead_status_changed',
     lead_id: lead.id,
     org_id: lead.org_id,
@@ -1400,7 +1436,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
         link: '/pipeline',
       })
       if (notifDiscardErr) console.warn('[ai_qualify_lead] notif descarte falhou:', notifDiscardErr.message)
-      fireEventAsync({
+      await fireEventAsync({
         event: 'lead_status_changed',
         lead_id: lead.id,
         org_id: lead.org_id,
@@ -1467,7 +1503,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   if (notifQualErr) console.warn('[ai_qualify_lead] notif qualificação falhou:', notifQualErr.message)
 
   // Cascateia lead_status_changed para outros gatilhos encadeados (passa depth real, não 0)
-  fireEventAsync({
+  await fireEventAsync({
     event: 'lead_status_changed',
     lead_id: lead.id,
     org_id: lead.org_id,
@@ -1483,13 +1519,23 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
 
 // Dispara evento encadeado com proteção de profundidade para evitar loops infinitos.
 // depth começa em 0 e é incrementado a cada chamada recursiva — máximo 3 níveis.
-function fireEventAsync(payload: Record<string, unknown>, depth = 0) {
+//
+// Fase 10.8 (MÉDIO): era fire-and-forget (fetch sem await) — exatamente o
+// padrão que o disparo de flows PLUS no handler principal evita de propósito
+// ("await direto para garantir execução antes do isolate encerrar"). Sem
+// aguardar, o isolate da Edge Function podia encerrar antes do fetch
+// completar, abortando o evento encadeado em silêncio — automações
+// dependentes de tag_added/lead_status_changed disparados por outra ação
+// nunca rodavam, de forma não determinística (dependia só de quanto sobrava
+// de wall-clock na invocação). Agora retorna a Promise; os 3 call-sites
+// (actionAddTag, actionChangeStatus, actionAiQualifyLead) devem aguardá-la.
+async function fireEventAsync(payload: Record<string, unknown>, depth = 0): Promise<void> {
   const MAX_DEPTH = 3
   if (depth >= MAX_DEPTH) {
     console.warn('[trigger-processor] fireEventAsync: profundidade máxima atingida, loop detectado — abortando')
     return
   }
-  fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
+  await fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
