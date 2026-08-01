@@ -13,6 +13,7 @@ import { CustomSelect } from '@/components/ui/custom-select'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
 import type { DbNotification, NotificationType } from '@/types/database'
 import { categoryOf, CATEGORY_LABELS, type NotificationCategory } from '@/lib/notificationCategory'
+import { buildOrIlikeTerm } from '@/lib/postgrestEscape'
 
 const PAGE_SIZE = 30
 // Notificações consecutivas com o mesmo título dentro dessa janela colapsam
@@ -32,10 +33,6 @@ const notifMeta: Record<NotificationType, { icon: React.ReactNode; color: string
 // Ltda" ou "(promo)" derrubava a busca com 400 (mesma classe de bug já
 // mapeada em leadFilters.ts, achado 27.1 — aqui corrigido por completo,
 // escapando também os separadores, não só os curingas de LIKE).
-function escapeOrFilterTerm(v: string): string {
-  return v.replace(/[%_\\]/g, c => '\\' + c).replace(/[,()]/g, '')
-}
-
 // Achado 16.6: notifications.link vinha cru pra window.location.href — um
 // valor "javascript:..." (inserido por qualquer caminho que grave nessa
 // coluna sem validar esquema) executaria como XSS ao clicar. Só aceita
@@ -150,8 +147,8 @@ export default function NotificationsPage() {
       if (unreadOnly) q = q.eq('read', false)
       if (categoryFilter !== 'all') q = q.eq('category', categoryFilter)
       if (search.trim()) {
-        const term = escapeOrFilterTerm(search.trim())
-        q = q.or(`title.ilike.%${term}%,body.ilike.%${term}%`)
+        const term = buildOrIlikeTerm(search.trim())
+        q = q.or(`title.ilike.${term},body.ilike.${term}`)
       }
 
       const { data, count, error } = await q

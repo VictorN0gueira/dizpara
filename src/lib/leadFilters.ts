@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import type { LeadStatus, SmartListRule } from '@/types/database'
 import { applyFilters as applySmartListRules } from '@/pages/SmartLists'
+import { buildOrIlikeTerm } from '@/lib/postgrestEscape'
 
 // Fonte única de verdade dos predicados de filtro da tela de Leads.
 // ANTES desta função, os mesmos filtros eram escritos 3x (query de contagem,
@@ -40,13 +41,6 @@ export interface LeadFilters {
   smartListFavIds?: string[] | null
 }
 
-// Escapa caracteres especiais do LIKE/ILIKE — sem isso, buscar "50%" ou
-// "nome_da_empresa" vira coringa em vez de texto literal (mesmo problema já
-// corrigido no Smart Lists, ver SmartLists.tsx:60-62).
-function escapeLike(v: string): string {
-  return v.replace(/[%_\\]/g, c => '\\' + c)
-}
-
 export function applyLeadFilters(
   query: ReturnType<typeof supabase['from']>,
   filters: LeadFilters,
@@ -67,8 +61,8 @@ export function applyLeadFilters(
   // telefone e cidade — o mesmo texto pode ser o único dado que o usuário
   // lembra de um lead.
   if (filters.search.trim()) {
-    const term = escapeLike(filters.search.trim())
-    q = q.or(`name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%,city.ilike.%${term}%`)
+    const term = buildOrIlikeTerm(filters.search.trim())
+    q = q.or(`name.ilike.${term},email.ilike.${term},phone.ilike.${term},city.ilike.${term}`)
   }
   if (filters.statusFilter !== 'all') q = q.eq('status', filters.statusFilter)
   if (filters.tagFilter) q = q.contains('tags', [filters.tagFilter])

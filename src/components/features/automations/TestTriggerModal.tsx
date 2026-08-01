@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { X, MagnifyingGlass, Play, CheckCircle, XCircle } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
+import { buildOrIlikeTerm } from '@/lib/postgrestEscape'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { ACTION_CONFIG, STATUS_OPTIONS } from '@/pages/Automations'
 import type { DbTrigger, TriggerAction } from '@/types/database'
@@ -45,8 +46,7 @@ export function TestTriggerModal({ trigger, orgId, onClose }: Props) {
     }
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(async () => {
-      const escaped = query.trim().replace(/[%_\\]/g, '\\$&')
-      const q = `%${escaped}%`
+      const q = buildOrIlikeTerm(query.trim())
       const { data, error } = await supabase
         .from('leads')
         .select('id, name, email, phone')

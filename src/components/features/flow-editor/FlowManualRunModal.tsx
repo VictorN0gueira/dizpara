@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { toast } from 'sonner'
 import { MagnifyingGlass, X, Play, Users, User, Warning, CheckCircle } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
+import { buildOrIlikeTerm } from '@/lib/postgrestEscape'
 import type { FlowAutomation, FlowNodeLog } from './types'
 import { validateFlow } from './validateFlow'
 
@@ -49,8 +50,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
 
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true)
-      const escaped = query.trim().replace(/[%_\\]/g, '\\$&')
-      const q = `%${escaped}%`
+      const q = buildOrIlikeTerm(query.trim())
       const { data, error } = await supabase
         .from('leads')
         .select('id, name, email, phone')
