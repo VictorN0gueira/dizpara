@@ -263,27 +263,42 @@ async function processStep(supabase: any, step: {
   // são constraints regulares separadas — group_jid é NULL em toda linha de lead
   // (nunca colide) e lead_id é NULL em toda linha de grupo (idem), então cada
   // upsert só pode enxergar/colidir com linhas do seu próprio tipo.
+  // Fase 26.1 (ALTO): total_recipients nunca era incrementado quando novos
+  // leads elegíveis entravam num step já em andamento — só existe o
+  // decremento (trigger BEFORE DELETE, migration 067/383). .select('id')
+  // no upsert devolve só as linhas REALMENTE inseridas (duplicatas via
+  // ignoreDuplicates são puladas, não retornadas) — incrementa pelo que de
+  // fato entrou, nunca pelo tamanho do array tentado.
+  let newlyInsertedCount = 0
   if (newLeadRecipients.length > 0) {
-    const { error: insertError } = await supabase.from('campaign_recipients').upsert(newLeadRecipients, {
+    const { data: insertedLeads, error: insertError } = await supabase.from('campaign_recipients').upsert(newLeadRecipients, {
       onConflict: 'campaign_id,lead_id,step_id',
       ignoreDuplicates: true,
-    })
+    }).select('id')
     if (insertError) {
       console.error('[advance-sequence] erro ao inserir recipients (lead):', insertError)
       await supabase.from('campaign_steps').update({ status: 'pending', started_at: null }).eq('id', step.id)
       return
     }
+    newlyInsertedCount += insertedLeads?.length ?? 0
   }
   if (newGroupRecipients.length > 0) {
-    const { error: insertGroupError } = await supabase.from('campaign_recipients').upsert(newGroupRecipients, {
+    const { data: insertedGroups, error: insertGroupError } = await supabase.from('campaign_recipients').upsert(newGroupRecipients, {
       onConflict: 'campaign_id,group_jid,step_id',
       ignoreDuplicates: true,
-    })
+    }).select('id')
     if (insertGroupError) {
       console.error('[advance-sequence] erro ao inserir recipients (grupo):', insertGroupError)
       await supabase.from('campaign_steps').update({ status: 'pending', started_at: null }).eq('id', step.id)
       return
     }
+    newlyInsertedCount += insertedGroups?.length ?? 0
+  }
+  if (newlyInsertedCount > 0) {
+    const { error: incErr } = await supabase.rpc('increment_campaign_total_recipients', {
+      p_campaign_id: step.campaign_id, p_org_id: step.org_id, p_delta: newlyInsertedCount,
+    })
+    if (incErr) console.error('[advance-sequence] falha ao incrementar total_recipients:', incErr.message)
   }
 
   const fnName = step.channel === 'email' ? 'send-email' : 'send-whatsapp'

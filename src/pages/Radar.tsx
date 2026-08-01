@@ -669,9 +669,26 @@ export default function RadarPage() {
           .select('id').in('id', ids).eq('org_id', orgId!).eq('radar_status', 'aceito')
         const acceptedIds = (accepted ?? []).map(l => l.id)
         if (acceptedIds.length > 0) {
-          const { error: recipErr } = await supabase.from('campaign_recipients')
-            .insert(acceptedIds.map(lead_id => ({ campaign_id: campaignId, lead_id, status: 'pendente' as const })))
-          if (recipErr && recipErr.code !== '23505') throw recipErr
+          // Fase 26.1 (ALTO): upsert+ignoreDuplicates (não insert simples) —
+          // um INSERT multi-linha sem ON CONFLICT falha o BATCH INTEIRO no
+          // primeiro 23505 (lead já enfileirado antes), então nem os leads
+          // realmente novos entravam. .select('id') devolve só as linhas que
+          // REALMENTE foram inseridas (as duplicadas são silenciosamente
+          // puladas, não retornadas) — total_recipients só cresce pelo que
+          // de fato entrou, nunca pelo tamanho do array tentado.
+          const { data: inserted, error: recipErr } = await supabase.from('campaign_recipients')
+            .upsert(
+              acceptedIds.map(lead_id => ({ campaign_id: campaignId, lead_id, status: 'pendente' as const })),
+              { onConflict: 'campaign_id,lead_id', ignoreDuplicates: true },
+            )
+            .select('id')
+          if (recipErr) throw recipErr
+          if (inserted && inserted.length > 0) {
+            const { error: incErr } = await supabase.rpc('increment_campaign_total_recipients', {
+              p_campaign_id: campaignId, p_org_id: orgId!, p_delta: inserted.length,
+            })
+            if (incErr) console.error('[Radar] falha ao incrementar total_recipients:', incErr.message)
+          }
         }
         return { count: n, ids: acceptedIds }
       }

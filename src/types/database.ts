@@ -1065,6 +1065,11 @@ export interface Database {
         sample_size: number | null
       }>
       whatsapp_group_campaign_stats: FnDef<{ p_instance_id: string }, WhatsappGroupCampaignStats[]>
+      // Fase 26.1 (Ultimate Code Review): incrementa campaigns.total_recipients
+      // de forma atômica — usada quando recipients são inseridos numa campanha
+      // JÁ CRIADA (Radar.tsx "aceitar e enviar"; advance-sequence do lado do
+      // backend usa a mesma RPC via service_role).
+      increment_campaign_total_recipients: FnDef<{ p_campaign_id: string; p_org_id: string; p_delta: number }, void>
     }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
