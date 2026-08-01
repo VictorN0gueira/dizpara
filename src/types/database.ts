@@ -335,6 +335,7 @@ export type RecipientErrorKind =
 
 export interface DbCampaignRecipient {
   id: string
+  org_id: string
   campaign_id: string
   lead_id: string | null
   recipient_type: 'lead' | 'wa_group'

@@ -13,6 +13,8 @@
 // Chamada autenticada pelo app (verify_jwt=true), não é webhook.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { hasPermission } from '../_shared/permissions.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -58,10 +60,24 @@ Deno.serve(async (req) => {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('org_id')
+    .select('org_id, role, permissions')
     .eq('id', user.id)
     .single()
   if (!profile?.org_id) return json({ error: 'Perfil não encontrado' }, 404)
+  if (!['owner', 'admin'].includes(profile.role) || !hasPermission(profile, 'can_access_connections')) {
+    return json({ error: 'Você não tem permissão para buscar links de convite' }, 403)
+  }
+
+  const subGuard = await requireActiveSubscription(supabase, profile.org_id)
+  if (subGuard) return subGuard
+
+  // Rate limit: 1 chamada de inviteCode por grupo/org a cada 10s (achado 15.3).
+  const { data: rateOk } = await supabase.rpc('check_rate_limit', {
+    p_key: `fetch_whatsapp_group_invite:${profile.org_id}`,
+    p_max: 5,
+    p_window_seconds: 10,
+  })
+  if (rateOk === false) return json({ error: 'Aguarde alguns segundos antes de tentar novamente.' }, 429)
 
   // ── Parse body ────────────────────────────────────────────────────────────
   let body: { group_id?: string }

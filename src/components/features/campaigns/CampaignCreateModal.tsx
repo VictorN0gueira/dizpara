@@ -3163,6 +3163,12 @@ export function CampaignCreateModal({
                                   {group.participant_count != null && (
                                     <p className="text-xs text-muted-foreground">
                                       {group.participant_count} participante{group.participant_count !== 1 ? 's' : ''}
+                                      {/* Achado 15.9: participant_count/admins vêm do último sync e podem
+                                          estar defasados — sinaliza quando passou de 48h desde o
+                                          last_synced_at, momento em que a decisão de enviar é tomada. */}
+                                      {Date.now() - new Date(group.last_synced_at).getTime() > 48 * 3_600_000 && (
+                                        <span className="text-amber-600 dark:text-amber-400"> · dados desatualizados</span>
+                                      )}
                                     </p>
                                   )}
                                 </div>

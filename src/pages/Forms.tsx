@@ -613,6 +613,9 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
                 <span className="text-muted-foreground ml-1">conversão</span>
               </div>
             </div>
+            <p className="text-[10px] text-muted-foreground/70">
+              Visitas, envios e conversão consideram só os últimos 90 dias — o total de "envios" no card do formulário é acumulado desde a criação.
+            </p>
             {funnelData.length > 0 && (
               <Suspense fallback={<div className="h-40 flex items-center justify-center"><CircleNotch size={18} className="animate-spin text-muted-foreground/40" /></div>}>
                 <FormFunnelChart data={funnelData} />
@@ -1024,6 +1027,13 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
           return
         }
       }
+    }
+    // Aviso não-bloqueante (achado 15.7): mudar o slug de um formulário que já
+    // recebeu envios quebra QR codes impressos e links de anúncio que apontam
+    // pro slug antigo — a tela já avisa sobre mudança de tipo de campo, mas
+    // nunca avisava sobre isso.
+    if (initial && initial.slug !== cleanSlug && initial.submit_count > 0) {
+      toast.warning(`O link muda de /f/${initial.slug} para /f/${cleanSlug} — QR codes e anúncios já publicados com o link antigo vão parar de funcionar.`)
     }
     // Aviso não-bloqueante: mudar o tipo de um campo que já tem respostas pode
     // deixar dados antigos inconsistentes com o novo tipo — não impede salvar.

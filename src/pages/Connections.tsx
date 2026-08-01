@@ -136,6 +136,14 @@ function EmailSection() {
 
   async function onSubmit(data: SmtpForm) {
     if (editingConfig) {
+      // Achado 15.9: a duplicidade de smtp_user só era checada na criação —
+      // editar uma conta existente podia colidir o usuário/from_email com
+      // outra já salva na mesma org sem nenhum aviso.
+      const userLowerEdit = data.smtp_user.trim().toLowerCase()
+      if (configs?.some(c => c.id !== editingConfig.id && c.smtp_user?.toLowerCase() === userLowerEdit)) {
+        toast.error('Esta conta de email já está conectada nesta organização.')
+        return
+      }
       // UPDATE — senha é opcional; se vazia, mantém a atual
       const updateData: Record<string, unknown> = {
         name: data.name,

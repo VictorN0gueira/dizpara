@@ -1,5 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { EVO_URL, EVO_KEY, validateEvoUrl, syncWhatsappGroupsForInstance } from '../_shared/whatsapp-groups-sync.ts'
+import { hasPermission } from '../_shared/permissions.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -30,12 +32,33 @@ Deno.serve(async (req) => {
   }
   const { data: profile } = await supabase
     .from('profiles')
-    .select('org_id, role')
+    .select('org_id, role, permissions')
     .eq('id', user.id)
     .single()
   if (!profile?.org_id) {
     return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  if (!['owner', 'admin'].includes(profile.role) || !hasPermission(profile, 'can_access_connections')) {
+    return new Response(JSON.stringify({ error: 'Você não tem permissão para sincronizar grupos' }), {
+      status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const subGuard = await requireActiveSubscription(supabase, profile.org_id)
+  if (subGuard) return subGuard
+
+  // Rate limit: getParticipants=true é o endpoint mais caro da Evolution —
+  // no máximo 1 sincronização manual por org a cada 20s (achado 15.3).
+  const { data: rateOk } = await supabase.rpc('check_rate_limit', {
+    p_key: `fetch_whatsapp_groups:${profile.org_id}`,
+    p_max: 1,
+    p_window_seconds: 20,
+  })
+  if (rateOk === false) {
+    return new Response(JSON.stringify({ error: 'Aguarde alguns segundos antes de sincronizar novamente.' }), {
+      status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
 

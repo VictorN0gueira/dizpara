@@ -199,16 +199,30 @@ export async function syncWhatsappGroupsForInstance(
   const syncedCount = upserted?.length ?? rows.length
 
   // Remove grupos que deixaram de existir (bot removido, grupo excluído).
-  // fetchAllGroups retorna o catálogo completo da instância numa chamada só
-  // (sem paginação), então qualquer group_jid existente no banco que não veio
-  // nesta resposta realmente não existe mais para esta instância.
-  // campaign_recipients guarda group_jid/group_name direto (sem FK pra
-  // whatsapp_groups — migration 270), então excluir aqui não afeta histórico.
+  // fetchAllGroups DEVERIA retornar o catálogo completo da instância numa
+  // chamada só — mas o store do Baileys (por trás da Evolution API) hidrata
+  // INCREMENTALMENTE depois de uma reconexão. Um sync disparado ~30s após
+  // reconectar pode trazer 12 de 80 grupos reais — sem essa proteção, os 68
+  // "faltantes" (que ainda existem de verdade) eram tratados como removidos
+  // e apagados em cascata, destruindo is_favorite/invite_code/admins/
+  // description permanentemente (achado 15.1 da auditoria).
   const freshJids = new Set(rows.map(r => r.group_jid))
   const { data: existingGroups } = await supabase
     .from('whatsapp_groups')
     .select('group_jid')
     .eq('instance_id', instanceId)
+  const existingCount = existingGroups?.length ?? 0
+
+  // Sinal de sync parcial: a resposta trouxe menos da metade do que já
+  // tínhamos persistido. Não é confiável tratar a diferença como "removida"
+  // — pula a limpeza desta rodada inteira (os grupos recém-recebidos ainda
+  // são upsertados normalmente acima; só a REMOÇÃO fica suspensa).
+  const PARTIAL_SYNC_RATIO = 0.5
+  if (existingCount > 0 && rows.length < existingCount * PARTIAL_SYNC_RATIO) {
+    console.warn(`[whatsapp-groups-sync] org=${orgId} instance=${instanceName} resposta com ${rows.length} grupo(s) contra ${existingCount} já persistido(s) — suspeita de sync parcial do Baileys, pulando remoção de obsoletos nesta rodada`)
+    return { synced: syncedCount, removed: 0 }
+  }
+
   const staleJids = (existingGroups ?? [])
     .map((g: { group_jid: string }) => g.group_jid)
     .filter((jid: string) => !freshJids.has(jid))

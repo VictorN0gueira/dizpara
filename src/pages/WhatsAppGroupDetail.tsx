@@ -82,9 +82,14 @@ export default function WhatsAppGroupDetailPage() {
     queryFn: async () => {
       const from = page * PAGE_SIZE
       const to = from + PAGE_SIZE - 1
+      // Achado 15.9: group_jid é um identificador GLOBAL do WhatsApp (não
+      // por org) — filtrar só por ele dependia inteiramente da RLS de
+      // campaign_recipients pra isolar orgs. Filtro explícito de org_id
+      // aqui é defesa em profundidade, não a única barreira.
       const { data, error, count } = await supabase
         .from('campaign_recipients')
         .select('*, campaigns(id, name, status)', { count: 'exact' })
+        .eq('org_id', org!.id)
         .eq('group_jid', group!.group_jid)
         .eq('recipient_type', 'wa_group')
         .order('sent_at', { ascending: false, nullsFirst: false })
@@ -92,7 +97,7 @@ export default function WhatsAppGroupDetailPage() {
       if (error) throw error
       return { rows: (data ?? []) as unknown as RecipientWithCampaign[], count: count ?? 0 }
     },
-    enabled: !!group?.group_jid,
+    enabled: !!group?.group_jid && !!org?.id,
   })
   const recipientRows = campaignsData?.rows ?? []
   const totalCount = campaignsData?.count ?? 0
@@ -345,6 +350,16 @@ export default function WhatsAppGroupDetailPage() {
                 <p className="text-sm text-foreground truncate flex-1">{inviteUrlToShow}</p>
                 <Button variant="outline" size="sm" className="h-7 px-2 gap-1" onClick={() => copyInviteUrl(inviteUrlToShow)}>
                   <Copy size={13} /> Copiar
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 gap-1"
+                  onClick={() => inviteMutation.mutate()}
+                  disabled={inviteMutation.isPending}
+                  title="Buscar o link atual direto no WhatsApp — útil se o link foi resetado por um admin do grupo"
+                >
+                  <LinkSimple size={13} /> {inviteMutation.isPending ? 'Buscando...' : 'Regenerar'}
                 </Button>
               </div>
             ) : (

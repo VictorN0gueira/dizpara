@@ -118,7 +118,19 @@ Deno.serve(async (req) => {
   // o encodeURIComponent é aplicado individualmente em cada fetch(...) que
   // monta uma URL, não na variável em si.
   const instanceName = inst.instance_name
-  const evoUrl = validateEvoUrl(inst.evolution_url || EVO_URL)
+  let evoUrl: string
+  try {
+    evoUrl = validateEvoUrl(inst.evolution_url || EVO_URL)
+  } catch (e) {
+    // Achado 15.5: fora do try/catch principal (que só começa mais abaixo),
+    // essa exceção virava 500 em text/plain — e o frontend (Connections.tsx)
+    // faz res.json() incondicional, gerando um SyntaxError confuso pro
+    // usuário em vez do erro real.
+    const msg = e instanceof Error ? e.message : String(e)
+    return new Response(JSON.stringify({ error: msg }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
   const apiKey = inst.evolution_key || EVO_KEY
 
   // Fase 6.2.1 do plano Anti-ban v3: freio server-side pra restart/logout —

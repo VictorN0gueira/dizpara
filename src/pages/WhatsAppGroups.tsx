@@ -309,6 +309,15 @@ export default function WhatsAppGroupsPage() {
     return () => { supabase.removeChannel(channel) }
   }, [org?.id, activeInstanceId, qc])
 
+  // Achado 15.8: um grupo "somente admins" (is_announce) ainda pode ser
+  // postado pelo chip conectado SE ele for admin desse grupo específico —
+  // o filtro antigo usava só is_announce e escondia grupos válidos (chip é
+  // admin) e deixava passar grupos inválidos (chip não é admin, mas o grupo
+  // não é announce). Mesma lógica já usada em CampaignCreateModal.tsx.
+  const connectedPhone = instances.find(i => i.id === activeInstanceId)?.phone_number
+  const canPostToGroup = (g: DbWhatsappGroup) =>
+    !g.is_announce || (!!connectedPhone && g.admins.some(a => a.jid.split('@')[0] === connectedPhone))
+
   // Busca → filtro rápido → ordenação, tudo client-side (dados já carregados).
   const filteredSorted = useMemo(() => {
     let list = groups
@@ -317,7 +326,7 @@ export default function WhatsAppGroupsPage() {
 
     switch (quickFilter) {
       case 'favoritos': list = list.filter(g => g.is_favorite); break
-      case 'posso_postar': list = list.filter(g => !g.is_announce); break
+      case 'posso_postar': list = list.filter(canPostToGroup); break
       case 'com_campanhas': list = list.filter(g => (statsByJid.get(g.group_jid)?.campaign_count ?? 0) > 0); break
       case 'sem_campanhas': list = list.filter(g => (statsByJid.get(g.group_jid)?.campaign_count ?? 0) === 0); break
     }
@@ -346,7 +355,7 @@ export default function WhatsAppGroupsPage() {
         })
     }
     return sorted
-  }, [groups, search, quickFilter, sortBy, statsByJid])
+  }, [groups, search, quickFilter, sortBy, statsByJid, connectedPhone])
 
   const totalPages = Math.max(1, Math.ceil(filteredSorted.length / PAGE_SIZE))
   // Deriva a página válida durante o render (não só via efeito) — cobre também
