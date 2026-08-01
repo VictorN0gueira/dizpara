@@ -155,6 +155,15 @@ export type IfOperator =
   | 'is_empty'
   | 'is_not_empty'
 
+// Fase 25.3 (Ultimate Code Review — ALTO): fonte única — FlowConfigPanel.tsx
+// permitia configurar até 5 cases, mas SwitchNode.tsx só renderizava (e só
+// dava Handle pra conectar edge) os 4 primeiros. O 5º case existia nos
+// dados, evaluateSwitchNode (flow-processor/index.ts) o resolvia
+// corretamente em runtime, mas sem handle no canvas nenhuma edge podia
+// sair dele — o ramo inteiro desaparecia sem log, o run terminava
+// 'success' silenciosamente sem executar nada daquele segmento.
+export const MAX_SWITCH_CASES = 5
+
 export interface SwitchNodeData {
   label: string
   field: string

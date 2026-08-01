@@ -84,6 +84,33 @@ const TOOL_MAX_RETRIES = 3
 const TOOL_RETRY_DELAYS_MS = [1000, 2000, 4000]
 const TOOL_RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504])
 
+// Fase 25.1 (Ultimate Code Review — ALTO): o timeout do nó ai_agent
+// (timeout_sec, ver `signal` em callAiProvider) só era passado pra
+// fetchAiProviderWithRetry — executeHttpTool/executeMcpTool/
+// executeKnowledgeBaseTool criam seus próprios AbortControllers/timeouts
+// internos, surdos ao deadline do nó. Um nó com timeout_sec:30 e 3
+// http_tools de 30s cada, cada uma com seu próprio retry (até 4 tentativas
+// + backoff), somava ~381s de orçamento REAL — 10x o declarado. Estourava
+// o wall-clock da Edge Function, o isolate morria e o run ficava presa em
+// 'running' pra sempre (finalizeRun nunca rodava).
+//
+// Fix: corrida contra o signal externo — se o deadline do nó estourar
+// enquanto uma tool está em voo, o CALLER para de esperar imediatamente
+// (a promise interna da tool pode continuar rodando em segundo plano até
+// seu próprio timeout menor, mas isso não bloqueia mais o nó além do
+// timeout_sec configurado).
+export function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v) },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
+    )
+  })
+}
+
 async function executeHttpTool(tool: HttpToolNode, toolArgs: Record<string, unknown>): Promise<string> {
   const p = tool.payload
   const rawUrl = p.url ?? ''
@@ -222,6 +249,10 @@ export async function loadAiHistory(
   maxTurns: number,
 ): Promise<AiMessage[]> {
   if (!leadId) return []
+  // Fase 25.4: ordenar só por created_at empata sempre dentro da mesma dupla
+  // user+assistant (mesmo INSERT, mesma transação → mesmo now()) — seq é uma
+  // bigserial estritamente monotônica, preserva a ordem real de inserção
+  // mesmo com created_at idêntico (ver migration 412).
   const { data } = await supabase
     .from('ai_agent_messages')
     .select('role, content')
@@ -229,7 +260,7 @@ export async function loadAiHistory(
     .eq('flow_id', flowId)
     .eq('node_id', nodeId)
     .eq('lead_id', leadId)
-    .order('created_at', { ascending: false })
+    .order('seq', { ascending: false })
     .limit(maxTurns * 2)
   if (!data) return []
   return (data as AiMessage[]).reverse()
@@ -262,7 +293,7 @@ export async function saveAiHistory(
     .eq('flow_id', flowId)
     .eq('node_id', nodeId)
     .eq('lead_id', leadId)
-    .order('created_at', { ascending: true })
+    .order('seq', { ascending: true })
 
   const maxRows = windowSize * 2
   if (allIds && allIds.length > maxRows) {
@@ -604,10 +635,10 @@ export async function callAiProvider(opts: {
           ? matchedTool.type === 'calculator_tool'
             ? await executeCalculatorTool(matchedTool, args)
             : matchedTool.type === 'knowledge_base_tool'
-              ? await executeKnowledgeBaseTool(matchedTool, args, supabase, orgId)
+              ? await raceWithSignal(executeKnowledgeBaseTool(matchedTool, args, supabase, orgId), signal)
               : matchedTool.type === 'mcp_tool'
-                ? await executeMcpTool(matchedTool, args, supabase, orgId)
-                : await executeHttpTool(matchedTool, args)
+                ? await raceWithSignal(executeMcpTool(matchedTool, args, supabase, orgId), signal)
+                : await raceWithSignal(executeHttpTool(matchedTool, args), signal)
           : JSON.stringify({ error: `Ferramenta '${tc.function.name}' não encontrada` })
         toolResultMsgs.push({ role: 'tool', tool_call_id: tc.id, content: toolResult })
       }
@@ -685,10 +716,10 @@ export async function callAiProvider(opts: {
             ? matchedTool.type === 'calculator_tool'
               ? await executeCalculatorTool(matchedTool, args)
               : matchedTool.type === 'knowledge_base_tool'
-                ? await executeKnowledgeBaseTool(matchedTool, args, supabase, orgId)
+                ? await raceWithSignal(executeKnowledgeBaseTool(matchedTool, args, supabase, orgId), signal)
                 : matchedTool.type === 'mcp_tool'
-                  ? await executeMcpTool(matchedTool, args, supabase, orgId)
-                  : await executeHttpTool(matchedTool, args)
+                  ? await raceWithSignal(executeMcpTool(matchedTool, args, supabase, orgId), signal)
+                  : await raceWithSignal(executeHttpTool(matchedTool, args), signal)
             : JSON.stringify({ error: `Ferramenta '${tuBlock.name!}' não encontrada` })
           return { type: 'tool_result', tool_use_id: tuBlock.id!, content: toolResult }
         })
@@ -774,10 +805,10 @@ export async function callAiProvider(opts: {
             ? matchedTool.type === 'calculator_tool'
               ? await executeCalculatorTool(matchedTool, fc.args ?? {})
               : matchedTool.type === 'knowledge_base_tool'
-                ? await executeKnowledgeBaseTool(matchedTool, fc.args ?? {}, supabase, orgId)
+                ? await raceWithSignal(executeKnowledgeBaseTool(matchedTool, fc.args ?? {}, supabase, orgId), signal)
                 : matchedTool.type === 'mcp_tool'
-                  ? await executeMcpTool(matchedTool, fc.args ?? {}, supabase, orgId)
-                  : await executeHttpTool(matchedTool, fc.args ?? {})
+                  ? await raceWithSignal(executeMcpTool(matchedTool, fc.args ?? {}, supabase, orgId), signal)
+                  : await raceWithSignal(executeHttpTool(matchedTool, fc.args ?? {}), signal)
             : JSON.stringify({ error: `Ferramenta '${fc.name}' não encontrada` })
           return { functionResponse: { name: fc.name, response: { content: toolResult } } }
         })

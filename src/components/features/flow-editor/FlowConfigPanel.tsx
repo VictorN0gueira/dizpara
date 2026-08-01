@@ -30,6 +30,7 @@ import {
   LEAD_STATUSES,
   HTTP_METHODS,
   FLOW_VARS,
+  MAX_SWITCH_CASES,
 } from './types'
 import { getNodeIssues } from './nodeValidation'
 import { ALIAS_ELIGIBLE_TYPES } from './nodeDefaults'
@@ -1799,8 +1800,6 @@ type SwitchPanelProps = {
   data: import('./types').SwitchNodeData
   patch: (partial: Partial<FlowNode['data']>) => void
 }
-
-const MAX_SWITCH_CASES = 5
 
 function SwitchPanel({ data, patch }: SwitchPanelProps) {
   const cases = data.cases ?? []

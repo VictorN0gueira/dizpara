@@ -424,13 +424,23 @@ Deno.serve(async (req: Request) => {
       }
 
       // Contexto de tokens {no:alias.campo} para nós a montante: reaproveita o último
-      // run bem-sucedido do fluxo, se existir. Sem run ainda: array vazio, tokens {no:...}
-      // referenciando nós a montante ficam literais no resultado (mesmo comportamento
-      // de resolveTokens para alias sem log disponível, já coberto na Fase 3).
+      // run bem-sucedido do fluxo PARA ESTE MESMO LEAD, se existir. Sem run ainda:
+      // array vazio, tokens {no:...} referenciando nós a montante ficam literais no
+      // resultado (mesmo comportamento de resolveTokens para alias sem log
+      // disponível, já coberto na Fase 3).
+      //
+      // Fase 25.2 (Ultimate Code Review — ALTO): antes não filtrava por lead_id —
+      // testar um nó pro Lead B podia reaproveitar o nodes_log do último run bem-
+      // sucedido do fluxo pra QUALQUER lead (ex.: Lead A). Um nó a jusante que
+      // referencia {no:agente.resposta} resolvia com dado do Lead A durante o
+      // "teste" do Lead B — e como resource='http' sempre executa de verdade
+      // (mesmo em teste, ver actionDryRun.ts), esse dado podia ser enviado a um
+      // endpoint de terceiro sem relação nenhuma com o lead sendo testado.
       const { data: lastRun } = await supabase
         .from('flow_automation_runs')
         .select('nodes_log')
         .eq('flow_id', flow_id)
+        .eq('lead_id', lead_id)
         .eq('status', 'success')
         .order('started_at', { ascending: false })
         .limit(1)
@@ -445,7 +455,7 @@ Deno.serve(async (req: Request) => {
         if (nodeType === 'action') {
           await executeActionNode(supabase, targetNode, testNodes, testLead, testFlow.org_id, flow_id, testNodesLog, testNodeStart, true)
         } else if (nodeType === 'ai_agent') {
-          await executeAiAgentNode(supabase, targetNode, testNodes, testEdges, testLead, testFlow.org_id, flow_id, testNodesLog, testNodeStart)
+          await executeAiAgentNode(supabase, targetNode, testNodes, testEdges, testLead, testFlow.org_id, flow_id, testNodesLog, testNodeStart, true)
         } else if (nodeType === 'logic_if') {
           const field = String(targetNode.data.field ?? '')
           const branch = evaluateIfNode(targetNode, testLead) ? 'yes' : 'no'
@@ -1281,6 +1291,7 @@ async function executeAiAgentNode(
   flowId: string,
   nodesLog: NodeLog[],
   nodeStart: number,
+  isTest = false,
 ) {
   const d = node.data
   const payload = (d.payload ?? {}) as Record<string, unknown>
@@ -1400,8 +1411,11 @@ async function executeAiAgentNode(
       throw new Error(`${provider} retornou resposta vazia`)
     }
 
-    // Save history only when enabled
-    if (useHistory) {
+    // Save history only when enabled — nunca em modo teste (Fase 25.2): um
+    // "Testar nó" não pode poluir a memória REAL do lead com um turno
+    // sintético que ele nunca disse de verdade, contaminando conversas
+    // futuras de produção com esse mesmo lead.
+    if (useHistory && !isTest) {
       await saveAiHistory(supabase, orgId, flowId, node.id, lead.id ?? null, userMessage, aiResult.text, aiResult.tokens, maxHistoryTurns)
     }
 

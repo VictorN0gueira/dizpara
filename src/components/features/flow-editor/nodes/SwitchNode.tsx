@@ -1,6 +1,6 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { ArrowsSplit } from '@phosphor-icons/react'
-import type { SwitchNodeData } from '../types'
+import { MAX_SWITCH_CASES, type SwitchNodeData } from '../types'
 import { NodeRunOverlay } from './NodeRunOverlay'
 import { NodeIssuesBadge } from './NodeIssuesBadge'
 import { useFlowRun } from '../FlowRunContext'
@@ -16,7 +16,9 @@ export function SwitchNode({ id, data, selected }: NodeProps) {
   const { nodeStatuses } = useFlowRun()
   const runStatus = nodeStatuses[id]
 
-  const visibleCases = cases.slice(0, 4)
+  // Fase 25.3: tinha que renderizar (e dar Handle a) TODOS os cases que o
+  // painel permite configurar — MAX_SWITCH_CASES é a fonte única.
+  const visibleCases = cases.slice(0, MAX_SWITCH_CASES)
   const totalHandles = visibleCases.length + 1
 
   return (
@@ -79,9 +81,9 @@ export function SwitchNode({ id, data, selected }: NodeProps) {
             {c.label || c.value}
           </span>
         ))}
-        {cases.length > 4 && (
+        {cases.length > MAX_SWITCH_CASES && (
           <span className="text-[10px] text-slate-400 dark:text-slate-500 self-center">
-            +{cases.length - 4}…
+            +{cases.length - MAX_SWITCH_CASES}…
           </span>
         )}
         <span
