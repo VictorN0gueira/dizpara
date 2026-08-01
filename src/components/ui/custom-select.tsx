@@ -73,7 +73,7 @@ export function CustomSelect({
                 key={opt.value}
                 value={opt.value}
                 className={cn(
-                  'relative flex w-full cursor-pointer select-none items-center rounded-lg outline-none',
+                  'group relative flex w-full cursor-pointer select-none items-center rounded-lg outline-none',
                   'transition-colors',
                   isSm ? 'px-3 py-2 text-xs' : 'px-3 py-2.5 text-sm',
                   'data-[state=checked]:bg-brand-navy data-[state=checked]:text-white',
@@ -84,7 +84,7 @@ export function CustomSelect({
                 <span className="flex flex-col flex-1 min-w-0">
                   <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
                   {opt.sublabel && (
-                    <span className="text-[11px] text-muted-foreground data-[state=checked]:text-white/70 font-normal truncate">
+                    <span className="text-[11px] text-muted-foreground group-data-[state=checked]:text-white/70 font-normal truncate">
                       {opt.sublabel}
                     </span>
                   )}
