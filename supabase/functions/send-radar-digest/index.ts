@@ -96,6 +96,14 @@ Deno.serve(async (req) => {
   const errors: string[] = []
 
   async function processOrg(org: { id: string; name: string | null }): Promise<void> {
+    // Fase 14 da auditoria (achado 14.9): sem essa checagem, uma org com
+    // assinatura suspensa/cancelada continuava recebendo o resumo semanal do
+    // Radar — nem faz sentido (o Radar dela já não varre nada, ver freio 1
+    // de run-radar-scans) e é o tipo de email que incomoda um cliente que já
+    // saiu.
+    const { data: subStatus } = await supabase.rpc('check_subscription_active', { p_org_id: org.id })
+    if (subStatus !== 'ok') return
+
     const { data: owner } = await supabase
       .from('profiles')
       .select('id, name')

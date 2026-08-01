@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { resolvePhotoUrl } from '../_shared/place-photo.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -59,67 +60,9 @@ async function sha256hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
-// Assinatura de 10 anos (em segundos) pra URL de foto — ver comentário abaixo
-// sobre por que o bucket é privado mas a URL continua "efetivamente pública"
-// pela vida útil do lead.
-const PHOTO_SIGNED_URL_TTL_SECONDS = 315_360_000
-
-// Resolve photo_reference → URL permanente no Supabase Storage.
-// As URLs do Google CDN (lh3.googleusercontent.com) expiram em horas.
-// Estratégia: baixar a imagem e fazer upload no bucket lead-photos.
-//
-// Fase 5.4 da auditoria de veracidade/LGPD (2026-07-30): o bucket era
-// PÚBLICO — qualquer um com a URL (nome de arquivo derivado do
-// photo_reference do Google, não um segredo) acessava a foto de QUALQUER
-// lead de QUALQUER organização, contradizendo a afirmação de isolamento por
-// org da Privacidade.tsx. Agora: (1) o caminho no bucket é escopado por
-// orgId; (2) o bucket ficou privado (migration 344); (3) em vez de
-// getPublicUrl(), gera uma URL ASSINADA de longuíssima duração — o titular
-// da foto é um ESTABELECIMENTO (dado já público no Google Maps, não uma
-// pessoa física), então o risco de uma URL "efetivamente permanente" é baixo,
-// e evita ter que trocar como os 8 pontos do frontend que hoje usam
-// `lead.photo_url` como um <img src> direto (nenhum precisou mudar).
-async function resolvePhotoUrl(
-  photoRef: string,
-  mapsKey: string,
-  svcClient: ReturnType<typeof createClient>,
-  orgId: string,
-): Promise<string | null> {
-  const photoApiUrl = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photoreference=${encodeURIComponent(photoRef)}&key=${mapsKey}`
-  try {
-    const res = await fetch(photoApiUrl, { redirect: 'follow' })
-    if (!res.ok) return null
-
-    const contentType = res.headers.get('content-type') ?? 'image/jpeg'
-    const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg'
-    const fileName = `${photoRef.replace(/[^a-zA-Z0-9_-]/g, '').substring(0, 60)}.${ext}`
-    const path = `${orgId}/${fileName}`
-
-    const imageBytes = await res.arrayBuffer()
-    if (imageBytes.byteLength === 0) return null
-
-    const { error: uploadErr } = await svcClient.storage
-      .from('lead-photos')
-      .upload(path, imageBytes, { contentType, upsert: true })
-
-    if (uploadErr) return null
-
-    const { data: signedData, error: signErr } = await svcClient.storage
-      .from('lead-photos')
-      .createSignedUrl(path, PHOTO_SIGNED_URL_TTL_SECONDS)
-
-    if (signErr || !signedData?.signedUrl) return null
-
-    // createSignedUrl() do SDK, como getPublicUrl(), constrói a URL a partir
-    // do SUPABASE_URL do client — aqui é a URL INTERNA (kong:8000). Extrai só
-    // o path+query (a partir de "/storage/") e prefixa com o domínio público.
-    const publicBase = (Deno.env.get('SUPABASE_PUBLIC_URL') ?? SUPABASE_URL_ENV).replace(/\/$/, '')
-    const pathAndQuery = signedData.signedUrl.replace(/^https?:\/\/[^/]+/, '')
-    return `${publicBase}${pathAndQuery}`
-  } catch {
-    return null
-  }
-}
+// resolvePhotoUrl extraída pra _shared/place-photo.ts na Fase 14 da auditoria
+// (achado 14.3) — resolve-lead-photos precisa da mesma lógica pra baixar a
+// foto sob demanda, no accept, não na varredura.
 
 // Extrai cidade/estado dos address_components do Place Details.
 // Fallback: faz parse do formatted_address (ex: "...Recife - PE, 52050-500, Brasil").
@@ -198,32 +141,69 @@ const FETCH_DETAILS_BATCH = 25
 async function fetchDetails(
   places: PlaceBasic[],
   mapsKey: string,
-  svcClient: ReturnType<typeof createClient>,
+  // any: mesmo motivo do svcClient de getPlacesWithCache acima — place_details_cache
+  // não está no generic Database do client, e o tipo estrito resolve pra `never`.
+  // deno-lint-ignore no-explicit-any
+  svcClient: any,
   orgId: string,
+  // Fase 14 da auditoria (achado 14.3, decisão do usuário): "foto sob
+  // demanda" — no modo Radar, a foto só é baixada/enviada pro Storage quando
+  // o cliente ACEITA a oportunidade (resolve-lead-photos), não em toda
+  // varredura. Aqui só captura QUAL é a referência da foto (photo_reference),
+  // sem chamar a Photo API nem tocar o Storage — sem custo de download,
+  // sem storage ocupado por leads que nunca serão aceitos.
+  deferPhoto: boolean,
 ): Promise<PlaceFull[]> {
   const all: PlaceFull[] = []
   for (let i = 0; i < places.length; i += FETCH_DETAILS_BATCH) {
     const chunk = places.slice(i, i + FETCH_DETAILS_BATCH)
     const results = await Promise.allSettled(
       chunk.map(async (p) => {
-        const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
-        url.searchParams.set('place_id', p.place_id)
-        url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos,address_components')
-        url.searchParams.set('key', mapsKey)
-        url.searchParams.set('language', 'pt-BR')
+        // Fase 14 da auditoria (achado 14.4): cache global de Place Details
+        // por place_id, TTL 30d — telefone/site/fotos de um estabelecimento
+        // raramente mudam de um dia pro outro, então não paga a Details API
+        // de novo pro mesmo place_id dentro dessa janela (compartilhado entre
+        // orgs, igual à decisão do achado 14.2 pra Text Search).
+        const { data: cachedDetail } = await svcClient
+          .from('place_details_cache')
+          .select('details, cached_at')
+          .eq('place_id', p.place_id)
+          .maybeSingle()
 
-        const [detailRes, photoUrl] = await Promise.all([
-          fetch(url).then(r => r.json()),
-          p.photo_reference ? resolvePhotoUrl(p.photo_reference, mapsKey, svcClient, orgId) : Promise.resolve(null),
-        ])
+        const cacheAgeDays = cachedDetail
+          ? (Date.now() - new Date(cachedDetail.cached_at).getTime()) / 86_400_000
+          : Infinity
 
-        const detail = detailRes.result ?? {}
+        // deno-lint-ignore no-explicit-any
+        let detail: any
+        if (cachedDetail && cacheAgeDays < CACHE_TTL_DAYS) {
+          detail = cachedDetail.details
+        } else {
+          const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
+          url.searchParams.set('place_id', p.place_id)
+          url.searchParams.set('fields', 'formatted_phone_number,website,international_phone_number,photos,address_components')
+          url.searchParams.set('key', mapsKey)
+          url.searchParams.set('language', 'pt-BR')
+
+          const detailRes = await fetch(url).then(r => r.json())
+          detail = detailRes.result ?? {}
+
+          const { error: cacheWriteErr } = await svcClient.from('place_details_cache').upsert(
+            { place_id: p.place_id, details: detail, cached_at: new Date().toISOString() },
+            { onConflict: 'place_id' },
+          )
+          if (cacheWriteErr) console.warn('[collect-leads] place details cache write error:', cacheWriteErr.message)
+        }
+
         const fallbackRef = detail.photos?.[0]?.photo_reference
-        const resolvedPhoto = photoUrl ?? (fallbackRef ? await resolvePhotoUrl(fallbackRef, mapsKey, svcClient, orgId) : null)
+        const finalPhotoRef: string | undefined = p.photo_reference ?? fallbackRef ?? undefined
+        const resolvedPhoto = (!deferPhoto && finalPhotoRef)
+          ? await resolvePhotoUrl(finalPhotoRef, mapsKey, svcClient, orgId, Deno.env.get('SUPABASE_PUBLIC_URL') ?? SUPABASE_URL_ENV)
+          : null
 
         const { city, state } = extractCityState(detail.address_components, p.formatted_address)
 
-        return { ...p, ...detail, photo_url: resolvedPhoto, city, state } as PlaceFull
+        return { ...p, ...detail, photo_url: resolvedPhoto, photo_reference: finalPhotoRef, city, state } as PlaceFull
       }),
     )
     all.push(...results
@@ -248,7 +228,28 @@ const LARGE_CITIES = new Set([
   'são luís', 'sao luis', 'maceió', 'maceio', 'natal', 'teresina',
 ])
 
-async function geocodeLocation(location: string, mapsKey: string): Promise<GeoInfo | null> {
+// Fase 14 da auditoria (achado 14.4): geocoding é cacheado GLOBALMENTE e sem
+// TTL — o mapeamento cidade↔estado do Brasil não muda, então não há motivo
+// pra pagar a mesma chamada de Geocoding de novo pra "Recife PE" só porque
+// já pagamos essa exata string há 6 meses.
+async function geocodeLocation(
+  location: string,
+  mapsKey: string,
+  // deno-lint-ignore no-explicit-any
+  svcClient: any,
+): Promise<GeoInfo | null> {
+  const locationKey = location.toLowerCase().trim()
+
+  const { data: cached } = await svcClient
+    .from('geocode_cache')
+    .select('city, state, state_short, is_large_city')
+    .eq('location_key', locationKey)
+    .maybeSingle()
+
+  if (cached) {
+    return { city: cached.city, state: cached.state, stateShort: cached.state_short, isLargeCity: cached.is_large_city }
+  }
+
   try {
     const url = new URL('https://maps.googleapis.com/maps/api/geocode/json')
     url.searchParams.set('address', `${location}, Brasil`)
@@ -273,7 +274,14 @@ async function geocodeLocation(location: string, mapsKey: string): Promise<GeoIn
     const isLargeCity = LARGE_CITIES.has(city.toLowerCase().trim()) ||
                         LARGE_CITIES.has(location.toLowerCase().trim())
 
-    return { city, state, stateShort, isLargeCity }
+    const geo: GeoInfo = { city, state, stateShort, isLargeCity }
+    const { error: cacheWriteErr } = await svcClient.from('geocode_cache').upsert(
+      { location_key: locationKey, city, state, state_short: stateShort, is_large_city: isLargeCity },
+      { onConflict: 'location_key' },
+    )
+    if (cacheWriteErr) console.warn('[collect-leads] geocode cache write error:', cacheWriteErr.message)
+
+    return geo
   } catch {
     return null
   }
@@ -296,12 +304,15 @@ async function getPlacesWithCache(
 ): Promise<PlaceLookupResult> {
   const hash = await sha256hex(`${queryText.toLowerCase().trim()}|${(locationText ?? '').toLowerCase().trim()}`)
 
-  // Usa service role para bypassar RLS no cache — os dados são públicos (Google Maps)
-  // e o isolamento de org é garantido pelo filtro org_id na query.
+  // Fase 14 da auditoria (achado 14.2, decisão do usuário): cache GLOBAL
+  // entre orgs — o resultado da Text Search é dado público do Google, então
+  // duas orgs buscando a mesma query+localização compartilham o cache em vez
+  // de cada uma pagar a própria chamada. Migration 398 trocou o UNIQUE de
+  // (org_id, query_hash) pra (query_hash) e travou a tabela pra
+  // service_role-only — sem filtro de org_id aqui de propósito.
   const { data: cached, error: cacheReadErr } = await svcClient
     .from('lead_search_cache')
     .select('place_data, searched_at')
-    .eq('org_id', orgId)
     .eq('query_hash', hash)
     .maybeSingle()
 
@@ -324,7 +335,7 @@ async function getPlacesWithCache(
     }))
     const { error: cacheWriteErr } = await svcClient.from('lead_search_cache').upsert(
       { org_id: orgId, query_hash: hash, query_text: queryText, location_text: locationText ?? null, place_data: placeData, searched_at: new Date().toISOString() },
-      { onConflict: 'org_id,query_hash' },
+      { onConflict: 'query_hash' },
     )
     if (cacheWriteErr) console.warn('[collect-leads] cache write error:', cacheWriteErr.message)
   }
@@ -462,7 +473,11 @@ Deno.serve(async (req) => {
   // consumido — evita "cota presa para sempre". A regra do dono é preservada:
   // o que foi de fato consumido (inseridos + duplicados, pois a API foi chamada)
   // NÃO é devolvido; só o saldo nunca usado volta.
-  let refundClient: ReturnType<typeof createClient> | null = null
+  // any: mesmo motivo do svcClient em getPlacesWithCache/fetchDetails acima —
+  // ReturnType<typeof createClient> resolve pra um generic incompatível com o
+  // client de fato criado (esm.sh não fixa a versão exata do supabase-js).
+  // deno-lint-ignore no-explicit-any
+  let refundClient: any = null
   let refundOrgId: string | null = null
   let refundFromPlan = 0
   let refundFromExtras = 0
@@ -706,7 +721,7 @@ Deno.serve(async (req) => {
 
     // Geocode só vale para busca single (alimenta a expansão por zona)
     const geoPromise = (!isMulti && body.location)
-      ? geocodeLocation(body.location, mapsKey)
+      ? geocodeLocation(body.location, mapsKey, serviceClient)
       : Promise.resolve(null)
 
     // Entradas iniciais — produto cartesiano nichos × cidades
@@ -790,6 +805,15 @@ Deno.serve(async (req) => {
       const trueNew = unseen.filter(p => !existingIds.has(p.place_id))
       totalSkipped += unseen.length - trueNew.length
 
+      // Fase 14 da auditoria (achado 14.5): a Text Search já devolve
+      // business_status de graça — negócio permanentemente/temporariamente
+      // fechado nunca vira lead viável, então filtra ANTES de pagar a
+      // Details API + a Photo API por ele. Ainda conta como "skipped" (a
+      // busca já custou), só não gasta MAIS dinheiro enriquecendo um
+      // estabelecimento morto.
+      const trueNewOpen = trueNew.filter(p => p.business_status !== 'CLOSED_PERMANENTLY' && p.business_status !== 'CLOSED_TEMPORARILY')
+      totalSkipped += trueNew.length - trueNewOpen.length
+
       // Em modo multi: distribui a cota proporcionalmente pelas entradas restantes
       // para que o primeiro nicho não monopolize todos os slots.
       // Ex: 50 resultados, 2 nichos → cada um tem direito a ~25 slots.
@@ -798,14 +822,14 @@ Deno.serve(async (req) => {
       const entriesLeft = (isMulti && i < initialEntries.length) ? initialEntries.length - i : 1
       const slotForEntry = Math.ceil(remaining / entriesLeft)
       const searchQuery = entry.queryText.charAt(0).toUpperCase() + entry.queryText.slice(1)
-      newPlacesToInsert.push(...trueNew.slice(0, slotForEntry).map(p => ({ ...p, searchQuery })))
+      newPlacesToInsert.push(...trueNewOpen.slice(0, slotForEntry).map(p => ({ ...p, searchQuery })))
 
       // Modo multi (nicho ou cidade): segue para a próxima entrada — sem expansão, sem break
       if (isMulti) continue
 
       // Modo single: decide se expande para zonas/região
-      const dupRate = unseen.length > 0 ? (unseen.length - trueNew.length) / unseen.length : 0
-      const shouldExpand = dupRate >= 0.7 || (trueNew.length === 0)
+      const dupRate = unseen.length > 0 ? (unseen.length - trueNewOpen.length) / unseen.length : 0
+      const shouldExpand = dupRate >= 0.7 || (trueNewOpen.length === 0)
       const needsMore = newPlacesToInsert.length < maxResults
 
       if ((shouldExpand || needsMore) && !poolBuilt && body.location) {
@@ -822,7 +846,7 @@ Deno.serve(async (req) => {
 
     // ── Fetch details ONLY for new places that will be inserted ───────────────
     const detailedPlaces = newPlacesToInsert.length > 0
-      ? await fetchDetails(newPlacesToInsert, mapsKey, serviceClient, orgId)
+      ? await fetchDetails(newPlacesToInsert, mapsKey, serviceClient, orgId, !!body.radar_monitor_id)
       : []
 
     // Resolve geocoding result (Promise already resolved — no extra HTTP call)
@@ -852,6 +876,11 @@ Deno.serve(async (req) => {
       source_id: p.place_id,
       status: 'novo' as const,
       photo_url: p.photo_url ?? null,
+      // Fase 14 da auditoria (achado 14.3): no modo Radar, photo_url fica
+      // null (foto sob demanda) e a referência crua é guardada aqui —
+      // resolve-lead-photos usa ela pra baixar a foto só quando o cliente
+      // aceitar a oportunidade.
+      photo_reference: p.photo_reference ?? null,
       city: p.city ?? null,
       state: p.state ?? null,
       created_by: callerUserId,
@@ -919,7 +948,20 @@ Deno.serve(async (req) => {
     // porque a chamada ao Google Maps já foi feita (custo). Só libera slot quando o
     // Google retornou MENOS lugares do que o pedido (ex: cidade pequena com poucos
     // resultados). Cap em maxResults para não consumir mais do que foi reservado.
-    const consumedSlots = Math.min(insertedCount + totalSkipped, maxResults)
+    //
+    // Fase 14 da auditoria (achado 14.1, ALTO): em modo Radar (radar_monitor_id
+    // presente), "totalSkipped" na prática são quase sempre as MESMAS
+    // oportunidades já vistas — inclusive as que o cliente RECUSOU (radar_status=
+    // 'arquivado' mantém a linha em `leads`, então `existingIds` acima continua
+    // batendo com o mesmo place_id pra sempre). Cobrar cota por isso a cada
+    // varredura semanal queima cota indefinidamente por leads que o cliente já
+    // disse "não" uma vez, sem nenhum lead novo em troca. Em modo Radar, só
+    // insertedCount (leads GENUINAMENTE novos) consome cota — busca manual
+    // (sem radar_monitor_id) mantém o comportamento original, já que ali não
+    // existe o padrão de rescanear a mesma área/nicho toda semana.
+    const consumedSlots = body.radar_monitor_id
+      ? Math.min(insertedCount, maxResults)
+      : Math.min(insertedCount + totalSkipped, maxResults)
     refundConsumed = consumedSlots // o catch usa isto se algo lançar daqui pra frente
     const unusedSlots = maxResults - consumedSlots
     if (unusedSlots > 0) {

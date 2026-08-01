@@ -66,7 +66,7 @@ Seus dados (leads capturados, conteúdo de campanhas, configurações) permanece
   },
   {
     title: '8. Limitação de Responsabilidade',
-    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas do Meta — ver seção 5 acima para o tratamento específico deste risco; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps.
+    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas do Meta — ver seção 5 acima para o tratamento específico deste risco; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps — em especial, o Google Maps pode continuar listando estabelecimentos que já fecharam ou mudaram de endereço/telefone, e o DizPara reflete a informação como recebida do Google, sem verificação própria de que o negócio ainda está em atividade.
 
 A responsabilidade máxima do DizPara está limitada ao valor pago nos últimos 3 meses de assinatura.`,
   },

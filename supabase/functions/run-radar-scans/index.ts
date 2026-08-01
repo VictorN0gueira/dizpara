@@ -59,7 +59,13 @@ function matchesAutoAccept(lead: ScannedLead, criteria: AutoAcceptCriteria): boo
   if (criteria.require_phone && !lead.phone) return false
   if (criteria.min_rating != null && (lead.rating ?? 0) < criteria.min_rating) return false
   if (criteria.max_reviews != null && (lead.review_count ?? 0) > criteria.max_reviews) return false
-  if (criteria.only_operational && lead.business_status && lead.business_status !== 'OPERATIONAL') return false
+  // Fase 14 da auditoria (achado 14.9, decisão do usuário): antes, business_status
+  // nulo passava pelo filtro como se fosse OPERATIONAL confirmado — o Google
+  // frequentemente omite esse campo até pra negócios abertos, mas também pra
+  // negócios fechados que ele ainda não atualizou. Decisão: nulo passa a ser
+  // tratado como NÃO confirmado — não é auto-aceito, mas nada se perde (a
+  // oportunidade fica 'pendente' na Caixa pra revisão manual).
+  if (criteria.only_operational && lead.business_status !== 'OPERATIONAL') return false
   return true
 }
 
@@ -76,6 +82,13 @@ function previewScore(lead: ScannedLead): number {
 // Cada monitor só fica "due" conforme seu scan_interval_days, então o cron pode
 // rodar com frequência e ir drenando a fila aos poucos.
 const MAX_BATCH = 3
+
+// Fase 14 da auditoria (achado 14.9): quando um monitor pausa por
+// assinatura irregular ou cota esgotada, reagenda em 24h em vez do
+// scan_interval_days inteiro — essas duas condições costumam se resolver em
+// horas/dias (regularizar pagamento, novo ciclo, comprar top-up), não faz
+// sentido esperar até 7+ dias pra checar de novo.
+const PAUSED_RETRY_HOURS = 24
 
 const MONITOR_SELECT = 'id, org_id, query, location, max_per_scan, scan_interval_days, auto_accept, auto_accept_criteria, auto_enroll_campaign_id, auto_tag, monthly_lead_cap, combo_rotation_offset'
 
@@ -120,7 +133,12 @@ async function processMonitor(
   const intervalDays = m.scan_interval_days > 0 ? m.scan_interval_days : 7
   const target = new Date(Date.now() + intervalDays * 86_400_000)
   target.setUTCHours(11, 0, 0, 0) // 08:00 America/Sao_Paulo (UTC-3)
-  const nextScan = target.toISOString()
+  // Fase 14 da auditoria (achado 14.9): `let`, não `const` — os freios de
+  // assinatura/cota abaixo reagendam pra um retry CURTO em vez do intervalo
+  // cheio, senão um monitor pausado por falta de cota só volta a varrer
+  // depois de scan_interval_days (até 7+ dias), mesmo que a cota renove em
+  // 1-2 dias.
+  let nextScan = target.toISOString()
 
   // Declarado fora do try pra ficar acessível no finally, que sempre persiste
   // o offset da rotação de combos (mesmo sem mudança, quando o monitor não
@@ -155,6 +173,9 @@ async function processMonitor(
           link: '/billing',
         })
       }
+      // Fase 14 (achado 14.9): retry em 24h em vez de esperar o intervalo
+      // cheio — assinatura pode ser regularizada em horas, não semanas.
+      nextScan = new Date(Date.now() + PAUSED_RETRY_HOURS * 3_600_000).toISOString()
       return { id: m.id, status: 'paused', reason: `subscription:${subStatus}` }
     }
 
@@ -197,6 +218,10 @@ async function processMonitor(
           link: '/billing#topup',
         })
       }
+      // Fase 14 (achado 14.9): retry em 24h — a cota pode renovar em 1-2
+      // dias (novo ciclo/top-up), não precisa esperar o intervalo cheio do
+      // monitor (até 7+ dias) pra voltar a checar.
+      nextScan = new Date(Date.now() + PAUSED_RETRY_HOURS * 3_600_000).toISOString()
       return { id: m.id, status: 'paused', reason: 'no_quota' }
     }
 

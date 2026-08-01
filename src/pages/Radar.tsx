@@ -596,16 +596,40 @@ export default function RadarPage() {
     setShowForm(true)
   }
 
+  // Fase 14 da auditoria (achado 14.3): foto sob demanda — collect-leads só
+  // gravou photo_reference pras oportunidades do Radar; a foto de verdade só
+  // é baixada AQUI, quando o cliente aceita. Fire-and-forget: não bloqueia o
+  // toast de sucesso do accept, e resolve-lead-photos é idempotente (pula
+  // leads que já têm photo_url), então não tem problema disparar de novo se
+  // o usuário aceitar o mesmo lote via duas abas.
+  async function triggerPhotoResolve(ids: string[]) {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession()
+      const session = sessionData?.session
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+      if (!session || !supabaseUrl) return
+      await fetch(`${supabaseUrl}/functions/v1/resolve-lead-photos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ lead_ids: ids }),
+      })
+    } catch {
+      // Silencioso: a foto é um enriquecimento, não um requisito — o lead já
+      // foi aceito com sucesso independentemente disso.
+    }
+  }
+
   const acceptOpps = useMutation({
     mutationFn: async (ids: string[]) => {
       const { data, error } = await supabase.rpc('radar_accept_opportunity', { p_lead_ids: ids })
       if (error) throw error
-      return Number(data ?? 0)
+      return { count: Number(data ?? 0), ids }
     },
-    onSuccess: (n) => {
+    onSuccess: ({ count: n, ids }) => {
       toast.success(`${n} lead${n !== 1 ? 's' : ''} aceito${n !== 1 ? 's' : ''} — já estão na sua base de leads.`)
       setSelected(new Set())
       qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
+      void triggerPhotoResolve(ids)
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao aceitar'),
   })
@@ -649,13 +673,15 @@ export default function RadarPage() {
             .insert(acceptedIds.map(lead_id => ({ campaign_id: campaignId, lead_id, status: 'pendente' as const })))
           if (recipErr && recipErr.code !== '23505') throw recipErr
         }
+        return { count: n, ids: acceptedIds }
       }
-      return n
+      return { count: n, ids: [] as string[] }
     },
-    onSuccess: (n) => {
+    onSuccess: ({ count: n, ids }) => {
       toast.success(`${n} lead${n !== 1 ? 's' : ''} aceito${n !== 1 ? 's' : ''} e enviado${n !== 1 ? 's' : ''} pra campanha.`)
       setSelected(new Set())
       qc.invalidateQueries({ queryKey: ['radar-opportunities', orgId] })
+      void triggerPhotoResolve(ids)
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao aceitar e enviar'),
   })

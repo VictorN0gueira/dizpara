@@ -115,9 +115,14 @@ export function useLeadEnrichmentActions({
   const [cnpjProgress, setCnpjProgress] = useState<{ done: number; total: number } | null>(null)
 
   async function bulkEnrichCnpj() {
-    const targets = leads.filter(l => selected.has(l.id) && !!l.cnpj)
+    // Fase 14 da auditoria (achado 14.7): sem pular quem já foi enriquecido,
+    // selecionar o mesmo lote 2x (ou incluir leads que o auto-enrich já
+    // processou) chama a API de CNPJ de novo pra nada — company_status só é
+    // preenchido por essa mesma enriquecimento, então sua presença é o sinal
+    // confiável de "já enriquecido".
+    const targets = leads.filter(l => selected.has(l.id) && !!l.cnpj && !l.company_status)
     if (targets.length === 0) {
-      toast.info('Nenhum lead selecionado tem CNPJ cadastrado.')
+      toast.info('Nenhum lead selecionado tem CNPJ pendente de enriquecimento.')
       return
     }
     setCnpjProgress({ done: 0, total: targets.length })

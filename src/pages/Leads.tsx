@@ -953,11 +953,20 @@ export default function LeadsPage() {
       refetchOrg()
       const photoUrls = context?.photoUrls ?? []
       if (photoUrls.length > 0) {
-        const STORAGE_PREFIX = '/storage/v1/object/public/lead-photos/'
+        // Fase 14 da auditoria (achado 14.6): desde a migration 344 o bucket
+        // ficou privado e photo_url passou a ser uma URL ASSINADA
+        // (/storage/v1/object/SIGN/lead-photos/...?token=...), não mais
+        // /object/PUBLIC/. O prefixo antigo nunca batia, `filenames` ficava
+        // sempre vazio e storage.remove() nunca era chamado — toda foto de
+        // lead excluído ficava órfã no bucket pra sempre. Localiza pelo nome
+        // do bucket (indiferente a sign/public) e descarta a query string.
+        const STORAGE_MARKER = '/lead-photos/'
         const filenames = photoUrls
           .map(url => {
-            const idx = url.indexOf(STORAGE_PREFIX)
-            return idx !== -1 ? url.slice(idx + STORAGE_PREFIX.length) : null
+            const idx = url.indexOf(STORAGE_MARKER)
+            if (idx === -1) return null
+            const rest = url.slice(idx + STORAGE_MARKER.length).split('?')[0]
+            return rest || null
           })
           .filter((f): f is string => f !== null && f.length > 0)
         if (filenames.length > 0) {

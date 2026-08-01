@@ -303,6 +303,10 @@ const SECTIONS: Section[] = [
             <Callout type="warning">
               Cada busca consome parte da sua cota mensal de leads. A cota exibida no Dashboard é atualizada em tempo real.
             </Callout>
+
+            <Callout type="warning">
+              Os dados vêm direto do Google Maps e refletem o que o Google tem cadastrado — o DizPara não verifica se o estabelecimento ainda está em atividade. Às vezes o Google mantém na base um negócio que já fechou ou mudou de endereço/telefone; se isso acontecer com algum lead, é só excluí-lo da sua base.
+            </Callout>
           </>
         ),
       },
@@ -394,6 +398,10 @@ const SECTIONS: Section[] = [
 
             <Callout type="info">
               O Radar usa a sua cota mensal de leads: os negócios encontrados já entram contados na cota. Por isso você revisa e decide quais valem a pena trabalhar. Os leads recusados são apenas arquivados.
+            </Callout>
+
+            <Callout type="warning">
+              As oportunidades vêm direto do que o Google Maps tem cadastrado — o DizPara não confirma se o estabelecimento ainda está em atividade. Ocasionalmente o Google mantém na base um negócio que já fechou; se acontecer, é só recusar a oportunidade ou excluir o lead depois de aceito.
             </Callout>
           </>
         ),
