@@ -807,7 +807,16 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
 
           {/* Conteúdo */}
           {rightPanel === 'config' ? (
+            // Fase 26.4 (ALTO): sem key, o React reaproveita a mesma instância
+            // ao trocar de nó selecionado — um campo NÃO-CONTROLADO dentro de
+            // um sub-painel (ex.: API key do LlmModelConfigPanel, lido via
+            // getElementById) mantém o valor DOM antigo do nó anterior. Digitar
+            // a chave OpenAI, clicar no nó Anthropic sem salvar, e clicar em
+            // Salvar postava a chave OpenAI pro provider errado. key força
+            // remount completo (inputs não-controlados voltam ao valor real
+            // do novo nó) a cada troca de seleção.
             <FlowConfigPanel
+              key={selectedNode?.id ?? 'none'}
               selectedNode={selectedNode}
               onChangeData={onNodeDataChange}
               nodes={nodes}

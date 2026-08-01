@@ -1,4 +1,5 @@
 import type { FlowNode, FlowEdge, ActionResource } from './types'
+import { ALIAS_ELIGIBLE_TYPES } from './nodeDefaults'
 
 // ============================================================
 // Validação de campos obrigatórios por tipo de node / resource / operation
@@ -107,6 +108,27 @@ export function getNodeIssues(node: FlowNode, edges: FlowEdge[], nodes: FlowNode
     const modelNode = modelEdge ? nodes.find(n => n.id === modelEdge.source) : undefined
     if (!modelNode || modelNode.type !== 'llm_model') {
       issues.push('Nenhum nó "Modelo de IA" conectado')
+    }
+  }
+
+  // Fase 26.5 (ALTO): generateNodeAlias só garante unicidade no MOMENTO da
+  // criação — nada impedia apagar o apelido depois (o token {no:agente.x}
+  // que outro nó já usa vira literal no texto enviado ao lead, sem
+  // pendência visível) ou renomear pra um apelido já usado por outro nó
+  // (todos os tokens que referenciam esse alias resolvem pro nó errado).
+  if (ALIAS_ELIGIBLE_TYPES.has(node.type)) {
+    const alias = String((node.data as Record<string, unknown>)?.alias ?? '').trim()
+    if (!alias) {
+      issues.push('Apelido do nó está vazio — tokens {no:alias.campo} que apontam pra ele vão parar de funcionar')
+    } else {
+      const duplicate = nodes.some(n =>
+        n.id !== node.id &&
+        ALIAS_ELIGIBLE_TYPES.has(n.type) &&
+        String((n.data as Record<string, unknown>)?.alias ?? '').trim() === alias,
+      )
+      if (duplicate) {
+        issues.push(`Apelido "${alias}" duplicado — outro nó usa o mesmo alias, tokens {no:${alias}.campo} vão resolver pro nó errado`)
+      }
     }
   }
 

@@ -151,8 +151,35 @@ describe('getNodeIssues — conectividade', () => {
   })
 
   it('nó não-trigger conectado não retorna erro de órfão', () => {
-    const node = makeNode('a1', 'action', { resource: 'lead', operation: 'add_note', payload: {} })
+    const node = makeNode('a1', 'action', { resource: 'lead', operation: 'add_note', payload: {}, alias: 'lead1' })
     expect(getNodeIssues(node, [edge('t1', 'a1')])).toHaveLength(0)
+  })
+})
+
+// Fase 26.5 (ALTO): generateNodeAlias só garante unicidade na CRIAÇÃO —
+// nada impedia apagar o apelido depois (token {no:alias.campo} vira
+// literal, sem pendência visível) ou renomear pra um já usado por outro nó.
+describe('getNodeIssues — alias (Fase 26.5)', () => {
+  it('nó elegível a alias sem apelido retorna issue', () => {
+    const node = makeNode('a1', 'action', { resource: 'lead', operation: 'add_note', payload: {} })
+    expect(getNodeIssues(node, [edge('t1', 'a1')]).some(i => i.toLowerCase().includes('apelido'))).toBe(true)
+  })
+
+  it('nó elegível a alias com apelido único não retorna issue de alias', () => {
+    const node = makeNode('a1', 'action', { resource: 'lead', operation: 'add_note', payload: {}, alias: 'lead1' })
+    const other = makeNode('a2', 'action', { resource: 'lead', operation: 'add_note', payload: {}, alias: 'lead2' })
+    expect(getNodeIssues(node, [edge('t1', 'a1')], [node, other]).some(i => i.toLowerCase().includes('apelido'))).toBe(false)
+  })
+
+  it('dois nós com o mesmo apelido retornam issue de duplicidade em ambos', () => {
+    const node = makeNode('a1', 'action', { resource: 'lead', operation: 'add_note', payload: {}, alias: 'lead1' })
+    const other = makeNode('a2', 'action', { resource: 'lead', operation: 'add_note', payload: {}, alias: 'lead1' })
+    expect(getNodeIssues(node, [edge('t1', 'a1')], [node, other]).some(i => i.toLowerCase().includes('duplicado'))).toBe(true)
+  })
+
+  it('nó não elegível a alias (ex.: trigger) nunca retorna issue de alias', () => {
+    const node = makeNode('t1', 'trigger_manual')
+    expect(getNodeIssues(node, [edge('t1', 'a1')]).some(i => i.toLowerCase().includes('apelido'))).toBe(false)
   })
 })
 

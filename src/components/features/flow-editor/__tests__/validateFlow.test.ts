@@ -22,7 +22,7 @@ describe('validateFlow — fluxo válido', () => {
   it('não retorna erros para fluxo mínimo (trigger → action)', () => {
     const nodes: FlowNode[] = [
       makeNode('t1', 'trigger_lead_created'),
-      makeNode('a1', 'action', { resource: 'lead', operation: 'add_note', payload: {} }),
+      makeNode('a1', 'action', { resource: 'lead', operation: 'add_note', payload: {}, alias: 'lead1' }),
     ]
     const edges: FlowEdge[] = [edge('t1', 'a1')]
     expect(validateFlow(nodes, edges)).toHaveLength(0)
@@ -112,7 +112,7 @@ describe('validateFlow — logic_if', () => {
   it('não retorna erro quando campo e operador estão definidos', () => {
     const nodes: FlowNode[] = [
       makeNode('t1', 'trigger_manual'),
-      makeNode('if1', 'logic_if', { field: 'score', operator: 'gte', value: 50 }),
+      makeNode('if1', 'logic_if', { field: 'score', operator: 'gte', value: 50, alias: 'if1' }),
     ]
     const edges: FlowEdge[] = [edge('t1', 'if1')]
     expect(validateFlow(nodes, edges)).toHaveLength(0)
@@ -136,6 +136,7 @@ describe('validateFlow — logic_switch', () => {
       makeNode('sw1', 'logic_switch', {
         field: 'status',
         cases: [{ id: 'c1', value: 'novo', label: 'Novo' }],
+        alias: 'switch1',
       }),
     ]
     const edges: FlowEdge[] = [edge('t1', 'sw1')]
@@ -157,7 +158,7 @@ describe('validateFlow — ai_agent', () => {
   it('não retorna erro quando system_prompt está preenchido e há um llm_model conectado', () => {
     const nodes: FlowNode[] = [
       makeNode('t1', 'trigger_manual'),
-      makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.' } }),
+      makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.' }, alias: 'agente1' }),
       makeNode('lm1', 'llm_model', { payload: { credential_id: 'cred-1' } }),
     ]
     const edges: FlowEdge[] = [

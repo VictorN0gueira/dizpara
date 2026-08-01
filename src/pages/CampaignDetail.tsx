@@ -1013,8 +1013,12 @@ export default function CampaignDetailPage() {
             </Button>
           )}
 
-          {/* Disparar: só pra status iniciais (rascunho/pausada já foi tratado acima como Retomar) */}
-          {campaign.status === 'rascunho' && (
+          {/* Disparar: só pra status iniciais (rascunho/pausada já foi tratado acima como Retomar).
+              Fase 26.3 (ALTO): Pausar/Retomar/Reiniciar já são "apenas admin/owner" (e a RPC
+              pause_campaign reforça isso no backend, migration 144) — Disparar era a única
+              ação deste grupo sem o mesmo gate, deixando um member iniciar uma campanha de
+              milhares de destinatários sem ter, depois, nenhum botão pra pará-la. */}
+          {isAdmin && campaign.status === 'rascunho' && (
             <Button
               size="sm"
               onClick={() => dispatchMutation.mutate()}
