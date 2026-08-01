@@ -408,6 +408,11 @@ Deno.serve(async (req) => {
     await supabase.from('campaigns').update({
       status: 'pausada',
       pause_reason: 'daily_limit',
+      // Fase 11.2 (ALTO): faltava aqui (outros 2 dos 4 pontos de pausa desta
+      // função já setam isso) — sem o step_id, o passo de sequência em
+      // andamento ficava preso em 'running' pra sempre e a campanha nunca
+      // concluía, gerando notificação de watchdog em loop (achado 11.1).
+      next_batch_step_id: step_id ?? null,
     }).eq('id', campaign_id)
     await supabase.from('notifications').insert({
       org_id: campaign.org_id,
@@ -558,7 +563,11 @@ Deno.serve(async (req) => {
   const bodyVariants = (campaign as Record<string, unknown>).body_variants as { body: string }[] | null
   const winnerVariantIdx = (campaign as Record<string, unknown>).ab_winner_variant as number | null
   const variantCount = bodyVariants && bodyVariants.length > 1 ? bodyVariants.length : 1
-  const baseSentCount = (campaign.sent_count as number) ?? 0
+  // Fase 11.5 (MÉDIO): base de posição pro sorteio de variante A/B só somava
+  // sent_count — recipients que falharam em invocações ANTERIORES nunca
+  // entravam na conta, então a posição calculada nesta invocação reusava
+  // índices já atribuídos antes, enviesando a distribuição das variantes.
+  const baseSentCount = ((campaign.sent_count as number) ?? 0) + ((campaign.failed_count as number) ?? 0)
   const abTestSamplePct = (campaign as Record<string, unknown>).ab_test_sample_pct as number ?? 20
   const totalCampaignRecipients = (campaign.total_recipients as number) ?? 0
 
@@ -571,6 +580,18 @@ Deno.serve(async (req) => {
   let rateLimited = false
 
   for (const recipient of recipients) {
+    // Fase 11.3 (ALTO): a "pausa cooperativa" só checava campaigns.status UMA
+    // VEZ antes deste loop — clicar "Pausar" enquanto um lote de até
+    // BATCH_SIZE (50) e-mails estava em voo não tinha efeito nenhum até a
+    // PRÓXIMA invocação; os 50 saíam de qualquer forma. Reconsulta a cada
+    // iteração (1 SELECT de uma coluna, custo desprezível perto do envio SMTP
+    // real) e para assim que a campanha for pausada por fora.
+    const { data: liveStatus } = await supabase.from('campaigns').select('status').eq('id', campaign_id).single()
+    if (liveStatus?.status === 'pausada') {
+      console.log(`[send-email] pausa cooperativa detectada no meio do lote — interrompendo em ${sent + failed}/${recipients.length}`)
+      break
+    }
+
     const lead = recipient.leads as {
       name: string; email: string | null; phone?: string; city?: string; category?: string
       unsubscribed_email?: boolean; status?: string
@@ -821,7 +842,10 @@ Deno.serve(async (req) => {
       consecFailures++
       if (consecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
         await supabase.from('campaigns')
-          .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures })
+          // Fase 11.2 (ALTO): mesmo motivo do comentário no pré-check de
+          // limite diário acima — sem next_batch_step_id, o passo de
+          // sequência fica preso em 'running' pra sempre.
+          .update({ status: 'pausada', pause_reason: 'error', consecutive_failures: consecFailures, next_batch_step_id: step_id ?? null })
           .eq('id', campaign_id)
         await logCampaignEvent(supabase, {
           campaignId: campaign_id, orgId: campaign.org_id, eventType: 'circuit_breaker_tripped', severity: 'error',
@@ -855,10 +879,15 @@ Deno.serve(async (req) => {
   // resultando num contador subcontado e o limite diário sendo excedido.
   let newSentToday = sentToday + sent
   if (sent > 0) {
+    // Fase 11.5 (MÉDIO): p_track_rest:false — sends_since_rest é o contador
+    // de descanso ANTI-BAN específico do WhatsApp (migration 261); e-mail
+    // não deve empurrá-lo, senão contamina o freio de descanso do WhatsApp
+    // em sequências que misturam os dois canais.
     const { data: rpcResult } = await supabase.rpc('atomic_increment_sent_today', {
       p_campaign_id: campaign_id,
       p_delta: sent,
       p_date: today,
+      p_track_rest: false,
     })
     if (typeof rpcResult === 'number') newSentToday = rpcResult
   }
@@ -970,11 +999,23 @@ Deno.serve(async (req) => {
       .eq('id', campaign_id)
       .single()
 
-    await supabase.from('campaigns').update({
-      status: 'concluida',
-      completed_at: new Date().toISOString(),
-    }).eq('id', campaign_id)
+    // Fase 11.5 (MÉDIO): sem claim atômico aqui, duas invocações concorrentes
+    // chegando neste ponto ao mesmo tempo (retry sobrepondo a original, por
+    // exemplo) marcavam a campanha 'concluida' e inseriam a notificação de
+    // finalização DUAS vezes. Mesmo padrão de claim já usado em send-whatsapp:
+    // só a invocação que efetivamente mudar o status insere a notificação.
+    const { data: conclusionClaimed } = await supabase
+      .from('campaigns')
+      .update({
+        status: 'concluida',
+        completed_at: new Date().toISOString(),
+      })
+      .eq('id', campaign_id)
+      .neq('status', 'concluida')
+      .select('id')
+      .maybeSingle()
 
+    if (conclusionClaimed) {
     const totalSent = finalCampaign?.sent_count ?? sent
     const totalFailed = finalCampaign?.failed_count ?? failed
     const totalRecipients = finalCampaign?.total_recipients ?? totalSent + totalFailed
@@ -991,6 +1032,7 @@ Deno.serve(async (req) => {
     await logCampaignEvent(supabase, {
       campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
     })
+    }
   } else if (step_id) {
     // Step de sequência com múltiplos lotes: último lote termina aqui.
     // Marcar step como 'completed' e verificar se toda a sequência acabou.

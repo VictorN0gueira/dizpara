@@ -90,13 +90,17 @@ Deno.serve(async (req) => {
       if (rescheduled) {
         console.log(`[watchdog] campanha ${c.id} reagendada (estava travada em enviando)`)
         // Alertar org sobre campanha travada + reportar ao Sentry
-        await supabase.from('notifications').insert({
+        // Fase 11.1 (ALTO): `.catch()` direto no builder (sem `.then()` antes)
+        // não existe no SDK v2 e lança TypeError síncrono — confirmado ao
+        // vivo. Usa o retorno {error} do próprio await em vez disso.
+        const { error: notifWatchdogErr } = await supabase.from('notifications').insert({
           org_id: c.org_id,
           title: `Campanha travada — retomada automaticamente`,
           body: `Uma campanha ficou parada por mais de 13 minutos sem avançar. O sistema a reagendou automaticamente. Se o problema persistir, pause e retome manualmente.`,
           type: 'warning',
           link: `/campaigns/${c.id}`,
-        }).catch((e: Error) => console.warn('[watchdog] falha ao inserir notificação:', e.message))
+        })
+        if (notifWatchdogErr) console.warn('[watchdog] falha ao inserir notificação:', notifWatchdogErr.message)
         await reportToSentry(
           new Error(`[watchdog] campanha ${c.id} travada em status=enviando sem next_batch_at por >13min`),
           { functionName: 'auto-resume-campaigns', orgId: c.org_id, extra: { campaign_id: c.id, trigger: 'watchdog' } },
@@ -457,7 +461,12 @@ Deno.serve(async (req) => {
         console.warn(`[auto-resume] Dispatch falhou para ${campaign.id}: ${res.status} ${body}`)
         // Reagendar para 5 min — evita campanha travada em 'enviando' sem próximo dispatch.
         const retryAt = new Date(Date.now() + 5 * 60_000).toISOString()
-        await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id).catch(() => null)
+        // Fase 11.1 (ALTO): o SDK v2 do supabase-js só implementa `.then()` —
+        // `.catch()` direto no builder (sem `.then()` antes) não existe e
+        // lança TypeError SÍNCRONO ("...catch is not a function"), impedindo
+        // este UPDATE de reagendamento de sequer rodar (confirmado ao vivo).
+        // A campanha ficava sem próximo retry.
+        await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id)
         results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: `HTTP ${res.status}` })
       } else {
         results.push({ id: campaign.id, channel: campaign.channel, dispatched: true })
@@ -469,7 +478,9 @@ Deno.serve(async (req) => {
       await reportToSentry(err, { functionName: 'auto-resume-campaigns', orgId: campaign.org_id, extra: { campaign_id: campaign.id } })
       // Reagendar para 5 min ao invés de deixar a campanha travada em 'enviando'.
       const retryAt = new Date(Date.now() + 5 * 60_000).toISOString()
-      await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id).catch(() => null)
+      // Fase 11.1 (ALTO): ver comentário equivalente acima — `.catch()` direto
+      // no builder lança TypeError síncrono, e este UPDATE nunca rodava.
+      await supabase.from('campaigns').update({ next_batch_at: retryAt, status: 'pausada', pause_reason: 'daily_limit' }).eq('id', campaign.id)
       results.push({ id: campaign.id, channel: campaign.channel, dispatched: false, error: msg })
     }
   }

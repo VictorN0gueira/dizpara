@@ -1025,9 +1025,14 @@ Deno.serve(async (req) => {
         const backExtras = Math.min(refundTotal, refundFromExtras)
         const backPlan = Math.min(refundTotal - backExtras, refundFromPlan)
         if (backExtras > 0 || backPlan > 0) {
-          await refundClient.rpc('release_leads', {
+          // Fase 11.1 (ALTO): `.catch()` direto no builder de `.rpc()` não
+          // existe no SDK v2 e lança TypeError síncrono (confirmado ao vivo)
+          // — dentro do catch mais externo da função, isso quebrava a
+          // resposta de erro inteira, e o refund de emergência nunca rodava.
+          const { error: refundErr } = await refundClient.rpc('release_leads', {
             p_org_id: refundOrgId, p_from_plan: backPlan, p_from_extras: backExtras,
-          }).catch((e: unknown) => console.error('[collect-leads] refund de emergência falhou:', e))
+          })
+          if (refundErr) console.error('[collect-leads] refund de emergência falhou:', refundErr.message)
         }
       }
     }

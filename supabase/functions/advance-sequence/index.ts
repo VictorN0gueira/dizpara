@@ -80,11 +80,16 @@ async function processStep(supabase: any, step: {
   // — usado abaixo só pra avisar quando o corte descarta recipients de verdade
   // (Fase 2.7 da auditoria: antes o corte era inteiramente silencioso).
   const RECIPIENTS_LIMIT = 5000
+  // Fase 11.5 (MÉDIO): sem ORDER BY, o corte em RECIPIENTS_LIMIT é uma ordem
+  // arbitrária do Postgres — um retry do mesmo step podia truncar um
+  // conjunto DIFERENTE de recipients da vez anterior, em vez de sempre os
+  // mesmos "primeiros" de forma determinística.
   const { data: allRecipients, count: totalRecipientsCount } = await supabase
     .from('campaign_recipients')
     .select('lead_id, status, recipient_type, group_jid, group_name', { count: 'exact' })
     .eq('campaign_id', step.campaign_id)
     .is('step_id', null)
+    .order('id')
     .limit(RECIPIENTS_LIMIT)
 
   if ((totalRecipientsCount ?? 0) > RECIPIENTS_LIMIT) {
@@ -172,40 +177,59 @@ async function processStep(supabase: any, step: {
       .filter(r => !clickedIds.has(r.lead_id as string))
       .map(r => r.lead_id as string)
   } else if (step.delay_condition === 'if_not_replied') {
-    let cutoffDate: string
-    if (step.step_order <= 1) {
-      // Para o primeiro step, usar created_at da campanha — epoch excluiria leads que responderam anos atrás
-      const { data: campaignRow } = await supabase
-        .from('campaigns').select('created_at').eq('id', step.campaign_id).single()
-      cutoffDate = campaignRow?.created_at ?? new Date().toISOString()
+    // Fase 11.5 (MÉDIO): esta condição só faz sentido pra WhatsApp — a
+    // consulta abaixo checa `whatsapp_messages`, que não tem NENHUMA relação
+    // com resposta de e-mail. Num step de e-mail isso não é só "sempre
+    // elegível por engano" — é pior: se o lead JÁ respondeu por WhatsApp em
+    // outra campanha/canal, ele seria incorretamente excluído do step de
+    // e-mail por uma resposta que não tem nada a ver com este e-mail. Sem
+    // rastreamento de resposta de e-mail nesta plataforma, a condição correta
+    // pra canal e-mail é se comportar como 'always' (não há sinal confiável
+    // pra filtrar por aqui).
+    if (step.channel !== 'whatsapp') {
+      eligibleLeadIds = leadRows.map(r => r.lead_id as string)
     } else {
-      const { data: prevStep } = await supabase
-        .from('campaign_steps')
-        .select('completed_at')
-        .eq('campaign_id', step.campaign_id)
-        .eq('step_order', step.step_order - 1)
-        .single()
-      cutoffDate = prevStep?.completed_at ?? new Date().toISOString()
+      let cutoffDate: string
+      if (step.step_order <= 1) {
+        // Para o primeiro step, usar created_at da campanha — epoch excluiria leads que responderam anos atrás
+        const { data: campaignRow } = await supabase
+          .from('campaigns').select('created_at').eq('id', step.campaign_id).single()
+        cutoffDate = campaignRow?.created_at ?? new Date().toISOString()
+      } else {
+        const { data: prevStep } = await supabase
+          .from('campaign_steps')
+          .select('completed_at')
+          .eq('campaign_id', step.campaign_id)
+          .eq('step_order', step.step_order - 1)
+          .single()
+        cutoffDate = prevStep?.completed_at ?? new Date().toISOString()
+      }
+      const leadIdsForReplyCheck = leadRows.map(r => r.lead_id as string)
+      let repliedIds = new Set<string>()
+      if (leadIdsForReplyCheck.length > 0) {
+        const { data: replies } = await supabase
+          .from('whatsapp_messages')
+          .select('lead_id')
+          .eq('org_id', step.org_id)
+          .eq('direction', 'inbound')
+          .gte('sent_at', cutoffDate)
+          .in('lead_id', leadIdsForReplyCheck)
+          .limit(5000)
+        repliedIds = new Set((replies ?? []).map((r: { lead_id: string }) => r.lead_id))
+      }
+      eligibleLeadIds = leadRows
+        .filter(r => !repliedIds.has(r.lead_id as string))
+        .map(r => r.lead_id as string)
     }
-    const leadIdsForReplyCheck = leadRows.map(r => r.lead_id as string)
-    let repliedIds = new Set<string>()
-    if (leadIdsForReplyCheck.length > 0) {
-      const { data: replies } = await supabase
-        .from('whatsapp_messages')
-        .select('lead_id')
-        .eq('org_id', step.org_id)
-        .eq('direction', 'inbound')
-        .gte('sent_at', cutoffDate)
-        .in('lead_id', leadIdsForReplyCheck)
-        .limit(5000)
-      repliedIds = new Set((replies ?? []).map((r: { lead_id: string }) => r.lead_id))
-    }
-    eligibleLeadIds = leadRows
-      .filter(r => !repliedIds.has(r.lead_id as string))
-      .map(r => r.lead_id as string)
   }
 
-  const eligibleGroups = groupRows.map(r => ({ group_jid: r.group_jid as string, group_name: r.group_name }))
+  // Fase 11.5 (MÉDIO): grupos de WhatsApp não têm e-mail — um step de e-mail
+  // que herdasse recipients de grupo da raiz da campanha os inseria como
+  // destinatários de e-mail de qualquer forma (send-email então falha ou
+  // ignora silenciosamente, inflando total_recipients sem nunca completar).
+  const eligibleGroups = step.channel === 'whatsapp'
+    ? groupRows.map(r => ({ group_jid: r.group_jid as string, group_name: r.group_name }))
+    : []
 
   if (!eligibleLeadIds.length && !eligibleGroups.length) {
     await supabase.from('campaign_steps')
