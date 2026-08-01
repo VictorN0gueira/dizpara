@@ -305,17 +305,28 @@ export default function DashboardPage() {
     queryKey: ['flow-runs-24h', org?.id],
     queryFn: async () => {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-      const { data, error } = await supabase
+      // Fase 12.3 (MÉDIO): buscar as linhas e contar no JS batia no limite
+      // default de 1000 do PostgREST — qualquer org com mais de 1000 execuções
+      // de fluxo em 24h via os contadores truncados e errados. 3 COUNTs
+      // agregados no banco (head:true, sem trazer nenhuma linha) não têm
+      // esse teto.
+      const baseQuery = () => supabase
         .from('flow_automation_runs')
-        .select('status')
+        .select('*', { count: 'exact', head: true })
         .eq('org_id', org!.id)
         .gte('started_at', since)
-      if (error) throw error
-      const runs = (data ?? []) as { status: string }[]
+      const [totalRes, successRes, errorRes] = await Promise.all([
+        baseQuery(),
+        baseQuery().eq('status', 'success'),
+        baseQuery().eq('status', 'error'),
+      ])
+      if (totalRes.error) throw totalRes.error
+      if (successRes.error) throw successRes.error
+      if (errorRes.error) throw errorRes.error
       return {
-        total: runs.length,
-        success: runs.filter(r => r.status === 'success').length,
-        error: runs.filter(r => r.status === 'error').length,
+        total: totalRes.count ?? 0,
+        success: successRes.count ?? 0,
+        error: errorRes.count ?? 0,
       }
     },
     enabled: !!org?.id && isAdmin,
@@ -438,7 +449,14 @@ export default function DashboardPage() {
           iconColor="text-brand-blue"
         />
         <StatCard
-          title="Taxa de entrega"
+          // Fase 12.2 (ALTO): "Taxa de entrega" também é usado em
+          // CampaignSummaryCard com um denominador DIFERENTE (sent/total_
+          // recipients, em vez de sent/(sent+failed) aqui) — a mesma
+          // campanha em andamento mostrava números completamente diferentes
+          // sob o mesmo nome. Renomeado pra deixar claro que esta métrica é
+          // "das mensagens que tentamos enviar, quantas tiveram sucesso" —
+          // não "quanto da campanha já foi entregue".
+          title="Taxa de sucesso nos envios"
           value={`${deliveryRate}%`}
           subtitle={`${formatNumber(totalSent)} mensagens`}
           icon={TrendUp}

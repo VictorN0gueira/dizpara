@@ -30,6 +30,34 @@ const PIXEL_HEADERS = {
   'Expires': '0',
 }
 
+// Fase 12.1 (ALTO): scanners de segurança corporativos (Microsoft SafeLinks,
+// Proofpoint, Barracuda, Mimecast, Symantec/Broadcom, Trend Micro,
+// Forcepoint, Cisco IronPort) pré-buscam TODO pixel/link de um e-mail
+// segundos depois do envio, pra escanear malware antes de o destinatário
+// humano sequer abrir a caixa de entrada. Sem filtro, isso contava como
+// abertura/clique real: somava pontos de score, qualificava o lead
+// automaticamente (qualifyByEmailScore), e "envenenava" as condições
+// if_not_opened/if_not_clicked de sequência (que nunca disparavam pra
+// nenhum lead atrás de proteção corporativa). User-Agent é a defesa mais
+// confiável; a janela mínima de tempo é defesa em profundidade pra
+// scanners que não se identificam.
+const BOT_USER_AGENT_PATTERNS = [
+  /safelinks/i, /proofpoint/i, /barracuda/i, /mimecast/i, /symantec/i, /broadcom/i,
+  /trendmicro/i, /forcepoint/i, /ironport/i, /googleimageproxy/i, /msoffice/i,
+  /bot\b|crawler|spider|scanner/i,
+]
+const MIN_MS_SINCE_SENT = 5_000
+
+function isLikelyBotUserAgent(userAgent: string | null): boolean {
+  if (!userAgent) return false // UA ausente não é, sozinho, sinal de bot — vários clientes de e-mail legítimos omitem
+  return BOT_USER_AGENT_PATTERNS.some((p) => p.test(userAgent))
+}
+
+function isTooSoonAfterSent(sentAt: string | null): boolean {
+  if (!sentAt) return false
+  return Date.now() - new Date(sentAt).getTime() < MIN_MS_SINCE_SENT
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204 })
 
@@ -69,14 +97,27 @@ Deno.serve(async (req) => {
   const openMatch = path.match(/\/p\/([0-9a-f-]{36})/i)
   if (openMatch) {
     const recipientId = openMatch[1]
+    const userAgent = req.headers.get('user-agent')
 
-    // Atômico: update só executa se status = 'enviado', prevenindo double-count
-    // quando Gmail pre-fetch e abertura real chegam ao mesmo tempo.
+    // Fase 12.1 (ALTO): UA de scanner conhecido — nem tenta gravar abertura.
+    // Sempre devolve o pixel normalmente (não pode revelar a um sistema
+    // externo que a requisição foi filtrada).
+    if (isLikelyBotUserAgent(userAgent)) {
+      return new Response(PIXEL_GIF, { headers: PIXEL_HEADERS })
+    }
+
+    // Atômico: update só executa se status = 'enviado' E sent_at já passou da
+    // janela mínima anti-scanner — prevenindo double-count quando Gmail
+    // pre-fetch e abertura real chegam ao mesmo tempo, E prevenindo que um
+    // scanner sem UA reconhecível "gaste" o slot de primeira abertura antes
+    // do destinatário real abrir de verdade.
+    const cutoffIso = new Date(Date.now() - MIN_MS_SINCE_SENT).toISOString()
     const { data: updated } = await sb
       .from('campaign_recipients')
       .update({ status: 'abriu' })
       .eq('id', recipientId)
       .eq('status', 'enviado')
+      .lte('sent_at', cutoffIso)
       .select('lead_id, campaign_id')
       .maybeSingle()
 
@@ -116,8 +157,29 @@ Deno.serve(async (req) => {
 
     const redirect = Response.redirect(link.original_url, 302)
 
+    // Fase 12.1 (ALTO): UA de scanner conhecido — sempre redireciona
+    // normalmente (o clique humano real pode vir depois), mas nunca tenta
+    // reivindicar clicked_at nem gravar qualquer engajamento.
+    const clickUserAgent = req.headers.get('user-agent')
+    if (isLikelyBotUserAgent(clickUserAgent)) {
+      return redirect
+    }
+
     // Atualização atômica: só processa se clicked_at ainda é null (previne race condition e double-counting)
     try {
+      // Fase 12.1: checa a janela mínima ANTES de reivindicar clicked_at —
+      // um scanner sem UA reconhecível que bate segundos após o envio não
+      // "gasta" o slot de primeiro clique; um clique humano real mais tarde
+      // ainda é contado normalmente.
+      const { data: recipientForFreshnessCheck } = await sb
+        .from('campaign_recipients')
+        .select('sent_at')
+        .eq('id', link.recipient_id)
+        .maybeSingle()
+      if (isTooSoonAfterSent(recipientForFreshnessCheck?.sent_at ?? null)) {
+        return redirect
+      }
+
       const { data: updated } = await sb
         .from('email_tracking_links')
         .update({ clicked_at: new Date().toISOString() })

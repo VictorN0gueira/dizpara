@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { startOfMonth, subMonths, endOfMonth, subDays, format } from 'date-fns'
+import { startOfMonth, subMonths, endOfMonth, subDays, format, getDaysInMonth } from 'date-fns'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
 import { CustomSelect } from '@/components/ui/custom-select'
@@ -44,10 +44,19 @@ function getPrevPeriodDates(period: Period): { prevStart: string; prevEnd: strin
         prevEnd:   format(subDays(now, 90),  "yyyy-MM-dd'T'23:59:59xxx"),
       }
     case 'mes': {
+      // Fase 12.3 (MÉDIO): comparava o mês atual PARCIAL (só até hoje) contra
+      // o mês anterior INTEIRO — no dia 3 do mês, 3 dias de dado comparados
+      // com ~30 sempre davam uma queda artificial de ~90%, sem nenhuma
+      // relação com tendência real ("mês parcial vs mês completo" é o erro
+      // clássico de comparação month-to-date). Trunca o mês anterior no MESMO
+      // dia relativo, limitado ao último dia real desse mês (ex.: comparar
+      // dia 31 com fevereiro usa o dia 28/29).
       const prev = subMonths(now, 1)
+      const dayOfMonth = Math.min(now.getDate(), getDaysInMonth(prev))
+      const prevEndDate = new Date(prev.getFullYear(), prev.getMonth(), dayOfMonth, 23, 59, 59)
       return {
         prevStart: format(startOfMonth(prev), "yyyy-MM-dd'T'00:00:00xxx"),
-        prevEnd:   format(endOfMonth(prev),   "yyyy-MM-dd'T'23:59:59xxx"),
+        prevEnd:   format(prevEndDate,        "yyyy-MM-dd'T'23:59:59xxx"),
       }
     }
     case 'mes_ant': {
@@ -278,17 +287,27 @@ export function AnalyticsTab() {
   const flowRunsQuery = useQuery({
     queryKey: ['analytics', orgId, 'flow-runs', period],
     queryFn: async () => {
-      const { data, error } = await supabase
+      // Fase 12.3 (MÉDIO): buscar linhas e contar no JS batia no limite
+      // default de 1000 do PostgREST — orgs com mais de 1000 execuções de
+      // fluxo no período viam contadores truncados. 3 COUNTs agregados no
+      // banco (head:true) não têm esse teto.
+      const baseQuery = () => supabase
         .from('flow_automation_runs')
-        .select('status')
+        .select('*', { count: 'exact', head: true })
         .eq('org_id', orgId!)
         .gte('started_at', start)
         .lte('started_at', end)
-      if (error) throw error
-      const runs = (data ?? []) as { status: string }[]
-      const total = runs.length
-      const success = runs.filter(r => r.status === 'success').length
-      const errored = runs.filter(r => r.status === 'error').length
+      const [totalRes, successRes, errorRes] = await Promise.all([
+        baseQuery(),
+        baseQuery().eq('status', 'success'),
+        baseQuery().eq('status', 'error'),
+      ])
+      if (totalRes.error) throw totalRes.error
+      if (successRes.error) throw successRes.error
+      if (errorRes.error) throw errorRes.error
+      const total = totalRes.count ?? 0
+      const success = successRes.count ?? 0
+      const errored = errorRes.count ?? 0
       const successRate = total > 0 ? Math.round((success / total) * 100) : 0
       return { total, success, error: errored, successRate }
     },
