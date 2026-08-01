@@ -135,10 +135,11 @@ export default function Sidebar() {
   const { data: userFavData } = useQuery<{ leadId: string; createdAt: string }[]>({
     queryKey: ['user-lead-favorites', user?.id],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('lead_favorites')
         .select('lead_id, created_at')
         .order('created_at', { ascending: false })
+      if (error) throw error
       return ((data as { lead_id: string; created_at: string }[] | null) ?? []).map(r => ({ leadId: r.lead_id, createdAt: r.created_at }))
     },
     staleTime: 30_000,

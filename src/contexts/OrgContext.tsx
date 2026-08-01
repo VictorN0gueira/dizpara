@@ -173,6 +173,14 @@ export function OrgProvider({ children }: { children: ReactNode }) {
         resolved = true
 
         if (error || !data) {
+          // Achado 17.1: falha real (rede/RLS/RPC fora do ar) chegava aqui
+          // e ficava indistinguível de "usuário sem org" — nenhum log, nenhum
+          // Sentry, org/profile ficam null e o resto do app degrada em
+          // silêncio (permissões, gates de assinatura, etc.).
+          if (error) {
+            console.error('[OrgContext] get_my_org_context falhou:', error.message)
+            Sentry.captureException(error, { tags: { context: 'get_my_org_context' } })
+          }
           setLoading(false)
           return
         }

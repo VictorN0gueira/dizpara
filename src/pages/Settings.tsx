@@ -971,8 +971,11 @@ export default function SettingsPage() {
       {/* Lead Scoring — apenas dono */}
       {currentRole === 'owner' && <LeadScoringSection />}
 
-      {/* Base de Conhecimento (RAG) — apenas dono */}
-      {currentRole === 'owner' && <KnowledgeBaseSection />}
+      {/* Base de Conhecimento (RAG) — dono e admin (achado 17.5: UI aqui
+          era owner-only enquanto o backend, migration 364, já libera SELECT/
+          DELETE pra qualquer membro da org — alinhado agora pra owner+admin
+          nos dois lados, ver migration 409). */}
+      {(currentRole === 'owner' || currentRole === 'admin') && <KnowledgeBaseSection />}
 
       {/* Segurança */}
       <div className="bg-card border rounded-2xl overflow-hidden">
@@ -998,8 +1001,10 @@ export default function SettingsPage() {
       {/* Retenção de Dados — apenas dono */}
       {currentRole === 'owner' && <DataRetentionSection />}
 
-      {/* Histórico de Atividades — apenas dono */}
-      {currentRole === 'owner' && <ActivityLogSection />}
+      {/* Histórico de Atividades — dono e admin (achado 17.5: get_org_activity_log,
+          migration 397, já libera owner+admin no backend — UI aqui escondia
+          a seção inteira de admins que tinham acesso real via RPC). */}
+      {(currentRole === 'owner' || currentRole === 'admin') && <ActivityLogSection />}
 
       {/* LGPD — Portabilidade de dados (visível para todos os membros) */}
       <LgpdExportSection />

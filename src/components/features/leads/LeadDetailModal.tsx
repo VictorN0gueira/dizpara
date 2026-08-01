@@ -142,10 +142,11 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const { data: userFavData } = useQuery<{ leadId: string; createdAt: string }[]>({
     queryKey: ['user-lead-favorites', user?.id],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('lead_favorites')
         .select('lead_id, created_at')
         .order('created_at', { ascending: false })
+      if (error) throw error
       return ((data as { lead_id: string; created_at: string }[] | null) ?? []).map(r => ({ leadId: r.lead_id, createdAt: r.created_at }))
     },
     staleTime: 30_000,
@@ -252,11 +253,12 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const { data: captureFormTitle } = useQuery<string | null>({
     queryKey: ['capture-form-title', formId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('capture_forms')
         .select('title')
         .eq('id', formId!)
         .maybeSingle()
+      if (error) throw error
       return (data as { title: string } | null)?.title ?? null
     },
     enabled: !!formId,
@@ -353,7 +355,8 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const { data: connectedWaInstance } = useQuery<{ id: string } | null>({
     queryKey: ['lead-connected-wa-instance', org?.id],
     queryFn: async () => {
-      const { data } = await supabase.from('whatsapp_instances').select('id').eq('org_id', org!.id).eq('status', 'connected').limit(1).maybeSingle()
+      const { data, error } = await supabase.from('whatsapp_instances').select('id').eq('org_id', org!.id).eq('status', 'connected').limit(1).maybeSingle()
+      if (error) throw error
       return data as { id: string } | null
     },
     enabled: !!org?.id,
@@ -427,11 +430,12 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const { data: campaigns = [], isLoading: loadingCampaigns } = useQuery<CampaignRow[]>({
     queryKey: ['lead-campaigns', lead.id],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('campaign_recipients')
         .select('status, created_at, sent_at, campaigns(id, name, channel)')
         .eq('lead_id', lead.id)
         .order('created_at', { ascending: false })
+      if (error) throw error
       return (data ?? []) as unknown as CampaignRow[]
     },
     staleTime: 5 * 60_000,
@@ -449,12 +453,13 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const { data: waMessages = [], isLoading: loadingWaMessages } = useQuery<WhatsAppMessageRow[]>({
     queryKey: ['lead-whatsapp-messages', lead.id],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('whatsapp_messages')
         .select('id, direction, body, sent_at')
         .eq('lead_id', lead.id)
         .order('sent_at', { ascending: false })
         .limit(20)
+      if (error) throw error
       return (data ?? []) as WhatsAppMessageRow[]
     },
     enabled: !!lead.phone,
@@ -492,11 +497,12 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   const { data: groups = [], isLoading: loadingGroups } = useQuery<GroupRow[]>({
     queryKey: ['lead-groups-of', lead.id],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('lead_group_members')
         .select('added_at, lead_groups(id, name, color, icon)')
         .eq('lead_id', lead.id)
         .order('added_at', { ascending: false })
+      if (error) throw error
       return (data ?? []) as unknown as GroupRow[]
     },
     staleTime: 5 * 60_000,

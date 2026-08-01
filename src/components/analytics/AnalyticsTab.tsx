@@ -150,11 +150,12 @@ export function AnalyticsTab() {
   const { data: members = [] } = useQuery<MemberProfile[]>({
     queryKey: ['org-members-avatar', orgId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('profiles')
         .select('id, name, avatar_url')
         .eq('org_id', orgId!)
         .order('name')
+      if (error) throw error
       return (data ?? []) as MemberProfile[]
     },
     enabled: !!orgId && isAdmin,

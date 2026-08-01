@@ -176,14 +176,26 @@
     </div>
     <script type="module" src="/src/main.tsx"></script>
     <!-- Fallback: se o React não montar em 5s (bundle falhou), recarrega.
-         Cobre casos onde chunk JS/CSS fez 404 e o app ficou em branco. -->
+         Cobre casos onde chunk JS/CSS fez 404 e o app ficou em branco.
+
+         Achado 17.3 (Ultimate Code Review): a condição original checava
+         `!root.children.length` — mas #root SEMPRE tem pelo menos 1 filho
+         (o placeholder estático #app-boot acima), mesmo quando o script do
+         React nunca chega a rodar. Ou seja, essa condição nunca era
+         verdadeira em NENHUM cenário real — o watchdog inteiro era código
+         morto, e o único caso que ele deveria cobrir (main.tsx falhando
+         totalmente, ex.: deploy quebrado com hash de bundle errado) ficava
+         sem nenhuma rede de segurança: tela de loading presa pra sempre.
+         Fix: checa se o placeholder #app-boot AINDA está lá — React
+         substitui esse conteúdo assim que monta com sucesso, então ele só
+         continua presente se o mount nunca aconteceu. -->
     <script>
       (function() {
         var TIMEOUT = 5000;
         var KEY = '_reactMountReloads';
         setTimeout(function() {
-          var root = document.getElementById('root');
-          if (!root || !root.children.length) {
+          var stillBooting = document.getElementById('app-boot');
+          if (stillBooting) {
             var n = parseInt(sessionStorage.getItem(KEY) || '0', 10);
             if (n < 2) {
               sessionStorage.setItem(KEY, n + 1);

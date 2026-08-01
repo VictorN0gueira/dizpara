@@ -710,7 +710,10 @@ export function CampaignCreateModal({
   const { data: smartLists } = useQuery<{ id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]>({
     queryKey: ['smart-lists-modal', org?.id],
     queryFn: async () => {
-      const { data } = await supabase.from('smart_lists').select('id, name, color, filters').eq('org_id', org!.id).order('name')
+      // Achado 17.1: descartar `error` transformava uma falha real (rede/RLS)
+      // em "nenhuma smart list" — indistinguível de uma org sem smart lists.
+      const { data, error } = await supabase.from('smart_lists').select('id, name, color, filters').eq('org_id', org!.id).order('name')
+      if (error) throw error
       return (data ?? []) as { id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]
     },
     enabled: step === 2 && !!org?.id,
@@ -863,10 +866,11 @@ export function CampaignCreateModal({
       const CHUNK = 300
       for (let i = 0; i < ids.length; i += CHUNK) {
         const slice = ids.slice(i, i + CHUNK)
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('leads')
           .select(['id', ...cols].join(','))
           .in('id', slice)
+        if (error) throw error
         for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
           for (const v of usedTemplateVars) {
             const val = row[VAR_TO_COLUMN[v].col]
@@ -942,7 +946,8 @@ export function CampaignCreateModal({
     const missingIds = allMemberIds.filter(id => !leadsById.has(id))
     let extraContactById = new Map<string, { email: string | null; phone: string | null }>()
     if (missingIds.length > 0) {
-      const { data } = await supabase.from('leads').select('id, email, phone').in('id', missingIds)
+      const { data, error } = await supabase.from('leads').select('id, email, phone').in('id', missingIds)
+      if (error) console.error('[CampaignCreateModal] falha ao buscar contato de membros de grupo:', error.message)
       extraContactById = new Map((data ?? []).map(l => [l.id, l]))
     }
     const groupLeadIds = allMemberIds.filter(id => {

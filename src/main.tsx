@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, QueryCache } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { OrgProvider } from '@/contexts/OrgContext'
@@ -23,6 +23,21 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
     },
   },
+  // Achado 17.1/17.2 (Ultimate Code Review): nenhuma das ~170 useQuery do
+  // app reportava falha em lugar nenhum — várias descartavam `error` no
+  // queryFn e devolviam array/objeto vazio, virando "Nenhum X encontrado"
+  // indistinguível de "realmente não há nada". Handler global cobre TODA
+  // query que lança erro (as já corrigidas nesta fase + qualquer futura),
+  // sem precisar de isError manual em cada componente.
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      console.error(`[react-query] falha em ${JSON.stringify(query.queryKey)}:`, error)
+      Sentry.captureException(error, {
+        tags: { context: 'react-query' },
+        extra: { queryKey: query.queryKey },
+      })
+    },
+  }),
 })
 
 function FallbackComponent({ error }: { error: unknown }) {

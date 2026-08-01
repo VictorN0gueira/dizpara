@@ -1,4 +1,5 @@
-import { lazy, Suspense, Component } from 'react'
+import { lazy, Suspense, Component, useEffect } from 'react'
+import { toast } from 'sonner'
 import type { ReactNode, ErrorInfo } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 
@@ -204,9 +205,17 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 
 function PermissionRoute({ permissionKey, requiresWhatsApp, children }: { permissionKey: import('@/types/database').PermissionKey; requiresWhatsApp?: boolean; children: React.ReactNode }) {
   const { hasPermission, canUseWhatsApp, loading } = useOrg()
+  const noPermission = !loading && !hasPermission(permissionKey)
+  const noWhatsApp = !loading && !noPermission && !!requiresWhatsApp && !canUseWhatsApp
+  // Achado 17.3: o redirect pro Dashboard não dava nenhuma pista de por que
+  // — um membro sem permissão clicando num link salvo simplesmente "voltava"
+  // sem explicação, parecendo bug em vez de restrição de acesso.
+  useEffect(() => {
+    if (noPermission) toast.warning('Você não tem permissão para acessar essa página.')
+    else if (noWhatsApp) toast.warning('Essa página exige uma conexão WhatsApp ativa.')
+  }, [noPermission, noWhatsApp])
   if (loading) return <AppLoadingScreen />
-  if (!hasPermission(permissionKey)) return <Navigate to="/dashboard" replace />
-  if (requiresWhatsApp && !canUseWhatsApp) return <Navigate to="/dashboard" replace />
+  if (noPermission || noWhatsApp) return <Navigate to="/dashboard" replace />
   return <>{children}</>
 }
 

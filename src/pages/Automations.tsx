@@ -997,7 +997,13 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
               {eventType === 'scheduled' && (
                 <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-700 dark:text-amber-400">
                   <Info size={13} className="flex-shrink-0 mt-0.5" weight="fill" />
-                  <span>Gatilhos agendados requerem pg_cron ativado no Supabase. Configure via Dashboard → Database → Extensions.</span>
+                  {/* Achado 17.5: a versão anterior instruía o usuário final a
+                      "ativar pg_cron no Supabase Dashboard → Database →
+                      Extensions" — detalhe de infra interna da própria
+                      DizPara (o cliente nunca tem acesso a esse painel), sem
+                      nenhuma ação real que ele pudesse tomar. A execução
+                      agendada já roda automaticamente na plataforma. */}
+                  <span>Gatilhos agendados rodam automaticamente, verificando as condições periodicamente.</span>
                 </div>
               )}
             </>

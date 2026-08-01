@@ -103,10 +103,15 @@ function dominantStatus(list: CalendarCampaign[]): CampaignStatus | null {
   return list[0].status
 }
 
-// Formata hora de scheduled_at quando não é meia-noite (hora real foi definida)
+// Formata hora de scheduled_at quando não é meia-noite (hora real foi definida).
+// Achado 17.4: o comentário já prometia esse comportamento, mas o corpo
+// nunca checava — toda campanha, mesmo uma que só teve a DATA escolhida
+// (scheduled_at cai à meia-noite local por padrão), mostrava "00:00" no
+// calendário como se fosse um horário real definido pelo usuário.
 function formatTime(iso: string | null): string | null {
   if (!iso) return null
   const d = new Date(iso)
+  if (d.getHours() === 0 && d.getMinutes() === 0) return null
   return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 }
 
