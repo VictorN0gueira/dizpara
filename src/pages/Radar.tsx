@@ -790,8 +790,11 @@ export default function RadarPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 mb-2">
+      {/* Header — Fase 17.6 (achado real via varredura de menu): sem
+          flex-col no mobile, o botão "Novo monitor" ficava cortado fora da
+          tela (nem o bloco de título nem o botão encolhiam/quebravam
+          linha). */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-2">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(9,192,224,0.12)' }}>
             <Broadcast size={22} weight="fill" style={{ color: '#09C0E0' }} />
@@ -805,6 +808,7 @@ export default function RadarPage() {
           onClick={() => setShowForm(v => !v)}
           disabled={atLimit && !showForm}
           title={atLimit ? `Limite de ${monitorLimit} monitor(es) atingido` : undefined}
+          className="w-full sm:w-auto"
         >
           <Plus size={16} weight="bold" /> Novo monitor
         </Button>

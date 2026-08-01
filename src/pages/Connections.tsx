@@ -242,9 +242,11 @@ function EmailSection() {
   return (
     <div className="bg-card border rounded-2xl overflow-hidden">
       {dialog}
-      <div className="flex items-center justify-between px-5 py-4 border-b">
+      {/* Fase 17.6 (achado real via varredura de menu): sem flex-col no
+          mobile, o botão "SMTP manual" ficava cortado fora da tela. */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 border-b">
         <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-lg bg-brand-blue/10 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-lg bg-brand-blue/10 flex items-center justify-center flex-shrink-0">
             <EnvelopeSimple size={18} className="text-brand-blue" weight="fill" />
           </div>
           <div>
@@ -254,7 +256,7 @@ function EmailSection() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Button
             size="sm"
             variant="outline"
