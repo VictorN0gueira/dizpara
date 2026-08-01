@@ -144,7 +144,17 @@ export function validateInteractive(msg: InteractiveMessage): ValidationIssue[] 
       }
       validateButtonsCommon(issues, buttons, 'buttons', INTERACTIVE_LIMITS.pix.labelChars)
       buttons.forEach((b, i) => {
-        if (b.kind === 'pix') checkMaxChars(issues, `buttons[${i}].merchantName`, b.merchantName, INTERACTIVE_LIMITS.pix.merchantNameChars, 'Nome do favorecido')
+        if (b.kind === 'pix') {
+          // Fase 29.3: merchantName é o campo 59 do BR Code (nome do
+          // favorecido) — obrigatório no padrão PIX, 1-25 chars. checkMaxChars
+          // só valida o MÁXIMO (com `if (value && ...)`, pula silenciosamente
+          // quando vazio) — sem este check, uma campanha PIX sem nome do
+          // recebedor gera QR/copia-e-cola que o app do banco do lead rejeita.
+          if (!b.merchantName || b.merchantName.trim().length === 0) {
+            pushError(issues, `buttons[${i}].merchantName`, 'Nome do favorecido é obrigatório.')
+          }
+          checkMaxChars(issues, `buttons[${i}].merchantName`, b.merchantName, INTERACTIVE_LIMITS.pix.merchantNameChars, 'Nome do favorecido')
+        }
       })
       break
     }

@@ -915,16 +915,20 @@ function WhatsAppSection() {
   // de 5 minutos.
   const reconciledRef = useRef(false)
   useEffect(() => {
-    if (!instances || instances.length === 0 || reconciledRef.current) return
+    if (!instances || instances.length === 0 || reconciledRef.current || !org?.id) return
     const RECONCILE_MIN_INTERVAL_MS = 5 * 60 * 1000
-    const lastRunRaw = localStorage.getItem('wa_reconcile_last_run')
+    // Fase 29.5: a chave era global (sem org_id) — quem administra 2+ orgs
+    // na mesma máquina suprimia a reconciliação real de uma org ao trocar de
+    // conta dentro da janela de 5min, porque a chave era compartilhada.
+    const reconcileKey = `wa_reconcile_last_run:${org.id}`
+    const lastRunRaw = localStorage.getItem(reconcileKey)
     const lastRun = lastRunRaw ? Number(lastRunRaw) : 0
     if (Number.isFinite(lastRun) && Date.now() - lastRun < RECONCILE_MIN_INTERVAL_MS) {
       reconciledRef.current = true
       return
     }
     reconciledRef.current = true
-    localStorage.setItem('wa_reconcile_last_run', String(Date.now()))
+    localStorage.setItem(reconcileKey, String(Date.now()))
     const candidates = instances.filter(i =>
       i.status === 'connected' || i.status === 'qr_pending' || i.status === 'disconnected'
     )
@@ -947,7 +951,7 @@ function WhatsAppSection() {
       if (anyChanged) refetchInstances()
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instances?.length])
+  }, [instances?.length, org?.id])
 
   const { register, handleSubmit, formState: { errors, isSubmitting }, reset } = useForm<WaForm>({
     resolver: zodResolver(waSchema),

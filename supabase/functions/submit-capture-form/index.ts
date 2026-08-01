@@ -30,9 +30,21 @@ function normalizePhoneBR(raw: string): string | null {
 }
 
 // Limites de segurança para campos submetidos via formulário público
-const MAX_FIELD_VALUE_LENGTH = 1000   // chars por campo
+//
+// Fase 29.2: MAX_FIELD_VALUE_LENGTH era aplicado a TODO campo antes mesmo do
+// formulário ser carregado do banco — truncava em silêncio texto legítimo de
+// campos 'text'/'textarea' configurados com max_length maior (Forms.tsx
+// permite até 5000/20000). O teto "cego" abaixo agora é só uma defesa contra
+// payload gigante antes de sabermos o form; o teto REAL por campo é aplicado
+// depois, por tipo, respeitando fieldDef.max_length (ver loop de validação).
+const MAX_FIELD_VALUE_LENGTH_UNTRUSTED = 20_000 // teto cego, antes de saber o form
+const MAX_TEXT_LENGTH_DEFAULT   = 255   // default do editor pra type 'text'
+const MAX_TEXTAREA_LENGTH_DEFAULT = 2000 // default do editor pra type 'textarea'
 const MAX_FIELDS_COUNT       = 30     // máximo de campos por submissão
 const MAX_SLUG_LENGTH        = 80
+// Teto grosso do payload inteiro — 30 campos × 20.000 chars + overhead de
+// JSON nunca deveria passar disso; rejeita antes até de tentar sanitizar.
+const MAX_BODY_BYTES = 700_000
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -46,16 +58,23 @@ function isValidSlug(slug: string): boolean {
   return /^[a-z0-9-]{1,80}$/.test(slug)
 }
 
-// Sanitiza valor: trunca e remove caracteres de controle
+// Sanitiza valor: trunca (teto cego, não-confiável) e remove caracteres de controle
 function sanitize(value: string): string {
   return value
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '') // remove control chars
-    .slice(0, MAX_FIELD_VALUE_LENGTH)
+    .slice(0, MAX_FIELD_VALUE_LENGTH_UNTRUSTED)
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+
+  // Fase 29.2: rejeita payload grosseiramente grande ANTES do parse — defesa
+  // contra DoS agora que campos individuais podem ter até 20.000 chars.
+  const contentLength = Number(req.headers.get('content-length') ?? '0')
+  if (contentLength > MAX_BODY_BYTES) {
+    return json({ error: 'Payload muito grande' }, 413)
+  }
 
   // ── Parse e validação do body ──────────────────────────────────────────────
   let body: unknown
@@ -259,6 +278,19 @@ Deno.serve(async (req) => {
         case 'email': {
           if (!/^[^\s@]{2,200}@[^\s@]{2,200}\.[^\s@]{2,50}$/.test(val)) {
             return json({ error: `${label}: e-mail inválido` }, 400)
+          }
+          break
+        }
+        case 'text':
+        case 'textarea': {
+          // Fase 29.2: aplica o teto REAL configurado no editor (fieldDef.max_length),
+          // não o teto cego de MAX_FIELD_VALUE_LENGTH_UNTRUSTED aplicado antes de
+          // sabermos o form. Sem max_length explícito, usa o mesmo default do editor.
+          const configuredMax = typeof fieldDef.max_length === 'number' && fieldDef.max_length > 0
+            ? fieldDef.max_length
+            : (fieldDef.type === 'text' ? MAX_TEXT_LENGTH_DEFAULT : MAX_TEXTAREA_LENGTH_DEFAULT)
+          if (val.length > configuredMax) {
+            return json({ error: `${label}: máximo de ${configuredMax} caracteres` }, 400)
           }
           break
         }

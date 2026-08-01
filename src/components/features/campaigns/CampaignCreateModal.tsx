@@ -787,6 +787,16 @@ export function CampaignCreateModal({
     if (file.size > MAX_MEDIA_SIZE) {
       throw new Error(`Imagem muito grande (${(file.size / 1024 / 1024).toFixed(1)} MB). Máximo: 50 MB.`)
     }
+    // Fase 29.4: accept="image/*" no <input> é só dica de UI, não bloqueia
+    // nada — sem esta checagem, o contentType declarado (controlado pelo
+    // cliente) subia pro bucket junto com bytes arbitrários. O bucket já
+    // tem allowed_mime_types no banco (defesa real), mas isso só rejeita
+    // depois do upload tentar; validar aqui dá feedback imediato e correto
+    // pro card de carrossel, que só faz sentido receber imagem mesmo.
+    const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      throw new Error('Formato de imagem não suportado. Use JPEG, PNG, GIF ou WebP.')
+    }
     const ext = file.name.split('.').pop() ?? 'bin'
     const path = `${org!.id}/carousel-card-${cardIndex}-${Date.now()}.${ext}`
     const { error: uploadErr } = await supabase.storage
