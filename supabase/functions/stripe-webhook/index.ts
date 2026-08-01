@@ -1,7 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
-import { FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
+import { WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
 import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shared/stripe-payment-gates.ts'
 
 // Tipo concreto do client criado abaixo (createClient(url, key), sem schema
@@ -108,37 +108,8 @@ function gracePeriodEnd(): string {
   return d.toISOString()
 }
 
-// Desativa flows excedentes ao limite do novo plano.
-// Reutilizado em downgrade, cancelamento e pausa de assinatura.
-// WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
-async function disableExcessFlows(
-  supabase: DbClient,
-  orgId: string,
-  newPlan: string,
-): Promise<void> {
-  const newFlowLimit = FLOW_AUTOMATIONS_LIMITS[newPlan] ?? 1
-  const { data: activeFlows } = await supabase
-    .from('flow_automations')
-    .select('id')
-    .eq('org_id', orgId)
-    .eq('enabled', true)
-    .order('created_at', { ascending: false })
-
-  const excessCount = (activeFlows?.length ?? 0) - newFlowLimit
-  if (excessCount <= 0) return
-
-  const toDisable = activeFlows!.slice(0, excessCount)
-  const { error: disableErr } = await supabase
-    .from('flow_automations')
-    .update({ enabled: false })
-    .in('id', toDisable.map((f: { id: string }) => f.id))
-    .eq('org_id', orgId)
-  if (disableErr) {
-    console.error(`[stripe-webhook] falha ao desativar flows excedentes (org ${orgId}):`, disableErr)
-  } else {
-    console.log(`[stripe-webhook] ${excessCount} flow(s) desativados em ${orgId} (novo limite: ${newFlowLimit})`)
-  }
-}
+// disableExcessFlows: movida pra _shared/plan-limits.ts (Fase 28.4) — admin-actions
+// (updateOrgPlan) reusa a mesma lógica em vez de duplicar.
 
 // Dispara email transacional. Roda em background — webhook responde
 // 200 pro Stripe mesmo se o email falhar (Stripe nao deve retry por

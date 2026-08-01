@@ -1379,7 +1379,22 @@ export default function AdminOrgDetail() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreateUser(false)}>Cancelar</Button>
             <Button
-              onClick={() => createUserMutation.mutate()}
+              onClick={() => {
+                // Fase 28.1: promover a "Dono" é consequencial e sem
+                // desfazer fácil — o backend já bloqueia um segundo owner,
+                // mas mesmo criando o primeiro owner de uma org vale
+                // confirmar antes (a UI não pedia nada até aqui).
+                if (createRole === 'owner') {
+                  confirm({
+                    title: 'Criar usuário como Dono da organização?',
+                    description: 'O papel "Dono" tem acesso total à organização, incluindo exclusão de conta e dados. Confirme que é isso mesmo.',
+                    confirmLabel: 'Criar como Dono',
+                    onConfirm: () => createUserMutation.mutate(),
+                  })
+                  return
+                }
+                createUserMutation.mutate()
+              }}
               disabled={createUserMutation.isPending || !createEmail.trim() || !createName.trim() || createPass.length < 8}
             >
               {createUserMutation.isPending ? <CircleNotch size={14} className="animate-spin" /> : <Plus size={14} />}
@@ -1422,7 +1437,21 @@ export default function AdminOrgDetail() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditingUser(null)}>Cancelar</Button>
             <Button
-              onClick={() => updateUserMutation.mutate()}
+              onClick={() => {
+                // Fase 28.1: promover um membro existente a "Dono" muda a
+                // invariante "1 dono por org" da qual todo o resto do produto
+                // depende (exclusão de conta, campos customizados, retenção).
+                if (editUserRole === 'owner' && editingUser?.role !== 'owner') {
+                  confirm({
+                    title: 'Promover este usuário a Dono da organização?',
+                    description: 'O papel "Dono" tem acesso total à organização, incluindo exclusão de conta e dados. Confirme que é isso mesmo.',
+                    confirmLabel: 'Promover a Dono',
+                    onConfirm: () => updateUserMutation.mutate(),
+                  })
+                  return
+                }
+                updateUserMutation.mutate()
+              }}
               disabled={updateUserMutation.isPending || !editUserName.trim()}
             >
               {updateUserMutation.isPending ? <CircleNotch size={14} className="animate-spin" /> : <CheckCircle size={14} />}

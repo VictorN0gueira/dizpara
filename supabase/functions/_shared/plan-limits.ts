@@ -20,3 +20,45 @@ export const WHATSAPP_CAMPAIGN_LIMITS: Record<string, number> = {
   pro: 150,
   business: 250,
 }
+
+// Desativa flows excedentes ao limite do novo plano. Usada em downgrade
+// (webhook e ação administrativa), cancelamento e pausa de assinatura.
+// WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
+// Fase 28.4: extraída de stripe-webhook/index.ts pra `updateOrgPlan`
+// (admin-actions) poder reusar a MESMA lógica em vez de duplicar — o
+// downgrade manual pelo admin deixava flows/cota de WhatsApp do plano
+// antigo ativos indefinidamente porque só tocava `organizations`.
+//
+// `supabase` tipado `any` de propósito: os dois callers (stripe-webhook,
+// admin-actions) usam tipos concretos de SupabaseClient incompatíveis entre
+// si na inferência do TS (mesmo gap sistêmico dos outros clients Supabase
+// não tipados deste projeto — ver `deno check` de qualquer Edge Function).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function disableExcessFlows(
+  supabase: any,
+  orgId: string,
+  newPlan: string,
+): Promise<void> {
+  const newFlowLimit = FLOW_AUTOMATIONS_LIMITS[newPlan] ?? 1
+  const { data: activeFlows } = await supabase
+    .from('flow_automations')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('enabled', true)
+    .order('created_at', { ascending: false })
+
+  const excessCount = (activeFlows?.length ?? 0) - newFlowLimit
+  if (excessCount <= 0) return
+
+  const toDisable = activeFlows!.slice(0, excessCount)
+  const { error: disableErr } = await supabase
+    .from('flow_automations')
+    .update({ enabled: false })
+    .in('id', toDisable.map((f: { id: string }) => f.id))
+    .eq('org_id', orgId)
+  if (disableErr) {
+    console.error(`[disableExcessFlows] falha ao desativar flows excedentes (org ${orgId}):`, disableErr)
+  } else {
+    console.log(`[disableExcessFlows] ${excessCount} flow(s) desativados em ${orgId} (novo limite: ${newFlowLimit})`)
+  }
+}

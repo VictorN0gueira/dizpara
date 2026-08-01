@@ -678,7 +678,11 @@ export default function SettingsPage() {
       const urlWithBust = `${publicUrl}?t=${Date.now()}`
 
       await supabase.auth.updateUser({ data: { avatar_url: urlWithBust } })
-      await supabase.from('profiles').update({ avatar_url: urlWithBust }).eq('id', user.id)
+      // Fase 28.8: error descartado fazia o toast de sucesso aparecer mesmo
+      // se a escrita falhasse, deixando profiles.avatar_url dessincronizado
+      // do auth.users.user_metadata que TeamSection usa pra exibir o avatar.
+      const { error: profileErr } = await supabase.from('profiles').update({ avatar_url: urlWithBust }).eq('id', user.id)
+      if (profileErr) throw profileErr
 
       setAvatarUrl(urlWithBust)
       toast.success('Foto de perfil atualizada!')
@@ -709,7 +713,10 @@ export default function SettingsPage() {
     try {
       const { error } = await supabase.auth.updateUser({ data: { name: data.name } })
       if (error) throw error
-      await supabase.from('profiles').update({ name: data.name }).eq('id', user!.id)
+      // Fase 28.8: mesmo motivo do avatar acima — error descartado aqui
+      // fazia o toast de sucesso mentir se o UPDATE de profiles.name falhasse.
+      const { error: profileErr } = await supabase.from('profiles').update({ name: data.name }).eq('id', user!.id)
+      if (profileErr) throw profileErr
       toast.success('Perfil atualizado!')
     } catch (err) {
       toast.error('Erro ao salvar: ' + (err instanceof Error ? err.message : String(err)))

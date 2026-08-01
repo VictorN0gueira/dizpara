@@ -8,6 +8,7 @@ import {
   isTargetPlatformAdmin, isValidUuid, isValidEmail,
 } from '../_shared/admin-auth.ts'
 import { reconcileConnectedInstances } from '../_shared/wa-connection-check.ts'
+import { WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
 
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
@@ -147,13 +148,19 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     ? Math.floor(p.leads_limit)
     : PLAN_DEFAULT_LIMITS[newPlan]
 
+  // Fase 28.4: sincroniza whatsapp_campaign_limit e desativa flows excedentes
+  // junto com o downgrade manual — o caminho via Stripe (stripe-webhook) já
+  // fazia as duas coisas; esta action só tocava `organizations`, deixando
+  // cota de WhatsApp e flows do plano antigo ativos indefinidamente.
   const { data: after, error: uErr } = await ctx.adminClient
     .from('organizations')
-    .update({ plan: newPlan, leads_limit: newLimit })
+    .update({ plan: newPlan, leads_limit: newLimit, whatsapp_campaign_limit: WHATSAPP_CAMPAIGN_LIMITS[newPlan] ?? 0 })
     .eq('id', orgId)
     .select('id, name, plan, leads_limit')
     .single()
   if (uErr) throw uErr
+
+  await disableExcessFlows(ctx.adminClient, String(orgId), newPlan)
 
   // Atualiza a subscription para refletir o plano e desbloquear o acesso (sem mexer em Stripe).
   // Usa check-then-update-or-insert porque UPDATE silencioso não cria linha quando não existe.
@@ -1593,17 +1600,23 @@ async function grantTrial(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
   const { data: prevSub } = await ctx.adminClient
     .from('subscriptions').select('status, plan, current_period_end, stripe_subscription_id').eq('org_id', orgId).maybeSingle()
 
-  // Bloqueia sobrescrever subscription ATIVA com Stripe real — evita downgrade acidental
-  // de cliente pagante para trial manual (que expiraria e removeria o acesso).
-  // admin_trial_*/admin_grant_* são sentinelas locais, não assinaturas Stripe reais.
+  // Bloqueia sobrescrever QUALQUER subscription Stripe real — evita órfãar o
+  // stripe_subscription_id verdadeiro. Fase 28.3 (ALTO): a checagem original
+  // só cobria status==='active' — uma org em 'trialing' ou 'past_due' REAL
+  // (cliente sendo cobrado de verdade, ou trial nativo do Stripe) passava
+  // direto, e o upsert sobrescrevia o id real pelo sentinel admin_trial_*.
+  // Todo handler do stripe-webhook busca por stripe_subscription_id e faz
+  // `if (!existing) break` — renovação/cobrança falhando/cancelamento reais
+  // passam a ser descartados silenciosamente, mesmo o cliente sendo cobrado.
+  // admin_trial_*/admin_grant_* são sentinelas locais, não assinaturas Stripe
+  // reais — só esses dois prefixos (ou nenhum id) são seguros de sobrescrever.
   if (
-    prevSub?.status === 'active' &&
     prevSub?.stripe_subscription_id &&
     !prevSub.stripe_subscription_id.startsWith('admin_trial_') &&
     !prevSub.stripe_subscription_id.startsWith('admin_grant_')
   ) {
     return jsonResponse({
-      error: 'Org com subscription Stripe ativa. Cancele no Stripe primeiro ou use "Estender grace period".',
+      error: 'Org com subscription Stripe real (status atual: ' + (prevSub?.status ?? 'desconhecido') + '). Cancele no Stripe primeiro ou use "Estender grace period".',
     }, 409)
   }
 
