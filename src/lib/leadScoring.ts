@@ -54,12 +54,32 @@ export const TIER_META: Record<ScoreTier, TierMeta> = {
   },
 }
 
-/** Texto amigável de cada fator (key vinda do score_factors jsonb). */
+/** Texto amigável de cada fator (key vinda do score_factors jsonb).
+ *
+ * Achado real (relatado pelo usuário, 2026-08-01): a migration 396 (Fase
+ * 13 desta auditoria) reescreveu calculate_lead_score/increment_lead_score
+ * com um vocabulário de fatores NOVO (rating_alto/rating_baixo no lugar de
+ * rating_excellent/rating_good/..., category_keyword no lugar de
+ * category_match, + os fatores comportamentais email_opened/email_clicked/
+ * email_unsubscribed/whatsapp_replied/botao_interessado, que antes da 396
+ * nunca eram gravados em score_factors) — sem atualizar este mapa, o
+ * usuário via a KEY crua ("rating_alto") em vez do texto amigável. As keys
+ * antigas ficam mantidas porque score_factors é um array que acumula ao
+ * longo do tempo — leads pontuados antes da 396 ainda têm entradas no
+ * formato antigo.
+ */
 export const FACTOR_LABELS: Record<string, string> = {
+  rating_alto:      'Avaliação Google alta (4.5+)',
+  rating_baixo:     'Avaliação Google baixa (abaixo de 3.0)',
   rating_excellent: 'Avaliação Google 4.5+',
   rating_good:      'Avaliação Google 4.0–4.4',
   rating_average:   'Avaliação Google 3.0–3.9',
   rating_low:       'Avaliação Google abaixo de 3.0',
+  category_keyword: 'Categoria estratégica',
+  category_match:   'Categoria estratégica',
+  priority_tag:     'Tag de prioridade',
+  name_generic:     'Nome genérico',
+  no_contact:       'Sem e-mail nem telefone',
   has_email:        'Tem e-mail',
   email_manual:     'E-mail adicionado manualmente',
   email_rdap:       'E-mail obtido do domínio',
@@ -68,24 +88,28 @@ export const FACTOR_LABELS: Record<string, string> = {
   website_other:    'Tem site',
   has_photo:        'Tem foto de perfil',
   address_complete: 'Endereço completo',
-  category_match:   'Categoria estratégica',
-  priority_tag:     'Tag de prioridade',
-  name_generic:     'Nome genérico',
-  no_contact:       'Sem e-mail nem telefone',
+  email_opened:        'Abriu um e-mail',
+  email_clicked:        'Clicou em um link do e-mail',
+  email_unsubscribed:   'Cancelou inscrição de e-mail',
+  whatsapp_replied:     'Respondeu no WhatsApp',
+  botao_interessado:    'Clicou em "Tenho interesse"',
 }
 
 /** Ícone (emoji) de cada fator, pro breakdown visual. */
 export const FACTOR_EMOJI: Record<string, string> = {
+  rating_alto: '⭐', rating_baixo: '⭐',
   rating_excellent: '⭐', rating_good: '⭐', rating_average: '⭐', rating_low: '⭐',
+  category_keyword: '🎯', category_match: '🎯',
+  priority_tag: '⚡',
+  name_generic: '⚠️',
+  no_contact: '🚫',
   has_email: '📧', email_manual: '✍️', email_rdap: '🌐',
   has_phone: '📞',
   website_br: '🇧🇷', website_other: '🌍',
   has_photo: '📷',
   address_complete: '📍',
-  category_match: '🎯',
-  priority_tag: '⚡',
-  name_generic: '⚠️',
-  no_contact: '🚫',
+  email_opened: '📬', email_clicked: '👆', email_unsubscribed: '🔕',
+  whatsapp_replied: '💬', botao_interessado: '🙋',
 }
 
 export function factorLabel(key: string): string {
