@@ -7,7 +7,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
 import { resolveSpintax } from '../_shared/spintax.ts'
-import { interpolateMessageBody, appendOptOutFooter } from '../_shared/message-vars.ts'
+import { interpolateMessageBody, appendOptOutFooter, truncateCaption } from '../_shared/message-vars.ts'
 import { jitterDailyCap } from '../_shared/cap-jitter.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
@@ -18,6 +18,7 @@ import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '../_shar
 import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
 import { buildFallbackText } from '../_shared/interactive-fallback.ts'
 import { isPublicHttpUrl, extractWaMessageId } from '../_shared/evolution.ts'
+import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import type { InteractiveMessage } from '../_shared/interactive-types.ts'
 
 const CORS = {
@@ -940,6 +941,21 @@ Deno.serve(async (req) => {
     let totalSentMulti = 0
     let totalDedupedMulti = 0
     let totalFailedMulti = 0
+    // Fase 8.8 (ALTO): rastreia a velocidade REAL por chip usada neste lote —
+    // o agendamento do próximo lote (abaixo, fora deste loop) usava o
+    // `speedCfg` calculado no topo do handler com `getWarmupState(null)`, que
+    // trata todo chip como dia 1 e força 'lento' (20min) SEMPRE em modo
+    // multi-instância, ignorando a velocidade pedida e a saúde real de cada
+    // chip (`speedCfgInst`, calculado dentro deste loop). Usa o MENOR baseMs
+    // entre os chips processados — o mais rápido decide quando reagendar.
+    let fastestSpeedBaseMsMulti = Infinity
+    // Fase 8.9 (MÉDIO): `maybeScheduleRest` no modo multi não passava
+    // `personaRestThreshold`, caindo sempre no sorteio genérico (20-30) em
+    // vez do limiar fixo por chip (18-32) que o modo legado já usa — todo
+    // chip de campanha multi convergia pra distribuição idêntica, o padrão
+    // que a persona por chip existe justamente pra evitar. Guarda a persona
+    // do último chip ativo processado neste lote pra usar no agendamento.
+    let lastPersonaRestThresholdMulti: number | undefined
 
     for (const config of instanceConfigs!) {
       if (config.status !== 'active') continue
@@ -959,6 +975,7 @@ Deno.serve(async (req) => {
       // Personalidade persistente do chip (Fase 6.3 do plano Anti-ban v3) —
       // descorrelaciona cadência, limiar de descanso e digitação entre chips.
       const personaInst = chipPersona(config.instance_id)
+      lastPersonaRestThresholdMulti = personaInst.restThreshold
       // Fase 3.4 do plano Anti-ban v3 — mesma correção do modo legado: Modo
       // Livre desliga TAMBÉM o teto/velocidade BASE do aquecimento, não só os
       // freios das Fases 4-5 (achado real em produção, 2026-07-31).
@@ -1022,6 +1039,9 @@ Deno.serve(async (req) => {
           }).then(() => {}, (e: unknown) => console.error('[antiban] log_wa_instance_event falhou:', e))
         }
       }
+      // Fase 8.8: registra a velocidade real deste chip pra decidir o
+      // reagendamento do lote depois do loop (ver comentário na declaração).
+      fastestSpeedBaseMsMulti = Math.min(fastestSpeedBaseMsMulti, speedCfgInst.baseMs)
 
       // Jitter ±10%: sobre o teto JÁ ajustado pela Fase 5 (5.3 do plano), com
       // o freio de saúde (Fase 4) multiplicando por cima do valor jitterado.
@@ -1337,17 +1357,17 @@ Deno.serve(async (req) => {
             totalFailedMulti++
             continue
           }
-          phone = lead.phone.replace(/\D/g, '')
-          if (!phone.startsWith('55')) phone = `55${phone}`
-          if (!/^\d{12,13}$/.test(phone)) {
+          const normalizedPhoneMulti = normalizeBrazilianPhone(lead.phone)
+          if (!normalizedPhoneMulti) {
             await supabase.from('campaign_recipients').update({
               status: 'falhou',
-              error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
+              error_msg: `Telefone inválido após normalização: "${lead.phone}".`,
               error_kind: 'invalid_phone',
             }).eq('id', recipient.id)
             totalFailedMulti++
             continue
           }
+          phone = normalizedPhoneMulti
         }
 
         // Idempotência: se sent_at já está preenchido, a mensagem foi entregue mas o
@@ -1446,9 +1466,9 @@ Deno.serve(async (req) => {
             if (mediaType === 'document') {
               payload.fileName = fileName
               payload.mimetype = mimetype
-              if (body.trim()) payload.caption = body
+              if (body.trim()) payload.caption = truncateCaption(body)
             } else {
-              payload.caption = body
+              payload.caption = truncateCaption(body)
             }
             if (shouldMentionAllMulti) payload.mentionsEveryOne = true
             const res = await fetch(`${EVO_URL}/message/sendMedia/${encodeURIComponent(instName)}`, {
@@ -1457,14 +1477,14 @@ Deno.serve(async (req) => {
               body: JSON.stringify(payload),
               signal: AbortSignal.timeout(25_000),
             })
-            if (!res.ok) throw new Error(await res.text())
+            if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
             waMessageIdMulti = extractWaMessageId(await res.json().catch(() => null))
           } else if (attemptInteractiveMulti) {
             const interpolatedMulti = interpolateInteractive(campaignInteractive!, isGroupMulti ? null : lead, isGroupMulti, now)
             const deliverResultMulti = await deliverInteractive(
               { baseUrl: EVO_URL, apiKey: EVO_KEY }, instName, phone, interpolatedMulti, body, composingDelayMs(body, personaInst.typingMsPerChar),
             )
-            if (!deliverResultMulti.ok) throw new Error(deliverResultMulti.rawError ?? 'Falha desconhecida no envio interativo')
+            if (!deliverResultMulti.ok) throw Object.assign(new Error(deliverResultMulti.rawError ?? 'Falha desconhecida no envio interativo'), { status: deliverResultMulti.status })
             waMessageIdMulti = extractWaMessageId(deliverResultMulti.data ?? null)
 
             supabase.rpc('consume_interactive_quota', { p_instance_id: config.instance_id, p_today: today })
@@ -1506,7 +1526,7 @@ Deno.serve(async (req) => {
               }),
               signal: AbortSignal.timeout(20_000),
             })
-            if (!res.ok) throw new Error(await res.text())
+            if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
             waMessageIdMulti = extractWaMessageId(await res.json().catch(() => null))
             if (campaignInteractive && isGroupMulti) {
               interactiveKindSent = campaignInteractive.kind
@@ -1567,7 +1587,8 @@ Deno.serve(async (req) => {
           }
         } catch (err) {
           const rawMsg = err instanceof Error ? err.message : String(err)
-          const classified = classifyWhatsAppError(rawMsg)
+          const errStatus = err instanceof Error ? (err as Error & { status?: number }).status : undefined
+          const classified = classifyWhatsAppError(rawMsg, errStatus)
           // Achado real (2026-07-27): erro 'unknown' nunca tinha o texto cru
           // logado em lugar nenhum — só a mensagem genérica ia pro banco. Foi
           // exatamente isso que escondeu o bug de path sem instância no envio
@@ -1814,22 +1835,23 @@ Deno.serve(async (req) => {
         .eq('id', campaign_id)
         .single()
       const tookRestMulti = (restCampaignMulti && !campaignFullyUnrestricted)
-        ? await maybeScheduleRest(supabase, campaign_id, step_id ?? null, restCampaignMulti.sends_since_rest ?? 0, restCampaignMulti.rest_threshold ?? null)
+        ? await maybeScheduleRest(supabase, campaign_id, step_id ?? null, restCampaignMulti.sends_since_rest ?? 0, restCampaignMulti.rest_threshold ?? null, lastPersonaRestThresholdMulti)
         : false
       if (tookRestMulti) {
         console.log('[send-whatsapp/multi] pausa de descanso agendada')
         await logCampaignEvent(supabase, {
           campaignId: campaign_id, orgId: campaign.org_id, eventType: 'rest_pause_scheduled',
         })
-      } else if (speedCfg.baseMs > LONG_DELAY_THRESHOLD_MS) {
-        const nextAt = calcNextBatchAt(speedCfg.baseMs, randomInterval)
+      } else if ((Number.isFinite(fastestSpeedBaseMsMulti) ? fastestSpeedBaseMsMulti : speedCfg.baseMs) > LONG_DELAY_THRESHOLD_MS) {
+        const scheduleBaseMs = Number.isFinite(fastestSpeedBaseMsMulti) ? fastestSpeedBaseMsMulti : speedCfg.baseMs
+        const nextAt = calcNextBatchAt(scheduleBaseMs, randomInterval)
         await supabase.from('campaigns').update({
           next_batch_at: nextAt.toISOString(),
           next_batch_step_id: step_id ?? null,
         }).eq('id', campaign_id)
         console.log(`[send-whatsapp/multi] next_batch_at agendado para ${nextAt.toISOString()}`)
       } else {
-        await antibanDelay(speedCfg.baseMs, randomInterval)
+        await antibanDelay(Number.isFinite(fastestSpeedBaseMsMulti) ? fastestSpeedBaseMsMulti : speedCfg.baseMs, randomInterval)
         try {
           await scheduleNextBatch(campaign_id, step_id)
         } catch {
@@ -1944,6 +1966,7 @@ Deno.serve(async (req) => {
   if (filteredRecipients.length === 0 && (recipients ?? []).length > 0) {
     // Todos já foram contatados hoje por este número
     // Verificar se há mais pendentes; se não houver, concluir a campanha imediatamente
+    let concludedDedup = false
     if (!step_id) {
       const { count: stillPendingDedup } = await supabase
         .from('campaign_recipients')
@@ -1975,7 +1998,23 @@ Deno.serve(async (req) => {
             campaignId: campaign_id, orgId: campaign.org_id, eventType: 'campaign_completed', severity: 'success',
           })
         }
+        concludedDedup = true
       }
+    }
+
+    if (!concludedDedup) {
+      // Fase 8.8 (ALTO): sem isso, a campanha ficava em 'enviando' com
+      // next_batch_at nunca atualizado sempre que um lote inteiro caía no
+      // cooldown de dedup — o watchdog (auto-resume-campaigns) via isso como
+      // "travada", reagendava e notificava/reportava ao Sentry a cada ciclo,
+      // em loop, até o cooldown expirar à meia-noite. Agenda direto pro
+      // horário em que os leads deduplicados voltam a ficar elegíveis (mesmo
+      // valor usado pra reenfileirá-los acima) em vez de ficar martelando a
+      // cada poucos minutos até lá.
+      await supabase.from('campaigns').update({
+        next_batch_at: tomorrowBrtMidnightUtc(today),
+        next_batch_step_id: step_id ?? null,
+      }).eq('id', campaign_id)
     }
 
     return new Response(JSON.stringify({ sent: 0, deduped: (recipients ?? []).length }), {
@@ -2192,20 +2231,18 @@ Deno.serve(async (req) => {
         continue
       }
 
-      // Normalizar número: somente dígitos, prefixo 55 (Brasil)
-      phone = lead.phone.replace(/\D/g, '')
-      if (!phone.startsWith('55')) phone = `55${phone}`
-
-      // Validar que é um número brasileiro plausível após normalização (12-13 dígitos)
-      if (!/^\d{12,13}$/.test(phone)) {
+      // Normalizar número: DDI + DDD válido (Fase 8.5 — ver _shared/phone-normalize.ts)
+      const normalizedPhone = normalizeBrazilianPhone(lead.phone)
+      if (!normalizedPhone) {
         await supabase.from('campaign_recipients').update({
           status: 'falhou',
-          error_msg: `Telefone inválido após normalização: "${phone}". Esperado 12-13 dígitos.`,
+          error_msg: `Telefone inválido após normalização: "${lead.phone}".`,
           error_kind: 'invalid_phone',
         }).eq('id', recipient.id)
         failed++
         continue
       }
+      phone = normalizedPhone
     }
 
     // Idempotência: se sent_at já está preenchido, a mensagem foi entregue mas o
@@ -2296,9 +2333,9 @@ Deno.serve(async (req) => {
         if (mediaType === 'document') {
           payload.fileName = fileName
           payload.mimetype = mimetype
-          if (body.trim()) payload.caption = body
+          if (body.trim()) payload.caption = truncateCaption(body)
         } else {
-          payload.caption = body
+          payload.caption = truncateCaption(body)
         }
         if (shouldMentionAllLegacy) payload.mentionsEveryOne = true
 
@@ -2310,14 +2347,14 @@ Deno.serve(async (req) => {
           // + tempo de baixar/processar a mídia.
           signal: AbortSignal.timeout(25_000),
         })
-        if (!res.ok) throw new Error(await res.text())
+        if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
         waMessageIdLegacy = extractWaMessageId(await res.json().catch(() => null))
       } else if (attemptInteractiveLegacy) {
         const interpolatedLegacy = interpolateInteractive(campaignInteractive!, isGroupLegacy ? null : lead, isGroupLegacy, now)
         const deliverResultLegacy = await deliverInteractive(
           { baseUrl: EVO_URL, apiKey: EVO_KEY }, instanceName, phone, interpolatedLegacy, body, composingDelayMs(body, personaLegacy?.typingMsPerChar),
         )
-        if (!deliverResultLegacy.ok) throw new Error(deliverResultLegacy.rawError ?? 'Falha desconhecida no envio interativo')
+        if (!deliverResultLegacy.ok) throw Object.assign(new Error(deliverResultLegacy.rawError ?? 'Falha desconhecida no envio interativo'), { status: deliverResultLegacy.status })
         waMessageIdLegacy = extractWaMessageId(deliverResultLegacy.data ?? null)
 
         supabase.rpc('consume_interactive_quota', { p_instance_id: instance!.id, p_today: today })
@@ -2360,7 +2397,7 @@ Deno.serve(async (req) => {
           // 20s: a Evolution segura a resposta durante o delay de "digitando" (até 8s)
           signal: AbortSignal.timeout(20_000),
         })
-        if (!res.ok) throw new Error(await res.text())
+        if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
         waMessageIdLegacy = extractWaMessageId(await res.json().catch(() => null))
         if (campaignInteractive && isGroupLegacy) {
           interactiveKindSentLegacy = campaignInteractive.kind
@@ -2406,7 +2443,8 @@ Deno.serve(async (req) => {
       }
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)
-      const classified = classifyWhatsAppError(rawMsg)
+      const errStatus = err instanceof Error ? (err as Error & { status?: number }).status : undefined
+      const classified = classifyWhatsAppError(rawMsg, errStatus)
       const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
       if (isRetryEligible(classified.kind, currentRetryCount)) {
         // Erro transitório com tentativas restantes: volta para fila de reenvio com backoff exponencial
@@ -2560,7 +2598,13 @@ Deno.serve(async (req) => {
       .select('status')
       .eq('campaign_id', campaign_id)
       .in('status', ['enviado', 'abriu', 'clicou', 'falhou'])
-      .order('attempted_at', { ascending: false })
+      // Fase 8.8 (MÉDIO): `attempted_at` é write-only, só gravado logo antes da
+      // chamada à Evolution — falhas de guarda (opt-out, telefone inválido etc,
+      // marcadas 'falhou' ANTES desse write) ficam com attempted_at NULL. Sem
+      // `nullsFirst:false`, o Postgres ordena NULL primeiro em DESC — a "janela
+      // recente" acabava sendo majoritariamente falhas de guarda antigas, não
+      // as tentativas reais mais recentes, disparando falso-positivo quase sempre.
+      .order('attempted_at', { ascending: false, nullsFirst: false })
       .limit(FAILURE_ALERT_WINDOW)
     const sampleWa = recentAttemptsWa?.length ?? 0
     if (sampleWa >= FAILURE_ALERT_MIN_SAMPLE) {

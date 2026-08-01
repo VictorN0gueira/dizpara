@@ -1,4 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -18,14 +20,6 @@ function validateEvoUrl(url: string): string {
     throw new Error(`Host evolution não autorizado: ${parsed.hostname}`)
   }
   return url.replace(/\/$/, '')
-}
-
-// Normaliza telefone para formato 55XXXXXXXXXXX (mesmo algoritmo do send-whatsapp)
-function normalizePhone(raw: string): string | null {
-  let phone = raw.replace(/\D/g, '')
-  if (!phone.startsWith('55')) phone = `55${phone}`
-  if (!/^\d{12,13}$/.test(phone)) return null
-  return phone
 }
 
 Deno.serve(async (req) => {
@@ -58,6 +52,23 @@ Deno.serve(async (req) => {
   if (!profile?.org_id) {
     return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Fase 8.6 (ALTO): faltava o gate de assinatura que toda outra function de
+  // WhatsApp tem, e não havia rate limit — permitia martelar a Evolution API
+  // repetidamente sobre os mesmos leads.
+  const subGuard = await requireActiveSubscription(supabase, profile.org_id)
+  if (subGuard) return subGuard
+
+  const { data: rateOk } = await supabase.rpc('check_rate_limit', {
+    p_key: `validate_wa_numbers:${profile.org_id}`,
+    p_max: 10,
+    p_window_seconds: 60,
+  })
+  if (rateOk === false) {
+    return new Response(JSON.stringify({ error: 'Limite de 10 validações por minuto atingido. Aguarde e tente novamente.' }), {
+      status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
 
@@ -119,7 +130,7 @@ Deno.serve(async (req) => {
 
   // ── Normalização de telefones ─────────────────────────────────────────────
   const normalizedLeads = leads
-    .map(l => ({ id: l.id, phone: normalizePhone(l.phone ?? '') }))
+    .map(l => ({ id: l.id, phone: normalizeBrazilianPhone(l.phone ?? '') }))
     .filter(l => l.phone !== null) as { id: string; phone: string }[]
 
   if (normalizedLeads.length === 0) {
@@ -188,13 +199,27 @@ Deno.serve(async (req) => {
 
   // Monta mapa phone → isValid a partir dos resultados da API.
   // A API retorna o campo `number` correspondendo ao número enviado.
-  // Fallback posicional para versões que não retornam `number`.
+  //
+  // Fase 8.6 (ALTO): o fallback posicional (`uniquePhones[i]`) combinado com
+  // `?? false` na classificação fazia qualquer array filtrado/reordenado
+  // pela Evolution virar leads VÁLIDOS marcados como inválidos — o que
+  // bloqueia o lead de qualquer campanha por 30 dias, sem reversão na UI.
+  // Só usa a posição como fallback quando o array tem o MESMO TAMANHO do
+  // enviado (sinal de que não foi filtrado); telefones que não puderem ser
+  // determinados com confiança ficam "não resolvidos" nesta rodada — não são
+  // marcados como inválidos.
+  const positionalFallbackSafe = evoResult.length === uniquePhones.length
   const phoneValidMap = new Map<string, boolean>()
+  let unmatchedCount = 0
   for (let i = 0; i < evoResult.length; i++) {
     const item = evoResult[i]
     const isValid = item?.exists === true || item?.numberExists === true
-    const phone = item?.number ?? uniquePhones[i]
+    const phone = item?.number ?? (positionalFallbackSafe ? uniquePhones[i] : undefined)
     if (phone) phoneValidMap.set(phone, isValid)
+    else unmatchedCount++
+  }
+  if (unmatchedCount > 0) {
+    console.warn(`[validate-whatsapp-numbers] ${unmatchedCount} resultado(s) sem "number" e sem fallback seguro — não classificados`)
   }
 
   // ── Atualizar leads (batch por resultado) ────────────────────────────────
@@ -202,10 +227,11 @@ Deno.serve(async (req) => {
   const now = new Date().toISOString()
   const validIds: string[]   = []
   const invalidIds: string[] = []
+  let unresolvedCount = 0
 
   for (const lead of normalizedLeads) {
-    const isValid = phoneValidMap.get(lead.phone) ?? false
-    if (isValid) validIds.push(lead.id); else invalidIds.push(lead.id)
+    if (!phoneValidMap.has(lead.phone)) { unresolvedCount++; continue }
+    if (phoneValidMap.get(lead.phone)) validIds.push(lead.id); else invalidIds.push(lead.id)
   }
 
   if (validIds.length > 0) {
@@ -228,7 +254,7 @@ Deno.serve(async (req) => {
 
   console.log(
     `[validate-whatsapp-numbers] org=${profile.org_id} instance=${instanceName} ` +
-    `checked=${normalizedLeads.length} valid=${validCount} invalid=${invalidCount}`,
+    `checked=${normalizedLeads.length} valid=${validCount} invalid=${invalidCount} unresolved=${unresolvedCount}`,
   )
 
   return new Response(
@@ -236,6 +262,7 @@ Deno.serve(async (req) => {
       checked: normalizedLeads.length,
       valid:   validCount,
       invalid: invalidCount,
+      unresolved: unresolvedCount,
     }),
     { headers: { ...CORS, 'Content-Type': 'application/json' } },
   )

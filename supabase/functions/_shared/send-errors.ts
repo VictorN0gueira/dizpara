@@ -38,7 +38,16 @@ export interface ClassifiedError {
 
 // ─── WhatsApp / Evolution API ────────────────────────────────────────────
 
-export function classifyWhatsAppError(rawError: string): ClassifiedError {
+// Fase 8.4 (Ultimate Code Review, ALTO): `status` é o HTTP status real da
+// resposta da Evolution, quando o chamador tiver como capturá-lo. Os
+// branches `e.startsWith('429'|'401'|'403'|'500'...)` abaixo são código
+// morto na prática — `rawError` é o CORPO da resposta (contrato inegociável
+// de `_shared/evolution.ts`, testado em `evolution.test.ts:85`), nunca
+// prefixado com o status. Sem o status separado, 429/401/403/5xx nunca
+// batiam nesses branches — rate_limited nunca pausava 30min, e erros
+// realmente transitórios (5xx/429) eram tratados como 'unknown' e
+// retentados sem o backoff correto.
+export function classifyWhatsAppError(rawError: string, status?: number): ClassifiedError {
   const e = (rawError || '').toLowerCase()
 
   // AbortSignal.timeout() do NOSSO lado (não resposta da Evolution) — confirmado em
@@ -91,6 +100,7 @@ export function classifyWhatsAppError(rawError: string): ClassifiedError {
   if (e.includes('not logged') || e.includes('instance not found') ||
       e.includes('instance does not exist') ||
       e.includes('disconnect') || e.includes('not connected') || e.startsWith('401') ||
+      status === 401 ||
       (e.includes('unauthorized') && e.includes('instance'))) {
     return {
       kind: 'instance_disconnected',
@@ -99,7 +109,7 @@ export function classifyWhatsAppError(rawError: string): ClassifiedError {
   }
 
   // API key errada
-  if (e.startsWith('403') || (e.includes('forbidden') && !e.includes('blocked'))) {
+  if (e.startsWith('403') || status === 403 || (e.includes('forbidden') && !e.includes('blocked'))) {
     return {
       kind: 'instance_unauthorized',
       message: 'API do WhatsApp recusou a credencial. Verifique a configuração em "Conexões".',
@@ -107,7 +117,7 @@ export function classifyWhatsAppError(rawError: string): ClassifiedError {
   }
 
   // Rate limit
-  if (e.startsWith('429') || e.includes('too many requests') || e.includes('rate limit')) {
+  if (e.startsWith('429') || status === 429 || e.includes('too many requests') || e.includes('rate limit')) {
     return {
       kind: 'rate_limited',
       message: 'WhatsApp está limitando o ritmo de envio. Espere alguns minutos antes de reenviar.',
@@ -116,6 +126,7 @@ export function classifyWhatsAppError(rawError: string): ClassifiedError {
 
   // 5xx do servidor (sem "connection closed" — já tratado acima)
   if (e.startsWith('500') || e.startsWith('502') || e.startsWith('503') || e.startsWith('504') ||
+      (typeof status === 'number' && status >= 500) ||
       e.includes('internal server error') || e.includes('bad gateway') || e.includes('gateway timeout')) {
     return {
       kind: 'server_error',

@@ -135,15 +135,46 @@ Deno.serve(async (req) => {
     })
 
     if (!res.ok) {
-      // 404 = instância apagada externamente na Evolution — remove do banco
+      // 404 = instância apagada externamente na Evolution — remove do banco.
+      //
+      // Fase 8.3 (ALTO): essa checagem roda sem interação do usuário a cada
+      // visita a /connections (reconciliação automática). Um 404 isolado pode
+      // ser a Evolution em restart/cold-start (não a instância de fato
+      // apagada) — apagar direto destrói whatsapp_groups, wa_instance_events
+      // e todo o histórico de saúde/risco em CASCADE por um falso-positivo.
+      // Confirma com uma segunda chamada antes de apagar.
       if (res.status === 404) {
-        await supabase.from('whatsapp_instances').delete()
+        await new Promise((resolve) => setTimeout(resolve, 3000))
+        const retryRes = await fetch(`${EVO_URL}/instance/connectionState/${encodeURIComponent(inst.instance_name)}`, {
+          headers: { 'apikey': EVO_KEY },
+        })
+        if (retryRes.status !== 404) {
+          console.warn(`[check-whatsapp-status] 404 transiente para ${instance_id} — confirmação respondeu ${retryRes.status}, mantendo status`)
+          return new Response(JSON.stringify({
+            status: inst.status,
+            reason: 'evolution_404_transient',
+            message: 'A verificação inicial falhou com 404, mas a confirmação teve sucesso (provável reinício da Evolution). Status mantido.',
+          }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+        }
+        // Fase 8.3: também não confiar cegamente no delete — se 0 linhas
+        // foram afetadas (race, FK, org_id divergente), reportar honestamente
+        // em vez de devolver {deleted:true} mentindo pro cliente.
+        const { error: delErr, count } = await supabase.from('whatsapp_instances')
+          .delete({ count: 'exact' })
           .eq('id', instance_id)
           .eq('org_id', profile.org_id)
+        if (delErr || !count) {
+          console.error(`[check-whatsapp-status] delete falhou/0 linhas para ${instance_id}:`, delErr?.message)
+          return new Response(JSON.stringify({
+            status: inst.status,
+            reason: 'evolution_404_confirmed',
+            message: 'Instância não existe mais no Evolution, mas não foi possível removê-la do banco.',
+          }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+        }
         return new Response(JSON.stringify({
           deleted: true,
           status: 'deleted',
-          message: 'Instância não existe mais no Evolution (apagada externamente). Removida da plataforma.',
+          message: 'Instância não existe mais no Evolution (confirmado em 2 tentativas). Removida da plataforma.',
         }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
       // 401/403 = falha de autenticação com a Evolution (apikey ausente/incorreta),

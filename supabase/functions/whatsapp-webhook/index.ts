@@ -126,7 +126,7 @@ Deno.serve(async (req: Request) => {
       await handleMessages(supabase, messages, instanceId, org_id, instanceName)
     } else if (eventNorm === 'MESSAGES_UPDATE') {
       const updates: EvoMessageUpdate[] = Array.isArray(data) ? data : [data]
-      await handleMessagesUpdate(supabase, updates)
+      await handleMessagesUpdate(supabase, updates, org_id)
     } else if (eventNorm === 'CONNECTION_UPDATE') {
       await handleConnectionUpdate(supabase, instanceId, data)
     }
@@ -153,6 +153,7 @@ Deno.serve(async (req: Request) => {
 async function handleMessagesUpdate(
   supabase: ReturnType<typeof createClient>,
   updates: EvoMessageUpdate[],
+  orgId: string,
 ) {
   for (const upd of updates) {
     const keyId = upd.keyId
@@ -170,13 +171,18 @@ async function handleMessagesUpdate(
     if (Object.keys(patch).length === 0) continue
 
     try {
+      // Fase 8.9 (Ultimate Code Review, ALTO): `wa_message_id` sozinho não é
+      // um identificador seguro entre orgs — sem o `.eq('org_id', orgId)`
+      // (campaign_recipients tem a coluna desde a migration 336), uma
+      // colisão de keyId entre instâncias de orgs diferentes deixaria o
+      // recibo de entrega/leitura de uma org atualizar a mensagem de outra.
       if (patch.delivered_at) {
         await supabase.from('campaign_recipients').update({ delivered_at: patch.delivered_at })
-          .eq('wa_message_id', keyId).is('delivered_at', null)
+          .eq('wa_message_id', keyId).eq('org_id', orgId).is('delivered_at', null)
       }
       if (patch.read_at) {
         await supabase.from('campaign_recipients').update({ read_at: patch.read_at })
-          .eq('wa_message_id', keyId).is('read_at', null)
+          .eq('wa_message_id', keyId).eq('org_id', orgId).is('read_at', null)
       }
     } catch (e) {
       console.error('[whatsapp-webhook] falha ao processar messages.update (ignorado):', e)
@@ -821,7 +827,12 @@ async function applyDeclaredIntentUpdate(
       await supabase.rpc('increment_lead_score', { p_lead_id: leadId, p_delta: 30, p_factor: 'botao_interessado' })
         .then(() => {}, (e: unknown) => console.error('[declared-intent] increment_lead_score falhou:', e))
     } else if (intent === 'sem_interesse') {
-      await supabase.from('leads').update({ status: 'descartado' }).eq('id', leadId)
+      // Fase 8.7 (Ultimate Code Review, ALTO): faltava a mesma guarda que o
+      // ramo 'interessado' já tem — sem ela, um clique em "sem interesse"
+      // sobrescrevia um lead já marcado 'vendido', contrariando a regra de
+      // irreversibilidade documentada acima da função.
+      await supabase.from('leads').update({ status: 'descartado' })
+        .eq('id', leadId).neq('status', 'vendido')
     } else if (intent === 'falar_humano') {
       const { data: leadRow } = await supabase.from('leads').select('name').eq('id', leadId).maybeSingle()
       const { error: notifErr } = await supabase.from('notifications').insert({

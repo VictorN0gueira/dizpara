@@ -34,6 +34,9 @@ export interface DeliverInteractiveResult {
   degradedReason?: string
   /** Corpo cru do erro quando `ok:false` — mesmo contrato de `unwrapEvo`, pra `classifyWhatsAppError` continuar funcionando sem mudança. */
   rawError?: string
+  /** HTTP status da falha (Fase 8.4) — `classifyWhatsAppError` usa isso pra
+   *  classificar 401/403/429/5xx, já que `rawError` nunca traz o status embutido. */
+  status?: number
   /** Corpo de resposta bruto do envio bem-sucedido (interativa OU o fallback em
    *  texto) — Fase 2 do plano Anti-ban v3, pra extractWaMessageId() no chamador
    *  correlacionar com o recibo de entrega/leitura. */
@@ -75,7 +78,7 @@ export async function deliverInteractive(
   const isValidationError = status >= 400 && status < 500
   if (!isValidationError) {
     // timeout (status 0) ou 5xx/rede — NÃO degrada, propaga pro chamador decidir retry.
-    return { ok: false, degraded: false, rawError: result.rawError }
+    return { ok: false, degraded: false, rawError: result.rawError, status: result.status }
   }
 
   // 4xx — prova de não-entrega. Degrada pro texto equivalente.
@@ -96,5 +99,5 @@ export async function deliverInteractive(
 
   // O fallback em texto TAMBÉM falhou — não há mais nada pra degradar; o
   // chamador trata como falha normal de envio (mesmo caminho de erro de hoje).
-  return { ok: false, degraded: false, rawError: fallbackResult.rawError }
+  return { ok: false, degraded: false, rawError: fallbackResult.rawError, status: fallbackResult.status }
 }

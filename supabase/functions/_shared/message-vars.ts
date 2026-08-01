@@ -93,3 +93,16 @@ const OPT_OUT_FOOTER = '\n\n_Para não receber mais mensagens, responda PARAR._'
 export function appendOptOutFooter(body: string, isGroup: boolean): string {
   return isGroup ? body : `${body}${OPT_OUT_FOOTER}`
 }
+
+// Fase 8.9 (Ultimate Code Review, MÉDIO): WhatsApp limita a LEGENDA de mídia
+// (imagem/vídeo/documento) a 1024 chars — bem menor que o limite de ~4096 do
+// corpo de texto puro. `MAX_BODY_CHARS` acima (3800) protege só o texto: um
+// corpo entre 1024 e 3800 chars passa incólume pela interpolação e só se
+// revela um problema quando vira `payload.caption` no envio de mídia,
+// gerando rejeição/truncamento imprevisível pela Evolution API.
+const MAX_CAPTION_CHARS = 1024
+
+export function truncateCaption(body: string): string {
+  if (body.length <= MAX_CAPTION_CHARS) return body
+  return body.slice(0, MAX_CAPTION_CHARS - TRUNCATION_SUFFIX.length) + TRUNCATION_SUFFIX
+}

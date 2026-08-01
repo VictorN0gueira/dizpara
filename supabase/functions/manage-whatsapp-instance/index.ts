@@ -144,20 +144,37 @@ Deno.serve(async (req) => {
     switch (action) {
       // ─── DELETE — apaga da Evolution API e do banco ───────────────────────
       case 'delete': {
-        // Tenta apagar da Evolution API (não falha se a instância não existir lá)
-        await fetch(`${evoUrl}/instance/delete/${encodeURIComponent(instanceName)}`, {
-          method: 'DELETE',
-          headers: { apikey: apiKey },
-        }).catch(e => console.warn('Evolution API delete warning:', e))
-
-        // Remove do banco independente do resultado da Evolution API
+        // Achado 8.2 (Ultimate Code Review, CRÍTICO): a ordem antiga apagava
+        // a sessão na Evolution API PRIMEIRO (irreversível) e só depois
+        // tentava apagar do banco — se o DELETE batesse no FK ON DELETE
+        // RESTRICT de campaign_recipients/campaign_instance_configs
+        // (migration 199), a sessão real já tinha sido destruída, a linha
+        // continuava no banco mostrando "Conectado", e toda campanha futura
+        // falhava sem nenhuma forma de desfazer.
+        //
+        // Fix: apaga do banco PRIMEIRO. Só chama a Evolution API depois que
+        // o banco confirmar a exclusão — se o FK bloquear, a sessão real
+        // nunca é tocada e o usuário recebe um erro acionável.
         const { error: dbErr } = await supabase
           .from('whatsapp_instances')
           .delete()
           .eq('id', instance_id)
           .eq('org_id', profile.org_id)
 
-        if (dbErr) throw new Error(dbErr.message)
+        if (dbErr) {
+          if (dbErr.code === '23503') {
+            return new Response(JSON.stringify({
+              error: 'Não é possível excluir: esta instância tem campanhas ou histórico vinculados. Desconecte (logout) em vez de excluir, ou remova as campanhas relacionadas primeiro.',
+            }), { status: 409, headers: { ...CORS, 'Content-Type': 'application/json' } })
+          }
+          throw new Error(dbErr.message)
+        }
+
+        // Tenta apagar da Evolution API (não falha se a instância não existir lá)
+        await fetch(`${evoUrl}/instance/delete/${encodeURIComponent(instanceName)}`, {
+          method: 'DELETE',
+          headers: { apikey: apiKey },
+        }).catch(e => console.warn('Evolution API delete warning:', e))
 
         return new Response(JSON.stringify({ ok: true, action: 'delete' }), {
           headers: { ...CORS, 'Content-Type': 'application/json' },
