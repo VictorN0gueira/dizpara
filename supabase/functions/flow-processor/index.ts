@@ -90,6 +90,8 @@ type Lead = {
   tags: string[]
   lead_score: number | null
   custom_fields: Record<string, unknown>
+  whatsapp_valid?: boolean | null
+  whatsapp_validated_at?: string | null
 }
 
 type NodeLog = {
@@ -177,7 +179,7 @@ class DelayScheduledError extends Error {
   }
 }
 
-const LEAD_SELECT = 'id,org_id,name,phone,email,status,notes,tags,lead_score,custom_fields,created_at'
+const LEAD_SELECT = 'id,org_id,name,phone,email,status,notes,tags,lead_score,custom_fields,created_at,whatsapp_valid,whatsapp_validated_at'
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -924,6 +926,13 @@ async function executeActionNode(
           nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'lead descartado' } })
           return
         }
+        // Fase 23 (tabela de proteções): mesmo cache de 30 dias usado em
+        // send-whatsapp — número já confirmado inválido não deve ser martelado.
+        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+        if (lead.whatsapp_valid === false && lead.whatsapp_validated_at && lead.whatsapp_validated_at > thirtyDaysAgo) {
+          nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'número inválido no WhatsApp (cache 30d)' } })
+          return
+        }
         const { data: podeContatarWa } = await supabase.rpc('pode_contatar', { p_lead_id: lead.id, p_canal: 'whatsapp' })
         if (podeContatarWa === false) {
           nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'lead descadastrado ou com envio pausado' } })
@@ -935,12 +944,19 @@ async function executeActionNode(
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
           .from('whatsapp_instances')
-          .select('instance_name, evolution_url')
+          .select('instance_name, evolution_url, status')
           .eq('id', instanceId)
           .eq('org_id', orgId)
           .single()
 
         if (!instance) throw new Error(`Instância WhatsApp ${instanceId} não encontrada para este org`)
+
+        // Fase 23 (tabela de proteções): send-whatsapp aborta se o chip não
+        // estiver 'connected'; flow-processor martelava a Evolution mesmo caído.
+        if (instance.status !== 'connected') {
+          nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: `instância não conectada (status=${instance.status})` } })
+          return
+        }
 
         const instanceName = instance.instance_name ?? instanceId
         const evoUrl = assertEvoHost(instance.evolution_url || EVOLUTION_API_URL, EVO_URL_HOSTNAME)
@@ -984,13 +1000,18 @@ async function executeActionNode(
               mediaPayload.caption = message
             }
             if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
-            await fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
+            // Fase 23.2 (ALTO): sem checar res.ok e sem timeout, um chip caído
+            // fazia o nó terminar 'success' com a mensagem nunca enviada, e uma
+            // Evolution pendurada travava o run em 'running' para sempre.
+            const resMedia = await fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
               body: JSON.stringify(mediaPayload),
+              signal: AbortSignal.timeout(25_000),
             })
+            if (!resMedia.ok) throw new Error(`Evolution API error: ${resMedia.status}`)
           } else {
-            await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
+            const resText = await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
               body: JSON.stringify({
@@ -998,7 +1019,9 @@ async function executeActionNode(
                 delay: composingDelayMs(message),
                 ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
               }),
+              signal: AbortSignal.timeout(15_000),
             })
+            if (!resText.ok) throw new Error(`Evolution API error: ${resText.status}`)
           }
         }
       }

@@ -24,6 +24,10 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 
+// Fase 23.1: fontes de `leads.source` que representam importação em massa
+// (ver LeadFormModal.tsx 'manual', importLeadsBatch.ts 'csv', collect-leads 'google_maps').
+const BULK_IMPORT_SOURCES = new Set(['csv', 'google_maps'])
+
 type TriggerEventType =
   | 'lead_created'
   | 'lead_status_changed'
@@ -82,6 +86,8 @@ interface Lead {
   ai_notes: string | null
   unsubscribed_email: boolean | null
   unsubscribed_whatsapp: boolean | null
+  whatsapp_valid: boolean | null
+  whatsapp_validated_at: string | null
 }
 
 Deno.serve(async (req: Request) => {
@@ -266,6 +272,21 @@ async function processEventTriggers(
   for (const trigger of triggers as Trigger[]) {
     if (!matchesConditions(trigger.conditions, lead, ctx)) continue
 
+    // Fase 23.1 (CRÍTICO): o toggle "Ignorar importações em lote" (Automations.tsx)
+    // nunca era checado aqui — era 100% decorativo. Uma importação de CSV ou uma
+    // busca do Google Maps com 200 leads disparava este gatilho 200 vezes no mesmo
+    // segundo, sem nenhuma das proteções do motor oficial de envio. Default é
+    // pular (mesmo default 'true' que a UI usa) — só executa em lote se o usuário
+    // desligou o toggle explicitamente (skip_bulk_import === 'false').
+    if (
+      ctx.eventType === 'lead_created' &&
+      ctx.source && BULK_IMPORT_SOURCES.has(ctx.source) &&
+      trigger.conditions?.skip_bulk_import !== 'false'
+    ) {
+      console.log(`[processEventTriggers] gatilho ${trigger.id} pulado — origem em lote (source=${ctx.source}) com skip_bulk_import ativo`)
+      continue
+    }
+
     // Resolve lista de ações: usa array multi-ação se disponível, senão ação única legada
     const actionsToRun: TriggerAction[] = trigger.actions?.length > 0
       ? trigger.actions
@@ -363,11 +384,14 @@ async function processEventTriggersSafe(
 }
 
 async function processScheduledTriggers(supabase: ReturnType<typeof createClient>) {
+  // Fase 23.5: faltava o filtro de paused_by_admin que processEventTriggers já
+  // tem (:251) — um gatilho agendado pausado pelo admin continuava disparando.
   const { data: triggers } = await supabase
     .from('triggers')
     .select('*')
     .eq('event_type', 'scheduled')
     .eq('enabled', true)
+    .eq('paused_by_admin', false)
     .limit(50)
 
   if (!triggers?.length) return
@@ -399,10 +423,13 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
 
     // Limite de 100 leads por disparo agendado para evitar timeout da Edge Function.
     // Gatilhos agendados com muitos leads devem usar a API de campanhas, não automações.
+    // Fase 23.5: sem ORDER BY, "os primeiros 100" era não determinístico entre
+    // execuções do cron — mesmo lote de leads podia ser pulado ou repetido.
     const { data: leads } = await supabase
       .from('leads')
       .select('*')
       .eq('org_id', trigger.org_id)
+      .order('created_at', { ascending: true })
       .limit(100)
 
     const actionsToRun: TriggerAction[] = trigger.actions?.length > 0
@@ -411,6 +438,10 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
 
     let executionCount = 0
     for (const lead of (leads ?? []) as Lead[]) {
+      // Fase 23.5 (ALTO): processScheduledTriggers nunca chamava matchesConditions —
+      // a UI oferece "filtrar por tag" para gatilhos agendados, mas o backend
+      // disparava para TODOS os leads da org, ignorando o filtro configurado.
+      if (!matchesConditions(trigger.conditions, lead, {})) continue
       for (const action of actionsToRun) {
         await executeSingleAction(supabase, trigger, action, lead, undefined)
       }
@@ -451,9 +482,12 @@ function matchesConditions(
     if (!lead.tags.includes(conditions.tag_contains as string)) return false
   }
 
-  // Condição específica de tag_added: qual tag foi adicionada
-  if (conditions.tag && ctx.added_tag !== undefined) {
-    if (conditions.tag !== ctx.added_tag) return false
+  // Condição específica de tag_added: qual tag foi adicionada.
+  // Fase 23.6: falhava aberto — se ctx.added_tag vinha undefined por qualquer
+  // motivo, a condição inteira era pulada e a ação rodava para QUALQUER tag.
+  // Falha-fechado: sem added_tag no contexto, a condição não é satisfeita.
+  if (conditions.tag) {
+    if (ctx.added_tag === undefined || conditions.tag !== ctx.added_tag) return false
   }
 
   // Condição de form_submitted: qual formulário
@@ -544,6 +578,13 @@ async function actionSendWhatsApp(
   // mesmo precedente já usado em campanhas (campaign_recipients.recipient_type='wa_group').
   if (target === 'lead') {
     if (!lead.phone) return
+    // Fase 23 (tabela de proteções): send-whatsapp e flow-processor bloqueiam
+    // lead 'descartado' antes de enviar; trigger-processor era o único que não.
+    if (lead.status === 'descartado') return
+    // Mesmo cache de 30 dias usado em send-whatsapp (2222) — número já confirmado
+    // inválido no WhatsApp não deve ser martelado de novo por um gatilho.
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+    if (lead.whatsapp_valid === false && lead.whatsapp_validated_at && lead.whatsapp_validated_at > thirtyDaysAgo) return
     // pode_contatar() é a fonte única pra opt-out + pausa de contato (Fase 7.2) —
     // nunca reimplementar a regra aqui, senão volta a divergir como o filtro
     // de export que já mordeu este projeto uma vez.
@@ -559,13 +600,19 @@ async function actionSendWhatsApp(
 
   const { data: instance } = await supabase
     .from('whatsapp_instances')
-    .select('id, evolution_url, instance_name')
+    .select('id, evolution_url, instance_name, status')
     .eq('id', payload.instance_id)
     .eq('org_id', trigger.org_id)
     .single()
 
   if (!instance) return
-  const inst = instance as { id: string; evolution_url: string | null; instance_name: string | null }
+  const inst = instance as { id: string; evolution_url: string | null; instance_name: string | null; status: string | null }
+  // Fase 23 (tabela de proteções): send-whatsapp aborta se o chip não estiver
+  // 'connected'; trigger-processor martelava a Evolution mesmo com o chip caído.
+  if (inst.status !== 'connected') {
+    console.warn(`[actionSendWhatsApp] instância ${inst.id} não está conectada (status=${inst.status}) — mensagem não enviada`)
+    return
+  }
 
   let number: string
   if (target === 'group') {
@@ -661,6 +708,9 @@ async function actionSendEmail(
   lead: Lead,
 ) {
   if (!lead.email) return
+  // Fase 23.4: send-email e flow-processor bloqueiam lead 'descartado' antes
+  // de montar o transporter; trigger-processor era o único que não.
+  if (lead.status === 'descartado') return
   // pode_contatar() é a fonte única pra opt-out (Fase 7.2) — nunca reimplementar
   // a regra aqui, senão volta a divergir como o filtro de export que já mordeu
   // este projeto uma vez.
@@ -686,6 +736,10 @@ async function actionSendEmail(
   if (!config?.smtp_host) return
 
   const { data: smtpPassword } = await supabase.rpc('get_smtp_password', { p_config_id: config.id })
+  if (!smtpPassword) {
+    console.error(`[actionSendEmail] senha SMTP ausente no Vault para config ${config.id} — e-mail não enviado`)
+    return
+  }
 
   const transporter = nodemailer.createTransport({
     host: config.smtp_host,
@@ -737,7 +791,9 @@ async function actionAddTag(
   }, depth)
 }
 
-const VALID_LEAD_STATUSES = ['novo', 'em_contato', 'qualificado', 'descartado'] as const
+// Fase 23.7: divergia de flow-processor (que tem 'vendido') — gatilho change_status
+// → vendido falhava aqui com "invalid status" e o mesmo payload funcionava num fluxo PLUS.
+const VALID_LEAD_STATUSES = ['novo', 'em_contato', 'qualificado', 'descartado', 'vendido'] as const
 
 async function actionChangeStatus(
   supabase: ReturnType<typeof createClient>,

@@ -1039,7 +1039,7 @@ Deno.serve(async (req) => {
               'Content-Type': 'application/json',
               'x-internal-token': INTERNAL_FUNCTION_TOKEN,
             },
-            body: JSON.stringify({ event: 'lead_created', lead_id: leadId, org_id: profile.org_id }),
+            body: JSON.stringify({ event: 'lead_created', lead_id: leadId, org_id: profile.org_id, source: 'google_maps' }),
             signal: AbortSignal.timeout(30_000),
           })
         )
