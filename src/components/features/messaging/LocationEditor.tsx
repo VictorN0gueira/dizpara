@@ -36,8 +36,11 @@ export function LocationEditor({
             <input
               type="number"
               step="0.000001"
-              value={loc.latitude}
-              onChange={e => update({ latitude: Number(e.target.value) })}
+              value={Number.isNaN(loc.latitude) ? '' : loc.latitude}
+              // Fase 24.5 (MÉDIO): Number('') retorna 0 — limpar o campo virava
+              // silenciosamente uma coordenada "válida" (Golfo da Guiné) em vez
+              // de ficar visivelmente vazio. NaN faz o validador rejeitar.
+              onChange={e => update({ latitude: e.target.value === '' ? NaN : Number(e.target.value) })}
               placeholder="-8.047562"
               className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue transition-colors"
             />
@@ -47,8 +50,8 @@ export function LocationEditor({
             <input
               type="number"
               step="0.000001"
-              value={loc.longitude}
-              onChange={e => update({ longitude: Number(e.target.value) })}
+              value={Number.isNaN(loc.longitude) ? '' : loc.longitude}
+              onChange={e => update({ longitude: e.target.value === '' ? NaN : Number(e.target.value) })}
               placeholder="-34.877003"
               className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue transition-colors"
             />

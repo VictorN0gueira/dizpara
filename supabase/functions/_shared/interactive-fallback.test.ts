@@ -137,3 +137,70 @@ Deno.test('buildFallbackText - função é pura: mesma entrada sempre produz a m
   const t2 = buildFallbackText('oi', msg)
   assertEquals(t1, t2)
 })
+
+// Fase 24.6 (Ultimate Code Review): carousel/contact descartavam o footer do
+// envelope; poll/location descartavam title E footer — um carrossel com
+// rodapé "Promoção válida até 31/08" degradava perdendo a ressalva de prazo.
+
+Deno.test('buildFallbackText - carousel preserva title e footer do envelope', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'carousel', title: 'Catálogo', footer: 'Promoção válida até 31/08',
+    carousel: { cards: [{ body: 'Produto A', imageUrl: 'https://x.com/a.jpg', buttons: [] }] },
+  }
+  const text = buildFallbackText('Confira', msg)
+  assertEquals(text.includes('Catálogo'), true)
+  assertEquals(text.includes('Promoção válida até 31/08'), true)
+})
+
+Deno.test('buildFallbackText - contact preserva footer do envelope', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'contact', footer: 'Horário de atendimento: 9h-18h',
+    contact: { contacts: [{ fullName: 'Fulano', phone: '+5511999999999' }] },
+  }
+  const text = buildFallbackText('', msg)
+  assertEquals(text.includes('Horário de atendimento: 9h-18h'), true)
+})
+
+Deno.test('buildFallbackText - poll preserva title e footer do envelope', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'poll', title: 'Enquete rápida', footer: 'Responda até sexta',
+    poll: { question: 'Qual sua preferência?', options: [{ id: 'a', text: 'Manhã' }], selectableCount: 1 },
+  }
+  const text = buildFallbackText('', msg)
+  assertEquals(text.includes('Enquete rápida'), true)
+  assertEquals(text.includes('Responda até sexta'), true)
+})
+
+Deno.test('buildFallbackText - location preserva title e footer do envelope', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'location', title: 'Nossa loja', footer: 'Aberto todos os dias',
+    location: { latitude: -23.55, longitude: -46.63 },
+  }
+  const text = buildFallbackText('', msg)
+  assertEquals(text.includes('Nossa loja'), true)
+  assertEquals(text.includes('Aberto todos os dias'), true)
+})
+
+// Fase 24.3 (ALTO): lista com muitas seções/linhas pode gerar um fallback
+// maior que o limite de texto do WhatsApp — sem cap, o próprio fallback
+// falha no envio e não há mais nada pra degradar.
+
+Deno.test('buildFallbackText - trunca em 4096 code points com aviso explícito', () => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({ title: `Item número ${i + 1} bem grande pra estourar o limite`, rowId: `r${i + 1}` }))
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'list',
+    list: { buttonText: 'Ver', sections: [{ title: 'Tudo', rows }] },
+  }
+  const text = buildFallbackText('Escolha um item', msg)
+  assertEquals([...text].length <= 4096, true)
+  assertEquals(text.includes('[mensagem truncada'), true)
+})
+
+Deno.test('buildFallbackText - texto curto não é truncado nem ganha aviso', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'reply',
+    buttons: [{ kind: 'reply', label: 'A', id: 'a' }],
+  }
+  const text = buildFallbackText('corpo curto', msg)
+  assertEquals(text.includes('[mensagem truncada'), false)
+})

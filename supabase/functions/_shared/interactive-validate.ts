@@ -58,7 +58,10 @@ function isValidPixKey(keyType: string, key: string): boolean {
     case 'cpf': return /^\d{11}$/.test(k.replace(/\D/g, ''))
     case 'cnpj': return /^\d{14}$/.test(k.replace(/\D/g, ''))
     case 'email': return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(k)
-    case 'phone': return /^\+?\d{10,13}$/.test(k.replace(/[\s()-]/g, ''))
+    // Fase 24.7 (ALTO): aceitava telefone sem DDI ("1199999999" — 10 dígitos,
+    // só DDD+número), que o DICT rejeita — chave PIX por telefone exige o
+    // código do país (+55). Exige 55 + DDD (2) + número (8 ou 9) = 12-13 dígitos.
+    case 'phone': return /^55\d{10,11}$/.test(k.replace(/[\s()+-]/g, ''))
     case 'random': return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k)
     default: return false
   }
@@ -242,11 +245,20 @@ export function validateInteractive(msg: InteractiveMessage): ValidationIssue[] 
         pushError(issues, 'location', 'Localização não configurada.')
         break
       }
-      if (loc.latitude < -90 || loc.latitude > 90) {
+      // Fase 24.5 (MÉDIO): Number.isFinite pega NaN/Infinity — o range check
+      // sozinho (`< -90 || > 90`) deixa passar NaN, porque as duas
+      // comparações são false pra NaN.
+      if (!Number.isFinite(loc.latitude) || loc.latitude < -90 || loc.latitude > 90) {
         pushError(issues, 'location.latitude', 'Latitude precisa estar entre -90 e 90.')
       }
-      if (loc.longitude < -180 || loc.longitude > 180) {
+      if (!Number.isFinite(loc.longitude) || loc.longitude < -180 || loc.longitude > 180) {
         pushError(issues, 'location.longitude', 'Longitude precisa estar entre -180 e 180.')
+      }
+      // (0,0) é o Golfo da Guiné — o valor default de LocationEditor.tsx
+      // quando o usuário nunca preencheu ou limpou o campo (Number('') → 0).
+      // Nunca é uma localização de negócio real; tratar como "não preenchido".
+      if (loc.latitude === 0 && loc.longitude === 0) {
+        pushError(issues, 'location', 'Preencha as coordenadas reais — (0, 0) é o valor padrão, não uma localização real.')
       }
       break
     }

@@ -18,11 +18,32 @@
 // `path` não inclui a instância — o chamador (whatsapp-deliver.ts) embute,
 // do mesmo jeito que os outros call-sites de evoFetch já fazem.
 
-import type { InteractiveMessage, ReplyButton, UrlButton, CopyButton, PixButton } from './interactive-types.ts'
+import { INTERACTIVE_LIMITS, type InteractiveMessage, type ReplyButton, type UrlButton, type CopyButton, type PixButton } from './interactive-types.ts'
 
 export interface EvoSendRequest {
   path: string
   payload: Record<string, unknown>
+}
+
+// Fase 24.1/24.2 (Ultimate Code Review — CRÍTICO): validateInteractive() só
+// roda na EDIÇÃO, sobre o template cru — o próprio comentário do arquivo já
+// dizia que a passada de ENVIO (pós-interpolação) era responsabilidade
+// daqui, mas nunca foi implementada. Um botão com label "{nome}" passa na
+// edição (6 chars) e vira 33 chars pra "Maria Eduarda dos Santos Oliveira"
+// depois de interpolado — a Evolution rejeita com 4xx e a mensagem inteira
+// degrada pra texto só pra esse lead, silenciosamente. Trunca (não rejeita)
+// por code points — preserva emoji/par substituto intacto — pra a interativa
+// continuar chegando, só com o campo cortado, em vez de perder a
+// interatividade inteira por causa de um único campo longo.
+function clamp(value: string | undefined, max: number): string | undefined {
+  if (value === undefined) return value
+  const chars = [...value]
+  if (chars.length <= max) return value
+  return chars.slice(0, Math.max(0, max - 1)).join('') + '…'
+}
+
+function clampRequired(value: string, max: number): string {
+  return clamp(value, max) ?? value
 }
 
 /**
@@ -43,10 +64,10 @@ export function buildInteractivePayload(
       path: '/message/sendButtons',
       payload: {
         number: phone,
-        title: msg.title,
-        description: bodyText,
-        footer: msg.footer,
-        buttons: buttons.map(b => ({ type: 'reply', displayText: b.label, id: b.id })),
+        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars),
+        description: clampRequired(bodyText, INTERACTIVE_LIMITS.bodyChars),
+        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars),
+        buttons: buttons.map(b => ({ type: 'reply', displayText: clampRequired(b.label, INTERACTIVE_LIMITS.reply.labelChars), id: b.id })),
         delay: delayMs,
       },
     }
@@ -66,15 +87,19 @@ export function buildInteractivePayload(
         // chave quando `undefined` — por isso o `?? ''` aqui: garante que a
         // propriedade sempre EXISTE (vazia, se não preenchida), sem mudar a
         // validação de edição (que continua sem exigir esses campos).
-        title: msg.title ?? '',
-        description: bodyText,
+        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars) ?? '',
+        description: clampRequired(bodyText, INTERACTIVE_LIMITS.bodyChars),
         // achado do probe: List usa `footerText`, não `footer` (Reply usa `footer`) —
         // a mesma armadilha documentada no plano ("footer vs footerText").
-        footerText: msg.footer ?? '',
-        buttonText: list?.buttonText,
+        footerText: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars) ?? '',
+        buttonText: clamp(list?.buttonText, INTERACTIVE_LIMITS.list.buttonTextChars),
         sections: (list?.sections ?? []).map(s => ({
           title: s.title,
-          rows: s.rows.map(r => ({ title: r.title, description: r.description, rowId: r.rowId })),
+          rows: s.rows.map(r => ({
+            title: clampRequired(r.title, INTERACTIVE_LIMITS.list.rowTitleChars),
+            description: clamp(r.description, INTERACTIVE_LIMITS.list.rowDescriptionChars),
+            rowId: r.rowId,
+          })),
         })),
         delay: delayMs,
       },
@@ -87,12 +112,12 @@ export function buildInteractivePayload(
       path: '/message/sendButtons',
       payload: {
         number: phone,
-        title: msg.title,
-        description: bodyText,
-        footer: msg.footer,
+        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars),
+        description: clampRequired(bodyText, INTERACTIVE_LIMITS.bodyChars),
+        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars),
         buttons: buttons.map(b => b.kind === 'url'
-          ? { type: 'url', displayText: b.label, url: b.url }
-          : { type: 'copy', displayText: b.label, copyCode: b.copyCode }),
+          ? { type: 'url', displayText: clampRequired(b.label, INTERACTIVE_LIMITS.cta.labelChars), url: b.url }
+          : { type: 'copy', displayText: clampRequired(b.label, INTERACTIVE_LIMITS.cta.labelChars), copyCode: b.copyCode }),
         delay: delayMs,
       },
     }
@@ -104,13 +129,13 @@ export function buildInteractivePayload(
       path: '/message/sendButtons',
       payload: {
         number: phone,
-        title: msg.title,
-        description: bodyText,
-        footer: msg.footer,
+        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars),
+        description: clampRequired(bodyText, INTERACTIVE_LIMITS.bodyChars),
+        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars),
         buttons: pixButton ? [{
           type: 'pix',
           currency: pixButton.currency,
-          name: pixButton.merchantName,
+          name: clampRequired(pixButton.merchantName, INTERACTIVE_LIMITS.pix.merchantNameChars),
           keyType: pixButton.keyType,
           key: pixButton.key,
         }] : [],
@@ -130,17 +155,21 @@ export function buildInteractivePayload(
         // modelo canônico do plano já indicava esse campo na raiz (distinto
         // do `description` usado por reply/list), mas a implementação
         // original só escrevia `body` por card, nunca na raiz do payload.
-        body: bodyText,
+        body: clampRequired(bodyText, INTERACTIVE_LIMITS.carousel.cardBodyChars),
         cards: cards.map(card => ({
-          body: card.body,
+          body: clampRequired(card.body, INTERACTIVE_LIMITS.carousel.cardBodyChars),
           // Mesma defesa do bug real de sendList (comentário acima) —
           // `footer` opcional garantido presente, mesmo vazio.
-          footer: card.footer ?? '',
+          footer: clamp(card.footer, INTERACTIVE_LIMITS.carousel.cardFooterChars) ?? '',
           imageUrl: card.imageUrl,
+          // validateButtonsCommon (interactive-validate.ts) valida botões de
+          // card de carrossel com o mesmo limite de reply.labelChars — clamp
+          // espelha a mesma régua pós-interpolação.
           buttons: card.buttons.map(b => {
-            if (b.kind === 'url') return { type: 'url', displayText: b.label, url: b.url }
-            if (b.kind === 'copy') return { type: 'copy', displayText: b.label, copyCode: b.copyCode }
-            return { type: 'reply', displayText: b.label, id: b.id }
+            const label = clampRequired(b.label, INTERACTIVE_LIMITS.reply.labelChars)
+            if (b.kind === 'url') return { type: 'url', displayText: label, url: b.url }
+            if (b.kind === 'copy') return { type: 'copy', displayText: label, copyCode: b.copyCode }
+            return { type: 'reply', displayText: label, id: b.id }
           }),
         })),
         delay: delayMs,
@@ -156,7 +185,7 @@ export function buildInteractivePayload(
         number: phone,
         // achado do probe (Fase 0): a Evolution espera `name`+`values`, não
         // `question`+`options` como o modelo canônico interno usa.
-        name: poll?.question ?? '',
+        name: clamp(poll?.question, INTERACTIVE_LIMITS.poll.questionChars) ?? '',
         selectableCount: poll?.selectableCount ?? 1,
         values: (poll?.options ?? []).map(o => o.text),
       },

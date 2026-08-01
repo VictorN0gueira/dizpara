@@ -24,12 +24,31 @@ function joinNonEmpty(parts: (string | undefined | null)[], sep = '\n\n'): strin
   return parts.filter((p): p is string => !!p && p.trim().length > 0).join(sep)
 }
 
+// Fase 24.3 (ALTO): listas/carrosséis com muitas seções/linhas/cards podem
+// gerar um fallback maior que o limite de texto do WhatsApp — sem cap, o
+// fallback em si falha no envio, e não há mais nada pra degradar (o
+// chamador trata como falha total, ver whatsapp-deliver.ts). Corta por code
+// points (preserva emoji intacto) com um aviso explícito no final.
+const MAX_FALLBACK_CHARS = 4096
+const TRUNCATION_NOTICE = '\n\n[mensagem truncada — conteúdo completo indisponível em texto]'
+
+function clampFallback(text: string): string {
+  const chars = [...text]
+  if (chars.length <= MAX_FALLBACK_CHARS) return text
+  const noticeChars = [...TRUNCATION_NOTICE].length
+  return chars.slice(0, MAX_FALLBACK_CHARS - noticeChars).join('') + TRUNCATION_NOTICE
+}
+
 /**
  * Constrói o texto equivalente de uma interativa. `body` é o texto externo ao
  * envelope (o que hoje vive em `body_text` da campanha/step) — nunca
  * interpolado aqui, só concatenado.
  */
 export function buildFallbackText(body: string, msg: InteractiveMessage): string {
+  return clampFallback(buildFallbackTextRaw(body, msg))
+}
+
+function buildFallbackTextRaw(body: string, msg: InteractiveMessage): string {
   if (msg.fallbackText) return msg.fallbackText
 
   const titleLine = msg.title ? `*${msg.title}*` : undefined
@@ -108,16 +127,21 @@ export function buildFallbackText(body: string, msg: InteractiveMessage): string
           buttonLines,
         ], '\n')
       })
-      return joinNonEmpty([titleLine, body, blocks.join('\n\n')])
+      // Fase 24.6: footerLine (rodapé do envelope, distinto do footer por
+      // card já incluído acima) era descartado — ex.: "Promoção válida até
+      // 31/08" configurado no rodapé geral do carrossel nunca aparecia no fallback.
+      return joinNonEmpty([titleLine, body, blocks.join('\n\n'), footerLine])
     }
 
     case 'poll': {
       const poll = msg.poll
       if (!poll) return joinNonEmpty([titleLine, body, footerLine])
       const optionLines = poll.options.map((o, i) => `${numberLabel(i + 1)} ${o.text}`).join('\n')
+      // Fase 24.6: titleLine e footerLine eram descartados.
       return joinNonEmpty([
-        body, `*${poll.question}*`, optionLines,
+        titleLine, body, `*${poll.question}*`, optionLines,
         poll.options.length > 0 ? 'Responda com o número da opção.' : undefined,
+        footerLine,
       ])
     }
 
@@ -125,9 +149,11 @@ export function buildFallbackText(body: string, msg: InteractiveMessage): string
       const loc = msg.location
       if (!loc) return joinNonEmpty([titleLine, body, footerLine])
       const mapsUrl = `https://maps.google.com/?q=${loc.latitude},${loc.longitude}`
+      // Fase 24.6: titleLine e footerLine eram descartados.
       return joinNonEmpty([
-        body,
+        titleLine, body,
         joinNonEmpty([loc.name ? `📍 ${loc.name}` : '📍', loc.address, mapsUrl], '\n'),
+        footerLine,
       ])
     }
 
@@ -138,7 +164,8 @@ export function buildFallbackText(body: string, msg: InteractiveMessage): string
         `📞 ${c.phone}`,
         c.organization,
       ], '\n'))
-      return joinNonEmpty([titleLine, body, blocks.join('\n\n')])
+      // Fase 24.6: footerLine era descartado.
+      return joinNonEmpty([titleLine, body, blocks.join('\n\n'), footerLine])
     }
 
     default:

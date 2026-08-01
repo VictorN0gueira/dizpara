@@ -258,10 +258,26 @@ export function getInteractiveOptionLabels(interactiveJson: unknown): string[] {
     kind?: string
     buttons?: { label?: string }[]
     list?: { sections?: { rows?: { title?: string }[] }[] }
+    poll?: { options?: { text?: string }[] }
+    carousel?: { cards?: { body?: string }[] }
   }
   if (obj.kind === 'list') {
     return (obj.list?.sections ?? []).flatMap(s => s.rows ?? []).map(r => r.title ?? '').filter(Boolean)
   }
+  // Fase 24.4 (ALTO): a lista abaixo tinha que casar EXATAMENTE com o que
+  // buildFallbackText (interactive-fallback.ts) numera no texto degradado —
+  // divergia em 4 dos 8 kinds:
+  //   - cta/pix: o fallback NÃO numera (lista os botões com ícone 🔗/📋, ou
+  //     mostra a chave PIX em prosa) — antes, o branch default abaixo
+  //     retornava obj.buttons.map(label) mesmo assim, e resolveDegradedNumericReply
+  //     mapeava "1" pro primeiro botão como se fosse uma escolha numerada
+  //     real, sobrescrevendo rawBody com um clique que nunca existiu.
+  //   - poll/carousel: o fallback NUMERA (poll.options, carousel.cards), mas
+  //     nenhum dos dois tem `buttons` na raiz — o branch default retornava
+  //     [] pra ambos, então uma resposta numérica legítima nunca resolvia.
+  if (obj.kind === 'cta' || obj.kind === 'pix') return []
+  if (obj.kind === 'poll') return (obj.poll?.options ?? []).map(o => o.text ?? '').filter(Boolean)
+  if (obj.kind === 'carousel') return (obj.carousel?.cards ?? []).map(c => c.body ?? '').filter(Boolean)
   return (obj.buttons ?? []).map(b => b.label ?? '').filter(Boolean)
 }
 

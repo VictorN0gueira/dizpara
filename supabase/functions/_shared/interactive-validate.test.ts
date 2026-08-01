@@ -108,6 +108,24 @@ Deno.test('validateInteractive - pix com CPF inválido é rejeitado', () => {
   assertEquals(hasErrors(validateInteractive(msg)), true)
 })
 
+// Fase 24.7 (ALTO): chave PIX tipo telefone sem DDI (+55) é rejeitada pelo
+// DICT — o validador tinha que exigir o código do país.
+Deno.test('validateInteractive - pix com telefone SEM DDI (só DDD+número) é rejeitado', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'pix',
+    buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'Empresa', keyType: 'phone', key: '11999999999' }],
+  }
+  assertEquals(hasErrors(validateInteractive(msg)), true)
+})
+
+Deno.test('validateInteractive - pix com telefone COM DDI (+55) passa', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'pix',
+    buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'Empresa', keyType: 'phone', key: '+5511999999999' }],
+  }
+  assertEquals(hasErrors(validateInteractive(msg)), false)
+})
+
 Deno.test('validateInteractive - list com mais de 10 linhas na mesma seção é rejeitada', () => {
   const rows = Array.from({ length: 11 }, (_, i) => ({ title: `Item ${i}`, rowId: `r${i}` }))
   const msg: InteractiveMessage = {
@@ -177,6 +195,24 @@ Deno.test('validateInteractive - poll com opções duplicadas é rejeitada', () 
 Deno.test('validateInteractive - location fora do range de latitude/longitude é rejeitada', () => {
   const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: 200, longitude: -46 } }
   assertEquals(hasErrors(validateInteractive(msg)), true)
+})
+
+// Fase 24.5 (MÉDIO): (0,0) é o Golfo da Guiné — valor default do editor
+// quando o usuário nunca preencheu (ou limpou o campo, Number('') → 0).
+// NaN também passava antes: NaN < -90 e NaN > 90 são ambos false.
+Deno.test('validateInteractive - location (0,0) é rejeitada — valor default, não localização real', () => {
+  const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: 0, longitude: 0 } }
+  assertEquals(hasErrors(validateInteractive(msg)), true)
+})
+
+Deno.test('validateInteractive - location com NaN é rejeitada', () => {
+  const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: NaN, longitude: -46 } }
+  assertEquals(hasErrors(validateInteractive(msg)), true)
+})
+
+Deno.test('validateInteractive - location real dentro do range e diferente de (0,0) passa', () => {
+  const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: -8.05, longitude: -34.9 } }
+  assertEquals(hasErrors(validateInteractive(msg)), false)
 })
 
 Deno.test('validateInteractive - contact com telefone inválido é rejeitado', () => {

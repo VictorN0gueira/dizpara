@@ -85,6 +85,24 @@ describe('validateInteractive', () => {
     expect(hasErrors(validateInteractive(msg))).toBe(true)
   })
 
+  // Fase 24.7 (ALTO): chave PIX tipo telefone sem DDI (+55) é rejeitada pelo
+  // DICT — o validador tinha que exigir o código do país.
+  it('pix com telefone SEM DDI (só DDD+número) é rejeitado', () => {
+    const msg: InteractiveMessage = {
+      v: 1, kind: 'pix',
+      buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'Empresa', keyType: 'phone', key: '11999999999' }],
+    }
+    expect(hasErrors(validateInteractive(msg))).toBe(true)
+  })
+
+  it('pix com telefone COM DDI (+55) passa', () => {
+    const msg: InteractiveMessage = {
+      v: 1, kind: 'pix',
+      buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'Empresa', keyType: 'phone', key: '+5511999999999' }],
+    }
+    expect(hasErrors(validateInteractive(msg))).toBe(false)
+  })
+
   it('list com mais de 10 linhas na mesma seção é rejeitada', () => {
     const rows = Array.from({ length: 11 }, (_, i) => ({ title: `Item ${i}`, rowId: `r${i}` }))
     const msg: InteractiveMessage = {
@@ -113,6 +131,23 @@ describe('validateInteractive', () => {
   it('location fora do range de latitude/longitude é rejeitada', () => {
     const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: 200, longitude: -46 } }
     expect(hasErrors(validateInteractive(msg))).toBe(true)
+  })
+
+  // Fase 24.5 (MÉDIO): (0,0) é o Golfo da Guiné — valor default do editor
+  // quando o usuário nunca preencheu (ou limpou o campo, Number('') → 0).
+  it('location (0,0) é rejeitada — valor default, não localização real', () => {
+    const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: 0, longitude: 0 } }
+    expect(hasErrors(validateInteractive(msg))).toBe(true)
+  })
+
+  it('location com NaN é rejeitada', () => {
+    const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: NaN, longitude: -46 } }
+    expect(hasErrors(validateInteractive(msg))).toBe(true)
+  })
+
+  it('location real dentro do range e diferente de (0,0) passa', () => {
+    const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: -8.05, longitude: -34.9 } }
+    expect(hasErrors(validateInteractive(msg))).toBe(false)
   })
 
   it('path aponta pro campo exato que falhou (pro editor indexar o erro)', () => {

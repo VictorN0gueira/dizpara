@@ -295,3 +295,42 @@ Deno.test('resolveDegradedNumericReply - list: numeração contínua entre seç�
   assertEquals(resolveDegradedNumericReply(interactive, '1'), 'Opção A')
   assertEquals(resolveDegradedNumericReply(interactive, '2'), 'Opção B')
 })
+
+// Fase 24.4 (ALTO): getInteractiveOptionLabels tinha que casar EXATAMENTE
+// com o que buildFallbackText numera — cta/pix NÃO numeram no fallback (o
+// resolvedor não deve fingir que uma resposta numérica selecionou um
+// botão); poll/carousel NUMERAM (o resolvedor tinha que enxergar as opções).
+
+Deno.test('getInteractiveOptionLabels - cta retorna vazio (fallback não numera botões CTA)', () => {
+  const interactive = { kind: 'cta', buttons: [{ label: 'Abrir site' }, { label: 'Copiar código' }] }
+  assertEquals(getInteractiveOptionLabels(interactive), [])
+})
+
+Deno.test('getInteractiveOptionLabels - pix retorna vazio (fallback mostra a chave em prosa, não numera)', () => {
+  const interactive = { kind: 'pix', buttons: [{ label: 'Pagar' }] }
+  assertEquals(getInteractiveOptionLabels(interactive), [])
+})
+
+Deno.test('getInteractiveOptionLabels - poll retorna os textos das opções, na ordem', () => {
+  const interactive = { kind: 'poll', poll: { options: [{ text: 'Manhã' }, { text: 'Tarde' }] } }
+  assertEquals(getInteractiveOptionLabels(interactive), ['Manhã', 'Tarde'])
+})
+
+Deno.test('getInteractiveOptionLabels - carousel retorna o body de cada card, na ordem', () => {
+  const interactive = { kind: 'carousel', carousel: { cards: [{ body: 'Produto A' }, { body: 'Produto B' }] } }
+  assertEquals(getInteractiveOptionLabels(interactive), ['Produto A', 'Produto B'])
+})
+
+Deno.test('resolveDegradedNumericReply - cta/pix nunca resolvem (nenhum número foi de fato oferecido)', () => {
+  const cta = { kind: 'cta', buttons: [{ label: 'Abrir site' }] }
+  const pix = { kind: 'pix', buttons: [{ label: 'Pagar' }] }
+  assertEquals(resolveDegradedNumericReply(cta, '1'), null)
+  assertEquals(resolveDegradedNumericReply(pix, '1'), null)
+})
+
+Deno.test('resolveDegradedNumericReply - poll/carousel resolvem pela mesma numeração do fallback', () => {
+  const poll = { kind: 'poll', poll: { options: [{ text: 'Manhã' }, { text: 'Tarde' }] } }
+  const carousel = { kind: 'carousel', carousel: { cards: [{ body: 'Produto A' }, { body: 'Produto B' }] } }
+  assertEquals(resolveDegradedNumericReply(poll, '2'), 'Tarde')
+  assertEquals(resolveDegradedNumericReply(carousel, '1'), 'Produto A')
+})

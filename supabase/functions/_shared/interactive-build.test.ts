@@ -191,3 +191,80 @@ Deno.test('buildInteractivePayload - reply só considera botões kind=reply (def
   const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
   assertEquals((req.payload.buttons as unknown[]).length, 1)
 })
+
+// Fase 24.2 (Ultimate Code Review — CRÍTICO): label com {nome} passa na
+// edição (poucos chars) e vira grande demais depois de interpolado — sem
+// clamp, a Evolution rejeita com 4xx e a interativa inteira degrada pra
+// texto só pra esse lead, silenciosamente. buildInteractivePayload recebe o
+// msg JÁ interpolado (ver interactive-interpolate.ts) — o clamp é a última
+// linha de defesa antes do payload sair pra Evolution.
+
+Deno.test('buildInteractivePayload - reply trunca label pós-interpolação além de 20 chars', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'reply',
+    buttons: [{ kind: 'reply', label: 'Maria Eduarda dos Santos Oliveira', id: 'opt_a' }],
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  const label = (req.payload.buttons as Array<{ displayText: string }>)[0].displayText
+  assertEquals([...label].length <= 20, true)
+  assertEquals(label.endsWith('…'), true)
+})
+
+Deno.test('buildInteractivePayload - reply preserva label dentro do limite sem alterar', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'reply',
+    buttons: [{ kind: 'reply', label: 'Confirmar', id: 'opt_a' }],
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  assertEquals((req.payload.buttons as Array<{ displayText: string }>)[0].displayText, 'Confirmar')
+})
+
+Deno.test('buildInteractivePayload - reply trunca title/footer além de 60 chars', () => {
+  const longText = 'x'.repeat(80)
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'reply', title: longText, footer: longText,
+    buttons: [{ kind: 'reply', label: 'A', id: 'a' }],
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  assertEquals([...(req.payload.title as string)].length, 60)
+  assertEquals([...(req.payload.footer as string)].length, 60)
+})
+
+Deno.test('buildInteractivePayload - pix trunca merchantName pós-interpolação além de 25 chars', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'pix',
+    buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'Empresa Muito Grande de Serviços Ltda', keyType: 'cpf', key: '12345678900' }],
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  const name = (req.payload.buttons as Array<{ name: string }>)[0].name
+  assertEquals([...name].length <= 25, true)
+})
+
+Deno.test('buildInteractivePayload - list row title/description truncados pós-interpolação', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'list',
+    list: {
+      buttonText: 'x'.repeat(30),
+      sections: [{ title: 'Opções', rows: [{
+        title: 'x'.repeat(40), description: 'x'.repeat(100), rowId: 'row_a',
+      }] }],
+    },
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  const row = (req.payload.sections as Array<{ rows: Array<{ title: string; description: string }> }>)[0].rows[0]
+  assertEquals([...row.title].length, 24)
+  assertEquals([...row.description].length, 72)
+  assertEquals([...(req.payload.buttonText as string)].length, 20)
+})
+
+Deno.test('buildInteractivePayload - preserva emoji intacto ao truncar (code points, não UTF-16)', () => {
+  // "✅" fora do BMP conta 1 code point mas 2 unidades UTF-16 — truncar por
+  // .length (não [...s].length) cortaria o emoji pela metade.
+  const label = '✅' + 'a'.repeat(19) // 20 code points exatos
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'reply',
+    buttons: [{ kind: 'reply', label, id: 'a' }],
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  assertEquals((req.payload.buttons as Array<{ displayText: string }>)[0].displayText, label)
+})
