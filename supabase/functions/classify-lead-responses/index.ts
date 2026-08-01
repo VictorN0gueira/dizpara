@@ -9,7 +9,9 @@
 // nota, NUNCA muda o status do pipeline. Decisão humana continua sendo humana.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
-import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
+import { checkAndConsumeAiQuota, refundAiQuota } from '../_shared/aiQuota.ts'
+import { appendAiNote } from '../_shared/ai-notes.ts'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -218,16 +220,28 @@ Deno.serve(async (req: Request) => {
         .join('\n')
 
       const result = await classifyIntent(history)
-      if (!result) { results.push({ lead_id: leadId, tag: null, error: 'ai_call_failed' }); continue }
+      if (!result) {
+        // Fase 9.3 (ALTO): a cota já foi reservada acima ANTES da chamada de
+        // IA (correto — evita gastar depois de já ter pago); sem devolver
+        // aqui, uma OpenAI instável queimava a cota inteira do lote sem
+        // produzir nenhuma tag.
+        await refundAiQuota(sbService, profile.org_id, 1, quota.from_extras ?? false)
+        // Fase 9.5 (MÉDIO): antes um `return`/`continue` silencioso — sem
+        // nenhum sinal de "qualificação perdida" em lugar nenhum.
+        reportToSentry(new Error('classify-lead-responses: classifyIntent retornou null'), {
+          functionName: 'classify-lead-responses', orgId: profile.org_id, extra: { lead_id: leadId },
+        }).catch(() => {})
+        results.push({ lead_id: leadId, tag: null, error: 'ai_call_failed' })
+        continue
+      }
 
       let tag: string | null = null
       if (result.confidence >= 0.75) tag = TAG_BY_CLASSIFICATION[result.classification] ?? null
 
       if (tag) {
         const newTags = leadRow.tags.includes(tag) ? leadRow.tags : [...leadRow.tags, tag]
-        const noteText = `🤖 Classificação de intenção da resposta por IA em ${nowSaoPaulo()}: ${result.reason} (confiança ${Math.round(result.confidence * 100)}%). Não altera o status do pipeline — decisão humana.`
-        const existingAiNotes = (leadRow.ai_notes ?? '').trim()
-        const updatedAiNotes = existingAiNotes ? `${existingAiNotes}\n${noteText}` : noteText
+        const noteText = `🤖 Classificação de intenção da resposta por IA em ${nowSaoPaulo()}: ${result.reason.replace(/\n/g, ' ')} (confiança ${Math.round(result.confidence * 100)}%). Não altera o status do pipeline — decisão humana.`
+        const updatedAiNotes = appendAiNote(leadRow.ai_notes, noteText)
         const { error: updErr } = await supabase.from('leads').update({ tags: newTags, ai_notes: updatedAiNotes }).eq('id', leadId).eq('org_id', profile.org_id)
         if (!updErr) {
           if (tag === 'resposta-interessado-ia') taggedInteressado++

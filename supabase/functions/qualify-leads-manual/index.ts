@@ -12,7 +12,9 @@
 // nunca continua gastando ou perde o que já foi feito.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
-import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
+import { checkAndConsumeAiQuota, refundAiQuota } from '../_shared/aiQuota.ts'
+import { appendAiNote } from '../_shared/ai-notes.ts'
+import { reportToSentry } from '../_shared/sentry-report.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -253,7 +255,16 @@ Deno.serve(async (req: Request) => {
         : '(sem histórico de conversa registrado)'
 
       const result = await classifyProfile(leadRow, history)
-      if (!result) { results.push({ lead_id: leadId, tag: null, error: 'ai_call_failed' }); continue }
+      if (!result) {
+        // Fase 9.3 (ALTO): ver comentário equivalente em classify-lead-responses.
+        await refundAiQuota(sbService, profile.org_id, 1, quota.from_extras ?? false)
+        // Fase 9.5 (MÉDIO): visibilidade de "qualificação perdida" via Sentry.
+        reportToSentry(new Error('qualify-leads-manual: classifyProfile retornou null'), {
+          functionName: 'qualify-leads-manual', orgId: profile.org_id, extra: { lead_id: leadId },
+        }).catch(() => {})
+        results.push({ lead_id: leadId, tag: null, error: 'ai_call_failed' })
+        continue
+      }
 
       let tag: string | null = null
       if (result.classification === 'promissor' && result.confidence >= 0.75) tag = 'perfil-promissor-ia'
@@ -261,9 +272,8 @@ Deno.serve(async (req: Request) => {
 
       if (tag) {
         const newTags = leadRow.tags.includes(tag) ? leadRow.tags : [...leadRow.tags, tag]
-        const noteText = `🤖 Qualificação de perfil por IA em ${nowSaoPaulo()}: ${result.reason} (confiança ${Math.round(result.confidence * 100)}%). Não altera o status do pipeline — decisão humana.`
-        const existingAiNotes = (leadRow.ai_notes ?? '').trim()
-        const updatedAiNotes = existingAiNotes ? `${existingAiNotes}\n${noteText}` : noteText
+        const noteText = `🤖 Qualificação de perfil por IA em ${nowSaoPaulo()}: ${result.reason.replace(/\n/g, ' ')} (confiança ${Math.round(result.confidence * 100)}%). Não altera o status do pipeline — decisão humana.`
+        const updatedAiNotes = appendAiNote(leadRow.ai_notes, noteText)
         const { error: updErr } = await supabase.from('leads').update({ tags: newTags, ai_notes: updatedAiNotes }).eq('id', leadId).eq('org_id', profile.org_id)
         if (!updErr) {
           if (tag === 'perfil-promissor-ia') taggedPromising++

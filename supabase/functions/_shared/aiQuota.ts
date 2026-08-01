@@ -71,6 +71,24 @@ export async function checkAndConsumeAiQuota(
   }
 }
 
+// Fase 9.3 (Ultimate Code Review, ALTO): checkAndConsumeAiQuota reserva a
+// cota ANTES da chamada ao provedor de IA — correto, evita reservar depois
+// de já ter gasto. Mas quando a chamada falha (OpenAI instável, timeout),
+// a unidade reservada nunca era devolvida. Chame isto sempre que um
+// `checkAndConsumeAiQuota` bem-sucedido for seguido de uma falha na chamada
+// de IA em si — passe `quota.from_extras` de volta pra creditar o bucket
+// correto. Nunca lança: reembolso é best-effort, não deve mascarar o erro
+// original da chamada de IA que já falhou.
+export async function refundAiQuota(
+  sb: SupabaseClient,
+  orgId: string,
+  weight: number,
+  fromExtras: boolean,
+): Promise<void> {
+  const { error } = await sb.rpc('refund_ai_quota', { p_org_id: orgId, p_weight: weight, p_from_extras: fromExtras })
+  if (error) console.error('[refundAiQuota] falha ao reembolsar cota (org=' + orgId + '):', error.message)
+}
+
 async function notifyQuota80(sb: SupabaseClient, orgId: string, count: number, limit: number, plan: string): Promise<void> {
   const remaining = limit - count
   const { error } = await sb.from('notifications').insert({

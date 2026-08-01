@@ -101,16 +101,32 @@ Deno.serve(async (req: Request) => {
     // Rate limit: 120 requests/minuto por instância — fail-closed: RPC falha = bloqueia.
     // MESSAGES_UPDATE usa kind='ack', orçamento separado de MESSAGES_UPSERT/
     // CONNECTION_UPDATE (kind='message' — default da RPC) — ver migration 347.
-    const rateLimitKind = eventNorm === 'MESSAGES_UPDATE' ? 'ack' : 'message'
+    //
+    // Fase 9.1 (Ultimate Code Review, ALTO): um MESSAGES_UPSERT só de ecos
+    // `fromMe` (nossas próprias campanhas sendo confirmadas pela Evolution)
+    // consumia o MESMO orçamento de 120/min que mensagens reais de clientes —
+    // uma campanha ativa podia esgotar o orçamento e derrubar respostas
+    // legítimas. Batch 100% `fromMe` usa um bucket separado ('echo'); qualquer
+    // mensagem real no lote (mesmo misturado) mantém o bucket 'message'.
+    const upsertMessagesForRateCheck: EvoMessage[] = eventNorm === 'MESSAGES_UPSERT'
+      ? (Array.isArray(data) ? data : [data])
+      : []
+    const isPureEchoBatch = upsertMessagesForRateCheck.length > 0 &&
+      upsertMessagesForRateCheck.every((m) => m?.key?.fromMe === true)
+    const rateLimitKind = eventNorm === 'MESSAGES_UPDATE' ? 'ack' : (isPureEchoBatch ? 'echo' : 'message')
     const { data: rateOk, error: rateErr } = await supabase.rpc('check_webhook_rate_limit', {
       p_instance_id: instanceId,
       p_kind: rateLimitKind,
       p_limit: 120,
     })
     if (rateErr) {
+      // Fase 9.1: antes retornava 200 aqui — a Evolution nunca reenviava, e uma
+      // indisponibilidade momentânea do Postgres perdia a mensagem do cliente
+      // pra sempre. 5xx aciona o retry da Evolution (já existe dedup por
+      // messageId, linha ~205, pensado exatamente pra esse retry).
       console.error(`[whatsapp-webhook] rate limit RPC erro — instance=${instanceId}:`, rateErr.message)
-      return new Response(JSON.stringify({ ok: true, rate_limited: true }), {
-        headers: { ...CORS, 'Content-Type': 'application/json' },
+      return new Response(JSON.stringify({ ok: false, error: 'rate_limit_check_failed' }), {
+        status: 503, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
     if (rateOk === false) {
@@ -868,14 +884,22 @@ async function transcribeAudio(sb: SupabaseClient, orgId: string, msg: EvoMessag
     return null
   }
 
-  const quota = await checkAndConsumeAiQuota(sb, orgId, 0.2)
+  const audioMsg = msg.message?.audioMessage ?? msg.message?.pttMessage
+  // Fase 9.2 (ALTO): o custo real da API Whisper escala com a duração do
+  // áudio (~US$0,006/min), mas o peso cobrado era 0.2 fixo pra qualquer
+  // duração — um áudio de 40 minutos custava o mesmo que um de 5 segundos.
+  // `audioMessage.seconds` já vem no payload da Evolution; usa como base do
+  // peso (piso de 0.2, cobrindo o custo mínimo de qualquer chamada).
+  const durationSeconds = audioMsg?.seconds ?? 0
+  const weight = Math.max(0.2, 0.2 * Math.ceil(durationSeconds / 30))
+
+  const quota = await checkAndConsumeAiQuota(sb, orgId, weight)
   if (!quota.ok) {
     console.warn(`[transcribe] cota de IA esgotada — org=${orgId} reason=${quota.reason} — salvando mensagem sem transcrição`)
     return null
   }
 
   try {
-    const audioMsg = msg.message?.audioMessage ?? msg.message?.pttMessage
     let base64Data = audioMsg?.base64 ?? null
 
     // Fallback: busca base64 via Evolution API se não veio no payload
@@ -957,18 +981,51 @@ async function findLead(
   phone: string,
   org_id: string,
 ): Promise<{ id: string; unsubscribed_whatsapp: boolean } | null> {
-  // Busca pelos últimos 8 dígitos para cobrir variações de código de país
-  // Escapar caracteres especiais do ILIKE para evitar injeção de wildcard
-  const suffix = phone.slice(-8).replace(/[%_\\]/g, '\\$&')
+  // Fase 9.4 (Ultimate Code Review — achado piorou pra CRÍTICO na verificação
+  // ao vivo): o código antigo comparava um sufixo de DÍGITOS PUROS contra a
+  // coluna `leads.phone`, que em produção é gravada com pontuação humana
+  // ("+55 81 98767-8250" — confirmado em 110 de 111 leads). O hífen do
+  // celular cai dentro da janela dos últimos 8 caracteres, então
+  // `ILIKE '%87678250'` NUNCA batia pra esse formato — confirmado ao vivo
+  // (`SELECT '+55 81 98767-8250' ILIKE '%87678250'` retorna false). Na
+  // prática, quase toda resposta real de cliente era descartada em silêncio.
+  //
+  // Fix: compara contra `leads.phone_digits` (coluna gerada, migration 389,
+  // sempre dígitos puros) usando candidatos EXATOS — com/sem DDI, com/sem o
+  // 9º dígito do celular — em vez do sufixo fuzzy de 8 dígitos, que também
+  // colidia números de DDDs diferentes que só coincidiam no final (segunda
+  // metade do achado 9.4).
+  const digits = phone.replace(/\D/g, '')
+  const withoutDDI = digits.length >= 12 && digits.startsWith('55') ? digits.slice(2) : digits
+  const ddd = withoutDDI.slice(0, 2)
+  const subscriber = withoutDDI.slice(2)
+  const candidates = new Set<string>([digits, withoutDDI])
+  if (subscriber.length === 9 && subscriber.startsWith('9')) {
+    const without9 = subscriber.slice(1)
+    candidates.add(`55${ddd}${without9}`)
+    candidates.add(`${ddd}${without9}`)
+  } else if (subscriber.length === 8) {
+    const with9 = `9${subscriber}`
+    candidates.add(`55${ddd}${with9}`)
+    candidates.add(`${ddd}${with9}`)
+  }
+
   const { data } = await supabase
     .from('leads')
     .select('id, unsubscribed_whatsapp')
     .eq('org_id', org_id)
-    .ilike('phone', `%${suffix}`)
-    .order('created_at', { ascending: false }) // mais recente em caso de colisão de sufixo
+    .in('phone_digits', Array.from(candidates))
+    .order('created_at', { ascending: false }) // mais recente em caso de duplicata legítima
     .limit(1)
     .maybeSingle()
 
-  if (!data) return null
+  if (!data) {
+    // Fase 9.4: antes descartado sem nenhum rastro — pelo menos loga, pra
+    // dar visibilidade em caso de investigação (número realmente não
+    // cadastrado, ou um formato de telefone ainda não coberto pelos
+    // candidatos acima).
+    console.warn(`[whatsapp-webhook] findLead: nenhum lead encontrado para org=${org_id} (número não cadastrado ou formato não coberto)`)
+    return null
+  }
   return { id: data.id, unsubscribed_whatsapp: data.unsubscribed_whatsapp ?? false }
 }
