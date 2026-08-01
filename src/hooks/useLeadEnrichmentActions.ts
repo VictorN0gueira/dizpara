@@ -14,6 +14,11 @@ export interface EnrichableLead {
   cnpj: string | null
   phone: string | null
   website: string | null
+  // Opcional: os dois chamadores (Leads.tsx, Radar.tsx) passam DbLead[], que
+  // sempre tem esse campo — declarado aqui pra bulkEnrichCnpj poder pular
+  // quem já foi enriquecido (achado 14.7 da auditoria) sem exigir um shape
+  // maior de quem só usa as outras ações do hook.
+  company_status?: string | null
 }
 
 export interface AmbiguousEmailItem {
