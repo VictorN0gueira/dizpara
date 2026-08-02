@@ -10,6 +10,16 @@ jobs:
   frontend:
     name: Lint, build e testes (frontend)
     runs-on: ubuntu-latest
+    env:
+      # Placeholders — build e vitest precisam de VITE_* pra não quebrar em
+      # import.meta.env (src/lib/supabase.ts lança na falta deles); o bundle
+      # deste job nunca é publicado. Escopado no job (não só no step de
+      # build) pra cobrir também o step de testes, que importa esse módulo
+      # transitivamente.
+      VITE_SUPABASE_URL: https://ci-placeholder.supabase.co
+      VITE_SUPABASE_ANON_KEY: ci-placeholder
+      VITE_STRIPE_PUBLISHABLE_KEY: pk_test_ci_placeholder
+      VITE_APP_AUTH_SECRET: ci-placeholder
     steps:
       - uses: actions/checkout@v4
 
@@ -30,13 +40,6 @@ jobs:
 
       - name: Type-check + build
         run: pnpm build
-        env:
-          # Placeholders — o build precisa das VITE_* pra não quebrar no
-          # import.meta.env, mas o bundle deste job nunca é publicado.
-          VITE_SUPABASE_URL: https://ci-placeholder.supabase.co
-          VITE_SUPABASE_ANON_KEY: ci-placeholder
-          VITE_STRIPE_PUBLISHABLE_KEY: pk_test_ci_placeholder
-          VITE_APP_AUTH_SECRET: ci-placeholder
 
       - name: Testes (vitest)
         run: pnpm test
@@ -58,7 +61,7 @@ jobs:
       # pré-existente, fora de escopo desta correção). Bloquear o teste real
       # nesse type-check faria CI vermelho sempre, ensinando a ignorá-lo.
       - name: deno test (--no-check)
-        run: deno test --no-check --allow-env --permit-no-files supabase/functions
+        run: deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions
 
       # deno check informativo, não bloqueante (continue-on-error) — mesmo
       # gap sistêmico acima faria isso vermelho sempre se fosse obrigatório.
@@ -69,5 +72,5 @@ jobs:
         run: |
           for f in supabase/functions/*/index.ts; do
             echo "== deno check $f =="
-            deno check "$f" || true
+            deno check --config supabase/functions/deno.json "$f" || true
           done
