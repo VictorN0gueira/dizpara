@@ -47,6 +47,7 @@ import { CAMPAIGN_BODY_VARIABLES } from '@/lib/messageVariables'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
@@ -229,6 +230,7 @@ export function CampaignCreateModal({
 }) {
   const { org, canUseWhatsApp, plan, profile } = useOrg()
   const [step, setStep] = useState(0)
+  const { confirm, dialog: closeConfirmDialog } = useAlertDialog()
   const [channel, setChannel] = useState<CampaignChannel>(
     prefill?.channel === 'whatsapp' ? 'whatsapp' : 'email'
   )
@@ -440,7 +442,14 @@ export function CampaignCreateModal({
   // sem nenhum confirm(), o progresso de uma sequência de 4 etapas some
   // com um clique acidental fora do modal.
   function handleRequestClose() {
-    if (step > 0 && !window.confirm('Sair agora descarta o progresso desta campanha. Deseja mesmo sair?')) {
+    if (step > 0) {
+      confirm({
+        title: 'Sair agora?',
+        description: 'O progresso desta campanha será descartado.',
+        confirmLabel: 'Sair mesmo assim',
+        cancelLabel: 'Continuar editando',
+        onConfirm: onClose,
+      })
       return
     }
     onClose()
@@ -1602,6 +1611,7 @@ export function CampaignCreateModal({
 
   return (
     <>
+    {closeConfirmDialog}
     {showTemplates && (
       <MessageTemplatesModal
         channel={channel}

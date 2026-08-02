@@ -17,6 +17,7 @@ import { invalidateLeads, invalidateSmartLists } from '@/lib/invalidate'
 import { isBrazilianMobile, toWaNumber } from '@/lib/phone'
 import { rdapLookup, pickAutoApply, type FoundEmail } from '@/lib/rdap'
 import { Button } from '@/components/ui/button'
+import { useAlertDialog } from '@/components/ui/alert-dialog'
 import { GroupIcon } from '@/pages/LeadGroups'
 import { LeadScoreBadge } from './LeadScoreBadge'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
@@ -270,6 +271,8 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
     enabled: !!formId,
     staleTime: 5 * 60_000,
   })
+
+  const { confirm, dialog: reactivateConfirmDialog } = useAlertDialog()
 
   const resubscribeMutation = useMutation({
     mutationFn: async (channel: 'email' | 'whatsapp') => {
@@ -644,6 +647,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
 
   return createPortal(
     <>
+    {reactivateConfirmDialog}
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] bg-card rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
@@ -1151,11 +1155,13 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                       </div>
                     </div>
                     <button
-                      onClick={() => {
-                        if (window.confirm('Reativar este lead para e-mail? Ele voltará a receber campanhas e automações por esse canal.')) {
-                          resubscribeMutation.mutate('email')
-                        }
-                      }}
+                      onClick={() => confirm({
+                        title: 'Reativar para e-mail?',
+                        description: 'Este lead voltará a receber campanhas e automações por esse canal.',
+                        confirmLabel: 'Reativar',
+                        variant: 'default',
+                        onConfirm: () => resubscribeMutation.mutate('email'),
+                      })}
                       disabled={resubscribeMutation.isPending}
                       className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:underline flex-shrink-0"
                     >
@@ -1176,11 +1182,13 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                       </div>
                     </div>
                     <button
-                      onClick={() => {
-                        if (window.confirm('Reativar este lead para WhatsApp? Ele voltará a receber campanhas e automações por esse canal.')) {
-                          resubscribeMutation.mutate('whatsapp')
-                        }
-                      }}
+                      onClick={() => confirm({
+                        title: 'Reativar para WhatsApp?',
+                        description: 'Este lead voltará a receber campanhas e automações por esse canal.',
+                        confirmLabel: 'Reativar',
+                        variant: 'default',
+                        onConfirm: () => resubscribeMutation.mutate('whatsapp'),
+                      })}
                       disabled={resubscribeMutation.isPending}
                       className="flex items-center gap-1 text-[11px] font-semibold text-brand-blue hover:underline flex-shrink-0"
                     >
