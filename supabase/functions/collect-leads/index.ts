@@ -2,16 +2,26 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { resolvePhotoUrl } from '../_shared/place-photo.ts'
 import { logError } from '../_shared/log-error.ts'
+import { embedTexts } from '../_shared/embeddings.ts'
+import {
+  CACHE_TTL_DAYS,
+  TRIGRAM_QUERY_THRESHOLD,
+  TRIGRAM_LOCATION_THRESHOLD,
+  EMBEDDING_SIMILARITY_THRESHOLD,
+  PLACES_TEXT_SEARCH_COST_USD,
+  isEmbeddingMatchAcceptable,
+  type MatchType,
+} from '../_shared/places-cache-matching.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const CACHE_TTL_DAYS = 30
 const SUPABASE_URL_ENV = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 
 interface PlaceBasic {
   place_id: string
@@ -318,6 +328,34 @@ type PlaceLookupResult =
   | { places: PlaceFull[]; fromCache: true; apiCalled: false }
   | { places: PlaceFull[]; fromCache: false; apiCalled: true }
 
+// Grava 1 linha por busca (hit ou miss, em qualquer camada) em
+// places_api_usage_log, pra alimentar admin_places_api_usage() no painel
+// /admin/sistema. NUNCA deve impedir a busca de completar — qualquer falha
+// aqui é só um warning no console, a resposta ao usuário segue normal.
+async function logPlacesApiUsage(
+  // deno-lint-ignore no-explicit-any
+  svcClient: any,
+  orgId: string,
+  queryText: string,
+  locationText: string | undefined,
+  matchType: MatchType,
+  similarityScore: number | null,
+): Promise<void> {
+  try {
+    const { error } = await svcClient.from('places_api_usage_log').insert({
+      org_id: orgId,
+      query_text: queryText,
+      location_text: locationText ?? null,
+      match_type: matchType,
+      similarity_score: similarityScore,
+      cost_usd: PLACES_TEXT_SEARCH_COST_USD,
+    })
+    if (error) console.warn('[collect-leads] usage log write error:', error.message)
+  } catch (e) {
+    console.warn('[collect-leads] usage log write exception:', e instanceof Error ? e.message : String(e))
+  }
+}
+
 async function getPlacesWithCache(
   searchQuery: string,
   queryText: string,
@@ -335,6 +373,8 @@ async function getPlacesWithCache(
   // de cada uma pagar a própria chamada. Migration 398 trocou o UNIQUE de
   // (org_id, query_hash) pra (query_hash) e travou a tabela pra
   // service_role-only — sem filtro de org_id aqui de propósito.
+  //
+  // 1/4 — Match exato.
   const { data: cached, error: cacheReadErr } = await svcClient
     .from('lead_search_cache')
     .select('place_data, searched_at')
@@ -346,10 +386,59 @@ async function getPlacesWithCache(
   if (cached?.place_data?.length > 0) {
     const ageDays = (Date.now() - new Date(cached.searched_at).getTime()) / 86_400_000
     if (ageDays < CACHE_TTL_DAYS) {
+      await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'exact', null)
       return { places: cached.place_data as PlaceFull[], fromCache: true, apiCalled: false }
     }
   }
 
+  // 2/4 — Match por trigram (texto parecido: erro de digitação, plural,
+  // "Recife" vs "Recife, PE"). Roda inteiramente no banco, grátis. Qualquer
+  // falha aqui é tratada como miss — nunca impede a busca de completar.
+  try {
+    const { data: trgmMatch, error: trgmErr } = await svcClient.rpc('find_similar_search_cache', {
+      p_query_text: queryText,
+      p_location_text: locationText ?? '',
+      p_query_threshold: TRIGRAM_QUERY_THRESHOLD,
+      p_location_threshold: TRIGRAM_LOCATION_THRESHOLD,
+      p_ttl_days: CACHE_TTL_DAYS,
+    })
+    if (trgmErr) throw trgmErr
+    const trgmRow = Array.isArray(trgmMatch) ? trgmMatch[0] : trgmMatch
+    if (trgmRow?.place_data?.length > 0) {
+      await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'trigram', trgmRow.similarity_score)
+      return { places: trgmRow.place_data as PlaceFull[], fromCache: true, apiCalled: false }
+    }
+  } catch (e) {
+    await logError(svcClient, { functionName: 'collect-leads', error: e, orgId, context: { stage: 'trigram-match' } })
+  }
+
+  // 3/4 — Match semântico (sinônimo de nicho, ex: "dentista" ~ "clínica
+  // odontológica") via embedding OpenAI + pgvector. Só aceita acima de um
+  // limiar alto (EMBEDDING_SIMILARITY_THRESHOLD) — nunca arrisca entregar
+  // nicho errado silenciosamente. Qualquer falha (chave ausente, rede,
+  // rate limit do provider) é tratada como miss.
+  if (OPENAI_API_KEY) {
+    try {
+      const [embedding] = await embedTexts('openai', OPENAI_API_KEY, [queryText])
+      const { data: semMatch, error: semErr } = await svcClient.rpc('find_semantic_search_cache', {
+        p_embedding: embedding,
+        p_location_text: locationText ?? '',
+        p_similarity_threshold: EMBEDDING_SIMILARITY_THRESHOLD,
+        p_location_threshold: TRIGRAM_LOCATION_THRESHOLD,
+        p_ttl_days: CACHE_TTL_DAYS,
+      })
+      if (semErr) throw semErr
+      const semRow = Array.isArray(semMatch) ? semMatch[0] : semMatch
+      if (semRow?.place_data?.length > 0 && isEmbeddingMatchAcceptable(semRow.similarity_score)) {
+        await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'embedding', semRow.similarity_score)
+        return { places: semRow.place_data as PlaceFull[], fromCache: true, apiCalled: false }
+      }
+    } catch (e) {
+      await logError(svcClient, { functionName: 'collect-leads', error: e, orgId, context: { stage: 'embedding-match' } })
+    }
+  }
+
+  // 4/4 — Chamada real (comportamento atual, inalterado).
   const places = await textSearch(searchQuery, mapsKey)
 
   if (places.length > 0) {
@@ -369,13 +458,33 @@ async function getPlacesWithCache(
       website: p.website, photo_reference: p.photo_reference,
       city: p.city, state: p.state,
     }))
+
+    // Calcula o embedding do nicho pra alimentar matches semânticos
+    // futuros (inclusive de outras orgs). Falha aqui não impede o cache
+    // exato de ser salvo — só fica sem embedding (próxima busca com texto
+    // diferente não vai achar via camada 3, mas o hash exato continua
+    // funcionando normalmente).
+    let embeddingVector: number[] | null = null
+    if (OPENAI_API_KEY) {
+      try {
+        const [emb] = await embedTexts('openai', OPENAI_API_KEY, [queryText])
+        embeddingVector = emb
+      } catch (e) {
+        await logError(svcClient, { functionName: 'collect-leads', error: e, orgId, context: { stage: 'embedding-store' } })
+      }
+    }
+
     const { error: cacheWriteErr } = await svcClient.from('lead_search_cache').upsert(
-      { org_id: orgId, query_hash: hash, query_text: queryText, location_text: locationText ?? null, place_data: placeData, searched_at: new Date().toISOString() },
+      {
+        org_id: orgId, query_hash: hash, query_text: queryText, location_text: locationText ?? null,
+        place_data: placeData, searched_at: new Date().toISOString(), niche_embedding: embeddingVector,
+      },
       { onConflict: 'query_hash' },
     )
     if (cacheWriteErr) console.warn('[collect-leads] cache write error:', cacheWriteErr.message)
   }
 
+  await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'miss', null)
   return { places, fromCache: false, apiCalled: true }
 }
 
