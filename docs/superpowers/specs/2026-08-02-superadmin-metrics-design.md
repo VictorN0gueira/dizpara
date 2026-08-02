@@ -17,11 +17,31 @@ visualmente" — qualidade visual é requisito de primeira classe, não acabamen
 ## Escopo
 
 1. Página nova `/admin/sistema` — saúde operacional.
-2. `/admin/dashboard` existente ganha atualização ao vivo (sem F5).
+2. `/admin/dashboard` existente ganha atualização ao vivo (sem F5) **+ nova seção
+   "Visão Geral ao Vivo"** (leads/campanhas agregado e por org, ver abaixo).
 3. Captura real de erros das Edge Functions (~70 functions, todas de uma vez —
    decisão do usuário) — a peça que substitui o Sentry.
 4. Painel de backup — fecha o ciclo com o backup automatizado da Fase 22
    (mostra quando rodou a última vez e se deu certo).
+
+### Visão Geral ao Vivo (ampliação pedida pelo usuário)
+
+Cards no topo do `/admin/dashboard`, todos ao vivo via Realtime:
+- **Leads capturados** — total de todas as orgs (all-time) + hoje, com efeito de
+  "tick" visual quando um lead novo chega (assinatura em `leads` INSERT, tabela
+  já tem `REPLICA IDENTITY FULL`).
+- **Campanhas disparadas** — total histórico (todas as orgs).
+- **Campanhas rolando agora** — lista ao vivo das campanhas em
+  `processando`/`enviando` neste exato momento: org, canal (WhatsApp/e-mail),
+  progresso (enviados/total). Assinatura em `campaigns` UPDATE de status.
+- **Drill-down por org** — tabela clicável/expansível: leads e campanhas por
+  organização individual (reaproveita e generaliza o padrão que já existe hoje
+  em `high_usage_orgs`, mas pra TODAS as orgs, não só as no limite).
+
+Dados via nova RPC `admin_business_overview()` (admin-only, mesmo padrão de
+guarda das outras 4 RPCs) — total/hoje de leads e campanhas agregado + array
+por org. Dado o banco de produção ter 63MB hoje (Fase 22), um `COUNT`/`SUM`
+agregado direto é suficiente — sem necessidade de view materializada agora.
 
 ## Arquitetura
 
