@@ -366,6 +366,10 @@ async function getPlacesWithCache(
   mapsKey: string,
 ): Promise<PlaceLookupResult> {
   const hash = await sha256hex(`${queryText.toLowerCase().trim()}|${(locationText ?? '').toLowerCase().trim()}`)
+  // Capturado no estágio 3 (se calculado com sucesso) e reaproveitado no
+  // estágio 4 pra NUNCA chamar a OpenAI duas vezes pro mesmo queryText —
+  // ver achado de code review do Plano 3 (custo duplicado de embedding).
+  let queryEmbedding: number[] | null = null
 
   // Fase 14 da auditoria (achado 14.2, decisão do usuário): cache GLOBAL
   // entre orgs — o resultado da Text Search é dado público do Google, então
@@ -420,6 +424,7 @@ async function getPlacesWithCache(
   if (OPENAI_API_KEY) {
     try {
       const [embedding] = await embedTexts('openai', OPENAI_API_KEY, [queryText])
+      queryEmbedding = embedding
       const { data: semMatch, error: semErr } = await svcClient.rpc('find_semantic_search_cache', {
         p_embedding: embedding,
         p_location_text: locationText ?? '',
@@ -464,8 +469,12 @@ async function getPlacesWithCache(
     // exato de ser salvo — só fica sem embedding (próxima busca com texto
     // diferente não vai achar via camada 3, mas o hash exato continua
     // funcionando normalmente).
-    let embeddingVector: number[] | null = null
-    if (OPENAI_API_KEY) {
+    let embeddingVector: number[] | null = queryEmbedding
+    if (embeddingVector === null && OPENAI_API_KEY) {
+      // Só recalcula se o estágio 3 não chegou a rodar (OPENAI_API_KEY ausente
+      // naquele momento — impossível já que é a mesma constante — ou a própria
+      // chamada de embedding lá falhou/lançou antes de atribuir). Evita pagar
+      // a mesma chamada de embedding duas vezes por busca.
       try {
         const [emb] = await embedTexts('openai', OPENAI_API_KEY, [queryText])
         embeddingVector = emb
