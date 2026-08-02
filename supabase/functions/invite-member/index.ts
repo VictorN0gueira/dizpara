@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
+import { teamInviteTemplate } from '../_shared/transactional-templates.ts'
 
 const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
 
@@ -27,49 +28,6 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME  = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-function inviteEmailHtml(opts: { orgName: string; inviteUrl: string; role: string }) {
-  const roleLabel = opts.role === 'admin' ? 'Administrador' : 'Membro'
-  return `<!DOCTYPE html>
-<html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background:#f4f4f7;font-family:Arial,sans-serif">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;padding:40px 0">
-<tr><td align="center">
-<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.08)">
-  <tr><td style="background:#0A0A93;padding:32px 40px;text-align:center">
-    <span style="color:#BCE34F;font-size:28px;font-weight:700;letter-spacing:-1px">DizPara</span>
-  </td></tr>
-  <tr><td style="padding:40px">
-    <h1 style="margin:0 0 16px;color:#111;font-size:22px;font-weight:700">Você foi convidado para a equipe</h1>
-    <p style="margin:0 0 24px;color:#555;font-size:15px;line-height:1.6">
-      Você recebeu um convite para ingressar na organização <strong>${opts.orgName}</strong>
-      como <strong>${roleLabel}</strong> no DizPara.
-    </p>
-    <p style="margin:0 0 32px;color:#555;font-size:15px;line-height:1.6">
-      Clique no botão abaixo para aceitar o convite e criar sua senha de acesso.
-      O link é válido por 48 horas.
-    </p>
-    <table cellpadding="0" cellspacing="0" style="margin:0 auto 32px">
-      <tr><td style="background:#008BFE;border-radius:6px">
-        <a href="${opts.inviteUrl}" style="display:block;padding:14px 32px;color:#fff;text-decoration:none;font-size:15px;font-weight:600">
-          Aceitar convite
-        </a>
-      </td></tr>
-    </table>
-    <p style="margin:0 0 8px;color:#999;font-size:12px">Ou copie e cole este link no navegador:</p>
-    <p style="margin:0 0 32px;word-break:break-all;color:#008BFE;font-size:12px">${opts.inviteUrl}</p>
-    <hr style="border:none;border-top:1px solid #eee;margin:0 0 24px">
-    <p style="margin:0;color:#bbb;font-size:12px;text-align:center">
-      Se você não esperava este convite, ignore este e-mail com segurança.
-    </p>
-  </td></tr>
-</table>
-</td></tr>
-</table>
-</body>
-</html>`
-}
-
 async function sendInviteEmail(opts: { to: string; orgName: string; inviteUrl: string; role: string }) {
   if (!SMTP_USER || !SMTP_PASS) {
     console.warn('[invite-member] SMTP não configurado — email não enviado')
@@ -81,11 +39,12 @@ async function sendInviteEmail(opts: { to: string; orgName: string; inviteUrl: s
     secure: SMTP_PORT === 465,
     auth: { user: SMTP_USER, pass: SMTP_PASS },
   })
+  const { subject, html } = teamInviteTemplate(opts)
   await transporter.sendMail({
     from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
     to: opts.to,
-    subject: `Convite para a equipe ${opts.orgName} no DizPara`,
-    html: inviteEmailHtml(opts),
+    subject,
+    html,
   })
 }
 

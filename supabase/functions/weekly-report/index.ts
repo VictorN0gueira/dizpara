@@ -8,6 +8,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
+import { weeklyReportTemplate } from '../_shared/transactional-templates.ts'
 
 // Função CRON pura: sem CORS — não deve ser acessada por browsers.
 // OPTIONS retorna 405 para sinalizar que o endpoint não é para uso direto.
@@ -20,6 +21,7 @@ const SMTP_USER      = Deno.env.get('TRANSACTIONAL_SMTP_USER') ?? Deno.env.get('
 const SMTP_PASS      = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('SMTP_PASSWORD') ?? ''
 const FROM_NAME      = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL     = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
+const PUBLIC_API_URL = (Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com').replace(/\/$/, '')
 
 interface HotLead {
   id: string
@@ -113,13 +115,15 @@ Deno.serve(async (req) => {
     // Destinatário: primeiro membro (owner) da org
     const { data: owner } = await supabase
       .from('profiles')
-      .select('id, name')
+      .select('id, name, weekly_report_opt_out')
       .eq('org_id', org.id)
       .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle()
 
     if (!owner) return
+    // Achado 21.2: respeita o opt-out (LGPD) — link no rodapé do e-mail
+    if (owner.weekly_report_opt_out) return
 
     const { data: { user: ownerUser } } = await supabase.auth.admin.getUserById(owner.id)
     if (!ownerUser?.email) return
@@ -159,12 +163,13 @@ Deno.serve(async (req) => {
     if (newLeads === 0 && hotLeads === 0) return
 
     const userName = (owner.name ?? '').split(' ')[0] || ownerUser.email.split('@')[0]
-    const html = buildWeeklyReportHtml({ userName, orgName: org.name ?? '', newLeads, hotLeads, topLeads })
+    const unsubscribeUrl = `${PUBLIC_API_URL}/functions/v1/unsubscribe-report?id=${owner.id}&report=weekly`
+    const { subject, html } = weeklyReportTemplate({ userName, orgName: org.name ?? '', newLeads, hotLeads, topLeads, unsubscribeUrl })
 
     await transporter.sendMail({
       from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
       to: ownerUser.email,
-      subject: `📊 Resumo semanal — ${newLeads} lead${newLeads !== 1 ? 's' : ''} capturado${newLeads !== 1 ? 's' : ''}`,
+      subject,
       html,
     })
 
@@ -199,123 +204,4 @@ function jsonResponse(body: unknown, status: number) {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
-}
-
-function escapeHtml(s: string): string {
-  return String(s).replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!),
-  )
-}
-
-function buildWeeklyReportHtml(opts: {
-  userName: string
-  orgName: string
-  newLeads: number
-  hotLeads: number
-  topLeads: HotLead[]
-}): string {
-  const { userName, orgName, newLeads, hotLeads, topLeads } = opts
-
-  const topLeadsRows = topLeads.map((l) => {
-    const details = [l.category, l.city].filter(Boolean).join(' · ')
-    return `
-      <tr>
-        <td style="padding:10px 0;border-bottom:1px solid #f0f0f0;font-size:14px;color:#333;">
-          ${escapeHtml(l.name)}
-          ${details ? `<br><span style="color:#888;font-size:12px;">${escapeHtml(details)}</span>` : ''}
-        </td>
-        <td style="padding:10px 0;border-bottom:1px solid #f0f0f0;text-align:right;font-weight:700;color:#008BFE;font-size:15px;">
-          ${l.lead_score} pts
-        </td>
-      </tr>`
-  }).join('')
-
-  const topLeadsSection = topLeads.length > 0 ? `
-    <h3 style="font-size:14px;color:#333;margin:24px 0 12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;">
-      🏆 Top leads quentes
-    </h3>
-    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
-      ${topLeadsRows}
-    </table>` : ''
-
-  return `<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Resumo semanal DizPara</title>
-</head>
-<body style="margin:0;padding:0;background:#f2f4f8;font-family:Arial,Helvetica,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f8;padding:40px 16px;">
-    <tr><td align="center">
-      <table width="580" cellpadding="0" cellspacing="0"
-             style="background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.08);max-width:100%;">
-
-        <!-- Header -->
-        <tr>
-          <td style="background:linear-gradient(135deg,#0A0A93 0%,#008BFE 100%);padding:36px 40px;text-align:center;">
-            <p style="color:#BCE34F;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px;">
-              Relatório Semanal
-            </p>
-            <h1 style="color:#fff;font-size:26px;font-weight:800;margin:0;">DizPara</h1>
-          </td>
-        </tr>
-
-        <!-- Body -->
-        <tr>
-          <td style="padding:36px 40px;">
-
-            <p style="color:#444;font-size:16px;line-height:1.5;margin:0 0 28px;">
-              Olá, <strong>${escapeHtml(userName)}</strong>! Aqui está o resumo desta semana
-              para <strong>${escapeHtml(orgName)}</strong>:
-            </p>
-
-            <!-- KPI Cards -->
-            <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:28px;">
-              <tr>
-                <td width="50%" style="padding:0 8px 0 0;vertical-align:top;">
-                  <div style="background:#f0f7ff;border-radius:10px;padding:22px;text-align:center;">
-                    <p style="font-size:40px;font-weight:800;color:#008BFE;margin:0;line-height:1;">${newLeads}</p>
-                    <p style="font-size:13px;color:#555;margin:8px 0 0;">Leads capturados</p>
-                  </div>
-                </td>
-                <td width="50%" style="padding:0 0 0 8px;vertical-align:top;">
-                  <div style="background:#fffbeb;border-radius:10px;padding:22px;text-align:center;">
-                    <p style="font-size:40px;font-weight:800;color:#f59e0b;margin:0;line-height:1;">${hotLeads}</p>
-                    <p style="font-size:13px;color:#555;margin:8px 0 0;">Leads quentes 🔥</p>
-                  </div>
-                </td>
-              </tr>
-            </table>
-
-            ${topLeadsSection}
-
-            <!-- CTA -->
-            <div style="text-align:center;margin-top:28px;">
-              <a href="https://dizpara.com/leads?sortBy=score&minScore=71"
-                 style="display:inline-block;background:#008BFE;color:#fff;text-decoration:none;
-                        padding:14px 32px;border-radius:8px;font-size:15px;font-weight:700;">
-                Ver todos os leads →
-              </a>
-            </div>
-
-          </td>
-        </tr>
-
-        <!-- Footer -->
-        <tr>
-          <td style="background:#f9f9fb;padding:20px 40px;text-align:center;border-top:1px solid #eee;">
-            <p style="color:#aaa;font-size:12px;margin:0;line-height:1.5;">
-              Você recebe este email como administrador de
-              <strong style="color:#888;">${escapeHtml(orgName)}</strong> no DizPara.<br>
-              Próximo relatório na segunda-feira.
-            </p>
-          </td>
-        </tr>
-
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`
 }

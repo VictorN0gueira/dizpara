@@ -19,4 +19,11 @@ Disallow: /admin/
 # Formulários de captura públicos — dinâmicos, sem indexação
 Disallow: /f/
 
+# Achado 21.5: fluxos transacionais/pessoais — nada de conteúdo indexável,
+# e /auth e /accept-invite têm token/estado de sessão na URL/formulário
+Disallow: /auth
+Disallow: /accept-invite
+Disallow: /meus-dados
+Disallow: /descadastro
+
 Sitemap: https://dizpara.com/sitemap.xml

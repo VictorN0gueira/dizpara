@@ -1054,6 +1054,29 @@ export default function AjudaPage() {
     title: 'Central de Ajuda',
     description: 'Documentação completa do DizPara: captura de leads, campanhas, pipeline, automações, WhatsApp, formulários, calendário e muito mais.',
     canonical: 'https://dizpara.com/ajuda',
+    // Achado 21.5: /ajuda não tinha nenhum dado estruturado — FAQPage ajuda
+    // o Google a exibir respostas em rich snippets, BreadcrumbList mostra o
+    // caminho (Início › Central de Ajuda) no resultado de busca.
+    structuredData: {
+      '@graph': [
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Início', item: 'https://dizpara.com/' },
+            { '@type': 'ListItem', position: 2, name: 'Central de Ajuda', item: 'https://dizpara.com/ajuda' },
+          ],
+        },
+        {
+          '@type': 'FAQPage',
+          mainEntity: [
+            { '@type': 'Question', name: 'Como o DizPara captura leads do Google Maps?', acceptedAnswer: { '@type': 'Answer', text: 'O DizPara usa a Google Places API para buscar empresas por categoria e cidade. Você digita o nicho e a localização e o sistema retorna nome, telefone, site e avaliação das empresas cadastradas no Google Maps.' } },
+            { '@type': 'Question', name: 'O DizPara funciona com WhatsApp?', acceptedAnswer: { '@type': 'Answer', text: 'Sim. Você conecta seu número via QR Code e dispara mensagens personalizadas em massa. A IA analisa as respostas automaticamente e qualifica leads com interesse genuíno.' } },
+            { '@type': 'Question', name: 'O DizPara está em conformidade com a LGPD?', acceptedAnswer: { '@type': 'Answer', text: 'Sim. O DizPara inclui opt-out automático via WhatsApp e e-mail, registro de consentimento nos formulários de captura e ferramentas de exclusão de dados conforme a Lei 13.709/2018.' } },
+            { '@type': 'Question', name: 'Como funciona a qualificação de leads por IA?', acceptedAnswer: { '@type': 'Answer', text: 'O DizPara usa IA para analisar automaticamente as respostas dos leads no WhatsApp e no e-mail e classificar o nível de interesse, movendo leads qualificados para o pipeline sem você precisar ler cada mensagem.' } },
+          ],
+        },
+      ],
+    },
   })
 
   const [activeSectionId, setActiveSectionId] = useState(SECTIONS[0].id)

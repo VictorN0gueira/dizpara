@@ -850,11 +850,184 @@ export function leadStorageExhaustedTemplate(opts: {
   }
 }
 
-// Fase 27.16: weeklyReportTemplate e teamInviteTemplate foram removidos daqui
-// (código morto — nunca importados; weekly-report/index.ts usa seu próprio
-// buildWeeklyReportHtml inline, e invite-member/index.ts tem seu próprio HTML
-// divergente). Unificar as 3 identidades visuais paralelas é o achado 21.1,
-// escopo maior — fora daqui.
+// Fase 21.1: weeklyReportTemplate, radarDigestTemplate e teamInviteTemplate
+// unificam as 3 identidades visuais paralelas que existiam (weekly-report e
+// send-radar-digest com um HTML inline compartilhado entre si mas diferente
+// do resto, e invite-member com um terceiro, mais simples, sem gradiente) —
+// todas passam a usar o mesmo wrap() dos outros 16 templates transacionais.
+
+export interface WeeklyReportHotLead {
+  name: string
+  lead_score: number | null
+  category: string | null
+  city: string | null
+}
+
+export function weeklyReportTemplate(opts: {
+  userName: string
+  orgName: string
+  newLeads: number
+  hotLeads: number
+  topLeads: WeeklyReportHotLead[]
+  unsubscribeUrl: string
+}): { subject: string; html: string } {
+  const { userName, orgName, newLeads, hotLeads, topLeads, unsubscribeUrl } = opts
+
+  const topLeadsRows = topLeads.map(l => {
+    const details = [l.category, l.city].filter(Boolean).join(' · ')
+    return `
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #f4f4f5;font-size:14px;color:#3f3f46">
+          ${escapeHtml(l.name)}
+          ${details ? `<br><span style="color:#a1a1aa;font-size:12px">${escapeHtml(details)}</span>` : ''}
+        </td>
+        <td style="padding:10px 0;border-bottom:1px solid #f4f4f5;text-align:right;font-weight:700;color:#008BFE;font-size:15px">
+          ${l.lead_score ?? 0} pts
+        </td>
+      </tr>`
+  }).join('')
+
+  const topLeadsSection = topLeads.length > 0 ? `
+    <h3 style="font-size:14px;color:#3f3f46;margin:24px 0 12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px">🏆 Top leads quentes</h3>
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px">${topLeadsRows}</table>` : ''
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 24px;font-size:15px">
+      Olá, <strong>${escapeHtml(userName)}</strong>! Aqui está o resumo desta semana para <strong>${escapeHtml(orgName)}</strong>:
+    </p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px">
+      <tr>
+        <td width="50%" style="padding:0 8px 0 0;vertical-align:top">
+          <div style="background:#f0f9ff;border-radius:12px;padding:22px;text-align:center">
+            <p style="font-size:36px;font-weight:800;color:#008BFE;margin:0;line-height:1">${newLeads}</p>
+            <p style="font-size:13px;color:#71717a;margin:8px 0 0">Leads capturados</p>
+          </div>
+        </td>
+        <td width="50%" style="padding:0 0 0 8px;vertical-align:top">
+          <div style="background:#fffbeb;border-radius:12px;padding:22px;text-align:center">
+            <p style="font-size:36px;font-weight:800;color:#f59e0b;margin:0;line-height:1">${hotLeads}</p>
+            <p style="font-size:13px;color:#71717a;margin:8px 0 0">Leads quentes 🔥</p>
+          </div>
+        </td>
+      </tr>
+    </table>
+    ${topLeadsSection}
+    <p style="color:#d4d4d8;font-size:11px;text-align:center;margin:24px 0 0">
+      <a href="${unsubscribeUrl}" style="color:#a1a1aa;text-decoration:underline">Não quero mais receber este resumo semanal</a>
+    </p>
+  `
+
+  return {
+    subject: `📊 Resumo semanal — ${newLeads} lead${newLeads !== 1 ? 's' : ''} capturado${newLeads !== 1 ? 's' : ''}`,
+    html: wrap({
+      preheader: `${newLeads} leads capturados e ${hotLeads} quentes esta semana em ${orgName}.`,
+      heading: 'Relatório semanal',
+      bodyHtml: body,
+      ctaLabel: 'Ver todos os leads',
+      ctaUrl: `${APP_URL}/leads?sortBy=score&minScore=71`,
+      accent: 'blue',
+    }),
+  }
+}
+
+export interface RadarMonitorDigest {
+  query: string
+  location: string
+  found: number
+  accepted: number
+}
+
+export function radarDigestTemplate(opts: {
+  userName: string
+  orgName: string
+  totalFound: number
+  totalAccepted: number
+  monitorDigests: RadarMonitorDigest[]
+  unsubscribeUrl: string
+}): { subject: string; html: string } {
+  const { userName, orgName, totalFound, totalAccepted, monitorDigests, unsubscribeUrl } = opts
+
+  const rows = monitorDigests.map(m => `
+    <tr>
+      <td style="padding:10px 0;border-bottom:1px solid #f4f4f5;font-size:14px;color:#3f3f46">
+        ${escapeHtml(m.query)}<br><span style="color:#a1a1aa;font-size:12px">${escapeHtml(m.location)}</span>
+      </td>
+      <td style="padding:10px 0;border-bottom:1px solid #f4f4f5;text-align:right;font-weight:700;color:#008BFE;font-size:15px">
+        ${m.found} achado${m.found !== 1 ? 's' : ''}
+        <br><span style="color:#a1a1aa;font-size:12px;font-weight:400">${m.accepted} aceito${m.accepted !== 1 ? 's' : ''}</span>
+      </td>
+    </tr>`).join('')
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 24px;font-size:15px">
+      Olá, <strong>${escapeHtml(userName)}</strong>! Esta semana o Radar encontrou isto para <strong>${escapeHtml(orgName)}</strong>:
+    </p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px">
+      <tr>
+        <td width="50%" style="padding:0 8px 0 0;vertical-align:top">
+          <div style="background:#f0f9ff;border-radius:12px;padding:22px;text-align:center">
+            <p style="font-size:36px;font-weight:800;color:#008BFE;margin:0;line-height:1">${totalFound}</p>
+            <p style="font-size:13px;color:#71717a;margin:8px 0 0">Oportunidades encontradas</p>
+          </div>
+        </td>
+        <td width="50%" style="padding:0 0 0 8px;vertical-align:top">
+          <div style="background:#f0fdf4;border-radius:12px;padding:22px;text-align:center">
+            <p style="font-size:36px;font-weight:800;color:#16a34a;margin:0;line-height:1">${totalAccepted}</p>
+            <p style="font-size:13px;color:#71717a;margin:8px 0 0">Já aceitas ✅</p>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <h3 style="font-size:14px;color:#3f3f46;margin:24px 0 12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px">Por monitor</h3>
+    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px">${rows}</table>
+    <p style="color:#d4d4d8;font-size:11px;text-align:center;margin:24px 0 0">
+      <a href="${unsubscribeUrl}" style="color:#a1a1aa;text-decoration:underline">Não quero mais receber este resumo do Radar</a>
+    </p>
+  `
+
+  return {
+    subject: `🎯 Radar: ${totalFound} oportunidade${totalFound !== 1 ? 's' : ''} esta semana`,
+    html: wrap({
+      preheader: `${totalFound} oportunidades encontradas pelo Radar esta semana em ${orgName}.`,
+      heading: 'Resumo semanal do Radar',
+      bodyHtml: body,
+      ctaLabel: 'Ver Caixa de Oportunidades',
+      ctaUrl: `${APP_URL}/radar`,
+      accent: 'blue',
+    }),
+  }
+}
+
+export function teamInviteTemplate(opts: {
+  orgName: string
+  inviteUrl: string
+  role: string
+}): { subject: string; html: string } {
+  const roleLabel = opts.role === 'admin' ? 'Administrador' : 'Membro'
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Você recebeu um convite para ingressar na organização <strong>${escapeHtml(opts.orgName)}</strong>
+      como <strong>${roleLabel}</strong> no DizPara.
+    </p>
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Clique no botão abaixo para aceitar o convite e criar sua senha de acesso. O link é válido por 48 horas.
+    </p>
+    <p style="color:#a1a1aa;font-size:12px;margin:0 0 4px">Ou copie e cole este link no navegador:</p>
+    <p style="word-break:break-all;color:#008BFE;font-size:12px;margin:0 0 20px">${opts.inviteUrl}</p>
+    <p style="color:#a1a1aa;font-size:12px;margin:0">Se você não esperava este convite, ignore este e-mail com segurança.</p>
+  `
+  return {
+    subject: `Convite para a equipe ${opts.orgName} no DizPara`,
+    html: wrap({
+      preheader: `Você foi convidado para ${opts.orgName} no DizPara como ${roleLabel}.`,
+      heading: 'Você foi convidado para a equipe',
+      bodyHtml: body,
+      ctaLabel: 'Aceitar convite',
+      ctaUrl: opts.inviteUrl,
+      accent: 'blue',
+    }),
+  }
+}
 
 // ─── 6. ALERTA DE INADIMPLÊNCIA (1 dia pra suspensão) ──────────────
 export function gracePeriodWarningTemplate(opts: {
