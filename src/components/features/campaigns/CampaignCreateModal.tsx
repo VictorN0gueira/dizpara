@@ -371,6 +371,19 @@ export function CampaignCreateModal({
   )
   const [interactiveStash, setInteractiveStash] = useState<InteractiveStash>({})
 
+  // Bug real (relatado pelo usuário, 2026-08-02): "Mensagem interativa" é
+  // recurso exclusivo do WhatsApp (Meta não tem esse conceito em e-mail),
+  // mas o estado ficava preso em memória se o usuário montasse uma
+  // interativa com channel='whatsapp' e depois trocasse pra 'email' — a
+  // seção some da tela (fix abaixo em interactiveAllowedForCampaignType),
+  // mas sem isto o valor não-nulo continuava sendo salvo/validado.
+  useEffect(() => {
+    if (channel !== 'whatsapp' && interactiveMsg) {
+      setInteractiveStash(prev => ({ ...prev, [interactiveMsg.kind]: interactiveMsg }))
+      setInteractiveMsg(null)
+    }
+  }, [channel, interactiveMsg])
+
   function handleSelectInteractiveKind(kind: InteractiveKind | null) {
     if (kind === null) {
       if (interactiveMsg) {
@@ -601,7 +614,12 @@ export function CampaignCreateModal({
   // real por chip roda no envio (send-whatsapp/index.ts, por config), então
   // a UI fica permissiva nesse caso (o backend protege de qualquer forma) e
   // só bloqueia quando dá pra saber com certeza que o chip está imaturo.
-  const interactiveAllowedForCampaignType = campaignTypeAllowsInteractive(campaignType) && org?.interactive_messages_enabled === true
+  // Bug real (relatado pelo usuário, 2026-08-02): faltava o channel ===
+  // 'whatsapp' aqui — "Mensagem interativa" (botões/lista/PIX/carrossel/
+  // enquete/localização/contato) é exclusivo do WhatsApp, mas o gate só
+  // olhava campaignType, deixando a seção aparecer também em campanhas de
+  // e-mail (marketing/sequência não-WhatsApp).
+  const interactiveAllowedForCampaignType = channel === 'whatsapp' && campaignTypeAllowsInteractive(campaignType) && org?.interactive_messages_enabled === true
   const interactiveGate = (channel === 'whatsapp' && selectedInstance?.connected_at)
     ? evaluateInteractiveGate(selectedInstance.connected_at, new Date(), isUnrestricted(selectedInstance.risk_profile))
     : null
@@ -1241,7 +1259,7 @@ export function CampaignCreateModal({
           subject: data.subject || null,
           body_text: isSequence ? null : variantBodies[0],
           body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
-          interactive: isSequence ? null : normalizeForPersist(interactiveMsg),
+          interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
           email_config_id: isSequence ? null : (data.email_config_id || null),
           whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
           status,
@@ -1397,7 +1415,7 @@ export function CampaignCreateModal({
             subject: isSequence ? null : (data.subject || null),
             body_text: isSequence ? null : variantBodies[0],
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
-            interactive: isSequence ? null : normalizeForPersist(interactiveMsg),
+            interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
             email_config_id: isSequence ? null : (data.email_config_id || null),
             whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
             total_recipients: selectedLeads.size + selectedWaGroups.size,
