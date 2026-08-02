@@ -9,6 +9,7 @@ import {
 } from '../_shared/admin-auth.ts'
 import { reconcileConnectedInstances } from '../_shared/wa-connection-check.ts'
 import { WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
@@ -124,6 +125,7 @@ Deno.serve(async (req) => {
       : (typeof e === 'object' && e !== null && 'message' in e && typeof (e as { message: unknown }).message === 'string')
         ? (e as { message: string }).message
         : 'Erro interno'
+    await logError(ctx.adminClient, { functionName: 'admin-actions', error: e, context: { action } })
     console.error(`[admin-actions] ${action} erro:`, e)
     return withCors(jsonResponse({ error: msg }, 500))
   }
@@ -791,6 +793,7 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
         stripeCancelResult = 'canceled'
       }
     } catch (stripeErr) {
+      await logError(ctx.adminClient, { functionName: 'admin-actions', error: stripeErr, orgId, context: { action: 'delete_org' } })
       console.error('[admin-actions] deleteOrg: falha ao cancelar subscription no Stripe:', stripeErr)
       stripeCancelResult = 'failed'
     }
@@ -1288,6 +1291,7 @@ async function disconnectWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin
       })
       evoResults.push(inst.instance_name)
     } catch (e) {
+      await logError(ctx.adminClient, { functionName: 'admin-actions', error: e, orgId, severity: 'warning', context: { action: 'disconnect_wa_instances', instance_name: inst.instance_name } })
       console.warn(`[admin] logout Evolution falhou para ${inst.instance_name}:`, e)
     }
   }

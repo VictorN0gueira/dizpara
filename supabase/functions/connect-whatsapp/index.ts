@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { hasPermission } from '../_shared/permissions.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -264,6 +265,7 @@ Deno.serve(async (req) => {
         msg.includes('409') ||
         /name .+? is already/i.test(msg)
       if (!alreadyExists) {
+        await logError(supabase, { functionName: 'connect-whatsapp', error: e, orgId: org?.id })
         console.error('[connect-whatsapp] falha ao criar instância na Evolution:', msg)
         await supabase.from('whatsapp_instances').update({ status: 'error' }).eq('id', dbInstanceId!)
         return new Response(JSON.stringify({ error: 'Erro ao conectar com o WhatsApp. Tente novamente.' }), {
@@ -331,6 +333,7 @@ Deno.serve(async (req) => {
     }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    await logError(supabase, { functionName: 'connect-whatsapp', error: e, orgId: org?.id })
     console.error('[connect-whatsapp] falha ao obter QR code:', msg)
     await supabase.from('whatsapp_instances').update({ status: 'error' }).eq('id', dbInstanceId!)
     return new Response(JSON.stringify({ error: 'Erro ao gerar QR code. Tente novamente.' }), {

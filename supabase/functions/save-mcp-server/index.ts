@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { validateAuthFields, buildVaultSecretValue, type AuthFields } from './authValidation.ts'
 import { isPublicHttpUrl } from '../_shared/evolution.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -54,7 +55,8 @@ Deno.serve(async (req: Request) => {
   let body: Record<string, unknown>
   try {
     body = await req.json()
-  } catch {
+  } catch (e) {
+    await logError(supabase, { functionName: 'save-mcp-server', error: e, orgId: orgId })
     return json({ error: 'Payload JSON inválido' }, 400, origin)
   }
 

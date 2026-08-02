@@ -9,6 +9,7 @@
 // usuário.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reconcileConnectedInstances } from '../_shared/wa-connection-check.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -45,6 +46,7 @@ Deno.serve(async (req) => {
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    await logError(supabase, { functionName: 'check-wa-connections', error: e })
     console.error('[check-wa-connections] falhou:', msg)
     return new Response(JSON.stringify({ ok: false, error: 'Erro ao reconciliar conexões' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },

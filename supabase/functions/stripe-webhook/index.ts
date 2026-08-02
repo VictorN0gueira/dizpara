@@ -1,6 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { logError } from '../_shared/log-error.ts'
 import { PLAN_LIMITS, WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
 import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shared/stripe-payment-gates.ts'
 
@@ -1025,6 +1026,7 @@ Deno.serve(async (req) => {
           })
         }
       } catch (e) {
+        await logError(supabase, { functionName: 'stripe-webhook', error: e })
         console.error('[stripe-webhook] charge.dispute.created: erro ao processar:', e)
         await reportToSentry(e, { functionName: 'stripe-webhook', extra: { event_type: event.type, dispute_id: dispute.id, charge_id: chargeId } })
       }

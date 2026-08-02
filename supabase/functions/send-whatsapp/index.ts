@@ -19,6 +19,7 @@ import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
 import { buildFallbackText } from '../_shared/interactive-fallback.ts'
 import { isPublicHttpUrl, extractWaMessageId } from '../_shared/evolution.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
+import { logError } from '../_shared/log-error.ts'
 import type { InteractiveMessage } from '../_shared/interactive-types.ts'
 
 const CORS = {
@@ -1594,7 +1595,10 @@ Deno.serve(async (req) => {
           // exatamente isso que escondeu o bug de path sem instância no envio
           // interativo até um teste real em produção. Loga só 'unknown' pra
           // não poluir com os kinds já esperados/classificados.
-          if (classified.kind === 'unknown') console.error(`[send-whatsapp] erro não classificado (recipient=${recipient.id}, campaign=${campaign_id}):`, rawMsg)
+          if (classified.kind === 'unknown') {
+            await logError(supabase, { functionName: 'send-whatsapp', error: err, orgId: campaign.org_id })
+            console.error(`[send-whatsapp] erro não classificado (recipient=${recipient.id}, campaign=${campaign_id}):`, rawMsg)
+          }
           const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
           if (isRetryEligible(classified.kind, currentRetryCount)) {
             // Erro transitório com tentativas restantes: volta para fila de reenvio com backoff exponencial
@@ -1854,7 +1858,8 @@ Deno.serve(async (req) => {
         await antibanDelay(Number.isFinite(fastestSpeedBaseMsMulti) ? fastestSpeedBaseMsMulti : speedCfg.baseMs, randomInterval)
         try {
           await scheduleNextBatch(campaign_id, step_id)
-        } catch {
+        } catch (e) {
+          await logError(supabase, { functionName: 'send-whatsapp', error: e, orgId: campaign.org_id })
           const fallbackAt = new Date(Date.now() + 2 * 60_000).toISOString()
           await supabase.from('campaigns').update({ next_batch_at: fallbackAt, next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
           console.error('[send-whatsapp/multi] scheduleNextBatch falhou — fallback next_batch_at em 2 min')
@@ -2445,6 +2450,7 @@ Deno.serve(async (req) => {
       const rawMsg = err instanceof Error ? err.message : String(err)
       const errStatus = err instanceof Error ? (err as Error & { status?: number }).status : undefined
       const classified = classifyWhatsAppError(rawMsg, errStatus)
+      await logError(supabase, { functionName: 'send-whatsapp', error: err, orgId: campaign.org_id })
       const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
       if (isRetryEligible(classified.kind, currentRetryCount)) {
         // Erro transitório com tentativas restantes: volta para fila de reenvio com backoff exponencial
@@ -2731,7 +2737,8 @@ Deno.serve(async (req) => {
         await antibanDelay(Math.round(speedCfg.baseMs * (personaLegacy?.cadenceMultiplier ?? 1)), randomInterval)
         try {
           await scheduleNextBatch(campaign_id, step_id)
-        } catch {
+        } catch (e) {
+          await logError(supabase, { functionName: 'send-whatsapp', error: e, orgId: campaign.org_id })
           // Se a self-invoke falhar, o cron vai retomar em até 2 min
           const fallbackAt = new Date(Date.now() + 2 * 60_000).toISOString()
           await supabase.from('campaigns').update({ next_batch_at: fallbackAt, next_batch_step_id: step_id ?? null }).eq('id', campaign_id)

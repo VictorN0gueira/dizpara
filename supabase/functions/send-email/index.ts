@@ -7,6 +7,7 @@ import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
 import { isPublicHttpUrl } from '../_shared/evolution.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { logError } from '../_shared/log-error.ts'
 
 // CORS: reflect origin only for known-good origins. Wildcard ('*') would allow
 // any site to call this function with the user's credentials via CSRF.
@@ -775,6 +776,7 @@ Deno.serve(async (req) => {
         if (cbResetErr) console.warn('[send-email] falha ao resetar consecutive_failures:', cbResetErr.message)
       }
     } catch (err) {
+      await logError(supabase, { functionName: 'send-email', error: err, orgId: campaign.org_id, context: { campaign_id, recipient_id: recipient.id } })
       const rawMsg = err instanceof Error ? err.message : String(err)
       const classified = classifyEmailError(rawMsg)
       const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0

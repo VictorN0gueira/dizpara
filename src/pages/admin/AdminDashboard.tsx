@@ -8,6 +8,7 @@ import {
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { fetchMrr, formatBRL, type MrrSnapshot } from '@/lib/admin'
+import { BusinessOverviewLive } from '@/components/features/admin/BusinessOverviewLive'
 
 const AUDIT_ACTION_SHORT: Record<string, string> = {
   update_org_plan:       'Mudou plano',
@@ -159,6 +160,9 @@ export default function AdminDashboard() {
           <p className="text-sm text-muted-foreground">Visão geral da plataforma DizPara</p>
         </div>
       </div>
+
+      {/* Visão Geral ao Vivo */}
+      <BusinessOverviewLive />
 
       {/* KPI cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

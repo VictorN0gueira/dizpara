@@ -5,6 +5,7 @@
 // 1x/dia às 09:00 UTC (06:00 BRT) — frequência escolhida pelo usuário.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { EVO_URL, EVO_KEY, validateEvoUrl, syncWhatsappGroupsForInstance } from '../_shared/whatsapp-groups-sync.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -71,6 +72,7 @@ Deno.serve(async (req) => {
       results.push({ instance_id: inst.id, org_id: inst.org_id, ...result })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
+      await logError(supabase, { functionName: 'run-whatsapp-groups-sync', error: err, orgId: inst.org_id })
       console.error(`[run-whatsapp-groups-sync] instância ${inst.id} falhou:`, msg)
       results.push({ instance_id: inst.id, org_id: inst.org_id, synced: 0, removed: 0, error: msg })
     } finally {

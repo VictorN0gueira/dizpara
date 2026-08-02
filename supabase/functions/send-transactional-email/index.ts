@@ -10,6 +10,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
+import { logError } from '../_shared/log-error.ts'
 import {
   purchaseTemplate,
   renewalTemplate,
@@ -320,6 +321,7 @@ Deno.serve(async (req) => {
     return jsonResponse({ ok: true, type, to: recipientEmail, message_id: info.messageId })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    await logError(supabase, { functionName: 'send-transactional-email', error: e, orgId: org_id })
     console.error(`[send-transactional-email] SMTP error type=${type} org=${org_id}: ${msg}`)
     return jsonResponse({ ok: false, error: 'Falha ao enviar email', detail: msg }, 500)
   }

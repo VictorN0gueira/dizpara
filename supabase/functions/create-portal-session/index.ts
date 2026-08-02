@@ -1,6 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsApp } from '../_shared/cors.ts'
+import { logError } from '../_shared/log-error.ts'
 
 Deno.serve(async (req) => {
   const cors = corsApp(req)
@@ -85,6 +86,7 @@ Deno.serve(async (req) => {
     })
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'create-portal-session', error: err, orgId: profile?.org_id })
     console.error('[create-portal-session] Stripe error:', raw)
 
     // Traduz erros Stripe para mensagens amigáveis — nunca expõe chaves ou detalhes internos

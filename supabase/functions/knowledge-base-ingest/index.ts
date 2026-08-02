@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { chunkText } from './chunk.ts'
 import { extractFileExtension, extractTextFromFile } from './extractText.ts'
 import { embedTexts, getEmbeddingDimension, checkProviderLock, type EmbeddingProvider } from '../_shared/embeddings.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -73,7 +74,8 @@ Deno.serve(async (req: Request) => {
     let body: { title?: unknown; content?: unknown; storage_path?: unknown; file_name?: unknown; credential_id?: unknown }
     try {
       body = await req.json()
-    } catch {
+    } catch (e) {
+      await logError(supabase, { functionName: 'knowledge-base-ingest', error: e, orgId })
       return json({ error: 'Payload JSON inválido' }, 400, origin)
     }
 
@@ -161,6 +163,7 @@ Deno.serve(async (req: Request) => {
         finalContent = (await extractTextFromFile(bytes, extension)).trim()
       } catch (err) {
         await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
+        await logError(supabase, { functionName: 'knowledge-base-ingest', error: err, orgId })
         const msg = err instanceof Error ? err.message : String(err)
         console.error('[knowledge-base-ingest] extraction error:', msg)
         return json({ error: 'Erro ao extrair texto do arquivo enviado' }, 400, origin)
@@ -198,6 +201,7 @@ Deno.serve(async (req: Request) => {
       embeddings = await embedTexts(provider, apiKey as string, chunks)
     } catch (err) {
       if (storagePath) await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
+      await logError(supabase, { functionName: 'knowledge-base-ingest', error: err, orgId })
       const msg = err instanceof Error ? err.message : String(err)
       console.error('[knowledge-base-ingest] embeddings error:', msg)
       return json({ error: 'Erro ao gerar embeddings do documento' }, 502, origin)
@@ -248,6 +252,7 @@ Deno.serve(async (req: Request) => {
         // best-effort cleanup, ignore secondary failure
       }
     }
+    await logError(supabase, { functionName: 'knowledge-base-ingest', error: err })
     console.error('[knowledge-base-ingest] unexpected error:', err)
     return json({ error: 'Erro ao processar documento' }, 500, origin)
   }

@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { resolvePhotoUrl } from '../_shared/place-photo.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -679,6 +680,7 @@ Deno.serve(async (req) => {
             signal: AbortSignal.timeout(10_000),
           })
         } catch (e: unknown) {
+          await logError(svc, { functionName: 'collect-leads', error: e, orgId })
           console.error('[collect-leads] email lead_storage_exhausted erro:', e)
         }
       }
@@ -1122,6 +1124,7 @@ Deno.serve(async (req) => {
     }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
 
   } catch (err) {
+    await logError(refundClient, { functionName: 'collect-leads', error: err, orgId: refundOrgId })
     console.error(err)
     // Refund de emergência: a varredura reservou cota mas falhou antes de liberar o
     // saldo não usado. Devolve (reservado − consumido) para não prender cota do cliente.

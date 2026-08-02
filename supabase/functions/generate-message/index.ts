@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -221,6 +222,7 @@ Output ONLY the final message body, ready to send. Do not include any preamble o
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   } catch (err) {
+    await logError(adminClient, { functionName: 'generate-message', error: err, orgId: profile?.org_id })
     console.error('generate-message error:', err)
     return new Response(JSON.stringify({ error: 'Erro ao gerar mensagem. Tente novamente.' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },

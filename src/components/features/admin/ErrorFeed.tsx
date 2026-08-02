@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react'
+import { CircleNotch, Warning, XCircle, Funnel } from '@phosphor-icons/react'
+import { supabase } from '@/lib/supabase'
+import { CustomSelect } from '@/components/ui/custom-select'
+
+// Contrato exato de public.platform_error_log (migration 431).
+interface PlatformErrorLogRow {
+  id: string
+  function_name: string
+  error_message: string
+  error_context: Record<string, unknown> | null
+  org_id: string | null
+  severity: 'error' | 'warning'
+  created_at: string
+}
+
+const FEED_LIMIT = 50
+
+function timeAgo(iso: string): string {
+  const diffSec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  if (diffSec < 60) return 'agora'
+  if (diffSec < 3600) return `há ${Math.floor(diffSec / 60)} min`
+  if (diffSec < 86400) return `há ${Math.floor(diffSec / 3600)}h`
+  return `há ${Math.floor(diffSec / 86400)}d`
+}
+
+export function ErrorFeed() {
+  const [errors, setErrors] = useState<PlatformErrorLogRow[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [isError, setIsError] = useState(false)
+  const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning'>('all')
+  const [functionFilter, setFunctionFilter] = useState<string>('all')
+
+  // Carga inicial — os próximos 50 chegam via Realtime abaixo, sem precisar
+  // de refetch/polling (é o que diferencia este feed do resto do painel).
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      setIsLoading(true)
+      const { data, error } = await supabase
+        .from('platform_error_log')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(FEED_LIMIT)
+      if (cancelled) return
+      if (error) {
+        setIsError(true)
+      } else {
+        setErrors((data ?? []) as PlatformErrorLogRow[])
+        setIsError(false)
+      }
+      setIsLoading(false)
+    }
+    load()
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    const channel = supabase
+      .channel('platform-error-log')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'platform_error_log' },
+        (payload) => {
+          setErrors(prev => [payload.new as PlatformErrorLogRow, ...prev].slice(0, FEED_LIMIT))
+        },
+      )
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [])
+
+  if (isLoading) {
+    return (
+      <div className="py-10 flex justify-center">
+        <CircleNotch size={20} className="animate-spin text-muted-foreground/50" />
+      </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <div className="py-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+        <Warning size={20} className="text-amber-500" />
+        Não foi possível carregar o feed de erros.
+      </div>
+    )
+  }
+
+  const functionOptions = [...new Set(errors.map(e => e.function_name))].sort()
+  const filtered = errors.filter(e =>
+    (severityFilter === 'all' || e.severity === severityFilter) &&
+    (functionFilter === 'all' || e.function_name === functionFilter),
+  )
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Funnel size={14} className="text-muted-foreground flex-shrink-0" />
+        <CustomSelect
+          value={severityFilter}
+          onValueChange={v => setSeverityFilter(v as 'all' | 'error' | 'warning')}
+          options={[
+            { value: 'all', label: 'Todas as severidades' },
+            { value: 'error', label: 'Erro' },
+            { value: 'warning', label: 'Aviso' },
+          ]}
+          size="sm"
+          className="w-44"
+        />
+        <CustomSelect
+          value={functionFilter}
+          onValueChange={setFunctionFilter}
+          options={[
+            { value: 'all', label: 'Todas as functions' },
+            ...functionOptions.map(f => ({ value: f, label: f })),
+          ]}
+          size="sm"
+          className="w-52"
+        />
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="py-8 text-center text-sm text-muted-foreground">
+          {errors.length === 0 ? 'Nenhum erro registrado.' : 'Nenhum erro com estes filtros.'}
+        </div>
+      ) : (
+        <div className="divide-y border rounded-2xl overflow-hidden bg-card">
+          {filtered.map(err => (
+            <div key={err.id} className="px-4 py-3 flex items-start gap-3">
+              {err.severity === 'error' ? (
+                <XCircle size={16} weight="fill" className="text-red-500 flex-shrink-0 mt-0.5" />
+              ) : (
+                <Warning size={16} weight="fill" className="text-amber-500 flex-shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono text-xs font-semibold">{err.function_name}</span>
+                  {err.org_id && <span className="text-[10px] text-muted-foreground">org: {err.org_id.slice(0, 8)}</span>}
+                </div>
+                <p className="text-sm break-words">{err.error_message}</p>
+              </div>
+              <span className="text-[11px] text-muted-foreground flex-shrink-0 whitespace-nowrap">{timeAgo(err.created_at)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

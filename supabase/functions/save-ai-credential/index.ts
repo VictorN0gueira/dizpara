@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { logError } from '../_shared/log-error.ts'
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 
@@ -82,7 +83,8 @@ Deno.serve(async (req: Request) => {
   let body: { provider?: unknown; name?: unknown; api_key?: unknown }
   try {
     body = await req.json()
-  } catch {
+  } catch (e) {
+    await logError(supabase, { functionName: 'save-ai-credential', error: e, orgId })
     return json({ error: 'Payload JSON inválido' }, 400, origin)
   }
 

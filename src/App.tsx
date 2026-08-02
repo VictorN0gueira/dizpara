@@ -169,6 +169,7 @@ const AdminOrgsPage      = lazy(() => import('@/pages/admin/AdminOrgs'))
 const AdminOrgDetailPage = lazy(() => import('@/pages/admin/AdminOrgDetail'))
 const AdminUsersPage     = lazy(() => import('@/pages/admin/AdminUsers'))
 const AdminAuditPage     = lazy(() => import('@/pages/admin/AdminAudit'))
+const AdminSystemPage    = lazy(() => import('@/pages/admin/AdminSystem'))
 
 // Admin guard
 const RequireAdmin = lazy(() =>
@@ -298,6 +299,7 @@ export default function App() {
           <Route path="/admin/orgs/:id" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminOrgDetailPage /></RequireAdmin></Suspense>} />
           <Route path="/admin/users" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminUsersPage /></RequireAdmin></Suspense>} />
           <Route path="/admin/audit" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminAuditPage /></RequireAdmin></Suspense>} />
+          <Route path="/admin/sistema" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminSystemPage /></RequireAdmin></Suspense>} />
 
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>

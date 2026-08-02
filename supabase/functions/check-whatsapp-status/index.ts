@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -321,6 +322,7 @@ Deno.serve(async (req) => {
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    await logError(supabase, { functionName: 'check-whatsapp-status', error: e, orgId: profile?.org_id })
     console.error('[check-whatsapp-status] falha ao verificar status:', msg)
     return new Response(JSON.stringify({ error: 'Erro ao verificar status da conexão', status: 'error' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },

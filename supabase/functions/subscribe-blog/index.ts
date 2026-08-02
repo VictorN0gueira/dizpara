@@ -16,6 +16,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -143,6 +144,7 @@ Deno.serve(async (req) => {
       console.log('[subscribe-blog] confirmação enviada')
     } catch (smtpErr) {
       // Não falha a inscrição por erro de email — assinante já está salvo
+      await logError(supabase, { functionName: 'subscribe-blog', error: smtpErr })
       console.error('[subscribe-blog] smtp error:', smtpErr instanceof Error ? smtpErr.message : smtpErr)
     }
   } else {

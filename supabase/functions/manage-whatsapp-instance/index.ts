@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
 import { hasPermission } from '../_shared/permissions.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -127,6 +128,7 @@ Deno.serve(async (req) => {
     // faz res.json() incondicional, gerando um SyntaxError confuso pro
     // usuário em vez do erro real.
     const msg = e instanceof Error ? e.message : String(e)
+    await logError(supabase, { functionName: 'manage-whatsapp-instance', error: e, orgId: profile?.org_id })
     console.error('[manage-whatsapp-instance] evolution_url inválida:', msg)
     return new Response(JSON.stringify({ error: 'Configuração de conexão inválida' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -330,6 +332,7 @@ Deno.serve(async (req) => {
       }
     }
   } catch (err) {
+    await logError(supabase, { functionName: 'manage-whatsapp-instance', error: err, orgId: profile?.org_id })
     console.error(`manage-whatsapp-instance [${action}] error:`, err)
     return new Response(JSON.stringify({ error: 'Erro ao gerenciar instância WhatsApp' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },

@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { mcpListTools, type McpServerAuth } from '../_shared/mcpClient.ts'
 import { isPublicHttpUrl } from '../_shared/evolution.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -51,7 +52,8 @@ Deno.serve(async (req: Request) => {
   let body: { mcp_server_id?: unknown }
   try {
     body = await req.json()
-  } catch {
+  } catch (e) {
+    await logError(supabase, { functionName: 'mcp-discover-tools', error: e, orgId })
     return json({ error: 'Payload JSON inválido' }, 400, origin)
   }
   const serverId = typeof body.mcp_server_id === 'string' ? body.mcp_server_id : ''
@@ -91,6 +93,7 @@ Deno.serve(async (req: Request) => {
     return json({ tools }, 200, origin)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'mcp-discover-tools', error: err, orgId })
     console.error('[mcp-discover-tools] handshake error:', msg)
     return json({ error: `Não foi possível conectar ao servidor MCP: ${msg}` }, 502, origin)
   }

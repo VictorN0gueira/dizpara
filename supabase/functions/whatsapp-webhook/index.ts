@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { logError } from '../_shared/log-error.ts'
 import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
@@ -201,6 +202,7 @@ async function handleMessagesUpdate(
           .eq('wa_message_id', keyId).eq('org_id', orgId).is('read_at', null)
       }
     } catch (e) {
+      await logError(supabase, { functionName: 'whatsapp-webhook', error: e, orgId: orgId })
       console.error('[whatsapp-webhook] falha ao processar messages.update (ignorado):', e)
     }
   }
@@ -321,6 +323,7 @@ async function handleMessages(
           status: 'delivered', sent_at: inboundSentAt,
         })
       } catch (e) {
+        await logError(supabase, { functionName: 'whatsapp-webhook', error: e, orgId: org_id })
         console.error('[opt-out] falha ao salvar mensagem de opt-out:', e)
       }
       // Achado real (relatado pelo usuário, 2026-07-31): este é o caminho de
@@ -411,6 +414,7 @@ async function handleMessages(
         }).eq('id', leadId)
       }
     } catch (e) {
+      await logError(supabase, { functionName: 'whatsapp-webhook', error: e, orgId: org_id })
       console.error('[opt-out-detection] falha na detecção (não bloqueia a mensagem):', e)
     }
 
@@ -863,6 +867,7 @@ async function applyDeclaredIntentUpdate(
     }
     // 'talvez': sem escrita — clique já registrado em campaign_button_events.
   } catch (e) {
+    await logError(supabase, { functionName: 'whatsapp-webhook', error: e, orgId: orgId })
     console.error(`[declared-intent] falha ao aplicar intent=${intent} lead=${leadId}:`, e)
   }
 }
@@ -971,6 +976,7 @@ async function transcribeAudio(sb: SupabaseClient, orgId: string, msg: EvoMessag
     console.log(`[transcribe] áudio transcrito (${transcript.length} chars): "${transcript.slice(0, 80)}"`)
     return transcript || null
   } catch (err) {
+    await logError(sb, { functionName: 'whatsapp-webhook', error: err, orgId: orgId })
     console.error('[transcribe] erro inesperado:', err instanceof Error ? err.message : String(err))
     return null
   }

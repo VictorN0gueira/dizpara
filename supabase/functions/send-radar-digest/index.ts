@@ -7,6 +7,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { radarDigestTemplate } from '../_shared/transactional-templates.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -182,6 +183,7 @@ Deno.serve(async (req) => {
       } catch (e) {
         const msg = `org=${org.id}: ${e}`
         errors.push(msg)
+        await logError(supabase, { functionName: 'send-radar-digest', error: e, orgId: org.id })
         console.error(`[send-radar-digest] erro ${msg}`)
       }
     }))
@@ -189,6 +191,7 @@ Deno.serve(async (req) => {
 
   return jsonResponse({ sent, errors: errors.length ? errors : undefined }, 200)
   } catch (err) {
+    await logError(supabase, { functionName: 'send-radar-digest', error: err })
     console.error('[send-radar-digest] erro inesperado:', err instanceof Error ? err.message : String(err))
     return jsonResponse({ error: 'Erro ao gerar resumo do Radar' }, 500)
   }

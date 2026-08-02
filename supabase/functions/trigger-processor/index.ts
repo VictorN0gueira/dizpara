@@ -5,6 +5,7 @@ import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { assertEvoHost } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -645,6 +646,7 @@ async function executeSingleAction(
         break
     }
   } catch (err) {
+    await logError(supabase, { functionName: 'trigger-processor', error: err, orgId: trigger.org_id })
     console.error(`trigger ${trigger.id} action ${action.action_type} failed:`, err)
   }
 }
@@ -747,6 +749,7 @@ async function actionSendWhatsApp(
   try {
     evoUrl = assertEvoHost(inst.evolution_url || EVOLUTION_API_URL, EVO_URL_HOSTNAME)
   } catch (e) {
+    await logError(supabase, { functionName: 'trigger-processor', error: e, orgId: trigger.org_id })
     console.error(`[actionSendWhatsApp] evolution_url inválida para instância ${inst.id}:`, e)
     return
   }
@@ -1522,6 +1525,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
         signal: AbortSignal.timeout(15_000),
       })
     } catch (fetchErr) {
+      await logError(supabase, { functionName: 'trigger-processor', error: fetchErr, orgId: lead.org_id })
       console.error(`[ai_qualify_lead] OpenAI fetch erro (tentativa ${attempt}/2):`, fetchErr)
       if (attempt === 2) return
       await new Promise(r => setTimeout(r, 2000))
@@ -1556,6 +1560,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     confidence = parsed.confidence as number
     reason = parsed.reason as string
   } catch (err) {
+    await logError(supabase, { functionName: 'trigger-processor', error: err, orgId: lead.org_id })
     console.error('[ai_qualify_lead] erro ao chamar OpenAI ou parsear resposta:', err)
     return
   }

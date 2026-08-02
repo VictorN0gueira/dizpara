@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -142,6 +143,7 @@ Deno.serve(async (req: Request) => {
         results.push({ id: s.id, status: 'completed', inserted: insertedCount })
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
+        await logError(supabase, { functionName: 'run-scheduled-searches', error: err, orgId: s.org_id })
         await supabase
           .from('scheduled_searches')
           .update({

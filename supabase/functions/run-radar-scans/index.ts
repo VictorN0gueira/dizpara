@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_ERROR_MESSAGES } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -323,6 +324,7 @@ async function processMonitor(
         if (Array.isArray(json.inserted_ids)) insertedIds.push(...(json.inserted_ids as string[]))
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
+        await logError(supabase, { functionName: 'run-radar-scans', error: err, orgId: m.org_id })
         console.error(`[run-radar-scans] combo "${combo.q}"/"${combo.loc}" do monitor ${m.id} falhou:`, msg)
         comboErrors.push(`${combo.q}/${combo.loc}: ${msg}`)
       }
@@ -437,6 +439,7 @@ async function processMonitor(
     return { id: m.id, status: 'completed', inserted, autoAccepted }
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'run-radar-scans', error: err, orgId: m.org_id })
     console.error(`[run-radar-scans] monitor ${m.id} falhou:`, errMsg)
     // Antes só ia pro console do container efêmero — ninguém lê. Um monitor podia
     // ficar quebrado (chave do Maps inválida, cidade não reconhecida, etc.) por

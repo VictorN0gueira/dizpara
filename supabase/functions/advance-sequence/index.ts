@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logCampaignEvent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -41,6 +42,7 @@ Deno.serve(async (req) => {
       status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   } catch (err) {
+    await logError(supabase, { functionName: 'advance-sequence', error: err })
     console.error('[advance-sequence]', err)
     await reportToSentry(err, { functionName: 'advance-sequence' })
     return new Response(JSON.stringify({ error: 'Erro ao avançar sequência' }), {

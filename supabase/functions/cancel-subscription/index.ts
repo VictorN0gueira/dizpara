@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsApp } from '../_shared/cors.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { PLAN_LIMITS } from '../_shared/plan-limits.ts'
+import { logError } from '../_shared/log-error.ts'
 
 // Janela mínima sem reembolso, contada do início do ciclo atual (migration
 // 280). Cancela normalmente, só não reembolsa — cobre o golpe de "assinar,
@@ -81,6 +82,7 @@ Deno.serve(async (req) => {
       const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2024-11-20.acacia' })
       await stripe.subscriptions.update(subscription.stripe_subscription_id, { cancel_at_period_end: false })
     } catch (err) {
+      await logError(supabase, { functionName: 'cancel-subscription', error: err, orgId: profile.org_id })
       console.error('[cancel-subscription] erro ao reativar:', err)
       return json({ error: 'Erro ao reativar assinatura. Tente novamente.' }, 500)
     }
@@ -217,6 +219,7 @@ Deno.serve(async (req) => {
       .update({ status: originalStatus })
       .eq('org_id', profile.org_id)
       .eq('status', 'canceling')
+    await logError(supabase, { functionName: 'cancel-subscription', error: retrieveErr, orgId: profile.org_id })
     console.error('[cancel-subscription] erro ao buscar subscription no Stripe — lock revertido:', retrieveErr)
     return json({ error: 'Erro ao acessar dados de pagamento. Tente novamente.' }, 500)
   }
@@ -303,6 +306,7 @@ Deno.serve(async (req) => {
         .update({ status: originalStatus })
         .eq('org_id', profile.org_id)
         .eq('status', 'canceling')
+      await logError(supabase, { functionName: 'cancel-subscription', error: updateErr, orgId: profile.org_id })
       console.error('[cancel-subscription] erro ao agendar cancelamento (reincidente) — lock revertido:', updateErr)
       return json({ error: 'Erro ao processar cancelamento. Tente novamente.' }, 500)
     }
@@ -362,6 +366,7 @@ Deno.serve(async (req) => {
       .update({ status: originalStatus })
       .eq('org_id', profile.org_id)
       .eq('status', 'canceling')
+    await logError(supabase, { functionName: 'cancel-subscription', error: cancelErr, orgId: profile.org_id })
     console.error('[cancel-subscription] erro ao cancelar no Stripe — lock revertido:', cancelErr)
     return json({ error: 'Erro ao processar cancelamento. Tente novamente.' }, 500)
   }
@@ -421,6 +426,7 @@ Deno.serve(async (req) => {
           .update({ refund_amount_cents: refundAmountCents, stripe_refund_id: refundId })
           .eq('id', claimId)
       } catch (refundErr) {
+        await logError(supabase, { functionName: 'cancel-subscription', error: refundErr, orgId: profile.org_id })
         console.error('[cancel-subscription] reembolso falhou após cancelamento confirmado — vaga liberada:', refundErr)
         await supabase.from('subscription_refunds').delete().eq('id', claimId)
         lateReason = 'refund_failed'

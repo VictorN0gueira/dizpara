@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
 import { corsApp } from '../_shared/cors.ts'
 import { hasPermission } from '../_shared/permissions.ts'
+import { logError } from '../_shared/log-error.ts'
 
 // SUBSCRIPTION_PRICES é a allowlist ÚNICA compartilhada com change-plan (_shared/
 // stripe-prices.ts). Defesa em profundidade contra:
@@ -249,6 +250,7 @@ Deno.serve(async (req) => {
     return json({ url: stripeSession.url })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'create-checkout-session', error: err, orgId: profile?.org_id })
     console.error('[create-checkout-session] Stripe error:', msg)
     return json({ error: 'Erro ao processar pagamento. Tente novamente.' }, 502)
   }

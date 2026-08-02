@@ -2,6 +2,7 @@
 // Valida token de convite, cria usuário no Auth, profile é criado via trigger handle_new_user
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { logError } from '../_shared/log-error.ts'
 
 const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
 
@@ -39,7 +40,8 @@ Deno.serve(async (req) => {
   let body: { token?: string; name?: string; password?: string; preview_only?: boolean; terms_accepted?: boolean; terms_version?: string }
   try {
     body = await req.json()
-  } catch {
+  } catch (e) {
+    await logError(supabase, { functionName: 'accept-invite', error: e })
     return json({ error: 'Payload inválido' }, 400, origin)
   }
 

@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -183,6 +184,7 @@ Deno.serve(async (req) => {
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    await logError(supabase, { functionName: 'validate-whatsapp-numbers', error: e, orgId: profile.org_id })
     console.warn('[validate-whatsapp-numbers] Exceção ao chamar Evolution API:', msg)
     debugError = msg
     validationAvailable = false

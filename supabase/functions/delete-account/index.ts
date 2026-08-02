@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
+import { logError } from '../_shared/log-error.ts'
 
 const ALLOWED_ORIGINS = [
   'https://dizpara.com',
@@ -92,6 +93,7 @@ Deno.serve(async (req) => {
           }),
         })
       } catch (e) {
+        await logError(adminClient, { functionName: 'delete-account', error: e, orgId: profile?.org_id })
         console.error('[delete-account] falha ao enviar email de exclusão (ignorado):', e)
       }
     }
@@ -122,6 +124,7 @@ Deno.serve(async (req) => {
           await stripe.subscriptions.cancel(sub.stripe_subscription_id)
           console.log(`[delete-account] subscription ${sub.stripe_subscription_id} cancelada no Stripe`)
         } catch (stripeErr) {
+          await logError(adminClient, { functionName: 'delete-account', error: stripeErr, orgId: profile?.org_id })
           console.error('[delete-account] falha ao cancelar subscription no Stripe — bloqueando exclusão:', stripeErr)
           throw new Error('Não foi possível cancelar sua assinatura no momento. Tente novamente em instantes ou contate o suporte.')
         }

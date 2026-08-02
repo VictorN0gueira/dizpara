@@ -11,6 +11,7 @@
 //   - Cria notificação "lead quente" para o operador
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { logError } from '../_shared/log-error.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -216,6 +217,7 @@ Deno.serve(async (req) => {
       }
     } catch (err) {
       // Não bloquear o redirect mesmo se o tracking falhar
+      await logError(sb, { functionName: 'track', error: err })
       console.error('[track/click] processing error:', err)
     }
 
@@ -334,6 +336,7 @@ Deno.serve(async (req) => {
         }
       }
     } catch (err) {
+      await logError(sb, { functionName: 'track', error: err })
       console.error('[track/unsub] unexpected error:', err)
     }
 

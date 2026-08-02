@@ -8,6 +8,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { assertEvoHost } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -488,6 +489,7 @@ Deno.serve(async (req: Request) => {
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
+        await logError(supabase, { functionName: 'flow-processor', error: err, orgId: testFlow.org_id })
         testNodesLog.push({ node_id: targetNode.id, type: String(targetNode.type), status: 'error', duration_ms: Date.now() - testNodeStart, error: msg })
       }
 
@@ -718,6 +720,7 @@ async function executeFlow(
       return
     }
     const msg = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'flow-processor', error: err, orgId: flow.org_id })
     await finalizeRun(supabase, runId, flow.id, 'error', nodesLog, startedAt, msg)
       .catch(fe => console.error('[flow-processor] finalizeRun no catch falhou:', fe))
   }
@@ -888,6 +891,7 @@ async function traverseGraph(
     // BUG-3 FIX: re-propagar DelayScheduledError em vez de engoli-lo no catch do traverseGraph
     if (err instanceof DelayScheduledError) throw err
     const msg = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'flow-processor', error: err, orgId })
     nodesLog.push({ node_id: currentNodeId, type: nodeType, status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
   }
 }
@@ -1296,6 +1300,7 @@ async function executeActionNode(
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'flow-processor', error: err, orgId })
     nodesLog.push({ node_id: node.id, type: 'action', status: 'error', duration_ms: Date.now() - nodeStart, error: msg })
     throw err
   }
@@ -1460,6 +1465,7 @@ async function executeAiAgentNode(
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'flow-processor', error: err, orgId })
     nodesLog.push({ node_id: node.id, type: 'ai_agent', status: 'error', duration_ms: Date.now() - nodeStart, input: sanitizeIO(buildContextSnapshot(lead)), error: msg })
     throw err
   }
@@ -1820,6 +1826,7 @@ async function resumeDelayedRun(
     // — a única forma de ver a falha era abrir flow_automation_runs manualmente.
     // deno-lint-ignore no-explicit-any
     const flowAny = flow as any
+    await logError(supabase, { functionName: 'flow-processor', error: err, orgId: pendingRun.org_id })
     await reportToSentry(err, { functionName: 'flow-processor', orgId: flowAny.org_id, extra: { flow_id: flowAny.id, run_id: pendingRun.id } })
     await finalizeRun(supabase, pendingRun.id, flow.id, 'error', nodesLog, startedAt, msg)
   }

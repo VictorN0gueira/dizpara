@@ -9,6 +9,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logCampaignEvent } from '../_shared/campaign-events.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -506,6 +507,7 @@ Deno.serve(async (req) => {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
+      await logError(supabase, { functionName: 'auto-resume-campaigns', error: err, orgId: campaign.org_id })
       console.error(`[auto-resume] Erro ao processar campanha ${campaign.id}:`, msg)
       await reportToSentry(err, { functionName: 'auto-resume-campaigns', orgId: campaign.org_id, extra: { campaign_id: campaign.id } })
       // Reagendar para 5 min ao invés de deixar a campanha travada em 'enviando'.

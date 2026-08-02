@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { hasPermission } from '../_shared/permissions.ts'
+import { logError } from '../_shared/log-error.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -162,6 +163,7 @@ Deno.serve(async (req) => {
     try {
       await transporter.verify()
     } catch (smtpErr: unknown) {
+      await logError(adminClient, { functionName: 'test-smtp', error: smtpErr, orgId: profile.org_id })
       // Loga o erro técnico completo — visível apenas nos logs da Edge Function
       console.error('SMTP verify failed:', JSON.stringify({
         host: config.smtp_host,

@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
 import { PLAN_LIMITS, FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
 import { corsApp } from '../_shared/cors.ts'
+import { logError } from '../_shared/log-error.ts'
 
 // Mantido em sync com PRICE_TO_PLAN em stripe-webhook/index.ts
 const PRICE_TO_PLAN: Record<string, string> = {
@@ -200,6 +201,7 @@ Deno.serve(async (req) => {
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    await logError(supabase, { functionName: 'change-plan', error: err, orgId: profile.org_id })
     console.error('[change-plan] Stripe error:', msg)
     return new Response(JSON.stringify({ error: 'Erro ao alterar plano. Tente novamente.' }), {
       status: 502,
