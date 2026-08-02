@@ -3,3 +3,8 @@ dist
 .git
 .env
 .claude
+# Fase 19.4 (MÉDIO): Acessos/ tem credenciais reais (senha SSH, tokens do
+# Easypanel, login de teste) — sem esta linha, entrava no contexto de build
+# e materializava na camada do estágio builder (extraível via docker
+# history/save mesmo não aparecendo no dist/ final servido).
+Acessos
