@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test --project=chromium",
+    "test:e2e:prod": "playwright test --project=prod"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

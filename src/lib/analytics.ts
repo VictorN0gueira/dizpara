@@ -54,9 +54,14 @@ export function hasAnalyticsConsent(): boolean {
   try { return localStorage.getItem(CONSENT_KEY) === 'granted' } catch { return false }
 }
 
+/** Nome do evento disparado quando a escolha de consentimento muda — sentry.ts
+ *  escuta pra parar o Session Replay imediatamente ao revogar (Fase 18.3). */
+export const ANALYTICS_CONSENT_CHANGED_EVENT = 'analytics-consent-changed'
+
 /** Persiste a escolha de consentimento. */
 export function setAnalyticsConsent(granted: boolean): void {
   try { localStorage.setItem(CONSENT_KEY, granted ? 'granted' : 'denied') } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent(ANALYTICS_CONSENT_CHANGED_EVENT, { detail: { granted } }))
 }
 
 /** True se o usuário já respondeu ao aviso de cookies (aceitou ou recusou). */

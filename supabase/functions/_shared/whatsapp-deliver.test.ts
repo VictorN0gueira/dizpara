@@ -22,7 +22,11 @@ function fakeFetch(responses: { status: number; body?: unknown }[]): typeof fetc
 Deno.test('deliverInteractive - sucesso: ok, não degradado', async () => {
   const fetchImpl = fakeFetch([{ status: 200, body: { key: {} } }])
   const result = await deliverInteractive(TARGET, INSTANCE, '5511999998888', REPLY_MSG, 'Corpo', 0, fetchImpl)
-  assertEquals(result, { ok: true, degraded: false })
+  // deliverInteractive sempre inclui `data` (o body da resposta da Evolution)
+  // no caminho de sucesso — a asserção original esperava só {ok,degraded} e
+  // nunca foi atualizada quando `data` foi adicionado ao retorno. Sem CI
+  // rodando este teste, o drift passou despercebido (achado Fase 18).
+  assertEquals(result, { ok: true, degraded: false, data: { key: {} } })
 })
 
 // Regressão do bug real de 2026-07-27: buildInteractivePayload nunca embutia

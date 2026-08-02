@@ -13,6 +13,12 @@ export default defineConfig({
             project: process.env.SENTRY_PROJECT ?? 'dizpara-frontend',
             authToken: process.env.SENTRY_AUTH_TOKEN,
             telemetry: false,
+            // Fase 18.2 (ALTO): sem isso, os .map ficam em dist/ depois do
+            // upload e o Dockerfile os publicaria junto com o site (source
+            // maps públicos vazam a estrutura interna do bundle). O
+            // Dockerfile também tem um `find ... -delete` de defesa em
+            // profundidade, mas a opção correta é configurar aqui, na fonte.
+            sourcemaps: { filesToDeleteAfterUpload: ['./dist/**/*.map'] },
           }),
         ]
       : []),

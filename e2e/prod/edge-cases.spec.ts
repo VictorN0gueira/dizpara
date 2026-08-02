@@ -6,7 +6,7 @@ test.describe('Edge cases e segurança — Fluxos PLUS', () => {
     const ctx = await browser.newContext({ storageState: undefined })
     const page = await ctx.newPage()
 
-    await page.goto('https://dizpara.com/automations?tab=fluxos')
+    await page.goto('/automations?tab=fluxos')
     await page.waitForLoadState('networkidle')
 
     // Deve redirecionar para /auth ou mostrar tela de login

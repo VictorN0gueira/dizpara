@@ -18,12 +18,36 @@ ARG VITE_SUPABASE_URL
 ARG VITE_SUPABASE_ANON_KEY
 ARG VITE_STRIPE_PUBLISHABLE_KEY
 ARG VITE_APP_AUTH_SECRET
+# Fase 18.1 (ALTO): estes 4 nunca estiveram na lista de ARGs — o build nunca
+# recebia o DSN nem a versão, então initSentry() (src/lib/sentry.ts) fazia
+# no-op completo em produção (`if (!dsn) return`). Nenhum erro de produção
+# foi capturado até esta correção. SENTRY_AUTH_TOKEN habilita upload de
+# source maps pro Sentry no build (vite.config.ts já checa a env var) —
+# sem ele, sourcemap fica desligado e nada muda pra quem não configurar.
+ARG VITE_SENTRY_DSN
+ARG VITE_APP_VERSION
+ARG SENTRY_AUTH_TOKEN
+ARG SENTRY_ORG
+ARG SENTRY_PROJECT
 ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL
 ENV VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
 ENV VITE_STRIPE_PUBLISHABLE_KEY=$VITE_STRIPE_PUBLISHABLE_KEY
 ENV VITE_APP_AUTH_SECRET=$VITE_APP_AUTH_SECRET
+ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN
+ENV VITE_APP_VERSION=$VITE_APP_VERSION
+ENV SENTRY_AUTH_TOKEN=$SENTRY_AUTH_TOKEN
+ENV SENTRY_ORG=$SENTRY_ORG
+ENV SENTRY_PROJECT=$SENTRY_PROJECT
 
 RUN pnpm build
+
+# Fase 18.2 (ALTO): sourcemap:true fica ligado quando SENTRY_AUTH_TOKEN
+# existe (vite.config.ts) pra permitir o plugin fazer upload pro Sentry —
+# mas sem filesToDeleteAfterUpload configurado no plugin, os .map ficam em
+# dist/ e o COPY abaixo os publicaria junto com o site. Apaga aqui, depois
+# do upload (que já rodou dentro do `pnpm build`) e antes do COPY pro stage
+# final — nunca chegam a ser servidos.
+RUN find /app/dist -name "*.map" -delete
 
 # ---- Serve stage ----
 FROM nginx:alpine
