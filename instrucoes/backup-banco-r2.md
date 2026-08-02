@@ -18,6 +18,13 @@ NENHUM backup automatizado do banco, só um dump manual único de 2026-07-20).
 - **Script:** `/root/backup_dizpara_db.sh` na VPS (não versionado no repo — é
   infraestrutura da VPS, como o `docker-compose.dizpara-secrets.yml`).
 - **Log:** `/root/backup_dizpara_db.log` na VPS.
+- **Observabilidade (2026-08-02):** cada execução grava 1 linha em
+  `public.system_backup_log` (sucesso ou falha, com tamanho/erro) via `psql`
+  direto como superuser dentro do próprio script — a tabela não tem `GRANT
+  INSERT` pra nenhuma role da API (migration 431), só o script consegue
+  escrever nela. Consumido pela função `admin_system_stats()` e exibido no
+  painel `/admin/sistema` (SuperAdmin), que sinaliza "stale" se o último
+  backup tiver mais de 26h mesmo com status `success`.
 - **Destino:** bucket R2 `dizpara-db-backups` (Cloudflare, plano gratuito até 10GB —
   o banco inteiro hoje tem 63MB, então mesmo sem nenhuma compressão dá pra guardar
   bem mais de 1 ano de backups diários dentro do limite grátis).
@@ -72,6 +79,11 @@ rclone lsl r2:dizpara-db-backups
 - `pg_restore --list` confirmou 2131 entradas de TOC (schemas, tabelas, extensões,
   dados) — arquivo estruturalmente íntegro e restaurável.
 - Cron registrado via `crontab -l` (não é `pg_cron` — é cron do SO).
+- Reconfirmado no mesmo dia após adicionar a escrita em `system_backup_log`:
+  rodado 2x manualmente, `INSERT 0 1` visível no output e linha real
+  confirmada via `SELECT ... FROM system_backup_log` (achado real na primeira
+  tentativa: a chamada de sucesso tinha ficado só na função, sem ser
+  efetivamente chamada no fim do script — corrigido e reverificado).
 
 ## O que NÃO está coberto por este backup
 
