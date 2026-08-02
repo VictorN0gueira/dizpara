@@ -2,14 +2,7 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsApp } from '../_shared/cors.ts'
 import { hasPermission } from '../_shared/permissions.ts'
-
-// Deve permanecer em sync com migration 134 / plan_leads_limit() SQL.
-const PLAN_LIMITS: Record<string, number> = {
-  basico:   200,
-  inicial:  450,
-  pro:      1300,
-  business: 15000,
-}
+import { PLAN_LIMITS } from '../_shared/plan-limits.ts'
 
 // Janela mínima sem reembolso, contada do início do ciclo atual (migration
 // 280). Cancela normalmente, só não reembolsa — cobre o golpe de "assinar,

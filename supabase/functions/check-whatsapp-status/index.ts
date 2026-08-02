@@ -321,7 +321,8 @@ Deno.serve(async (req) => {
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    return new Response(JSON.stringify({ error: msg, status: 'error' }), {
+    console.error('[check-whatsapp-status] falha ao verificar status:', msg)
+    return new Response(JSON.stringify({ error: 'Erro ao verificar status da conexão', status: 'error' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }

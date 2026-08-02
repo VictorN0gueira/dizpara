@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.error('[check-wa-connections] falhou:', msg)
-    return new Response(JSON.stringify({ ok: false, error: msg }), {
+    return new Response(JSON.stringify({ ok: false, error: 'Erro ao reconciliar conexões' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }

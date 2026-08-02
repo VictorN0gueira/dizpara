@@ -435,6 +435,7 @@ function AddLeadsDialog({
                       <img
                         src={lead.photo_url!}
                         alt={lead.name}
+                        loading="lazy"
                         className="w-full h-full object-cover"
                         onError={() => setImgFailedIds(prev => new Set(prev).add(lead.id))}
                       />

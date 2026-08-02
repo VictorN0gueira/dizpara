@@ -50,6 +50,10 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
 
+  // Fase 20.3: try/catch global — mesmo padrão de weekly-report, evita que
+  // uma exceção fora do loop por-org derrube o handler sem resposta JSON.
+  try {
+
   const debounceThreshold = new Date(Date.now() - DEBOUNCE_MINUTES * 60 * 1000).toISOString()
   const { data: recentRun } = await supabase
     .from('cron_runs')
@@ -179,6 +183,10 @@ Deno.serve(async (req) => {
   }
 
   return jsonResponse({ sent, errors: errors.length ? errors : undefined }, 200)
+  } catch (err) {
+    console.error('[send-radar-digest] erro inesperado:', err instanceof Error ? err.message : String(err))
+    return jsonResponse({ error: 'Erro ao gerar resumo do Radar' }, 500)
+  }
 })
 
 function jsonResponse(body: unknown, status: number) {

@@ -173,6 +173,7 @@ export function ScheduledSearchReportModal({ item, onClose, onMarkViewed }: {
                         <img
                           src={l.photo_url}
                           alt={l.name}
+                          loading="lazy"
                           className="w-full h-full object-cover"
                           onError={() => setImgFailedIds(prev => new Set(prev).add(l.id))}
                         />

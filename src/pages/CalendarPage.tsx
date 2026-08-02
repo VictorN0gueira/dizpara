@@ -786,6 +786,7 @@ export default function CalendarPage() {
                             <img
                               src={c.media_url}
                               alt=""
+                              loading="lazy"
                               className="w-16 h-16 rounded-lg object-cover flex-shrink-0"
                               onError={() => setBrokenImageIds(prev => new Set(prev).add(c.id))}
                             />

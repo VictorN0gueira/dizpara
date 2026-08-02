@@ -1,7 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
-import { WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
+import { PLAN_LIMITS, WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
 import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shared/stripe-payment-gates.ts'
 
 // Tipo concreto do client criado abaixo (createClient(url, key), sem schema
@@ -12,13 +12,6 @@ import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shar
 // dentro da função vira erro de tipo (confirmado via deno check). Usar o
 // tipo concreto evita a degradação.
 type DbClient = SupabaseClient<any, 'public', 'public', any, any>
-
-const PLAN_LIMITS: Record<string, number> = {
-  basico: 200,
-  inicial: 450,
-  pro: 1300,
-  business: 15000,
-}
 
 const PRICE_TO_PLAN: Record<string, string> = {
   // Básico 2026 v5 (R$67 mensal / R$724 anual)

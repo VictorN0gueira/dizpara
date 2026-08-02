@@ -1,7 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
-import { FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
+import { PLAN_LIMITS, FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
 import { corsApp } from '../_shared/cors.ts'
 
 // Mantido em sync com PRICE_TO_PLAN em stripe-webhook/index.ts
@@ -29,13 +29,6 @@ const PRICE_TO_PLAN: Record<string, string> = {
   'price_1TY6WlDEIM6JilOtABykzgoK': 'inicial',
   'price_1TY6XFDEIM6JilOtv1CQgbJy': 'pro',
   'price_1TY6XHDEIM6JilOtpAQy6e0S': 'business',
-}
-
-const PLAN_LIMITS: Record<string, number> = {
-  basico: 200,
-  inicial: 450,
-  pro: 1300,
-  business: 15000,
 }
 
 const PLAN_RANK: Record<string, number> = {

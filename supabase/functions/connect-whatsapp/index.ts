@@ -169,7 +169,8 @@ Deno.serve(async (req) => {
       .single()
 
     if (insertErr) {
-      return new Response(JSON.stringify({ error: insertErr.message }), {
+      console.error('[connect-whatsapp] falha ao criar instância no banco:', insertErr.message)
+      return new Response(JSON.stringify({ error: 'Erro ao criar instância' }), {
         status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
@@ -263,8 +264,9 @@ Deno.serve(async (req) => {
         msg.includes('409') ||
         /name .+? is already/i.test(msg)
       if (!alreadyExists) {
+        console.error('[connect-whatsapp] falha ao criar instância na Evolution:', msg)
         await supabase.from('whatsapp_instances').update({ status: 'error' }).eq('id', dbInstanceId!)
-        return new Response(JSON.stringify({ error: msg }), {
+        return new Response(JSON.stringify({ error: 'Erro ao conectar com o WhatsApp. Tente novamente.' }), {
           status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
         })
       }
@@ -329,8 +331,9 @@ Deno.serve(async (req) => {
     }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    console.error('[connect-whatsapp] falha ao obter QR code:', msg)
     await supabase.from('whatsapp_instances').update({ status: 'error' }).eq('id', dbInstanceId!)
-    return new Response(JSON.stringify({ error: msg }), {
+    return new Response(JSON.stringify({ error: 'Erro ao gerar QR code. Tente novamente.' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }

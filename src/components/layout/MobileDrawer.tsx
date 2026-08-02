@@ -1,10 +1,13 @@
+import { useEffect, useRef } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   Robot, CalendarBlank, UsersThree, Funnel, FileText,
   PlugsConnected, CreditCard, Gear, SignOut, X, ChatsCircle,
+  Broadcast, Bell, Crown, Buildings, ListChecks,
 } from '@phosphor-icons/react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
+import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
 import { cn } from '@/lib/utils'
 import { createPortal } from 'react-dom'
 import type { PermissionKey } from '@/types/database'
@@ -14,7 +17,14 @@ interface MobileDrawerProps {
   onClose: () => void
 }
 
+// Fase 20.1 (ALTO): Radar e Notificações estavam ausentes de BottomNav E
+// deste drawer — inacessíveis por navegação no mobile (só chegava quem
+// digitasse a URL direto). Radar espelha o mesmo permissionKey da sidebar
+// desktop (Sidebar.tsx). Notificações não tem permissionKey (a sineta do
+// Header já é visível sem gate nenhum, mesmo em telas pequenas).
 const allSecondaryItems: Array<{ label: string; href: string; icon: React.ElementType; permissionKey?: PermissionKey; requiresWhatsApp?: boolean }> = [
+  { label: 'Radar',       href: '/radar',        icon: Broadcast,      permissionKey: 'can_access_radar' },
+  { label: 'Notificações', href: '/notifications', icon: Bell },
   { label: 'Grupos WhatsApp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns', requiresWhatsApp: true },
   { label: 'Automações',  href: '/automations',  icon: Robot,          permissionKey: 'can_access_automations' },
   { label: 'Calendário',  href: '/calendar',     icon: CalendarBlank,  permissionKey: 'can_access_calendar' },
@@ -26,15 +36,64 @@ const allSecondaryItems: Array<{ label: string; href: string; icon: React.Elemen
   { label: 'Config.',     href: '/settings',     icon: Gear },
 ]
 
+// Fase 20.1: mesmo grupo /admin/* que a sidebar desktop mostra pra platform
+// admin — sumia inteiro no mobile (sem entrada nenhuma neste drawer).
+const adminItems: Array<{ label: string; href: string; icon: React.ElementType }> = [
+  { label: 'Visão Geral', href: '/admin/dashboard', icon: Crown },
+  { label: 'Organizações', href: '/admin/orgs', icon: Buildings },
+  { label: 'Usuários', href: '/admin/users', icon: UsersThree },
+  { label: 'Auditoria', href: '/admin/audit', icon: ListChecks },
+]
+
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
   const { user, signOut } = useAuth()
   const { hasPermission, canUseWhatsApp } = useOrg()
+  const { data: isPlatformAdmin } = usePlatformAdmin()
   const navigate = useNavigate()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
 
   const visibleItems = allSecondaryItems.filter(item =>
     (item.permissionKey === undefined || hasPermission(item.permissionKey)) &&
     (!item.requiresWhatsApp || canUseWhatsApp)
   )
+
+  // Fase 20.2 (MÉDIO): drawer hand-rolado (não usa o Dialog do Radix) não
+  // tinha nenhum dos comportamentos básicos de modal — Escape pra fechar,
+  // lock de scroll do body (rolagem por trás continuava ativa), foco inicial
+  // no botão de fechar, e trap de Tab pra não vazar foco pro conteúdo atrás.
+  useEffect(() => {
+    if (!open) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeButtonRef.current?.focus()
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return
+      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open, onClose])
 
   async function handleSignOut() {
     onClose()
@@ -64,12 +123,20 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
       />
 
       {/* Drawer panel */}
-      <div className="absolute bottom-0 left-0 right-0 bg-white dark:bg-zinc-950 rounded-t-2xl shadow-2xl px-4 pt-4 pb-6">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu"
+        className="absolute bottom-0 left-0 right-0 bg-white dark:bg-zinc-950 rounded-t-2xl shadow-2xl px-4 pt-4 pb-6"
+      >
         {/* Handle + close */}
         <div className="flex items-center justify-between mb-4">
           <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto" />
           <button
+            ref={closeButtonRef}
             onClick={onClose}
+            aria-label="Fechar menu"
             className="p-1 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
           >
             <X size={18} />
@@ -98,6 +165,31 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
             </NavLink>
           ))}
         </div>
+
+        {isPlatformAdmin && (
+          <div className="grid grid-cols-4 gap-2 mb-4 pt-3 border-t border-zinc-100 dark:border-zinc-800">
+            {adminItems.map((item) => (
+              <NavLink
+                key={item.href}
+                to={item.href}
+                onClick={onClose}
+                className={({ isActive }) => cn(
+                  'flex flex-col items-center gap-1.5 py-3 px-1 rounded-xl text-[11px] font-semibold transition-colors',
+                  isActive
+                    ? 'bg-brand-cyan/10 text-brand-cyan'
+                    : 'text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-foreground',
+                )}
+              >
+                {({ isActive }) => (
+                  <>
+                    <item.icon size={22} weight={isActive ? 'fill' : 'regular'} />
+                    <span className="text-center leading-tight">{item.label}</span>
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </div>
+        )}
 
         <div className="border-t border-zinc-100 dark:border-zinc-800 pt-3 flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">

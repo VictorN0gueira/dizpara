@@ -29,13 +29,13 @@ function isAllowedOrigin(origin: string): boolean {
 }
 
 /** Retorna headers CORS restritos à allowlist do app. */
-export function corsApp(req: Request): Record<string, string> {
+export function corsApp(req: Request, methods = 'POST, OPTIONS'): Record<string, string> {
   const origin = req.headers.get('Origin') ?? ''
   const allowedOrigin = isAllowedOrigin(origin) ? origin : 'https://dizpara.com.br'
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Headers': 'authorization, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': methods,
     'Vary': 'Origin',
   }
 }

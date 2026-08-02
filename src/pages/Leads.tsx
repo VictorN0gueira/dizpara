@@ -2318,7 +2318,13 @@ export default function LeadsPage() {
 
               {/* Desktop/tablet: table header */}
               <div className="hidden md:flex px-5 py-2.5 border-b items-center gap-3 bg-muted/30 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                <button onClick={toggleAll} className="flex-shrink-0 w-9 flex justify-center">
+                <button
+                  onClick={toggleAll}
+                  role="checkbox"
+                  aria-checked={selected.size > 0}
+                  aria-label={selected.size > 0 ? 'Limpar seleção' : 'Selecionar leads desta página'}
+                  className="flex-shrink-0 w-9 flex justify-center"
+                >
                   {selected.size > 0
                     ? <CheckSquare size={15} className="text-brand-blue" />
                     : <Square size={15} />

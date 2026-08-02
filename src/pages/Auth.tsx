@@ -743,6 +743,7 @@ export default function AuthPage() {
                             rightSlot={
                               <button
                                 type="button"
+                                aria-label={showPassword ? 'Esconder senha' : 'Mostrar senha'}
                                 onClick={() => setShowPassword(!showPassword)}
                                 style={{ color: 'rgba(255,255,255,0.4)' }}
                               >

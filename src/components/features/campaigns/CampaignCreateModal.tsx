@@ -3208,6 +3208,7 @@ export function CampaignCreateModal({
                                   <img
                                     src={group.picture_url}
                                     alt={group.name}
+                                    loading="lazy"
                                     className="w-9 h-9 rounded-xl object-cover flex-shrink-0 border border-border"
                                   />
                                 ) : (

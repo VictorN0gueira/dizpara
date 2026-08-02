@@ -1,3 +1,14 @@
+// Limite de leads armazenados por plano.
+// Fase 20.3: consolida 3 cópias idênticas (stripe-webhook, cancel-subscription,
+// change-plan) que arriscavam dessincronia se um plano mudasse de valor.
+// IMPORTANTE: manter em sync com migration 134 / plan_leads_limit() SQL.
+export const PLAN_LIMITS: Record<string, number> = {
+  basico: 200,
+  inicial: 450,
+  pro: 1300,
+  business: 15000,
+}
+
 // Limites de Fluxos PLUS por plano.
 // IMPORTANTE: manter em sync com:
 //   - migration 230_flow_automations_plan_limit.sql

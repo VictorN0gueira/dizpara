@@ -61,6 +61,13 @@ function isTooSoonAfterSent(sentAt: string | null): boolean {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204 })
 
+  // Fase 20.3: função pública (chamada por qualquer cliente de e-mail abrindo
+  // qualquer campanha) sem try/catch global — uma falha transiente em
+  // qualquer chamada ao banco (ex.: check_rate_limit abaixo) derrubava o
+  // handler inteiro sem resposta controlada. Fallback pro pixel: é o
+  // caminho de maior volume e o menos arriscado (GIF 1x1 invisível) — não
+  // revela detalhes internos e não quebra a renderização do e-mail.
+  try {
   const sb   = createClient(SUPABASE_URL, SERVICE_KEY)
   const clientIp = req.headers.get('cf-connecting-ip')
     ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
@@ -335,6 +342,10 @@ Deno.serve(async (req) => {
   }
 
   return new Response('Not found', { status: 404 })
+  } catch (err) {
+    console.error('[track] unhandled error:', err)
+    return new Response(PIXEL_GIF, { headers: PIXEL_HEADERS })
+  }
 })
 
 async function qualifyByEmailScore(

@@ -41,6 +41,7 @@ export function LeadAvatar({ lead, initial }: { lead: DbLead; initial: string })
         <img
           src={lead.photo_url}
           alt={lead.name}
+          loading="lazy"
           className="w-full h-full object-cover"
           onError={() => setImgFailed(true)}
         />
@@ -96,7 +97,13 @@ function LeadRowImpl({
 
   return (
     <div className={`px-5 py-3 flex items-center gap-3 hover:bg-muted/20 transition-colors group ${selected ? 'bg-brand-blue/3' : ''}`}>
-      <button onClick={onToggle} className="flex-shrink-0 w-9 flex justify-center">
+      <button
+        onClick={onToggle}
+        role="checkbox"
+        aria-checked={selected}
+        aria-label={selected ? `Desmarcar ${lead.name}` : `Selecionar ${lead.name}`}
+        className="flex-shrink-0 w-9 flex justify-center"
+      >
         {selected
           ? <CheckSquare size={15} className="text-brand-blue" />
           : <Square size={15} className="text-muted-foreground/40 group-hover:text-muted-foreground transition-colors" />

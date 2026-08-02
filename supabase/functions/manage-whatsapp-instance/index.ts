@@ -127,7 +127,8 @@ Deno.serve(async (req) => {
     // faz res.json() incondicional, gerando um SyntaxError confuso pro
     // usuário em vez do erro real.
     const msg = e instanceof Error ? e.message : String(e)
-    return new Response(JSON.stringify({ error: msg }), {
+    console.error('[manage-whatsapp-instance] evolution_url inválida:', msg)
+    return new Response(JSON.stringify({ error: 'Configuração de conexão inválida' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
@@ -330,8 +331,7 @@ Deno.serve(async (req) => {
     }
   } catch (err) {
     console.error(`manage-whatsapp-instance [${action}] error:`, err)
-    const msg = err instanceof Error ? err.message : String(err)
-    return new Response(JSON.stringify({ error: msg }), {
+    return new Response(JSON.stringify({ error: 'Erro ao gerenciar instância WhatsApp' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }

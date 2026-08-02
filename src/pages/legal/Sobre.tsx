@@ -106,6 +106,7 @@ export default function SobrePage() {
                     <img
                       src={m.photo}
                       alt={m.name}
+                      loading="lazy"
                       className="w-full h-full"
                       style={m.photoStyle}
                       onError={e => {

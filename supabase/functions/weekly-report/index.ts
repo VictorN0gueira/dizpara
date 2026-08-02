@@ -53,6 +53,11 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
 
+  // Fase 20.3: try/catch global — antes, uma exceção fora do loop por-org
+  // (ex.: nodemailer.createTransport, insert em cron_runs) derrubava o
+  // handler inteiro sem resposta JSON controlada nem log estruturado.
+  try {
+
   // Debounce: impede duplo disparo verificando execução recente na tabela cron_runs.
   const debounceThreshold = new Date(Date.now() - DEBOUNCE_MINUTES * 60 * 1000).toISOString()
   const { data: recentRun } = await supabase
@@ -183,6 +188,10 @@ Deno.serve(async (req) => {
   }
 
   return jsonResponse({ sent, errors: errors.length ? errors : undefined }, 200)
+  } catch (err) {
+    console.error('[weekly-report] erro inesperado:', err instanceof Error ? err.message : String(err))
+    return jsonResponse({ error: 'Erro ao gerar relatórios semanais' }, 500)
+  }
 })
 
 function jsonResponse(body: unknown, status: number) {

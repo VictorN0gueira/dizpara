@@ -11,6 +11,11 @@ const CORS = {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
+  // Fase 20.3: sem try/catch global — validateEvoUrl() abaixo lança
+  // exceção síncrona (URL de Evolution não autorizada) sem nenhum catch,
+  // derrubando o handler com um 500 cru em vez de uma resposta JSON
+  // controlada, e arriscando expor o hostname interno da Evolution.
+  try {
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -119,4 +124,10 @@ Deno.serve(async (req) => {
     JSON.stringify(result),
     { headers: { ...CORS, 'Content-Type': 'application/json' } },
   )
+  } catch (err) {
+    console.error('[fetch-whatsapp-groups] erro inesperado:', err instanceof Error ? err.message : String(err))
+    return new Response(JSON.stringify({ error: 'Erro ao sincronizar grupos' }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 })

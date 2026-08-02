@@ -663,6 +663,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                 <img
                   src={lead.photo_url}
                   alt={lead.name}
+                  loading="lazy"
                   className="w-full h-full object-cover"
                   onError={() => setImgFailed(true)}
                 />

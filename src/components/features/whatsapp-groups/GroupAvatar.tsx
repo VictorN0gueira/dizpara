@@ -18,6 +18,7 @@ export function GroupAvatar({
       <img
         src={url}
         alt={name}
+        loading="lazy"
         className={`${dimension} rounded-xl object-cover flex-shrink-0 border border-border`}
       />
     )
