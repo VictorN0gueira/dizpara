@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle } from '@phosphor-icons/react'
+import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { CronHealthTable } from '@/components/features/admin/CronHealthTable'
 import { WhatsAppHealthGrid } from '@/components/features/admin/WhatsAppHealthGrid'
 import { ErrorFeed } from '@/components/features/admin/ErrorFeed'
+import { PlacesApiUsagePanel } from '@/components/features/admin/PlacesApiUsagePanel'
 
 const REFETCH_INTERVAL_MS = 30_000
 // Cron de backup roda 1x/dia — 26h de folga (2h de tolerância) antes de
@@ -185,6 +186,10 @@ export default function AdminSystem() {
 
       <SectionCard icon={<Bug size={16} className="text-red-500" />} title="Erros (ao vivo)">
         <ErrorFeed />
+      </SectionCard>
+
+      <SectionCard icon={<MagnifyingGlass size={16} className="text-amber-500" />} title="Uso da Places API">
+        <PlacesApiUsagePanel />
       </SectionCard>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
