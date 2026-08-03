@@ -1984,7 +1984,7 @@ export function CampaignCreateModal({
                         className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 flex-shrink-0 ${recipientMode === 'whatsapp_groups' ? 'bg-brand-blue' : 'bg-muted-foreground/20'}`}
                         style={{ height: 22 }}
                       >
-                        <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${recipientMode === 'whatsapp_groups' ? 'translate-x-4' : 'translate-x-0'}`} />
+                        <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${recipientMode === 'whatsapp_groups' ? 'translate-x-4' : 'translate-x-0'}`} />
                       </button>
                     </div>
                   )}
@@ -2188,7 +2188,7 @@ export function CampaignCreateModal({
                                 <button
                                   type="button"
                                   onClick={() => setSeqStepActiveModal({ stepIdx: idx, type: 'sector' })}
-                                  className="flex items-center gap-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"
+                                  className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
                                 >
                                   <FunnelSimple size={11} weight="fill" /> Setor
                                 </button>
@@ -2530,7 +2530,7 @@ export function CampaignCreateModal({
                         <button
                           type="button"
                           onClick={() => setShowSectorTemplates(true)}
-                          className="flex items-center gap-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"
+                          className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
                         >
                           <FunnelSimple size={11} weight="fill" /> Setor
                         </button>
@@ -3306,7 +3306,7 @@ export function CampaignCreateModal({
                             className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 ${mentionAllGroups ? 'bg-brand-blue' : 'bg-muted-foreground/20'}`}
                             style={{ height: 22 }}
                           >
-                            <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${mentionAllGroups ? 'translate-x-4' : 'translate-x-0'}`} />
+                            <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${mentionAllGroups ? 'translate-x-4' : 'translate-x-0'}`} />
                           </button>
                         </div>
                       )}
@@ -3503,7 +3503,7 @@ export function CampaignCreateModal({
                               className={`w-10 rounded-full transition-all flex items-center px-0.5 ${dailyLimitEnabled ? 'bg-brand-cyan' : 'bg-muted-foreground/20'}`}
                               style={{ height: 22 }}
                             >
-                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${dailyLimitEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                              <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${dailyLimitEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
                             </button>
                           </div>
                         </div>
@@ -3541,7 +3541,7 @@ export function CampaignCreateModal({
                               className={`w-10 rounded-full transition-all flex items-center px-0.5 ${workHoursEnabled ? 'bg-amber-500' : 'bg-muted-foreground/20'}`}
                               style={{ height: 22 }}
                             >
-                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${workHoursEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                              <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${workHoursEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
                             </button>
                           </div>
                         </div>
@@ -3571,7 +3571,7 @@ export function CampaignCreateModal({
                               className={`w-10 rounded-full transition-all flex items-center px-0.5 ${endAtEnabled ? 'bg-foreground' : 'bg-muted-foreground/20'}`}
                               style={{ height: 22 }}
                             >
-                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${endAtEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                              <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${endAtEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
                             </button>
                           </div>
                         </div>
@@ -3759,7 +3759,7 @@ export function CampaignCreateModal({
                             className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 ${randomInterval ? 'bg-brand-blue' : 'bg-muted-foreground/20'}`}
                             style={{ height: 22 }}
                           >
-                            <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${randomInterval ? 'translate-x-4' : 'translate-x-0'}`} />
+                            <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${randomInterval ? 'translate-x-4' : 'translate-x-0'}`} />
                           </button>
                         </div>
 
@@ -3779,7 +3779,7 @@ export function CampaignCreateModal({
                               className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 ${sendOptOutFooter ? 'bg-brand-cyan' : 'bg-muted-foreground/20'}`}
                               style={{ height: 22 }}
                             >
-                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${sendOptOutFooter ? 'translate-x-4' : 'translate-x-0'}`} />
+                              <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${sendOptOutFooter ? 'translate-x-4' : 'translate-x-0'}`} />
                             </button>
                           </div>
                           {!sendOptOutFooter && (
@@ -3825,7 +3825,7 @@ export function CampaignCreateModal({
                               className={`w-10 rounded-full transition-all flex items-center px-0.5 ${dailyLimitEnabled ? 'bg-brand-cyan' : 'bg-muted-foreground/20'}`}
                               style={{ height: 22 }}
                             >
-                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${dailyLimitEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                              <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${dailyLimitEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
                             </button>
                           </div>
                         </div>
@@ -3863,7 +3863,7 @@ export function CampaignCreateModal({
                               className={`w-10 rounded-full transition-all flex items-center px-0.5 ${workHoursEnabled ? 'bg-amber-500' : 'bg-muted-foreground/20'}`}
                               style={{ height: 22 }}
                             >
-                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${workHoursEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                              <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${workHoursEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
                             </button>
                           </div>
                         </div>
@@ -3907,7 +3907,7 @@ export function CampaignCreateModal({
                               className={`w-10 rounded-full transition-all flex items-center px-0.5 ${endAtEnabled ? 'bg-foreground' : 'bg-muted-foreground/20'}`}
                               style={{ height: 22 }}
                             >
-                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${endAtEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                              <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${endAtEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
                             </button>
                           </div>
                         </div>
