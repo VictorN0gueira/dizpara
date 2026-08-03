@@ -1305,3 +1305,17 @@ Nenhum texto com a mesma cor do fundo, nenhum ícone invisível, nenhuma borda "
 git add docs/superpowers/specs/2026-08-03-dark-mode-toggle-design.md
 git commit -m "docs: fecha Fase 1 do toggle de tema, Fase 2 fica documentada como pendencia"
 ```
+
+---
+
+## Fechamento (2026-08-03)
+
+Fase 1 concluída — 26 tarefas implementadas via Subagent-Driven Development, cada uma com implementador + revisão de spec + revisão de qualidade (várias com rodadas extras de correção quando os revisores acharam gaps reais). Além das 26 tarefas do plano original, a execução também corrigiu 3 arquivos que a auditoria original tinha deixado passar (achados pelos próprios revisores de qualidade durante o processo): `FlowNodeIOPanel.tsx` (painel de IO do node, sem nenhum dark:), `PortNodeSelectorPanel.tsx` (seletor de modelo/ferramenta/memória, permanentemente escuro como o EdgeInsertPanel original) e o gap de labels de tipo de nó no `FlowConfigPanel.tsx` (7 de 8 cores sem par escuro).
+
+Verificação ao vivo (Playwright, build + suíte de testes completa + 12 screenshots claro/escuro em Dashboard, Leads, Pipeline, Campanhas e Automações) não achou nenhum defeito visual. Migration 436 (`profiles.theme_preference`) tinha ficado pendente de aplicar em produção (Task 1 deixou isso explicitamente pro controller) — aplicada durante esta verificação, corrigindo um toast de erro real que apareceria pra todo usuário que trocasse de tema antes disso.
+
+O canvas completo do editor de fluxo (React Flow com nós reais) não foi verificado ao vivo nesta rodada — a conta de teste não tem nenhum "Fluxo PLUS" configurado, e criar um só para o teste tinha risco desproporcional de mexer em dado de produção (confirmado na prática: um clique errado pausou uma automação real do usuário, revertido imediatamente). Essa parte se apoia na revisão de código em múltiplas rodadas (Tasks 18-24), que já achou e corrigiu gaps reais de cobertura de forma consistente.
+
+Deploy em produção confirmado: novo container `dizpara-front` no ar às 19:48:49 UTC.
+
+**Fase 2 (pendência, fora desta entrega)**: Conexões, Billing, Configurações, telas de `/admin`, páginas legais, Blog, MeusDados, Descadastro, Forms (construtor), componentes de analytics menores, e verificação ao vivo do canvas completo do editor de fluxo com um Fluxo PLUS real.
