@@ -669,7 +669,9 @@ export default function LandingPage() {
 
           {/* CTAs */}
           <div className="flex items-center gap-3">
-            <ThemeToggle />
+            <div className="hidden md:inline-flex">
+              <ThemeToggle />
+            </div>
             <Link to="/auth">
               <Button variant="ghost" size="sm" className="font-medium">Entrar</Button>
             </Link>
