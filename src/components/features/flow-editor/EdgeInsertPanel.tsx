@@ -70,7 +70,7 @@ export function EdgeInsertPanel({ onSelect, onClose }: Props) {
               return (
                 <button
                   key={r.resource}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted/60 dark:bg-slate-800/60 border border-border dark:border-slate-700/50
+                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted dark:bg-slate-800/60 border border-border dark:border-slate-700/50
                     hover:border-muted-foreground/40 dark:hover:border-slate-500 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                   onClick={() => onSelect('action', r.resource)}
                 >
@@ -91,7 +91,7 @@ export function EdgeInsertPanel({ onSelect, onClose }: Props) {
               return (
                 <button
                   key={n.type}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted/60 dark:bg-slate-800/60 border border-border dark:border-slate-700/50
+                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted dark:bg-slate-800/60 border border-border dark:border-slate-700/50
                     hover:border-muted-foreground/40 dark:hover:border-slate-500 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                   onClick={() => onSelect(n.type as FlowNode['type'])}
                 >
@@ -108,7 +108,7 @@ export function EdgeInsertPanel({ onSelect, onClose }: Props) {
 
             {showAiAgent && (
               <button
-                className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted/60 dark:bg-slate-800/60 border border-violet-300 dark:border-violet-700/40
+                className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted dark:bg-slate-800/60 border border-violet-300 dark:border-violet-700/40
                   hover:border-violet-400 dark:hover:border-violet-500/60 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                 onClick={() => onSelect('ai_agent')}
               >

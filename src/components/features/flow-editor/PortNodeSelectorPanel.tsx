@@ -36,13 +36,13 @@ export function PortNodeSelectorPanel({ portType, onSelect, onClose }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-[#1a1a2e] border border-slate-700 rounded-2xl shadow-2xl w-[480px] overflow-hidden"
+        className="bg-card dark:bg-[#1a1a2e] border border-border dark:border-slate-700 rounded-2xl shadow-2xl w-[480px] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700/60">
-          <h3 className="text-sm font-semibold text-white">{title}</h3>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border dark:border-slate-700/60">
+          <h3 className="text-sm font-semibold text-foreground dark:text-white">{title}</h3>
           <button
-            className="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
+            className="w-7 h-7 rounded-full bg-muted hover:bg-muted/70 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-muted-foreground hover:text-foreground dark:text-slate-400 dark:hover:text-white transition-colors"
             onClick={onClose}
           >
             <X size={14} />
@@ -55,15 +55,15 @@ export function PortNodeSelectorPanel({ portType, onSelect, onClose }: Props) {
               {AI_PROVIDERS.map((provider) => (
                 <button
                   key={provider.key}
-                  className="flex items-center gap-3 p-3 rounded-xl bg-slate-800/60 border border-slate-700/50 hover:border-slate-500 hover:bg-slate-800 transition-all text-left"
+                  className="flex items-center gap-3 p-3 rounded-xl bg-muted dark:bg-slate-800/60 border border-border dark:border-slate-700/50 hover:border-muted-foreground/40 dark:hover:border-slate-500 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                   onClick={() => onSelect(provider.key)}
                 >
-                  <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-slate-900 border border-slate-700">
+                  <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-background dark:bg-slate-900 border border-border dark:border-slate-700">
                     <ProviderIcon provider={provider.key} size={22} />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{provider.label}</p>
-                    <p className="text-[10px] text-slate-400 truncate">
+                    <p className="text-sm font-medium text-foreground dark:text-white truncate">{provider.label}</p>
+                    <p className="text-[10px] text-muted-foreground dark:text-slate-400 truncate">
                       {provider.models[0]?.id ?? ''}
                     </p>
                   </div>
@@ -80,15 +80,15 @@ export function PortNodeSelectorPanel({ portType, onSelect, onClose }: Props) {
                 return (
                   <button
                     key={tool.id}
-                    className="w-full flex items-center gap-3 p-3 rounded-xl bg-slate-800/60 border border-cyan-700/40 hover:border-cyan-500/60 hover:bg-slate-800 transition-all text-left"
+                    className="w-full flex items-center gap-3 p-3 rounded-xl bg-muted dark:bg-slate-800/60 border border-cyan-300 dark:border-cyan-700/40 hover:border-cyan-400 dark:hover:border-cyan-500/60 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                     onClick={() => onSelect(tool.id)}
                   >
-                    <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-slate-900 border border-cyan-700/40">
+                    <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-background dark:bg-slate-900 border border-cyan-200 dark:border-cyan-700/40">
                       <Icon size={20} color={accent} weight="bold" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-white truncate">{tool.label}</p>
-                      <p className="text-[10px] text-slate-400 truncate">{tool.description}</p>
+                      <p className="text-sm font-medium text-foreground dark:text-white truncate">{tool.label}</p>
+                      <p className="text-[10px] text-muted-foreground dark:text-slate-400 truncate">{tool.description}</p>
                     </div>
                   </button>
                 )
@@ -101,15 +101,15 @@ export function PortNodeSelectorPanel({ portType, onSelect, onClose }: Props) {
               {MEMORY_AVAILABLE.map((opt) => (
                 <button
                   key={opt.id}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl bg-slate-800/60 border border-violet-700/40 hover:border-violet-500/60 hover:bg-slate-800 transition-all text-left"
+                  className="w-full flex items-center gap-3 p-3 rounded-xl bg-muted dark:bg-slate-800/60 border border-violet-300 dark:border-violet-700/40 hover:border-violet-400 dark:hover:border-violet-500/60 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                   onClick={() => onSelect(opt.id)}
                 >
-                  <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-slate-900 border border-violet-700/40">
+                  <div className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center bg-background dark:bg-slate-900 border border-violet-200 dark:border-violet-700/40">
                     <Brain size={20} color="#8b5cf6" weight="bold" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{opt.label}</p>
-                    <p className="text-[10px] text-slate-400 truncate">{opt.description}</p>
+                    <p className="text-sm font-medium text-foreground dark:text-white truncate">{opt.label}</p>
+                    <p className="text-[10px] text-muted-foreground dark:text-slate-400 truncate">{opt.description}</p>
                   </div>
                 </button>
               ))}
