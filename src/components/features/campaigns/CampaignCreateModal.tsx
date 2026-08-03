@@ -131,6 +131,7 @@ export interface CampaignPrefill {
   random_interval?: boolean
   work_hours_start?: string | null
   work_hours_end?: string | null
+  send_optout_footer?: boolean
   end_at?: string | null
   campaign_type?: CampaignType
   // Achado 16.4: sem esses dois, o modal de edição sempre reiniciava o A/B
@@ -302,6 +303,7 @@ export function CampaignCreateModal({
   const [dailyLimitEnabled, setDailyLimitEnabled] = useState(prefill ? prefill.daily_limit != null : true)
   const [dailyLimit, setDailyLimit] = useState(prefill?.daily_limit ?? 100)
   const [randomInterval, setRandomInterval] = useState(prefill?.random_interval ?? true)
+  const [sendOptOutFooter, setSendOptOutFooter] = useState(prefill?.send_optout_footer ?? true)
   const [workHoursEnabled, setWorkHoursEnabled] = useState(prefill ? prefill.work_hours_start != null : true)
   const [workHoursStart, setWorkHoursStart] = useState(prefill?.work_hours_start ?? '08:00')
   const [workHoursEnd, setWorkHoursEnd] = useState(prefill?.work_hours_end ?? '18:00')
@@ -1250,6 +1252,7 @@ export function CampaignCreateModal({
         work_hours_start: workHoursEnabled ? workHoursStart : null,
         work_hours_end: workHoursEnabled ? workHoursEnd : null,
         end_at: endAtEnabled && endAt ? new Date(endAt).toISOString() : null,
+        send_optout_footer: sendOptOutFooter,
       }
 
       if (isEditing && prefill?.id) {
@@ -3594,6 +3597,7 @@ export function CampaignCreateModal({
                             setWorkHoursEnabled(true)
                             setWorkHoursStart('08:00')
                             setWorkHoursEnd('18:00')
+                            setSendOptOutFooter(true)
                             // Feedback visual temporário
                             setAntiBanApplied(true)
                             setTimeout(() => setAntiBanApplied(false), 2500)
@@ -3757,6 +3761,34 @@ export function CampaignCreateModal({
                           >
                             <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${randomInterval ? 'translate-x-4' : 'translate-x-0'}`} />
                           </button>
+                        </div>
+
+                        {/* Aviso de opt-out no rodapé */}
+                        <div className="py-2 border-t">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <MegaphoneSimple size={13} className="text-brand-cyan" />
+                              <div>
+                                <p className="text-xs font-semibold">Aviso de opt-out no rodapé</p>
+                                <p className="text-[10px] text-muted-foreground">Anexa "Para não receber mais mensagens, responda PARAR." em cada mensagem</p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSendOptOutFooter(v => !v)}
+                              className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 ${sendOptOutFooter ? 'bg-brand-cyan' : 'bg-muted-foreground/20'}`}
+                              style={{ height: 22 }}
+                            >
+                              <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${sendOptOutFooter ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </button>
+                          </div>
+                          {!sendOptOutFooter && (
+                            <div className="mt-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2.5">
+                              <p className="text-[10px] text-amber-700 dark:text-amber-400">
+                                Sem o aviso, o lead tem menos facilidade pra exercer o direito de oposição do LGPD. O risco pela ausência do aviso é seu.
+                              </p>
+                            </div>
+                          )}
                         </div>
 
                         {/* Limite diário */}
