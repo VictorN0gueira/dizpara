@@ -16,10 +16,10 @@ type Props = {
 }
 
 const inputCls =
-  'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'
+  'w-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-600'
 const textareaCls =
-  'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-slate-300'
-const labelCls = 'block text-xs font-medium text-slate-600 mb-1'
+  'w-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-600'
+const labelCls = 'block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1'
 const fieldCls = 'flex flex-col'
 
 const MAX_SYSTEM_PROMPT = 4000
@@ -62,7 +62,7 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowI
           <label className={labelCls} style={{ marginBottom: 0 }}>
             Prompt do sistema
           </label>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-slate-400 dark:text-slate-500">
             {(payload.system_prompt ?? '').length}/{MAX_SYSTEM_PROMPT}
           </span>
         </div>
@@ -81,7 +81,7 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowI
           vars={vars}
         />
         {!payload.system_prompt?.trim() && (
-          <p className="text-[10px] text-amber-600 mt-0.5">
+          <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">
             Prompt vazio. O agente pode ter respostas inconsistentes sem instruções.
           </p>
         )}
@@ -110,19 +110,19 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowI
         <button
           type="button"
           onClick={() => setAdvancedOpen((v) => !v)}
-          className="flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-700 py-1"
+          className="flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 py-1"
         >
           {advancedOpen ? <CaretDown size={13} /> : <CaretRight size={13} />}
           Configurações avançadas
         </button>
 
         {advancedOpen && (
-          <div className="flex flex-col gap-3 pt-2 pl-2 border-l-2 border-slate-100">
+          <div className="flex flex-col gap-3 pt-2 pl-2 border-l-2 border-slate-100 dark:border-slate-700">
             {/* use_history toggle */}
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs font-medium text-slate-600">Manter histórico de conversa</p>
-                <p className="text-[10px] text-slate-400 mt-0.5">Por padrão cada execução é independente</p>
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Manter histórico de conversa</p>
+                <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">Por padrão cada execução é independente</p>
               </div>
               <button
                 type="button"
@@ -130,7 +130,7 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowI
                 aria-checked={payload.use_history ?? false}
                 onClick={() => patchPayload({ use_history: !(payload.use_history ?? false) })}
                 className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                  (payload.use_history ?? false) ? 'bg-violet-600' : 'bg-slate-200'
+                  (payload.use_history ?? false) ? 'bg-violet-600' : 'bg-slate-200 dark:bg-slate-700'
                 }`}
               >
                 <span
@@ -148,7 +148,7 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowI
                   <label className={labelCls} style={{ marginBottom: 0 }}>
                     Histórico de turnos
                   </label>
-                  <span className="text-[11px] text-slate-500 font-medium">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                     {payload.max_history_turns ?? 10}
                   </span>
                 </div>
@@ -161,7 +161,7 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowI
                   onChange={(e) => patchPayload({ max_history_turns: Number(e.target.value) })}
                   className="w-full accent-violet-600"
                 />
-                <div className="flex justify-between text-[10px] text-slate-400">
+                <div className="flex justify-between text-[10px] text-slate-400 dark:text-slate-500">
                   <span>1</span>
                   <span>20</span>
                 </div>
@@ -174,7 +174,7 @@ export function AiAgentConfigPanel({ node, onChangeData, vars = FLOW_VARS, flowI
                 type="button"
                 onClick={handleClearHistory}
                 disabled={clearing}
-                className="text-xs text-red-400 hover:text-red-600 flex items-center gap-1 py-0.5 transition-colors disabled:opacity-50 self-start"
+                className="text-xs text-red-400 hover:text-red-600 dark:text-red-500 dark:hover:text-red-400 flex items-center gap-1 py-0.5 transition-colors disabled:opacity-50 self-start"
               >
                 {cleared ? '✓ Histórico limpo' : clearing ? 'Limpando...' : '↺ Limpar histórico deste nó'}
               </button>
