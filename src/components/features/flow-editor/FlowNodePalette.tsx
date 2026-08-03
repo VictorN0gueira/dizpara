@@ -47,8 +47,7 @@ function PaletteItem({
       onDragStart={onDragStart}
       className={`
         flex items-center gap-2 px-2.5 py-2 rounded-lg border cursor-grab active:cursor-grabbing
-        transition-all hover:shadow-sm hover:brightness-95 dark:hover:brightness-125 select-none
-        dark:bg-opacity-90
+        transition-all hover:shadow-sm hover:brightness-95 select-none
         ${bgColor} ${borderColor}
       `}
     >
@@ -160,9 +159,9 @@ export function FlowNodePalette() {
               label="Agente de IA"
               description="Orquestrador"
               icon="Robot"
-              color="text-violet-600"
-              bgColor="bg-violet-50"
-              borderColor="border-violet-200"
+              color="text-violet-600 dark:text-violet-300"
+              bgColor="bg-violet-50 dark:bg-violet-950/30"
+              borderColor="border-violet-200 dark:border-violet-800"
             />
           </Section>
         )}
