@@ -174,9 +174,9 @@ const SCORE_OPERATIONS = [
 // Helpers de estilo
 // ============================================================
 
-const inputCls = 'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'
-const textareaCls = 'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-slate-300'
-const labelCls = 'block text-xs font-medium text-slate-600 mb-1'
+const inputCls = 'w-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-600'
+const textareaCls = 'w-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-600'
+const labelCls = 'block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1'
 const fieldCls = 'flex flex-col'
 
 // ============================================================
@@ -214,7 +214,7 @@ export function VarChips({ fieldRef, onInsert, vars = LEAD_VARS }: VarChipsProps
             key={v.token}
             type="button"
             onClick={() => insert(v.token)}
-            className="px-2 py-0.5 text-xs rounded bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 border border-slate-200 transition-colors"
+            className="px-2 py-0.5 text-xs rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 hover:text-indigo-700 dark:hover:text-indigo-300 hover:border-indigo-200 dark:hover:border-indigo-800 border border-slate-200 dark:border-slate-700 transition-colors"
             title={v.label}
           >
             {v.token}
@@ -388,7 +388,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
   if (!selectedNode) {
     return (
       <div className="flex-1 flex items-center justify-center p-4">
-        <p className="text-sm text-slate-400 text-center">
+        <p className="text-sm text-slate-400 dark:text-slate-500 text-center">
           Selecione um node para configurar
         </p>
       </div>
@@ -414,27 +414,27 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
     (type === 'simple_memory' ? { label: 'Memória Simples', color: 'text-violet-600' } : null) ??
     [...[{ type: 'logic_if', label: 'IF / Condição', color: 'text-violet-700' },
           { type: 'logic_switch', label: 'Switch', color: 'text-violet-700' },
-          { type: 'logic_delay', label: 'Aguardar', color: 'text-slate-600' }]].find((n) => n.type === type)
+          { type: 'logic_delay', label: 'Aguardar', color: 'text-slate-600 dark:text-slate-300' }]].find((n) => n.type === type)
 
   const nodeLabel = meta?.label ?? type ?? 'Node'
-  const nodeColor = (meta as { color?: string })?.color ?? 'text-slate-700'
+  const nodeColor = (meta as { color?: string })?.color ?? 'text-slate-700 dark:text-slate-300'
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-200">
-        <p className="text-xs font-medium text-slate-400 uppercase tracking-wide mb-0.5">
+      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+        <p className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-0.5">
           Configurar node
         </p>
         <p className={`text-sm font-semibold ${nodeColor}`}>{nodeLabel}</p>
         {ALIAS_ELIGIBLE_TYPES.has(type as FlowNode['type']) && (
           <div className="mt-1.5 flex items-center gap-1.5">
-            <span className="text-[10px] text-slate-400">Apelido (usado em {'{no:apelido.campo}'}):</span>
+            <span className="text-[10px] text-slate-400 dark:text-slate-500">Apelido (usado em {'{no:apelido.campo}'}):</span>
             <input
               type="text"
               value={String((data as Record<string, unknown>)?.alias ?? '')}
               onChange={(e) => patch({ alias: e.target.value.trim().replace(/[^a-zA-Z0-9_-]/g, '') })}
-              className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 w-24 focus:outline-none focus:ring-1 focus:ring-blue-400"
+              className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-200 w-24 focus:outline-none focus:ring-1 focus:ring-blue-400"
             />
           </div>
         )}
@@ -642,17 +642,17 @@ function PrevNodeOutputPanel({
   }
 
   return (
-    <div className="border border-dashed border-slate-200 rounded-lg overflow-hidden">
-      <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5">
-        <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
+    <div className="border border-dashed border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+      <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center gap-1.5">
+        <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
           Dados dos nós anteriores
         </span>
-        <span className="text-[10px] text-slate-400">• clique para copiar</span>
+        <span className="text-[10px] text-slate-400 dark:text-slate-500">• clique para copiar</span>
       </div>
       <div className="p-3 flex flex-col gap-3">
         {outputs.map((item) => (
           <div key={item.node_id}>
-            <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wide mb-1.5">
+            <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-1.5">
               {NODE_TYPE_LABEL[item.type] ?? item.type}{item.alias ? ` (${item.alias})` : ''}
             </p>
             <div className="flex flex-col gap-1">
@@ -666,13 +666,13 @@ function PrevNodeOutputPanel({
                     key={key}
                     type="button"
                     onClick={() => copyVar(token)}
-                    className="flex items-start gap-2 text-left px-2 py-1.5 rounded-md hover:bg-violet-50 border border-transparent hover:border-violet-200 transition-colors group"
+                    className="flex items-start gap-2 text-left px-2 py-1.5 rounded-md hover:bg-violet-50 dark:hover:bg-violet-950/40 border border-transparent hover:border-violet-200 dark:hover:border-violet-800 transition-colors group"
                     title={`Copiar ${token}`}
                   >
-                    <span className="shrink-0 font-mono text-[11px] text-violet-700 font-semibold mt-0.5 group-hover:text-violet-800">
+                    <span className="shrink-0 font-mono text-[11px] text-violet-700 dark:text-violet-400 font-semibold mt-0.5 group-hover:text-violet-800 dark:group-hover:text-violet-300">
                       {copied === token ? '✓ copiado' : token}
                     </span>
-                    <span className="text-[10px] text-slate-400 leading-relaxed break-all">
+                    <span className="text-[10px] text-slate-400 dark:text-slate-500 leading-relaxed break-all">
                       {preview}
                     </span>
                   </button>
@@ -755,7 +755,7 @@ function TriggerPanel({ type, data, groups, campaigns, captureForms, patch }: Tr
           size="sm"
         />
         {captureForms.length === 0 && (
-          <p className="text-[11px] text-slate-400 mt-1">
+          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
             Nenhum formulário ativo encontrado nesta org.
           </p>
         )}
@@ -822,14 +822,14 @@ function TriggerPanel({ type, data, groups, campaigns, captureForms, patch }: Tr
 
   if (type === 'trigger_manual') {
     return (
-      <p className="text-sm text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
+      <p className="text-sm text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 rounded-lg px-3 py-2">
         Este fluxo será executado manualmente pelo admin.
       </p>
     )
   }
 
   return (
-    <p className="text-sm text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
+    <p className="text-sm text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 rounded-lg px-3 py-2">
       Sem configuração necessária para este gatilho.
     </p>
   )
@@ -907,7 +907,7 @@ function KVEditor({
           <button
             type="button"
             onClick={() => remove(i)}
-            className="shrink-0 p-1 text-slate-400 hover:text-red-500 transition-colors"
+            className="shrink-0 p-1 text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 transition-colors"
             aria-label="Remover"
           >
             ✕
@@ -917,7 +917,7 @@ function KVEditor({
       <button
         type="button"
         onClick={add}
-        className="text-xs text-slate-500 hover:text-slate-700 border border-dashed border-slate-300 rounded-lg py-1.5 hover:bg-slate-50 transition-colors"
+        className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 border border-dashed border-slate-300 dark:border-slate-600 rounded-lg py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
       >
         + Adicionar
       </button>
@@ -967,8 +967,8 @@ function ActionPanel({ nodeId, data, groups, campaigns, waInstances, whatsappGro
               onClick={() => setResource(r.resource)}
               className={`flex flex-col items-center justify-center gap-1 py-2 px-0.5 rounded-lg border font-medium transition-colors overflow-hidden ${
                 resource === r.resource
-                  ? 'border-slate-400 bg-slate-100 text-slate-800'
-                  : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+                  ? 'border-slate-400 dark:border-slate-500 bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-100'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700'
               }`}
             >
               <ResourceIcon resource={r.resource} />
@@ -1214,7 +1214,7 @@ function ActionPayloadFields({
       unfavorite: 'O lead terá o favorito removido.',
     }
     return (
-      <p className="text-sm text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
+      <p className="text-sm text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 rounded-lg px-3 py-2">
         {msg[operation]}
       </p>
     )
@@ -1343,7 +1343,7 @@ function ActionPayloadFields({
                 type="button"
                 onClick={() => patchPayload({ target: 'lead' })}
                 className={`flex-1 text-xs font-medium rounded-lg px-3 py-2 border transition-colors ${
-                  target === 'lead' ? 'border-slate-900 bg-slate-100' : 'border-slate-200 text-slate-500'
+                  target === 'lead' ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-700' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                 }`}
               >
                 Lead (telefone)
@@ -1352,7 +1352,7 @@ function ActionPayloadFields({
                 type="button"
                 onClick={() => patchPayload({ target: 'group' })}
                 className={`flex-1 text-xs font-medium rounded-lg px-3 py-2 border transition-colors ${
-                  target === 'group' ? 'border-slate-900 bg-slate-100' : 'border-slate-200 text-slate-500'
+                  target === 'group' ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-700' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                 }`}
               >
                 Grupo de WhatsApp
@@ -1365,9 +1365,9 @@ function ActionPayloadFields({
           <div className={fieldCls}>
             <label className={labelCls}>Grupo</label>
             {!payload.instance_id ? (
-              <p className="text-xs text-slate-400">Selecione uma instância primeiro.</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500">Selecione uma instância primeiro.</p>
             ) : whatsappGroups.length === 0 ? (
-              <p className="text-xs text-amber-600">Nenhum grupo sincronizado para esta instância.</p>
+              <p className="text-xs text-amber-600 dark:text-amber-400">Nenhum grupo sincronizado para esta instância.</p>
             ) : (
               <CustomSelect
                 value={(payload.group_jid as string) ?? ''}
@@ -1741,7 +1741,7 @@ function IfPanel({ data, patch }: IfPanelProps) {
   return (
     <>
       {isIncomplete && (
-        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+        <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 rounded-lg px-3 py-2">
           Configure campo e operador para que a condição funcione na execução.
         </p>
       )}
@@ -1811,7 +1811,7 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
   return (
     <>
       {isIncomplete && (
-        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+        <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 rounded-lg px-3 py-2">
           Configure o campo e ao menos um case para que o Switch funcione na execução.
         </p>
       )}
@@ -1847,7 +1847,7 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
             <button
               type="button"
               onClick={() => removeCase(i)}
-              className="text-slate-400 hover:text-red-500 shrink-0 p-1"
+              className="text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 shrink-0 p-1"
               title="Remover case"
             >
               ✕
@@ -1859,17 +1859,17 @@ function SwitchPanel({ data, patch }: SwitchPanelProps) {
           <button
             type="button"
             onClick={addCase}
-            className="text-xs text-slate-500 hover:text-slate-700 border border-dashed border-slate-300 rounded-lg py-1.5 hover:bg-slate-50 transition-colors"
+            className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 border border-dashed border-slate-300 dark:border-slate-600 rounded-lg py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
           >
             + Adicionar case
           </button>
         ) : (
-          <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-1.5">
+          <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 rounded-lg px-3 py-1.5">
             Máximo de {MAX_SWITCH_CASES} cases atingido.
           </p>
         )}
 
-        <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2">
+        <p className="text-xs text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800/60 rounded-lg px-3 py-2">
           Sempre há um branch <strong>default</strong> automático para os casos não cobertos.
         </p>
       </div>
