@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
+import { ThemeToggle } from '@/components/ui/theme-toggle'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -401,6 +402,8 @@ export default function Header() {
             </div>
           </div>
         )}
+
+        <ThemeToggle />
 
         {/* Sino de notificações */}
         <NotificationBell />
