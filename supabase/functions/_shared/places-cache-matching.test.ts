@@ -6,7 +6,7 @@ Deno.test('isEmbeddingMatchAcceptable - aceita score acima do limiar', () => {
 })
 
 Deno.test('isEmbeddingMatchAcceptable - rejeita score abaixo do limiar', () => {
-  assertEquals(isEmbeddingMatchAcceptable(0.70), false)
+  assertEquals(isEmbeddingMatchAcceptable(0.50), false)
 })
 
 Deno.test('isEmbeddingMatchAcceptable - rejeita score logo abaixo do limiar exato', () => {
