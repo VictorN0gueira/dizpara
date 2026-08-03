@@ -78,6 +78,7 @@ import {
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/ui/Logo'
+import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { useMeta } from '@/hooks/useMeta'
 import { MouseGlow } from '@/components/fx/MouseGlow'
 import { PLAN_FEATURE_MATRIX } from '@/lib/planFeatures'
@@ -640,7 +641,7 @@ export default function LandingPage() {
       <header
         className={`sticky top-0 z-50 transition-all duration-300 ${
           scrolled
-            ? 'bg-white/92 backdrop-blur-md border-b border-border/40 shadow-sm'
+            ? 'bg-background/92 backdrop-blur-md border-b border-border/40 shadow-sm'
             : 'bg-transparent border-b border-transparent'
         }`}
       >
@@ -668,6 +669,7 @@ export default function LandingPage() {
 
           {/* CTAs */}
           <div className="flex items-center gap-3">
+            <ThemeToggle />
             <Link to="/auth">
               <Button variant="ghost" size="sm" className="font-medium">Entrar</Button>
             </Link>
@@ -797,7 +799,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── FEATURES ─── */}
-      <section id="recursos" className="py-24 bg-white">
+      <section id="recursos" className="py-24 bg-background">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ScrollReveal className="text-center mb-16">
             <span
@@ -819,7 +821,7 @@ export default function LandingPage() {
             {features.filter(f => f.tier === 'hero').map((f, i) => (
               <ScrollReveal key={f.title} variant="fadeUp" delay={i * 0.09}>
               <div
-                className="group p-6 rounded-2xl bg-white border border-border/60 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-default h-full"
+                className="group p-6 rounded-2xl bg-card border border-border/60 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-default h-full"
               >
                 <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${f.bg} group-hover:scale-110 transition-transform duration-300`}>
                   <f.icon size={24} weight="fill" className={f.color} />
@@ -836,7 +838,7 @@ export default function LandingPage() {
             {features.filter(f => f.tier === 'chip').map((f, i) => (
               <ScrollReveal key={f.title} variant="fadeUp" delay={i * 0.05}>
               <div
-                className="group flex items-center gap-3 px-4 py-3.5 rounded-xl bg-white border border-border/50 hover:border-border hover:shadow-sm transition-all duration-200 cursor-default h-full"
+                className="group flex items-center gap-3 px-4 py-3.5 rounded-xl bg-card border border-border/50 hover:border-border hover:shadow-sm transition-all duration-200 cursor-default h-full"
               >
                 <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${f.bg} group-hover:scale-110 transition-transform duration-200`}>
                   <f.icon size={16} weight="fill" className={f.color} />
@@ -850,7 +852,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── FEATURE HIGHLIGHT (Trocô-style "Funcionalidade Exclusiva") ─── */}
-      <section className="py-24 overflow-hidden" style={{ background: 'linear-gradient(180deg, #f8f9ff 0%, #ffffff 100%)' }}>
+      <section className="py-24 overflow-hidden" style={{ background: 'linear-gradient(180deg, hsl(var(--muted)) 0%, hsl(var(--background)) 100%)' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col lg:flex-row items-center gap-16">
 
@@ -919,7 +921,7 @@ export default function LandingPage() {
       </Suspense>
 
       {/* ─── CAMPAIGN TYPES ─── */}
-      <section className="py-24 bg-white">
+      <section className="py-24 bg-background">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-14">
             <span
@@ -969,7 +971,7 @@ export default function LandingPage() {
                 ))}
               </ul>
               <div className="pt-5 border-t" style={{ borderColor: 'rgba(9,192,224,0.15)' }}>
-                <p className="text-xs italic leading-relaxed" style={{ color: 'rgba(0,0,0,0.4)' }}>
+                <p className="text-xs italic leading-relaxed text-muted-foreground/70">
                   "Clínicas estéticas em SP" → WhatsApp → Lead responde → IA qualifica → Lead cai como Qualificado no seu Kanban.
                 </p>
               </div>
@@ -1004,7 +1006,7 @@ export default function LandingPage() {
                 ))}
               </ul>
               <div className="pt-5 border-t" style={{ borderColor: 'rgba(0,139,254,0.15)' }}>
-                <p className="text-xs italic leading-relaxed" style={{ color: 'rgba(0,0,0,0.4)' }}>
+                <p className="text-xs italic leading-relaxed text-muted-foreground/70">
                   "Feliz Natal! ❄️ Aproveite 20% OFF esta semana." → 350 clientes ao longo da semana → sem interferir no CRM.
                 </p>
               </div>
@@ -1016,7 +1018,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── COMO FUNCIONA ─── */}
-      <section id="como-funciona" className="py-24 bg-white">
+      <section id="como-funciona" className="py-24 bg-background">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ScrollReveal className="text-center mb-16">
             <span
@@ -1067,7 +1069,7 @@ export default function LandingPage() {
       </Suspense>
 
       {/* ─── PRICING ─── */}
-      <section id="pricing" className="py-24 bg-white">
+      <section id="pricing" className="py-24 bg-background">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ScrollReveal className="text-center mb-16">
             <span
@@ -1143,7 +1145,7 @@ export default function LandingPage() {
                 className={`relative flex flex-col rounded-3xl border p-8 transition-all duration-300 h-full ${
                   plan.highlight
                     ? 'shadow-2xl scale-105'
-                    : 'border-border/60 bg-white hover:shadow-lg hover:scale-[1.01]'
+                    : 'border-border/60 bg-card hover:shadow-lg hover:scale-[1.01]'
                 }`}
                 style={plan.highlight ? {
                   background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
@@ -1281,9 +1283,9 @@ export default function LandingPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 justify-center">
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">150 leads · R$ 55</span>
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-brand-cyan/40">350 leads · R$ 125</span>
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-border">700 leads · R$ 240</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-border">150 leads · R$ 55</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-brand-cyan/40">350 leads · R$ 125</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-border">700 leads · R$ 240</span>
               </div>
             </div>
           </div>
@@ -1304,7 +1306,7 @@ export default function LandingPage() {
                 </thead>
                 <tbody>
                   {tableFeatures.map((row, i) => (
-                    <tr key={row.label} className={i % 2 === 0 ? 'bg-white' : 'bg-muted/20'}>
+                    <tr key={row.label} className={i % 2 === 0 ? 'bg-card' : 'bg-muted/20'}>
                       <td className="px-6 py-3.5 text-foreground/80 font-medium text-sm">{row.label}</td>
                       {(['basico', 'inicial', 'pro', 'business'] as const).map((plan) => (
                         <td key={plan} className="px-4 py-3.5 text-center">
@@ -1334,7 +1336,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── DEPOIMENTOS ─── */}
-      <section className="py-24" style={{ background: 'linear-gradient(180deg, #f8f9ff 0%, #ffffff 100%)' }}>
+      <section className="py-24" style={{ background: 'linear-gradient(180deg, hsl(var(--muted)) 0%, hsl(var(--background)) 100%)' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ScrollReveal className="text-center mb-16">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-50 border border-amber-200 mb-4">
@@ -1350,7 +1352,7 @@ export default function LandingPage() {
             {testimonials.map((t, ti) => (
               <ScrollReveal key={t.name} variant="fadeUp" delay={ti * 0.1}>
               <div
-                className="bg-white border border-border/60 rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col h-full"
+                className="bg-card border border-border/60 rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col h-full"
               >
                 {/* Stars */}
                 <div className="flex gap-1 mb-4" aria-label={`${t.stars} de 5 estrelas`}>
@@ -1426,7 +1428,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── FOOTER ─── */}
-      <footer className="border-t border-border bg-white">
+      <footer className="border-t border-border bg-background">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-8">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
 
