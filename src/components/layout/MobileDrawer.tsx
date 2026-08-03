@@ -129,11 +129,11 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
         role="dialog"
         aria-modal="true"
         aria-label="Menu"
-        className="absolute bottom-0 left-0 right-0 bg-white dark:bg-zinc-950 rounded-t-2xl shadow-2xl px-4 pt-4 pb-6"
+        className="absolute bottom-0 left-0 right-0 bg-card rounded-t-2xl shadow-2xl px-4 pt-4 pb-6"
       >
         {/* Handle + close */}
         <div className="flex items-center justify-between mb-4">
-          <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto" />
+          <div className="w-10 h-1 rounded-full bg-muted-foreground/30 mx-auto" />
           <button
             ref={closeButtonRef}
             onClick={onClose}
@@ -154,7 +154,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                 'flex flex-col items-center gap-1.5 py-3 px-1 rounded-xl text-[11px] font-semibold transition-colors',
                 isActive
                   ? 'bg-brand-cyan/10 text-brand-cyan'
-                  : 'text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-foreground',
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
             >
               {({ isActive }) => (
@@ -168,7 +168,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
         </div>
 
         {isPlatformAdmin && (
-          <div className="grid grid-cols-4 gap-2 mb-4 pt-3 border-t border-zinc-100 dark:border-zinc-800">
+          <div className="grid grid-cols-4 gap-2 mb-4 pt-3 border-t border-border">
             {adminItems.map((item) => (
               <NavLink
                 key={item.href}
@@ -178,7 +178,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                   'flex flex-col items-center gap-1.5 py-3 px-1 rounded-xl text-[11px] font-semibold transition-colors',
                   isActive
                     ? 'bg-brand-cyan/10 text-brand-cyan'
-                    : 'text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-foreground',
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
                 {({ isActive }) => (
@@ -192,7 +192,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
           </div>
         )}
 
-        <div className="border-t border-zinc-100 dark:border-zinc-800 pt-3 flex items-center justify-between">
+        <div className="border-t border-border pt-3 flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-navy to-brand-blue flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
               {initials}
