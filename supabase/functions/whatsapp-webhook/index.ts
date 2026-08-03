@@ -311,10 +311,28 @@ async function handleMessages(
     // que a campanha nunca tenha marcado essa intenção nele.
     const OPT_OUT = /^(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero)$/i
     if (!interactiveReply && OPT_OUT.test((rawBody ?? '').trim())) {
+      // Achado real (relatado pelo usuário, 2026-08-03): o opt-out por e-mail
+      // (track/index.ts) grava uma nota em leads.notes explicando o motivo do
+      // descadastro; este caminho (opt-out por WhatsApp) nunca fazia isso —
+      // mesmo evento de negócio (lead exercendo o direito de oposição da
+      // LGPD), tratamento inconsistente entre os dois canais. Busca nome e
+      // notas ANTES do update pra poder anexar sem sobrescrever notas
+      // existentes, e reaproveita esse mesmo select pro título da notificação
+      // abaixo (evita uma segunda consulta).
+      const { data: optedOutLeadRaw } = await supabase
+        .from('leads').select('name, notes').eq('id', leadId).maybeSingle()
+      const optedOutLead = optedOutLeadRaw as { name: string | null; notes: string | null } | null
+      const now = new Date()
+      const dateStr = `${now.getUTCDate().toString().padStart(2, '0')}/${(now.getUTCMonth() + 1).toString().padStart(2, '0')}/${now.getUTCFullYear()} ${now.getUTCHours().toString().padStart(2, '0')}:${now.getUTCMinutes().toString().padStart(2, '0')}`
+      const noteText = `Descadastrado via WhatsApp em ${dateStr} UTC.\n\nO lead respondeu pedindo para parar de receber mensagens.`
+      const existingNotes = (optedOutLead?.notes ?? '').trim()
+      const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+
       await supabase.from('leads').update({
         unsubscribed_whatsapp: true,
         unsubscribed_at: new Date().toISOString(),
         unsubscribed_reason: 'opt_out',
+        notes: updatedNotes,
       }).eq('id', leadId)
       try {
         await supabase.from('whatsapp_messages').insert({
@@ -334,8 +352,6 @@ async function handleMessages(
       // confirmação em lugar nenhum do sistema, mesmo o backend tendo
       // funcionado corretamente (unsubscribed_whatsapp já protegia os envios
       // via pode_contatar() em send-whatsapp — isto é só visibilidade).
-      const { data: optedOutLead } = await supabase
-        .from('leads').select('name').eq('id', leadId).maybeSingle()
       await supabase.from('notifications').insert({
         org_id,
         title: `🚫 ${optedOutLead?.name ?? 'Lead'} se descadastrou do WhatsApp`,
