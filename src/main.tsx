@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, QueryCache } from '@tanstack/react-qu
 import { Toaster } from 'sonner'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { OrgProvider } from '@/contexts/OrgContext'
+import { ThemeProvider } from '@/contexts/ThemeContext'
 import { PlanChangeNotification } from '@/components/PlanChangeNotification'
 import { maybeLoadGA } from '@/lib/analytics'
 import { initSentry, Sentry } from '@/lib/sentry'
@@ -71,12 +72,14 @@ createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <OrgProvider>
-            <App />
-            <PlanChangeNotification />
-            <Toaster
-              position="bottom-right"
-              toastOptions={{ style: { fontFamily: 'Montserrat, sans-serif' } }}
-            />
+            <ThemeProvider>
+              <App />
+              <PlanChangeNotification />
+              <Toaster
+                position="bottom-right"
+                toastOptions={{ style: { fontFamily: 'Montserrat, sans-serif' } }}
+              />
+            </ThemeProvider>
           </OrgProvider>
         </AuthProvider>
       </QueryClientProvider>
