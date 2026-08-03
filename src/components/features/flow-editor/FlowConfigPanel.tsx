@@ -406,14 +406,14 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
 
   const meta =
     TRIGGER_NODES.find((n) => n.type === type) ??
-    (type === 'action' ? { label: 'Ação', color: 'text-blue-700' } : null) ??
-    (type === 'ai_agent' ? { label: 'Agente de IA', color: 'text-violet-700' } : null) ??
-    (type === 'llm_model' ? { label: 'Modelo de IA', color: 'text-blue-600' } : null) ??
-    (type === 'http_tool' ? { label: 'Ferramenta HTTP', color: 'text-cyan-600' } : null) ??
-    (type === 'knowledge_base_tool' ? { label: 'Base de Conhecimento', color: 'text-green-600' } : null) ??
-    (type === 'simple_memory' ? { label: 'Memória Simples', color: 'text-violet-600' } : null) ??
-    [...[{ type: 'logic_if', label: 'IF / Condição', color: 'text-violet-700' },
-          { type: 'logic_switch', label: 'Switch', color: 'text-violet-700' },
+    (type === 'action' ? { label: 'Ação', color: 'text-blue-700 dark:text-blue-400' } : null) ??
+    (type === 'ai_agent' ? { label: 'Agente de IA', color: 'text-violet-700 dark:text-violet-300' } : null) ??
+    (type === 'llm_model' ? { label: 'Modelo de IA', color: 'text-blue-600 dark:text-blue-400' } : null) ??
+    (type === 'http_tool' ? { label: 'Ferramenta HTTP', color: 'text-cyan-600 dark:text-cyan-400' } : null) ??
+    (type === 'knowledge_base_tool' ? { label: 'Base de Conhecimento', color: 'text-green-600 dark:text-green-400' } : null) ??
+    (type === 'simple_memory' ? { label: 'Memória Simples', color: 'text-violet-600 dark:text-violet-300' } : null) ??
+    [...[{ type: 'logic_if', label: 'IF / Condição', color: 'text-violet-700 dark:text-violet-300' },
+          { type: 'logic_switch', label: 'Switch', color: 'text-violet-700 dark:text-violet-300' },
           { type: 'logic_delay', label: 'Aguardar', color: 'text-slate-600 dark:text-slate-300' }]].find((n) => n.type === type)
 
   const nodeLabel = meta?.label ?? type ?? 'Node'
@@ -442,7 +442,7 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
           <button
             type="button"
             onClick={() => setShowTestModal(true)}
-            className="mt-2 text-[11px] font-medium text-blue-600 hover:text-blue-700 hover:underline"
+            className="mt-2 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline"
           >
             Testar nó
           </button>
