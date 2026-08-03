@@ -21,7 +21,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark')
-    localStorage.setItem(THEME_STORAGE_KEY, theme)
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme)
+    } catch (error) {
+      console.warn('Não foi possível persistir a preferência de tema no localStorage.', error)
+    }
   }, [theme])
 
   // Perfil carregado com preferência salva (ex.: escolhida em outro
@@ -29,15 +33,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const next = reconcileProfileTheme(theme, profile?.theme_preference ?? null)
     if (next) setThemeState(next)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `theme` é omitido de propósito: este efeito só deve reagir a mudanças na preferência salva do perfil, não a cada mudança local de tema (evitaria loop circular com o efeito acima, que reage a `theme`).
   }, [profile?.theme_preference])
 
   function setTheme(next: Theme) {
     setThemeState(next)
     if (!user) return
-    supabase.from('profiles').update({ theme_preference: next }).eq('id', user.id)
+    Promise.resolve(supabase.from('profiles').update({ theme_preference: next }).eq('id', user.id))
       .then(({ error }) => {
         if (error) toast.error('Não foi possível salvar sua preferência de tema — pode não persistir em outro dispositivo.')
+      })
+      .catch((error: unknown) => {
+        console.error('Falha de rede ao salvar preferência de tema.', error)
+        toast.error('Não foi possível salvar sua preferência de tema — pode não persistir em outro dispositivo.')
       })
   }
 
