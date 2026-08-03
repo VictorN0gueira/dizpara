@@ -1444,7 +1444,7 @@ export default function LeadsPage() {
               localStorage.setItem('leads-legal-banner-closed', 'true')
               setShowLegalBanner(false)
             }}
-            className="text-blue-400 hover:text-blue-600 flex-shrink-0"
+            className="text-blue-400 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-200 flex-shrink-0"
             aria-label="Fechar"
           >
             <X size={14} />
@@ -1669,7 +1669,7 @@ export default function LeadsPage() {
               onClick={() => { setMyLeadsFilter(v => !v); resetPagination(); clearSelection() }}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
                 myLeadsFilter
-                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
+                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy dark:text-white'
                   : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
               }`}
               title={myLeadsFilter ? 'Mostrar todos os leads' : 'Mostrar apenas meus leads'}
@@ -1687,7 +1687,7 @@ export default function LeadsPage() {
               }}
               className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
                 hasEmailFilter
-                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
+                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy dark:text-white'
                   : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
               }`}
               title="Só leads com e-mail"
@@ -1702,7 +1702,7 @@ export default function LeadsPage() {
               }}
               className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
                 hasPhoneFilter
-                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy'
+                  ? 'bg-brand-navy/10 border-brand-navy/40 text-brand-navy dark:text-white'
                   : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
               }`}
               title="Só leads com telefone"
@@ -1893,7 +1893,7 @@ export default function LeadsPage() {
                   onClick={() => setShowCategoryDropdown(v => !v)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
                     categoryFilter.length > 0
-                      ? 'bg-brand-navy/10 text-brand-navy border-brand-navy/30'
+                      ? 'bg-brand-navy/10 text-brand-navy border-brand-navy/30 dark:text-white'
                       : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
                   }`}
                 >
@@ -2294,7 +2294,7 @@ export default function LeadsPage() {
                   <button
                     key={lead.id}
                     onClick={() => setViewingLead(lead)}
-                    className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors"
+                    className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-muted/50 transition-colors"
                   >
                     <div
                       className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
