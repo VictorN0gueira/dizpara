@@ -579,7 +579,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         id: 'fav',
         date: new Date(lead.favorited_at),
         iconEl: <Star size={10} weight="fill" />,
-        iconBg: 'bg-amber-100 text-amber-500 dark:bg-amber-950/40',
+        iconBg: 'bg-amber-100 text-amber-500 dark:bg-amber-950/40 dark:text-amber-400',
         title: 'Marcado como favorito',
       })
     }
@@ -593,7 +593,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         : <WhatsappLogo size={10} weight="fill" />
       const campBg = isEmail
         ? 'bg-brand-blue/15 text-brand-blue'
-        : 'bg-green-100 text-green-600 dark:bg-green-950/40'
+        : 'bg-green-100 text-green-600 dark:bg-green-950/40 dark:text-green-400'
 
       events.push({
         id: `c-add-${c.campaigns.id}`,
@@ -616,8 +616,8 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         const statusBg = c.status === 'abriu'
           ? 'bg-cyan-100 text-brand-cyan dark:bg-cyan-950/40'
           : c.status === 'clicou'
-            ? 'bg-purple-100 text-purple-600 dark:bg-purple-950/40'
-            : 'bg-green-100 text-green-600 dark:bg-green-950/40'
+            ? 'bg-purple-100 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400'
+            : 'bg-green-100 text-green-600 dark:bg-green-950/40 dark:text-green-400'
         events.push({
           id: `c-sent-${c.campaigns.id}`,
           date: new Date(c.sent_at),
