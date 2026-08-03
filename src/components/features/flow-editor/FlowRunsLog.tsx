@@ -90,8 +90,8 @@ function StatusBadge({ status }: { status: FlowRun['status'] }) {
 }
 
 function NodeStatusIcon({ status }: { status: FlowNodeLog['status'] }) {
-  if (status === 'success') return <CheckCircle size={12} weight="fill" className="text-emerald-500 shrink-0" />
-  if (status === 'error') return <XCircle size={12} weight="fill" className="text-red-500 shrink-0" />
+  if (status === 'success') return <CheckCircle size={12} weight="fill" className="text-emerald-500 dark:text-emerald-400 shrink-0" />
+  if (status === 'error') return <XCircle size={12} weight="fill" className="text-red-500 dark:text-red-400 shrink-0" />
   return <MinusCircle size={12} weight="fill" className="text-slate-400 dark:text-slate-500 shrink-0" />
 }
 

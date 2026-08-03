@@ -5,7 +5,7 @@ type Tab = 'input' | 'output' | 'error'
 
 function JsonView({ value }: { value: unknown }) {
   if (value === undefined || value === null) {
-    return <p className="text-[11px] text-slate-400 italic px-2 py-1.5">Sem dados</p>
+    return <p className="text-[11px] text-slate-400 dark:text-slate-500 italic px-2 py-1.5">Sem dados</p>
   }
   return (
     <pre className="text-[10px] leading-relaxed font-mono bg-slate-900 text-slate-100 rounded-md p-2.5 overflow-x-auto max-h-64 overflow-y-auto whitespace-pre-wrap break-words">
@@ -25,8 +25,8 @@ export function FlowNodeIOPanel({ node }: { node: FlowNodeLog }) {
   ]
 
   return (
-    <div className="mt-1 rounded-lg border border-slate-200 bg-white overflow-hidden">
-      <div className="flex items-center gap-0.5 border-b border-slate-100 bg-slate-50 px-1.5 pt-1">
+    <div className="mt-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+      <div className="flex items-center gap-0.5 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-1.5 pt-1">
         {tabs.filter(t => t.show).map(t => (
           <button
             key={t.id}
@@ -35,9 +35,9 @@ export function FlowNodeIOPanel({ node }: { node: FlowNodeLog }) {
             className={`px-2.5 py-1 text-[11px] font-medium rounded-t transition-colors ${
               tab === t.id
                 ? t.id === 'error'
-                  ? 'bg-red-50 text-red-600 border border-b-0 border-red-200'
-                  : 'bg-white text-slate-700 border border-b-0 border-slate-200'
-                : 'text-slate-400 hover:text-slate-600 border border-transparent'
+                  ? 'bg-red-50 text-red-600 border border-b-0 border-red-200 dark:bg-red-950/30 dark:text-red-400 dark:border-red-800'
+                  : 'bg-white text-slate-700 border border-b-0 border-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700'
+                : 'text-slate-400 hover:text-slate-600 border border-transparent dark:text-slate-500 dark:hover:text-slate-300'
             }`}
           >
             {t.label}
@@ -48,7 +48,7 @@ export function FlowNodeIOPanel({ node }: { node: FlowNodeLog }) {
         {tab === 'input' && <JsonView value={node.input} />}
         {tab === 'output' && <JsonView value={node.output} />}
         {tab === 'error' && (
-          <pre className="text-[11px] text-red-600 bg-red-50 rounded-md p-2.5 whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
+          <pre className="text-[11px] text-red-600 bg-red-50 dark:text-red-400 dark:bg-red-950/30 rounded-md p-2.5 whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
             {node.error}
           </pre>
         )}
