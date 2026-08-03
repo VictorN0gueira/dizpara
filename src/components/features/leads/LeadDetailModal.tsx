@@ -23,6 +23,7 @@ import { LeadScoreBadge } from './LeadScoreBadge'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { scoreTier, TIER_META, factorLabel, factorEmoji } from '@/lib/leadScoring'
+import { canUseAiQualify } from '@/lib/planFeatures'
 import { useOrg } from '@/contexts/OrgContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTeamMembers } from '@/hooks/useTeamMembers'
@@ -431,6 +432,19 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { toast.error(json?.error ?? 'Erro ao qualificar lead'); return }
+      // Achado urgente (2026-08-03): quando a cota é recusada (org sem a
+      // feature no plano, ou cota semanal esgotada), o backend interrompe o
+      // loop ANTES de processar qualquer lead — `results` vem vazio. O código
+      // antigo tratava `result` undefined como "perfil neutro", mostrando um
+      // toast de sucesso falso pra uma ação que na verdade não rodou.
+      if (json.quota_exhausted) {
+        if (json.quota_error_reason === 'plan_not_allowed') {
+          toast.error('Seu plano não inclui qualificação por IA — atualize o plano para usar esse recurso.')
+        } else {
+          toast.error('Cota semanal de IA esgotada — esta ação não foi executada.')
+        }
+        return
+      }
       const result = json.results?.[0]
       if (result?.error === 'dados_insuficientes') {
         toast.info('Este lead não tem dado suficiente pra classificar — cota não foi consumida.')
@@ -736,17 +750,19 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                   {validatingWa ? 'Validando…' : 'Validar WhatsApp'}
                 </Button>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                disabled={qualifyingOne}
-                onClick={openQualifyOneConfirm}
-                title="Qualifica o perfil deste lead por IA — consome cota semanal"
-              >
-                {qualifyingOne ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="fill" />}
-                {qualifyingOne ? 'Qualificando…' : 'Qualificar por IA'}
-              </Button>
+              {org && canUseAiQualify(org.plan) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  disabled={qualifyingOne}
+                  onClick={openQualifyOneConfirm}
+                  title="Qualifica o perfil deste lead por IA — consome cota semanal"
+                >
+                  {qualifyingOne ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="fill" />}
+                  {qualifyingOne ? 'Qualificando…' : 'Qualificar por IA'}
+                </Button>
+              )}
             </div>
           )}
 

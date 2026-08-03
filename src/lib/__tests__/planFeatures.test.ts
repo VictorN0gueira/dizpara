@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { diffPlanFeatures } from '../planFeatures'
+import { diffPlanFeatures, canUseAiQualify } from '../planFeatures'
 
 describe('diffPlanFeatures', () => {
   it('retorna array vazio quando from e to são o mesmo plano', () => {
@@ -32,5 +32,17 @@ describe('diffPlanFeatures', () => {
   it('preserva a ordem original da PLAN_FEATURE_MATRIX (não reordena por relevância)', () => {
     const diffs = diffPlanFeatures('business', 'basico')
     expect(diffs[0].label).toBe('Leads capturados/mês via Google Maps')
+  })
+})
+
+describe('canUseAiQualify', () => {
+  it('retorna false para o plano básico', () => {
+    expect(canUseAiQualify('basico')).toBe(false)
+  })
+
+  it('retorna true para inicial, pro e business', () => {
+    expect(canUseAiQualify('inicial')).toBe(true)
+    expect(canUseAiQualify('pro')).toBe(true)
+    expect(canUseAiQualify('business')).toBe(true)
   })
 })

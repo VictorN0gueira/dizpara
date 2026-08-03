@@ -72,3 +72,14 @@ export function diffPlanFeatures(from: Plan, to: Plan): PlanFeatureDiff[] {
     .filter(row => row[from] !== row[to])
     .map(row => ({ label: row.label, from: row[from], to: row[to] }))
 }
+
+// Achado urgente (2026-08-03): o botão "Qualificar por IA" (LeadDetailModal
+// e ação em massa de Leads.tsx) não checava plano nenhum — ficava visível e
+// clicável pra orgs Básico, que segundo esta mesma matriz não têm a feature.
+// O backend (ai_quota_limit_for_plan, migration 101) já bloqueia a escrita
+// de verdade pra basico, mas o botão não deveria nem aparecer. Único ponto
+// de checagem — qualquer novo gate de "Qualificação automática por IA" usa
+// esta função, nunca um `plan === 'inicial' || ...` duplicado à mão.
+export function canUseAiQualify(plan: Plan): boolean {
+  return PLAN_FEATURE_MATRIX.find(r => r.label === 'Qualificação automática por IA')?.[plan] === true
+}

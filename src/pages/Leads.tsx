@@ -46,6 +46,7 @@ import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
 import { useLeadEnrichmentActions } from '@/hooks/useLeadEnrichmentActions'
 import { AmbiguousEmailPickerDialog } from '@/components/features/leads/AmbiguousEmailPickerDialog'
 import { useOrg } from '@/contexts/OrgContext'
+import { canUseAiQualify } from '@/lib/planFeatures'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -1170,7 +1171,7 @@ export default function LeadsPage() {
   interface AiQuota { count: number; limit: number; plan: string; resets_in: number }
   const [qualifyConfirm, setQualifyConfirm] = useState<AiQuota | null>(null)
   const [qualifying, setQualifying] = useState(false)
-  const [qualifyResult, setQualifyResult] = useState<{ processed: number; taggedPromising: number; taggedWeak: number; classifiedNeutral: number; skippedInsufficientData: number; quotaExhausted: boolean; total: number } | null>(null)
+  const [qualifyResult, setQualifyResult] = useState<{ processed: number; taggedPromising: number; taggedWeak: number; classifiedNeutral: number; skippedInsufficientData: number; quotaExhausted: boolean; quotaErrorReason: string | null; total: number } | null>(null)
 
   async function openQualifyConfirm() {
     const { data, error } = await supabase.rpc('get_my_ai_quota' as never)
@@ -1184,6 +1185,7 @@ export default function LeadsPage() {
     setQualifying(true)
     const CHUNK = 50 // mesmo limite do qualify-leads-manual (MAX_LEADS_PER_CALL)
     let processed = 0, taggedPromising = 0, taggedWeak = 0, classifiedNeutral = 0, skippedInsufficientData = 0, quotaExhausted = false
+    let quotaErrorReason: string | null = null
     try {
       const { data: { session } } = await supabase.auth.getSession()
       for (let i = 0; i < ids.length; i += CHUNK) {
@@ -1203,13 +1205,13 @@ export default function LeadsPage() {
         taggedWeak += json.tagged_weak ?? 0
         classifiedNeutral += json.classified_neutral ?? 0
         skippedInsufficientData += json.skipped_insufficient_data ?? 0
-        if (json.quota_exhausted) { quotaExhausted = true; break }
+        if (json.quota_exhausted) { quotaExhausted = true; quotaErrorReason = json.quota_error_reason ?? null; break }
       }
     } finally {
       setQualifying(false)
     }
     if (taggedPromising + taggedWeak > 0) invalidateLeads(qc)
-    setQualifyResult({ processed, taggedPromising, taggedWeak, classifiedNeutral, skippedInsufficientData, quotaExhausted, total: ids.length })
+    setQualifyResult({ processed, taggedPromising, taggedWeak, classifiedNeutral, skippedInsufficientData, quotaExhausted, quotaErrorReason, total: ids.length })
   }
 
   // Fase 4.4 — classificar a INTENÇÃO da última resposta de WhatsApp por IA,
@@ -2180,18 +2182,23 @@ export default function LeadsPage() {
                   {validatingWhatsApp ? <CircleNotch size={13} className="animate-spin" /> : <WhatsappLogo size={13} weight="fill" />}
                   {validatingWhatsApp ? 'Validando…' : 'Validar WhatsApp'}
                 </Button>
-                {/* Fase 4.3 — sempre opt-in, sempre mostra consumo antes do clique */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7 text-xs"
-                  disabled={qualifying}
-                  onClick={openQualifyConfirm}
-                  title="Qualifica o perfil dos leads selecionados por IA — consome cota semanal"
-                >
-                  {qualifying ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="fill" />}
-                  {qualifying ? 'Qualificando…' : 'Qualificar por IA'}
-                </Button>
+                {/* Fase 4.3 — sempre opt-in, sempre mostra consumo antes do clique.
+                    Achado urgente (2026-08-03): faltava o gate de plano — org
+                    Básico via o botão e conseguia clicar (o backend bloqueava
+                    a escrita, mas o botão não devia nem existir aqui). */}
+                {org && canUseAiQualify(org.plan) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    disabled={qualifying}
+                    onClick={openQualifyConfirm}
+                    title="Qualifica o perfil dos leads selecionados por IA — consome cota semanal"
+                  >
+                    {qualifying ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="fill" />}
+                    {qualifying ? 'Qualificando…' : 'Qualificar por IA'}
+                  </Button>
+                )}
                 {/* Fase 4.4 — classificar a intenção da última resposta de WhatsApp,
                     complementa a Fase 2.4 (opt-out, grátis) com leitura de intenção */}
                 {(() => {
@@ -2716,7 +2723,9 @@ export default function LeadsPage() {
               {qualifyResult.quotaExhausted && (
                 <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 space-y-2">
                   <p className="text-xs font-semibold">
-                    Cota semanal de IA esgotou após {qualifyResult.processed} de {qualifyResult.total} leads — o restante não foi processado.
+                    {qualifyResult.quotaErrorReason === 'plan_not_allowed'
+                      ? `Seu plano não inclui qualificação por IA — ${qualifyResult.processed} de ${qualifyResult.total} leads processados.`
+                      : `Cota semanal de IA esgotou após ${qualifyResult.processed} de ${qualifyResult.total} leads — o restante não foi processado.`}
                   </p>
                   <div className="flex gap-2">
                     <Button size="sm" onClick={() => { setQualifyResult(null); navigate('/billing?section=ai-quota') }}>
