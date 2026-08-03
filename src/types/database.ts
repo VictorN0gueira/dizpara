@@ -288,6 +288,7 @@ export interface DbCampaign {
   work_hours_start: string | null
   work_hours_end: string | null
   end_at: string | null
+  send_optout_footer: boolean
   sent_today: number
   sent_today_date: string | null
   pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | 'no_engagement' | null
