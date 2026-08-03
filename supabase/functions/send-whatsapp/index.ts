@@ -1419,7 +1419,7 @@ Deno.serve(async (req) => {
           // Interpolação + truncamento extraídos pra _shared/message-vars.ts (Fase 5 da
           // feature de interativas) — mesma lógica, agora compartilhada com o loop
           // single-instance/legacy abaixo em vez de duplicada byte a byte.
-          const body = appendOptOutFooter(interpolateMessageBody(rawBody, isGroupMulti ? null : lead, isGroupMulti, now), isGroupMulti)
+          const body = appendOptOutFooter(interpolateMessageBody(rawBody, isGroupMulti ? null : lead, isGroupMulti, now), isGroupMulti, (campaign as Record<string, unknown>).send_optout_footer !== false)
 
           // "@all" — mentionsEveryOne é campo nativo da Evolution API (DTO Metadata,
           // base de sendText/sendMedia) que marca/notifica todos os participantes
@@ -2292,7 +2292,7 @@ Deno.serve(async (req) => {
       // Interpolação + truncamento extraídos pra _shared/message-vars.ts (Fase 5 da
       // feature de interativas) — mesma lógica do loop multi-instância acima,
       // agora compartilhada em vez de duplicada byte a byte.
-      const body = appendOptOutFooter(interpolateMessageBody(rawBody, isGroupLegacy ? null : lead, isGroupLegacy, now), isGroupLegacy)
+      const body = appendOptOutFooter(interpolateMessageBody(rawBody, isGroupLegacy ? null : lead, isGroupLegacy, now), isGroupLegacy, (campaign as Record<string, unknown>).send_optout_footer !== false)
 
       // "@all" — ver comentário equivalente no modo multi-instância acima.
       const shouldMentionAllLegacy = isGroupLegacy && (campaign as Record<string, unknown>).mention_all_groups === true
