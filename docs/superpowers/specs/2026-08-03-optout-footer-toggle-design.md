@@ -82,6 +82,6 @@ Sem backfill necessário — `DEFAULT true` já cobre todas as linhas existentes
 
 ## Testes
 
-- Unit em `supabase/functions/_shared/message-vars.test.ts` (arquivo já existe, tem testes pra `appendOptOutFooter` no formato de 2 parâmetros — precisam ser atualizados pro novo terceiro parâmetro): `appendOptOutFooter(body, isGroup, shouldSend)` — 4 casos (grupo+true, grupo+false, individual+true, individual+false) confirmando que grupo NUNCA recebe o rodapé independente de `shouldSend`, e individual respeita o flag.
+- Unit em `supabase/functions/_shared/message-vars.test.ts` (arquivo já existe com testes de `interpolateMessageBody`, mas nenhum de `appendOptOutFooter` ainda — precisam ser adicionados do zero, não atualizados): `appendOptOutFooter(body, isGroup, shouldSend)` — 4 casos (grupo+true, grupo+false, individual+true, individual+false) confirmando que grupo NUNCA recebe o rodapé independente de `shouldSend`, e individual respeita o flag.
 - Integração/manual: campanha nova com o toggle desligado enviando uma mensagem real de teste — confirmar que o corpo NÃO tem o rodapé, e que responder "PARAR" na mesma conversa AINDA assim marca `unsubscribed_whatsapp = true` (a parte que não pode quebrar).
 - Verificar que campanhas antigas (antes da migration) continuam mandando o rodapé sem nenhuma ação manual.
