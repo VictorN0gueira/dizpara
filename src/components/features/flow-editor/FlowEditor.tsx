@@ -16,6 +16,7 @@ import '@xyflow/react/dist/style.css'
 import './canvas.css'
 
 import { toast } from 'sonner'
+import { useTheme } from '@/contexts/ThemeContext'
 import { TriggerNode } from './nodes/TriggerNode'
 import { ActionNode } from './nodes/ActionNode'
 import { AiAgentNode } from './nodes/AiAgentNode'
@@ -90,6 +91,7 @@ type Props = {
 }
 
 export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onOpenHistory }: Props) {
+  const { theme } = useTheme()
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(flow.nodes as FlowNode[])
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(flow.edges as FlowEdge[])
   const history = useFlowHistory()
@@ -736,7 +738,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
             }}
             defaultEdgeOptions={{
               type: 'default',
-              style: { strokeWidth: 2, stroke: '#94a3b8' },
+              style: { strokeWidth: 2, stroke: theme === 'dark' ? '#64748b' : '#94a3b8' },
             }}
             connectionLineStyle={{ strokeWidth: 2, stroke: NODE_ACCENT.logic_if }}
           >
@@ -744,7 +746,7 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
               variant={BackgroundVariant.Dots}
               gap={20}
               size={1.5}
-              color="#cbd5e1"
+              color={theme === 'dark' ? '#475569' : '#cbd5e1'}
             />
             <Controls className="!shadow-md !rounded-lg !border !border-slate-200 dark:!border-slate-700 dark:!bg-slate-900" />
             <MiniMap

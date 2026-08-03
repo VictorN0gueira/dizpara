@@ -1253,7 +1253,7 @@ export default function AutomationsPage() {
   // Canvas de edição de fluxo (tela inteira)
   if (editingFlow) {
     return (
-      <div className="fixed inset-0 z-40 bg-white flex flex-col" style={{ top: 0, left: 0 }}>
+      <div className="fixed inset-0 z-40 bg-background flex flex-col" style={{ top: 0, left: 0 }}>
         <FlowEditor
           key={`${editingFlow.id}-${restoreNonce}`}
           flow={editingFlow}
