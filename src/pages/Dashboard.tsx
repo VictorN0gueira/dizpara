@@ -43,7 +43,7 @@ const campaignStatusMap: Record<string, { label: string; color: string }> = {
   agendada: { label: 'Agendada', color: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400' },
   enviando: { label: 'Enviando', color: 'bg-brand-cyan/10 text-brand-cyan' },
   concluida: { label: 'Concluída', color: 'bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-400' },
-  pausada: { label: 'Pausada', color: 'bg-amber-100 text-amber-700' },
+  pausada: { label: 'Pausada', color: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400' },
   erro: { label: 'Erro', color: 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-400' },
 }
 
