@@ -161,7 +161,7 @@ function MobilePipelineColumn({
               <button
                 onClick={() => handleMove(lead, prevStage.status)}
                 disabled={movingLeadId === lead.id}
-                className="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                className="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-muted text-muted-foreground hover:bg-muted/70 transition-colors"
               >
                 ← {prevStage.label}
               </button>
@@ -199,7 +199,7 @@ function MobilePipelineColumn({
 
       <button
         onClick={() => onAddLead(stage.status)}
-        className="w-full border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl py-3 text-sm text-muted-foreground hover:border-brand-cyan hover:text-brand-cyan transition-colors"
+        className="w-full border border-dashed border-border rounded-xl py-3 text-sm text-muted-foreground hover:border-brand-cyan hover:text-brand-cyan transition-colors"
       >
         + Adicionar lead
       </button>
@@ -587,7 +587,7 @@ export default function Pipeline() {
                 onClick={() => setActiveTab(stage.status)}
                 className={cn(
                   'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors flex-shrink-0',
-                  isActive ? 'text-white' : 'bg-zinc-100 dark:bg-zinc-800 text-muted-foreground hover:text-foreground',
+                  isActive ? 'text-white' : 'bg-muted text-muted-foreground hover:text-foreground',
                 )}
                 style={isActive ? { backgroundColor: stage.color } : undefined}
               >
