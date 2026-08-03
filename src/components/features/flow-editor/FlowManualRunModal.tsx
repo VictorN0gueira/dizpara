@@ -165,7 +165,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
             onClick={() => setMode('specific')}
             className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-colors ${
               mode === 'specific'
-                ? 'border-blue-500 bg-blue-50'
+                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30'
                 : 'border-border hover:border-muted-foreground/30'
             }`}
           >
@@ -187,7 +187,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
             onClick={() => { setMode('all'); setSelectedLead(null); setQuery('') }}
             className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-colors ${
               mode === 'all'
-                ? 'border-blue-500 bg-blue-50'
+                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30'
                 : 'border-border hover:border-muted-foreground/30'
             }`}
           >
@@ -209,7 +209,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
         {mode === 'specific' && (
           <div className="mb-5">
             {selectedLead ? (
-              <div className="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 rounded-xl">
+              <div className="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 dark:bg-blue-950/30 dark:border-blue-800 rounded-xl">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">{selectedLead.name}</p>
                   <p className="text-xs text-muted-foreground truncate">
