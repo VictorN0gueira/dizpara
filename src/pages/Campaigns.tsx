@@ -669,7 +669,7 @@ export default function CampaignsPage() {
                   <Link
                     key={c.id}
                     to={`/campaigns/${c.id}`}
-                    className="flex items-start gap-3 px-4 py-3.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors"
+                    className="flex items-start gap-3 px-4 py-3.5 hover:bg-muted/50 transition-colors"
                   >
                     <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${sc.dot}`} />
                     <div className="flex-1 min-w-0">
