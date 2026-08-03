@@ -88,6 +88,7 @@ export const FACTOR_LABELS: Record<string, string> = {
   website_other:    'Tem site',
   has_photo:        'Tem foto de perfil',
   address_complete: 'Endereço completo',
+  has_cnpj:         'CNPJ verificado',
   email_opened:        'Abriu um e-mail',
   email_clicked:        'Clicou em um link do e-mail',
   email_unsubscribed:   'Cancelou inscrição de e-mail',
@@ -108,6 +109,7 @@ export const FACTOR_EMOJI: Record<string, string> = {
   website_br: '🇧🇷', website_other: '🌍',
   has_photo: '📷',
   address_complete: '📍',
+  has_cnpj: '🏢',
   email_opened: '📬', email_clicked: '👆', email_unsubscribed: '🔕',
   whatsapp_replied: '💬', botao_interessado: '🙋',
 }
