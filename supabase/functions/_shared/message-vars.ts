@@ -90,8 +90,8 @@ export function interpolateMessageBody(
 // descarta mensagem de grupo antes de checar qualquer sinal de opt-out).
 const OPT_OUT_FOOTER = '\n\n_Para não receber mais mensagens, responda PARAR._'
 
-export function appendOptOutFooter(body: string, isGroup: boolean): string {
-  return isGroup ? body : `${body}${OPT_OUT_FOOTER}`
+export function appendOptOutFooter(body: string, isGroup: boolean, shouldSend: boolean): string {
+  return (isGroup || !shouldSend) ? body : `${body}${OPT_OUT_FOOTER}`
 }
 
 // Fase 8.9 (Ultimate Code Review, MÉDIO): WhatsApp limita a LEGENDA de mídia

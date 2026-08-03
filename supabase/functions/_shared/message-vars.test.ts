@@ -6,7 +6,7 @@
 // campos ausentes e truncamento.
 
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
-import { interpolateMessageBody, type MessageVarsLead } from './message-vars.ts'
+import { interpolateMessageBody, appendOptOutFooter, type MessageVarsLead } from './message-vars.ts'
 
 const NOW = new Date('2026-07-27T14:05:00-03:00') // sexta-feira, horário de Brasília
 const DATA_STR = '27/07/2026'
@@ -180,4 +180,22 @@ Deno.test('interpolateMessageBody - função é pura: mesma entrada sempre produ
   const r1 = interpolateMessageBody(tpl, LEAD, false, NOW)
   const r2 = interpolateMessageBody(tpl, LEAD, false, NOW)
   assertEquals(r1, r2)
+})
+
+const OPT_OUT_FOOTER_TEXT = '\n\n_Para não receber mais mensagens, responda PARAR._'
+
+Deno.test('appendOptOutFooter - individual + shouldSend=true anexa o rodapé', () => {
+  assertEquals(appendOptOutFooter('Olá!', false, true), `Olá!${OPT_OUT_FOOTER_TEXT}`)
+})
+
+Deno.test('appendOptOutFooter - individual + shouldSend=false NÃO anexa o rodapé', () => {
+  assertEquals(appendOptOutFooter('Olá!', false, false), 'Olá!')
+})
+
+Deno.test('appendOptOutFooter - grupo + shouldSend=true ainda NÃO anexa (grupo nunca recebe)', () => {
+  assertEquals(appendOptOutFooter('Bom dia grupo!', true, true), 'Bom dia grupo!')
+})
+
+Deno.test('appendOptOutFooter - grupo + shouldSend=false NÃO anexa', () => {
+  assertEquals(appendOptOutFooter('Bom dia grupo!', true, false), 'Bom dia grupo!')
 })
