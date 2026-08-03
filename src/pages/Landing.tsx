@@ -206,7 +206,7 @@ const features = [
     icon: ShieldCheck,
     title: 'Multi-empresa seguro',
     description: 'Isolamento por empresa no próprio banco, com Row Level Security protegendo o acesso direto de cada usuário aos dados da sua organização.',
-    color: 'text-brand-navy',
+    color: 'text-brand-navy dark:text-white',
     bg: 'bg-brand-navy/10',
   },
   {
@@ -655,7 +655,7 @@ export default function LandingPage() {
             <div style={{ boxShadow: '0 0 14px rgba(9,192,224,0.4)' }} className="rounded-lg">
               <Logo variant="badge" size={32} />
             </div>
-            <span className="font-extrabold text-lg" style={{ color: '#0A0A93' }}>DizPara</span>
+            <span className="font-extrabold text-lg text-brand-navy dark:text-white">DizPara</span>
           </button>
 
           {/* Nav */}
@@ -805,8 +805,8 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ScrollReveal className="text-center mb-16">
             <span
-              className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
-              style={{ background: 'rgba(10,10,147,0.08)', color: '#0A0A93' }}
+              className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4 text-brand-navy dark:text-white"
+              style={{ background: 'rgba(10,10,147,0.08)' }}
             >
               Poderoso e Intuitivo
             </span>
@@ -866,7 +866,7 @@ export default function LandingPage() {
               >
                 Funcionalidade Exclusiva
               </span>
-              <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground mb-6 leading-snug" style={{ color: '#0A0A93' }}>
+              <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground mb-6 leading-snug">
                 Disparo na palma da sua mão, literalmente.
               </h2>
               <p className="text-muted-foreground text-lg mb-8 leading-relaxed">
@@ -927,12 +927,12 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-14">
             <span
-              className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
-              style={{ background: 'rgba(10,10,147,0.08)', color: '#0A0A93' }}
+              className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4 text-brand-navy dark:text-white"
+              style={{ background: 'rgba(10,10,147,0.08)' }}
             >
               Flexível por design
             </span>
-            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4" style={{ color: '#0A0A93' }}>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4 text-brand-navy dark:text-white">
               Duas campanhas,{' '}
               <span style={{ background: 'linear-gradient(90deg, #008BFE, #09C0E0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
                 dois propósitos distintos.
@@ -1024,8 +1024,8 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ScrollReveal className="text-center mb-16">
             <span
-              className="inline-flex text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
-              style={{ background: 'rgba(188,227,79,0.15)', color: '#5a7a00' }}
+              className="inline-flex text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4 text-[#5a7a00] dark:text-brand-lime"
+              style={{ background: 'rgba(188,227,79,0.15)' }}
             >
               Como funciona
             </span>
@@ -1075,8 +1075,8 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ScrollReveal className="text-center mb-16">
             <span
-              className="inline-flex text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4"
-              style={{ background: 'rgba(188,227,79,0.15)', color: '#5a7a00' }}
+              className="inline-flex text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4 text-[#5a7a00] dark:text-brand-lime"
+              style={{ background: 'rgba(188,227,79,0.15)' }}
             >
               Planos
             </span>
@@ -1440,7 +1440,7 @@ export default function LandingPage() {
                 <div style={{ boxShadow: '0 0 14px rgba(9,192,224,0.3)' }} className="rounded-xl">
                   <Logo variant="badge" size={36} />
                 </div>
-                <span className="font-extrabold text-xl" style={{ color: '#0A0A93' }}>DizPara</span>
+                <span className="font-extrabold text-xl text-brand-navy dark:text-white">DizPara</span>
               </div>
               <p className="text-sm text-muted-foreground mb-4 leading-relaxed">
                 Plataforma de captura de leads e disparo de campanhas por e-mail e WhatsApp.
