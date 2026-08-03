@@ -144,19 +144,19 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
+      <div className="bg-card rounded-2xl shadow-2xl max-w-md w-full p-6">
         {/* Header */}
         <div className="flex items-start justify-between mb-1">
-          <h2 className="text-lg font-semibold text-gray-900">Executar Fluxo</h2>
+          <h2 className="text-lg font-semibold text-foreground">Executar Fluxo</h2>
           <button
             onClick={onClose}
             disabled={isRunning}
-            className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <X size={18} />
           </button>
         </div>
-        <p className="text-sm text-gray-500 mb-5 truncate">{flow.name}</p>
+        <p className="text-sm text-muted-foreground mb-5 truncate">{flow.name}</p>
 
         {/* Mode selector */}
         <div className="space-y-3 mb-5">
@@ -166,20 +166,20 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
             className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-colors ${
               mode === 'specific'
                 ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-200 hover:border-gray-300'
+                : 'border-border hover:border-muted-foreground/30'
             }`}
           >
             <div
               className={`flex-shrink-0 w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                mode === 'specific' ? 'border-blue-500' : 'border-gray-400'
+                mode === 'specific' ? 'border-blue-500' : 'border-muted-foreground/40'
               }`}
             >
               {mode === 'specific' && (
                 <div className="w-2 h-2 rounded-full bg-blue-500" />
               )}
             </div>
-            <User size={16} className="text-gray-500 flex-shrink-0" />
-            <span className="text-sm font-medium text-gray-700">Lead específico</span>
+            <User size={16} className="text-muted-foreground flex-shrink-0" />
+            <span className="text-sm font-medium text-foreground">Lead específico</span>
           </button>
 
           <button
@@ -188,20 +188,20 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
             className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-colors ${
               mode === 'all'
                 ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-200 hover:border-gray-300'
+                : 'border-border hover:border-muted-foreground/30'
             }`}
           >
             <div
               className={`flex-shrink-0 w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                mode === 'all' ? 'border-blue-500' : 'border-gray-400'
+                mode === 'all' ? 'border-blue-500' : 'border-muted-foreground/40'
               }`}
             >
               {mode === 'all' && (
                 <div className="w-2 h-2 rounded-full bg-blue-500" />
               )}
             </div>
-            <Users size={16} className="text-gray-500 flex-shrink-0" />
-            <span className="text-sm font-medium text-gray-700">Todos os leads</span>
+            <Users size={16} className="text-muted-foreground flex-shrink-0" />
+            <span className="text-sm font-medium text-foreground">Todos os leads</span>
           </button>
         </div>
 
@@ -211,21 +211,21 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
             {selectedLead ? (
               <div className="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 rounded-xl">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{selectedLead.name}</p>
-                  <p className="text-xs text-gray-500 truncate">
+                  <p className="text-sm font-medium text-foreground truncate">{selectedLead.name}</p>
+                  <p className="text-xs text-muted-foreground truncate">
                     {selectedLead.email ?? selectedLead.phone ?? '—'}
                   </p>
                 </div>
                 <button
                   onClick={() => { setSelectedLead(null); setQuery('') }}
-                  className="p-1 ml-2 text-gray-400 hover:text-gray-600 flex-shrink-0"
+                  className="p-1 ml-2 text-muted-foreground hover:text-foreground flex-shrink-0"
                 >
                   <X size={14} />
                 </button>
               </div>
             ) : (
               <div className="relative">
-                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">
+                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none">
                   <MagnifyingGlass size={15} />
                 </div>
                 <input
@@ -233,7 +233,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Buscar por nome, e-mail ou telefone…"
-                  className="w-full pl-9 pr-4 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full pl-9 pr-4 py-2.5 text-sm border border-input bg-background rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
                 {isSearching && (
                   <div className="absolute right-3 top-1/2 -translate-y-1/2">
@@ -241,16 +241,16 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
                   </div>
                 )}
                 {results.length > 0 && (
-                  <ul className="absolute z-10 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden max-h-44 overflow-y-auto">
+                  <ul className="absolute z-10 mt-1 w-full bg-popover border border-border rounded-xl shadow-lg overflow-hidden max-h-44 overflow-y-auto">
                     {results.map((lead) => (
                       <li key={lead.id}>
                         <button
                           type="button"
                           onClick={() => { setSelectedLead(lead); setResults([]); setQuery('') }}
-                          className="w-full px-4 py-2.5 text-left hover:bg-gray-50 transition-colors"
+                          className="w-full px-4 py-2.5 text-left hover:bg-muted transition-colors"
                         >
-                          <p className="text-sm font-medium text-gray-900 truncate">{lead.name}</p>
-                          <p className="text-xs text-gray-500 truncate">
+                          <p className="text-sm font-medium text-foreground truncate">{lead.name}</p>
+                          <p className="text-xs text-muted-foreground truncate">
                             {lead.email ?? lead.phone ?? '—'}
                           </p>
                         </button>
@@ -265,30 +265,30 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
 
         {/* Batch warning */}
         {mode === 'all' && (
-          <p className="mb-4 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+          <p className="mb-4 text-sm text-amber-700 bg-amber-50 border border-amber-200 dark:text-amber-300 dark:bg-amber-900/20 dark:border-amber-700/50 rounded-xl px-4 py-3">
             Até 100 leads serão processados em sequência.
           </p>
         )}
 
         {/* Flow validation summary */}
         {isFlowValid ? (
-          <div className="mb-4 flex items-center gap-2 px-3 py-2.5 bg-green-50 border border-green-200 rounded-xl">
-            <CheckCircle size={15} className="text-green-600 flex-shrink-0" />
-            <span className="text-xs font-medium text-green-700">Fluxo validado — pronto para executar</span>
+          <div className="mb-4 flex items-center gap-2 px-3 py-2.5 bg-green-50 border border-green-200 dark:bg-green-950/30 dark:border-green-800 rounded-xl">
+            <CheckCircle size={15} className="text-green-600 dark:text-green-400 flex-shrink-0" />
+            <span className="text-xs font-medium text-green-700 dark:text-green-400">Fluxo validado — pronto para executar</span>
           </div>
         ) : (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 overflow-hidden">
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-red-200">
-              <Warning size={14} className="text-red-600 flex-shrink-0" />
-              <span className="text-xs font-semibold text-red-700">
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/30 overflow-hidden">
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-red-200 dark:border-red-800">
+              <Warning size={14} className="text-red-600 dark:text-red-400 flex-shrink-0" />
+              <span className="text-xs font-semibold text-red-700 dark:text-red-400">
                 {validationIssues.length} problema{validationIssues.length > 1 ? 's' : ''} encontrado{validationIssues.length > 1 ? 's' : ''}
               </span>
             </div>
             <ul className="px-3 py-2 space-y-1.5">
               {validationIssues.map((issue, i) => (
                 <li key={i} className="flex items-start gap-1.5">
-                  <span className="text-red-400 mt-0.5 flex-shrink-0">•</span>
-                  <span className="text-xs text-red-700">
+                  <span className="text-red-400 dark:text-red-500 mt-0.5 flex-shrink-0">•</span>
+                  <span className="text-xs text-red-700 dark:text-red-400">
                     {issue.nodeLabel && issue.nodeId
                       ? <><span className="font-medium">{issue.nodeLabel}:</span> {issue.message}</>
                       : issue.message
