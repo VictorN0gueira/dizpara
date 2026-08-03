@@ -1796,7 +1796,7 @@ export default function LeadsPage() {
                   onClick={() => setShowTagDropdown(v => !v)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
                     tagFilter
-                      ? 'bg-brand-cyan/10 text-brand-cyan border-brand-cyan/30'
+                      ? 'bg-brand-cyan/10 text-brand-cyan border-brand-cyan/30 dark:text-white'
                       : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
                   }`}
                 >
@@ -1843,7 +1843,7 @@ export default function LeadsPage() {
                   onClick={() => setShowFormDropdown(v => !v)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
                     formFilter
-                      ? 'bg-brand-blue/10 text-brand-blue border-brand-blue/30'
+                      ? 'bg-brand-blue/10 text-brand-blue border-brand-blue/30 dark:text-white'
                       : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
                   }`}
                 >
