@@ -215,19 +215,19 @@ export default function Sidebar() {
   return (
     <aside
       className={cn(
-        'relative h-full flex-col bg-white dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-in-out select-none flex-shrink-0',
+        'relative h-full flex-col bg-card border-r border-border transition-all duration-300 ease-in-out select-none flex-shrink-0',
         'hidden md:flex',
         collapsed ? 'w-[56px]' : 'w-[220px]',
       )}
     >
       {/* Logo */}
       <div className={cn(
-        'flex items-center h-[60px] border-b border-zinc-100 dark:border-zinc-800/80 flex-shrink-0',
+        'flex items-center h-[60px] border-b border-border flex-shrink-0',
         collapsed ? 'justify-center px-0' : 'px-5 gap-2.5',
       )}>
         <Logo variant="badge" size={32} className="shadow-sm" />
         {!collapsed && (
-          <span className="font-extrabold text-base text-zinc-900 dark:text-white tracking-tight">
+          <span className="font-extrabold text-base text-foreground tracking-tight">
             DizPara
           </span>
         )}
@@ -250,7 +250,7 @@ export default function Sidebar() {
                 'my-2 mx-1 h-px',
                 isAdminGrp
                   ? 'bg-purple-200 dark:bg-purple-800/50'
-                  : 'bg-zinc-100 dark:bg-zinc-800',
+                  : 'bg-border',
               )} />
             )}
 
@@ -261,10 +261,10 @@ export default function Sidebar() {
                 className={cn(
                   'w-full text-[10px] font-black uppercase tracking-[0.13em] px-2 mb-1',
                   'flex items-center justify-between gap-1 rounded-md py-0.5',
-                  'hover:bg-zinc-100 dark:hover:bg-zinc-800/60 active:opacity-70 transition-colors cursor-pointer',
+                  'hover:bg-muted active:opacity-70 transition-colors cursor-pointer',
                   isAdminGrp
                     ? 'text-purple-500 dark:text-purple-400'
-                    : 'text-zinc-400 dark:text-zinc-500',
+                    : 'text-muted-foreground',
                 )}
               >
                 <span className="flex items-center gap-1">
@@ -274,11 +274,11 @@ export default function Sidebar() {
                 {isGroupCollapsed
                   ? <CaretRight size={10} weight="bold" className={cn(
                       'flex-shrink-0',
-                      isAdminGrp ? 'text-purple-400 dark:text-purple-500' : 'text-zinc-400 dark:text-zinc-500',
+                      isAdminGrp ? 'text-purple-400 dark:text-purple-500' : 'text-muted-foreground',
                     )} />
                   : <CaretDown  size={10} weight="bold" className={cn(
                       'flex-shrink-0',
-                      isAdminGrp ? 'text-purple-400 dark:text-purple-500' : 'text-zinc-400 dark:text-zinc-500',
+                      isAdminGrp ? 'text-purple-400 dark:text-purple-500' : 'text-muted-foreground',
                     )} />
                 }
               </button>
@@ -323,7 +323,7 @@ export default function Sidebar() {
                               : 'bg-brand-navy text-white shadow-sm'
                             : isAdminGrp
                               ? 'text-purple-600/80 dark:text-purple-400/80 hover:bg-purple-500/10 hover:text-purple-600 dark:hover:text-purple-300'
-                              : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100',
+                              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                         )}
                       >
                         <span className={cn('relative flex-shrink-0', !collapsed && 'mr-2.5')}>
@@ -338,12 +338,12 @@ export default function Sidebar() {
                                   ? 'text-amber-400'
                                   : isAdminGrp
                                     ? 'text-purple-500/70 dark:text-purple-400/70 group-hover:text-purple-600 dark:group-hover:text-purple-300'
-                                    : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300',
+                                    : 'text-muted-foreground group-hover:text-foreground',
                             )}
                           />
                           {showWhatsappDot && collapsed && (
                             <span className={cn(
-                              'absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border border-white dark:border-zinc-950',
+                              'absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border border-card',
                               whatsappConnected ? 'bg-green-500' : 'bg-red-400',
                             )} />
                           )}
@@ -378,15 +378,15 @@ export default function Sidebar() {
 
       {/* Usage + Plan */}
       {!collapsed && org && (
-        <div className="px-3 py-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+        <div className="px-3 py-3 border-t border-border space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] text-zinc-400 font-medium">Leads este mês</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-bold">
+            <span className="text-[11px] text-muted-foreground font-medium">Leads este mês</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-bold">
               {planLabels[plan]}
             </span>
           </div>
           <div>
-            <div className="h-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
+            <div className="h-1.5 bg-muted rounded-full overflow-hidden">
               <div
                 className={cn(
                   'h-full rounded-full transition-all',
@@ -395,7 +395,7 @@ export default function Sidebar() {
                 style={{ width: `${Math.min(leadsPercent, 100)}%` }}
               />
             </div>
-            <p className="text-[10px] text-zinc-400 mt-1">
+            <p className="text-[10px] text-muted-foreground mt-1">
               {leadsUsed.toLocaleString('pt-BR')} / {leadsLimit.toLocaleString('pt-BR')} leads
             </p>
           </div>
@@ -407,18 +407,17 @@ export default function Sidebar() {
         <NavLink
           to="/billing"
           className="mx-3 mb-3 flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors border"
-          style={
-            needsPlan
-              ? { background: 'rgba(245,158,11,0.08)', borderColor: 'rgba(245,158,11,0.30)' }
-              : { background: 'rgba(10,10,147,0.05)', borderColor: 'rgba(10,10,147,0.12)' }
-          }
+          style={{
+            background: needsPlan ? 'rgba(245,158,11,0.08)' : 'hsl(var(--muted))',
+            borderColor: needsPlan ? 'rgba(245,158,11,0.30)' : 'hsl(var(--border))',
+          }}
         >
           <Lightning size={14} weight="fill" className={needsPlan ? 'text-amber-500 flex-shrink-0' : 'text-brand-blue flex-shrink-0'} />
           <div className="min-w-0">
             <p className={`text-[11px] font-bold leading-tight ${needsPlan ? 'text-amber-700 dark:text-amber-400' : 'text-brand-navy dark:text-brand-blue'}`}>
               {needsPlan ? 'Assinar agora' : 'Fazer upgrade'}
             </p>
-            <p className="text-[10px] text-zinc-400 leading-tight">
+            <p className="text-[10px] text-muted-foreground leading-tight">
               {needsPlan ? 'Ativar sua conta' : 'WhatsApp + mais leads'}
             </p>
           </div>
@@ -436,7 +435,7 @@ export default function Sidebar() {
           variação de zoom/DPI). */}
       <button
         onClick={() => setCollapsed(!collapsed)}
-        className="absolute -right-[10px] top-[50px] w-[18px] h-[18px] rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shadow-sm z-40"
+        className="absolute -right-[10px] top-[50px] w-[18px] h-[18px] rounded-full bg-card border border-border flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors shadow-sm z-40"
         title={collapsed ? 'Expandir menu' : 'Recolher menu'}
       >
         {collapsed ? <CaretRight size={9} /> : <CaretLeft size={9} />}
