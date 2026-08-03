@@ -967,7 +967,7 @@ export default function CampaignDetailPage() {
         <div className="flex flex-col gap-3 flex-shrink-0 w-full print:hidden">
           {/* Aviso: campanha conflitante usando a mesma conexão */}
           {conflictingCampaigns && conflictingCampaigns.length > 0 && (
-            <div className="flex items-start gap-2 rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
+            <div className="flex items-start gap-2 rounded-lg border border-yellow-200 dark:border-yellow-800/50 bg-yellow-50 dark:bg-yellow-950/30 px-4 py-3 text-sm text-yellow-800 dark:text-yellow-200">
               <WarningCircle className="mt-0.5 shrink-0" size={16} weight="fill" />
               <span>
                 <strong>Atenção:</strong>{' '}
@@ -1774,7 +1774,7 @@ export default function CampaignDetailPage() {
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse flex-shrink-0" />
                 <p className="text-sm font-semibold text-foreground">Enviando em tempo real</p>
-                <Badge variant="secondary" className="text-green-700 bg-green-100 border-green-200 dark:bg-green-900/30 dark:text-green-400 text-[10px] px-1.5 py-0">
+                <Badge variant="secondary" className="text-green-700 bg-green-100 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800 text-[10px] px-1.5 py-0">
                   WhatsApp
                 </Badge>
               </div>
