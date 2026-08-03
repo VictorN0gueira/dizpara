@@ -119,7 +119,7 @@ function UpgradeModal({
 
         {/* Header */}
         <div className="flex flex-col items-center px-6 pt-6 pb-4 text-center">
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-[5px] dark:border-zinc-700 dark:bg-zinc-800">
+          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-[5px]">
             <PlanChip plan={event.from} />
             <ArrowRight size={12} className="text-muted-foreground" />
             <PlanChip plan={event.to} />
