@@ -41,8 +41,8 @@ export function PlanChangeNotification() {
 
   return createPortal(
     isUpgrade
-      ? <UpgradeModal  event={planChangeEvent} onDismiss={dismissPlanChangeEvent} />
-      : <DowngradeCard event={planChangeEvent} onDismiss={dismissPlanChangeEvent} />,
+      ? <UpgradeModal  key={`${planChangeEvent.from}-${planChangeEvent.to}`} event={planChangeEvent} onDismiss={dismissPlanChangeEvent} />
+      : <DowngradeCard key={`${planChangeEvent.from}-${planChangeEvent.to}`} event={planChangeEvent} onDismiss={dismissPlanChangeEvent} />,
     document.body,
   )
 }
@@ -65,7 +65,7 @@ function FeatureDiffList({ diffs, tone }: { diffs: PlanFeatureDiff[]; tone: 'gai
           <div
             key={d.label}
             data-testid="plan-feature-diff-item"
-            className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400"
+            className="flex items-center gap-2 text-xs text-muted-foreground"
           >
             {tone === 'loss' ? (
               <X size={11} weight="bold" className="flex-shrink-0 text-red-500 dark:text-red-400/80" />
@@ -74,7 +74,7 @@ function FeatureDiffList({ diffs, tone }: { diffs: PlanFeatureDiff[]; tone: 'gai
             )}
             <span className="flex-1">{d.label}</span>
             {typeof d.from === 'string' && typeof d.to === 'string' && (
-              <span className="flex-shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">
+              <span className="flex-shrink-0 text-[11px] text-muted-foreground">
                 {d.from} &rarr; {d.to}
               </span>
             )}
@@ -111,7 +111,7 @@ function UpgradeModal({
     >
       <div
         data-testid="plan-change-upgrade-modal"
-        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
+        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Gradiente topo */}
@@ -126,10 +126,10 @@ function UpgradeModal({
           </div>
 
           <CheckCircle size={36} weight="fill" className="mb-2 text-[#09C0E0]" />
-          <h2 className="text-lg font-semibold leading-tight text-zinc-900 dark:text-zinc-50">
+          <h2 className="text-lg font-semibold leading-tight text-foreground">
             Bem-vindo ao plano {PLAN_LABEL[event.to]}!
           </h2>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-sm text-muted-foreground">
             Seu plano foi atualizado. Os limites e recursos abaixo já estão liberados (mensagens interativas de WhatsApp continuam sujeitas aos 10 dias de aquecimento do número, se aplicável).
           </p>
         </div>
@@ -137,7 +137,7 @@ function UpgradeModal({
         {/* Lista de features */}
         {gains.length > 0 && (
           <div className="px-6 pb-2">
-            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
+            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
               O que você ganhou
             </p>
             <FeatureDiffList diffs={gains} tone="gain" />
@@ -154,7 +154,7 @@ function UpgradeModal({
           </button>
           <button
             onClick={onDismiss}
-            className="w-full rounded-xl py-2 text-sm font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50"
+            className="w-full rounded-xl py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             Fechar
           </button>
@@ -163,7 +163,7 @@ function UpgradeModal({
         {/* Botão X */}
         <button
           onClick={onDismiss}
-          className="absolute right-3 top-4 flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+          className="absolute right-3 top-4 flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           aria-label="Fechar"
         >
           <X size={14} />
@@ -186,7 +186,7 @@ function DowngradeCard({
   return (
     <div
       data-testid="plan-change-downgrade-card"
-      className="fixed bottom-5 right-5 z-[9999] w-80 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
+      className="fixed bottom-5 right-5 z-[9999] w-80 overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
     >
       {/* Barra âmbar topo */}
       <div className="h-[3px] w-full bg-gradient-to-r from-amber-700 via-amber-600 to-amber-400" />
@@ -204,15 +204,15 @@ function DowngradeCard({
                 <ArrowRight size={10} className="text-muted-foreground" />
                 <PlanChip plan={event.to} />
               </div>
-              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Plano alterado</p>
-              <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              <p className="text-sm font-semibold text-foreground">Plano alterado</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 {losses.length} recurso{losses.length !== 1 ? 's' : ''} {losses.length !== 1 ? 'foram' : 'foi'} reduzido{losses.length !== 1 ? 's' : ''} ou desativado{losses.length !== 1 ? 's' : ''}
               </p>
             </div>
           </div>
           <button
             onClick={onDismiss}
-            className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+            className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Fechar"
           >
             <X size={12} />
@@ -222,7 +222,7 @@ function DowngradeCard({
         {/* Diferenças */}
         {losses.length > 0 && (
           <div className="mb-4">
-            <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
               O que mudou
             </p>
             <FeatureDiffList diffs={losses} tone="loss" />
@@ -239,7 +239,7 @@ function DowngradeCard({
           </a>
           <button
             onClick={onDismiss}
-            className="flex-1 rounded-xl border border-zinc-200 py-2 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-50"
+            className="flex-1 rounded-xl border border-border py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             Entendido
           </button>
@@ -252,8 +252,8 @@ function DowngradeCard({
 // ─── Chip de plano ────────────────────────────────────────────────────────────
 function PlanChip({ plan }: { plan: Plan }) {
   const styles: Record<Plan, string> = {
-    basico: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
-    inicial: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
+    basico: 'border-zinc-200 bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
+    inicial: 'border-zinc-200 bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
     pro: 'border-cyan-200 bg-cyan-50 text-cyan-600 dark:border-cyan-900 dark:bg-cyan-950/30 dark:text-cyan-400',
     business: 'border-lime-200 bg-lime-50 text-lime-700 dark:border-lime-900 dark:bg-lime-950/30 dark:text-lime-400',
   }
