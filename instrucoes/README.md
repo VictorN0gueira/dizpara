@@ -12,6 +12,8 @@ Pasta **versionada** (vai pro commit) com o passo a passo de operações recorre
 - [`deploy-backend-vps.md`](./deploy-backend-vps.md) — como aplicar uma migration SQL nova ou atualizar uma Edge Function no servidor self-hosted
 - [`stripe.md`](./stripe.md) — como gerenciar chaves, webhook e testar pagamentos da Stripe
 - [`google-places-api.md`](./google-places-api.md) — como criar/gerenciar o projeto no Google Cloud Console, habilitar a Places API (legada e "New") e obter/rotacionar a chave usada pelo Radar/captura de leads
+- [`backup-banco-r2.md`](./backup-banco-r2.md) — como funciona o backup diário do banco (pg_dump → Cloudflare R2) e como restaurar
+- [`diagnostico-cpu-alta-vps.md`](./diagnostico-cpu-alta-vps.md) — como diagnosticar e mitigar CPU alta repentina na VPS (causa recorrente conhecida: vazamento de recursos no `dockerd`)
 
 ## Contexto do projeto
 
