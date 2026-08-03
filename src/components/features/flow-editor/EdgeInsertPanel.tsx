@@ -32,13 +32,13 @@ export function EdgeInsertPanel({ onSelect, onClose }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-[#1a1a2e] border border-slate-700 rounded-2xl shadow-2xl w-[420px] overflow-hidden"
+        className="bg-card dark:bg-[#1a1a2e] border border-border dark:border-slate-700 rounded-2xl shadow-2xl w-[420px] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700/60">
-          <h3 className="text-sm font-semibold text-white">Inserir nó na conexão</h3>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border dark:border-slate-700/60">
+          <h3 className="text-sm font-semibold text-foreground dark:text-white">Inserir nó na conexão</h3>
           <button
-            className="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
+            className="w-7 h-7 rounded-full bg-muted hover:bg-muted/70 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-muted-foreground hover:text-foreground dark:text-slate-400 dark:hover:text-white transition-colors"
             onClick={onClose}
           >
             <X size={14} />
@@ -47,20 +47,20 @@ export function EdgeInsertPanel({ onSelect, onClose }: Props) {
 
         <div className="p-4">
           <div className="relative mb-3">
-            <MagnifyingGlass size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+            <MagnifyingGlass size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground dark:text-slate-500" />
             <input
               autoFocus
               type="text"
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="Buscar node…"
-              className="w-full pl-7 pr-2 py-1.5 text-[11px] rounded-lg border border-slate-700 bg-slate-800 text-slate-200
-                placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-400/40"
+              className="w-full pl-7 pr-2 py-1.5 text-[11px] rounded-lg border border-input dark:border-slate-700 bg-background dark:bg-slate-800 text-foreground dark:text-slate-200
+                placeholder:text-muted-foreground dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-400/40"
             />
           </div>
 
           {nothingFound && (
-            <p className="text-[11px] text-slate-500 text-center py-4">Nenhum node encontrado</p>
+            <p className="text-[11px] text-muted-foreground dark:text-slate-500 text-center py-4">Nenhum node encontrado</p>
           )}
 
           <div className="max-h-[360px] overflow-y-auto space-y-1.5">
@@ -70,17 +70,17 @@ export function EdgeInsertPanel({ onSelect, onClose }: Props) {
               return (
                 <button
                   key={r.resource}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/50
-                    hover:border-slate-500 hover:bg-slate-800 transition-all text-left"
+                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted/60 dark:bg-slate-800/60 border border-border dark:border-slate-700/50
+                    hover:border-muted-foreground/40 dark:hover:border-slate-500 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                   onClick={() => onSelect('action', r.resource)}
                 >
                   <div
-                    className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center bg-slate-900"
+                    className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center bg-background dark:bg-slate-900"
                     style={{ border: `1px solid ${accent}55` }}
                   >
                     <Icon size={15} color={accent} weight="bold" />
                   </div>
-                  <p className="text-[12px] font-medium text-white truncate">{r.label}</p>
+                  <p className="text-[12px] font-medium text-foreground dark:text-white truncate">{r.label}</p>
                 </button>
               )
             })}
@@ -91,34 +91,34 @@ export function EdgeInsertPanel({ onSelect, onClose }: Props) {
               return (
                 <button
                   key={n.type}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/50
-                    hover:border-slate-500 hover:bg-slate-800 transition-all text-left"
+                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted/60 dark:bg-slate-800/60 border border-border dark:border-slate-700/50
+                    hover:border-muted-foreground/40 dark:hover:border-slate-500 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                   onClick={() => onSelect(n.type as FlowNode['type'])}
                 >
                   <div
-                    className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center bg-slate-900"
+                    className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center bg-background dark:bg-slate-900"
                     style={{ border: `1px solid ${accent}55` }}
                   >
                     <Icon size={15} color={accent} weight="bold" />
                   </div>
-                  <p className="text-[12px] font-medium text-white truncate">{n.label}</p>
+                  <p className="text-[12px] font-medium text-foreground dark:text-white truncate">{n.label}</p>
                 </button>
               )
             })}
 
             {showAiAgent && (
               <button
-                className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-slate-800/60 border border-violet-700/40
-                  hover:border-violet-500/60 hover:bg-slate-800 transition-all text-left"
+                className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-muted/60 dark:bg-slate-800/60 border border-violet-300 dark:border-violet-700/40
+                  hover:border-violet-400 dark:hover:border-violet-500/60 hover:bg-muted dark:hover:bg-slate-800 transition-all text-left"
                 onClick={() => onSelect('ai_agent')}
               >
                 <div
-                  className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center bg-slate-900"
+                  className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center bg-background dark:bg-slate-900"
                   style={{ border: `1px solid ${NODE_ACCENT.ai_agent}55` }}
                 >
                   <Robot size={15} color={NODE_ACCENT.ai_agent} weight="bold" />
                 </div>
-                <p className="text-[12px] font-medium text-white truncate">Agente de IA</p>
+                <p className="text-[12px] font-medium text-foreground dark:text-white truncate">Agente de IA</p>
               </button>
             )}
           </div>
