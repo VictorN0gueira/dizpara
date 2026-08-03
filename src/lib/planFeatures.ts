@@ -1,3 +1,5 @@
+import type { Plan } from '@/types/database'
+
 // Fase 5.4 do plano original (destravado 2026-07-30): Landing.tsx e Billing.tsx
 // mantinham DUAS tabelas comparativas de plano separadas (`tableFeatures` e
 // `tableRows`) — mesma estrutura, dados digitados à mão duas vezes. Já tinham
@@ -53,3 +55,20 @@ export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
   { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
   { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
 ]
+
+export interface PlanFeatureDiff {
+  label: string
+  from: PlanFeatureValue
+  to: PlanFeatureValue
+}
+
+/**
+ * Compara duas colunas da PLAN_FEATURE_MATRIX e retorna só as linhas onde
+ * o valor muda entre os dois planos — funciona pra qualquer par, incluindo
+ * pulando tiers (ex.: business -> basico pula inicial e pro).
+ */
+export function diffPlanFeatures(from: Plan, to: Plan): PlanFeatureDiff[] {
+  return PLAN_FEATURE_MATRIX
+    .filter(row => row[from] !== row[to])
+    .map(row => ({ label: row.label, from: row[from], to: row[to] }))
+}
