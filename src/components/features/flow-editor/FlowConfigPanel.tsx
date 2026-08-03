@@ -223,13 +223,13 @@ export function VarChips({ fieldRef, onInsert, vars = LEAD_VARS }: VarChipsProps
       </div>
       {aiVars.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          <span className="text-[10px] text-violet-500 font-medium self-center mr-1">IA:</span>
+          <span className="text-[10px] text-violet-500 dark:text-violet-400 font-medium self-center mr-1">IA:</span>
           {aiVars.map((v) => (
             <button
               key={v.token}
               type="button"
               onClick={() => insert(v.token)}
-              className="px-2 py-0.5 text-xs rounded bg-violet-50 text-violet-700 hover:bg-violet-100 border border-violet-200 transition-colors"
+              className="px-2 py-0.5 text-xs rounded bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/40 border border-violet-200 dark:border-violet-800 transition-colors"
               title={v.label}
             >
               {v.token}
