@@ -1,24 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  MapPin,
-  WhatsappLogo,
-  Sparkle,
-  CalendarBlank,
-  EnvelopeSimple,
-  UsersThree,
-  ChartBar,
   ArrowRight,
   X,
   CheckCircle,
   Warning,
-  Broadcast,
-  Lightning,
-  ChatsCircle,
-  MegaphoneSimple,
 } from '@phosphor-icons/react'
 import { useOrg } from '@/contexts/OrgContext'
 import type { Plan } from '@/types/database'
+import { diffPlanFeatures, type PlanFeatureDiff } from '@/lib/planFeatures'
 
 // ─── Ordem dos planos ─────────────────────────────────────────────────────────
 const PLAN_ORDER: Record<Plan, number> = { basico: -1, inicial: 0, pro: 1, business: 2 }
@@ -27,70 +17,6 @@ const PLAN_LABEL: Record<Plan, string> = {
   inicial: 'Starter',
   pro: 'Pro',
   business: 'Business',
-}
-
-// ─── Features ganhas ao fazer upgrade PARA o plano ───────────────────────────
-const UPGRADE_FEATURES: Record<Plan, { icon: React.ElementType; text: string }[]> = {
-  basico: [],
-  inicial: [
-    { icon: Lightning,      text: '5 Fluxos PLUS — automações visuais' },
-    { icon: WhatsappLogo,   text: '1 conexão WhatsApp incluída' },
-    { icon: MegaphoneSimple, text: '50 campanhas de WhatsApp/mês' },
-    { icon: ChatsCircle,    text: 'Campanhas para grupos de WhatsApp' },
-    { icon: MapPin,         text: '450 leads/mês via Google Maps' },
-    { icon: Broadcast,      text: 'Radar de Oportunidades: 3 monitores' },
-    { icon: EnvelopeSimple, text: '2 contas de e-mail SMTP' },
-    { icon: Sparkle,        text: '100 usos de IA por semana (qualificação automática, transcrição de áudio e gerador de mensagens, cota compartilhada)' },
-    { icon: CalendarBlank,  text: 'Agendamento de campanhas' },
-    { icon: ChartBar,       text: '5 formulários de captura' },
-  ],
-  pro: [
-    { icon: Lightning,      text: '10 Fluxos PLUS — automações visuais' },
-    { icon: MapPin,         text: '1.300 leads/mês via Google Maps' },
-    { icon: Broadcast,      text: 'Radar de Oportunidades: 10 monitores' },
-    { icon: WhatsappLogo,   text: '3 conexões WhatsApp' },
-    { icon: MegaphoneSimple, text: '150 campanhas de WhatsApp/mês' },
-    { icon: ChatsCircle,    text: 'Campanhas para grupos de WhatsApp' },
-    { icon: Sparkle,        text: 'Qualificação automática de leads por IA' },
-    { icon: EnvelopeSimple, text: '5 contas de e-mail SMTP' },
-  ],
-  business: [
-    { icon: Lightning,    text: '25 Fluxos PLUS — automações visuais' },
-    { icon: MapPin,       text: 'Volume customizado de leads' },
-    { icon: Broadcast,    text: 'Radar de Oportunidades ilimitado' },
-    { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
-    { icon: MegaphoneSimple, text: '250 campanhas de WhatsApp/mês' },
-    { icon: ChatsCircle,  text: 'Campanhas para grupos de WhatsApp' },
-    { icon: UsersThree,   text: 'Onboarding dedicado' },
-  ],
-}
-
-// ─── Features perdidas ao fazer downgrade DO plano ───────────────────────────
-const DOWNGRADE_LOST: Record<Plan, { icon: React.ElementType; text: string }[]> = {
-  basico: [
-    { icon: Lightning,    text: 'Fluxos PLUS reduzidos para 1 (excedentes pausados)' },
-  ],
-  inicial: [
-    { icon: Lightning,      text: 'Fluxos PLUS reduzidos para 5 (excedentes pausados)' },
-    { icon: WhatsappLogo,   text: 'Conexão WhatsApp, campanhas de WhatsApp e grupos (removidas)' },
-    { icon: MapPin,         text: 'Reduz para 200 leads/mês' },
-    { icon: Broadcast,      text: 'Radar reduz para 1 monitor' },
-    { icon: EnvelopeSimple, text: 'Reduz para 1 conta de e-mail' },
-    { icon: Sparkle,        text: 'Qualificação automática por IA (removida)' },
-    { icon: CalendarBlank,  text: 'Agendamento de campanhas (removido)' },
-    { icon: Sparkle,        text: 'Gerar mensagens com IA (removido)' },
-    { icon: ChartBar,       text: 'Reduz para 1 formulário de captura' },
-  ],
-  pro: [
-    { icon: MapPin,        text: 'Limite de leads reduzido' },
-    { icon: Broadcast,     text: 'Radar reduz para 3 monitores' },
-    { icon: MegaphoneSimple, text: 'Reduz para 50 campanhas de WhatsApp/mês' },
-  ],
-  business: [
-    { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
-    { icon: MegaphoneSimple, text: 'Reduz para 150 campanhas de WhatsApp/mês' },
-    { icon: UsersThree,   text: 'Onboarding dedicado' },
-  ],
 }
 
 // ─── Componente raiz ──────────────────────────────────────────────────────────
@@ -121,6 +47,53 @@ export function PlanChangeNotification() {
   )
 }
 
+// ─── Lista de diferenças (compartilhada entre upgrade e downgrade) ───────────
+// Achado do brainstorming (2026-08-03): Business→Básico pula 2 tiers e muda
+// 18 linhas da matriz de uma vez — não cabe tudo num card compacto sem
+// estourar a tela. Mostra os 5 primeiros itens (ordem natural da matriz,
+// já priorizada por relevância) + "ver mais" expande o resto com scroll
+// interno.
+function FeatureDiffList({ diffs, tone }: { diffs: PlanFeatureDiff[]; tone: 'gain' | 'loss' }) {
+  const [expanded, setExpanded] = useState(false)
+  const visible = expanded ? diffs : diffs.slice(0, 5)
+  const remaining = diffs.length - 5
+
+  return (
+    <div>
+      <div className={expanded ? 'max-h-[220px] space-y-2 overflow-y-auto pr-1' : 'space-y-2'}>
+        {visible.map((d) => (
+          <div
+            key={d.label}
+            data-testid="plan-feature-diff-item"
+            className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400"
+          >
+            {tone === 'loss' ? (
+              <X size={11} weight="bold" className="flex-shrink-0 text-red-500 dark:text-red-400/80" />
+            ) : (
+              <CheckCircle size={11} weight="fill" className="flex-shrink-0 text-emerald-500 dark:text-emerald-400" />
+            )}
+            <span className="flex-1">{d.label}</span>
+            {typeof d.from === 'string' && typeof d.to === 'string' && (
+              <span className="flex-shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">
+                {d.from} &rarr; {d.to}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      {remaining > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpanded(v => !v)}
+          className="mt-2 text-[11.5px] font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+        >
+          {expanded ? 'Mostrar menos' : `+ ${remaining} recurso${remaining > 1 ? 's' : ''} adicion${remaining > 1 ? 'ais' : 'al'}`}
+        </button>
+      )}
+    </div>
+  )
+}
+
 // ─── Modal de upgrade ─────────────────────────────────────────────────────────
 function UpgradeModal({
   event,
@@ -129,92 +102,45 @@ function UpgradeModal({
   event: { from: Plan; to: Plan }
   onDismiss: () => void
 }) {
-  const features = UPGRADE_FEATURES[event.to]
+  const gains = diffPlanFeatures(event.from, event.to)
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)' }}
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => { if (e.target === e.currentTarget) onDismiss() }}
     >
       <div
         data-testid="plan-change-upgrade-modal"
-        className="relative w-full max-w-md overflow-hidden rounded-2xl"
-        style={{
-          background: 'hsl(240,87%,9%)',
-          border: '1px solid hsla(240,87%,18%,0.8)',
-          boxShadow: '0 25px 50px -12px rgba(0,0,0,0.6), 0 0 32px rgba(0,139,254,0.08)',
-        }}
+        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Gradiente topo */}
-        <div
-          className="h-[3px] w-full"
-          style={{ background: 'linear-gradient(90deg, #0A0A93, #09C0E0, #BCE34F)' }}
-        />
+        <div className="h-[3px] w-full bg-gradient-to-r from-[#0A0A93] via-[#008BFE] to-[#09C0E0]" />
 
         {/* Header */}
         <div className="flex flex-col items-center px-6 pt-6 pb-4 text-center">
-          <div
-            className="mb-4 inline-flex items-center gap-2 rounded-full px-3 py-[5px]"
-            style={{ background: 'hsl(240,87%,14%)', border: '1px solid hsl(240,87%,20%)' }}
-          >
+          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-[5px] dark:border-zinc-700 dark:bg-zinc-800">
             <PlanChip plan={event.from} />
             <ArrowRight size={12} className="text-muted-foreground" />
             <PlanChip plan={event.to} />
           </div>
 
-          <CheckCircle
-            size={36}
-            weight="fill"
-            className="mb-2"
-            style={{ color: '#09C0E0' }}
-          />
-          <h2 className="text-lg font-semibold text-foreground leading-tight">
+          <CheckCircle size={36} weight="fill" className="mb-2 text-[#09C0E0]" />
+          <h2 className="text-lg font-semibold leading-tight text-zinc-900 dark:text-zinc-50">
             Bem-vindo ao plano {PLAN_LABEL[event.to]}!
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
             Seu plano foi atualizado. Os limites e recursos abaixo já estão liberados (mensagens interativas de WhatsApp continuam sujeitas aos 10 dias de aquecimento do número, se aplicável).
           </p>
         </div>
 
         {/* Lista de features */}
-        {features.length > 0 && (
+        {gains.length > 0 && (
           <div className="px-6 pb-2">
-            <p
-              className="mb-3 text-[10px] font-semibold uppercase tracking-widest"
-              style={{ color: 'hsl(220,15%,42%)' }}
-            >
+            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
               O que você ganhou
             </p>
-            <div className="space-y-[10px]">
-              {features.map((f, i) => {
-                const Icon = f.icon
-                return (
-                  <div key={i} data-testid="upgrade-feature-item" className="flex items-center gap-3">
-                    <span
-                      className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg"
-                      style={{ background: 'rgba(9,192,224,0.1)', color: '#09C0E0' }}
-                    >
-                      <Icon size={14} weight="fill" />
-                    </span>
-                    <span className="flex-1 text-sm text-foreground">{f.text}</span>
-                    {i === 0 && (
-                      <span
-                        className="flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                        style={{
-                          background: 'rgba(9,192,224,0.15)',
-                          border: '1px solid rgba(9,192,224,0.3)',
-                          color: '#09C0E0',
-                        }}
-                      >
-                        Novo
-                      </span>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+            <FeatureDiffList diffs={gains} tone="gain" />
           </div>
         )}
 
@@ -222,14 +148,13 @@ function UpgradeModal({
         <div className="flex flex-col gap-2 px-6 py-5">
           <button
             onClick={onDismiss}
-            className="w-full rounded-xl py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 active:opacity-80"
-            style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+            className="w-full rounded-xl bg-gradient-to-br from-[#0A0A93] to-[#008BFE] py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 active:opacity-80"
           >
             Explorar recursos
           </button>
           <button
             onClick={onDismiss}
-            className="w-full rounded-xl py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="w-full rounded-xl py-2 text-sm font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50"
           >
             Fechar
           </button>
@@ -238,7 +163,7 @@ function UpgradeModal({
         {/* Botão X */}
         <button
           onClick={onDismiss}
-          className="absolute right-3 top-4 flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+          className="absolute right-3 top-4 flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
           aria-label="Fechar"
         >
           <X size={14} />
@@ -256,32 +181,21 @@ function DowngradeCard({
   event: { from: Plan; to: Plan }
   onDismiss: () => void
 }) {
-  const lostFeatures = DOWNGRADE_LOST[event.from]
+  const losses = diffPlanFeatures(event.from, event.to)
 
   return (
     <div
       data-testid="plan-change-downgrade-card"
-      className="fixed bottom-5 right-5 z-[9999] w-80 overflow-hidden rounded-2xl"
-      style={{
-        background: 'hsl(240,87%,9%)',
-        border: '1px solid hsla(240,87%,18%,0.8)',
-        boxShadow: '0 20px 40px -8px rgba(0,0,0,0.6), 0 0 24px rgba(0,0,0,0.3)',
-      }}
+      className="fixed bottom-5 right-5 z-[9999] w-80 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
     >
       {/* Barra âmbar topo */}
-      <div
-        className="h-[3px] w-full"
-        style={{ background: 'linear-gradient(90deg, #92400e, #d97706, #fbbf24)' }}
-      />
+      <div className="h-[3px] w-full bg-gradient-to-r from-amber-700 via-amber-600 to-amber-400" />
 
       <div className="p-5">
         {/* Header */}
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <span
-              className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl"
-              style={{ background: 'rgba(217,119,6,0.15)', color: '#d97706' }}
-            >
+            <span className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">
               <Warning size={16} weight="fill" />
             </span>
             <div>
@@ -290,40 +204,28 @@ function DowngradeCard({
                 <ArrowRight size={10} className="text-muted-foreground" />
                 <PlanChip plan={event.to} />
               </div>
-              <p className="text-sm font-semibold text-foreground">Plano alterado</p>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Alguns recursos foram desativados
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Plano alterado</p>
+              <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                {losses.length} recurso{losses.length !== 1 ? 's' : ''} {losses.length !== 1 ? 'foram' : 'foi'} reduzido{losses.length !== 1 ? 's' : ''} ou desativado{losses.length !== 1 ? 's' : ''}
               </p>
             </div>
           </div>
           <button
             onClick={onDismiss}
-            className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+            className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
             aria-label="Fechar"
           >
             <X size={12} />
           </button>
         </div>
 
-        {/* Features perdidas */}
-        {lostFeatures.length > 0 && (
-          <div className="mb-4 space-y-2">
-            <p
-              className="text-[10px] font-semibold uppercase tracking-widest"
-              style={{ color: 'hsl(220,15%,42%)' }}
-            >
-              Recursos desativados
+        {/* Diferenças */}
+        {losses.length > 0 && (
+          <div className="mb-4">
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
+              O que mudou
             </p>
-            {lostFeatures.map((f, i) => {
-              const Icon = f.icon
-              return (
-                <div key={i} data-testid="downgrade-lost-feature" className="flex items-center gap-2.5">
-                  <X size={11} weight="bold" className="flex-shrink-0 text-red-400/70" />
-                  <Icon size={13} weight="fill" className="flex-shrink-0 text-muted-foreground" />
-                  <span className="text-xs text-muted-foreground">{f.text}</span>
-                </div>
-              )
-            })}
+            <FeatureDiffList diffs={losses} tone="loss" />
           </div>
         )}
 
@@ -331,15 +233,13 @@ function DowngradeCard({
         <div className="flex gap-2">
           <a
             href="/billing"
-            className="flex-1 rounded-xl py-2 text-center text-xs font-semibold text-white transition-opacity hover:opacity-90"
-            style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+            className="flex-1 rounded-xl bg-gradient-to-br from-[#0A0A93] to-[#008BFE] py-2 text-center text-xs font-semibold text-white transition-opacity hover:opacity-90"
           >
             Reativar {PLAN_LABEL[event.from]}
           </a>
           <button
             onClick={onDismiss}
-            className="flex-1 rounded-xl py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-            style={{ border: '1px solid hsl(240,87%,20%)' }}
+            className="flex-1 rounded-xl border border-zinc-200 py-2 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-50"
           >
             Entendido
           </button>
@@ -351,34 +251,14 @@ function DowngradeCard({
 
 // ─── Chip de plano ────────────────────────────────────────────────────────────
 function PlanChip({ plan }: { plan: Plan }) {
-  const styles: Record<Plan, { bg: string; color: string; border: string }> = {
-    basico: {
-      bg: 'hsla(240,87%,18%,1)',
-      color: 'hsl(220,15%,55%)',
-      border: 'hsla(240,87%,22%,1)',
-    },
-    inicial: {
-      bg: 'hsla(240,87%,18%,1)',
-      color: 'hsl(220,15%,55%)',
-      border: 'hsla(240,87%,22%,1)',
-    },
-    pro: {
-      bg: 'rgba(9,192,224,0.12)',
-      color: '#09C0E0',
-      border: 'rgba(9,192,224,0.25)',
-    },
-    business: {
-      bg: 'rgba(188,227,79,0.1)',
-      color: '#BCE34F',
-      border: 'rgba(188,227,79,0.25)',
-    },
+  const styles: Record<Plan, string> = {
+    basico: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
+    inicial: 'border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
+    pro: 'border-cyan-200 bg-cyan-50 text-cyan-600 dark:border-cyan-900 dark:bg-cyan-950/30 dark:text-cyan-400',
+    business: 'border-lime-200 bg-lime-50 text-lime-700 dark:border-lime-900 dark:bg-lime-950/30 dark:text-lime-400',
   }
-  const s = styles[plan]
   return (
-    <span
-      className="rounded-full px-2 py-[2px] text-[10px] font-bold uppercase tracking-wider"
-      style={{ background: s.bg, color: s.color, border: `1px solid ${s.border}` }}
-    >
+    <span className={`rounded-full border px-2 py-[2px] text-[10px] font-bold uppercase tracking-wider ${styles[plan]}`}>
       {PLAN_LABEL[plan]}
     </span>
   )
