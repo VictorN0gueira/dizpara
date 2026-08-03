@@ -4,6 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
+    <!-- Aplica a classe `dark` ANTES do React montar, evita flash de tema
+         errado. Espelha computeBootTheme() de src/lib/theme.ts — precisa ser
+         JS puro porque roda antes do bundle carregar. -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('dizpara-theme')
+          var isDark = stored === 'dark' || (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          if (isDark) document.documentElement.classList.add('dark')
+        } catch (e) {}
+      })()
+    </script>
+
     <!-- ── Favicon ─────────────────────────────────────────────── -->
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
