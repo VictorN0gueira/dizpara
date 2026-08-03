@@ -128,6 +128,7 @@ export interface DbProfile {
   accepted_terms_at: string | null
   terms_version: string | null
   permissions: Partial<Record<PermissionKey, boolean>>
+  theme_preference: 'light' | 'dark' | null
   created_at: string
   updated_at: string
 }
