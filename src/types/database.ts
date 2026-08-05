@@ -129,6 +129,7 @@ export interface DbProfile {
   terms_version: string | null
   permissions: Partial<Record<PermissionKey, boolean>>
   theme_preference: 'light' | 'dark' | null
+  email_marketing_opt_in: boolean
   created_at: string
   updated_at: string
 }
