@@ -60,7 +60,15 @@ async function handleUnsubscribe(email: string): Promise<Response> {
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   )
-  await supabase.from('landing_leads').update({ unsubscribed: true }).eq('email', email)
+  try {
+    await supabase.from('landing_leads').update({ unsubscribed: true }).eq('email', email)
+  } catch (err) {
+    // Sem isso, uma exceção aqui escapava do Deno.serve sem os headers de
+    // CORS definidos abaixo, quebrando a chamada do navegador com erro de
+    // CORS em vez de uma resposta tratável.
+    await logError(supabase, { functionName: 'capture-landing-lead', error: err, context: { stage: 'unsubscribe' } })
+    return json({ error: 'Erro ao processar descadastro' }, 500)
+  }
 
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -171,9 +179,15 @@ Deno.serve(async (req) => {
   const clientIp = req.headers.get('cf-connecting-ip')
     ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
     ?? 'unknown'
-  const { data: rateOk } = await supabase.rpc('check_rate_limit', {
+  const { data: rateOk, error: rateErr } = await supabase.rpc('check_rate_limit', {
     p_key: `landing_lead:${clientIp}`, p_max: 10, p_window_seconds: 60,
   })
+  if (rateErr) {
+    // Não bloqueia a captura por uma falha da própria checagem (fail-open
+    // proposital, mesmo padrão de subscribe-blog) — mas loga, senão uma RPC
+    // ausente/quebrada desativaria o rate limit pra sempre, silenciosamente.
+    await logError(supabase, { functionName: 'capture-landing-lead', error: rateErr, context: { stage: 'rate-limit' } })
+  }
   if (rateOk === false) {
     return json({ error: 'Muitas solicitações. Aguarde um minuto e tente novamente.' }, 429)
   }
