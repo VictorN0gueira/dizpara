@@ -21,6 +21,7 @@ Encarregado de Dados (DPO): Victor Nogueira — contato@vnone.com.br`,
 • Dados de faturamento (processados diretamente pelo Stripe — não armazenamos número do cartão)
 • Configurações de SMTP (host, porta, usuário; senha criptografada no Supabase Vault)
 • Conteúdo de campanhas criadas
+• E-mail informado voluntariamente no formulário de contato da página inicial (dizpara.com), para envio de material informativo sobre o produto e newsletter — com opção de descadastro a qualquer momento, disponível em todo e-mail recebido
 
 Dados coletados automaticamente:
 • Endereço IP de acesso
@@ -65,7 +66,7 @@ Seus dados podem ser tratados pelos seguintes subprocessadores:
 • Stripe Inc. (EUA): processamento de pagamentos (certificação PCI DSS nível 1).
 • Google LLC: API de busca de leads (Places API); consulta de dados públicos de CNPJ (publica.cnpj.ws) quando você usa o enriquecimento automático; métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies; o GA4 não armazena o endereço IP completo do visitante por padrão).
 • Registro.br/NIC.br (Brasil): consulta RDAP (WHOIS) do domínio do site do lead, quando você usa o enriquecimento automático de e-mail — busca o contato administrativo/técnico publicamente registrado do domínio.
-• Hostinger (Lituânia/UE): servidor SMTP usado para o envio de e-mails transacionais da própria plataforma (confirmação de conta, convites de equipe, notificações, newsletter do blog) — diferente do SMTP que você mesmo configura para suas campanhas.
+• Hostinger (Lituânia/UE): servidor SMTP usado para o envio de e-mails transacionais da própria plataforma (confirmação de conta, convites de equipe, notificações, newsletter do blog, contato/newsletter da página inicial) — diferente do SMTP que você mesmo configura para suas campanhas.
 • Evolution API: gateway usado para conectar sua conta de WhatsApp e enviar/receber mensagens pela plataforma.
 • Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha (nicho, tom, objetivo), sem dados de leads.
 • OpenAI LLC (EUA): (a) qualificação automática de respostas de WhatsApp via modelo de texto — envia as últimas mensagens da conversa, incluindo nome/telefone quando esses dados aparecem no texto (por exemplo, numa mensagem automática que os cita); (b) transcrição de mensagens de áudio de WhatsApp via Whisper — o áudio enviado pelo lead é transmitido à OpenAI para gerar o texto transcrito; (c) geração de embeddings para a Base de Conhecimento dos agentes de IA, quando você usa esse recurso com a credencial padrão da plataforma.
