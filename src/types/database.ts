@@ -839,6 +839,26 @@ export interface DbPlatformErrorLog {
   resolved_by: string | null
 }
 
+export interface DbPlatformCampaignTemplate {
+  id: string
+  category: 'promocao' | 'novidade' | 'atualizacao' | 'outro'
+  subject: string
+  html_body: string
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DbPlatformCampaignSend {
+  id: string
+  template_id: string
+  sent_by: string | null
+  sent_at: string
+  recipient_count: number
+  success_count: number
+  failure_count: number
+}
+
 // ── TableDef helper ───────────────────────────────────────────────────────────
 
 type TableDef<R, I, U> = {
@@ -1033,6 +1053,16 @@ export interface Database {
         DbPlatformErrorLog,
         Omit<DbPlatformErrorLog, 'id' | 'created_at'>,
         Partial<Omit<DbPlatformErrorLog, 'id' | 'created_at'>>
+      >
+      platform_campaign_templates: TableDef<
+        DbPlatformCampaignTemplate,
+        Omit<DbPlatformCampaignTemplate, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbPlatformCampaignTemplate, 'id' | 'created_at' | 'updated_at'>>
+      >
+      platform_campaign_sends: TableDef<
+        DbPlatformCampaignSend,
+        Omit<DbPlatformCampaignSend, 'id' | 'sent_at'>,
+        Partial<Omit<DbPlatformCampaignSend, 'id' | 'sent_at'>>
       >
     }
     Views: Record<string, never>
