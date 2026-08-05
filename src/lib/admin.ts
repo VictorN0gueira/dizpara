@@ -85,3 +85,45 @@ export async function adminRead<T = unknown>(
 export function formatBRL(cents: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100)
 }
+
+export interface PlatformCampaignSendResult {
+  ok: boolean
+  recipient_count: number
+  success_count: number
+  failure_count: number
+}
+
+export async function getPlatformCampaignAudienceCount(): Promise<number> {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Sessão inválida')
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/send-platform-campaign?count=true`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error ?? 'Erro ao contar audiência')
+  }
+  const data = await res.json()
+  return data.count as number
+}
+
+export async function sendPlatformCampaign(templateId: string): Promise<PlatformCampaignSendResult> {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Sessão inválida')
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/send-platform-campaign`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({ template_id: templateId }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error ?? 'Erro ao enviar campanha')
+  }
+  return res.json()
+}
