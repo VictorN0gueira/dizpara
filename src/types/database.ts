@@ -848,8 +848,8 @@ export interface DbPlatformCampaignTemplate {
   body_text: string
   cta_label: string | null
   cta_url: string | null
-  media_url?: string | null
-  media_type?: string | null
+  media_url: string | null
+  media_type: string | null
   created_by: string | null
   created_at: string
   updated_at: string
