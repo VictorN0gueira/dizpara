@@ -93,11 +93,18 @@ export interface PlatformCampaignSendResult {
   failure_count: number
 }
 
-export async function getPlatformCampaignAudienceCount(): Promise<number> {
+export async function getPlatformCampaignAudienceCount(orgIds?: string[], includeLandingLeads?: boolean): Promise<number> {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Sessão inválida')
 
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/send-platform-campaign?count=true`, {
+  const params = new URLSearchParams({ count: 'true' })
+  // orgIds !== undefined (mesmo []) → modo "orgs específicas": manda o
+  // parâmetro presente. orgIds === undefined → modo "todos": omite, a
+  // Edge Function trata ausência como null (sem restrição).
+  if (orgIds !== undefined) params.set('org_ids', orgIds.join(','))
+  if (includeLandingLeads !== undefined) params.set('include_landing_leads', String(includeLandingLeads))
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/send-platform-campaign?${params.toString()}`, {
     method: 'GET',
     headers: { Authorization: `Bearer ${session.access_token}` },
   })
@@ -109,9 +116,16 @@ export async function getPlatformCampaignAudienceCount(): Promise<number> {
   return data.count as number
 }
 
-export async function sendPlatformCampaign(templateId: string): Promise<PlatformCampaignSendResult> {
+export async function sendPlatformCampaign(templateId: string, orgIds?: string[], includeLandingLeads?: boolean): Promise<PlatformCampaignSendResult> {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Sessão inválida')
+
+  const body: Record<string, unknown> = { template_id: templateId }
+  // Mesma regra da contagem: só inclui a chave se o chamador passou algo
+  // (mesmo array vazio) — omitir a chave por completo é o que sinaliza
+  // "modo todos" pro lado do servidor.
+  if (orgIds !== undefined) body.org_ids = orgIds
+  if (includeLandingLeads !== undefined) body.include_landing_leads = includeLandingLeads
 
   const res = await fetch(`${SUPABASE_URL}/functions/v1/send-platform-campaign`, {
     method: 'POST',
@@ -119,7 +133,7 @@ export async function sendPlatformCampaign(templateId: string): Promise<Platform
       'Content-Type': 'application/json',
       Authorization: `Bearer ${session.access_token}`,
     },
-    body: JSON.stringify({ template_id: templateId }),
+    body: JSON.stringify(body),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
