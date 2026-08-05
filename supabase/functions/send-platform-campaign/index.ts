@@ -211,7 +211,18 @@ Deno.serve(async (req) => {
 
   // ── GET ?count=true — só a contagem da audiência, sem enviar ─────────────
   if (req.method === 'GET') {
-    const { data: audience, error: audErr } = await ctx.adminClient.rpc('platform_campaign_audience')
+    // org_ids ausente da query string → null (sem restrição, "modo todos").
+    // Presente (mesmo string vazia, de um array [] no cliente) → filtra,
+    // inclusive pra zero perfis se nenhum UUID válido sobrar depois do filter.
+    const orgIdsRaw = url.searchParams.get('org_ids')
+    const orgIds = orgIdsRaw === null ? null : orgIdsRaw.split(',').filter(s => isValidUuid(s))
+    const includeLandingLeadsRaw = url.searchParams.get('include_landing_leads')
+    const includeLandingLeads = includeLandingLeadsRaw === null ? true : includeLandingLeadsRaw !== 'false'
+
+    const { data: audience, error: audErr } = await ctx.adminClient.rpc('platform_campaign_audience', {
+      p_org_ids: orgIds,
+      p_include_landing_leads: includeLandingLeads,
+    })
     if (audErr) return jsonResponse({ error: 'Erro ao calcular audiência: ' + audErr.message }, 500, req)
     return jsonResponse({ count: ((audience ?? []) as AudienceRow[]).length }, 200, req)
   }
@@ -219,9 +230,20 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, req)
 
   let templateId: string | undefined
+  let orgIds: string[] | null = null
+  let includeLandingLeads = true
   try {
     const body = await req.json()
     templateId = body?.template_id
+    // Array.isArray true mesmo pra [] — é exatamente o que diferencia
+    // "modo orgs específicas com zero selecionadas" de "chave ausente"
+    // (undefined no cliente, corpo sem essa chave, Array.isArray false).
+    if (Array.isArray(body?.org_ids)) {
+      orgIds = (body.org_ids as unknown[]).filter((v): v is string => isValidUuid(v))
+    }
+    if (typeof body?.include_landing_leads === 'boolean') {
+      includeLandingLeads = body.include_landing_leads
+    }
   } catch {
     return jsonResponse({ error: 'JSON inválido' }, 400, req)
   }
@@ -234,7 +256,10 @@ Deno.serve(async (req) => {
     .single()
   if (templErr || !template) return jsonResponse({ error: 'Template não encontrado' }, 404, req)
 
-  const { data: audienceRaw, error: audErr } = await ctx.adminClient.rpc('platform_campaign_audience')
+  const { data: audienceRaw, error: audErr } = await ctx.adminClient.rpc('platform_campaign_audience', {
+    p_org_ids: orgIds,
+    p_include_landing_leads: includeLandingLeads,
+  })
   if (audErr) return jsonResponse({ error: 'Erro ao calcular audiência: ' + audErr.message }, 500, req)
   const audience = (audienceRaw ?? []) as AudienceRow[]
 
