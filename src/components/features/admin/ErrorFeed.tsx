@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { CircleNotch, Warning, XCircle, Funnel } from '@phosphor-icons/react'
+import { CircleNotch, Warning, XCircle, Funnel, Check, CheckCircle } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { CustomSelect } from '@/components/ui/custom-select'
+import { Button } from '@/components/ui/button'
 
-// Contrato exato de public.platform_error_log (migration 431).
+// Contrato exato de public.platform_error_log (migration 431 + 439).
 interface PlatformErrorLogRow {
   id: string
   function_name: string
@@ -12,6 +13,8 @@ interface PlatformErrorLogRow {
   org_id: string | null
   severity: 'error' | 'warning'
   created_at: string
+  resolved_at: string | null
+  resolved_by: string | null
 }
 
 const FEED_LIMIT = 50
@@ -30,6 +33,8 @@ export function ErrorFeed() {
   const [isError, setIsError] = useState(false)
   const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning'>('all')
   const [functionFilter, setFunctionFilter] = useState<string>('all')
+  const [showResolved, setShowResolved] = useState(false)
+  const [resolvingId, setResolvingId] = useState<string | null>(null)
 
   // Carga inicial — os próximos 50 chegam via Realtime abaixo, sem precisar
   // de refetch/polling (é o que diferencia este feed do resto do painel).
@@ -65,9 +70,32 @@ export function ErrorFeed() {
           setErrors(prev => [payload.new as PlatformErrorLogRow, ...prev].slice(0, FEED_LIMIT))
         },
       )
+      .on(
+        // Reflete ao vivo quando outro admin (em outra aba/sessão) marca um
+        // erro como resolvido — sem isso, cada um só via a própria ação.
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'platform_error_log' },
+        (payload) => {
+          const updated = payload.new as PlatformErrorLogRow
+          setErrors(prev => prev.map(e => e.id === updated.id ? updated : e))
+        },
+      )
       .subscribe()
     return () => { supabase.removeChannel(channel) }
   }, [])
+
+  async function resolveError(id: string) {
+    setResolvingId(id)
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase
+      .from('platform_error_log')
+      .update({ resolved_at: new Date().toISOString(), resolved_by: user?.id ?? null })
+      .eq('id', id)
+    if (!error) {
+      setErrors(prev => prev.map(e => e.id === id ? { ...e, resolved_at: new Date().toISOString(), resolved_by: user?.id ?? null } : e))
+    }
+    setResolvingId(null)
+  }
 
   if (isLoading) {
     return (
@@ -89,8 +117,10 @@ export function ErrorFeed() {
   const functionOptions = [...new Set(errors.map(e => e.function_name))].sort()
   const filtered = errors.filter(e =>
     (severityFilter === 'all' || e.severity === severityFilter) &&
-    (functionFilter === 'all' || e.function_name === functionFilter),
+    (functionFilter === 'all' || e.function_name === functionFilter) &&
+    (showResolved || e.resolved_at === null),
   )
+  const resolvedCount = errors.filter(e => e.resolved_at !== null).length
 
   return (
     <div className="space-y-3">
@@ -117,6 +147,15 @@ export function ErrorFeed() {
           size="sm"
           className="w-52"
         />
+        <Button
+          variant={showResolved ? 'secondary' : 'ghost'}
+          size="sm"
+          className="gap-1.5 text-xs"
+          onClick={() => setShowResolved(v => !v)}
+        >
+          <CheckCircle size={14} />
+          {showResolved ? 'Ocultar resolvidos' : `Mostrar resolvidos${resolvedCount > 0 ? ` (${resolvedCount})` : ''}`}
+        </Button>
       </div>
 
       {filtered.length === 0 ? (
@@ -126,8 +165,10 @@ export function ErrorFeed() {
       ) : (
         <div className="divide-y border rounded-2xl overflow-hidden bg-card">
           {filtered.map(err => (
-            <div key={err.id} className="px-4 py-3 flex items-start gap-3">
-              {err.severity === 'error' ? (
+            <div key={err.id} className={`px-4 py-3 flex items-start gap-3 ${err.resolved_at ? 'opacity-50' : ''}`}>
+              {err.resolved_at ? (
+                <CheckCircle size={16} weight="fill" className="text-green-500 flex-shrink-0 mt-0.5" />
+              ) : err.severity === 'error' ? (
                 <XCircle size={16} weight="fill" className="text-red-500 flex-shrink-0 mt-0.5" />
               ) : (
                 <Warning size={16} weight="fill" className="text-amber-500 flex-shrink-0 mt-0.5" />
@@ -140,6 +181,19 @@ export function ErrorFeed() {
                 <p className="text-sm break-words">{err.error_message}</p>
               </div>
               <span className="text-[11px] text-muted-foreground flex-shrink-0 whitespace-nowrap">{timeAgo(err.created_at)}</span>
+              {!err.resolved_at && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 flex-shrink-0"
+                  disabled={resolvingId === err.id}
+                  onClick={() => resolveError(err.id)}
+                  aria-label="Marcar como resolvido"
+                  title="Marcar como resolvido"
+                >
+                  <Check size={14} />
+                </Button>
+              )}
             </div>
           ))}
         </div>

@@ -825,6 +825,19 @@ export interface DbAiAgentMessage {
   created_at: string
 }
 
+// Migrations 431 + 439
+export interface DbPlatformErrorLog {
+  id: string
+  function_name: string
+  error_message: string
+  error_context: Record<string, unknown> | null
+  org_id: string | null
+  severity: 'error' | 'warning'
+  created_at: string
+  resolved_at: string | null
+  resolved_by: string | null
+}
+
 // ── TableDef helper ───────────────────────────────────────────────────────────
 
 type TableDef<R, I, U> = {
@@ -1014,6 +1027,11 @@ export interface Database {
         DbFlowAutomationRun,
         Omit<DbFlowAutomationRun, 'id' | 'started_at'>,
         Partial<Omit<DbFlowAutomationRun, 'id' | 'started_at'>>
+      >
+      platform_error_log: TableDef<
+        DbPlatformErrorLog,
+        Omit<DbPlatformErrorLog, 'id' | 'created_at'>,
+        Partial<Omit<DbPlatformErrorLog, 'id' | 'created_at'>>
       >
     }
     Views: Record<string, never>
