@@ -38,6 +38,74 @@ const PUBLIC_API_URL = Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.co
 // de send-email.ts (credencial revogada, bloqueio do provedor SMTP).
 const CIRCUIT_BREAKER_THRESHOLD = 5
 
+// Duplicada de propósito de src/lib/campaignTemplateRender.ts (mesmo padrão
+// já usado por appendUnsubscribeFooter neste arquivo) — Deno (Edge Functions)
+// não importa arquivos do frontend Vite. Qualquer mudança aqui precisa ser
+// espelhada lá.
+interface CampaignTemplateContent {
+  title: string
+  badgeText: string | null
+  bodyText: string
+  ctaLabel: string | null
+  ctaUrl: string | null
+}
+
+function escapeHtmlContent(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function applyBoldContent(escaped: string): string {
+  return escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+}
+
+function renderBodyBlockContent(block: string): string {
+  const lines = block.split('\n').map(l => l.trim()).filter(l => l.length > 0)
+  const isList = lines.length > 0 && lines.every(l => l.startsWith('- '))
+  if (isList) {
+    const items = lines.map(l => `<li>${applyBoldContent(escapeHtmlContent(l.slice(2)))}</li>`).join('')
+    return `<ul style="margin:0 0 16px;padding-left:20px;font-size:15px;color:#444;line-height:1.9;">${items}</ul>`
+  }
+  const html = lines.map(l => applyBoldContent(escapeHtmlContent(l))).join('<br>')
+  return `<p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">${html}</p>`
+}
+
+function renderBodyTextContent(bodyText: string): string {
+  const blocks = bodyText.split(/\n\s*\n/).map(b => b.trim()).filter(b => b.length > 0)
+  return blocks.map(renderBodyBlockContent).join('')
+}
+
+function renderCampaignEmailHtml(content: CampaignTemplateContent): string {
+  const badgeHtml = content.badgeText
+    ? `<span style="display:inline-block;background:#BCE34F;color:#0A0A93;font-weight:800;font-size:12px;padding:4px 12px;border-radius:999px;margin-bottom:16px;">${escapeHtmlContent(content.badgeText)}</span>`
+    : ''
+  const ctaHtml = (content.ctaLabel && content.ctaUrl)
+    ? `<a href="${escapeHtmlContent(content.ctaUrl)}" style="display:inline-block;background:linear-gradient(135deg,#0A0A93,#008BFE);color:#fff;text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:700;font-size:14px;">${escapeHtmlContent(content.ctaLabel)}</a>`
+    : ''
+
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f8f9ff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <div style="max-width:480px;margin:40px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.07);">
+    <div style="height:4px;background:linear-gradient(90deg,#0A0A93,#09C0E0,#BCE34F);"></div>
+    <div style="padding:40px 32px;">
+      <h1 style="margin:0 0 6px;font-size:22px;font-weight:800;color:#0A0A93;">DizPara</h1>
+      <p style="margin:0 0 28px;font-size:13px;color:#888;">dizpara.com</p>
+      ${badgeHtml}
+      <h2 style="margin:8px 0 12px;font-size:18px;font-weight:700;color:#111;">${escapeHtmlContent(content.title)}</h2>
+      ${renderBodyTextContent(content.bodyText)}
+      ${ctaHtml}
+    </div>
+  </div>
+</body>
+</html>`
+}
+
 interface AudienceRow { email: string; origin: 'profile' | 'landing_lead'; ref_id: string }
 
 function unsubscribeConfirmationHtml(): string {
@@ -149,7 +217,7 @@ Deno.serve(async (req) => {
 
   const { data: template, error: templErr } = await ctx.adminClient
     .from('platform_campaign_templates')
-    .select('id, subject, html_body')
+    .select('id, subject, title, badge_text, body_text, cta_label, cta_url')
     .eq('id', templateId)
     .single()
   if (templErr || !template) return jsonResponse({ error: 'Template não encontrado' }, 404, req)
@@ -166,7 +234,14 @@ Deno.serve(async (req) => {
     const unsubscribeUrl = recipient.origin === 'profile'
       ? `${PUBLIC_API_URL}/functions/v1/send-platform-campaign?unsubscribe_profile_id=${recipient.ref_id}`
       : `${PUBLIC_API_URL}/functions/v1/capture-landing-lead?unsubscribe=${encodeURIComponent(recipient.email)}`
-    const html = appendUnsubscribeFooter(template.html_body, unsubscribeUrl)
+    const renderedHtml = renderCampaignEmailHtml({
+      title: template.title,
+      badgeText: template.badge_text,
+      bodyText: template.body_text,
+      ctaLabel: template.cta_label,
+      ctaUrl: template.cta_url,
+    })
+    const html = appendUnsubscribeFooter(renderedHtml, unsubscribeUrl)
     try {
       await sendSmtp(recipient.email, template.subject, html, unsubscribeUrl)
       success++
