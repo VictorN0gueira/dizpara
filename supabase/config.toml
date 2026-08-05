@@ -80,6 +80,12 @@ verify_jwt = false
 [functions.subscribe-blog]
 verify_jwt = false
 
+# Captura de contato/newsletter no rodapé da Landing: mesmo padrão do
+# subscribe-blog — formulário público chama sem Authorization. Segurança:
+# honeypot anti-bot + validação de e-mail + MX real do domínio + rate limit por IP.
+[functions.capture-landing-lead]
+verify_jwt = false
+
 # LGPD Art. 18, IV — pública por design: o titular do dado (que pode nunca ter
 # sido cliente de nenhuma org) solicita exclusão sem estar autenticado.
 # Segurança: token de confirmação com TTL de 1h + fluxo GET-confirma/POST-executa.
