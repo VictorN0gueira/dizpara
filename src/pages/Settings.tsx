@@ -594,6 +594,61 @@ function PrivacyConsentSection() {
   )
 }
 
+function EmailPreferencesSection() {
+  const { profile, refetch } = useOrg()
+  const { user } = useAuth()
+  const qc = useQueryClient()
+  const [saving, setSaving] = useState(false)
+
+  const optedIn = profile?.email_marketing_opt_in ?? true
+
+  async function toggle() {
+    if (!user || saving) return
+    setSaving(true)
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ email_marketing_opt_in: !optedIn })
+        .eq('id', user.id)
+      if (error) throw error
+      await refetch()
+      qc.invalidateQueries({ queryKey: ['onboarding-profile', user.id] })
+      toast.success(optedIn ? 'Você não vai mais receber novidades por e-mail.' : 'Pronto, você volta a receber novidades por e-mail!')
+    } catch (err) {
+      toast.error('Erro ao salvar: ' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="bg-card border rounded-2xl overflow-hidden">
+      <div className="px-6 py-4 border-b">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Comunicações por E-mail</p>
+      </div>
+      <div className="px-6">
+        <SettingRow
+          label="Novidades e promoções"
+          description="E-mails ocasionais sobre novidades do DizPara e promoções. Não afeta e-mails da sua conta (confirmação, faturas, alertas de limite) nem as campanhas que você mesmo dispara pros seus leads — isso continua funcionando normalmente."
+        >
+          <div className="flex items-center gap-3 max-w-sm">
+            <span className={[
+              'text-xs font-semibold px-2.5 py-1 rounded-full flex-shrink-0',
+              optedIn ? 'bg-brand-cyan/10 text-brand-cyan' : 'bg-muted text-muted-foreground',
+            ].join(' ')}>
+              {optedIn ? 'Recebendo' : 'Não recebendo'}
+            </span>
+            <Button variant="outline" size="sm" onClick={toggle} disabled={saving}>
+              {saving ? <CircleNotch size={13} className="animate-spin" /> : null}
+              {optedIn ? 'Não quero mais receber' : 'Quero voltar a receber'}
+            </Button>
+          </div>
+        </SettingRow>
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsPage() {
   const { user, signOut } = useAuth()
   const { org, refetch, currentRole } = useOrg()
@@ -1018,6 +1073,9 @@ export default function SettingsPage() {
 
       {/* Privacidade — consentimento de cookies/analytics (visível para todos os membros, é por navegador) */}
       <PrivacyConsentSection />
+
+      {/* Comunicações — preferência de e-mail marketing (visível para todos os membros, é por usuário) */}
+      <EmailPreferencesSection />
 
       {/* Zona de risco — apenas dono */}
       {currentRole === 'owner' && <div className="bg-card border border-destructive/20 rounded-2xl overflow-hidden">
