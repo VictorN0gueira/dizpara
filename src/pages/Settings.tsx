@@ -602,7 +602,7 @@ function EmailPreferencesSection() {
 
   const optedIn = profile?.email_marketing_opt_in ?? true
 
-  async function toggle() {
+  async function toggleEmailOptIn() {
     if (!user || saving) return
     setSaving(true)
     try {
@@ -638,7 +638,7 @@ function EmailPreferencesSection() {
             ].join(' ')}>
               {optedIn ? 'Recebendo' : 'Não recebendo'}
             </span>
-            <Button variant="outline" size="sm" onClick={toggle} disabled={saving}>
+            <Button variant="outline" size="sm" onClick={toggleEmailOptIn} disabled={saving}>
               {saving ? <CircleNotch size={13} className="animate-spin" /> : null}
               {optedIn ? 'Não quero mais receber' : 'Quero voltar a receber'}
             </Button>
