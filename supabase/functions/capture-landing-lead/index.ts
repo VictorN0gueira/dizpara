@@ -200,16 +200,26 @@ Deno.serve(async (req) => {
   // Upsert só com `email` — em conflito, o UPDATE toca apenas a própria coluna
   // de conflito (no-op) e preserva subscribed_newsletter/unsubscribed/source já
   // gravados. Em INSERT novo, os defaults da migration 440 entram em vigor.
-  const { error: dbErr } = await supabase
+  // .select() devolve o valor final de `unsubscribed` (preservado ou default)
+  // pra decidir se manda o e-mail — achado do code review final: sem isso, o
+  // e-mail era reenviado até pra quem já tinha se descadastrado.
+  const { data: leadRow, error: dbErr } = await supabase
     .from('landing_leads')
     .upsert(
       { email },
       { onConflict: 'email', ignoreDuplicates: false },
     )
+    .select('unsubscribed')
+    .single()
 
   if (dbErr) {
     console.error('[capture-landing-lead] db error:', dbErr.message)
     return json({ error: 'Erro interno ao registrar contato' }, 500)
+  }
+
+  if (leadRow?.unsubscribed) {
+    console.log('[capture-landing-lead] e-mail já descadastrado, pulando envio')
+    return json({ ok: true })
   }
 
   if (SMTP_USER && SMTP_PASS) {
