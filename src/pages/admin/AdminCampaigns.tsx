@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  Megaphone, Plus, PencilSimple, Trash, Check, CircleNotch, Users, PaperPlaneTilt,
+  Megaphone, Plus, PencilSimple, Trash, Check, CircleNotch, Users, PaperPlaneTilt, X,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { getPlatformCampaignAudienceCount, sendPlatformCampaign } from '@/lib/admin'
@@ -19,6 +19,22 @@ const CATEGORY_LABELS: Record<DbPlatformCampaignTemplate['category'], string> = 
   novidade: 'Novidade',
   atualizacao: 'Atualização',
   outro: 'Outro',
+}
+
+// Mesmo limite já usado em CampaignCreateModal.tsx pro bucket campaign-media.
+const MAX_MEDIA_SIZE = 50 * 1024 * 1024 // 50 MB
+// TTL de 10 anos, mesma constante já usada em CampaignCreateModal.tsx —
+// sem isso, um anexo enviado há meses pararia de carregar sem renovação.
+const PLATFORM_MEDIA_SIGNED_URL_TTL_SECONDS = 315_360_000
+
+async function signPlatformMediaUrl(path: string): Promise<string> {
+  const { data, error } = await supabase.storage
+    .from('platform-campaign-media')
+    .createSignedUrl(path, PLATFORM_MEDIA_SIGNED_URL_TTL_SECONDS)
+  if (error || !data?.signedUrl) {
+    throw new Error(`Erro ao gerar link do anexo: ${error?.message ?? 'signedUrl ausente'}`)
+  }
+  return data.signedUrl
 }
 
 export default function AdminCampaigns() {
@@ -261,7 +277,10 @@ function TemplateModal({
   const [bodyText, setBodyText] = useState('')
   const [ctaLabel, setCtaLabel] = useState('')
   const [ctaUrl, setCtaUrl] = useState('')
+  const [mediaUrl, setMediaUrl] = useState('')
+  const [mediaFile, setMediaFile] = useState<File | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Sincroniza o form sempre que um template diferente é aberto pra edição —
   // mesmo padrão de UserEditModal (AdminCampaigns.tsx), useEffect keyed no id do
@@ -275,12 +294,16 @@ function TemplateModal({
       setBodyText(template.body_text)
       setCtaLabel(template.cta_label ?? '')
       setCtaUrl(template.cta_url ?? '')
+      setMediaUrl(template.media_url ?? '')
+      setMediaFile(null)
     }
   }, [template?.id])
 
   function reset() {
     setCategory('novidade'); setSubject(''); setTitle('')
     setBadgeText(''); setBodyText(''); setCtaLabel(''); setCtaUrl('')
+    setMediaUrl(''); setMediaFile(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   const previewHtml = renderCampaignEmailHtml({
@@ -300,8 +323,24 @@ function TemplateModal({
       toast.error('Preencha o texto e o link do botão juntos, ou deixe os dois em branco')
       return
     }
+    if (mediaFile && mediaFile.size > MAX_MEDIA_SIZE) {
+      toast.error(`Arquivo muito grande (${(mediaFile.size / 1024 / 1024).toFixed(1)} MB). Máximo: 50 MB.`)
+      return
+    }
     setSubmitting(true)
     try {
+      let finalMediaUrl: string | null = mediaUrl.trim() || null
+      let finalMediaType: string | null = null
+      if (mediaFile) {
+        const ext = mediaFile.name.split('.').pop() ?? 'bin'
+        const path = `${Date.now()}.${ext}`
+        const { error: uploadErr } = await supabase.storage
+          .from('platform-campaign-media')
+          .upload(path, mediaFile, { contentType: mediaFile.type, upsert: false })
+        if (uploadErr) throw new Error(`Erro ao enviar anexo: ${uploadErr.message}`)
+        finalMediaUrl = await signPlatformMediaUrl(path)
+        finalMediaType = mediaFile.type
+      }
       const payload = {
         category,
         subject: subject.trim(),
@@ -310,6 +349,8 @@ function TemplateModal({
         body_text: bodyText,
         cta_label: ctaLabel.trim() || null,
         cta_url: ctaUrl.trim() || null,
+        media_url: finalMediaUrl,
+        media_type: finalMediaType,
       }
       if (isEdit && template) {
         const { error } = await supabase
@@ -392,6 +433,42 @@ function TemplateModal({
                 <label className="text-xs font-semibold">Link do botão</label>
                 <Input value={ctaUrl} onChange={e => setCtaUrl(e.target.value)} placeholder="https://dizpara.com/..." />
               </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Anexo (opcional)</label>
+              <div className="flex gap-2">
+                <Input
+                  value={mediaFile ? mediaFile.name : mediaUrl}
+                  onChange={e => { setMediaUrl(e.target.value); setMediaFile(null) }}
+                  placeholder="Cole um link ou envie um arquivo"
+                  readOnly={!!mediaFile}
+                  className="flex-1"
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={e => {
+                    const file = e.target.files?.[0]
+                    if (file) { setMediaFile(file); setMediaUrl('') }
+                  }}
+                />
+                <Button type="button" variant="outline" onClick={() => fileInputRef.current?.click()}>
+                  Enviar arquivo
+                </Button>
+                {(mediaFile || mediaUrl) && (
+                  <Button
+                    type="button" variant="ghost"
+                    onClick={() => { setMediaFile(null); setMediaUrl(''); if (fileInputRef.current) fileInputRef.current.value = '' }}
+                    title="Remover anexo"
+                  >
+                    <X size={12} />
+                  </Button>
+                )}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Anexado a toda campanha enviada com este template. Não aparece na prévia (anexos não são exibidos no corpo do e-mail).
+              </p>
             </div>
           </div>
           <div className="space-y-1">
