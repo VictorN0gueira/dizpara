@@ -625,12 +625,43 @@ export default function LandingPage() {
   })
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [scrolled, setScrolled] = useState(false)
+  const [leadEmail, setLeadEmail] = useState('')
+  const [leadHp, setLeadHp] = useState('') // honeypot — nunca preenchido por humano
+  const [leadState, setLeadState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
+  const [leadError, setLeadError] = useState('')
 
   useEffect(() => {
     const handler = () => setScrolled(window.scrollY > 24)
     window.addEventListener('scroll', handler, { passive: true })
     return () => window.removeEventListener('scroll', handler)
   }, [])
+
+  async function handleLeadCapture(e: React.FormEvent) {
+    e.preventDefault()
+    if (!leadEmail.trim()) return
+    setLeadState('loading')
+    setLeadError('')
+    try {
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/capture-landing-lead`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          },
+          body: JSON.stringify({ email: leadEmail.trim(), hp: leadHp }),
+        }
+      )
+      const json = await res.json()
+      if (!res.ok || json.error) throw new Error(json.error ?? 'Erro ao enviar')
+      setLeadState('success')
+      setLeadEmail('')
+    } catch (err) {
+      setLeadError(err instanceof Error ? err.message : 'Tente novamente.')
+      setLeadState('error')
+    }
+  }
 
   return (
     <div className="min-h-screen bg-background overflow-x-hidden relative">
@@ -1427,6 +1458,59 @@ export default function LandingPage() {
           </Link>
           <p className="text-white/30 text-sm mt-6">Cancele quando quiser · Sem taxa de setup · Sem fidelidade</p>
         </ScrollReveal>
+      </section>
+
+      {/* ─── CONTATO / NEWSLETTER ─── */}
+      <section className="py-16 bg-background border-t border-border/40">
+        <div className="max-w-lg mx-auto px-4 sm:px-6 text-center">
+          {leadState === 'success' ? (
+            <div className="flex flex-col items-center gap-2">
+              <div className="w-12 h-12 rounded-full flex items-center justify-center mb-2" style={{ background: 'rgba(9,192,224,0.12)' }}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="#09C0E0" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </div>
+              <p className="font-bold text-foreground">Enviamos um e-mail pra você!</p>
+              <p className="text-sm text-muted-foreground">Confira sua caixa de entrada — pode levar alguns minutos.</p>
+            </div>
+          ) : (
+            <>
+              <h3 className="font-extrabold text-lg text-foreground mb-2">Quer saber mais antes de começar?</h3>
+              <p className="text-muted-foreground text-sm mb-5">Deixe seu e-mail e a gente te conta como o DizPara funciona.</p>
+              <form onSubmit={handleLeadCapture} className="flex flex-col sm:flex-row gap-2">
+                {/* Honeypot anti-bot: escondido visualmente, nunca display:none (bots ignoram display:none às vezes, mas preenchem tudo visível ao DOM). */}
+                <input
+                  type="text"
+                  name="empresa_website"
+                  value={leadHp}
+                  onChange={e => setLeadHp(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
+                  aria-hidden="true"
+                />
+                <input
+                  type="email"
+                  value={leadEmail}
+                  onChange={e => setLeadEmail(e.target.value)}
+                  placeholder="seu@email.com"
+                  required
+                  disabled={leadState === 'loading'}
+                  className="flex-1 h-11 px-4 rounded-xl border border-border text-sm outline-none focus:border-cyan-400 transition-colors disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={leadState === 'loading'}
+                  className="h-11 px-5 rounded-xl font-bold text-sm text-white flex-shrink-0 disabled:opacity-60"
+                  style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
+                >
+                  {leadState === 'loading' ? '...' : 'Quero saber mais'}
+                </button>
+              </form>
+              {leadState === 'error' && (
+                <p className="text-xs text-red-500 mt-2">{leadError}</p>
+              )}
+            </>
+          )}
+        </div>
       </section>
 
       {/* ─── FOOTER ─── */}
