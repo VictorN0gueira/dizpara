@@ -182,10 +182,10 @@ function TemplateRow({
   onDelete: () => void
   onSent: () => void
 }) {
-  const { confirm, dialog } = useAlertDialog()
+  const { dialog } = useAlertDialog()
   const [counting, setCounting] = useState(false)
   const [audienceCount, setAudienceCount] = useState<number | null>(null)
-  const [sending, setSending] = useState(false)
+  const [showSendModal, setShowSendModal] = useState(false)
 
   async function checkCount(): Promise<number> {
     setCounting(true)
@@ -199,32 +199,6 @@ function TemplateRow({
     } finally {
       setCounting(false)
     }
-  }
-
-  async function handleSendClick() {
-    let count: number
-    try {
-      count = await checkCount()
-    } catch {
-      return
-    }
-    confirm({
-      title: 'Enviar campanha agora?',
-      description: `"${template.subject}" será enviado para ${count} destinatário${count !== 1 ? 's' : ''} agora mesmo. Esta ação não pode ser desfeita.`,
-      confirmLabel: 'Enviar agora',
-      onConfirm: async () => {
-        setSending(true)
-        try {
-          const result = await sendPlatformCampaign(template.id)
-          toast.success(`Enviado: ${result.success_count}/${result.recipient_count}${result.failure_count > 0 ? ` (${result.failure_count} falha${result.failure_count !== 1 ? 's' : ''})` : ''}`)
-          onSent()
-        } catch (e) {
-          toast.error(e instanceof Error ? e.message : 'Erro ao enviar')
-        } finally {
-          setSending(false)
-        }
-      },
-    })
   }
 
   return (
@@ -252,12 +226,163 @@ function TemplateRow({
         <Button size="sm" variant="outline" onClick={onDelete} title="Excluir template">
           <Trash size={12} />
         </Button>
-        <Button size="sm" onClick={handleSendClick} disabled={sending}>
-          {sending ? <CircleNotch size={12} className="animate-spin" /> : <PaperPlaneTilt size={12} />}
+        <Button size="sm" onClick={() => setShowSendModal(true)}>
+          <PaperPlaneTilt size={12} />
           Enviar agora
         </Button>
       </div>
+      <SendCampaignModal
+        open={showSendModal}
+        template={template}
+        onClose={() => setShowSendModal(false)}
+        onSent={onSent}
+      />
     </div>
+  )
+}
+
+interface OrgLite { id: string; name: string }
+
+function SendCampaignModal({
+  open, template, onClose, onSent,
+}: {
+  open: boolean
+  template: DbPlatformCampaignTemplate
+  onClose: () => void
+  onSent: () => void
+}) {
+  const [mode, setMode] = useState<'todos' | 'orgs'>('todos')
+  const [selectedOrgIds, setSelectedOrgIds] = useState<Set<string>>(new Set())
+  const [includeLandingLeads, setIncludeLandingLeads] = useState(true)
+  const [count, setCount] = useState<number | null>(null)
+  const [counting, setCounting] = useState(false)
+  const [sending, setSending] = useState(false)
+
+  const { data: orgs = [] } = useQuery<OrgLite[]>({
+    queryKey: ['admin-campaign-send-orgs'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('organizations').select('id, name').order('name')
+      if (error) throw error
+      return (data ?? []) as OrgLite[]
+    },
+    enabled: open,
+  })
+
+  // undefined em modo 'todos' (parâmetro omitido, RPC trata como null/sem
+  // restrição); array (mesmo vazio) em modo 'orgs' — o array vazio filtra
+  // de propósito pra zero perfis, nunca deve virar undefined/null aqui.
+  const orgIdsParam = mode === 'orgs' ? Array.from(selectedOrgIds) : undefined
+  const includeLandingParam = mode === 'orgs' ? includeLandingLeads : undefined
+
+  async function refreshCount() {
+    setCounting(true)
+    try {
+      const c = await getPlatformCampaignAudienceCount(orgIdsParam, includeLandingParam)
+      setCount(c)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao contar audiência')
+    } finally {
+      setCounting(false)
+    }
+  }
+
+  useEffect(() => {
+    if (open) refreshCount()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, includeLandingLeads, selectedOrgIds])
+
+  useEffect(() => {
+    if (!open) {
+      setMode('todos')
+      setSelectedOrgIds(new Set())
+      setIncludeLandingLeads(true)
+      setCount(null)
+    }
+  }, [open])
+
+  function toggleOrg(id: string) {
+    setSelectedOrgIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      return next
+    })
+  }
+
+  async function handleConfirm() {
+    setSending(true)
+    try {
+      const result = await sendPlatformCampaign(template.id, orgIdsParam, includeLandingParam)
+      toast.success(`Enviado: ${result.success_count}/${result.recipient_count}${result.failure_count > 0 ? ` (${result.failure_count} falha${result.failure_count !== 1 ? 's' : ''})` : ''}`)
+      onSent()
+      onClose()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao enviar')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const nothingToSend = mode === 'orgs' && selectedOrgIds.size === 0 && !includeLandingLeads
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Enviar campanha agora?</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            &quot;{template.subject}&quot; será enviado agora mesmo. Esta ação não pode ser desfeita.
+          </p>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input type="radio" checked={mode === 'todos'} onChange={() => setMode('todos')} />
+              Enviar pra todos os destinatários
+            </label>
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input type="radio" checked={mode === 'orgs'} onChange={() => setMode('orgs')} />
+              Enviar só pra orgs específicas (teste)
+            </label>
+          </div>
+          {mode === 'orgs' && (
+            <div className="space-y-2 pl-6 border-l-2">
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                {orgs.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhuma organização encontrada.</p>
+                ) : (
+                  orgs.map(o => (
+                    <label key={o.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input type="checkbox" checked={selectedOrgIds.has(o.id)} onChange={() => toggleOrg(o.id)} />
+                      {o.name}
+                    </label>
+                  ))
+                )}
+              </div>
+              <label className="flex items-center gap-2 text-sm cursor-pointer pt-2 border-t">
+                <input
+                  type="checkbox"
+                  checked={includeLandingLeads}
+                  onChange={e => setIncludeLandingLeads(e.target.checked)}
+                />
+                Incluir também leads da Landing
+              </label>
+            </div>
+          )}
+          <p className="text-sm font-semibold">
+            {counting
+              ? <CircleNotch size={14} className="animate-spin inline" />
+              : `${count ?? 0} destinatário${count !== 1 ? 's' : ''}`}
+          </p>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose} disabled={sending}>Cancelar</Button>
+          <Button onClick={handleConfirm} disabled={sending || counting || nothingToSend}>
+            {sending ? <CircleNotch size={14} className="animate-spin" /> : <PaperPlaneTilt size={14} />}
+            Enviar agora
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
