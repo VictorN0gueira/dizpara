@@ -151,7 +151,7 @@ export function AiMessageGenerator({ channel, onUse, onClose }: AiMessageGenerat
         </div>
 
         {/* Form */}
-        <div className="px-6 py-5 space-y-4 overflow-y-auto flex-1 scrollbar-thin">
+        <div className="px-6 py-5 space-y-4 overflow-y-auto flex-1">
 
           {/* Prompt */}
           <div className="space-y-1.5">

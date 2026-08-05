@@ -755,7 +755,7 @@ export default function CalendarPage() {
             )}
 
             {/* Campaign list */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-2 scrollbar-thin">
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {selectedCampaigns.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full py-10 text-center">
                   <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mb-3">

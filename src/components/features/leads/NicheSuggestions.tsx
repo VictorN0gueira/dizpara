@@ -42,7 +42,7 @@ export function NicheSuggestions({
       </button>
 
       {open && (
-        <div className="mt-1.5 p-3 rounded-xl border border-border/60 bg-muted/20 space-y-3 max-h-[220px] overflow-y-auto scrollbar-thin">
+        <div className="mt-1.5 p-3 rounded-xl border border-border/60 bg-muted/20 space-y-3 max-h-[220px] overflow-y-auto">
           {NICHE_CATEGORIES.map(group => {
             const Icon = GROUP_ICON[group.key]
             const visible = group.niches.filter(n => !selected.includes(n.toLowerCase()))

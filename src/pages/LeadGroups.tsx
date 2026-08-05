@@ -214,7 +214,7 @@ export function GroupFormDialog({
           </div>
 
           {/* Conteúdo do formulário */}
-          <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin">
+          <div className="flex-1 overflow-y-auto px-7 py-5">
             <form id="group-form" onSubmit={form.handleSubmit(d => mutation.mutate(d))} className="space-y-5">
               <div className="space-y-1.5">
                 <Label>Nome do grupo *</Label>

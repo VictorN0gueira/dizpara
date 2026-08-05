@@ -645,7 +645,7 @@ function FormResponsesModal({ form, onClose }: { form: DbCaptureForm; onClose: (
         )}
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2 scrollbar-thin">
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
           {isLoading ? (
             <div className="flex justify-center py-10">
               <CircleNotch size={22} className="animate-spin text-muted-foreground/40" />
@@ -1112,7 +1112,7 @@ function FormEditor({ initial, orgSlug, onClose, onSaved }: {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto scrollbar-thin">
+        <div className="flex-1 overflow-y-auto">
 
           {/* ── TAB: Geral ── */}
           {tab === 'config' && (

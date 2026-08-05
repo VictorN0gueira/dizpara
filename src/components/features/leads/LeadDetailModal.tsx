@@ -725,7 +725,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         </div>
 
         {/* Conteúdo */}
-        <div className="flex-1 overflow-y-auto px-6 pb-5 space-y-5 scrollbar-thin">
+        <div className="flex-1 overflow-y-auto px-6 pb-5 space-y-5">
 
           {/* Ações individuais (Fase 4 do plano) — mesmas ações disponíveis
               em massa na lista de Leads, aqui pra 1 lead só. */}

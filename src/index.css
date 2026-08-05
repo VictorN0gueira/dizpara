@@ -199,22 +199,32 @@ input:-webkit-autofill:active {
     animation: progress-shimmer 2s linear infinite;
   }
 
-  .scrollbar-thin {
+  /* Scrollbar customizada global — cobre qualquer elemento com overflow no
+     sistema (app, modais, dropdowns, Landing/Blog), sem depender de nenhuma
+     classe opt-in. Theme-aware via --muted-foreground (funciona igual em
+     claro/escuro). Substitui a antiga .scrollbar-thin (era opt-in, faltava
+     em vários containers — ex. menu retrátil da Sidebar). */
+  * {
     scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted)) transparent;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
   }
 
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 4px;
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
   }
 
-  .scrollbar-thin::-webkit-scrollbar-track {
+  *::-webkit-scrollbar-track {
     background: transparent;
   }
 
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--muted));
-    border-radius: 2px;
+  *::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--muted-foreground) / 0.35);
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.55);
   }
 
   /* Tipografia dos artigos do blog */

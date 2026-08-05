@@ -47,7 +47,7 @@ export function SectorTemplatesModal({
         </div>
 
         {/* Category tabs */}
-        <div className="flex gap-1.5 px-5 py-3 border-b flex-shrink-0 overflow-x-auto scrollbar-thin">
+        <div className="flex gap-1.5 px-5 py-3 border-b flex-shrink-0 overflow-x-auto">
           {categories.map(cat => (
             <button
               key={cat}

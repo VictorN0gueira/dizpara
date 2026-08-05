@@ -1819,7 +1819,7 @@ export function CampaignCreateModal({
           {/* Content area — flex-row when whatsapp preview is active */}
           <div className="flex-1 flex min-h-0">
             {/* Scrollable form content */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-7 py-5 space-y-4 scrollbar-thin">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-7 py-5 space-y-4">
 
               {/* ── Step 0: Canal ── */}
               {step === 0 && (
@@ -2981,7 +2981,7 @@ export function CampaignCreateModal({
                         )}
                       </div>
 
-                      <div className="space-y-1.5 max-h-56 min-h-[120px] overflow-y-auto scrollbar-thin pr-1">
+                      <div className="space-y-1.5 max-h-56 min-h-[120px] overflow-y-auto pr-1">
                         {!leads && (
                           <div className="flex justify-center py-8">
                             <CircleNotch size={22} className="animate-spin text-muted-foreground/40" />
@@ -3132,7 +3132,7 @@ export function CampaignCreateModal({
                         Selecione um ou mais grupos. Todos os leads do grupo serão incluídos como destinatários.
                       </p>
 
-                      <div className="space-y-2 max-h-52 overflow-y-auto scrollbar-thin pr-1">
+                      <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                         {!leadGroups && (
                           <div className="text-center py-8">
                             <CircleNotch size={22} className="mx-auto animate-spin text-muted-foreground/40" />
@@ -3208,7 +3208,7 @@ export function CampaignCreateModal({
                       )}
 
                       {groupsInstanceId && (
-                        <div className="space-y-2 max-h-52 overflow-y-auto scrollbar-thin pr-1">
+                        <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                           {!waGroups && (
                             <div className="text-center py-8">
                               <CircleNotch size={22} className="mx-auto animate-spin text-muted-foreground/40" />
@@ -3980,7 +3980,7 @@ export function CampaignCreateModal({
 
             {/* ── Phone preview panel (step 1 + whatsapp only) — hidden on mobile, shown md+ ── */}
             {showPhonePreview && (
-              <div className="hidden md:flex w-60 flex-shrink-0 border-l overflow-y-auto scrollbar-thin flex-col" style={{ background: 'rgba(0,0,0,0.02)' }}>
+              <div className="hidden md:flex w-60 flex-shrink-0 border-l overflow-y-auto flex-col" style={{ background: 'rgba(0,0,0,0.02)' }}>
                 <WhatsAppPhonePreview
                   body={activeBody}
                   mediaPreviewUrl={mediaPreviewUrl}

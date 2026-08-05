@@ -86,7 +86,7 @@ export default function AppLayout() {
 
         <main className={[
           'flex-1 bg-muted pb-16 md:pb-0 print:pb-0 print:bg-white print:!flex-none print:!h-auto print:!overflow-visible',
-          location.pathname === '/pipeline' ? 'overflow-hidden' : 'overflow-y-auto scrollbar-thin',
+          location.pathname === '/pipeline' ? 'overflow-hidden' : 'overflow-y-auto',
         ].join(' ')}>
           {location.pathname === '/pipeline' ? (
             <div className="h-full">

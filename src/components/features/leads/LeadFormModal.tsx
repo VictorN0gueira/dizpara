@@ -312,7 +312,7 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
           </div>
 
           {/* Content */}
-          <div className="flex-1 overflow-y-auto px-7 py-5 space-y-4 scrollbar-thin">
+          <div className="flex-1 overflow-y-auto px-7 py-5 space-y-4">
 
             {/* ── Step 0: Identidade ── */}
             {step === 0 && (

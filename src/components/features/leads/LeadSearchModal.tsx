@@ -521,7 +521,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
           </div>
 
           {/* Scrollable content */}
-          <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin">
+          <div className="flex-1 overflow-y-auto px-7 py-5">
             <form id="lead-search-form" onSubmit={handleSubmit(onFormSubmit)}>
 
               {/* ── Quota exceeded (bloqueia captura) ── */}
@@ -852,7 +852,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                       </div>
 
                       {/* Corpo com scroll — mostra ~3 entradas, rola o restante */}
-                      <div className="max-h-[156px] overflow-y-auto scrollbar-thin">
+                      <div className="max-h-[156px] overflow-y-auto">
                         {searchHistory.length === 0 ? (
                           <div className="flex items-center gap-2.5 px-3 py-3.5 text-muted-foreground/60">
                             <ClockCounterClockwise size={14} weight="duotone" className="flex-shrink-0" />

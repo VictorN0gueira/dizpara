@@ -313,7 +313,7 @@ export function ActivityLogSection() {
         </div>
       ) : (
         // Scroll interno: max 420px de altura, thead fixo com sticky top-0
-        <div className="overflow-x-auto overflow-y-auto max-h-[420px] scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
+        <div className="overflow-x-auto overflow-y-auto max-h-[420px]">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10">
               <tr className="border-b bg-card">

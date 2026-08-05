@@ -1282,7 +1282,7 @@ export function MessageTemplatesModal({ channel, onSelect, onClose }: MessageTem
             />
           </div>
 
-          <div className="flex gap-1.5 overflow-x-auto scrollbar-thin pb-0.5">
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
             {/* Fase 26.13: categorias de nicho (contador, advogado, personal, ...)
                 só existem como templates 'whatsapp' — no canal e-mail elas
                 apareciam clicáveis e sempre vazias. Esconde qualquer categoria
@@ -1311,7 +1311,7 @@ export function MessageTemplatesModal({ channel, onSelect, onClose }: MessageTem
         </div>
 
         {/* Template list */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2.5 scrollbar-thin">
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2.5">
           {filtered.length === 0 && (
             <div className="text-center py-12 text-muted-foreground">
               <Lightning size={28} className="mx-auto mb-2 opacity-25" />

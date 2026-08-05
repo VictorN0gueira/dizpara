@@ -931,7 +931,7 @@ export default function RadarPage() {
                 <button onClick={() => { setShowForm(false); setEditingMonitor(null) }} aria-label="Fechar" className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"><X size={17} /></button>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-7 py-5 scrollbar-thin space-y-5">
+              <div className="flex-1 overflow-y-auto px-7 py-5 space-y-5">
                 <div className="space-y-1.5">
                   <Label htmlFor="radar-query">Nicho / categoria *</Label>
                   <Input id="radar-query" value={query} onChange={e => setQuery(e.target.value)} placeholder="Ex.: clínica odontológica, salão de beleza" autoFocus />
