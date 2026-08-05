@@ -25,6 +25,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { requireAdmin, AdminAuthError, jsonResponse, corsHeaders, isValidUuid } from '../_shared/admin-auth.ts'
 import { logError } from '../_shared/log-error.ts'
+import { isPublicHttpUrl } from '../_shared/evolution.ts'
 
 const SMTP_HOST  = Deno.env.get('LANDING_SMTP_HOST')     ?? Deno.env.get('SMTP_HOST')     ?? 'smtp.hostinger.com'
 const SMTP_PORT  = parseInt(Deno.env.get('LANDING_SMTP_PORT') ?? Deno.env.get('SMTP_PORT') ?? '465', 10)
@@ -138,7 +139,10 @@ function appendUnsubscribeFooter(html: string, unsubscribeUrl: string): string {
   return html + footer
 }
 
-async function sendSmtp(to: string, subject: string, html: string, unsubscribeUrl: string): Promise<void> {
+async function sendSmtp(
+  to: string, subject: string, html: string, unsubscribeUrl: string,
+  attachment: { buffer: Uint8Array; filename: string; contentType: string } | null,
+): Promise<void> {
   const transporter = nodemailer.createTransport({
     host: SMTP_HOST,
     port: SMTP_PORT,
@@ -148,7 +152,7 @@ async function sendSmtp(to: string, subject: string, html: string, unsubscribeUr
     connectionTimeout: 15000,
     greetingTimeout: 10000,
   })
-  await transporter.sendMail({
+  const mailOptions: Record<string, unknown> = {
     from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
     to,
     subject,
@@ -157,7 +161,15 @@ async function sendSmtp(to: string, subject: string, html: string, unsubscribeUr
       'List-Unsubscribe': `<${unsubscribeUrl}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     },
-  })
+  }
+  if (attachment) {
+    mailOptions.attachments = [{
+      filename: attachment.filename,
+      content: attachment.buffer,
+      contentType: attachment.contentType,
+    }]
+  }
+  await transporter.sendMail(mailOptions)
 }
 
 Deno.serve(async (req) => {
@@ -217,7 +229,7 @@ Deno.serve(async (req) => {
 
   const { data: template, error: templErr } = await ctx.adminClient
     .from('platform_campaign_templates')
-    .select('id, subject, title, badge_text, body_text, cta_label, cta_url')
+    .select('id, subject, title, badge_text, body_text, cta_label, cta_url, media_url, media_type')
     .eq('id', templateId)
     .single()
   if (templErr || !template) return jsonResponse({ error: 'Template não encontrado' }, 404, req)
@@ -225,6 +237,38 @@ Deno.serve(async (req) => {
   const { data: audienceRaw, error: audErr } = await ctx.adminClient.rpc('platform_campaign_audience')
   if (audErr) return jsonResponse({ error: 'Erro ao calcular audiência: ' + audErr.message }, 500, req)
   const audience = (audienceRaw ?? []) as AudienceRow[]
+
+  // Anexo (opcional) — buscado UMA VEZ antes do loop de destinatários, não
+  // por destinatário (seria refazer o mesmo fetch de rede N vezes à toa).
+  // Mesma tolerância de send-email.ts: se a busca falhar por qualquer
+  // motivo, o envio segue sem anexo em vez de travar a campanha inteira.
+  let attachmentBuffer: Uint8Array | null = null
+  let attachmentFilename = 'anexo'
+  let attachmentMime = 'application/octet-stream'
+
+  if (template.media_url) {
+    try {
+      if (!isPublicHttpUrl(template.media_url)) {
+        console.warn('[send-platform-campaign] media_url bloqueado (SSRF ou protocolo inválido):', template.media_url)
+      } else {
+        const res = await fetch(template.media_url, {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(15_000),
+        })
+        if (res.status >= 300 && res.status < 400) {
+          console.error('[send-platform-campaign] media_url retornou redirect — ignorando anexo:', template.media_url)
+        } else if (res.ok) {
+          const arr = await res.arrayBuffer()
+          attachmentBuffer = new Uint8Array(arr)
+          attachmentMime = template.media_type ?? res.headers.get('content-type') ?? 'application/octet-stream'
+          const urlParts = template.media_url.split('/')
+          attachmentFilename = urlParts[urlParts.length - 1].split('?')[0] || 'anexo'
+        }
+      }
+    } catch {
+      // Non-fatal: envia sem anexo
+    }
+  }
 
   let success = 0
   let failure = 0
@@ -243,7 +287,9 @@ Deno.serve(async (req) => {
     })
     const html = appendUnsubscribeFooter(renderedHtml, unsubscribeUrl)
     try {
-      await sendSmtp(recipient.email, template.subject, html, unsubscribeUrl)
+      await sendSmtp(recipient.email, template.subject, html, unsubscribeUrl, attachmentBuffer
+        ? { buffer: attachmentBuffer, filename: attachmentFilename, contentType: attachmentMime }
+        : null)
       success++
       consecFailures = 0
     } catch (err) {
