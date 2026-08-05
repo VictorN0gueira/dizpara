@@ -1473,9 +1473,10 @@ export default function LandingPage() {
             </div>
           ) : (
             <>
-              <h3 className="font-extrabold text-lg text-foreground mb-2">Quer saber mais antes de começar?</h3>
+              <h2 className="font-extrabold text-lg text-foreground mb-2">Quer saber mais antes de começar?</h2>
               <p className="text-muted-foreground text-sm mb-5">Deixe seu e-mail e a gente te conta como o DizPara funciona.</p>
               <form onSubmit={handleLeadCapture} className="flex flex-col sm:flex-row gap-2">
+                <label htmlFor="landing-lead-email" className="sr-only">E-mail</label>
                 {/* Honeypot anti-bot: escondido visualmente, nunca display:none (bots ignoram display:none às vezes, mas preenchem tudo visível ao DOM). */}
                 <input
                   type="text"
@@ -1488,6 +1489,7 @@ export default function LandingPage() {
                   aria-hidden="true"
                 />
                 <input
+                  id="landing-lead-email"
                   type="email"
                   value={leadEmail}
                   onChange={e => setLeadEmail(e.target.value)}
