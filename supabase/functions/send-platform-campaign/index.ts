@@ -1,0 +1,202 @@
+// Edge Function: send-platform-campaign
+// Frente 3 de 3 (templates + envio de campanha pelo superadmin) — ver spec em
+// docs/superpowers/specs/2026-08-05-platform-campaign-templates-design.md.
+//
+// POST { template_id }            → só superadmin (requireAdmin). Monta a
+//                                    audiência (platform_campaign_audience(),
+//                                    via service_role), envia por SMTP
+//                                    Hostinger (mesma credencial de
+//                                    subscribe-blog/capture-landing-lead),
+//                                    registra o resultado em
+//                                    platform_campaign_sends.
+// GET  ?count=true                → só superadmin. Só a contagem, sem enviar.
+// GET  ?unsubscribe_profile_id=<uuid> → público (sem auth), 1-clique, seta
+//                                    profiles.email_marketing_opt_in=false.
+//                                    (origem landing_lead reusa o endpoint já
+//                                    existente em capture-landing-lead.)
+//
+// Fora de escopo (ver spec): agendamento, fila/retry persistente entre
+// invocações — reenviar após uma falha parcial reenvia pra quem já recebeu.
+// Aceitável dado o volume atual pequeno e a natureza manual/pontual do
+// disparo (mesma linha da spec: "sem fila/cron de processamento em segundo
+// plano" até o volume justificar).
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import nodemailer from 'npm:nodemailer'
+import { requireAdmin, AdminAuthError, jsonResponse, corsHeaders, isValidUuid } from '../_shared/admin-auth.ts'
+import { logError } from '../_shared/log-error.ts'
+
+const SMTP_HOST  = Deno.env.get('LANDING_SMTP_HOST')     ?? Deno.env.get('SMTP_HOST')     ?? 'smtp.hostinger.com'
+const SMTP_PORT  = parseInt(Deno.env.get('LANDING_SMTP_PORT') ?? Deno.env.get('SMTP_PORT') ?? '465', 10)
+const SMTP_USER  = Deno.env.get('LANDING_SMTP_USER')     ?? Deno.env.get('SMTP_USER')     ?? ''
+const SMTP_PASS  = Deno.env.get('LANDING_SMTP_PASSWORD') ?? Deno.env.get('SMTP_PASSWORD') ?? ''
+const FROM_EMAIL = Deno.env.get('LANDING_FROM_EMAIL')    ?? 'noreply@vnone.com.br'
+const FROM_NAME  = 'DizPara'
+const PUBLIC_API_URL = Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'
+
+// Falhas reais consecutivas que abortam o envio — mesmo threshold/filosofia
+// de send-email.ts (credencial revogada, bloqueio do provedor SMTP).
+const CIRCUIT_BREAKER_THRESHOLD = 5
+
+interface AudienceRow { email: string; origin: 'profile' | 'landing_lead'; ref_id: string }
+
+function unsubscribeConfirmationHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Descadastro confirmado — DizPara</title>
+<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f1f5f9}.card{background:#fff;border-radius:16px;box-shadow:0 2px 16px rgba(0,0,0,.08);padding:48px 40px;max-width:420px;text-align:center}h1{font-size:1.25rem;color:#0f172a;margin:0 0 12px}p{font-size:.875rem;color:#64748b;line-height:1.6;margin:0}</style>
+</head>
+<body><div class="card">
+<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 20px"><polyline points="20 6 9 17 4 12"/></svg>
+<h1>Descadastro confirmado</h1>
+<p>Você não receberá mais e-mails de novidades/promoções do DizPara neste endereço.</p>
+</div></body></html>`
+}
+
+// LGPD Art. 7º I: todo e-mail de campanha inclui link de descadastro.
+function appendUnsubscribeFooter(html: string, unsubscribeUrl: string): string {
+  const footer = `
+<div style="margin-top:40px;padding-top:20px;border-top:1px solid #e2e8f0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <p style="font-size:13px;color:#64748b;margin:0 0 14px 0;line-height:1.6;">
+    Não quer mais receber nossos e-mails?
+  </p>
+  <a href="${unsubscribeUrl}"
+     style="display:inline-block;background-color:#f1f5f9;color:#475569;text-decoration:none;padding:10px 28px;border-radius:8px;font-size:13px;font-weight:500;border:1px solid #cbd5e1;line-height:1.4;">
+    Descadastrar-me desta lista
+  </a>
+</div>`
+  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, `${footer}</body>`)
+  return html + footer
+}
+
+async function sendSmtp(to: string, subject: string, html: string, unsubscribeUrl: string): Promise<void> {
+  const transporter = nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: SMTP_PORT,
+    secure: SMTP_PORT === 465,
+    requireTLS: SMTP_PORT !== 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    connectionTimeout: 15000,
+    greetingTimeout: 10000,
+  })
+  await transporter.sendMail({
+    from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
+    to,
+    subject,
+    html,
+    headers: {
+      'List-Unsubscribe': `<${unsubscribeUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  })
+}
+
+Deno.serve(async (req) => {
+  const url = new URL(req.url)
+
+  // ── Descadastro de 1 clique (origem profile) — público, sem auth ─────────
+  const unsubProfileId = url.searchParams.get('unsubscribe_profile_id')
+  if (req.method === 'GET' && unsubProfileId) {
+    if (!isValidUuid(unsubProfileId)) {
+      return new Response(JSON.stringify({ error: 'id inválido' }), {
+        status: 400, headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const { error } = await supabase.from('profiles').update({ email_marketing_opt_in: false }).eq('id', unsubProfileId)
+    if (error) {
+      await logError(supabase, { functionName: 'send-platform-campaign', error, context: { stage: 'unsubscribe_profile' } })
+      return new Response(JSON.stringify({ error: 'Erro ao processar descadastro' }), {
+        status: 500, headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    return new Response(unsubscribeConfirmationHtml(), {
+      status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    })
+  }
+
+  const CORS = corsHeaders(req)
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: { ...CORS, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } })
+  }
+
+  let ctx
+  try {
+    ctx = await requireAdmin(req)
+  } catch (e) {
+    if (e instanceof AdminAuthError) return jsonResponse({ error: e.message }, e.status, req)
+    return jsonResponse({ error: 'Erro de autenticação' }, 500, req)
+  }
+
+  // ── GET ?count=true — só a contagem da audiência, sem enviar ─────────────
+  if (req.method === 'GET') {
+    const { data: audience, error: audErr } = await ctx.adminClient.rpc('platform_campaign_audience')
+    if (audErr) return jsonResponse({ error: 'Erro ao calcular audiência: ' + audErr.message }, 500, req)
+    return jsonResponse({ count: ((audience ?? []) as AudienceRow[]).length }, 200, req)
+  }
+
+  if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, req)
+
+  let templateId: string | undefined
+  try {
+    const body = await req.json()
+    templateId = body?.template_id
+  } catch {
+    return jsonResponse({ error: 'JSON inválido' }, 400, req)
+  }
+  if (!isValidUuid(templateId)) return jsonResponse({ error: 'template_id inválido' }, 400, req)
+
+  const { data: template, error: templErr } = await ctx.adminClient
+    .from('platform_campaign_templates')
+    .select('id, subject, html_body')
+    .eq('id', templateId)
+    .single()
+  if (templErr || !template) return jsonResponse({ error: 'Template não encontrado' }, 404, req)
+
+  const { data: audienceRaw, error: audErr } = await ctx.adminClient.rpc('platform_campaign_audience')
+  if (audErr) return jsonResponse({ error: 'Erro ao calcular audiência: ' + audErr.message }, 500, req)
+  const audience = (audienceRaw ?? []) as AudienceRow[]
+
+  let success = 0
+  let failure = 0
+  let consecFailures = 0
+
+  for (const recipient of audience) {
+    const unsubscribeUrl = recipient.origin === 'profile'
+      ? `${PUBLIC_API_URL}/functions/v1/send-platform-campaign?unsubscribe_profile_id=${recipient.ref_id}`
+      : `${PUBLIC_API_URL}/functions/v1/capture-landing-lead?unsubscribe=${encodeURIComponent(recipient.email)}`
+    const html = appendUnsubscribeFooter(template.html_body, unsubscribeUrl)
+    try {
+      await sendSmtp(recipient.email, template.subject, html, unsubscribeUrl)
+      success++
+      consecFailures = 0
+    } catch (err) {
+      failure++
+      consecFailures++
+      await logError(ctx.adminClient, {
+        functionName: 'send-platform-campaign',
+        error: err,
+        context: { template_id: templateId, recipient_email: recipient.email },
+      })
+      if (consecFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+        console.error(`[send-platform-campaign] circuit breaker: ${consecFailures} falhas seguidas — abortando envio`)
+        break
+      }
+    }
+    await new Promise(r => setTimeout(r, 200))
+  }
+
+  const { error: sendLogErr } = await ctx.adminClient.from('platform_campaign_sends').insert({
+    template_id: templateId,
+    sent_by: ctx.adminId,
+    recipient_count: audience.length,
+    success_count: success,
+    failure_count: failure,
+  })
+  if (sendLogErr) console.error('[send-platform-campaign] falha ao registrar platform_campaign_sends:', sendLogErr.message)
+
+  return jsonResponse({
+    ok: true, recipient_count: audience.length, success_count: success, failure_count: failure,
+  }, 200, req)
+})
