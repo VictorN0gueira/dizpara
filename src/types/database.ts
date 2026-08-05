@@ -843,7 +843,11 @@ export interface DbPlatformCampaignTemplate {
   id: string
   category: 'promocao' | 'novidade' | 'atualizacao' | 'outro'
   subject: string
-  html_body: string
+  title: string
+  badge_text: string | null
+  body_text: string
+  cta_label: string | null
+  cta_url: string | null
   created_by: string | null
   created_at: string
   updated_at: string
