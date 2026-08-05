@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import {
   Robot, CalendarBlank, UsersThree, Funnel, FileText,
   PlugsConnected, CreditCard, Gear, SignOut, X, ChatsCircle,
-  Broadcast, Bell, Crown, Buildings, ListChecks, Pulse,
+  Broadcast, Bell, Crown, Buildings, ListChecks, Pulse, Megaphone,
 } from '@phosphor-icons/react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOrg } from '@/contexts/OrgContext'
@@ -44,6 +44,7 @@ const adminItems: Array<{ label: string; href: string; icon: React.ElementType }
   { label: 'Usuários', href: '/admin/users', icon: UsersThree },
   { label: 'Auditoria', href: '/admin/audit', icon: ListChecks },
   { label: 'Sistema', href: '/admin/sistema', icon: Pulse },
+  { label: 'Campanhas', href: '/admin/campanhas', icon: Megaphone },
 ]
 
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {

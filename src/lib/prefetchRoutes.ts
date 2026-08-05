@@ -32,6 +32,7 @@ const routeImporters: Record<string, () => Promise<unknown>> = {
   '/admin/orgs': () => import('@/pages/admin/AdminOrgs'),
   '/admin/users': () => import('@/pages/admin/AdminUsers'),
   '/admin/audit': () => import('@/pages/admin/AdminAudit'),
+  '/admin/campanhas': () => import('@/pages/admin/AdminCampaigns'),
 }
 
 const prefetched = new Set<string>()
