@@ -137,3 +137,109 @@ export async function reconcileConnectedInstances(
     disconnected: stale.map((i) => ({ instance_id: i.id, instance_name: i.instance_name })),
   }
 }
+
+// ─── Prune de instâncias fantasma ──────────────────────────────────────────
+// Achado real (superadmin, 2026-08-05): uma instância apagada diretamente na
+// Evolution API (fora do fluxo "Excluir" do app) nunca é limpa do banco —
+// reconcileConnectedInstances (acima) só olha linhas 'connected' e nunca
+// deleta nada. Isso deixava o painel do superadmin (admin_whatsapp_health,
+// migration 431) mostrando conexões mortas pra sempre, e abria uma janela
+// em que uma instância ainda 'connected' localmente (mas já apagada na
+// Evolution) podia ser selecionada numa campanha nova.
+//
+// Só considera instâncias 'disconnected'/'error' — nunca 'connected' (essas
+// primeiro precisam passar por reconcileConnectedInstances nesta mesma
+// checagem periódica) nem 'qr_pending' (instância recém-criada, aguardando
+// o primeiro QR — pode legitimamente ainda não aparecer no fetchInstances
+// da Evolution por uma race de poucos segundos).
+
+export interface DbInstanceForPrune {
+  id: string
+  org_id: string
+  instance_name: string
+  evolution_not_found_since: string | null
+}
+
+// Pura — separada pra ser testável sem mocks de rede/DB (deno test).
+export function partitionByEvoPresence(
+  dbInstances: DbInstanceForPrune[],
+  evoList: EvoBulkInstance[],
+): { present: DbInstanceForPrune[]; missing: DbInstanceForPrune[] } {
+  const namesInEvo = new Set(evoList.map((item) => item.name).filter((n): n is string => !!n))
+  return {
+    present: dbInstances.filter((inst) => namesInEvo.has(inst.instance_name)),
+    missing: dbInstances.filter((inst) => !namesInEvo.has(inst.instance_name)),
+  }
+}
+
+// Debounce: só apaga depois de confirmada ausente por 2 checagens seguidas
+// do cron de 10min (353_wa_connection_reconcile_cron.sql) — evita apagar por
+// engano numa falha transitória da Evolution.
+const GHOST_CONFIRM_MS = 15 * 60 * 1000
+
+export interface PruneResult {
+  checked: number
+  markedMissing: Array<{ instance_id: string; instance_name: string }>
+  deleted: Array<{ instance_id: string; instance_name: string }>
+  restoredFromMissing: Array<{ instance_id: string; instance_name: string }>
+}
+
+export async function pruneGhostInstances(
+  supabase: SupabaseLike,
+  evoUrl: string,
+  evoKey: string,
+): Promise<PruneResult> {
+  const empty: PruneResult = { checked: 0, markedMissing: [], deleted: [], restoredFromMissing: [] }
+
+  const { data: rows, error } = await supabase
+    .from('whatsapp_instances')
+    .select('id, org_id, instance_name, evolution_not_found_since')
+    .in('status', ['disconnected', 'error'])
+  if (error) throw error
+  const instances = (rows ?? []) as DbInstanceForPrune[]
+  if (instances.length === 0) return empty
+
+  const res = await fetch(`${evoUrl}/instance/fetchInstances`, { headers: { apikey: evoKey } })
+  if (!res.ok) {
+    console.error(`[wa-connection-check] Evolution respondeu ${res.status} — pulando prune de fantasmas`)
+    return { ...empty, checked: instances.length }
+  }
+  const json = await res.json().catch(() => [])
+  const list: EvoBulkInstance[] = Array.isArray(json) ? json : []
+
+  const { present, missing } = partitionByEvoPresence(instances, list)
+
+  const restoredFromMissing: PruneResult['restoredFromMissing'] = []
+  for (const inst of present) {
+    if (inst.evolution_not_found_since === null) continue
+    await supabase.from('whatsapp_instances').update({ evolution_not_found_since: null }).eq('id', inst.id)
+    restoredFromMissing.push({ instance_id: inst.id, instance_name: inst.instance_name })
+  }
+
+  const markedMissing: PruneResult['markedMissing'] = []
+  const deleted: PruneResult['deleted'] = []
+  const now = Date.now()
+  for (const inst of missing) {
+    if (inst.evolution_not_found_since === null) {
+      await supabase.from('whatsapp_instances').update({ evolution_not_found_since: new Date().toISOString() }).eq('id', inst.id)
+      markedMissing.push({ instance_id: inst.id, instance_name: inst.instance_name })
+      continue
+    }
+    const elapsed = now - new Date(inst.evolution_not_found_since).getTime()
+    if (elapsed < GHOST_CONFIRM_MS) continue
+
+    // Mesma ordem segura do 'delete' em manage-whatsapp-instance/index.ts:
+    // apaga do banco primeiro — se o FK RESTRICT (campanhas/histórico) barrar,
+    // a linha simplesmente continua existindo (não é um erro a tratar aqui,
+    // é o comportamento correto pra preservar histórico real). Evolution nem
+    // precisa ser chamada: a instância já está confirmadamente ausente lá.
+    const { error: delErr } = await supabase.from('whatsapp_instances').delete().eq('id', inst.id)
+    if (delErr) {
+      if (delErr.code === '23503') continue
+      throw new Error(delErr.message)
+    }
+    deleted.push({ instance_id: inst.id, instance_name: inst.instance_name })
+  }
+
+  return { checked: instances.length, markedMissing, deleted, restoredFromMissing }
+}

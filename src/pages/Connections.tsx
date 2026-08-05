@@ -29,6 +29,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
+import { invalidateWhatsappInstances } from '@/lib/invalidate'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -977,7 +978,7 @@ function WhatsAppSection() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => callManage('delete', id),
     onSuccess: (_, id) => {
-      qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+      invalidateWhatsappInstances(qc)
       toast.success('Número removido com sucesso')
       // Fecha o painel de QR e para o polling se pertenciam à instância removida
       setQrState(prev => {
@@ -997,7 +998,7 @@ function WhatsAppSection() {
   const logoutMutation = useMutation({
     mutationFn: (id: string) => callManage('logout', id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+      invalidateWhatsappInstances(qc)
       toast.success('WhatsApp desconectado com sucesso')
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao desconectar'),
@@ -1006,7 +1007,7 @@ function WhatsAppSection() {
   const restartMutation = useMutation({
     mutationFn: (id: string) => callManage('restart', id),
     onSuccess: (data: { deleted?: boolean }) => {
-      qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+      invalidateWhatsappInstances(qc)
       if (data?.deleted) {
         toast.info('Instância removida — não existia mais na Evolution API.')
       } else {
@@ -1046,7 +1047,7 @@ function WhatsAppSection() {
         qr_base64: result.qr_base64,
         qr_code: result.qr_code,
       })
-      qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+      invalidateWhatsappInstances(qc)
       reset()
       setShowForm(false)
       startPolling(result.instance_id)
@@ -1064,7 +1065,7 @@ function WhatsAppSection() {
         qr_base64: result.qr_base64,
         qr_code: result.qr_code,
       })
-      qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+      invalidateWhatsappInstances(qc)
       startPolling(id)
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Erro ao reconectar')
@@ -1077,7 +1078,7 @@ function WhatsAppSection() {
     setWebhookRegisteringId(id)
     try {
       const result = await callEdge('check-whatsapp-status', { instance_id: id, force_register: true })
-      qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+      invalidateWhatsappInstances(qc)
       if (!silent) {
         if (result?.webhook_registered === false) {
           toast.error('Não foi possível conectar o número. Verifique as credenciais da instância.')
@@ -1115,7 +1116,7 @@ function WhatsAppSection() {
           pollingIntervalRef.current = null
           setQrState(null)
           toast.success('WhatsApp conectado com sucesso!')
-          qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+          invalidateWhatsappInstances(qc)
           // Auto-registra webhook silenciosamente ao conectar
           reactivateWebhook(instanceId, true)
         }

@@ -492,8 +492,13 @@ export function CampaignCreateModal({
     enabled: !!org?.id,
   })
 
+  // Chave própria (NÃO 'whatsapp-instances') — essa query filtra por status='connected',
+  // enquanto Connections.tsx/WhatsAppGroups.tsx buscam todas as instâncias sem filtro.
+  // Compartilhar a mesma chave fazia o cache de uma sobrescrever o da outra (quem
+  // buscasse por último "vencia"), fazendo conexões desconectadas sumirem da tela de
+  // Conexões por até staleTime (60s) depois de abrir este modal.
   const { data: whatsappInstances } = useQuery<DbWhatsAppInstance[]>({
-    queryKey: ['whatsapp-instances', org?.id],
+    queryKey: ['whatsapp-instances-connected', org?.id],
     queryFn: async () => {
       const { data, error } = await supabase.from('whatsapp_instances').select('*').eq('status', 'connected').eq('org_id', org!.id)
       if (error) throw error

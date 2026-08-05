@@ -5,6 +5,7 @@ import {
 } from '@/components/ui/dialog'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/contexts/OrgContext'
+import { invalidateWhatsappInstances } from '@/lib/invalidate'
 import {
   RISK_PROFILES, DEFAULT_RISK_PROFILE, isUnrestricted, type RiskProfile,
 } from '@/lib/riskProfile'
@@ -113,7 +114,7 @@ export function InstanceHealthPanel({ instanceId, instanceName, riskProfile, thr
     try {
       const { error } = await supabase.from('whatsapp_instances').update({ risk_profile: profile }).eq('id', instanceId)
       if (error) throw error
-      await qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+      invalidateWhatsappInstances(qc)
       await qc.invalidateQueries({ queryKey: ['instance-events', instanceId] })
       setPendingProfile(null)
     } catch (err) {

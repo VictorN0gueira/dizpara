@@ -8,7 +8,7 @@
 // (352_asn_connectivity_check.sql): token interno, service_role, sem auth de
 // usuário.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { reconcileConnectedInstances } from '../_shared/wa-connection-check.ts'
+import { reconcileConnectedInstances, pruneGhostInstances } from '../_shared/wa-connection-check.ts'
 import { logError } from '../_shared/log-error.ts'
 
 const CORS = {
@@ -41,7 +41,13 @@ Deno.serve(async (req) => {
     if (result.disconnected.length > 0) {
       console.warn('[check-wa-connections] instâncias reconciliadas para disconnected:', JSON.stringify(result.disconnected))
     }
-    return new Response(JSON.stringify({ ok: true, ...result }), {
+
+    const prune = await pruneGhostInstances(supabase, EVO_URL, EVO_KEY)
+    if (prune.deleted.length > 0) {
+      console.warn('[check-wa-connections] instâncias fantasma apagadas (ausentes da Evolution):', JSON.stringify(prune.deleted))
+    }
+
+    return new Response(JSON.stringify({ ok: true, ...result, prune }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   } catch (e) {

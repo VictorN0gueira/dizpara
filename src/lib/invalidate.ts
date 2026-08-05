@@ -53,7 +53,17 @@ export function invalidateSmartLists(qc: QueryClient) {
 
 export function invalidateConnections(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['email-configs'] })           // Connections.tsx + CampaignCreateModal
-  qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })      // Connections.tsx + CampaignCreateModal
+  invalidateWhatsappInstances(qc)
+}
+
+// 'whatsapp-instances' (lista completa, Connections.tsx/WhatsAppGroups.tsx) e
+// 'whatsapp-instances-connected' (lista filtrada, CampaignCreateModal) são chaves
+// DIFERENTES de propósito — nunca deveriam ter compartilhado uma só (ver comentário em
+// CampaignCreateModal.tsx). Toda mutação que muda o status/existência de uma
+// instância precisa invalidar as duas.
+export function invalidateWhatsappInstances(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: ['whatsapp-instances'] })
+  qc.invalidateQueries({ queryKey: ['whatsapp-instances-connected'] })
 }
 
 export function invalidatePipeline(qc: QueryClient, orgId?: string, status?: string) {
