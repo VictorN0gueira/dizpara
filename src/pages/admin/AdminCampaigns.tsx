@@ -6,6 +6,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { getPlatformCampaignAudienceCount, sendPlatformCampaign } from '@/lib/admin'
+import { renderCampaignEmailHtml } from '@/lib/campaignTemplateRender'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CustomSelect } from '@/components/ui/custom-select'
@@ -255,38 +256,65 @@ function TemplateModal({
   const isEdit = !!template
   const [category, setCategory] = useState<DbPlatformCampaignTemplate['category']>('novidade')
   const [subject, setSubject] = useState('')
-  const [htmlBody, setHtmlBody] = useState('')
+  const [title, setTitle] = useState('')
+  const [badgeText, setBadgeText] = useState('')
+  const [bodyText, setBodyText] = useState('')
+  const [ctaLabel, setCtaLabel] = useState('')
+  const [ctaUrl, setCtaUrl] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   // Sincroniza o form sempre que um template diferente é aberto pra edição —
-  // mesmo padrão de UserEditModal (AdminUsers.tsx, useEffect keyed no id do
-  // registro). Um `if` condicional no corpo do componente (sem efeito) tem um
-  // bug real aqui: ao trocar direto de um template preenchido pra outro, os
-  // campos de state já não estão mais vazios, então a condição nunca dispara
-  // de novo e o form fica com os dados do template anterior.
+  // mesmo padrão de UserEditModal (AdminCampaigns.tsx), useEffect keyed no id do
+  // registro.
   useEffect(() => {
     if (template) {
       setCategory(template.category)
       setSubject(template.subject)
-      setHtmlBody(template.html_body)
+      setTitle(template.title)
+      setBadgeText(template.badge_text ?? '')
+      setBodyText(template.body_text)
+      setCtaLabel(template.cta_label ?? '')
+      setCtaUrl(template.cta_url ?? '')
     }
   }, [template?.id])
 
   function reset() {
-    setCategory('novidade'); setSubject(''); setHtmlBody('')
+    setCategory('novidade'); setSubject(''); setTitle('')
+    setBadgeText(''); setBodyText(''); setCtaLabel(''); setCtaUrl('')
   }
 
+  const previewHtml = renderCampaignEmailHtml({
+    title: title || '(título do e-mail)',
+    badgeText: badgeText.trim() || null,
+    bodyText: bodyText || '(corpo do e-mail)',
+    ctaLabel: ctaLabel.trim() || null,
+    ctaUrl: ctaUrl.trim() || null,
+  })
+
   async function submit() {
-    if (!subject.trim() || !htmlBody.trim()) {
-      toast.error('Assunto e corpo do e-mail são obrigatórios')
+    if (!subject.trim() || !title.trim() || !bodyText.trim()) {
+      toast.error('Assunto, título e corpo do e-mail são obrigatórios')
+      return
+    }
+    if (!!ctaLabel.trim() !== !!ctaUrl.trim()) {
+      toast.error('Preencha o texto e o link do botão juntos, ou deixe os dois em branco')
       return
     }
     setSubmitting(true)
     try {
+      const payload = {
+        category,
+        subject: subject.trim(),
+        title: title.trim(),
+        badge_text: badgeText.trim() || null,
+        body_text: bodyText,
+        cta_label: ctaLabel.trim() || null,
+        cta_url: ctaUrl.trim() || null,
+      }
       if (isEdit && template) {
         const { error } = await supabase
           .from('platform_campaign_templates')
-          .update({ category, subject: subject.trim(), html_body: htmlBody })
+          .update(payload)
           .eq('id', template.id)
         if (error) throw error
         toast.success('Template atualizado')
@@ -294,7 +322,7 @@ function TemplateModal({
         const { data: { user } } = await supabase.auth.getUser()
         const { error } = await supabase
           .from('platform_campaign_templates')
-          .insert({ category, subject: subject.trim(), html_body: htmlBody, created_by: user?.id ?? null })
+          .insert({ ...payload, created_by: user?.id ?? null })
         if (error) throw error
         toast.success('Template criado')
         reset()
@@ -309,41 +337,72 @@ function TemplateModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) { reset(); onClose() } }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Editar template' : 'Novo template'}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Categoria</label>
-            <CustomSelect
-              value={category}
-              onValueChange={v => setCategory(v as DbPlatformCampaignTemplate['category'])}
-              options={[
-                { value: 'promocao', label: 'Promoção' },
-                { value: 'novidade', label: 'Novidade' },
-                { value: 'atualizacao', label: 'Atualização' },
-                { value: 'outro', label: 'Outro' },
-              ]}
-              className="h-9"
-            />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Categoria</label>
+              <CustomSelect
+                value={category}
+                onValueChange={v => setCategory(v as DbPlatformCampaignTemplate['category'])}
+                options={[
+                  { value: 'promocao', label: 'Promoção' },
+                  { value: 'novidade', label: 'Novidade' },
+                  { value: 'atualizacao', label: 'Atualização' },
+                  { value: 'outro', label: 'Outro' },
+                ]}
+                className="h-9"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Assunto do e-mail</label>
+              <Input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Ex: Novidades no DizPara 🎉" />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Título (dentro do e-mail)</label>
+              <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="Ex: Modo escuro chegou! 🌙" />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Selo de destaque (opcional)</label>
+              <Input value={badgeText} onChange={e => setBadgeText(e.target.value)} placeholder="Ex: OFERTA POR TEMPO LIMITADO" />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Corpo do e-mail</label>
+              <textarea
+                value={bodyText}
+                onChange={e => setBodyText(e.target.value)}
+                rows={8}
+                placeholder="Escreva o texto aqui..."
+                className="w-full rounded-lg border bg-background px-3 py-2 text-xs resize-y"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                <strong>**negrito**</strong> funciona. Separe parágrafos com uma linha em branco.
+                Pra lista, comece cada linha com <code>- </code>.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Texto do botão (opcional)</label>
+                <Input value={ctaLabel} onChange={e => setCtaLabel(e.target.value)} placeholder="Ex: Ver planos →" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Link do botão</label>
+                <Input value={ctaUrl} onChange={e => setCtaUrl(e.target.value)} placeholder="https://dizpara.com/..." />
+              </div>
+            </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-semibold">Assunto do e-mail</label>
-            <Input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Ex: Novidades no DizPara 🎉" />
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs font-semibold">Corpo do e-mail (HTML)</label>
-            <textarea
-              value={htmlBody}
-              onChange={e => setHtmlBody(e.target.value)}
-              rows={10}
-              placeholder="<h1>Título</h1><p>Conteúdo...</p>"
-              className="w-full rounded-lg border bg-background px-3 py-2 text-xs font-mono resize-y"
-            />
-            <p className="text-[11px] text-muted-foreground">
-              O rodapé de descadastro é adicionado automaticamente no envio — não precisa incluir aqui.
-            </p>
+            <label className="text-xs font-semibold">Prévia</label>
+            <div className="rounded-lg border overflow-hidden bg-muted/30" style={{ height: 420 }}>
+              <iframe
+                title="Prévia do e-mail"
+                srcDoc={previewHtml}
+                style={{ width: '100%', height: '100%', border: 'none' }}
+              />
+            </div>
           </div>
         </div>
         <DialogFooter>
