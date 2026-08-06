@@ -108,17 +108,18 @@ function welcomeHtml(email: string): string {
         O DizPara captura empresas direto do Google Maps e dispara campanhas
         personalizadas por e-mail e WhatsApp — sem planilhas, sem complicação.
       </p>
-      <p style="margin:0 0 28px;font-size:15px;color:#444;line-height:1.6;">
-        Quer falar com a gente antes de criar sua conta? É só responder este
-        e-mail em <strong>contato@vnone.com.br</strong> ou ligar em
+      <div style="margin:0 0 24px;">
+        <a href="https://dizpara.com/auth?tab=signup"
+           style="display:inline-block;background:linear-gradient(135deg,#0A0A93,#008BFE);color:#fff;
+                  text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:700;font-size:14px;">
+          Criar conta grátis →
+        </a>
+      </div>
+      <p style="margin:0;font-size:13px;color:#888;line-height:1.6;">
+        Ficou com alguma dúvida? Manda uma mensagem pra gente em
+        <strong>contato@vnone.com.br</strong> ou pelo WhatsApp
         <strong>(81) 98445-1243</strong>.
       </p>
-
-      <a href="https://dizpara.com/auth?tab=signup"
-         style="display:inline-block;background:linear-gradient(135deg,#0A0A93,#008BFE);color:#fff;
-                text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:700;font-size:14px;">
-        Criar conta grátis →
-      </a>
     </div>
 
     <div style="padding:20px 32px;border-top:1px solid #f0f0f0;background:#fafafa;">
