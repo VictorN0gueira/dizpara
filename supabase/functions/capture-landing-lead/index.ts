@@ -112,7 +112,7 @@ function welcomeHtml(email: string): string {
         <a href="https://dizpara.com/auth?tab=signup"
            style="display:inline-block;background:linear-gradient(135deg,#0A0A93,#008BFE);color:#fff;
                   text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:700;font-size:14px;">
-          Criar conta grátis →
+          Criar conta →
         </a>
       </div>
       <p style="margin:0;font-size:13px;color:#888;line-height:1.6;">
