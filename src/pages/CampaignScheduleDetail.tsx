@@ -141,18 +141,12 @@ export default function CampaignScheduleDetail() {
       }.`,
       confirmLabel: 'Disparar agora',
       onConfirm: async () => {
-        // ATENÇÃO (achado real ao implementar esta página): a RPC
-        // create_campaign_schedule_occurrence (migration 451) é
-        // REVOKE ALL FROM authenticated/anon -- só service_role executa.
-        // Chamar supabase.rpc diretamente do browser aqui retorna
-        // "permission denied for function" até existir uma Edge Function que
-        // valide dono/permissão do schedule e chame a RPC com a service key.
-        // Criar essa function é fora do escopo desta tarefa (só a página) --
-        // fica registrado aqui pra não ser confundido com "funcionando" numa
-        // verificação ao vivo futura.
-        const { data, error } = await supabase.rpc('create_campaign_schedule_occurrence', {
+        // create_campaign_schedule_occurrence (migration 451) é service_role-only
+        // de propósito -- fire_campaign_schedule_now (migration 454) confere
+        // dono/papel (owner/admin) da org antes de repassar pra RPC atômica,
+        // mesmo padrão de restart_campaign/pause_campaign/resume_campaign.
+        const { data, error } = await supabase.rpc('fire_campaign_schedule_now', {
           p_schedule_id: schedule.id,
-          p_due_at: new Date().toISOString(),
         })
         if (error || data?.outcome !== 'created') {
           toast.error(data?.message ?? error?.message ?? 'Não foi possível disparar agora.')

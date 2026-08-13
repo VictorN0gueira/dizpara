@@ -1233,6 +1233,16 @@ export interface Database {
         occurrence_number?: number
         recipients_resolved?: number
       }>
+      // Wrapper autorizado (migration 454) pro botão "Disparar agora" em
+      // CampaignScheduleDetail.tsx: confere org_id/owner-admin e repassa pra
+      // create_campaign_schedule_occurrence acima. GRANT a authenticated.
+      fire_campaign_schedule_now: FnDef<{ p_schedule_id: string }, {
+        outcome: 'created' | 'skipped_overlap' | 'skipped_audience_overflow' | 'skipped_empty_audience' | 'error'
+        message?: string
+        campaign_id?: string
+        occurrence_number?: number
+        recipients_resolved?: number
+      }>
     }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
