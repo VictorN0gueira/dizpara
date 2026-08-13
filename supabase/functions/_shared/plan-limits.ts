@@ -32,6 +32,18 @@ export const WHATSAPP_CAMPAIGN_LIMITS: Record<string, number> = {
   business: 250,
 }
 
+// Recorrências de campanha ATIVAS (enabled=true; encerradas/pausadas não
+// ocupam vaga).
+// IMPORTANTE: manter em sync com:
+//   - migration 452_campaign_schedules_plan_limit.sql
+//   - src/contexts/OrgContext.tsx CAMPAIGN_SCHEDULES_LIMITS
+export const CAMPAIGN_SCHEDULES_LIMITS: Record<string, number> = {
+  basico: 1,
+  inicial: 3,
+  pro: 10,
+  business: 25,
+}
+
 // Desativa flows excedentes ao limite do novo plano. Usada em downgrade
 // (webhook e ação administrativa), cancelamento e pausa de assinatura.
 // WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
