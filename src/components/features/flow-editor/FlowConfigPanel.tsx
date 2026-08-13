@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '@/contexts/OrgContext'
 import { supabase } from '@/lib/supabase'
 import { CustomSelect } from '@/components/ui/custom-select'
+import { CustomCalendar } from '@/components/ui/custom-calendar'
 import type { DbWhatsappGroup } from '@/types/database'
 import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe, Robot,
@@ -796,11 +797,11 @@ function TriggerPanel({ type, data, groups, campaigns, captureForms, patch }: Tr
       <>
         <div className={fieldCls}>
           <label className={labelCls}>Data e hora</label>
-          <input
-            className={inputCls}
-            type="datetime-local"
+          <CustomCalendar
             value={data.run_at ?? ''}
-            onChange={(e) => patch({ run_at: e.target.value })}
+            onChange={(v) => patch({ run_at: v })}
+            withTime
+            placeholder="Selecionar data e hora..."
           />
         </div>
         <div className={fieldCls}>

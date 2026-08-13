@@ -6,7 +6,9 @@
 // dia explícito e condição de encerramento.
 
 import { useState, useMemo } from 'react'
+import { Repeat } from '@phosphor-icons/react'
 import { Input } from '@/components/ui/input'
+import { CustomCalendar } from '@/components/ui/custom-calendar'
 import {
   type RecurrenceRule,
   type RecurrenceFreq,
@@ -67,7 +69,10 @@ export function RecurrenceEditor({
       </div>
 
       <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 px-3.5 py-3 text-sm">
-        <p className="font-medium text-violet-700 dark:text-violet-300">🔁 {describeRecurrence(value)}</p>
+        <p className="font-medium text-violet-700 dark:text-violet-300 flex items-center gap-1.5">
+          <Repeat size={16} weight="fill" className="shrink-0" />
+          {describeRecurrence(value)}
+        </p>
         <p className="mt-1 text-muted-foreground">
           Próximos disparos: {preview.map((d) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })).join(' · ')}
         </p>
@@ -150,7 +155,13 @@ export function RecurrenceEditor({
               <input type="radio" checked={endMode === 'until'} onChange={() => { setEndMode('until'); onMaxOccurrencesChange(null) }} />
               Até
               {endMode === 'until' && (
-                <Input type="date" value={endsAt ?? ''} onChange={(e) => onEndsAtChange(e.target.value)} className="w-40" />
+                <CustomCalendar
+                  value={endsAt ?? ''}
+                  onChange={onEndsAtChange}
+                  minDate={new Date()}
+                  placeholder="Selecionar data..."
+                  className="w-48"
+                />
               )}
             </label>
             <label className="flex items-center gap-2 text-sm">

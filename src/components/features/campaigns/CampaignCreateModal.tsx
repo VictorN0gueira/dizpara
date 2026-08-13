@@ -36,6 +36,7 @@ import {
   ShieldCheck,
   ChatsCircle,
   At,
+  Repeat,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
@@ -3674,7 +3675,7 @@ export function CampaignCreateModal({
                         </div>
                       )}
                       <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${sendMode === 'recurring' ? 'bg-violet-500' : 'bg-muted'}`}>
-                        <span className="text-xl leading-none">🔁</span>
+                        <Repeat size={20} className={sendMode === 'recurring' ? 'text-white' : 'text-muted-foreground'} weight="fill" />
                       </div>
                       <div>
                         <p className="font-bold text-sm">Repetir</p>
@@ -3835,12 +3836,13 @@ export function CampaignCreateModal({
                           </div>
                           <div className="flex items-center gap-2">
                             {endAtEnabled && (
-                              <input
-                                type="datetime-local"
+                              <CustomCalendar
                                 value={endAt}
-                                min={toLocalDatetimeValue(new Date().toISOString())}
-                                onChange={e => setEndAt(e.target.value)}
-                                className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                                onChange={setEndAt}
+                                withTime
+                                minDate={new Date()}
+                                placeholder="Selecionar data e hora..."
+                                className="w-56"
                               />
                             )}
                             <button
@@ -4171,12 +4173,13 @@ export function CampaignCreateModal({
                           </div>
                           <div className="flex items-center gap-2">
                             {endAtEnabled && (
-                              <input
-                                type="datetime-local"
+                              <CustomCalendar
                                 value={endAt}
-                                min={toLocalDatetimeValue(new Date().toISOString())}
-                                onChange={e => setEndAt(e.target.value)}
-                                className="border border-input rounded-lg px-1.5 py-1 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-brand-blue/30"
+                                onChange={setEndAt}
+                                withTime
+                                minDate={new Date()}
+                                placeholder="Selecionar data e hora..."
+                                className="w-56"
                               />
                             )}
                             <button
