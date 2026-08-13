@@ -142,7 +142,6 @@ DECLARE
   step              jsonb;
   v_step_id         uuid;
   ic                jsonb;
-  v_group           jsonb;
 BEGIN
   SELECT * INTO s FROM public.campaign_schedules WHERE id = p_schedule_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -231,12 +230,13 @@ BEGIN
 
   -- ── PÚBLICO ────────────────────────────────────────────────────────────
   IF s.audience_kind = 'whatsapp_groups' THEN
-    FOR v_group IN SELECT * FROM jsonb_array_elements(s.audience_wa_groups)
-    LOOP
-      INSERT INTO public.campaign_recipients (campaign_id, recipient_type, group_jid, group_name, lead_id, status)
-      VALUES (v_campaign_id, 'wa_group', v_group->>'jid', v_group->>'name', NULL, 'pendente')
-      ON CONFLICT DO NOTHING;
-    END LOOP;
+    -- Um único INSERT...SELECT (não um loop de INSERTs individuais): GET
+    -- DIAGNOSTICS ROW_COUNT depois de um loop só reflete a última statement,
+    -- então um loop aqui subcontaria pra qualquer schedule com >1 grupo.
+    INSERT INTO public.campaign_recipients (campaign_id, recipient_type, group_jid, group_name, lead_id, status)
+    SELECT v_campaign_id, 'wa_group', grp->>'jid', grp->>'name', NULL, 'pendente'
+    FROM jsonb_array_elements(s.audience_wa_groups) AS grp
+    ON CONFLICT DO NOTHING;
     GET DIAGNOSTICS v_recipients_ct = ROW_COUNT;
 
   ELSIF s.audience_kind = 'manual' THEN
