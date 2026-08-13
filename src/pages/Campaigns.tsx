@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, memo } from 'react'
+import { useState, useEffect, useMemo, useRef, memo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams, useLocation } from 'react-router-dom'
 import {
@@ -26,6 +26,7 @@ import {
   Play,
   Pause,
   ArrowsClockwise,
+  Repeat,
 } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
 import { invalidateCampaigns } from '@/lib/invalidate'
@@ -34,6 +35,7 @@ import { useTeamMembers } from '@/hooks/useTeamMembers'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { Button } from '@/components/ui/button'
 import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { CampaignSchedulesList } from '@/components/campaigns/CampaignSchedulesList'
 import { CampaignCreateModal } from '@/components/features/campaigns/CampaignCreateModal'
 import type { CampaignPrefill, SequenceStep } from '@/components/features/campaigns/CampaignCreateModal'
 import type { DbCampaign, DbOrgMember, CampaignStatus } from '@/types/database'
@@ -66,9 +68,40 @@ export default function CampaignsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { data: teamMembers = [] } = useTeamMembers()
 
-  const [viewMode, setViewMode] = useState<'lista' | 'comparativo'>('lista')
+  const [viewMode, setViewMode] = useState<'lista' | 'recorrencias' | 'comparativo'>(() => {
+    const v = searchParams.get('view')
+    return v === 'recorrencias' || v === 'comparativo' ? v : 'lista'
+  })
   const pageRef = useRef(page)
   useEffect(() => { pageRef.current = page }, [page])
+
+  function changeViewMode(mode: 'lista' | 'recorrencias' | 'comparativo') {
+    setViewMode(mode)
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      if (mode === 'lista') next.delete('view')
+      else next.set('view', mode)
+      return next
+    }, { replace: true })
+  }
+
+  // Achado 16.3: filtro pra ocultar ocorrências de recorrência da lista principal.
+  // hideOccRef espelha hideOccurrences pro patcher de realtime (useEffect com deps
+  // estáveis) conseguir montar a MESMA queryKey que a lista está lendo -- ver o
+  // comentário no useEffect de realtime mais abaixo.
+  const [hideOccurrences, setHideOccurrences] = useState(
+    () => localStorage.getItem('dizpara:campaigns:hideOccurrences') !== 'false'
+  )
+  const hideOccRef = useRef(hideOccurrences)
+  useEffect(() => { hideOccRef.current = hideOccurrences }, [hideOccurrences])
+
+  function toggleHideOccurrences(next: boolean) {
+    setHideOccurrences(next)
+    localStorage.setItem('dizpara:campaigns:hideOccurrences', String(next))
+    setPage(0)
+  }
+
+  const [groupOccurrences, setGroupOccurrences] = useState(true)
 
   // Abre o modal pré-preenchido quando vier de "Agendar mensagem individual" no lead
   useEffect(() => {
@@ -81,14 +114,16 @@ export default function CampaignsPage() {
 
 
   const { data, isLoading } = useQuery<{ campaigns: DbCampaign[]; count: number }>({
-    queryKey: ['campaigns', org?.id, page],
+    queryKey: ['campaigns', org?.id, page, hideOccurrences],
     queryFn: async () => {
       const from = page * PAGE_SIZE
       const to = from + PAGE_SIZE - 1
-      const { data, error, count } = await supabase
+      let query = supabase
         .from('campaigns')
         .select('*', { count: 'exact' })
         .eq('org_id', org!.id)
+      if (hideOccurrences) query = query.is('schedule_id', null)
+      const { data, error, count } = await query
         .order('created_at', { ascending: false })
         .range(from, to)
       if (error) throw error
@@ -99,12 +134,12 @@ export default function CampaignsPage() {
     refetchOnWindowFocus: false,
   })
 
-  const { data: allStats } = useQuery<{ totalEnviados: number; totalFailed: number; concluidas: number; total: number }>({
+  const { data: allStats } = useQuery<{ totalEnviados: number; totalFailed: number; concluidas: number; total: number; fromSchedulesCount?: number }>({
     queryKey: ['campaigns-stats', org?.id],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('campaign_stats')
       if (error) throw error
-      return data as { total: number; concluidas: number; totalEnviados: number; totalFailed: number }
+      return data as { total: number; concluidas: number; totalEnviados: number; totalFailed: number; fromSchedulesCount?: number }
     },
     enabled: !!org?.id,
     staleTime: 30_000,
@@ -115,7 +150,7 @@ export default function CampaignsPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from('campaigns')
-        .select('id, name, channel, status, pause_reason, total_recipients, sent_count, failed_count, open_count, click_count, completed_at')
+        .select('id, name, channel, status, pause_reason, total_recipients, sent_count, failed_count, open_count, click_count, completed_at, schedule_id, occurrence_number')
         .eq('org_id', org!.id)
         .not('status', 'eq', 'rascunho')
         .gt('sent_count', 0)
@@ -125,6 +160,24 @@ export default function CampaignsPage() {
     },
     enabled: !!org?.id && viewMode === 'comparativo',
   })
+
+  // Achado 16.4: mesmo padrão leve de campaign-active-flows -- serve 3 usos:
+  // nome da recorrência no badge da CampaignRow, contagem na pílula "Recorrências"
+  // e agrupamento por schedule no comparativo.
+  const { data: scheduleBrief } = useQuery<Array<{ id: string; name: string; enabled: boolean }>>({
+    queryKey: ['campaign-schedules-brief', org?.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('campaign_schedules')
+        .select('id, name, enabled')
+        .eq('org_id', org!.id)
+      return (data ?? []) as Array<{ id: string; name: string; enabled: boolean }>
+    },
+    enabled: !!org?.id,
+    staleTime: 60_000,
+  })
+  const scheduleNames = new Map((scheduleBrief ?? []).map(s => [s.id, s.name]))
+  const activeSchedulesCount = (scheduleBrief ?? []).filter(s => s.enabled).length
 
   const { data: campaignFlowIdsArr = [] } = useQuery<string[]>({
     queryKey: ['campaign-active-flows', org?.id],
@@ -162,6 +215,84 @@ export default function CampaignsPage() {
   const deliveryRate = totalEnviados + totalFailed > 0
     ? Math.round((totalEnviados / (totalEnviados + totalFailed)) * 100)
     : 0
+  // Achado 16.6: campo ainda não existe na RPC campaign_stats -- fora de escopo
+  // desta tarefa alterá-la. Fica `null` até a RPC ganhar o campo.
+  const fromSchedulesCount = allStats?.fromSchedulesCount ?? null
+
+  // Achado 16.5: agrupa ocorrências de uma mesma recorrência no comparativo.
+  // Quando groupOccurrences === false (ou não há nenhuma recorrência nos dados),
+  // o resultado é idêntico -- linha a linha -- ao analyticsData original, então
+  // campanhas não-recorrentes nunca mudam de comportamento aqui.
+  interface AnalyticsRow {
+    kind: 'campaign' | 'schedule_group'
+    id: string
+    name: string
+    channel: 'email' | 'whatsapp'
+    isConcluida: boolean
+    pauseBadge: { label: string; className: string } | null
+    occurrenceCount: number | null
+    sentCount: number
+    failedCount: number
+    totalRecipients: number
+    openCount: number
+    clickCount: number
+  }
+
+  function pauseBadgeFor(c: DbCampaign): AnalyticsRow['pauseBadge'] {
+    if (c.status !== 'pausada' || !c.pause_reason) return null
+    if (c.pause_reason === 'error') return { label: 'Erro', className: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400' }
+    if (c.pause_reason === 'no_engagement') return { label: 'Sem resposta', className: 'bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400' }
+    return { label: c.pause_reason === 'rate_limit' ? 'Limite' : 'Pausada', className: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' }
+  }
+
+  const hasRecurringAnalyticsRows = (analyticsData ?? []).some(c => c.schedule_id)
+
+  const analyticsRows = useMemo<AnalyticsRow[]>(() => {
+    const rows = analyticsData ?? []
+    const standalone: AnalyticsRow[] = rows
+      .filter(c => !groupOccurrences || !c.schedule_id)
+      .map(c => ({
+        kind: 'campaign' as const,
+        id: c.id,
+        name: c.name,
+        channel: c.channel as 'email' | 'whatsapp',
+        isConcluida: c.status === 'concluida',
+        pauseBadge: pauseBadgeFor(c),
+        occurrenceCount: null,
+        sentCount: c.sent_count || 0,
+        failedCount: c.failed_count,
+        totalRecipients: c.total_recipients,
+        openCount: c.open_count || 0,
+        clickCount: c.click_count || 0,
+      }))
+
+    if (!groupOccurrences) return standalone
+
+    const bySchedule = new Map<string, DbCampaign[]>()
+    for (const c of rows) {
+      if (!c.schedule_id) continue
+      const arr = bySchedule.get(c.schedule_id) ?? []
+      arr.push(c)
+      bySchedule.set(c.schedule_id, arr)
+    }
+    const aggregated: AnalyticsRow[] = Array.from(bySchedule.entries()).map(([scheduleId, group]) => ({
+      kind: 'schedule_group' as const,
+      id: scheduleId,
+      name: scheduleNames.get(scheduleId) ?? 'Recorrência',
+      channel: group[0].channel as 'email' | 'whatsapp',
+      isConcluida: false,
+      pauseBadge: null,
+      occurrenceCount: group.length,
+      sentCount: group.reduce((sum, c) => sum + (c.sent_count || 0), 0),
+      failedCount: group.reduce((sum, c) => sum + c.failed_count, 0),
+      totalRecipients: group.reduce((sum, c) => sum + c.total_recipients, 0),
+      openCount: group.reduce((sum, c) => sum + (c.open_count || 0), 0),
+      clickCount: group.reduce((sum, c) => sum + (c.click_count || 0), 0),
+    }))
+
+    return [...standalone, ...aggregated].sort((a, b) => b.sentCount - a.sentCount)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- scheduleNames é um Map recriado por render; comparar por scheduleBrief (dado estável) evita recomputar o memo à toa
+  }, [analyticsData, groupOccurrences, scheduleBrief])
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -222,7 +353,7 @@ export default function CampaignsPage() {
     onMutate: (campaign) => {
       setSendingIds(prev => new Set([...prev, campaign.id]))
       qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
-        ['campaigns', org?.id, page],
+        ['campaigns', org?.id, page, hideOccurrences],
         old => old ? { ...old, campaigns: old.campaigns.map(c => c.id === campaign.id ? { ...c, status: 'enviando' as CampaignStatus } : c) } : old
       )
       return { toastId: toast.loading(`Disparando "${campaign.name}"...`) }
@@ -266,7 +397,7 @@ export default function CampaignsPage() {
     onMutate: (campaign) => {
       setSendingIds(prev => new Set([...prev, campaign.id]))
       qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
-        ['campaigns', org?.id, page],
+        ['campaigns', org?.id, page, hideOccurrences],
         old => old ? { ...old, campaigns: old.campaigns.map(c => c.id === campaign.id ? { ...c, status: 'enviando' as CampaignStatus, pause_reason: null } : c) } : old
       )
       return { toastId: toast.loading(`Retomando "${campaign.name}"...`) }
@@ -291,7 +422,7 @@ export default function CampaignsPage() {
     onMutate: (campaign) => {
       setPausingIds(prev => new Set([...prev, campaign.id]))
       qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
-        ['campaigns', org?.id, page],
+        ['campaigns', org?.id, page, hideOccurrences],
         old => old ? { ...old, campaigns: old.campaigns.map(c => c.id === campaign.id ? { ...c, status: 'pausada' as CampaignStatus } : c) } : old
       )
     },
@@ -319,8 +450,14 @@ export default function CampaignsPage() {
         filter: `org_id=eq.${org.id}`,
       }, (payload) => {
         const updated = payload.new as DbCampaign
+        // Achado 16.3 (ponto de risco): a queryKey de leitura da lista agora é
+        // ['campaigns', org.id, page, hideOccurrences] -- o patch precisa usar
+        // exatamente essa mesma composição (via refs, pra não precisar
+        // ressubscrever o canal a cada mudança de page/hideOccurrences) ou o
+        // setQueryData escreve numa key que a UI não está lendo, e as
+        // atualizações de status em tempo real param de aparecer em silêncio.
         qc.setQueryData<{ campaigns: DbCampaign[]; count: number }>(
-          ['campaigns', org.id, pageRef.current],
+          ['campaigns', org.id, pageRef.current, hideOccRef.current],
           old => old
             ? { ...old, campaigns: old.campaigns.map(c => c.id === updated.id ? { ...c, ...updated } : c) }
             : old
@@ -367,7 +504,29 @@ export default function CampaignsPage() {
     setShowCreate(true)
   }
 
-  async function handleEdit(c: DbCampaign) {
+  // Achado 16.7: desambiguação ao editar uma ocorrência de recorrência.
+  // useAlertDialog só expõe onConfirm (o "cancelar" simplesmente fecha o
+  // diálogo sem callback -- ver src/components/ui/alert-dialog.tsx) então a
+  // única forma real de continuar o fluxo é dentro do próprio onConfirm.
+  // A edição do modelo em si (reabrir o wizard a partir de um
+  // campaign_schedule) fica pra v1.1 -- por ora o link "🔁" na linha já leva
+  // à página de detalhe da recorrência (pausar/excluir/disparar-agora).
+  function handleEdit(c: DbCampaign) {
+    if (c.schedule_id) {
+      confirm({
+        title: 'Esta campanha faz parte de uma recorrência',
+        description: `Você está editando apenas a ocorrência #${c.occurrence_number ?? '?'}. Isso não altera o modelo da recorrência nem os próximos disparos -- para mudar o padrão, use o botão 🔁 na linha da campanha e ajuste a recorrência na aba "Recorrências".`,
+        confirmLabel: 'Editar esta ocorrência',
+        cancelLabel: 'Cancelar',
+        variant: 'default',
+        onConfirm: () => { void openEditModalForOccurrence(c) },
+      })
+      return
+    }
+    void openEditModalForOccurrence(c)
+  }
+
+  async function openEditModalForOccurrence(c: DbCampaign) {
     let existingSteps: CampaignPrefill['existingSteps'] = undefined
 
     if (c.campaign_type === 'sequence') {
@@ -471,6 +630,9 @@ export default function CampaignsPage() {
           <h2 className="text-2xl font-bold">Campanhas</h2>
           <p className="text-sm text-muted-foreground mt-1">
             {total} campanha{total !== 1 ? 's' : ''} · {formatNumber(totalEnviados)} mensagens enviadas
+            {fromSchedulesCount != null && (
+              <> · {fromSchedulesCount} de recorrências</>
+            )}
           </p>
         </div>
         <Button onClick={() => { setPrefill(undefined); setShowCreate(true) }}>
@@ -503,7 +665,7 @@ export default function CampaignsPage() {
       <div className="flex gap-1 p-1 bg-muted/50 rounded-xl border border-border/50 w-fit">
         <button
           type="button"
-          onClick={() => setViewMode('lista')}
+          onClick={() => changeViewMode('lista')}
           className={[
             'flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
             viewMode === 'lista' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
@@ -513,7 +675,22 @@ export default function CampaignsPage() {
         </button>
         <button
           type="button"
-          onClick={() => setViewMode('comparativo')}
+          onClick={() => changeViewMode('recorrencias')}
+          className={[
+            'flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
+            viewMode === 'recorrencias' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
+          ].join(' ')}
+        >
+          <Repeat size={13} /> Recorrências
+          {activeSchedulesCount > 0 && (
+            <span className="rounded-full bg-violet-500/20 text-violet-700 dark:text-violet-300 px-1.5 text-[10px] font-bold">
+              {activeSchedulesCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => changeViewMode('comparativo')}
           className={[
             'flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all',
             viewMode === 'comparativo' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
@@ -529,9 +706,20 @@ export default function CampaignsPage() {
           <div className="px-5 py-4 border-b flex items-center gap-2">
             <ChartBar size={15} className="text-brand-blue" />
             <h3 className="font-semibold text-sm">Ranking de campanhas</h3>
-            <span className="text-[11px] text-muted-foreground ml-auto">por volume de envio</span>
+            {hasRecurringAnalyticsRows && (
+              <label className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={groupOccurrences}
+                  onChange={(e) => setGroupOccurrences(e.target.checked)}
+                  className="h-3 w-3 rounded border-border accent-brand-blue"
+                />
+                Agrupar ocorrências
+              </label>
+            )}
+            <span className={`text-[11px] text-muted-foreground ${hasRecurringAnalyticsRows ? '' : 'ml-auto'}`}>por volume de envio</span>
           </div>
-          {!analyticsData || analyticsData.length === 0 ? (
+          {analyticsRows.length === 0 ? (
             <div className="p-10 text-center text-muted-foreground text-sm">
               Nenhuma campanha com envios ainda.
             </div>
@@ -553,33 +741,36 @@ export default function CampaignsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/50">
-                  {analyticsData.map((c, idx) => {
-                    const sent = c.sent_count || 0
-                    const isConcluida = c.status === 'concluida'
-                    const delivery = isConcluida
-                      ? (sent + c.failed_count > 0 ? Math.round((sent / (sent + c.failed_count)) * 100) : 0)
-                      : (c.total_recipients > 0 ? Math.round((sent / c.total_recipients) * 100) : 0)
-                    const openRate = c.channel === 'email' && sent > 0 ? Math.round(((c.open_count || 0) / sent) * 100) : null
-                    const clickRate = c.channel === 'email' && sent > 0 ? Math.round(((c.click_count || 0) / sent) * 100) : null
-                    const maxSent = analyticsData[0]?.sent_count || 1
+                  {analyticsRows.map((row, idx) => {
+                    const sent = row.sentCount
+                    const delivery = row.isConcluida
+                      ? (sent + row.failedCount > 0 ? Math.round((sent / (sent + row.failedCount)) * 100) : 0)
+                      : (row.totalRecipients > 0 ? Math.round((sent / row.totalRecipients) * 100) : 0)
+                    const openRate = row.channel === 'email' && sent > 0 ? Math.round((row.openCount / sent) * 100) : null
+                    const clickRate = row.channel === 'email' && sent > 0 ? Math.round((row.clickCount / sent) * 100) : null
+                    const maxSent = analyticsRows[0]?.sentCount || 1
+                    const rowHref = row.kind === 'campaign' ? `/campaigns/${row.id}` : `/campaigns/recorrencias/${row.id}`
                     return (
-                      <tr key={c.id} className="hover:bg-muted/30 transition-colors">
+                      <tr key={`${row.kind}-${row.id}`} className="hover:bg-muted/30 transition-colors">
                         <td className="px-5 py-3 text-xs font-bold text-muted-foreground">{idx + 1}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2 min-w-0">
-                            {c.channel === 'email'
-                              ? <EnvelopeSimple size={13} className="text-brand-blue flex-shrink-0" />
-                              : <WhatsappLogo size={13} className="text-green-500 flex-shrink-0" />}
-                            <Link to={`/campaigns/${c.id}`} className="font-medium truncate hover:text-brand-blue transition-colors max-w-[180px]">
-                              {c.name}
+                            {row.kind === 'schedule_group'
+                              ? <Repeat size={13} className="text-violet-500 flex-shrink-0" weight="bold" />
+                              : row.channel === 'email'
+                                ? <EnvelopeSimple size={13} className="text-brand-blue flex-shrink-0" />
+                                : <WhatsappLogo size={13} className="text-green-500 flex-shrink-0" />}
+                            <Link to={rowHref} className="font-medium truncate hover:text-brand-blue transition-colors max-w-[180px]">
+                              {row.name}
                             </Link>
-                            {c.status === 'pausada' && c.pause_reason && (
-                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0 ${
-                                c.pause_reason === 'error' ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400'
-                                : c.pause_reason === 'no_engagement' ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400'
-                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400'
-                              }`}>
-                                {c.pause_reason === 'error' ? 'Erro' : c.pause_reason === 'no_engagement' ? 'Sem resposta' : c.pause_reason === 'rate_limit' ? 'Limite' : 'Pausada'}
+                            {row.pauseBadge && (
+                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0 ${row.pauseBadge.className}`}>
+                                {row.pauseBadge.label}
+                              </span>
+                            )}
+                            {row.occurrenceCount != null && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md flex-shrink-0 bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400">
+                                {row.occurrenceCount}× ocorrências
                               </span>
                             )}
                           </div>
@@ -592,10 +783,10 @@ export default function CampaignsPage() {
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums font-semibold text-sm">{formatNumber(sent)}</td>
                         <td className="px-4 py-3 text-right">
-                          <span className={`text-sm font-bold tabular-nums ${isConcluida ? (delivery >= 90 ? 'text-green-600' : delivery >= 70 ? 'text-amber-500' : 'text-destructive') : 'text-brand-blue'}`}>
+                          <span className={`text-sm font-bold tabular-nums ${row.isConcluida ? (delivery >= 90 ? 'text-green-600' : delivery >= 70 ? 'text-amber-500' : 'text-destructive') : 'text-brand-blue'}`}>
                             {delivery}%
                           </span>
-                          {!isConcluida && (
+                          {!row.isConcluida && (
                             <div className="text-[9px] text-muted-foreground/60 leading-none mt-0.5">progresso</div>
                           )}
                         </td>
@@ -627,16 +818,34 @@ export default function CampaignsPage() {
         </div>
       )}
 
+      {/* ── Recorrências view ── */}
+      {viewMode === 'recorrencias' && org && (
+        <CampaignSchedulesList orgId={org.id} />
+      )}
+
       {/* Campaigns list */}
       {viewMode === 'lista' && (
       <div className="bg-card border rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b">
+        <div className="flex items-center justify-between px-5 py-4 border-b gap-3">
           <h3 className="font-semibold text-sm">Todas as campanhas</h3>
-          {totalCount > 0 && (
-            <span className="text-xs text-muted-foreground">
-              {totalCount} campanha{totalCount !== 1 ? 's' : ''}
-            </span>
-          )}
+          <div className="flex items-center gap-3">
+            {activeSchedulesCount > 0 && (
+              <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={hideOccurrences}
+                  onChange={(e) => toggleHideOccurrences(e.target.checked)}
+                  className="h-3 w-3 rounded border-border accent-brand-blue"
+                />
+                Ocultar ocorrências de recorrência
+              </label>
+            )}
+            {totalCount > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {totalCount} campanha{totalCount !== 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
         </div>
 
         {isLoading ? (
@@ -695,6 +904,15 @@ export default function CampaignsPage() {
                           <span>{formatNumber(c.sent_count)} enviados</span>
                         )}
                       </div>
+                      {c.schedule_id && (
+                        // Não é <Link> (o card inteiro já é um <Link> pra /campaigns/:id --
+                        // aninhar outro link quebraria a semântica/clique). Ver a versão
+                        // clicável equivalente na CampaignRow desktop.
+                        <span className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                          <Repeat size={9} weight="bold" />
+                          {scheduleNames.get(c.schedule_id) ?? 'Recorrência'} #{c.occurrence_number}
+                        </span>
+                      )}
                       {(mobileCreator || mobileStarter) && (
                         <div className="flex items-center gap-2 mt-1 flex-wrap">
                           {mobileCreator && (
@@ -724,6 +942,7 @@ export default function CampaignsPage() {
                   startedByMember={c.started_by ? (teamMembers.find(m => m.id === c.started_by) ?? null) : null}
                   isAdmin={isAdmin}
                   hasActiveFlow={campaignFlowIds.has(c.id)}
+                  scheduleName={c.schedule_id ? scheduleNames.get(c.schedule_id) : undefined}
                   onDelete={() => confirm({
                     title: `Excluir "${c.name}"?`,
                     description: 'Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.',
@@ -808,6 +1027,7 @@ const CampaignRow = memo(function CampaignRow({
   startedByMember,
   isAdmin,
   hasActiveFlow,
+  scheduleName,
   onDelete,
   onSend,
   onResume,
@@ -822,6 +1042,7 @@ const CampaignRow = memo(function CampaignRow({
   startedByMember?: DbOrgMember | null
   isAdmin?: boolean
   hasActiveFlow?: boolean
+  scheduleName?: string
   onDelete: () => void
   onSend: () => void
   onResume: () => void
@@ -875,6 +1096,15 @@ const CampaignRow = memo(function CampaignRow({
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400">
               🔗 Fluxo ativo
             </span>
+          )}
+          {c.schedule_id && (
+            <Link
+              to={`/campaigns/recorrencias/${c.schedule_id}`}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-400 hover:bg-violet-500/20 transition-colors"
+            >
+              <Repeat size={9} weight="bold" />
+              {scheduleName ?? 'Recorrência'} #{c.occurrence_number}
+            </Link>
           )}
           {c.campaign_type === 'sequence' ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400">
