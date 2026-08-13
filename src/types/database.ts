@@ -312,6 +312,78 @@ export interface DbCampaign {
   mention_all_groups: boolean
   // Mensagens interativas (migration 307)
   interactive: InteractiveMessage | null
+  // Campanhas recorrentes (migration 449)
+  schedule_id: string | null
+  occurrence_number: number | null
+  audience_snapshot: Record<string, unknown> | null
+}
+
+export type CampaignScheduleFreq = 'daily' | 'weekly' | 'monthly'
+export type CampaignScheduleAudienceKind = 'smart_list' | 'lead_group' | 'manual' | 'whatsapp_groups'
+export type CampaignScheduleDisabledReason =
+  | 'user' | 'max_occurrences' | 'ends_at' | 'consecutive_failures' | 'consecutive_skips' | 'plan_downgrade'
+
+export interface DbCampaignSchedule {
+  id: string
+  org_id: string
+  created_by: string | null
+  name: string
+  notes: string | null
+  freq: CampaignScheduleFreq
+  interval_n: number
+  by_weekday: number | null
+  by_monthday: number | null
+  at_time: string
+  timezone: string
+  starts_on: string
+  ends_at: string | null
+  max_occurrences: number | null
+  enabled: boolean
+  next_run_at: string | null
+  last_run_at: string | null
+  last_outcome: string | null
+  last_message: string | null
+  run_count: number
+  skip_count: number
+  consecutive_failures: number
+  consecutive_skips: number
+  disabled_reason: CampaignScheduleDisabledReason | null
+  notify_on_success: boolean
+  audience_kind: CampaignScheduleAudienceKind
+  audience_smart_list_id: string | null
+  audience_filters: Record<string, unknown> | null
+  audience_lead_group_id: string | null
+  audience_lead_ids: string[] | null
+  audience_wa_groups: Array<{ jid: string; name: string }> | null
+  favorites_user_id: string | null
+  audience_max_recipients: number | null
+  on_audience_overflow: 'skip' | 'truncate'
+  channel: 'email' | 'whatsapp'
+  campaign_type: 'prospecting' | 'marketing' | 'sequence'
+  whatsapp_instance_id: string | null
+  email_config_id: string | null
+  campaign_template: Record<string, unknown>
+  steps_template: unknown[]
+  instance_configs_template: unknown[]
+  occurrence_end_after_hours: number | null
+  est_duration_minutes: number | null
+  skip_if_instance_busy: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface DbCampaignScheduleRun {
+  id: string
+  schedule_id: string
+  org_id: string
+  due_at: string
+  ran_at: string
+  outcome: string
+  campaign_id: string | null
+  occurrence_number: number | null
+  recipients_resolved: number | null
+  message: string | null
+  created_at: string
 }
 
 export type RecipientErrorKind =
@@ -944,6 +1016,16 @@ export interface Database {
         DbCampaignInstanceConfig,
         Partial<Omit<DbCampaignInstanceConfig, 'id' | 'created_at'>>,
         Partial<Omit<DbCampaignInstanceConfig, 'id' | 'created_at'>>
+      >
+      campaign_schedules: TableDef<
+        DbCampaignSchedule,
+        Partial<Omit<DbCampaignSchedule, 'id' | 'created_at' | 'updated_at'>>,
+        Partial<Omit<DbCampaignSchedule, 'id' | 'created_at'>>
+      >
+      campaign_schedule_runs: TableDef<
+        DbCampaignScheduleRun,
+        Omit<DbCampaignScheduleRun, 'id' | 'created_at'>,
+        Partial<Omit<DbCampaignScheduleRun, 'id' | 'created_at'>>
       >
       campaign_logs: TableDef<
         DbCampaignLog,
