@@ -192,8 +192,12 @@ BEGIN
     s.campaign_template->>'work_hours_end',
     COALESCE((s.campaign_template->>'send_optout_footer')::boolean, true),
     COALESCE((s.campaign_template->>'mention_all_groups')::boolean, false),
-    NULLIF(s.campaign_template->>'ab_test_sample_pct','')::int,
-    NULLIF(s.campaign_template->>'ab_test_eval_hours','')::int
+    -- ab_test_sample_pct/ab_test_eval_hours são NOT NULL em campaigns
+    -- (migration 120, defaults 20/24) -- um INSERT com valor explícito NULL
+    -- ignora o DEFAULT da coluna, então é preciso COALESCE pros mesmos
+    -- defaults aqui.
+    COALESCE(NULLIF(s.campaign_template->>'ab_test_sample_pct','')::int, 20),
+    COALESCE(NULLIF(s.campaign_template->>'ab_test_eval_hours','')::int, 24)
   RETURNING id INTO v_campaign_id;
 
   -- campaign_steps (sequência)
@@ -271,7 +275,9 @@ BEGIN
       AND l.status <> 'descartado'
       AND (l.radar_status IS NULL OR l.radar_status = 'aceito')
       AND (s.channel = 'email' AND l.email IS NOT NULL OR s.channel = 'whatsapp' AND l.phone IS NOT NULL)
-      AND public.lead_matches_smart_list_rules(l, s.audience_filters, v_favorite_ids)
+      -- audience_filters guarda o SmartListDefinition inteiro ({operator,rules}),
+      -- igual ao formato congelado no frontend -- a função só quer o array de regras.
+      AND public.lead_matches_smart_list_rules(l, s.audience_filters->'rules', v_favorite_ids)
     ON CONFLICT DO NOTHING;
     GET DIAGNOSTICS v_recipients_ct = ROW_COUNT;
   END IF;
