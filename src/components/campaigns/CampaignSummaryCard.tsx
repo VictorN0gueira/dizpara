@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Clock, User, TrendUp, TrendDown, Trophy, NotePencil, Lightbulb } from '@phosphor-icons/react'
 import { supabase } from '@/lib/supabase'
-import { computeHealthGrade, type CampaignBenchmark } from '@/lib/campaignHealthGrade'
+import { computeHealthGrade, GRADE_COLORS, type CampaignBenchmark } from '@/lib/campaignHealthGrade'
 import { buildCampaignInsights } from '@/lib/campaignInsights'
 import type { DbCampaign, DbCampaignEvent, DbCampaignRecipient } from '@/types/database'
 
@@ -31,13 +31,6 @@ function formatDuration(startedAt: string | null, completedAt: string | null): s
   if (days > 0) return `${days} dia${days > 1 ? 's' : ''}${hours > 0 ? ` e ${hours}h` : ''}`
   if (hours > 0) return `${hours}h${minutes > 0 ? `${minutes}min` : ''}`
   return `${minutes}min`
-}
-
-const GRADE_COLORS: Record<string, string> = {
-  A: 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400 border-green-200 dark:border-green-900',
-  B: 'bg-brand-blue/10 text-brand-blue border-brand-blue/30',
-  C: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200 dark:border-amber-900',
-  D: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400 border-red-200 dark:border-red-900',
 }
 
 export function CampaignSummaryCard({ campaign, recipients, variantStats, failedByKind, isAdmin }: CampaignSummaryCardProps) {

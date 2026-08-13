@@ -1221,6 +1221,18 @@ export interface Database {
       // JÁ CRIADA (Radar.tsx "aceitar e enviar"; advance-sequence do lado do
       // backend usa a mesma RPC via service_role).
       increment_campaign_total_recipients: FnDef<{ p_campaign_id: string; p_org_id: string; p_delta: number }, void>
+      // Materializa uma ocorrência de campaign_schedule (migration 451).
+      // ATENÇÃO: REVOKE ALL FROM authenticated/anon, GRANT só a service_role
+      // -- só o cron/Edge Function pode chamar de fato. O tipo existe aqui pra
+      // qualquer chamada (mesmo que hoje só sirva de referência/erro esperado)
+      // tipar sem `as never`/`as any`.
+      create_campaign_schedule_occurrence: FnDef<{ p_schedule_id: string; p_due_at: string }, {
+        outcome: 'created' | 'skipped_overlap' | 'skipped_audience_overflow' | 'skipped_empty_audience' | 'error'
+        message?: string
+        campaign_id?: string
+        occurrence_number?: number
+        recipients_resolved?: number
+      }>
     }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
