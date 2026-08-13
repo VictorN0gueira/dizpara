@@ -184,7 +184,13 @@ BEGIN
     s.campaign_template->'body_variants',
     s.campaign_template->>'media_url',
     s.campaign_template->>'media_type',
-    s.campaign_template->'interactive',
+    -- NULLIF(...,'null'::jsonb): quando o JS grava `interactive: null` no
+    -- objeto, ->'interactive' extrai o literal JSON "null" (jsonb), não SQL
+    -- NULL -- e "interactive IS NULL" na CHECK campaigns_interactive_shape
+    -- só é true pra SQL NULL de verdade. Achado ao vivo na Tarefa 23: uma
+    -- campanha de e-mail (sem interactive) violava a constraint porque
+    -- jsonb_typeof(interactive)='null' <> 'object' cai no ramo errado do OR.
+    NULLIF(s.campaign_template->'interactive', 'null'::jsonb),
     COALESCE(s.campaign_template->>'send_speed','medio'),
     NULLIF(s.campaign_template->>'daily_limit','')::int,
     COALESCE((s.campaign_template->>'random_interval')::boolean, true),
@@ -213,7 +219,9 @@ BEGIN
         (step->>'step_order')::int, step->>'channel', step->>'subject', step->>'body_text',
         NULLIF(step->>'email_config_id','')::uuid, NULLIF(step->>'whatsapp_instance_id','')::uuid,
         (step->>'delay_hours')::int, step->>'delay_condition',
-        'pending', step->>'media_url', step->>'media_type', step->'interactive'
+        -- Mesmo NULLIF de acima: campaign_steps tem o mesmo CHECK
+        -- (campaign_steps_interactive_shape).
+        'pending', step->>'media_url', step->>'media_type', NULLIF(step->'interactive', 'null'::jsonb)
       ) RETURNING id INTO v_step_id;
     END LOOP;
   END IF;
