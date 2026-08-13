@@ -393,14 +393,18 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const whatsappCampaignPlanRemaining = Math.max(0, whatsappCampaignLimit - whatsappCampaignsUsed)
   const effectiveWhatsappCampaignLimit = whatsappCampaignLimit + extraWhatsappCampaigns
   const whatsappCampaignsRemaining = whatsappCampaignPlanRemaining + extraWhatsappCampaigns
-  const isOverWhatsappCampaignLimit = whatsappCampaignsRemaining <= 0 && effectiveWhatsappCampaignLimit > 0
-  const isNearWhatsappCampaignLimit = !isOverWhatsappCampaignLimit && (
-    (extraWhatsappCampaigns === 0 && whatsappCampaignLimit > 0 && whatsappCampaignsUsed >= whatsappCampaignLimit * 0.8)
-  )
+  // Sem o "&& effectiveWhatsappCampaignLimit > 0": org do básico (limite 0, sem
+  // extra) tem effectiveLimit 0 e remaining 0 — precisa reportar over-limit
+  // mesmo assim, senão nunca bloqueia quem não tem cota nenhuma.
+  const isOverWhatsappCampaignLimit = whatsappCampaignsRemaining <= 0
   // % sobre o total que a org tem direito (plano + extras) — mesmo cálculo de leadsPercent
   const whatsappCampaignPercent = effectiveWhatsappCampaignLimit > 0
     ? Math.min(100, Math.round((whatsappCampaignsUsed / effectiveWhatsappCampaignLimit) * 100))
     : 0
+  // Aviso de 80% calculado sobre o limite EFETIVO (plano + extras) — reusa
+  // whatsappCampaignPercent em vez de exigir extraWhatsappCampaigns === 0, senão
+  // orgs que já compraram cota extra nunca veem o aviso mesmo perto do limite real.
+  const isNearWhatsappCampaignLimit = whatsappCampaignPercent >= 80 && !isOverWhatsappCampaignLimit
 
   // Cycle calculations
   const cycleStart = org?.leads_cycle_start ? new Date(org.leads_cycle_start) : null
