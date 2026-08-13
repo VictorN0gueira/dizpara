@@ -334,6 +334,19 @@ export function CampaignCreateModal({
   const [recurrenceEndsAt, setRecurrenceEndsAt] = useState<string | null>(null)
   const [recurrenceMaxOccurrences, setRecurrenceMaxOccurrences] = useState<number | null>(null)
 
+  // Achado real na verificação ao vivo: recurrenceRule nascia de
+  // Date.now()+24h no mount e só resincronizava com a data escolhida no
+  // calendário se o usuário clicasse numa aba de frequência -- como
+  // "Mensal" já vem pré-selecionada, o fluxo normal (escolher a data e
+  // seguir) nunca disparava o setFreq, então a prévia mostrava dia/hora
+  // da montagem do componente, não da data de fato escolhida. Resincroniza
+  // sempre que a âncora muda, preservando a frequência já selecionada.
+  useEffect(() => {
+    if (!isRecurring || !scheduledAt) return
+    setRecurrenceRule((prev) => defaultsFromAnchor(prev.freq, new Date(scheduledAt)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só a âncora (scheduledAt) deve disparar a resincronização; recurrenceRule.freq é lido via updater function, não precisa estar na dep array
+  }, [isRecurring, scheduledAt])
+
   // Anti-ban settings
   const [sendSpeed, setSendSpeed] = useState<SendSpeed>(prefill?.send_speed ?? 'medio')
   // Defaults mais seguros: limite diário e intervalo aleatório ativos por padrão
