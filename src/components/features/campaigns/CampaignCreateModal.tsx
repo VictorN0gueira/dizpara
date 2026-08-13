@@ -4,6 +4,7 @@ import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQuery } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import {
   X,
   EnvelopeSimple,
@@ -52,7 +53,7 @@ import { CustomCalendar } from '@/components/ui/custom-calendar'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
 import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
-import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction } from '@/types/database'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction, SmartListDefinition } from '@/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
 import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
 import { WhatsAppPhonePreview } from '@/components/features/messaging/preview/WhatsAppPhonePreview'
@@ -68,6 +69,10 @@ import { LocationEditor } from '@/components/features/messaging/LocationEditor'
 import { ContactEditor } from '@/components/features/messaging/ContactEditor'
 import { CarouselEditor } from '@/components/features/messaging/CarouselEditor'
 import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '@/lib/interactiveGate'
+import { RecurrenceEditor } from './RecurrenceEditor'
+import { RecurrenceQuotaForecast } from './RecurrenceQuotaForecast'
+import { AudienceContractBanner } from './AudienceContractBanner'
+import { defaultsFromAnchor, type RecurrenceRule } from '@/lib/recurrence'
 import { isUnrestricted } from '@/lib/riskProfile'
 import { fetchLeadsContactedToday } from '@/lib/leadsContactedToday'
 import { switchKind, type InteractiveStash } from '@/lib/interactive/migrate'
@@ -155,7 +160,19 @@ export interface CampaignPrefill {
   // "Disparar para grupos de WhatsApp" — usado pelo botão "Disparar" nas
   // telas de Grupos WhatsApp (lista e detalhe). Requer campaign_type='marketing'.
   initialWaGroups?: { id: string; jid: string; name: string }[]
+  // Tarefa 14 (campanhas recorrentes): reservado para uma tarefa futura de
+  // EDIÇÃO de uma recorrência (`campaign_schedules`) através deste mesmo
+  // modal. Nenhuma tela hoje abre o modal preenchendo este campo — ele existe
+  // só para o modal já reconhecer `sendMode: 'recurring'` quando essa tela
+  // existir, sem precisar tocar de novo neste arquivo.
+  schedule?: { id: string }
 }
+
+// Tri-estado de envio (Tarefa 14): substitui o antigo `scheduleMode` booleano
+// como fonte de verdade do card escolhido no Step 3. `scheduleMode` continua
+// existindo como valor DERIVADO (ver declaração de estado abaixo) para não
+// exigir tocar nos ~12 usos já existentes dele no arquivo.
+type SendMode = 'now' | 'once' | 'recurring'
 
 // Extraído pra src/lib/messageVariables.ts (Fase 5 da feature de interativas) —
 // fonte única compartilhada com _shared/message-vars.ts, pra impedir drift
@@ -229,7 +246,10 @@ export function CampaignCreateModal({
   // "Disparar" de um grupo específico), pra dar mais espaço de trabalho.
   fullScreen?: boolean
 }) {
-  const { org, canUseWhatsApp, plan, profile } = useOrg()
+  const {
+    org, canUseWhatsApp, plan, profile, isAdmin,
+    campaignSchedulesLimit, whatsappCampaignsRemaining, effectiveWhatsappCampaignLimit,
+  } = useOrg()
   const [step, setStep] = useState(0)
   const { confirm, dialog: closeConfirmDialog } = useAlertDialog()
   const [channel, setChannel] = useState<CampaignChannel>(
@@ -284,16 +304,35 @@ export function CampaignCreateModal({
     prefill?.initialWaGroups?.length ? 'whatsapp_groups' : 'leads'
   )
   const [smartListId, setSmartListId] = useState<string>('')
+  // Guarda o SmartListDefinition (filtros) da smart list selecionada, não só
+  // o array de leads resolvidos -- necessário pra recorrência (Tarefa 14),
+  // que precisa persistir os FILTROS (audience_filters) pra re-resolver a
+  // cada ocorrência, não a lista de IDs congelada de agora.
+  const [selectedSmartListFilters, setSelectedSmartListFilters] = useState<SmartListDefinition | null>(null)
   const [smartListLoading, setSmartListLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [isStepping, setIsStepping] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [leadSearch, setLeadSearch] = useState('')
   const [leadTagFilter, setLeadTagFilter] = useState<string>('todos')
-  const [scheduleMode, setScheduleMode] = useState(!!prefill?.scheduled_at)
+  const [sendMode, setSendMode] = useState<SendMode>(
+    prefill?.schedule ? 'recurring' : prefill?.scheduled_at ? 'once' : 'now'
+  )
+  // scheduleMode é DERIVADO, não substituído -- os ~12 usos existentes (aviso
+  // de conflito, cálculo de status, resumo, guard de submit, label do botão)
+  // continuam corretos sem tocar em nenhum deles.
+  const scheduleMode = sendMode !== 'now'
+  const isRecurring = sendMode === 'recurring'
+
   const [scheduledAt, setScheduledAt] = useState(
     prefill?.scheduled_at ? toLocalDatetimeValue(prefill.scheduled_at) : ''
   )
+
+  const [recurrenceRule, setRecurrenceRule] = useState<RecurrenceRule>(() =>
+    defaultsFromAnchor('monthly', new Date(Date.now() + 24 * 60 * 60_000))
+  )
+  const [recurrenceEndsAt, setRecurrenceEndsAt] = useState<string | null>(null)
+  const [recurrenceMaxOccurrences, setRecurrenceMaxOccurrences] = useState<number | null>(null)
 
   // Anti-ban settings
   const [sendSpeed, setSendSpeed] = useState<SendSpeed>(prefill?.send_speed ?? 'medio')
@@ -525,6 +564,33 @@ export function CampaignCreateModal({
     },
     enabled: !!org?.id && scheduleMode,
   })
+
+  // Tarefa 14 (campanhas recorrentes): contagem de recorrências ATIVAS da org
+  // (enabled=true), pra desabilitar o card "Repetir" quando o limite do plano
+  // já foi atingido — mesmo cálculo do trigger de enforcement no backend
+  // (migration 452), só que aqui é feedback antecipado na UI.
+  const { data: activeSchedulesCount } = useQuery({
+    queryKey: ['campaign-schedules-count', org?.id],
+    queryFn: async () => {
+      const { count } = await supabase
+        .from('campaign_schedules')
+        .select('id', { count: 'exact', head: true })
+        .eq('org_id', org!.id)
+        .eq('enabled', true)
+      return count ?? 0
+    },
+    enabled: !!org?.id && step === 3,
+    staleTime: 60_000,
+  })
+
+  // Reservado pra uma futura tela de EDIÇÃO de recorrência via este modal —
+  // nenhuma tela hoje chama este modal com `prefill.schedule`, então isto é
+  // sempre false no momento (scheduleLimitReached sempre considera o limite).
+  const isEditingSchedule = Boolean(prefill?.schedule?.id)
+  const scheduleLimitReached =
+    !isEditingSchedule &&
+    activeSchedulesCount !== undefined &&
+    activeSchedulesCount >= campaignSchedulesLimit
 
   // Fase 9 da auditoria: o aviso de opt-out (Fase 8.6, abaixo) só existia no
   // modo "Leads" — nos modos Grupos/Smart List, os leads resolvidos vêm de
@@ -1166,6 +1232,14 @@ export function CampaignCreateModal({
       }
     } else if (step === 2) {
       if (selectedLeads.size === 0 && selectedWaGroups.size === 0) { setError('Selecione pelo menos 1 destinatário'); return }
+      // Tarefa 14 (campanhas recorrentes): público misto (seleção manual +
+      // grupo/smart list ao mesmo tempo) fica ambíguo numa recorrência — o
+      // schedule só persiste UM audience_kind (Tarefa 4), então precisa que o
+      // usuário escolha um dos dois antes de avançar.
+      if (isRecurring && recipientMode !== 'leads' && manualLeadIds.size > 0) {
+        setError('Numa recorrência, misturar seleção manual com grupos/Smart List fica ambíguo. Escolha um dos dois no passo de Destinatários.')
+        return
+      }
       setStep(3)
     } else {
       // Sequences don't use the form's body_text — set a placeholder to pass Zod min(1)
@@ -1258,6 +1332,126 @@ export function CampaignCreateModal({
         work_hours_end: workHoursEnabled ? workHoursEnd : null,
         end_at: endAtEnabled && endAt ? new Date(endAt).toISOString() : null,
         send_optout_footer: sendOptOutFooter,
+      }
+
+      // Tarefa 14 (campanhas recorrentes): em vez de criar a campanha
+      // diretamente, grava a REGRA + o TEMPLATE em campaign_schedules — o
+      // cron (create-campaign-occurrences) materializa cada ocorrência via
+      // create_campaign_schedule_occurrence (migration 451). Fica depois do
+      // upload de mídia acima (não "no topo do handler") de propósito: assim
+      // reaproveita a mesma validação de data futura/horário de trabalho e o
+      // mesmo upload de mídia de campanha simples que o fluxo não-recorrente
+      // já faz, em vez de duplicar ou pular essa lógica.
+      if (isRecurring) {
+        // Upload de mídia por passo (sequência) — mesmo padrão do bloco de
+        // inserção não-recorrente logo abaixo. Sem isto, um arquivo anexado a
+        // um passo específico da sequência seria perdido: não há um novo
+        // "submit" a cada ocorrência que faria esse upload depois.
+        const stepMediaUrls: Record<number, { url: string; type: string }> = {}
+        if (isSequence) {
+          for (const [idxStr, media] of Object.entries(seqStepMedia)) {
+            const idx = Number(idxStr)
+            if (!media?.file) continue
+            const ext = media.file.name.split('.').pop() ?? 'bin'
+            const path = `${org!.id}/schedule-step-${idx}-${Date.now()}.${ext}`
+            const { error: uploadErr } = await supabase.storage
+              .from('campaign-media')
+              .upload(path, media.file, { contentType: media.file.type, upsert: false })
+            if (uploadErr) throw new Error(`Erro ao enviar mídia do passo ${idx + 1}: ${uploadErr.message}`)
+            const signedUrl = await signCampaignMediaUrl(path)
+            stepMediaUrls[idx] = { url: signedUrl, type: media.type }
+          }
+        }
+
+        // audience_kind: só whatsapp_groups e smart_list (com os FILTROS
+        // capturados) têm re-resolução dinâmica no schema atual (migrations
+        // 449/451). "Por grupo" (recipientMode='groups') permite selecionar
+        // VÁRIOS grupos na UI, mas campaign_schedules só guarda UM
+        // audience_lead_group_id — por isso cai no mesmo fallback 'manual'
+        // que "Leads individuais", congelando a seleção já resolvida agora
+        // (não reavalia os grupos a cada disparo).
+        const audiencePayload =
+          recipientMode === 'whatsapp_groups'
+            ? { audience_kind: 'whatsapp_groups' as const, audience_wa_groups: Array.from(selectedWaGroups.values()) }
+            : recipientMode === 'smart_list' && smartListId && selectedSmartListFilters
+              ? { audience_kind: 'smart_list' as const, audience_smart_list_id: smartListId, audience_filters: selectedSmartListFilters as unknown as Record<string, unknown> }
+              : { audience_kind: 'manual' as const, audience_lead_ids: Array.from(selectedLeads) }
+
+        // starts_on: pega o dia LOCAL direto da string -- scheduledAt já vem
+        // no formato local "YYYY-MM-DDTHH:mm" (ver toLocalDatetimeValue no
+        // topo do arquivo). NUNCA via new Date(...).toISOString(), que
+        // converte pra UTC e pode empurrar a data pro dia seguinte/anterior
+        // perto da meia-noite -- mesma classe de bug que esta função já evita
+        // em todo o resto do arquivo.
+        const startsOn = scheduledAt.slice(0, 10)
+
+        const { error: scheduleErr } = await supabase.from('campaign_schedules').insert({
+          org_id: org!.id,
+          created_by: profile?.id ?? null,
+          // is_favorite (regra de smart list) é POR USUÁRIO e o cron roda sem
+          // usuário logado -- grava o criador aqui pra a RPC de materialização
+          // conseguir reavaliar esse filtro depois (ver migration 451).
+          favorites_user_id: profile?.id ?? null,
+          name: data.name,
+          freq: recurrenceRule.freq,
+          interval_n: recurrenceRule.intervalN,
+          by_weekday: recurrenceRule.byWeekday ?? null,
+          by_monthday: recurrenceRule.byMonthday ?? null,
+          at_time: recurrenceRule.atTime,
+          starts_on: startsOn,
+          ends_at: recurrenceEndsAt,
+          max_occurrences: recurrenceMaxOccurrences,
+          channel: isSequence ? (sequenceSteps[0]?.channel ?? 'email') : channel,
+          campaign_type: isSequence ? 'sequence' : campaignType,
+          whatsapp_instance_id: (isSequence || instanceSplitEntries.length >= 2) ? null : (data.whatsapp_instance_id || null),
+          email_config_id: isSequence ? null : (data.email_config_id || null),
+          campaign_template: {
+            subject: isSequence ? null : (data.subject || null),
+            body_text: isSequence ? null : variantBodies[0],
+            body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
+            interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
+            media_url: isSequence ? null : (uploadedMediaUrl ?? null),
+            media_type: isSequence ? null : (uploadedMediaType ?? null),
+            send_speed: sendSpeed,
+            daily_limit: dailyLimitEnabled ? dailyLimit : null,
+            random_interval: randomInterval,
+            work_hours_start: workHoursEnabled ? workHoursStart : null,
+            work_hours_end: workHoursEnabled ? workHoursEnd : null,
+            send_optout_footer: sendOptOutFooter,
+            mention_all_groups: mentionAllGroups,
+            ab_test_sample_pct: variantBodies.length >= 2 ? abTestSamplePct : 20,
+            ab_test_eval_hours: variantBodies.length >= 2 ? abTestEvalHours : 24,
+          },
+          steps_template: isSequence
+            ? sequenceSteps.map((s, idx) => ({
+                step_order: idx + 1,
+                channel: s.channel,
+                subject: s.subject || null,
+                body_text: s.body_text,
+                email_config_id: s.email_config_id || null,
+                whatsapp_instance_id: (s.instance_split_entries?.length ?? 0) >= 2 ? null : (s.whatsapp_instance_id || null),
+                delay_hours: idx === 0 ? 0 : s.delay_hours,
+                delay_condition: idx === 0 ? 'always' : s.delay_condition,
+                media_url: stepMediaUrls[idx]?.url ?? s.media_url ?? null,
+                media_type: stepMediaUrls[idx]?.type ?? s.media_type ?? null,
+                interactive: (s.channel === 'whatsapp' && recipientMode !== 'whatsapp_groups') ? normalizeForPersist(s.interactive ?? null) : null,
+              }))
+            : [],
+          instance_configs_template: (!isSequence && instanceSplitEntries.length >= 2)
+            ? instanceSplitEntries.map((entry, sortIdx) => ({
+                instance_id: entry.instance_id,
+                split_pct: entry.split_pct,
+                sort_order: sortIdx,
+                on_limit_action: instanceLimitAction,
+              }))
+            : [],
+          ...audiencePayload,
+        })
+
+        if (scheduleErr) throw scheduleErr
+        toast.success('Recorrência criada', { description: `Primeiro disparo em ${new Date(scheduledAt).toLocaleString('pt-BR')}.` })
+        onSuccess()
+        return
       }
 
       if (isEditing && prefill?.id) {
@@ -2814,6 +3008,15 @@ export function CampaignCreateModal({
                     )}
                   </div>
 
+                  {/* Tarefa 14: contrato de público (dinâmico vs. fixo) — deixa
+                      explícito se os destinatários são reavaliados a cada disparo
+                      (smart list/grupos) ou congelados no momento da criação. */}
+                  <AudienceContractBanner
+                    mode={recipientMode}
+                    count={recipientMode === 'whatsapp_groups' ? selectedWaGroups.size : selectedLeads.size}
+                    groupCount={recipientMode === 'groups' ? selectedGroups.size : undefined}
+                  />
+
                   {/* Aviso quando o carregamento de leads atingiu o limite de 500 */}
                   {(leads?.length ?? 0) >= 500 && (
                     <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl text-xs text-amber-700 dark:text-amber-400">
@@ -3072,6 +3275,10 @@ export function CampaignCreateModal({
                             type="button"
                             onClick={async () => {
                               setSmartListId(sl.id)
+                              // Tarefa 14: guarda os FILTROS (não só os leads resolvidos
+                              // agora), pra uma recorrência conseguir persistir
+                              // audience_filters e re-resolver a smart list a cada disparo.
+                              setSelectedSmartListFilters(sl.filters)
                               setSmartListLoading(true)
                               try {
                                 const { resolveSmartList } = await import('@/pages/SmartLists')
@@ -3386,24 +3593,24 @@ export function CampaignCreateModal({
                     Escolha enviar imediatamente ou agendar para uma data futura.
                   </p>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     <button
                       type="button"
-                      onClick={() => setScheduleMode(false)}
+                      onClick={() => setSendMode('now')}
                       className={[
                         'p-5 rounded-2xl border-2 text-left flex flex-col gap-3 transition-all relative',
-                        !scheduleMode
+                        sendMode === 'now'
                           ? 'border-brand-blue bg-brand-blue/5 shadow-lg shadow-brand-blue/10'
                           : 'border-border hover:border-muted-foreground/30 hover:bg-muted/20',
                       ].join(' ')}
                     >
-                      {!scheduleMode && (
+                      {sendMode === 'now' && (
                         <div className="absolute top-3 right-3 w-5 h-5 rounded-full bg-brand-blue flex items-center justify-center">
                           <Check size={11} className="text-white" weight="bold" />
                         </div>
                       )}
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${!scheduleMode ? 'bg-brand-blue' : 'bg-muted'}`}>
-                        <PaperPlaneTilt size={20} className={!scheduleMode ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${sendMode === 'now' ? 'bg-brand-blue' : 'bg-muted'}`}>
+                        <PaperPlaneTilt size={20} className={sendMode === 'now' ? 'text-white' : 'text-muted-foreground'} weight="fill" />
                       </div>
                       <div>
                         <p className="font-bold text-sm">Enviar agora</p>
@@ -3413,28 +3620,62 @@ export function CampaignCreateModal({
 
                     <button
                       type="button"
-                      onClick={() => setScheduleMode(true)}
+                      onClick={() => setSendMode('once')}
                       className={[
                         'p-5 rounded-2xl border-2 text-left flex flex-col gap-3 transition-all relative',
-                        scheduleMode
+                        sendMode === 'once'
                           ? 'border-brand-cyan bg-brand-cyan/5 shadow-lg shadow-brand-cyan/10'
                           : 'border-border hover:border-muted-foreground/30 hover:bg-muted/20',
                       ].join(' ')}
                     >
-                      {scheduleMode && (
+                      {sendMode === 'once' && (
                         <div className="absolute top-3 right-3 w-5 h-5 rounded-full bg-brand-cyan flex items-center justify-center">
                           <Check size={11} className="text-white" weight="bold" />
                         </div>
                       )}
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${scheduleMode ? 'bg-brand-cyan' : 'bg-muted'}`}>
-                        <Clock size={20} className={scheduleMode ? 'text-white' : 'text-muted-foreground'} weight="fill" />
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${sendMode === 'once' ? 'bg-brand-cyan' : 'bg-muted'}`}>
+                        <Clock size={20} className={sendMode === 'once' ? 'text-white' : 'text-muted-foreground'} weight="fill" />
                       </div>
                       <div>
                         <p className="font-bold text-sm">Agendar</p>
                         <p className="text-xs text-muted-foreground mt-0.5">Escolher data e hora</p>
                       </div>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSendMode('recurring')}
+                      disabled={scheduleLimitReached}
+                      className={[
+                        'p-5 rounded-2xl border-2 text-left flex flex-col gap-3 transition-all relative',
+                        sendMode === 'recurring'
+                          ? 'border-violet-500 bg-violet-500/5 shadow-lg shadow-violet-500/10'
+                          : scheduleLimitReached
+                            ? 'border-border opacity-50 cursor-not-allowed'
+                            : 'border-border hover:border-muted-foreground/30 hover:bg-muted/20',
+                      ].join(' ')}
+                    >
+                      {sendMode === 'recurring' && (
+                        <div className="absolute top-3 right-3 w-5 h-5 rounded-full bg-violet-500 flex items-center justify-center">
+                          <Check size={11} className="text-white" weight="bold" />
+                        </div>
+                      )}
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${sendMode === 'recurring' ? 'bg-violet-500' : 'bg-muted'}`}>
+                        <span className="text-xl leading-none">🔁</span>
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm">Repetir</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Disparo automático recorrente</p>
+                      </div>
+                    </button>
                   </div>
+
+                  {scheduleLimitReached && (
+                    <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-xl px-3 py-2.5">
+                      Limite de {campaignSchedulesLimit} recorrências atingido para o seu plano.{' '}
+                      {isAdmin ? 'Faça upgrade em Planos pra criar mais.' : 'Peça ao administrador pra fazer upgrade.'}
+                    </p>
+                  )}
 
                   {scheduleMode && (
                     <div className="space-y-2 mt-1">
@@ -3446,6 +3687,25 @@ export function CampaignCreateModal({
                         minDate={new Date()}
                         placeholder="Selecionar data e horário..."
                       />
+                      {isRecurring && scheduledAt && (
+                        <>
+                          <RecurrenceEditor
+                            anchor={new Date(scheduledAt)}
+                            value={recurrenceRule}
+                            onChange={setRecurrenceRule}
+                            endsAt={recurrenceEndsAt}
+                            onEndsAtChange={setRecurrenceEndsAt}
+                            maxOccurrences={recurrenceMaxOccurrences}
+                            onMaxOccurrencesChange={setRecurrenceMaxOccurrences}
+                          />
+                          <RecurrenceQuotaForecast
+                            rule={recurrenceRule}
+                            channel={channel}
+                            whatsappCampaignsRemaining={whatsappCampaignsRemaining}
+                            effectiveWhatsappCampaignLimit={effectiveWhatsappCampaignLimit}
+                          />
+                        </>
+                      )}
                       {scheduledAt && (
                         <div className="flex items-start gap-2 p-3 bg-brand-cyan/5 border border-brand-cyan/20 rounded-xl">
                           <CalendarBlank size={14} className="text-brand-cyan flex-shrink-0 mt-0.5" />
