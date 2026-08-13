@@ -4,8 +4,8 @@
  * de CampaignDetail.
  */
 import {
-  AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, Cell,
+  AreaChart, Area, BarChart, Bar, ComposedChart, Line, XAxis, YAxis, CartesianGrid,
+  Tooltip, Legend, ResponsiveContainer, Cell,
 } from 'recharts'
 import type { ReplyCurvePoint } from '@/lib/replyCurve'
 
@@ -123,6 +123,42 @@ export function FormFunnelChart({ data }: FormFunnelChartProps) {
           ))}
         </Bar>
       </BarChart>
+    </ResponsiveContainer>
+  )
+}
+
+export interface ScheduleTrendPoint {
+  date: string // 'DD/MM'
+  enviados: number
+  falhas: number
+  taxaEntrega: number
+}
+
+interface ScheduleTrendChartProps {
+  data: ScheduleTrendPoint[]
+}
+
+export function ScheduleTrendChart({ data }: ScheduleTrendChartProps) {
+  if (data.length < 2) {
+    return (
+      <p className="py-8 text-center text-sm text-muted-foreground">
+        O gráfico de tendência aparece a partir da 2ª ocorrência.
+      </p>
+    )
+  }
+  return (
+    <ResponsiveContainer width="100%" height={280}>
+      <ComposedChart data={data}>
+        <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+        <XAxis dataKey="date" fontSize={12} />
+        <YAxis yAxisId="left" fontSize={12} />
+        <YAxis yAxisId="right" orientation="right" fontSize={12} unit="%" />
+        <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 10, fontSize: 12 }} />
+        <Legend />
+        <Bar yAxisId="left" dataKey="enviados" fill="#22c55e" stackId="a" />
+        <Bar yAxisId="left" dataKey="falhas" fill="#ef4444" stackId="a" />
+        <Line yAxisId="right" type="monotone" dataKey="taxaEntrega" stroke="#06b6d4" strokeWidth={2} dot />
+      </ComposedChart>
     </ResponsiveContainer>
   )
 }
