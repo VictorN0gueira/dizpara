@@ -962,6 +962,14 @@ export default function CampaignDetailPage() {
           {campaign.subject && (
             <p className="text-sm text-muted-foreground mt-1">Assunto: {campaign.subject}</p>
           )}
+          {campaign.schedule_id && (
+            <Link
+              to={`/campaigns/recorrencias/${campaign.schedule_id}`}
+              className="inline-flex items-center gap-1 text-xs text-violet-600 dark:text-violet-400 hover:underline mt-2"
+            >
+              🔁 Ocorrência #{campaign.occurrence_number} de uma recorrência ↗
+            </Link>
+          )}
         </div>
 
         <div className="flex flex-col gap-3 flex-shrink-0 w-full print:hidden">
