@@ -23,6 +23,7 @@ const routeImporters: Record<string, () => Promise<unknown>> = {
   '/smart-lists': () => import('@/pages/SmartLists'),
   '/forms': () => import('@/pages/Forms'),
   '/campaigns': () => import('@/pages/Campaigns'),
+  '/campaigns/recorrencias': () => import('@/pages/CampaignScheduleDetail'),
   '/calendar': () => import('@/pages/CalendarPage'),
   '/automations': () => import('@/pages/Automations'),
   '/connections': () => import('@/pages/Connections'),

@@ -148,6 +148,7 @@ const DashboardPage = lazy(() => import('@/pages/Dashboard'))
 const LeadsPage = lazy(() => import('@/pages/Leads'))
 const CampaignsPage = lazy(() => import('@/pages/Campaigns'))
 const CampaignDetailPage = lazy(() => import('@/pages/CampaignDetail'))
+const CampaignScheduleDetailPage = lazy(() => import('@/pages/CampaignScheduleDetail'))
 const ConnectionsPage = lazy(() => import('@/pages/Connections'))
 const BillingPage = lazy(() => import('@/pages/Billing'))
 const SettingsPage = lazy(() => import('@/pages/Settings'))
@@ -285,6 +286,7 @@ export default function App() {
           <Route path="/whatsapp-groups/:id" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns" requiresWhatsApp><WhatsAppGroupDetailPage /></PermissionRoute></Suspense>} />
           <Route path="/smart-lists" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_smart_lists"><SmartListsPage /></PermissionRoute></Suspense>} />
           <Route path="/campaigns" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns"><CampaignsPage /></PermissionRoute></Suspense>} />
+          <Route path="/campaigns/recorrencias/:id" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns"><CampaignScheduleDetailPage /></PermissionRoute></Suspense>} />
           <Route path="/campaigns/:id" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns"><CampaignDetailPage /></PermissionRoute></Suspense>} />
           <Route path="/calendar" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_calendar"><CalendarPage /></PermissionRoute></Suspense>} />
           <Route path="/connections" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_connections"><ConnectionsPage /></PermissionRoute></Suspense>} />
