@@ -65,7 +65,10 @@ function escapeXml(s) {
 function buildSitemap() {
   const urls = [
     ...STATIC_ROUTES.map(r => ({ loc: `${SITE}${r.path}`, priority: r.priority, changefreq: r.changefreq })),
-    ...BLOG_POSTS.map(p => ({ loc: `${SITE}/blog/${p.slug}`, priority: '0.8', changefreq: 'monthly' })),
+    // Barra final: cada post vira um diretório real em dist/blog/<slug>/
+    // (writePage abaixo) — sem a barra, o nginx emite um redirect antes de
+    // servir 200 (achado SEO: cadeia de redirect http:// atrás do Cloudflare).
+    ...BLOG_POSTS.map(p => ({ loc: `${SITE}/blog/${p.slug}/`, priority: '0.8', changefreq: 'monthly' })),
   ]
   const body = urls.map(u => `  <url>
     <loc>${escapeXml(u.loc)}</loc>
@@ -112,7 +115,7 @@ function main() {
     const html = replaceMeta(baseHtml, {
       title: `${post.title} — Blog DizPara`,
       description: post.excerpt,
-      path: `/blog/${post.slug}`,
+      path: `/blog/${post.slug}/`,
     })
     writePage(join('blog', post.slug), html)
   }

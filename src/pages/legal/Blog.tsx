@@ -400,7 +400,7 @@ export default function BlogPage() {
         <div className="max-w-4xl mx-auto px-4 sm:px-6">
           {/* Featured */}
           <Link
-            to={`/blog/${featured.slug}`}
+            to={`/blog/${featured.slug}/`}
             className="block bg-white border border-border/60 rounded-3xl overflow-hidden mb-10 hover:shadow-xl transition-all duration-300"
           >
             <div className="h-2" style={{ background: `linear-gradient(90deg, ${featured.color}, #008BFE)` }} />
@@ -430,7 +430,7 @@ export default function BlogPage() {
             {rest.map(post => (
               <Link
                 key={post.slug}
-                to={`/blog/${post.slug}`}
+                to={`/blog/${post.slug}/`}
                 className="block bg-white border border-border/60 rounded-2xl overflow-hidden hover:shadow-lg hover:-translate-y-1 transition-all duration-300"
               >
                 <div className="h-1.5" style={{ background: post.color }} />
