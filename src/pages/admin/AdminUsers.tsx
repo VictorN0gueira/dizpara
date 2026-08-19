@@ -448,6 +448,7 @@ function UserEditModal({
   const [name, setName] = useState('')
   const [role, setRole] = useState('member')
   const [newPassword, setNewPassword] = useState('')
+  const [resetReason, setResetReason] = useState('')
   const [showPasswordSection, setShowPasswordSection] = useState(false)
   const [showDeleteSection, setShowDeleteSection] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
@@ -459,6 +460,7 @@ function UserEditModal({
       setName(user.name)
       setRole(user.role)
       setNewPassword('')
+      setResetReason('')
       setShowPasswordSection(false)
       setShowDeleteSection(false)
       setDeleteConfirmText('')
@@ -479,12 +481,16 @@ function UserEditModal({
   })
 
   const passwordMutation = useMutation({
-    mutationFn: () => adminCall('reset_user_password', {
-      user_id: user!.id, new_password: newPassword,
-    }),
+    mutationFn: () => {
+      if (resetReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
+      return adminCall('reset_user_password', {
+        user_id: user!.id, new_password: newPassword, reason: resetReason.trim(),
+      })
+    },
     onSuccess: () => {
       toast.success('Senha redefinida — comunique ao usuário')
       setNewPassword('')
+      setResetReason('')
       setShowPasswordSection(false)
       invalidateAudit()
     },
@@ -663,11 +669,17 @@ function UserEditModal({
                     {showPasswordPreview ? <EyeSlash size={12} /> : <Eye size={12} />}
                   </Button>
                 </div>
+                <label className="text-xs font-semibold">Motivo da redefinição (mín. 5 caracteres)</label>
+                <Input
+                  value={resetReason}
+                  onChange={e => setResetReason(e.target.value)}
+                  placeholder="Ex: usuário perdeu acesso, pediu suporte por e-mail"
+                />
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={() => passwordMutation.mutate()} disabled={passwordMutation.isPending || newPassword.length < 8}>
+                  <Button size="sm" onClick={() => passwordMutation.mutate()} disabled={passwordMutation.isPending || newPassword.length < 8 || resetReason.trim().length < 5}>
                     {passwordMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <Check size={12} />} Aplicar
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => { setShowPasswordSection(false); setNewPassword('') }}>
+                  <Button size="sm" variant="ghost" onClick={() => { setShowPasswordSection(false); setNewPassword(''); setResetReason('') }}>
                     Cancelar
                   </Button>
                 </div>
