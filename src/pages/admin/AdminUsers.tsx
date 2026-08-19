@@ -400,7 +400,7 @@ function CreateUserModal({ open, onClose, onCreated }: { open: boolean; onClose:
                 value={plan}
                 onValueChange={v => setPlan(v as Plan)}
                 options={[
-                  { value: 'inicial', label: 'Inicial' },
+                  { value: 'inicial', label: 'Starter' },
                   { value: 'pro', label: 'Pro' },
                   { value: 'business', label: 'Business' },
                 ]}

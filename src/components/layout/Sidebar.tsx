@@ -91,7 +91,7 @@ const navGroups: NavGroup[] = [
 
 const planLabels: Record<string, string> = {
   basico: 'Básico',
-  inicial: 'Inicial',
+  inicial: 'Starter',
   pro: 'Pro',
   business: 'Business',
 }

@@ -122,7 +122,7 @@ export default function AdminOrgs() {
           onValueChange={v => setPlanFilter(v as 'all' | Plan)}
           options={[
             { value: 'all', label: 'Todos os planos' },
-            { value: 'inicial', label: 'Inicial' },
+            { value: 'inicial', label: 'Starter' },
             { value: 'pro', label: 'Pro' },
             { value: 'business', label: 'Business' },
           ]}
