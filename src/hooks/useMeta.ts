@@ -14,11 +14,16 @@ interface MetaOptions {
   publishedTime?: string
   /** Categoria / seção do artigo */
   articleSection?: string
+  /** true pra páginas sem conteúdo indexável (ex: post removido/nunca existiu) — evita
+   *  o soft-404 que confunde o Google ("Página com redirecionamento") quando uma SPA
+   *  sem esse sinal só troca de rota no cliente sem nunca dizer "não indexe isto". */
+  noindex?: boolean
 }
 
 const BASE = 'DizPara'
 export const DEFAULT_TITLE = `DizPara — Captura de Leads do Google Maps + WhatsApp e E-mail`
 export const DEFAULT_DESC = 'Capture leads de empresas direto do Google Maps, dispare campanhas por WhatsApp e e-mail e qualifique prospects com IA. Prospecção B2B automatizada para PMEs brasileiras.'
+const DEFAULT_ROBOTS = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
 
 function setMeta(name: string, content: string, attr: 'name' | 'property' = 'name') {
   const sel = `meta[${attr}="${name}"]`
@@ -58,7 +63,7 @@ function injectStructuredData(data: Record<string, any>) {
 
 export function useMeta({
   title, description, canonical, ogImage,
-  structuredData, ogType = 'website', publishedTime, articleSection,
+  structuredData, ogType = 'website', publishedTime, articleSection, noindex,
 }: MetaOptions = {}) {
   // Fase 27.17: `structuredData` é um objeto — callers que passam um literal
   // inline (`useMeta({ structuredData: { ... } })`) criam uma referência nova
@@ -103,6 +108,8 @@ export function useMeta({
       injectStructuredData(structuredData)
     }
 
+    setMeta('robots', noindex ? 'noindex, follow' : DEFAULT_ROBOTS)
+
     return () => {
       document.title = DEFAULT_TITLE
       setMeta('description', DEFAULT_DESC)
@@ -119,8 +126,9 @@ export function useMeta({
         if (link) link.href = 'https://dizpara.com'
         setMeta('og:url', 'https://dizpara.com', 'property')
       }
+      setMeta('robots', DEFAULT_ROBOTS)
       document.getElementById(STRUCTURED_DATA_ID)?.remove()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- structuredDataKey (conteúdo serializado) substitui structuredData (referência) de propósito, ver comentário acima
-  }, [title, description, canonical, ogImage, structuredDataKey, ogType, publishedTime, articleSection])
+  }, [title, description, canonical, ogImage, structuredDataKey, ogType, publishedTime, articleSection, noindex])
 }

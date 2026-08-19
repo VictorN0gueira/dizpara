@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useParams, Link, Navigate } from 'react-router-dom'
-import { ArrowLeft, Clock, Calendar, ArrowSquareOut } from '@phosphor-icons/react'
+import { useParams, Link } from 'react-router-dom'
+import { ArrowLeft, Clock, Calendar, ArrowSquareOut, Compass } from '@phosphor-icons/react'
 import DOMPurify from 'dompurify'
 import PublicLayout from '@/components/layout/PublicLayout'
 import { useMeta } from '@/hooks/useMeta'
@@ -56,9 +56,15 @@ export default function BlogPost() {
   }, [slug])
 
   useMeta({
-    title: post?.title,
+    title: post?.title ?? (loading ? undefined : 'Post não encontrado'),
     description: post?.excerpt,
     canonical: post ? `https://dizpara.com/blog/${post.slug}/` : undefined,
+    // Achado SEO (Search Console: "Página com redirecionamento"): um slug que
+    // nunca existiu (ex: link antigo, sitemap morto) não deve virar um
+    // redirect client-side pro /blog — isso é exatamente o sinal ambíguo que
+    // confunde o Google. noindex deixa explícito "sem conteúdo aqui", sem
+    // trocar de rota.
+    noindex: !post,
     ogType: post ? 'article' : 'website',
     publishedTime: post?.date ? new Date(post.date).toISOString() : undefined,
     articleSection: post?.category,
@@ -84,9 +90,29 @@ export default function BlogPost() {
     } : undefined,
   })
 
-  // Aguarda fetch antes de redirecionar — post pode existir só no DB
+  // Aguarda o fetch — post pode existir só no DB
   if (!post && loading) return null
-  if (!post) return <Navigate to="/blog" replace />
+  if (!post) {
+    return (
+      <PublicLayout>
+        <section className="py-24 bg-white">
+          <div className="max-w-md mx-auto px-4 sm:px-6 text-center">
+            <Compass size={40} className="mx-auto mb-4 text-muted-foreground/40" weight="duotone" />
+            <h1 className="text-xl font-bold text-foreground mb-2">Post não encontrado</h1>
+            <p className="text-sm text-muted-foreground mb-6">
+              Esse artigo não existe ou foi removido. Confira os outros posts do blog.
+            </p>
+            <Link
+              to="/blog"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-blue hover:underline"
+            >
+              <ArrowLeft size={14} /> Ver todos os artigos
+            </Link>
+          </div>
+        </section>
+      </PublicLayout>
+    )
+  }
 
   return (
     <PublicLayout>
