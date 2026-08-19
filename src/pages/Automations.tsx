@@ -1200,7 +1200,10 @@ export default function AutomationsPage() {
   })
   // Fase 26.13: limite por plano (migration 417) não conta gatilhos is_system
   // (seedados pela plataforma) — o contador/gate na UI segue a mesma regra.
-  const userTriggersCount = (triggers ?? []).filter(t => !t.is_system).length
+  // Migration 455: gatilhos de onboarding (is_seed_default) também ficam de
+  // fora — são fornecidos pela plataforma, só não são is_system pra
+  // continuarem editáveis/excluíveis pelo usuário.
+  const userTriggersCount = (triggers ?? []).filter(t => !t.is_system && !t.is_seed_default).length
   const isAtTriggerLimit = userTriggersCount >= triggersLimit
 
   const toggleMutation = useMutation({
