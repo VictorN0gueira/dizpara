@@ -27,8 +27,14 @@ export function AlertDialog({
 
   // Renderiza via portal no body — modais nunca devem ficar no fluxo da página
   // (renderizar inline dentro de um container space-y/flex causa espaço em branco no layout).
+  // z-[10001]: precisa renderizar acima de QUALQUER Dialog aberto por baixo
+  // (dialog.tsx usa z-[9998]/z-[9999]) — vários call sites chamam confirm()
+  // sem fechar o Dialog que disparou a ação primeiro (ex.: AdminOrgDetail.tsx,
+  // confirmação de "criar como Dono"). Com z-[60] o confirm ficava escondido
+  // atrás do Dialog ainda aberto — clique parecia não fazer nada ("travou"),
+  // e o diálogo só aparecia depois que o usuário fechava o Dialog na mão.
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[10001] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onCancel} />
       <div className="relative bg-card border rounded-2xl shadow-2xl w-full max-w-sm animate-scale-in p-6 space-y-4">
         <div className="flex items-start gap-3">
