@@ -23,7 +23,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # fetch-depth 0: gitleaks varre o histórico inteiro do diff, não só
           # o working tree — precisa de todos os commits pra isso.
@@ -38,7 +38,7 @@ jobs:
     name: Auditoria de dependências (pnpm audit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
         with:
