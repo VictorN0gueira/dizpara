@@ -5,15 +5,15 @@ import {
   FunnelSimple, Plus, Trash, PencilSimple, Users,
   CircleNotch, X, FloppyDisk, Lightning,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { invalidateSmartLists } from '@/lib/invalidate'
-import { Button } from '@/components/ui/button'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import { ColorPickerTrigger } from '@/components/ui/color-picker'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { invalidateSmartLists } from '@/shared/lib/invalidate'
+import { Button } from '@/shared/ui/button'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { ColorPickerTrigger } from '@/shared/ui/color-picker'
 import { toast } from 'sonner'
-import type { DbSmartList, SmartListRule, SmartListDefinition } from '@/types/database'
+import type { DbSmartList, SmartListRule, SmartListDefinition } from '@/shared/types/database'
 
 // ── Filter helpers ────────────────────────────────────────────────────────────
 
