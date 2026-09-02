@@ -5,15 +5,15 @@ import {
   Bell, CheckCircle, WarningCircle, XCircle, Info, Check, MagnifyingGlass,
   CaretLeft, CaretRight, CaretDown, CaretUp, Trash,
 } from '@phosphor-icons/react'
-import { useOrg } from '@/contexts/OrgContext'
-import { useAuth } from '@/contexts/AuthContext'
-import { supabase } from '@/lib/supabase'
-import { Button } from '@/components/ui/button'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import type { DbNotification, NotificationType } from '@/types/database'
-import { categoryOf, CATEGORY_LABELS, type NotificationCategory } from '@/lib/notificationCategory'
-import { buildOrIlikeTerm } from '@/lib/postgrestEscape'
+import { useOrg } from '@/app/providers/OrgContext'
+import { useAuth } from '@/app/providers/AuthContext'
+import { supabase } from '@/shared/lib/supabase'
+import { Button } from '@/shared/ui/button'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import type { DbNotification, NotificationType } from '@/shared/types/database'
+import { categoryOf, CATEGORY_LABELS, type NotificationCategory } from '@/shared/lib/notificationCategory'
+import { buildOrIlikeTerm } from '@/shared/lib/postgrestEscape'
 
 const PAGE_SIZE = 30
 // Notificações consecutivas com o mesmo título dentro dessa janela colapsam
