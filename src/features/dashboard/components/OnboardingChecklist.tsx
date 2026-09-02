@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle, Circle, Calculator, Scales, Stethoscope, Briefcase, Heart, Brain, House, Megaphone, GraduationCap, ForkKnife, Ruler, Barbell } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useAuth } from '@/contexts/AuthContext'
-import { useOrg } from '@/contexts/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
+import { useAuth } from '@/app/providers/AuthContext'
+import { useOrg } from '@/app/providers/OrgContext'
 import { Link } from 'react-router-dom'
 
 const NICHES = [

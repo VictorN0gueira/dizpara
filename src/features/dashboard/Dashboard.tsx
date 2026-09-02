@@ -19,23 +19,23 @@ import {
   Fire,
 } from '@phosphor-icons/react'
 const LeadsAreaChart = lazy(() =>
-  import('@/components/charts/LazyCharts').then(m => ({ default: m.LeadsAreaChart }))
+  import('@/shared/components/charts/LazyCharts').then(m => ({ default: m.LeadsAreaChart }))
 )
 const LeadsBarChart = lazy(() =>
-  import('@/components/charts/LazyCharts').then(m => ({ default: m.LeadsBarChart }))
+  import('@/shared/components/charts/LazyCharts').then(m => ({ default: m.LeadsBarChart }))
 )
 import { format, subDays } from 'date-fns'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { formatNumber } from '@/lib/utils'
-import type { DbCampaign } from '@/types/database'
-import { useAuth } from '@/contexts/AuthContext'
-import { OnboardingChecklist } from '@/components/features/dashboard/OnboardingChecklist'
-import { BrazilStateGrid } from '@/components/charts/BrazilStateGrid'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { formatNumber } from '@/shared/lib/utils'
+import type { DbCampaign } from '@/shared/types/database'
+import { useAuth } from '@/app/providers/AuthContext'
+import { OnboardingChecklist } from '@/features/dashboard/components/OnboardingChecklist'
+import { BrazilStateGrid } from '@/shared/components/charts/BrazilStateGrid'
 
 const AnalyticsTab = lazy(() =>
-  import('@/components/analytics/AnalyticsTab').then(m => ({ default: m.AnalyticsTab }))
+  import('@/shared/components/analytics/AnalyticsTab').then(m => ({ default: m.AnalyticsTab }))
 )
 
 const campaignStatusMap: Record<string, { label: string; color: string }> = {
