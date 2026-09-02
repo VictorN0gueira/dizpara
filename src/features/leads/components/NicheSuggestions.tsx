@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Buildings, Storefront, CaretDown, Sparkle } from '@phosphor-icons/react'
-import { NICHE_CATEGORIES } from '@/data/nicheCategories'
+import { NICHE_CATEGORIES } from '@/shared/data/nicheCategories'
 
 const GROUP_ICON = { b2b: Buildings, b2c: Storefront } as const
 

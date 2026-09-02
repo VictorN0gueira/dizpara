@@ -11,9 +11,9 @@ import {
   Plus, PencilSimple, Trash, ArrowRight, X, Check,
   MagnifyingGlass, FolderOpen, ChartBar, TrendUp,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { invalidateGroups } from '@/lib/invalidate'
-import { ColorPickerTrigger } from '@/components/ui/color-picker'
+import { supabase } from '@/shared/lib/supabase'
+import { invalidateGroups } from '@/shared/lib/invalidate'
+import { ColorPickerTrigger } from '@/shared/ui/color-picker'
 
 // Retorna '#ffffff' para cores escuras e '#1a1a2e' para cores claras
 function getContrastText(hex: string): '#ffffff' | '#1a1a2e' {
@@ -22,13 +22,13 @@ function getContrastText(hex: string): '#ffffff' | '#1a1a2e' {
   const b = parseInt(hex.slice(5, 7), 16) || 0
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? '#1a1a2e' : '#ffffff'
 }
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { AlertDialog } from '@/components/ui/alert-dialog'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { Label } from '@/shared/ui/label'
+import { AlertDialog } from '@/shared/ui/alert-dialog'
 import { toast } from 'sonner'
-import type { DbLeadGroup } from '@/types/database'
+import type { DbLeadGroup } from '@/shared/types/database'
 
 // ── Constantes de design ──────────────────────────────────────────────────────
 export const GROUP_COLORS = [

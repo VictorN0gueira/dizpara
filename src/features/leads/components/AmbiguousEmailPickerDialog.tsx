@@ -1,6 +1,6 @@
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import type { AmbiguousEmailItem } from '@/hooks/useLeadEnrichmentActions'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/shared/ui/dialog'
+import { Button } from '@/shared/ui/button'
+import type { AmbiguousEmailItem } from '@/shared/hooks/useLeadEnrichmentActions'
 
 // Extraído de Leads.tsx (Fase 4.1) — modal "Escolher e-mail (N)" que aparece
 // quando o RDAP encontra 2+ e-mails plausíveis pro mesmo domínio. Reusado

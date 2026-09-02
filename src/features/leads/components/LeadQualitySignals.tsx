@@ -1,5 +1,5 @@
 import { Buildings, Globe, NotePencil, BellSlash, Broadcast as RadarIcon, Star, WhatsappLogo, EnvelopeSimple, Prohibit } from '@phosphor-icons/react'
-import { Badge } from '@/components/ui/badge'
+import { Badge } from '@/shared/ui/badge'
 
 // Camada compartilhada de sinais do lead (Fase 2.0 do plano de melhorias) —
 // extraído de src/components/features/pipeline/LeadCardParts.tsx, que já

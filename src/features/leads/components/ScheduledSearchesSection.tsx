@@ -5,12 +5,12 @@ import {
   ClockCounterClockwise, CheckCircle, XCircle, CircleNotch, X,
   ArrowRight, MapPin, Trash,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { invalidateLeads } from '@/lib/invalidate'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { invalidateLeads } from '@/shared/lib/invalidate'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { ScheduledSearchReportModal } from './ScheduledSearchReportModal'
-import type { DbScheduledSearch } from '@/types/database'
+import type { DbScheduledSearch } from '@/shared/types/database'
 
 function timeUntil(iso: string): string {
   const ms = new Date(iso).getTime() - Date.now()

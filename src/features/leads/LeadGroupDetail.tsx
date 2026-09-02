@@ -7,21 +7,21 @@ import {
   CheckSquare, Square, UsersThree, PencilSimple,
   WarningCircle, CaretLeft, CaretRight, CaretDown,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { invalidateGroups } from '@/lib/invalidate'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { Badge } from '@/components/ui/badge'
+import { supabase } from '@/shared/lib/supabase'
+import { invalidateGroups } from '@/shared/lib/invalidate'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { Badge } from '@/shared/ui/badge'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from '@/components/ui/dialog'
-import { AlertDialog } from '@/components/ui/alert-dialog'
+} from '@/shared/ui/dialog'
+import { AlertDialog } from '@/shared/ui/alert-dialog'
 import { toast } from 'sonner'
-import type { DbLeadGroup, DbLead } from '@/types/database'
-import { GroupIcon, GroupFormDialog } from '@/pages/LeadGroups'
-import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
+import type { DbLeadGroup, DbLead } from '@/shared/types/database'
+import { GroupIcon, GroupFormDialog } from '@/features/leads/LeadGroups'
+import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySignals'
 
 // ── Tipos locais ──────────────────────────────────────────────────────────────
 interface MemberWithLead {

@@ -35,38 +35,38 @@ import {
   Globe,
   TextAa,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { fetchAllOrgTags } from '@/lib/tags'
-import { invalidateLeads, invalidateSmartLists, invalidateGroups } from '@/lib/invalidate'
-import { applyLeadFilters, type LeadFilters } from '@/lib/leadFilters'
-import { fetchFavoriteIdsIfNeeded } from '@/pages/SmartLists'
-import { downloadLeadsCsv } from '@/lib/leadsExport'
-import { runInIdChunks, fetchInIdChunks } from '@/lib/idChunks'
-import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
-import { useLeadEnrichmentActions } from '@/hooks/useLeadEnrichmentActions'
-import { AmbiguousEmailPickerDialog } from '@/components/features/leads/AmbiguousEmailPickerDialog'
-import { useOrg } from '@/contexts/OrgContext'
-import { canUseAiQualify } from '@/lib/planFeatures'
-import { useAuth } from '@/contexts/AuthContext'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Progress } from '@/components/ui/progress'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import { LeadSearchModal } from '@/components/features/leads/LeadSearchModal'
-import { LeadFormModal } from '@/components/features/leads/LeadFormModal'
-import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import { LeadDetailModal } from '@/components/features/leads/LeadDetailModal'
-import { ScheduledSearchesSection } from '@/components/features/leads/ScheduledSearchesSection'
-import { TagPicker } from '@/components/ui/tag-picker'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { useTeamMembers } from '@/hooks/useTeamMembers'
-import { useLeadSelection } from '@/hooks/useLeadSelection'
-import { LeadRow } from '@/components/features/leads/LeadRow'
-import { statusConfig } from '@/lib/leadStatusConfig'
-import { CsvImportModal } from '@/components/features/leads/import/CsvImportModal'
-import { GoogleSheetsImportModal } from '@/components/features/leads/import/GoogleSheetsImportModal'
-import type { DbLead, LeadStatus } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { fetchAllOrgTags } from '@/shared/lib/tags'
+import { invalidateLeads, invalidateSmartLists, invalidateGroups } from '@/shared/lib/invalidate'
+import { applyLeadFilters, type LeadFilters } from '@/shared/lib/leadFilters'
+import { fetchFavoriteIdsIfNeeded } from '@/features/smart-lists/SmartLists'
+import { downloadLeadsCsv } from '@/shared/lib/leadsExport'
+import { runInIdChunks, fetchInIdChunks } from '@/shared/lib/idChunks'
+import { useAutoEnrichLeadData } from '@/shared/hooks/useAutoEnrichLeadData'
+import { useLeadEnrichmentActions } from '@/shared/hooks/useLeadEnrichmentActions'
+import { AmbiguousEmailPickerDialog } from '@/features/leads/components/AmbiguousEmailPickerDialog'
+import { useOrg } from '@/app/providers/OrgContext'
+import { canUseAiQualify } from '@/shared/lib/planFeatures'
+import { useAuth } from '@/app/providers/AuthContext'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { Progress } from '@/shared/ui/progress'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { LeadSearchModal } from '@/features/leads/components/LeadSearchModal'
+import { LeadFormModal } from '@/features/leads/components/LeadFormModal'
+import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
+import { LeadDetailModal } from '@/features/leads/components/LeadDetailModal'
+import { ScheduledSearchesSection } from '@/features/leads/components/ScheduledSearchesSection'
+import { TagPicker } from '@/shared/ui/tag-picker'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/shared/ui/dialog'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { useTeamMembers } from '@/shared/hooks/useTeamMembers'
+import { useLeadSelection } from '@/shared/hooks/useLeadSelection'
+import { LeadRow } from '@/features/leads/components/LeadRow'
+import { statusConfig } from '@/shared/lib/leadStatusConfig'
+import { CsvImportModal } from '@/features/leads/components/import/CsvImportModal'
+import { GoogleSheetsImportModal } from '@/features/leads/components/import/GoogleSheetsImportModal'
+import type { DbLead, LeadStatus } from '@/shared/types/database'
 
 
 const PAGE_SIZE = 20
@@ -465,11 +465,11 @@ export default function LeadsPage() {
   // Fase 3 — integração com Smart Lists: aplicar uma smart list existente
   // como filtro (restringe por id, igual favoriteIds) e salvar os filtros
   // atuais como uma smart list nova.
-  const { data: smartListsData = [] } = useQuery<{ id: string; name: string; filters: import('@/types/database').SmartListDefinition }[]>({
+  const { data: smartListsData = [] } = useQuery<{ id: string; name: string; filters: import('@/shared/types/database').SmartListDefinition }[]>({
     queryKey: ['smart-lists-picker', org?.id],
     queryFn: async () => {
       const { data } = await supabase.from('smart_lists').select('id, name, filters').order('name')
-      return (data ?? []) as { id: string; name: string; filters: import('@/types/database').SmartListDefinition }[]
+      return (data ?? []) as { id: string; name: string; filters: import('@/shared/types/database').SmartListDefinition }[]
     },
     enabled: !!org?.id,
     staleTime: 60_000,
@@ -1044,7 +1044,7 @@ export default function LeadsPage() {
   const saveAsSmartListMutation = useMutation({
     mutationFn: async (name: string) => {
       if (!org?.id) throw new Error('Organização não carregada')
-      const rules: import('@/types/database').SmartListRule[] = []
+      const rules: import('@/shared/types/database').SmartListRule[] = []
       if (statusFilter !== 'all') rules.push({ field: 'status', op: 'eq', value: statusFilter })
       if (tagFilter) rules.push({ field: 'tags', op: 'contains', value: tagFilter })
       if (stateFilter) rules.push({ field: 'state', op: 'eq', value: stateFilter })

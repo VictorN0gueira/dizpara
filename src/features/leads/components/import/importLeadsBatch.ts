@@ -1,5 +1,5 @@
-import { supabase } from '@/lib/supabase'
-import type { LeadStatus } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import type { LeadStatus } from '@/shared/types/database'
 import type { CsvRow } from './csvParsing'
 
 // Extraído de Leads.tsx (Fase 1.2 do plano de melhorias) — antes esse loop de

@@ -6,9 +6,9 @@ import {
   X, MagnifyingGlass, MapPin, CheckCircle, Copy, Lightning,
   Clock, ArrowRight, ClockCounterClockwise, Star,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { Button } from '@/components/ui/button'
-import type { DbScheduledSearch, DbLead } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { Button } from '@/shared/ui/button'
+import type { DbScheduledSearch, DbLead } from '@/shared/types/database'
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('pt-BR', {

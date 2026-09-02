@@ -22,14 +22,14 @@ import {
   ClockCounterClockwise,
   Info,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { useAuth } from '@/contexts/AuthContext'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { CustomCalendar } from '@/components/ui/custom-calendar'
-import { NicheSuggestions } from '@/components/features/leads/NicheSuggestions'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { useAuth } from '@/app/providers/AuthContext'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { Label } from '@/shared/ui/label'
+import { CustomCalendar } from '@/shared/ui/custom-calendar'
+import { NicheSuggestions } from '@/features/leads/components/NicheSuggestions'
 
 const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
 

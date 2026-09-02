@@ -7,8 +7,8 @@ import {
   Warning,
   CircleNotch,
 } from '@phosphor-icons/react'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
 import { type CsvRow, parseCSV } from './csvParsing'
 import { importLeadsBatch } from './importLeadsBatch'
 

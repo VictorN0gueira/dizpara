@@ -16,11 +16,11 @@ import {
   CursorClick,
   ChatCircleDots,
 } from '@phosphor-icons/react'
-import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
-import { statusConfig } from '@/lib/leadStatusConfig'
-import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
-import { MemberAvatar } from '@/components/ui/MemberAvatar'
+import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
+import { statusConfig } from '@/shared/lib/leadStatusConfig'
+import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
+import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySignals'
+import { MemberAvatar } from '@/shared/ui/MemberAvatar'
 
 // Extraído de Leads.tsx (Fase 1.2 do plano de melhorias) — comportamento
 // idêntico ao original, só movido pra arquivo próprio + memoizado. Antes,

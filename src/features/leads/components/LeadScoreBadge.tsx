@@ -1,5 +1,5 @@
-import { scoreTier, TIER_META } from '@/lib/leadScoring'
-import { cn } from '@/lib/utils'
+import { scoreTier, TIER_META } from '@/shared/lib/leadScoring'
+import { cn } from '@/shared/lib/utils'
 
 interface LeadScoreBadgeProps {
   score: number | null | undefined

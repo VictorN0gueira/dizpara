@@ -19,15 +19,15 @@ import {
   Gear,
   Sliders,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { TagPicker } from '@/components/ui/tag-picker'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { fetchAllOrgTags } from '@/lib/tags'
-import type { DbLead, DbLeadCustomFieldDefinition, LeadStatus } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { Label } from '@/shared/ui/label'
+import { TagPicker } from '@/shared/ui/tag-picker'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { fetchAllOrgTags } from '@/shared/lib/tags'
+import type { DbLead, DbLeadCustomFieldDefinition, LeadStatus } from '@/shared/types/database'
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Nome obrigatório'),
