@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 import { CircleNotch, CheckCircle, Warning, ArrowLeft } from '@phosphor-icons/react'
-import type { DbCaptureForm, CaptureFormField } from '@/types/database'
+import type { DbCaptureForm, CaptureFormField } from '@/shared/types/database'
 
 const SUPABASE_URL  = import.meta.env.VITE_SUPABASE_URL  as string
 const SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON_KEY as string

@@ -10,20 +10,20 @@ import {
   EnvelopeSimple, Phone, CalendarBlank, DownloadSimple, ArrowRight,
 } from '@phosphor-icons/react'
 import { QRCodeSVG } from 'qrcode.react'
-import { supabase } from '@/lib/supabase'
-import { useAuth } from '@/contexts/AuthContext'
-import { useOrg } from '@/contexts/OrgContext'
-import { invalidateCaptureForms } from '@/lib/invalidate'
-import { useTeamMembers } from '@/hooks/useTeamMembers'
-import { MemberAvatar } from '@/components/ui/MemberAvatar'
-import { Button } from '@/components/ui/button'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import { ColorPickerTrigger } from '@/components/ui/color-picker'
+import { supabase } from '@/shared/lib/supabase'
+import { useAuth } from '@/app/providers/AuthContext'
+import { useOrg } from '@/app/providers/OrgContext'
+import { invalidateCaptureForms } from '@/shared/lib/invalidate'
+import { useTeamMembers } from '@/shared/hooks/useTeamMembers'
+import { MemberAvatar } from '@/shared/ui/MemberAvatar'
+import { Button } from '@/shared/ui/button'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { ColorPickerTrigger } from '@/shared/ui/color-picker'
 import { toast } from 'sonner'
-import type { DbCaptureForm, DbOrgMember, CaptureFormField } from '@/types/database'
+import type { DbCaptureForm, DbOrgMember, CaptureFormField } from '@/shared/types/database'
 
-const FormFunnelChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.FormFunnelChart })))
+const FormFunnelChart = lazy(() => import('@/shared/components/charts/LazyCampaignCharts').then(m => ({ default: m.FormFunnelChart })))
 
 const DEFAULT_FIELDS: CaptureFormField[] = [
   { key: 'name',  label: 'Nome',      type: 'text',  required: true  },
