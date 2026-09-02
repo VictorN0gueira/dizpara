@@ -76,17 +76,17 @@ import {
   ChatsCircle,
   CursorClick,
 } from '@phosphor-icons/react'
-import { Button } from '@/components/ui/button'
-import { Logo } from '@/components/ui/Logo'
-import { ThemeToggle } from '@/components/ui/theme-toggle'
-import { useMeta } from '@/hooks/useMeta'
-import { MouseGlow } from '@/components/fx/MouseGlow'
-import { PLAN_FEATURE_MATRIX } from '@/lib/planFeatures'
+import { Button } from '@/shared/ui/button'
+import { Logo } from '@/shared/ui/Logo'
+import { ThemeToggle } from '@/shared/ui/theme-toggle'
+import { useMeta } from '@/shared/hooks/useMeta'
+import { MouseGlow } from '@/shared/components/fx/MouseGlow'
+import { PLAN_FEATURE_MATRIX } from '@/shared/lib/planFeatures'
 // Animações decorativas abaixo da dobra — lazy para tirar framer-motion e
 // @dnd-kit do bundle de entrada. Sem isso, /auth (e o 1º paint da landing)
 // baixavam ~184kb de @dnd-kit sem necessidade. Carregam sob demanda ao rolar.
-const CampaignAnimation = lazy(() => import('@/components/landing/CampaignAnimation').then(m => ({ default: m.CampaignAnimation })))
-const KanbanDemo = lazy(() => import('@/components/landing/KanbanDemo').then(m => ({ default: m.KanbanDemo })))
+const CampaignAnimation = lazy(() => import('@/shared/components/landing/CampaignAnimation').then(m => ({ default: m.CampaignAnimation })))
+const KanbanDemo = lazy(() => import('@/shared/components/landing/KanbanDemo').then(m => ({ default: m.KanbanDemo })))
 // IntegrationHub eh importado quando incluirmos o hub visual na landing
 
 // Contato comercial pro plano Business — mesma constante usada no app autenticado.
