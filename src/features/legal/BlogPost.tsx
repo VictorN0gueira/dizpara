@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, Clock, Calendar, ArrowSquareOut, Compass } from '@phosphor-icons/react'
 import DOMPurify from 'dompurify'
-import PublicLayout from '@/components/layout/PublicLayout'
-import { useMeta } from '@/hooks/useMeta'
+import PublicLayout from '@/shared/components/layout/PublicLayout'
+import { useMeta } from '@/shared/hooks/useMeta'
 import { posts, BlogPostData } from './Blog'
 
 async function fetchPostBySlug(slug: string): Promise<BlogPostData | null> {

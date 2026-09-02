@@ -1,6 +1,6 @@
 import { Tag, Sparkle, Bug, Lightning, Wrench } from '@phosphor-icons/react'
-import PublicLayout from '@/components/layout/PublicLayout'
-import { useMeta } from '@/hooks/useMeta'
+import PublicLayout from '@/shared/components/layout/PublicLayout'
+import { useMeta } from '@/shared/hooks/useMeta'
 
 type ChangeType = 'new' | 'improvement' | 'fix' | 'breaking'
 

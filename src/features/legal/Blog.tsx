@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Clock } from '@phosphor-icons/react'
 import { Link } from 'react-router-dom'
-import PublicLayout from '@/components/layout/PublicLayout'
-import { useMeta } from '@/hooks/useMeta'
+import PublicLayout from '@/shared/components/layout/PublicLayout'
+import { useMeta } from '@/shared/hooks/useMeta'
 
 export interface BlogPostData {
   slug: string

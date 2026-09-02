@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, MapPin, Envelope, Phone, LinkedinLogo, InstagramLogo } from '@phosphor-icons/react'
-import PublicLayout from '@/components/layout/PublicLayout'
-import { useMeta } from '@/hooks/useMeta'
+import PublicLayout from '@/shared/components/layout/PublicLayout'
+import { useMeta } from '@/shared/hooks/useMeta'
 
 const team = [
   {
