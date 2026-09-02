@@ -44,6 +44,13 @@ export interface DbOrganization {
   // type drift real: colunas existem desde a 279, nunca foram adicionadas aqui.
   whatsapp_campaigns_used: number
   whatsapp_campaign_limit: number
+  // Contexto de negócio para IA de qualificação (migration 457) — ver
+  // docs/superpowers/specs/2026-09-02-business-context-ai-design.md.
+  business_segment: string | null
+  business_segment_custom: string | null
+  business_subsegment: string | null
+  business_subsegment_custom: string | null
+  business_description: string | null
 }
 
 export interface DbPlatformAdmin {
