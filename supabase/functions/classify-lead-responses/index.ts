@@ -98,7 +98,10 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
       parsed = JSON.parse(stripped)
     }
     const classification = parsed.classification as string
-    const confidence = parsed.confidence as number
+    const confidenceRaw = parsed.confidence as number
+    // Defensivo: a IA às vezes devolve confiança fora da escala 0-1 (ex.:
+    // 90 em vez de 0.9) — normaliza antes de validar, em vez de descartar.
+    const confidence = typeof confidenceRaw === 'number' && confidenceRaw > 1 ? confidenceRaw / 100 : confidenceRaw
     if (!['interessado', 'sem_interesse', 'duvida', 'neutro'].includes(classification)) return null
     if (typeof confidence !== 'number' || isNaN(confidence) || confidence < 0 || confidence > 1) return null
     return {

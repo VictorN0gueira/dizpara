@@ -71,7 +71,7 @@ Dados do lead:
 - Capital social: ${lead.company_capital_social != null ? `R$ ${lead.company_capital_social.toLocaleString('pt-BR')}` : 'desconhecido'}
 - Regime tributário: ${lead.company_tax_regime ?? 'desconhecido'}
 - Notas do vendedor: ${(lead.notes ?? '').slice(0, 300) || '(sem notas)'}
-- Notas da IA anteriores: ${(lead.ai_notes ?? []).map(n => n.recomendacao ?? n.texto_legado).filter(Boolean).slice(-3).join('; ') || '(sem notas da IA)'}
+- Notas da IA anteriores: ${(lead.ai_notes ?? []).map(n => n.recomendacao).filter(Boolean).slice(-3).join('; ') || '(sem notas da IA)'}
 - Histórico de WhatsApp: ${history}
 
 Classifique o QUANTO ESSE PERFIL PARECE PROMISSOR como cliente, com base só nos dados
@@ -128,7 +128,11 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
       parsed = JSON.parse(stripped)
     }
     const classification = parsed.classification as string
-    const confidence = parsed.confidence as number
+    const confidenceRaw = parsed.confidence as number
+    // Defensivo: a IA às vezes ecoa um "confiança X%" mencionado no contexto
+    // (ex.: notas anteriores) e devolve X.0 em vez de 0.X — normaliza antes
+    // de validar o intervalo 0-1, em vez de descartar a qualificação inteira.
+    const confidence = typeof confidenceRaw === 'number' && confidenceRaw > 1 ? confidenceRaw / 100 : confidenceRaw
     if (!['promissor', 'fraco', 'neutro'].includes(classification)) return null
     if (typeof confidence !== 'number' || isNaN(confidence) || confidence < 0 || confidence > 1) return null
     return {

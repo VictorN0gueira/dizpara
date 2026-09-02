@@ -1564,7 +1564,10 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
       parsed = JSON.parse(stripped) // relança se ainda inválido → vai para o catch externo
     }
     classification = parsed.classification as string
-    confidence = parsed.confidence as number
+    // Defensivo: a IA às vezes devolve confiança fora da escala 0-1 (ex.:
+    // 90 em vez de 0.9) — normaliza antes de validar, em vez de descartar.
+    const confidenceRaw = parsed.confidence as number
+    confidence = typeof confidenceRaw === 'number' && confidenceRaw > 1 ? confidenceRaw / 100 : confidenceRaw
     pontosFortesRaw = parsed.pontos_fortes
     pontosAtencaoRaw = parsed.pontos_atencao
     recomendacaoRaw = parsed.recomendacao
