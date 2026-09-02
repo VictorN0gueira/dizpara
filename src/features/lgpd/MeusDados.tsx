@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CircleNotch, CheckCircle, Warning } from '@phosphor-icons/react'
-import { Logo } from '@/components/ui/Logo'
+import { Logo } from '@/shared/ui/Logo'
 
 // Fase 4 da auditoria de veracidade/LGPD (2026-07-30): a Edge Function
 // data-subject-request já sabia processar eliminação, correção, oposição e
