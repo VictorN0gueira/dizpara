@@ -32,7 +32,7 @@ ALTER TABLE public.profiles
 
 - [ ] **Step 2: Dry-run em produção via SSH (BEGIN/ROLLBACK)**
 
-Enviar o arquivo por SFTP pra `/root/441_profile_email_marketing_opt_in.sql` no servidor (147.79.107.217), depois:
+Enviar o arquivo por SFTP pra `/root/441_profile_email_marketing_opt_in.sql` no servidor (<IP-DO-VPS: ver Acessos/Servidor VPS.md>), depois:
 
 ```bash
 docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN;' -f /dev/stdin -c 'ROLLBACK;' < /root/441_profile_email_marketing_opt_in.sql

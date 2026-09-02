@@ -54,6 +54,21 @@ playwright-report-prod/
 playwright-report-local/
 test-results/
 
+# Artefatos do Playwright MCP — snapshots de página e logs de console capturados
+# durante automação de browser em PRODUÇÃO. Contêm PII real de leads (e-mails e
+# telefones de terceiros) e JWTs de sessão. Descartáveis: são regerados a cada
+# execução. Sem esta regra, um `git add .` publicaria dado de cliente no repo.
+.playwright-mcp/
+
+# Metadados de ferramentas locais (regenerável, não é código do projeto)
+.claude-flow/
+
+# Screenshots soltos na raiz (QA manual) — não são asset do produto.
+# Assets de verdade moram em public/.
+/*.png
+/*.jpg
+/*.jpeg
+
 # Logs
 npm-debug.log*
 yarn-debug.log*
