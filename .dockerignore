@@ -8,3 +8,20 @@ dist
 # e materializava na camada do estágio builder (extraível via docker
 # history/save mesmo não aparecendo no dist/ final servido).
 Acessos
+
+# Mesmo raciocínio da linha acima — tudo abaixo entrava no contexto via
+# `COPY . .` e materializava na camada do builder, mesmo sem chegar ao dist/.
+# e2e/prod/.auth/ guarda JWT de sessão REAL; .playwright-mcp/ guarda PII de
+# leads capturada em automação contra produção.
+e2e/prod/.auth
+.playwright-mcp
+
+# Peso morto no contexto de build: nada aqui é necessário pra compilar o front.
+docs
+instrucoes
+test-results
+playwright-report-prod
+playwright-report-local
+.superpowers
+.claude-flow
+.github

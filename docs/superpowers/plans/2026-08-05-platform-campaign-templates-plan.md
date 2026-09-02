@@ -125,7 +125,7 @@ GRANT EXECUTE ON FUNCTION public.platform_campaign_audience() TO service_role;
 
 - [ ] **Step 2: Dry-run em produção via SSH (BEGIN/ROLLBACK)**
 
-Enviar o arquivo por SFTP pra `/root/442_platform_campaign_templates.sql` no servidor (147.79.107.217), depois:
+Enviar o arquivo por SFTP pra `/root/442_platform_campaign_templates.sql` no servidor (<IP-DO-VPS: ver Acessos/Servidor VPS.md>), depois:
 
 ```bash
 docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN;' -f /dev/stdin -c 'ROLLBACK;' < /root/442_platform_campaign_templates.sql
@@ -550,7 +550,7 @@ Deno.serve(async (req) => {
 
 - [ ] **Step 2: Deploy da Edge Function em produção**
 
-Não existe backup a fazer (arquivo novo). SFTP do arquivo completo pra `/etc/easypanel/projects/dizpara/supabase/code/supabase/code/volumes/functions/send-platform-campaign/index.ts` no servidor (147.79.107.217), depois:
+Não existe backup a fazer (arquivo novo). SFTP do arquivo completo pra `/etc/easypanel/projects/dizpara/supabase/code/supabase/code/volumes/functions/send-platform-campaign/index.ts` no servidor (<IP-DO-VPS: ver Acessos/Servidor VPS.md>), depois:
 
 ```bash
 docker compose -p dizpara_supabase -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.dizpara-secrets.yml restart functions

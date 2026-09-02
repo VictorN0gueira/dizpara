@@ -742,7 +742,7 @@ Expected: `git status -sb` mostra zero commits ahead depois do push.
 
 - [ ] **Step 2: Deploy da migration 445 (dry-run + aplicação real)**
 
-Enviar `supabase/migrations/445_campaign_template_structured_fields.sql` por SFTP pra `/root/445_campaign_template_structured_fields.sql` no servidor (147.79.107.217, path relativo por causa do jail do SFTP), depois:
+Enviar `supabase/migrations/445_campaign_template_structured_fields.sql` por SFTP pra `/root/445_campaign_template_structured_fields.sql` no servidor (<IP-DO-VPS: ver Acessos/Servidor VPS.md>, path relativo por causa do jail do SFTP), depois:
 
 ```bash
 docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN;' -f /dev/stdin -c 'ROLLBACK;' < /root/445_campaign_template_structured_fields.sql
