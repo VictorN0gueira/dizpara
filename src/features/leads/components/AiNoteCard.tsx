@@ -71,7 +71,7 @@ export function AiNoteCard({ entry, defaultExpanded = false }: AiNoteCardProps) 
         className={cn('w-full flex items-center gap-2 flex-wrap text-left px-3 py-1.5 rounded-lg border text-xs', meta.bg, meta.border)}
       >
         <span aria-hidden="true">{meta.emoji}</span>
-        <span className={cn('font-semibold capitalize', meta.text)}>{entry.classificacao}</span>
+        <span className={cn('font-semibold capitalize break-words', meta.text)}>{entry.classificacao}</span>
         <span className="text-muted-foreground">{formatEntryDate(entry.data)}</span>
       </button>
     )
@@ -82,7 +82,7 @@ export function AiNoteCard({ entry, defaultExpanded = false }: AiNoteCardProps) 
       <div className="flex items-center gap-2 flex-wrap justify-between">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span aria-hidden="true">{meta.emoji}</span>
-          <span className={cn('font-semibold capitalize', meta.text)}>{entry.classificacao}</span>
+          <span className={cn('font-semibold capitalize break-words', meta.text)}>{entry.classificacao}</span>
           {entry.confianca != null && (
             <span className="text-muted-foreground">· {Math.round(entry.confianca * 100)}%</span>
           )}
