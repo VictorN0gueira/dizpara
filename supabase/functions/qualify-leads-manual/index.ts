@@ -15,6 +15,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { checkAndConsumeAiQuota, refundAiQuota } from '../_shared/aiQuota.ts'
 import { appendAiNote, buildAiNoteEntry, type AiNoteEntry } from '../_shared/ai-notes.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { buildBusinessContext } from '../_shared/business-context.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -51,7 +52,7 @@ function companyAgeYears(foundedAt: string | null): number | null {
   return years > 0 ? years : null
 }
 
-async function classifyProfile(lead: LeadRow, history: string): Promise<{
+async function classifyProfile(lead: LeadRow, history: string, businessContext: string): Promise<{
   classification: string
   confidence: number
   pontosFortesRaw: unknown
@@ -60,7 +61,7 @@ async function classifyProfile(lead: LeadRow, history: string): Promise<{
 } | null> {
   const prompt = `Você avalia o PERFIL de um lead comercial capturado (Google Maps/CSV/manual), não uma conversa de vendas em andamento.
 
-Dados do lead:
+${businessContext}Dados do lead:
 - Nome: ${lead.name}
 - Categoria: ${lead.category ?? 'desconhecida'}
 - Cidade: ${lead.city ?? 'desconhecida'}
@@ -177,6 +178,16 @@ Deno.serve(async (req: Request) => {
       })
     }
 
+    const { data: orgRow } = await supabase
+      .from('organizations')
+      .select('business_segment, business_segment_custom, business_subsegment, business_subsegment_custom, business_description')
+      .eq('id', profile.org_id)
+      .maybeSingle()
+    const businessContext = buildBusinessContext(orgRow ?? {
+      business_segment: null, business_segment_custom: null,
+      business_subsegment: null, business_subsegment_custom: null, business_description: null,
+    })
+
     const guard = await requireActiveSubscription(supabase, profile.org_id)
     if (guard) return guard
 
@@ -265,7 +276,7 @@ Deno.serve(async (req: Request) => {
         ? [...(messages ?? [])].reverse().map(m => `${m.direction === 'inbound' ? 'Lead' : 'Empresa'}: ${(m.body ?? '').slice(0, 300)}`).join('\n')
         : '(sem histórico de conversa registrado)'
 
-      const result = await classifyProfile(leadRow, history)
+      const result = await classifyProfile(leadRow, history, businessContext)
       if (!result) {
         // Fase 9.3 (ALTO): ver comentário equivalente em classify-lead-responses.
         await refundAiQuota(sbService, profile.org_id, 1, quota.from_extras ?? false)
