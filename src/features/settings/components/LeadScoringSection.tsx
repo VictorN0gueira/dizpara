@@ -4,13 +4,13 @@ import { toast } from 'sonner'
 import {
   Target, X, Plus, CircleNotch, ArrowsClockwise, Sparkle,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { invalidateLeads } from '@/lib/invalidate'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import type { DbLeadScoringConfig, ScoringSensitivity } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { invalidateLeads } from '@/shared/lib/invalidate'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import type { DbLeadScoringConfig, ScoringSensitivity } from '@/shared/types/database'
 
 const SENSITIVITY_OPTIONS: { value: ScoringSensitivity; label: string; desc: string }[] = [
   { value: 'conservador', label: 'Conservador', desc: 'Scores mais próximos do meio — poucos leads chegam a "quente"' },

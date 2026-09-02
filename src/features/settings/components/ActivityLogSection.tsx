@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useOrg } from '@/contexts/OrgContext'
-import { supabase } from '@/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
 import {
   MegaphoneSimple, UsersThree, CreditCard, ClipboardText,
   Funnel, Gear, Clock, ArrowLeft, ArrowRight, Warning,
   User, Broadcast,
 } from '@phosphor-icons/react'
-import { Button } from '@/components/ui/button'
-import { CustomSelect } from '@/components/ui/custom-select'
-import type { DbOrgMember } from '@/types/database'
+import { Button } from '@/shared/ui/button'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import type { DbOrgMember } from '@/shared/types/database'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 type LogEntry = {

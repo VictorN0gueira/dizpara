@@ -4,7 +4,7 @@ import Cropper from 'react-easy-crop'
 import type { Area } from 'react-easy-crop'
 import { X, MagnifyingGlassMinus, MagnifyingGlassPlus, Check, CircleNotch } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/shared/ui/button'
 
 const OUTPUT_SIZE = 400
 

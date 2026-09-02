@@ -4,18 +4,18 @@ import {
   UserPlus, Copy, Check, CircleNotch, Trash, Crown,
   UserCircle, UsersThree, Warning, Link, LockKey, Eye, EyeSlash, ArrowClockwise,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { useAuth } from '@/contexts/AuthContext'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import { getInitials } from '@/lib/utils'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { useAuth } from '@/app/providers/AuthContext'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { Label } from '@/shared/ui/label'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { Avatar, AvatarImage, AvatarFallback } from '@/shared/ui/avatar'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { getInitials } from '@/shared/lib/utils'
 import { MemberPermissionsPanel } from './MemberPermissionsPanel'
-import type { DbOrgMember, DbOrgInvite, PermissionKey } from '@/types/database'
+import type { DbOrgMember, DbOrgInvite, PermissionKey } from '@/shared/types/database'
 
 const ROLE_LABELS: Record<string, string> = {
   owner: 'Dono',

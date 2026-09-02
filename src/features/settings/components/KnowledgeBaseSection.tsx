@@ -2,10 +2,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash, Plus, Eye, EyeSlash, Lock, Download } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
 
 const inputCls =
   'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'

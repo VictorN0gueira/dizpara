@@ -4,13 +4,13 @@ import { toast } from 'sonner'
 import {
   Tag as TagIcon, PencilSimple, Trash, Check, X, CircleNotch, Plus,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { fetchOrgTagsWithCounts } from '@/lib/tags'
-import { invalidateSmartLists } from '@/lib/invalidate'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { supabase } from '@/shared/lib/supabase'
+import { fetchOrgTagsWithCounts } from '@/shared/lib/tags'
+import { invalidateSmartLists } from '@/shared/lib/invalidate'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
 
 interface TagStat { tag: string; count: number }
 

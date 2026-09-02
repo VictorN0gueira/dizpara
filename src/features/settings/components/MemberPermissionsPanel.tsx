@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { CircleNotch, Link, CreditCard, Lightning, Megaphone, ClipboardText, Crosshair, Kanban, Calendar, Funnel, Export, Trash } from '@phosphor-icons/react'
-import { cn } from '@/lib/utils'
-import type { DbOrgMember, PermissionKey } from '@/types/database'
+import { cn } from '@/shared/lib/utils'
+import type { DbOrgMember, PermissionKey } from '@/shared/types/database'
 
 const PERMISSION_GROUPS: Array<{
   label: string
