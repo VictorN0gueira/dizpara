@@ -12,6 +12,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { checkAndConsumeAiQuota, refundAiQuota } from '../_shared/aiQuota.ts'
 import { appendAiNote, buildAiNoteEntry, type AiNoteEntry } from '../_shared/ai-notes.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { buildBusinessContext } from '../_shared/business-context.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -32,7 +33,7 @@ interface LeadRow {
   status: string
 }
 
-async function classifyIntent(history: string): Promise<{
+async function classifyIntent(history: string, businessContext: string): Promise<{
   classification: string
   confidence: number
   pontosFortesRaw: unknown
@@ -42,7 +43,7 @@ async function classifyIntent(history: string): Promise<{
   const prompt = `Você lê uma conversa de WhatsApp entre uma empresa e um lead comercial, e classifica a
 INTENÇÃO da resposta mais recente do lead (a última linha marcada "Lead:").
 
-Histórico da conversa (mais antiga primeiro):
+${businessContext}Histórico da conversa (mais antiga primeiro):
 ${history}
 
 Classifique a intenção da ÚLTIMA mensagem do lead em uma destas categorias:
@@ -152,6 +153,16 @@ Deno.serve(async (req: Request) => {
       })
     }
 
+    const { data: orgRow } = await supabase
+      .from('organizations')
+      .select('business_segment, business_segment_custom, business_subsegment, business_subsegment_custom, business_description')
+      .eq('id', profile.org_id)
+      .maybeSingle()
+    const businessContext = buildBusinessContext(orgRow ?? {
+      business_segment: null, business_segment_custom: null,
+      business_subsegment: null, business_subsegment_custom: null, business_description: null,
+    })
+
     const guard = await requireActiveSubscription(supabase, profile.org_id)
     if (guard) return guard
 
@@ -228,7 +239,7 @@ Deno.serve(async (req: Request) => {
         .map(m => `${m.direction === 'inbound' ? 'Lead' : 'Empresa'}: ${(m.body ?? '').slice(0, 300)}`)
         .join('\n')
 
-      const result = await classifyIntent(history)
+      const result = await classifyIntent(history, businessContext)
       if (!result) {
         // Fase 9.3 (ALTO): a cota já foi reservada acima ANTES da chamada de
         // IA (correto — evita gastar depois de já ter pago); sem devolver
