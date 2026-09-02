@@ -5,14 +5,14 @@ import {
   ArrowsClockwise, ChatsCircle, Megaphone, PlugsConnected, Star, MagnifyingGlass,
   CaretLeft, CaretRight,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { GroupAvatar } from '@/components/features/whatsapp-groups/GroupAvatar'
-import { CampaignCreateModal } from '@/components/features/campaigns/CampaignCreateModal'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { GroupAvatar } from '@/features/whatsapp/components/GroupAvatar'
+import { CampaignCreateModal } from '@/features/campaigns/components/CampaignCreateModal'
 import { toast } from 'sonner'
-import type { DbWhatsAppInstance, DbWhatsappGroup, WhatsappGroupCampaignStats } from '@/types/database'
+import type { DbWhatsAppInstance, DbWhatsappGroup, WhatsappGroupCampaignStats } from '@/shared/types/database'
 
 const PAGE_SIZE = 12 // grid 3 colunas × 4 linhas
 

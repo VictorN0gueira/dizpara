@@ -2,16 +2,16 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
-} from '@/components/ui/dialog'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { invalidateWhatsappInstances } from '@/lib/invalidate'
+} from '@/shared/ui/dialog'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { invalidateWhatsappInstances } from '@/shared/lib/invalidate'
 import {
   RISK_PROFILES, DEFAULT_RISK_PROFILE, isUnrestricted, type RiskProfile,
-} from '@/lib/riskProfile'
+} from '@/shared/lib/riskProfile'
 import {
   UNRESTRICTED_TERM_VERSION, UNRESTRICTED_TERM_TEXT, buildUnrestrictedTermAcceptancePayload,
-} from '@/lib/unrestrictedTerm'
+} from '@/shared/lib/unrestrictedTerm'
 import {
   ShieldCheck, WarningCircle, ArrowsClockwise, Prohibit, Gauge, ClockCounterClockwise,
 } from '@phosphor-icons/react'

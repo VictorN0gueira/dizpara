@@ -6,18 +6,18 @@ import {
   Info, LinkSimple, Copy, CalendarBlank, Crown, CaretLeft, CaretRight,
   ChatsCircle,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
-import { campaignStatusConfig, recipientStatusConfig } from '@/lib/campaignStatusMeta'
-import { GroupAvatar } from '@/components/features/whatsapp-groups/GroupAvatar'
-import { CampaignCreateModal } from '@/components/features/campaigns/CampaignCreateModal'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { Badge } from '@/shared/ui/badge'
+import { getErrorMeta, TONE_CLASSES } from '@/shared/lib/recipientErrorMeta'
+import { campaignStatusConfig, recipientStatusConfig } from '@/shared/lib/campaignStatusMeta'
+import { GroupAvatar } from '@/features/whatsapp/components/GroupAvatar'
+import { CampaignCreateModal } from '@/features/campaigns/components/CampaignCreateModal'
 import { toast } from 'sonner'
 import type {
   DbWhatsappGroup, DbCampaignRecipient, WhatsappGroupCampaignStats, CampaignStatus,
-} from '@/types/database'
+} from '@/shared/types/database'
 
 const PAGE_SIZE = 10
 

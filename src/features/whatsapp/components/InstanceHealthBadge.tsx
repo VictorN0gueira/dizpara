@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 import { InstanceHealthPanel } from './InstanceHealthPanel'
-import { isRiskProfile, DEFAULT_RISK_PROFILE } from '@/lib/riskProfile'
+import { isRiskProfile, DEFAULT_RISK_PROFILE } from '@/shared/lib/riskProfile'
 
 interface HealthData {
   score: number
