@@ -24,6 +24,6 @@ export function resolveAiBadgeMeta(aiNotes: AiNoteEntry[] | null | undefined): A
 
   return {
     sentiment: latest.sentimento ?? 'neutro',
-    tooltip: latest.recomendacao ?? 'Avaliado pela IA',
+    tooltip: (latest.recomendacao ?? 'Avaliado pela IA').slice(0, 200),
   }
 }
