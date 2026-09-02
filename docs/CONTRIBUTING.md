@@ -20,15 +20,15 @@
 Seguidas de fato no projeto hoje, mesmo sem lint que force todas:
 
 - Comentários em português, explicando **por quê**, não **o quê** — o nome já diz o quê. Cross-referencie por número de migration ou `arquivo.tsx:linha` quando relevante.
-- Arquivo até ~800 linhas, função até ~50 — várias exceções pré-existentes estão sendo tratadas na Fase 5 do plano de qualidade técnica.
+- Arquivo até ~800 linhas, função até ~50 — várias exceções pré-existentes ainda restam mesmo após a reorganização estrutural (Fase 5 do plano de qualidade técnica).
 - Imutabilidade: nunca mutar objeto recebido, sempre retornar cópia.
 - Toda tabela multi-tenant precisa de RLS escopada por `my_org_id()` — nunca confiar só no filtro do frontend.
 - Todo limite de plano precisa de enforcement em **trigger de banco**, não só na UI (ver histórico de incidentes: migrations 230/417/455).
 
 ## Estrutura de pastas
 
-Ver [docs/ARQUITETURA.md](docs/ARQUITETURA.md). Reorganização em andamento pra `src/app/` + `src/features/<dominio>/` + `src/shared/` — ao criar um arquivo novo, prefira o padrão novo se a área já foi migrada, ou siga o padrão da vizinhança se ainda não.
+Ver [ARQUITETURA.md](ARQUITETURA.md). Já reorganizada pra `src/app/` + `src/features/<dominio>/` + `src/shared/` — ao criar um arquivo novo, siga o padrão do domínio em que ele se encaixa.
 
 ## Dúvidas
 
-Abra uma issue com o template de pergunta, ou — se for sobre uma decisão de arquitetura já tomada — confira primeiro [docs/adr/](docs/adr/).
+Abra uma issue com o template de pergunta, ou — se for sobre uma decisão de arquitetura já tomada — confira primeiro [adr/](adr/).

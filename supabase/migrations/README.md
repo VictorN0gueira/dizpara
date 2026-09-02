@@ -4,7 +4,7 @@
 
 ## Convenção
 
-Toda migration relevante abre com um bloco de comentário explicando **causa raiz** e **fix**, não só "o que" — no mesmo espírito de `CONTRIBUTING.md`. Exemplo real (`455_fix_seed_triggers_plan_limit_signup_outage.sql`):
+Toda migration relevante abre com um bloco de comentário explicando **causa raiz** e **fix**, não só "o que" — no mesmo espírito de `docs/CONTRIBUTING.md`. Exemplo real (`455_fix_seed_triggers_plan_limit_signup_outage.sql`):
 
 ```sql
 -- 455: CRÍTICO — corrige apagão de cadastro (signup e admin-actions falhando

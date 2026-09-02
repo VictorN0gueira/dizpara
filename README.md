@@ -101,8 +101,8 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 | [docs/ENV.md](docs/ENV.md) | As variáveis de ambiente do frontend e das Edge Functions — quem consome cada uma e se é obrigatória |
 | [docs/runbooks/](docs/runbooks/) | Operação do dia a dia em produção: deploy de frontend/backend, backup, rotação de chaves, diagnóstico de incidentes |
 | [supabase/migrations/README.md](supabase/migrations/README.md) | Convenção de numeração e como aplicar uma migration nova |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Fluxo de branch/PR, Conventional Commits, checklist antes de abrir PR |
-| [SECURITY.md](SECURITY.md) | Política de segredo, como reportar uma vulnerabilidade |
+| [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Fluxo de branch/PR, Conventional Commits, checklist antes de abrir PR |
+| [docs/SECURITY.md](docs/SECURITY.md) | Política de segredo, como reportar uma vulnerabilidade |
 | [docs/adr/](docs/adr/) | Decisões de arquitetura registradas (por que self-hosted, por que deploy manual, etc.) |
 | [CLAUDE.md](CLAUDE.md) | Contexto do projeto pra assistência por IA — convenções, armadilhas conhecidas, onde procurar o quê |
 
@@ -119,7 +119,7 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 | `pro` | Pro | R$347 | 1.300 | 3 conexões |
 | `business` | Business | sob consulta | +10.000 | múltiplas instâncias |
 
-Existem também pacotes avulsos (leads extra, créditos de IA extra) e cobrança anual com desconto. Definição completa, com todos os limites por recurso (Fluxos PLUS, gatilhos, Smart Lists, formulários, Radar, etc.): `src/pages/Billing.tsx` e `src/contexts/OrgContext.tsx`.
+Existem também pacotes avulsos (leads extra, créditos de IA extra) e cobrança anual com desconto. Definição completa, com todos os limites por recurso (Fluxos PLUS, gatilhos, Smart Lists, formulários, Radar, etc.): `src/features/billing/Billing.tsx` e `src/app/providers/OrgContext.tsx`.
 
 ---
 
@@ -132,4 +132,4 @@ Não há pipeline automático — todo deploy é manual, por decisão deliberada
 
 ## Contribuindo
 
-Ver [CONTRIBUTING.md](CONTRIBUTING.md).
+Ver [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).

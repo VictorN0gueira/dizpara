@@ -6,11 +6,11 @@ Duas superfícies distintas: o **frontend** (Vite, prefixo `VITE_*`, embutidas n
 
 | Variável | Obrigatória | Consumida em | Notas |
 |---|---|---|---|
-| `VITE_SUPABASE_URL` | Sim | `src/lib/supabase.ts` + dezenas de `fetch` diretos | URL pública da API (`https://api.dizpara.com` em produção — **não** é um domínio `*.supabase.co`, o projeto é self-hosted) |
-| `VITE_SUPABASE_ANON_KEY` | Sim | `src/lib/supabase.ts` + `fetch`s diretos | Chave pública `anon` — segura de expor, é o que a RLS existe pra conter |
-| `VITE_APP_AUTH_SECRET` | Sim | `src/pages/Auth.tsx` | Segredo compartilhado com as Edge Functions `auth-login`/`auth-signup`/`auth-forgot` — camada anti-bot que rejeita chamada direta à API sem passar pelo proxy |
-| `VITE_SENTRY_DSN` | Não | `src/lib/sentry.ts` | Sem valor, `initSentry()` retorna cedo e Sentry fica **dormente**. Hoje não está setado nem localmente nem (até onde documentado) no Easypanel |
-| `VITE_APP_VERSION` | Não | `src/lib/sentry.ts` | Tag de release no Sentry |
+| `VITE_SUPABASE_URL` | Sim | `src/shared/lib/supabase.ts` + dezenas de `fetch` diretos | URL pública da API (`https://api.dizpara.com` em produção — **não** é um domínio `*.supabase.co`, o projeto é self-hosted) |
+| `VITE_SUPABASE_ANON_KEY` | Sim | `src/shared/lib/supabase.ts` + `fetch`s diretos | Chave pública `anon` — segura de expor, é o que a RLS existe pra conter |
+| `VITE_APP_AUTH_SECRET` | Sim | `src/features/auth/Auth.tsx` | Segredo compartilhado com as Edge Functions `auth-login`/`auth-signup`/`auth-forgot` — camada anti-bot que rejeita chamada direta à API sem passar pelo proxy |
+| `VITE_SENTRY_DSN` | Não | `src/shared/lib/sentry.ts` | Sem valor, `initSentry()` retorna cedo e Sentry fica **dormente**. Hoje não está setado nem localmente nem (até onde documentado) no Easypanel |
+| `VITE_APP_VERSION` | Não | `src/shared/lib/sentry.ts` | Tag de release no Sentry |
 | `VITE_STRIPE_PUBLISHABLE_KEY` | **Não** | — | ⚠️ Config morta: declarada em `.env.example`, `vite-env.d.ts`, Dockerfile e CI, mas **zero leituras em runtime** — o checkout roda inteiramente server-side (Edge Function `create-checkout-session`). Mantida documentada só até ser removida oficialmente de todos os 6 lugares |
 | `SENTRY_AUTH_TOKEN` | Não | `vite.config.ts` (build-time, Node) | Upload de source maps pro Sentry — sem ele, `sentryVitePlugin` nem é adicionado ao build |
 | `SENTRY_ORG` / `SENTRY_PROJECT` | Não | `vite.config.ts` | Idem, coordenadas do projeto no Sentry |

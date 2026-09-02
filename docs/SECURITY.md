@@ -19,11 +19,11 @@ Se você encontrar outro segredo commitado: revogue o valor primeiro, remova do 
 
 ## Modelo de segurança da aplicação
 
-- Isolamento multi-tenant via RLS em toda tabela sensível (`my_org_id()`/`my_org_role()`) — ver [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+- Isolamento multi-tenant via RLS em toda tabela sensível (`my_org_id()`/`my_org_role()`) — ver [ARQUITETURA.md](ARQUITETURA.md).
 - Limite de plano sempre reforçado em trigger de banco, nunca só no frontend.
 - Webhooks externos (Stripe, Evolution API) validam assinatura/segredo próprio antes de processar.
 - Anti-lateral-movement: ações administrativas sensíveis (reset de senha, mudança de role) bloqueiam mexer em outro platform admin sem revogar o acesso dele primeiro.
-- Buckets de Storage com dado pessoal são privados com policy escopada por org — histórico de dois incidentes reais de exposição corrigidos (migrations 344, 355), ver [docs/ARQUITETURA.md#storage--buckets](docs/ARQUITETURA.md#storage--buckets).
+- Buckets de Storage com dado pessoal são privados com policy escopada por org — histórico de dois incidentes reais de exposição corrigidos (migrations 344, 355), ver [ARQUITETURA.md#storage--buckets](ARQUITETURA.md#storage--buckets).
 
 ## Dependências
 
