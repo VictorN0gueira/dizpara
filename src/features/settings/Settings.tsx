@@ -664,6 +664,11 @@ export default function SettingsPage() {
     setBusinessSubsegment(org.business_subsegment ?? null)
     setBusinessSubsegmentCustom(org.business_subsegment_custom ?? '')
     setBusinessDescription(org.business_description ?? '')
+    // Deps listam campos individuais (não `org` inteiro) de propósito: OrgContext
+    // atualiza `org` a cada ~45s (poll) e via Realtime pra campos não relacionados
+    // (ex: leads_used) — depender de `org` inteiro re-rodaria este efeito nesses
+    // ticks e apagaria uma edição em andamento (descrição/campo "Outro" sendo
+    // digitado). Não "corrija" o warning do eslint adicionando `org` aqui.
   }, [org?.id, org?.business_segment, org?.business_segment_custom, org?.business_subsegment, org?.business_subsegment_custom, org?.business_description])
 
   const name = (user?.user_metadata?.name as string | undefined) ?? user?.email ?? ''
@@ -755,6 +760,7 @@ export default function SettingsPage() {
   }
 
   function handleSelectSegment(key: string) {
+    if (key === businessSegment) return
     setBusinessSegment(key)
     setBusinessSubsegment(null)
     setBusinessSubsegmentCustom('')
@@ -778,6 +784,10 @@ export default function SettingsPage() {
     }
     setBusinessContextSaving(true)
     try {
+      // Re-deriva o invariante "outro" aqui como rede de segurança independente
+      // de handleSelectSegment já zerar businessSubsegment ao trocar de segmento
+      // — evita mandar p_subsegment desatualizado se o state ficar dessincronizado
+      // por qualquer motivo (ex: edição futura que adicione outro caminho de state).
       const { error } = await supabase.rpc('update_org_business_context', {
         p_segment: businessSegment,
         p_segment_custom: businessSegment === 'outro' ? businessSegmentCustom.trim() : null,
