@@ -16,7 +16,7 @@ import '@xyflow/react/dist/style.css'
 import './canvas.css'
 
 import { toast } from 'sonner'
-import { useTheme } from '@/contexts/ThemeContext'
+import { useTheme } from '@/app/providers/ThemeContext'
 import { TriggerNode } from './nodes/TriggerNode'
 import { ActionNode } from './nodes/ActionNode'
 import { AiAgentNode } from './nodes/AiAgentNode'

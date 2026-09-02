@@ -1,10 +1,10 @@
 import { useRef, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useOrg } from '@/contexts/OrgContext'
-import { supabase } from '@/lib/supabase'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { CustomCalendar } from '@/components/ui/custom-calendar'
-import type { DbWhatsappGroup } from '@/types/database'
+import { useOrg } from '@/app/providers/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { CustomCalendar } from '@/shared/ui/custom-calendar'
+import type { DbWhatsappGroup } from '@/shared/types/database'
 import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe, Robot,
 } from '@phosphor-icons/react'

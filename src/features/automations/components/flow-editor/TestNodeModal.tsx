@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { X, MagnifyingGlass, Play } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
-import { buildOrIlikeTerm } from '@/lib/postgrestEscape'
+import { supabase } from '@/shared/lib/supabase'
+import { buildOrIlikeTerm } from '@/shared/lib/postgrestEscape'
 import { FlowNodeIOPanel } from './FlowNodeIOPanel'
 import type { FlowNodeLog } from './types'
 

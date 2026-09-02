@@ -3,8 +3,8 @@ import { CaretDown, CaretRight } from '@phosphor-icons/react'
 import { VarChips } from './FlowConfigPanel'
 import { FLOW_VARS } from './types'
 import type { AiAgentPayload } from './types'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
 
 type FlowVar = typeof FLOW_VARS[number]
 

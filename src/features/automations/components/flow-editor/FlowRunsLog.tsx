@@ -4,7 +4,7 @@ import {
   CheckCircle, XCircle, ArrowsClockwise, MinusCircle,
   CaretDown, CaretRight, Spinner, ArrowLeft, ArrowRight,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 import type { FlowRun, FlowNodeLog } from './types'
 import { FlowNodeIOPanel } from './FlowNodeIOPanel'
 

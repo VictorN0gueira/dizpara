@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { X, ClockCounterClockwise } from '@phosphor-icons/react'
 import type { Viewport } from '@xyflow/react'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 import type { FlowNode, FlowEdge } from './types'
 
 type FlowVersion = {

@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { toast } from 'sonner'
 import { MagnifyingGlass, X, Play, Users, User, Warning, CheckCircle } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { buildOrIlikeTerm } from '@/lib/postgrestEscape'
+import { supabase } from '@/shared/lib/supabase'
+import { buildOrIlikeTerm } from '@/shared/lib/postgrestEscape'
 import type { FlowAutomation, FlowNodeLog } from './types'
 import { validateFlow } from './validateFlow'
 

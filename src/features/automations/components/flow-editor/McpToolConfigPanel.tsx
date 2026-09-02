@@ -2,8 +2,8 @@ import { useState, useEffect, useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Eye, EyeSlash, Lock, Plus, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
-import { CustomSelect } from '@/components/ui/custom-select'
+import { supabase } from '@/shared/lib/supabase'
+import { CustomSelect } from '@/shared/ui/custom-select'
 import type { McpToolPayload } from './types'
 
 const inputCls =

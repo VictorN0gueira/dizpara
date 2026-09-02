@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { X, MagnifyingGlass, Play, CheckCircle, XCircle } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
-import { buildOrIlikeTerm } from '@/lib/postgrestEscape'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { ACTION_CONFIG, STATUS_OPTIONS } from '@/pages/Automations'
-import type { DbTrigger, TriggerAction } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { buildOrIlikeTerm } from '@/shared/lib/postgrestEscape'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { ACTION_CONFIG, STATUS_OPTIONS } from '@/features/automations/Automations'
+import type { DbTrigger, TriggerAction } from '@/shared/types/database'
 
 // Fase 26.13 (Ultimate Code Review): não existia jeito de verificar se um
 // gatilho dispararia pra um lead específico sem esperar um evento real —

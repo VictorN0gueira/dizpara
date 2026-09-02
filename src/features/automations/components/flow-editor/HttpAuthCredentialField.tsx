@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { useOrg } from '@/contexts/OrgContext'
-import { supabase } from '@/lib/supabase'
-import { CustomSelect } from '@/components/ui/custom-select'
-import type { DbHttpToolCredential } from '@/types/database'
+import { useOrg } from '@/app/providers/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import type { DbHttpToolCredential } from '@/shared/types/database'
 
 // Fase 26.6 (Ultimate Code Review — ALTO): campo compartilhado entre
 // HttpToolConfigPanel.tsx (ferramenta HTTP do agente de IA) e o bloco de

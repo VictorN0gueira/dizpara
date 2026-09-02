@@ -5,8 +5,8 @@ import {
   Plus, PencilSimple, Trash, Lightning, ClockCounterClockwise,
   ToggleLeft, ToggleRight, Spinner, Lightning as LightningIcon, Play,
 } from '@phosphor-icons/react'
-import { useOrg } from '@/contexts/OrgContext'
-import { supabase } from '@/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
 import type { FlowAutomation } from './types'
 import FlowRunsLog from './FlowRunsLog'
 import { FlowManualRunModal } from './FlowManualRunModal'

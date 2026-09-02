@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { CaretDown, CaretRight } from '@phosphor-icons/react'
-import { CustomSelect } from '@/components/ui/custom-select'
+import { CustomSelect } from '@/shared/ui/custom-select'
 import { VarChips } from './FlowConfigPanel'
 import { HttpAuthCredentialField } from './HttpAuthCredentialField'
 import { HTTP_METHODS, FLOW_VARS } from './types'

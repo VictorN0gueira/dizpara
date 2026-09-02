@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
-import { CustomSelect } from '@/components/ui/custom-select'
-import type { DbAiAgentCredential } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import type { DbAiAgentCredential } from '@/shared/types/database'
 import type { KnowledgeBaseToolPayload } from './types'
 
 type Props = {

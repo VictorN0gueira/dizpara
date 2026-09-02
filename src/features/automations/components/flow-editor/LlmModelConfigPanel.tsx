@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Eye, EyeSlash, Lock, CaretDown, CaretRight } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { useOrg } from '@/contexts/OrgContext'
-import { supabase } from '@/lib/supabase'
-import { CustomSelect } from '@/components/ui/custom-select'
+import { useOrg } from '@/app/providers/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
+import { CustomSelect } from '@/shared/ui/custom-select'
 import { AI_PROVIDERS, getProvider } from './ai-providers'
 import type { LlmModelPayload } from './types'
-import type { DbAiAgentCredential } from '@/types/database'
+import type { DbAiAgentCredential } from '@/shared/types/database'
 
 // ============================================================
 // Props
