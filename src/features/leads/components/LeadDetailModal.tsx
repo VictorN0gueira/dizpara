@@ -19,6 +19,7 @@ import { rdapLookup, pickAutoApply, type FoundEmail } from '@/shared/lib/rdap'
 import { Button } from '@/shared/ui/button'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { GroupIcon } from '@/features/leads/LeadGroups'
+import { AiNoteCard } from './AiNoteCard'
 import { LeadScoreBadge } from './LeadScoreBadge'
 import { MemberAvatar } from '@/shared/ui/MemberAvatar'
 import { CustomSelect } from '@/shared/ui/custom-select'
@@ -1083,10 +1084,12 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
             </Section>
           )}
 
-          {/* Anotações da IA — separadas das notas pessoais (migration 310).
+          {/* Anotações da IA — separadas das notas pessoais (migration 310,
+              redesenhadas em 2026-09-02 pra qualificação estruturada, ver
+              docs/superpowers/specs/2026-09-02-ai-notes-redesign-design.md).
               Só-leitura: é o registro do que a IA concluiu, não editável pelo
               usuário. Some da tela quando não há conteúdo. */}
-          {lead.ai_notes?.trim() && (
+          {lead.ai_notes && lead.ai_notes.length > 0 && (
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <AiNotesIcon size={22} />
@@ -1100,8 +1103,10 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                   IA
                 </span>
               </div>
-              <div className="w-full text-sm px-3 py-2 rounded-lg border bg-muted/30 whitespace-pre-wrap">
-                {lead.ai_notes}
+              <div className="space-y-1.5">
+                {[...lead.ai_notes].reverse().map((entry, i) => (
+                  <AiNoteCard key={`${entry.data}-${i}`} entry={entry} defaultExpanded={i === 0} />
+                ))}
               </div>
             </div>
           )}
