@@ -1,10 +1,10 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from './AuthContext'
-import { Sentry } from '@/lib/sentry'
-import { TERMS_VERSION } from '@/lib/termsVersion'
-import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan, PermissionKey } from '@/types/database'
+import { Sentry } from '@/shared/lib/sentry'
+import { TERMS_VERSION } from '@/shared/lib/termsVersion'
+import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan, PermissionKey } from '@/shared/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
   basico: 200,

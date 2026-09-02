@@ -116,66 +116,66 @@ if (typeof window !== 'undefined') {
   // recarregar a página. Erros de chunk lazy reais são tratados acima e pelo
   // ChunkErrorBoundary.
 }
-import { useAuth } from '@/contexts/AuthContext'
-import { useOrg } from '@/contexts/OrgContext'
-import { BrandLoader } from '@/components/ui/BrandLoader'
-import { CookieNotice } from '@/components/CookieNotice'
-import { ScrollToTop } from '@/components/ScrollToTop'
+import { useAuth } from '@/app/providers/AuthContext'
+import { useOrg } from '@/app/providers/OrgContext'
+import { BrandLoader } from '@/shared/ui/BrandLoader'
+import { CookieNotice } from '@/shared/components/CookieNotice'
+import { ScrollToTop } from '@/shared/components/ScrollToTop'
 
 // Auth é eager (caminho crítico de login, sem hop de chunk). Landing é lazy:
 // é um arquivo grande (~1400 linhas + dados estáticos) que NÃO é necessário ao
 // abrir /auth — mantê-la eager inflava o bundle de entrada de TODAS as rotas.
-const LandingPage = lazy(() => import('@/pages/Landing'))
-import AuthPage from '@/pages/Auth'
+const LandingPage = lazy(() => import('@/features/landing/Landing'))
+import AuthPage from '@/features/auth/Auth'
 // Lazy — páginas públicas secundárias (raramente acessadas, fora do bundle principal)
-const CaptureFormPublicPage = lazy(() => import('@/pages/CaptureFormPublic'))
-const AjudaPage      = lazy(() => import('@/pages/legal/Ajuda'))
-const TermosPage     = lazy(() => import('@/pages/legal/Termos'))
-const PrivacidadePage = lazy(() => import('@/pages/legal/Privacidade'))
-const LGPDPage       = lazy(() => import('@/pages/legal/LGPD'))
-const SobrePage      = lazy(() => import('@/pages/legal/Sobre'))
-const BlogPage       = lazy(() => import('@/pages/legal/Blog'))
-const BlogPostPage   = lazy(() => import('@/pages/legal/BlogPost'))
-const ChangelogPage  = lazy(() => import('@/pages/legal/Changelog'))
-const DescadastroPage = lazy(() => import('@/pages/Descadastro'))
-const MeusDadosPage = lazy(() => import('@/pages/MeusDados'))
-const AcceptInvitePage = lazy(() => import('@/pages/AcceptInvite'))
-const ResetPasswordPage = lazy(() => import('@/pages/ResetPassword'))
+const CaptureFormPublicPage = lazy(() => import('@/features/forms/CaptureFormPublic'))
+const AjudaPage      = lazy(() => import('@/features/legal/Ajuda'))
+const TermosPage     = lazy(() => import('@/features/legal/Termos'))
+const PrivacidadePage = lazy(() => import('@/features/legal/Privacidade'))
+const LGPDPage       = lazy(() => import('@/features/legal/LGPD'))
+const SobrePage      = lazy(() => import('@/features/legal/Sobre'))
+const BlogPage       = lazy(() => import('@/features/legal/Blog'))
+const BlogPostPage   = lazy(() => import('@/features/legal/BlogPost'))
+const ChangelogPage  = lazy(() => import('@/features/legal/Changelog'))
+const DescadastroPage = lazy(() => import('@/features/lgpd/Descadastro'))
+const MeusDadosPage = lazy(() => import('@/features/lgpd/MeusDados'))
+const AcceptInvitePage = lazy(() => import('@/features/auth/AcceptInvite'))
+const ResetPasswordPage = lazy(() => import('@/features/auth/ResetPassword'))
 
 // Lazy — authenticated pages
-const AppLayout = lazy(() => import('@/components/layout/AppLayout'))
-const DashboardPage = lazy(() => import('@/pages/Dashboard'))
-const LeadsPage = lazy(() => import('@/pages/Leads'))
-const CampaignsPage = lazy(() => import('@/pages/Campaigns'))
-const CampaignDetailPage = lazy(() => import('@/pages/CampaignDetail'))
-const CampaignScheduleDetailPage = lazy(() => import('@/pages/CampaignScheduleDetail'))
-const ConnectionsPage = lazy(() => import('@/pages/Connections'))
-const BillingPage = lazy(() => import('@/pages/Billing'))
-const SettingsPage = lazy(() => import('@/pages/Settings'))
-const NotificationsPage = lazy(() => import('@/pages/Notifications'))
-const CalendarPage = lazy(() => import('@/pages/CalendarPage'))
-const LeadGroupsPage = lazy(() => import('@/pages/LeadGroups'))
-const LeadGroupDetailPage = lazy(() => import('@/pages/LeadGroupDetail'))
-const WhatsAppGroupsPage = lazy(() => import('@/pages/WhatsAppGroups'))
-const WhatsAppGroupDetailPage = lazy(() => import('@/pages/WhatsAppGroupDetail'))
-const AutomationsPage = lazy(() => import('@/pages/Automations'))
-const SmartListsPage  = lazy(() => import('@/pages/SmartLists'))
-const FormsPage       = lazy(() => import('@/pages/Forms'))
-const RadarPage       = lazy(() => import('@/pages/Radar'))
-const PipelinePage    = lazy(() => import('@/pages/Pipeline'))
+const AppLayout = lazy(() => import('@/shared/components/layout/AppLayout'))
+const DashboardPage = lazy(() => import('@/features/dashboard/Dashboard'))
+const LeadsPage = lazy(() => import('@/features/leads/Leads'))
+const CampaignsPage = lazy(() => import('@/features/campaigns/Campaigns'))
+const CampaignDetailPage = lazy(() => import('@/features/campaigns/CampaignDetail'))
+const CampaignScheduleDetailPage = lazy(() => import('@/features/campaigns/CampaignScheduleDetail'))
+const ConnectionsPage = lazy(() => import('@/features/settings/Connections'))
+const BillingPage = lazy(() => import('@/features/billing/Billing'))
+const SettingsPage = lazy(() => import('@/features/settings/Settings'))
+const NotificationsPage = lazy(() => import('@/features/notifications/Notifications'))
+const CalendarPage = lazy(() => import('@/features/calendar/CalendarPage'))
+const LeadGroupsPage = lazy(() => import('@/features/leads/LeadGroups'))
+const LeadGroupDetailPage = lazy(() => import('@/features/leads/LeadGroupDetail'))
+const WhatsAppGroupsPage = lazy(() => import('@/features/whatsapp/WhatsAppGroups'))
+const WhatsAppGroupDetailPage = lazy(() => import('@/features/whatsapp/WhatsAppGroupDetail'))
+const AutomationsPage = lazy(() => import('@/features/automations/Automations'))
+const SmartListsPage  = lazy(() => import('@/features/smart-lists/SmartLists'))
+const FormsPage       = lazy(() => import('@/features/forms/Forms'))
+const RadarPage       = lazy(() => import('@/features/radar/Radar'))
+const PipelinePage    = lazy(() => import('@/features/pipeline/Pipeline'))
 
 // Lazy — admin pages
-const AdminDashboardPage = lazy(() => import('@/pages/admin/AdminDashboard'))
-const AdminOrgsPage      = lazy(() => import('@/pages/admin/AdminOrgs'))
-const AdminOrgDetailPage = lazy(() => import('@/pages/admin/AdminOrgDetail'))
-const AdminUsersPage     = lazy(() => import('@/pages/admin/AdminUsers'))
-const AdminAuditPage     = lazy(() => import('@/pages/admin/AdminAudit'))
-const AdminSystemPage    = lazy(() => import('@/pages/admin/AdminSystem'))
-const AdminCampaignsPage = lazy(() => import('@/pages/admin/AdminCampaigns'))
+const AdminDashboardPage = lazy(() => import('@/features/admin/AdminDashboard'))
+const AdminOrgsPage      = lazy(() => import('@/features/admin/AdminOrgs'))
+const AdminOrgDetailPage = lazy(() => import('@/features/admin/AdminOrgDetail'))
+const AdminUsersPage     = lazy(() => import('@/features/admin/AdminUsers'))
+const AdminAuditPage     = lazy(() => import('@/features/admin/AdminAudit'))
+const AdminSystemPage    = lazy(() => import('@/features/admin/AdminSystem'))
+const AdminCampaignsPage = lazy(() => import('@/features/admin/AdminCampaigns'))
 
 // Admin guard
 const RequireAdmin = lazy(() =>
-  import('@/components/admin/RequireAdmin').then(m => ({ default: m.RequireAdmin })),
+  import('@/features/admin/components/RequireAdmin').then(m => ({ default: m.RequireAdmin })),
 )
 
 // Tela de carregamento centralizada — substitui todos os "return null"
@@ -206,7 +206,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
-function PermissionRoute({ permissionKey, requiresWhatsApp, children }: { permissionKey: import('@/types/database').PermissionKey; requiresWhatsApp?: boolean; children: React.ReactNode }) {
+function PermissionRoute({ permissionKey, requiresWhatsApp, children }: { permissionKey: import('@/shared/types/database').PermissionKey; requiresWhatsApp?: boolean; children: React.ReactNode }) {
   const { hasPermission, canUseWhatsApp, loading } = useOrg()
   const noPermission = !loading && !hasPermission(permissionKey)
   const noWhatsApp = !loading && !noPermission && !!requiresWhatsApp && !canUseWhatsApp

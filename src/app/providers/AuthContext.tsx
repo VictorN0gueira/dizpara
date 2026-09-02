@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
 import { useQueryClient } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
-import { setSentryUser, clearSentryUser } from '@/lib/sentry'
+import { supabase } from '@/shared/lib/supabase'
+import { setSentryUser, clearSentryUser } from '@/shared/lib/sentry'
 
 interface AuthContextValue {
   user: User | null

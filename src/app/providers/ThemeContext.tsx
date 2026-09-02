@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useOrg } from './OrgContext'
 import { useAuth } from './AuthContext'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 import { toast } from 'sonner'
-import { computeBootTheme, reconcileProfileTheme, THEME_STORAGE_KEY, type Theme } from '@/lib/theme'
+import { computeBootTheme, reconcileProfileTheme, THEME_STORAGE_KEY, type Theme } from '@/shared/lib/theme'
 
 interface ThemeContextValue {
   theme: Theme
