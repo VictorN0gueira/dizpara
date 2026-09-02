@@ -74,3 +74,16 @@ jobs:
             echo "== deno check $f =="
             deno check --config supabase/functions/deno.json "$f" || true
           done
+
+      # deno lint também informativo — verificado que ~80% dos 162 achados
+      # atuais são no-import-prefix/no-unversioned-import, que só apontam pro
+      # padrão de import que o projeto inteiro usa de propósito
+      # (`https://esm.sh/@supabase/supabase-js@2`, igual aos templates
+      # oficiais de Edge Function da Supabase) — não são bugs. O restante
+      # (unused-vars, no-explicit-any, etc.) é dívida real, rastreada em
+      # issue separada. ESLint não entra aqui: seu resolver Node/browser não
+      # entende import por URL nem globals do Deno — deno lint é a
+      # ferramenta certa pra este código, não um substituto malfeito.
+      - name: deno lint (informativo)
+        continue-on-error: true
+        run: deno lint --config supabase/functions/deno.json supabase/functions

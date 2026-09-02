@@ -1,0 +1,25 @@
+name: Feature / melhoria
+description: Propor uma funcionalidade nova ou melhoria no DizPara
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qual problema isso resolve
+      description: Que necessidade real do usuário/negócio motiva isso — não só "o que" construir.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+      description: Como você imagina que funcionaria.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas consideradas
+      description: Outras formas de resolver o mesmo problema, se pensou em alguma.

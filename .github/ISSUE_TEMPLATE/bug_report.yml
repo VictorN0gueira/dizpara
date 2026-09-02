@@ -1,0 +1,38 @@
+name: Bug
+description: Reportar um comportamento incorreto no DizPara
+labels: ["bug"]
+body:
+  - type: textarea
+    id: descricao
+    attributes:
+      label: O que aconteceu
+      description: O que você esperava vs. o que aconteceu de fato.
+    validations:
+      required: true
+
+  - type: textarea
+    id: passos
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Ir em '...'
+        2. Clicar em '...'
+        3. Ver o erro
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ambiente
+    attributes:
+      label: Ambiente
+      options:
+        - Produção (dizpara.com)
+        - Local (dev)
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidencia
+    attributes:
+      label: Evidência
+      description: Screenshot, mensagem de erro, ou log do console/Sentry.

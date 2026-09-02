@@ -1,0 +1,61 @@
+name: Segurança
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Toda segunda 09:00 UTC — pega dependências vulneráveis publicadas
+    # depois do último PR, não só no momento do push.
+    - cron: '0 9 * * 1'
+
+jobs:
+  gitleaks:
+    name: Varredura de segredos (gitleaks)
+    runs-on: ubuntu-latest
+    # gitleaks-action, em modo pull_request, lista os commits do PR via API
+    # (GET /pulls/{n}/commits) pra decidir o range do diff a escanear — sem
+    # esta permissão explícita, o GITHUB_TOKEN default do repo nega com 403
+    # "Resource not accessible by integration" antes de escanear qualquer
+    # coisa (achado ao vivo rodando este workflow pela primeira vez).
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # fetch-depth 0: gitleaks varre o histórico inteiro do diff, não só
+          # o working tree — precisa de todos os commits pra isso.
+          fetch-depth: 0
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-audit:
+    name: Auditoria de dependências (pnpm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      # Não-bloqueante por enquanto: uma vulnerabilidade em devDependency
+      # transitiva não deve travar todo PR. Fica visível no resumo do job;
+      # promover pra bloqueante (--audit-level high, sem continue-on-error)
+      # é um passo futuro depois de zerar o baseline atual.
+      - name: pnpm audit (informativo)
+        continue-on-error: true
+        run: pnpm audit --audit-level high

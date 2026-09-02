@@ -1,0 +1,4 @@
+# Um único mantenedor hoje — CODEOWNERS existe pra já ter o mecanismo de
+# review obrigatório pronto no dia em que houver um segundo colaborador,
+# sem precisar reconfigurar nada além deste arquivo.
+* @VictorN0gueira
