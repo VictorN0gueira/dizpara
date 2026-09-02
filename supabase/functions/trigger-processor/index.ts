@@ -6,6 +6,7 @@ import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { assertEvoHost } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
+import { buildAiNoteEntry } from '../_shared/ai-notes.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1498,12 +1499,18 @@ LEMBRE-SE DO PRINCÍPIO: quando em dúvida → "neutro". Sempre.
 ${history}
 </CONVERSA>
 
+IMPORTANTE — cada item de "pontos_fortes" e "pontos_atencao" precisa citar um TRECHO
+ou sinal concreto da conversa. Nunca escreva uma frase genérica que serviria pra
+qualquer lead.
+
 Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentários):
-{"classification":"interesse|negativo|bot|neutro|suspeito","confidence":0.0,"reason":"1 frase em português"}`
+{"classification":"interesse|negativo|bot|neutro|suspeito","confidence":0.0,"pontos_fortes":["até 4 itens"],"pontos_atencao":["0 a 3 itens"],"recomendacao":"1 frase prática de próximo passo"}`
 
   let classification: string
   let confidence: number
-  let reason: string
+  let pontosFortesRaw: unknown
+  let pontosAtencaoRaw: unknown
+  let recomendacaoRaw: unknown
 
   // Faz até 2 tentativas: retry automático em 429 (rate limit) ou 5xx (erro temporário).
   // Um lead perdido por rate limit da OpenAI = venda perdida.
@@ -1519,7 +1526,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
         body: JSON.stringify({
           model: 'gpt-4o',
           messages: [{ role: 'user', content: prompt }],
-          max_tokens: 200,
+          max_tokens: 500,
           temperature: 0,
         }),
         signal: AbortSignal.timeout(15_000),
@@ -1558,7 +1565,9 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     }
     classification = parsed.classification as string
     confidence = parsed.confidence as number
-    reason = parsed.reason as string
+    pontosFortesRaw = parsed.pontos_fortes
+    pontosAtencaoRaw = parsed.pontos_atencao
+    recomendacaoRaw = parsed.recomendacao
   } catch (err) {
     await logError(supabase, { functionName: 'trigger-processor', error: err, orgId: lead.org_id })
     console.error('[ai_qualify_lead] erro ao chamar OpenAI ou parsear resposta:', err)
@@ -1575,10 +1584,8 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     console.warn('[ai_qualify_lead] confidence inválida:', confidence)
     return
   }
-  if (!reason || typeof reason !== 'string') reason = 'Análise automática por IA'
-
   // Log sempre — visível nos Supabase Edge Function logs para debug
-  console.log(`[ai_qualify_lead] lead=${lead.id} classification=${classification} confidence=${Math.round(confidence * 100)}% reason="${reason}" msg="${(message_body ?? '').slice(0, 80)}"`)
+  console.log(`[ai_qualify_lead] lead=${lead.id} classification=${classification} confidence=${Math.round(confidence * 100)}% msg="${(message_body ?? '').slice(0, 80)}"`)
   console.log(`[ai_qualify_lead] histórico=${messages?.length ?? 0} msgs | interesse>=0.80 negativo>=0.87 bot>=0.90`)
 
   // Lead suspeito (IA corporativa no lado do cliente) — tag sem qualificar
@@ -1596,13 +1603,15 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   // deixar um lead duvidoso em "em_contato" a descartar alguém que ainda pode converter.
   // NÃO fazemos opt-out automático — isso é decisão humana (usuário faz manualmente).
   if (classification === 'negativo' && confidence >= 0.87) {
-    const now = new Date()
-    const dateStr = now.toLocaleString('pt-BR', {
-      timeZone: 'America/Sao_Paulo',
-      day: '2-digit', month: '2-digit', year: 'numeric',
-      hour: '2-digit', minute: '2-digit',
+    const aiNoteEntry = buildAiNoteEntry({
+      origem: 'gatilho',
+      classification,
+      confidence,
+      pontosFortesRaw,
+      pontosAtencaoRaw,
+      recomendacao: recomendacaoRaw,
+      alteraPipeline: true,
     })
-    const noteText = `❌ Descartado automaticamente via WhatsApp em ${dateStr}.\n\nMensagem: "${(message_body ?? '').slice(0, 200)}"\nMotivo: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
     const oldStatus = lead.status
 
     // Fase 23.8: tag e ai_notes via RPC atômica (evita a race de
@@ -1613,7 +1622,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     })
     if (tagErr) console.error(`[ai_qualify_lead] erro ao taggear descarte ${lead.id}:`, tagErr.message)
     const { error: aiNoteErr } = await supabase.rpc('append_lead_ai_note_atomic', {
-      p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: noteText,
+      p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: aiNoteEntry,
     })
     if (aiNoteErr) console.error(`[ai_qualify_lead] erro ao anexar ai_notes ${lead.id}:`, aiNoteErr.message)
 
@@ -1626,7 +1635,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
       const { error: notifDiscardErr } = await supabase.from('notifications').insert({
         org_id: lead.org_id,
         title: `🚫 ${lead.name} foi descartado via WhatsApp`,
-        body: reason,
+        body: aiNoteEntry.recomendacao ?? 'Qualificação automática por IA',
         type: 'info',
         link: '/pipeline',
       })
@@ -1639,7 +1648,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
         new_status: 'descartado',
         instance_id,
       }, depth)
-      console.log(`[ai_qualify_lead] lead ${lead.id} descartado (negativo) — ${reason} (${Math.round(confidence * 100)}%)`)
+      console.log(`[ai_qualify_lead] lead ${lead.id} descartado (negativo) — ${aiNoteEntry.recomendacao ?? 'sem recomendação'} (${Math.round(confidence * 100)}%)`)
     }
     return
   }
@@ -1663,13 +1672,15 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   if (classification !== 'interesse' || confidence < 0.83) return
 
   // Pacote completo de qualificação
-  const now = new Date()
-  const dateStr = now.toLocaleString('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
+  const aiNoteEntry = buildAiNoteEntry({
+    origem: 'gatilho',
+    classification,
+    confidence,
+    pontosFortesRaw,
+    pontosAtencaoRaw,
+    recomendacao: recomendacaoRaw,
+    alteraPipeline: true,
   })
-  const noteText = `✅ Qualificado automaticamente via WhatsApp em ${dateStr}.\n\nMensagem original: "${(message_body ?? '').slice(0, 200)}"\nAnálise da IA: "${reason}" (confiança: ${Math.round(confidence * 100)}%)`
 
   const oldStatus = lead.status
 
@@ -1681,7 +1692,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   })
   if (tagErr2) console.error(`[ai_qualify_lead] erro ao taggear qualificação ${lead.id}:`, tagErr2.message)
   const { error: aiNoteErr2 } = await supabase.rpc('append_lead_ai_note_atomic', {
-    p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: noteText,
+    p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: aiNoteEntry,
   })
   if (aiNoteErr2) console.error(`[ai_qualify_lead] erro ao anexar ai_notes ${lead.id}:`, aiNoteErr2.message)
 
@@ -1715,7 +1726,7 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     instance_id,
   }, depth)
 
-  console.log(`[ai_qualify_lead] lead ${lead.id} qualificado — ${reason} (${Math.round(confidence * 100)}%)`)
+  console.log(`[ai_qualify_lead] lead ${lead.id} qualificado — ${aiNoteEntry.recomendacao ?? 'sem recomendação'} (${Math.round(confidence * 100)}%)`)
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
