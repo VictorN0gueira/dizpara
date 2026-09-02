@@ -104,7 +104,10 @@ export function OnboardingChecklist() {
     // silenciosamente pra membro comum — preserva a escolha cosmética
     // pessoal dele sem sobrescrever o segmento da organização (usado pela
     // IA). Não toca sub-segmento/descrição — evita apagar dado já
-    // preenchido em Configurações (migration 457).
+    // preenchido em Configurações (migration 457). Log de erro omitido de
+    // propósito: pra maioria dos membros (não-dono) o "erro" de permissão é
+    // o resultado esperado, não uma falha real — logar aqui geraria ruído
+    // constante no console sem sinalizar nada acionável.
     await supabase.rpc('update_org_business_segment', { p_segment: niche })
     qc.invalidateQueries({ queryKey: ['onboarding-profile', user.id] })
   }
