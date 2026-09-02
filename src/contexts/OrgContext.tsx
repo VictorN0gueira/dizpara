@@ -20,18 +20,21 @@ const MEMBER_LIMITS: Record<Plan, number> = {
   business: 9999,
 }
 
-const WHATSAPP_LIMITS: Record<Plan, number> = { basico: 0, inicial: 1, pro: 3, business: 5 }
-const EMAIL_LIMITS: Record<Plan, number> = { basico: 1, inicial: 2, pro: 5, business: 10 }
+// Exportadas (só pra teste de paridade com plan_resource_limit — ver
+// src/contexts/__tests__/planLimits.test.ts) — nenhum outro consumidor deve
+// importar direto daqui; leia o limite através do OrgContext normalmente.
+export const WHATSAPP_LIMITS: Record<Plan, number> = { basico: 0, inicial: 1, pro: 3, business: 5 }
+export const EMAIL_LIMITS: Record<Plan, number> = { basico: 1, inicial: 2, pro: 5, business: 10 }
 // Radar de Oportunidades — monitores ativos por plano.
 // Mantido em sync com plan_resource_limit('radar_monitors') na migration 191.
-const MONITOR_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 9999 }
+export const MONITOR_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 9999 }
 // Fluxos PLUS — automações visuais. Manter em sync com migration 230 e _shared/plan-limits.ts
-const FLOW_AUTOMATIONS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pro: 10, business: 25 }
+export const FLOW_AUTOMATIONS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pro: 10, business: 25 }
 // Gatilhos de automação (não conta is_system). Manter em sync com migration 417.
-const TRIGGERS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pro: 10, business: 25 }
+export const TRIGGERS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pro: 10, business: 25 }
 // Recorrências de campanha ATIVAS (enabled=true; encerradas não contam).
 // Manter em sync com a migration 452 e _shared/plan-limits.ts
-const CAMPAIGN_SCHEDULES_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 25 }
+export const CAMPAIGN_SCHEDULES_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 25 }
 // Campanhas de WhatsApp DISPARADAS por ciclo (não é nº de mensagens — cada
 // campanha conta 1). Só WhatsApp; e-mail continua ilimitado. Automações/Fluxos
 // não contam nessa cota. Manter em sync com migration 279 e _shared/plan-limits.ts
