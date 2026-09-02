@@ -28,7 +28,7 @@ import { canUseAiQualify } from '@/shared/lib/planFeatures'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
 import { useTeamMembers } from '@/shared/hooks/useTeamMembers'
-import { AI_TAG_META, AiQualifierBadge } from '@/features/pipeline/components/LeadCardParts'
+import { AI_TAG_META } from '@/features/pipeline/components/LeadCardParts'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/shared/ui/dialog'
 import type { DbLead, LeadStatus } from '@/shared/types/database'
 
@@ -994,7 +994,10 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
                       title={AI_TAG_META[tag]}
                       className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 font-medium"
                     >
-                      <AiQualifierBadge tags={[tag]} /> {AI_TAG_META[tag]}
+                      <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-violet-100 dark:bg-violet-950/50 shrink-0">
+                        <Robot size={10} weight="fill" className="text-violet-600 dark:text-violet-400" />
+                      </span>{' '}
+                      {AI_TAG_META[tag]}
                     </span>
                   ) : (
                     <span key={tag} className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-brand-cyan/10 text-brand-cyan font-medium">

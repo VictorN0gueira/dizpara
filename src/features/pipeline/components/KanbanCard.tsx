@@ -85,7 +85,7 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, as
             />
           )}
           <SourceBadge source={lead.source} />
-          <AiQualifierBadge tags={lead.tags} />
+          <AiQualifierBadge aiNotes={lead.ai_notes} />
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {assignedMember && (

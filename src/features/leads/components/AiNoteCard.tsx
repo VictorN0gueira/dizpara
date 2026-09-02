@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { AiNoteEntry } from '@/shared/types/database'
 import { cn } from '@/shared/lib/utils'
 
-const SENTIMENT_META: Record<'positivo' | 'neutro' | 'negativo', {
+export const SENTIMENT_META: Record<'positivo' | 'neutro' | 'negativo', {
   emoji: string; text: string; bg: string; border: string
 }> = {
   positivo: {

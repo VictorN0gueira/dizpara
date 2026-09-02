@@ -1,11 +1,14 @@
 import { MapPin, FileText, Clipboard, PencilLine, PencilSimple, Envelope, Phone, Robot, Star, WhatsappLogo, Eye, CheckSquare, Square } from '@phosphor-icons/react'
 import { Badge } from '@/shared/ui/badge'
 import { Avatar, AvatarImage, AvatarFallback } from '@/shared/ui/avatar'
-import { getInitials } from '@/shared/lib/utils'
+import { getInitials, cn } from '@/shared/lib/utils'
 import { scoreTier, TIER_META } from '@/shared/lib/leadScoring'
 import { isBrazilianMobile, toWaNumber } from '@/shared/lib/phone'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { resolveAiBadgeMeta } from './aiQualifierBadge'
+import { SENTIMENT_META } from '@/features/leads/components/AiNoteCard'
+import type { AiNoteEntry } from '@/shared/types/database'
 
 // LeadQualitySignals foi extraído (Fase 2.0 do plano de melhorias) pra
 // src/components/features/leads/LeadQualitySignals.tsx — vira uma camada
@@ -74,15 +77,16 @@ export const AI_TAG_META: Record<string, string> = {
   'resposta-duvida-ia': 'Resposta: dúvida (IA)',
 }
 
-export function AiQualifierBadge({ tags }: { tags: string[] }) {
-  const aiTag = tags.find(t => t in AI_TAG_META)
-  if (!aiTag) return null
+export function AiQualifierBadge({ aiNotes }: { aiNotes: AiNoteEntry[] | null }) {
+  const meta = resolveAiBadgeMeta(aiNotes)
+  if (!meta) return null
+  const colors = SENTIMENT_META[meta.sentiment]
   return (
     <span
-      title={AI_TAG_META[aiTag]}
-      className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-violet-100 dark:bg-violet-950/50 shrink-0"
+      title={meta.tooltip}
+      className={cn('inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0', colors.bg)}
     >
-      <Robot size={10} weight="fill" className="text-violet-600 dark:text-violet-400" />
+      <Robot size={10} weight="fill" className={colors.text} />
     </span>
   )
 }

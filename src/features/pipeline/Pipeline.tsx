@@ -134,7 +134,7 @@ function MobilePipelineColumn({
               >
                 {lead.name}
               </button>
-              <AiQualifierBadge tags={lead.tags} />
+              <AiQualifierBadge aiNotes={lead.ai_notes} />
             </div>
             <div className="flex items-center gap-1 shrink-0">
               {assignedMember && (
