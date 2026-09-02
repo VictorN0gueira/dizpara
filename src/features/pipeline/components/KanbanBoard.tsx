@@ -14,8 +14,8 @@ import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { KanbanColumn } from './KanbanColumn'
 import { KanbanCardOverlay } from './KanbanCard'
-import { supabase } from '@/lib/supabase'
-import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
 
 export interface PipelineStage {
   status: LeadStatus

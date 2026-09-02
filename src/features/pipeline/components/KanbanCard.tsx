@@ -1,10 +1,10 @@
 import { useDraggable } from '@dnd-kit/core'
 import { Envelope, Star, WhatsappLogo } from '@phosphor-icons/react'
-import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import { MemberAvatar } from '@/components/ui/MemberAvatar'
+import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
+import { MemberAvatar } from '@/shared/ui/MemberAvatar'
 import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions, SelectCheckbox } from './LeadCardParts'
-import { useLeadFavorite } from '@/hooks/useLeadFavorite'
-import type { DbLead, DbOrgMember } from '@/types/database'
+import { useLeadFavorite } from '@/shared/hooks/useLeadFavorite'
+import type { DbLead, DbOrgMember } from '@/shared/types/database'
 
 interface KanbanCardProps {
   lead: DbLead

@@ -1,9 +1,9 @@
 import { MapPin, FileText, Clipboard, PencilLine, PencilSimple, Envelope, Phone, Robot, Star, WhatsappLogo, Eye, CheckSquare, Square } from '@phosphor-icons/react'
-import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { getInitials } from '@/lib/utils'
-import { scoreTier, TIER_META } from '@/lib/leadScoring'
-import { isBrazilianMobile, toWaNumber } from '@/lib/phone'
+import { Badge } from '@/shared/ui/badge'
+import { Avatar, AvatarImage, AvatarFallback } from '@/shared/ui/avatar'
+import { getInitials } from '@/shared/lib/utils'
+import { scoreTier, TIER_META } from '@/shared/lib/leadScoring'
+import { isBrazilianMobile, toWaNumber } from '@/shared/lib/phone'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
@@ -12,7 +12,7 @@ import { ptBR } from 'date-fns/locale'
 // compartilhada com a lista de Leads, LeadGroupDetail e a seleção de
 // destinatários de campanha, não só o Pipeline. Re-exportado aqui pra não
 // quebrar os imports existentes em Pipeline.tsx/KanbanCard.tsx.
-export { LeadQualitySignals, type LeadQualitySignalsData } from '@/components/features/leads/LeadQualitySignals'
+export { LeadQualitySignals, type LeadQualitySignalsData } from '@/features/leads/components/LeadQualitySignals'
 
 export const SOURCE_CONFIG: Record<string, { Icon: React.ElementType; label: string; color: string }> = {
   google_maps: { Icon: MapPin,      label: 'Google Maps', color: 'text-brand-cyan' },

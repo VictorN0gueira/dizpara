@@ -2,10 +2,10 @@ import { useDroppable } from '@dnd-kit/core'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useMemo, useState } from 'react'
 import { Plus, CircleNotch, CaretLeft, CaretRight, Fire } from '@phosphor-icons/react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/shared/ui/button'
 import { KanbanCard } from './KanbanCard'
-import { supabase } from '@/lib/supabase'
-import type { DbLead, DbOrgMember, LeadStatus } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
 import type { PipelineStage } from './KanbanBoard'
 
 const PAGE_SIZE = 30
