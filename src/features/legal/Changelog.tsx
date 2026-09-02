@@ -1,0 +1,258 @@
+import { Tag, Sparkle, Bug, Lightning, Wrench } from '@phosphor-icons/react'
+import PublicLayout from '@/shared/components/layout/PublicLayout'
+import { useMeta } from '@/shared/hooks/useMeta'
+
+type ChangeType = 'new' | 'improvement' | 'fix' | 'breaking'
+
+interface Change {
+  type: ChangeType
+  text: string
+}
+
+interface Release {
+  version: string
+  date: string
+  highlight?: string
+  changes: Change[]
+}
+
+const releases: Release[] = [
+  {
+    version: '1.10.0',
+    date: '2026-07-30',
+    highlight: 'Exclusão de conta corrigida + reforço de LGPD e privacidade',
+    changes: [
+      { type: 'fix', text: 'Corrigido bug crítico que impedia "Excluir conta" de funcionar mesmo com a senha correta — a exclusão agora é confirmada de ponta a ponta' },
+      { type: 'new', text: 'Nova página pública dizpara.com/meus-dados para exercer direitos LGPD (correção, oposição, revogação, eliminação) sem precisar de login' },
+      { type: 'new', text: 'Link "Preferências de cookies" no rodapé, para revogar o consentimento de analytics mesmo sem estar logado' },
+      { type: 'fix', text: 'Fotos de estabelecimentos capturadas do Google Maps deixaram de ser públicas — agora ficam em local privado, escopado por organização' },
+      { type: 'improvement', text: 'Revisão de textos da plataforma e da landing page para remover números e alegações que não refletiam o comportamento real do produto' },
+    ],
+  },
+  {
+    version: '1.9.0',
+    date: '2026-07-22',
+    highlight: 'Disparo de campanhas para grupos de WhatsApp',
+    changes: [
+      { type: 'new', text: 'Envie campanhas de WhatsApp direto para grupos, não só para contatos individuais — texto, imagem, vídeo ou documento' },
+      { type: 'new', text: 'Nova tela "Grupos WhatsApp" para sincronizar os grupos da sua conexão e favoritar os que você mais usa' },
+      { type: 'new', text: 'Ao criar uma campanha, escolha grupos de WhatsApp como destinatário — pode combinar com leads e listas na mesma campanha' },
+      { type: 'improvement', text: 'Relatório da campanha mostra o nome do grupo e o desempenho do disparo, junto com os destinatários individuais' },
+    ],
+  },
+  {
+    version: '1.8.0',
+    date: '2026-06-18',
+    highlight: 'Melhorias visuais e de desempenho no site',
+    changes: [
+      { type: 'improvement', text: 'Os números das estatísticas agora animam contando até o valor final — mais fluido e visual' },
+      { type: 'fix', text: 'Fotos e logos nos depoimentos não carregavam em alguns casos — corrigido' },
+      { type: 'improvement', text: 'Site atualizado para ser encontrado mais facilmente no Google' },
+      { type: 'improvement', text: 'Botão "Criar conta" simplificado em toda a plataforma' },
+      { type: 'improvement', text: 'Correções gerais de visual e experiência na página inicial' },
+    ],
+  },
+  {
+    version: '1.7.0',
+    date: '2026-06-09',
+    highlight: 'Segurança e privacidade dos seus dados',
+    changes: [
+      { type: 'fix', text: 'Excluir conta agora exige confirmação de senha antes de executar — evita exclusões acidentais' },
+      { type: 'fix', text: 'Cancelar assinatura agora exige uma confirmação adicional antes de prosseguir' },
+      { type: 'fix', text: 'Ferramentas de exportação e exclusão de dados (LGPD) revisadas e corrigidas' },
+      { type: 'improvement', text: 'Revisão de segurança antes do lançamento — dados de cada conta continuam isolados por organização' },
+    ],
+  },
+  {
+    version: '1.6.0',
+    date: '2026-06-05',
+    highlight: 'Primeiros passos guiados por segmento + Radar editável',
+    changes: [
+      { type: 'new', text: 'Ao entrar na plataforma pela primeira vez, você escolhe seu segmento de atuação entre 9 opções: contador, advogado, dentista, consultor, clínica, pet, academia, restaurante ou outros' },
+      { type: 'new', text: 'O guia de primeiros passos sugere automaticamente templates de mensagem prontos para o seu segmento' },
+      { type: 'new', text: 'Ao concluir os primeiros passos, a tela de criação de campanha abre automaticamente para você já começar a disparar' },
+      { type: 'new', text: 'Radar de Oportunidades: monitores existentes agora podem ser editados — sem precisar deletar e recriar do zero' },
+    ],
+  },
+  {
+    version: '1.5.0',
+    date: '2026-05-30',
+    highlight: 'Automações inteligentes, dashboard completo e templates',
+    changes: [
+      { type: 'new', text: 'Campanhas travadas em "enviando" são detectadas automaticamente e retomadas sem precisar de nenhuma ação sua' },
+      { type: 'new', text: 'Falhas pontuais no envio de mensagens são tentadas novamente de forma automática antes de serem marcadas como erro' },
+      { type: 'new', text: 'Relatório semanal por e-mail com o resumo da semana: leads capturados, campanhas enviadas, taxa de abertura e leads qualificados pela IA' },
+      { type: 'new', text: 'Dashboard: nova seção com os leads de maior interesse nos últimos 7 dias para você priorizar o follow-up' },
+      { type: 'new', text: 'Dashboard: mapa do Brasil mostrando de quais estados vieram seus leads' },
+      { type: 'new', text: 'Templates de mensagem prontos para usar por segmento: contador, advogado, dentista e consultor' },
+      { type: 'new', text: 'Menu de Conexões: indicador de status do WhatsApp em tempo real — conectado, desconectado ou aguardando leitura do QR Code' },
+      { type: 'new', text: 'Guia de primeiros passos com 5 etapas, exibido uma única vez ao entrar na plataforma pela primeira vez' },
+    ],
+  },
+  {
+    version: '1.4.0',
+    date: '2026-05-26',
+    highlight: 'Qualificação de leads por IA via WhatsApp',
+    changes: [
+      { type: 'new', text: 'IA analisa automaticamente a conversa no WhatsApp e classifica o lead como qualificado ou descartado com base no interesse demonstrado' },
+      { type: 'new', text: 'Qualificação por IA disponível nos planos Pro e Business' },
+      { type: 'new', text: 'A IA considera todo o histórico da conversa para uma classificação mais precisa' },
+      { type: 'improvement', text: 'Mensagens recebidas mais de uma vez não disparam alertas ou automações duplicadas' },
+      { type: 'improvement', text: 'Leads que optaram por não receber mensagens continuam com histórico de conversa preservado, mas sem receber novas automações' },
+      { type: 'improvement', text: 'Respostas enviadas pela sua equipe também ficam salvas no histórico, dando mais contexto à IA' },
+      { type: 'fix', text: 'Horário exibido na nota de qualificação estava em UTC — corrigido para horário de Brasília' },
+      { type: 'fix', text: 'Melhorias de segurança e estabilidade internas' },
+    ],
+  },
+  {
+    version: '1.3.0',
+    date: '2026-05-16',
+    highlight: 'Landing page redesenhada + páginas legais',
+    changes: [
+      { type: 'new', text: 'Site completamente redesenhado com novas animações e visual mais moderno' },
+      { type: 'new', text: 'Seção de novidades de marketing na página inicial' },
+      { type: 'new', text: 'Tabela comparativa de planos na página de preços' },
+      { type: 'new', text: 'Novas páginas: Ajuda, Termos de Uso, Privacidade, LGPD, Status, Sobre, Blog, Parceiros, Afiliados e Changelog' },
+      { type: 'improvement', text: 'Busca de leads redesenhada com navegação em etapas mais clara' },
+      { type: 'improvement', text: 'Rolagem suave ao clicar nos itens do menu do site' },
+      { type: 'fix', text: 'Linhas da seção "Como funciona" estavam descalinhadas — corrigido' },
+      { type: 'fix', text: 'Fundo branco aparecia atrás das animações — removido' },
+    ],
+  },
+  {
+    version: '1.2.0',
+    date: '2026-05-10',
+    highlight: 'Calendário de campanhas e melhorias de UX',
+    changes: [
+      { type: 'new', text: 'Calendário com visualização de todas as campanhas agendadas' },
+      { type: 'new', text: 'Criação de campanhas em etapas guiadas (passo a passo)' },
+      { type: 'improvement', text: 'Barra de uso de leads muda de cor conforme o consumo do mês' },
+      { type: 'improvement', text: 'Dicas explicativas nos limites de cada plano' },
+      { type: 'fix', text: 'Erro ao abrir o criador de campanhas em alguns navegadores — corrigido' },
+      { type: 'fix', text: 'Status da campanha não atualizava após o disparo ser concluído' },
+    ],
+  },
+  {
+    version: '1.1.0',
+    date: '2026-05-05',
+    highlight: 'Integração WhatsApp e múltiplas conexões',
+    changes: [
+      { type: 'new', text: 'Conecte seu WhatsApp via QR Code diretamente na plataforma' },
+      { type: 'new', text: 'Dispare campanhas via WhatsApp com mensagens personalizadas' },
+      { type: 'new', text: 'Suporte a múltiplas conexões WhatsApp (planos Pro e Business)' },
+      { type: 'improvement', text: 'Painel de Conexões com abas separadas para E-mail e WhatsApp' },
+      { type: 'improvement', text: 'Status de cada conexão atualizado em tempo real' },
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-04-28',
+    highlight: 'Lançamento inicial',
+    changes: [
+      { type: 'new', text: 'Captura de leads diretamente do Google Maps sem duplicatas' },
+      { type: 'new', text: 'Disparo de campanhas de e-mail usando seu próprio servidor de envio' },
+      { type: 'new', text: 'Dashboard com resumo de leads, campanhas e resultados' },
+      { type: 'new', text: 'Cadastro e login com confirmação por e-mail' },
+      { type: 'new', text: 'Dados de cada conta isolados por organização (Row Level Security no banco de dados)' },
+      { type: 'new', text: 'Planos com assinatura mensal via cartão de crédito' },
+      { type: 'new', text: 'Exportação de leads em planilha CSV' },
+      { type: 'new', text: 'Suporte a múltiplos servidores de e-mail por conta' },
+    ],
+  },
+]
+
+const typeConfig: Record<ChangeType, { label: string; icon: React.ElementType; bg: string; text: string }> = {
+  new: { label: 'Novo', icon: Sparkle, bg: 'bg-blue-50', text: 'text-blue-700' },
+  improvement: { label: 'Melhoria', icon: Lightning, bg: 'bg-cyan-50', text: 'text-cyan-700' },
+  fix: { label: 'Fix', icon: Bug, bg: 'bg-amber-50', text: 'text-amber-700' },
+  breaking: { label: 'Breaking', icon: Wrench, bg: 'bg-red-50', text: 'text-red-700' },
+}
+
+export default function ChangelogPage() {
+  useMeta({
+    title: 'Changelog',
+    description: 'Acompanhe as atualizações e novidades do DizPara. Histórico completo de melhorias, correções e novas funcionalidades da plataforma.',
+    canonical: 'https://dizpara.com/changelog',
+  })
+  return (
+    <PublicLayout>
+      <section className="py-16 relative overflow-hidden" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>
+        <div className="absolute inset-0 opacity-10 pointer-events-none" style={{
+          backgroundImage: 'linear-gradient(rgba(9,192,224,0.2) 1px, transparent 1px), linear-gradient(90deg, rgba(9,192,224,0.2) 1px, transparent 1px)',
+          backgroundSize: '40px 40px',
+        }} />
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 relative z-10">
+          <div className="flex items-center gap-4 mb-4">
+            <div className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(9,192,224,0.15)', border: '1px solid rgba(9,192,224,0.3)' }}>
+              <Tag size={22} weight="fill" className="text-cyan-400" />
+            </div>
+            <div>
+              <p className="text-cyan-400 text-xs font-bold uppercase tracking-widest mb-1">Novidades</p>
+              <h1 className="text-3xl font-extrabold text-white">Changelog</h1>
+            </div>
+          </div>
+          <p className="text-white/60">Todas as atualizações, melhorias e correções do DizPara.</p>
+        </div>
+      </section>
+
+      <section className="py-16 bg-background">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6">
+          <div className="space-y-10">
+            {releases.map((release, i) => (
+              <div key={release.version} className="relative">
+                {/* Timeline line */}
+                {i < releases.length - 1 && (
+                  <div className="absolute left-6 top-16 bottom-0 w-px bg-border" />
+                )}
+
+                <div className="flex gap-5">
+                  {/* Version badge */}
+                  <div
+                    className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 text-white text-xs font-extrabold"
+                    style={{ background: i === 0 ? 'linear-gradient(135deg, #0A0A93, #09C0E0)' : 'rgba(10,10,147,0.12)', color: i === 0 ? '#fff' : '#0A0A93' }}
+                  >
+                    v{release.version.split('.')[0]}
+                  </div>
+
+                  <div className="flex-1">
+                    <div className="flex flex-wrap items-center gap-3 mb-3">
+                      <h2 className="text-lg font-bold text-foreground">v{release.version}</h2>
+                      {i === 0 && (
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full text-white" style={{ background: '#0A0A93' }}>
+                          Mais recente
+                        </span>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(release.date).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}
+                      </span>
+                    </div>
+
+                    {release.highlight && (
+                      <p className="text-sm font-semibold text-foreground mb-4 italic">"{release.highlight}"</p>
+                    )}
+
+                    <div className="space-y-2">
+                      {release.changes.map((change, j) => {
+                        const cfg = typeConfig[change.type]
+                        const Icon = cfg.icon
+                        return (
+                          <div key={j} className="flex items-start gap-3">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 mt-0.5 ${cfg.bg} ${cfg.text}`}>
+                              <Icon size={10} weight="fill" />
+                              {cfg.label}
+                            </span>
+                            <p className="text-sm text-muted-foreground leading-relaxed">{change.text}</p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    </PublicLayout>
+  )
+}

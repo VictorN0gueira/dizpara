@@ -14,7 +14,7 @@
 //   Dia 9-10    → 250 msgs/dia, qualquer velocidade
 //   Dia 11+     → número maduro, teto de SEGURANÇA de 1000/dia (não mais ilimitado)
 //
-// Manter em sincronia com src/lib/warmup.ts (espelho para o frontend).
+// Manter em sincronia com src/shared/lib/warmup.ts (espelho para o frontend).
 
 // Teto de segurança diário para número MADURO (pós-warmup). Antes era Infinity — mas
 // número maduro disparando milhares/dia ainda toma ban da Meta (mesmo não-oficial).

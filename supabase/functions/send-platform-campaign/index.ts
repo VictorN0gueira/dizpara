@@ -39,7 +39,7 @@ const PUBLIC_API_URL = Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.co
 // de send-email.ts (credencial revogada, bloqueio do provedor SMTP).
 const CIRCUIT_BREAKER_THRESHOLD = 5
 
-// Duplicada de propósito de src/lib/campaignTemplateRender.ts (mesmo padrão
+// Duplicada de propósito de src/shared/lib/campaignTemplateRender.ts (mesmo padrão
 // já usado por appendUnsubscribeFooter neste arquivo) — Deno (Edge Functions)
 // não importa arquivos do frontend Vite. Qualquer mudança aqui precisa ser
 // espelhada lá.

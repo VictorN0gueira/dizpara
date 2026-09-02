@@ -228,7 +228,7 @@ export function extractInteractiveReply(msg: EvoMessage): InteractiveReply | nul
 // que interessa é só "tem buttons/list? cada botão tem id/intent/label?", e
 // ficar solto evita acoplar este arquivo à forma completa de todos os 8 kinds.
 
-/** Só reply tem `intent` (ver src/lib/interactive/types.ts ReplyButton.intent) — list rows não têm. */
+/** Só reply tem `intent` (ver src/shared/lib/interactive/types.ts ReplyButton.intent) — list rows não têm. */
 export function resolveButtonIntent(
   interactiveJson: unknown,
   buttonId: string,

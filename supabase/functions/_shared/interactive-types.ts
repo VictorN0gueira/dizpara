@@ -1,15 +1,15 @@
 // Modelo canônico de mensagens interativas do WhatsApp (Evolution API 2.4.0-rc2).
 //
-// MANTER EM SINCRONIA com src/lib/interactive/types.ts (mesmo padrão de espelho
-// já usado em _shared/spintax.ts ↔ src/lib/spintax.ts, e _shared/warmup.ts ↔
-// src/lib/warmup.ts). Qualquer mudança de forma aqui precisa da mudança
+// MANTER EM SINCRONIA com src/shared/lib/interactive/types.ts (mesmo padrão de espelho
+// já usado em _shared/spintax.ts ↔ src/shared/lib/spintax.ts, e _shared/warmup.ts ↔
+// src/shared/lib/warmup.ts). Qualquer mudança de forma aqui precisa da mudança
 // equivalente lá, e vice-versa — os testes de cada lado usam a MESMA tabela
 // de casos para pegar drift entre os dois.
 //
 // Por que um envelope plano com slots opcionais, e não uma união discriminada
 // "de verdade": permite que `title`/`footer` sobrevivam à troca de tipo no
 // editor sem perder o que o usuário já digitou (o composer guarda o resto no
-// stash — ver switchKind em src/lib/interactive/migrate.ts). `body` (o texto
+// stash — ver switchKind em src/shared/lib/interactive/migrate.ts). `body` (o texto
 // da mensagem) fica FORA deste envelope — continua em `body_text` da
 // campanha/step, como hoje. Isso é o que torna a interativa aditiva: uma
 // campanha de texto puro é `interactive: null` e nada no caminho de hoje muda.

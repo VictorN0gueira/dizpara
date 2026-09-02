@@ -6,9 +6,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: [],
-    // Placeholders — mesmo motivo do job `frontend` em ci.yml: src/lib/supabase.ts
+    // Placeholders — mesmo motivo do job `frontend` em ci.yml: src/shared/lib/supabase.ts
     // lança na falta deles em import.meta.env, e qualquer teste que importe algo
-    // que puxe esse módulo transitivamente (ex.: contexts/OrgContext.tsx) quebra
+    // que puxe esse módulo transitivamente (ex.: app/providers/OrgContext.tsx) quebra
     // sem isso, mesmo sem nenhuma chamada de rede real acontecer.
     env: {
       VITE_SUPABASE_URL: 'https://test-placeholder.supabase.co',
@@ -22,8 +22,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json'],
-      include: ['src/lib/**/*.ts'],
-      exclude: ['src/lib/supabase.ts', 'src/lib/analytics.ts', 'src/lib/sentry.ts'],
+      include: ['src/shared/lib/**/*.ts'],
+      exclude: ['src/shared/lib/supabase.ts', 'src/shared/lib/analytics.ts', 'src/shared/lib/sentry.ts'],
       // Piso = estado atual (44/42/48/45%) com uma margem pequena, não meta
       // artificial de 80% — o objetivo é travar REGRESSÃO (alguém apagar um
       // módulo bem testado), não perseguir um número. Sobe a cada PR que

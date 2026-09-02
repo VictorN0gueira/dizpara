@@ -48,7 +48,7 @@ const STATIC_ROUTES = [
 ]
 
 // Metadados de SEO dos posts estáticos — manter em sync com o array
-// `posts` de src/pages/legal/Blog.tsx (slug/title/excerpt/date/category).
+// `posts` de src/features/legal/Blog.tsx (slug/title/excerpt/date/category).
 const BLOG_POSTS = [
   { slug: 'como-capturar-leads-google-maps', title: 'Como capturar leads qualificados do Google Maps em menos de 5 minutos', excerpt: 'Descubra como usar o DizPara para extrair centenas de empresas segmentadas por nicho e cidade, com e-mail, telefone e site, diretamente do Google Maps.', date: '2026-05-12' },
   { slug: 'roi-email-marketing-pme', title: 'ROI de e-mail marketing para PMEs: como medir e melhorar seus resultados', excerpt: 'Entenda como calcular o retorno das suas campanhas de e-mail e quais métricas realmente importam para pequenas e médias empresas.', date: '2026-05-15' },

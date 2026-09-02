@@ -1,6 +1,6 @@
 /**
  * Formata duração em ms no mesmo estilo já usado no frontend
- * (src/components/campaigns/CampaignSummaryCard.tsx::formatDuration) —
+ * (src/features/campaigns/components/CampaignSummaryCard.tsx::formatDuration) —
  * mantido separado aqui porque Edge Functions (Deno) não compartilham
  * bundle com o frontend (Vite).
  */

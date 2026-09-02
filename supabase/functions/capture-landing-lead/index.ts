@@ -1,6 +1,6 @@
 // Edge Function: capture-landing-lead
 // Pública (deploy com --no-verify-jwt) — chamada pelo formulário de contato
-// no rodapé da Landing (src/pages/Landing.tsx).
+// no rodapé da Landing (src/features/landing/Landing.tsx).
 //
 // Recebe: POST { email: string, hp?: string }  (hp = campo honeypot)
 // Ações:
