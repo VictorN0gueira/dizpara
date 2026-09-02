@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
-  <rect width="100" height="100" fill="#fff"/>
-  <rect x="10" y="10" width="80" height="80" rx="12" fill="#008BFE"/>
-  <text x="50" y="58" font-family="Arial,sans-serif" font-weight="bold" font-size="20" fill="#fff" text-anchor="middle">CM</text>
-</svg>

@@ -116,7 +116,7 @@ function extractCityState(
 // a chamada de Details por lead que era o maior driver de custo (crescia
 // ~10x mais rápido que o nº de buscas, por ser "por lead" e não "por
 // busca"). Confirmado por chamada de teste real em 2026-08-01 (ver
-// instrucoes/google-places-api.md): o SKU cobrado é Text Search Enterprise
+// docs/runbooks/google-places-api.md): o SKU cobrado é Text Search Enterprise
 // + Atmosphere (rating/userRatingCount entram nesse tier), mas substitui
 // integralmente a Details API separada — menos chamadas totais no fim.
 //
