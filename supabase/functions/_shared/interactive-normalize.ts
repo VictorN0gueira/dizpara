@@ -1,7 +1,7 @@
-// Espelho de src/lib/interactive/normalize.ts (só a leitura — o backend nunca
+// Espelho de src/shared/lib/interactive/normalize.ts (só a leitura — o backend nunca
 // PERSISTE interactive, só lê o que o frontend já normalizou e salvou).
 //
-// MANTER EM SINCRONIA com src/lib/interactive/normalize.ts — mesmo padrão de
+// MANTER EM SINCRONIA com src/shared/lib/interactive/normalize.ts — mesmo padrão de
 // espelho de interactive-types.ts/interactive-validate.ts/interactive-fallback.ts.
 
 import type { InteractiveMessage } from './interactive-types.ts'

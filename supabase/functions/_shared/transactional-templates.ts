@@ -20,7 +20,7 @@ const PLAN_LABELS: Record<string, string> = {
   business: 'Business',
 }
 
-// Precos sincronizados com src/pages/Billing.tsx — atualizado em 2026-07-24
+// Precos sincronizados com src/features/billing/Billing.tsx — atualizado em 2026-07-24
 const PLAN_PRICES: Record<string, string> = {
   basico: 'R$ 67,00',
   inicial: 'R$ 147,00',
@@ -42,7 +42,7 @@ const PLAN_FLOW_LIMITS: Record<string, string> = {
   business: '25',
 }
 
-// Mesmos valores de src/contexts/OrgContext.tsx WHATSAPP_LIMITS e
+// Mesmos valores de src/app/providers/OrgContext.tsx WHATSAPP_LIMITS e
 // supabase/functions/connect-whatsapp/index.ts — manter em sincronia.
 const PLAN_WHATSAPP_LIMITS: Record<string, number> = {
   basico: 0,
@@ -53,7 +53,7 @@ const PLAN_WHATSAPP_LIMITS: Record<string, number> = {
 
 // Campanhas de WhatsApp DISPARADAS por ciclo (não é volume de mensagens).
 // Mesmos valores de migration 279_whatsapp_campaign_quota.sql e
-// src/contexts/OrgContext.tsx WHATSAPP_CAMPAIGN_LIMITS — manter em sincronia.
+// src/app/providers/OrgContext.tsx WHATSAPP_CAMPAIGN_LIMITS — manter em sincronia.
 const PLAN_WHATSAPP_CAMPAIGNS: Record<string, string> = {
   basico: '—',
   inicial: '50',
@@ -63,7 +63,7 @@ const PLAN_WHATSAPP_CAMPAIGNS: Record<string, string> = {
 
 // Capacidade da BASE de leads (estoque — nunca reseta, eixo distinto de
 // PLAN_LEADS que é captura por ciclo). Mesmos valores de
-// src/contexts/OrgContext.tsx STORAGE_CAP_LIMITS e migration 298 — manter em sincronia.
+// src/app/providers/OrgContext.tsx STORAGE_CAP_LIMITS e migration 298 — manter em sincronia.
 const PLAN_STORAGE_CAP: Record<string, string> = {
   basico: '1.500',
   inicial: '3.500',

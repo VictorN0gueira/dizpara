@@ -14,7 +14,7 @@
 // módulo só reflete a mesma regra do lado da aplicação (mensagens de erro,
 // checagem antecipada antes de bater no banco).
 //
-// Manter em sincronia com src/lib/riskProfile.ts (espelho para o frontend).
+// Manter em sincronia com src/shared/lib/riskProfile.ts (espelho para o frontend).
 
 export type RiskProfile = 'conservador' | 'equilibrado' | 'agressivo' | 'livre'
 

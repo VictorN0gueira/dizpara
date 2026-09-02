@@ -14,8 +14,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json'],
-      include: ['src/lib/**/*.ts'],
-      exclude: ['src/lib/supabase.ts', 'src/lib/analytics.ts', 'src/lib/sentry.ts'],
+      include: ['src/shared/lib/**/*.ts'],
+      exclude: ['src/shared/lib/supabase.ts', 'src/shared/lib/analytics.ts', 'src/shared/lib/sentry.ts'],
     },
   },
   resolve: {

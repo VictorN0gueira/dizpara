@@ -1,4 +1,4 @@
-// Réplica exata de OrgContext.hasPermission() (src/contexts/OrgContext.tsx:480-494)
+// Réplica exata de OrgContext.hasPermission() (src/app/providers/OrgContext.tsx:480-494)
 // e de public.has_permission() (migration 366), para Edge Functions que já
 // checam `role IN ('owner','admin')` mas nunca checavam a flag granular —
 // um admin com a flag explicitamente negada pelo owner continuava passando.

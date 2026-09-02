@@ -52,11 +52,11 @@ const PRICE_TO_PLAN: Record<string, string> = {
 
 // Pacotes extras de leads (one-time payments). Cada Price ID mapeia
 // para a quantidade de leads que o cliente recebe quando o pagamento
-// for confirmado. Valores precisam coincidir com src/pages/Billing.tsx.
+// for confirmado. Valores precisam coincidir com src/features/billing/Billing.tsx.
 const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
   // Top-ups v3 (preço R$55/125/240 inalterado — quantidade reajustada em
   // 2026-07-24 pra nenhum pacote ficar mais barato por lead que o plano
-  // Básico, R$0,335/lead. Manter em sync com leadTopups em src/pages/Billing.tsx)
+  // Básico, R$0,335/lead. Manter em sync com leadTopups em src/features/billing/Billing.tsx)
   'price_1TfMqtDEIM6JilOtOvCzhNP6': 150,    // R$55 / 150 leads (era 200)
   'price_1TfMqtDEIM6JilOtMRSOWeDc': 350,    // R$125 / 350 leads (era 500)
   'price_1TfMquDEIM6JilOtk0w9KTD5': 700,    // R$240 / 700 leads (era 1.000)
@@ -74,7 +74,7 @@ const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
 
 // Pacotes extras de qualificações por IA (one-time). Cada Price ID mapeia
 // para a quantidade de qualificações creditadas quando o pagamento for confirmado.
-// Valores precisam coincidir com src/pages/Billing.tsx (aiTopups).
+// Valores precisam coincidir com src/features/billing/Billing.tsx (aiTopups).
 const AI_TOPUP_PRICE_TO_QUALIFICATIONS: Record<string, number> = {
   'price_1TgFLqDEIM6JilOtaxTDQUPl': 100,    // R$29 / 100 qualificações
   'price_1TgFNsDEIM6JilOtPHB3he2c': 500,    // R$99 / 500 qualificações

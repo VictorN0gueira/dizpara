@@ -3,8 +3,8 @@
 // payload — ver _shared/whatsapp-deliver.ts, Fase 7) e quando o usuário
 // alterna o preview pra "Se der erro".
 //
-// MANTER EM SINCRONIA com src/lib/interactive/fallback.ts — mesmo padrão de
-// espelho de _shared/interactive-types.ts ↔ src/lib/interactive/types.ts.
+// MANTER EM SINCRONIA com src/shared/lib/interactive/fallback.ts — mesmo padrão de
+// espelho de _shared/interactive-types.ts ↔ src/shared/lib/interactive/types.ts.
 // Os testes de cada lado usam a MESMA tabela de casos.
 //
 // Função PURA e determinística: sem Math.random, sem I/O, sem depender de

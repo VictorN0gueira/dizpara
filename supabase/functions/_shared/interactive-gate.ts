@@ -4,7 +4,7 @@
 // que sobrou é "nenhuma" — a campanha roda na velocidade que o usuário já
 // escolheu, sem forçar `lento`. O único gate real é a MATURIDADE do chip.
 //
-// MANTER EM SINCRONIA com src/lib/interactiveGate.ts.
+// MANTER EM SINCRONIA com src/shared/lib/interactiveGate.ts.
 //
 // Onde plugar (Fase 7): dentro do loop de envio do send-whatsapp, POR
 // DESTINATÁRIO, lendo o warmup daquela instância especificamente — NUNCA o

@@ -1,4 +1,4 @@
-// Manter em sincronia com src/lib/spintax.ts (espelho para o frontend)
+// Manter em sincronia com src/shared/lib/spintax.ts (espelho para o frontend)
 //
 // Resolve grupos spintax {opção1|opção2|opção3} escolhendo uma opção
 // aleatoriamente por grupo, do mais interno para o mais externo. Grupos sem

@@ -4,7 +4,7 @@
 // responsabilidade de quem monta o payload final pra Evolution
 // (_shared/interactive-build.ts, Fase 7) — aqui é só a validação de edição.
 //
-// MANTER EM SINCRONIA com src/lib/interactive/validate.ts — mesmo padrão de
+// MANTER EM SINCRONIA com src/shared/lib/interactive/validate.ts — mesmo padrão de
 // espelho de interactive-types.ts/interactive-fallback.ts. Os testes de cada
 // lado usam a MESMA tabela de casos.
 //

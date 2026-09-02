@@ -510,7 +510,7 @@ async function handleMessages(
     }
 
     // ── Camada 5 — intenção declarada no botão (Fase 6 da feature de interativas) ──
-    // Só reply tem `intent` (ver src/lib/interactive/types.ts ReplyButton.intent) —
+    // Só reply tem `intent` (ver src/shared/lib/interactive/types.ts ReplyButton.intent) —
     // list rows não têm.
     const declaredIntent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null =
       interactiveReply?.kind === 'reply' ? resolveButtonIntent(interactiveJson, interactiveReply.id) : null

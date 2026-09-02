@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!-- Aplica a classe `dark` ANTES do React montar, evita flash de tema
-         errado. Espelha computeBootTheme() de src/lib/theme.ts — precisa ser
+         errado. Espelha computeBootTheme() de src/shared/lib/theme.ts — precisa ser
          JS puro porque roda antes do bundle carregar. -->
     <script>
       (function () {
@@ -187,7 +187,7 @@
         <span class="dz-word">DizPara</span>
       </div>
     </div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/app/main.tsx"></script>
     <!-- Fallback: se o React não montar em 5s (bundle falhou), recarrega.
          Cobre casos onde chunk JS/CSS fez 404 e o app ficou em branco.
 
