@@ -6,6 +6,14 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: [],
+    // Placeholders — mesmo motivo do job `frontend` em ci.yml: src/lib/supabase.ts
+    // lança na falta deles em import.meta.env, e qualquer teste que importe algo
+    // que puxe esse módulo transitivamente (ex.: contexts/OrgContext.tsx) quebra
+    // sem isso, mesmo sem nenhuma chamada de rede real acontecer.
+    env: {
+      VITE_SUPABASE_URL: 'https://test-placeholder.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'test-placeholder',
+    },
     // supabase/functions/**/*.test.ts são testes Deno (import 'https://esm.sh/...'),
     // incompatíveis com o loader ESM do Node — vitest sempre os reportava como
     // "failed" (33 arquivos), mascarando falhas reais nos testes de src/. Essas
@@ -16,6 +24,16 @@ export default defineConfig({
       reporter: ['text', 'json'],
       include: ['src/lib/**/*.ts'],
       exclude: ['src/lib/supabase.ts', 'src/lib/analytics.ts', 'src/lib/sentry.ts'],
+      // Piso = estado atual (44/42/48/45%) com uma margem pequena, não meta
+      // artificial de 80% — o objetivo é travar REGRESSÃO (alguém apagar um
+      // módulo bem testado), não perseguir um número. Sobe a cada PR que
+      // adicionar teste novo; nunca desce sem justificativa no PR.
+      thresholds: {
+        statements: 40,
+        branches: 38,
+        functions: 44,
+        lines: 42,
+      },
     },
   },
   resolve: {
