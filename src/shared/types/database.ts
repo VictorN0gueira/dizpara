@@ -193,6 +193,20 @@ export interface ScoreFactor {
 
 export type ScoringSensitivity = 'conservador' | 'equilibrado' | 'agressivo'
 
+// Espelho de AiNoteEntry em supabase/functions/_shared/ai-notes.ts — manter em sincronia.
+export interface AiNoteEntry {
+  data: string
+  origem: 'perfil' | 'resposta_whatsapp' | 'gatilho' | 'legado'
+  classificacao: string | null
+  sentimento: 'positivo' | 'neutro' | 'negativo' | null
+  confianca: number | null
+  pontos_fortes: string[]
+  pontos_atencao: string[]
+  recomendacao: string | null
+  altera_pipeline: boolean
+  texto_legado: string | null
+}
+
 export interface DbLead {
   id: string
   org_id: string
@@ -222,7 +236,7 @@ export interface DbLead {
   favorited_at: string | null
   notes: string | null
   // Anotações automáticas da IA — separadas das notas pessoais (migration 310)
-  ai_notes: string | null
+  ai_notes: AiNoteEntry[] | null
   // Opt-out / blacklist (migration 044)
   unsubscribed_email: boolean
   unsubscribed_whatsapp: boolean
