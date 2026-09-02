@@ -12,7 +12,7 @@ UPDATE public.leads
 SET ai_notes_new = (
   SELECT jsonb_agg(
     jsonb_build_object(
-      'data', to_char(COALESCE(updated_at, created_at), 'YYYY-MM-DD"T"HH24:MI:SSOF'),
+      'data', to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SSOF'),
       'origem', 'legado',
       'classificacao', NULL,
       'sentimento', NULL,
