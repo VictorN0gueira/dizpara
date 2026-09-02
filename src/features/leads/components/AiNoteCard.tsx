@@ -26,13 +26,17 @@ const SENTIMENT_META: Record<'positivo' | 'neutro' | 'negativo', {
 }
 
 function formatEntryDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('pt-BR', {
-      timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
-    })
-  } catch {
-    return iso
-  }
+  // Postgres to_char(...,'OF') grava offset de fuso sem minutos/dois-pontos
+  // quando é redondo (ex: "+00" em vez de "+00:00") — formato que o parser
+  // de Date do JS rejeita silenciosamente (retorna Invalid Date sem lançar
+  // exceção). Normaliza antes de parsear; entradas novas (nowSaoPauloIso())
+  // já vêm no formato completo e não são afetadas.
+  const normalized = /[+-]\d{2}$/.test(iso) ? `${iso}:00` : iso
+  const date = new Date(normalized)
+  if (isNaN(date.getTime())) return iso
+  return date.toLocaleString('pt-BR', {
+    timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
 }
 
 interface AiNoteCardProps {
