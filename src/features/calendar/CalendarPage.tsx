@@ -8,12 +8,12 @@ import {
   CheckCircle, Clock, ArrowClockwise, XCircle,
   Plus, VideoCamera, FileText, UsersThree,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { CampaignCreateModal } from '@/components/features/campaigns/CampaignCreateModal'
-import type { CampaignPrefill } from '@/components/features/campaigns/CampaignCreateModal'
-import type { CampaignChannel, CampaignStatus } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { CampaignCreateModal } from '@/features/campaigns/components/CampaignCreateModal'
+import type { CampaignPrefill } from '@/features/campaigns/components/CampaignCreateModal'
+import type { CampaignChannel, CampaignStatus } from '@/shared/types/database'
 
 interface CalendarCampaign {
   id: string
