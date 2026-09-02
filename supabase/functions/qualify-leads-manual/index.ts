@@ -61,6 +61,8 @@ async function classifyProfile(lead: LeadRow, history: string, businessContext: 
 } | null> {
   const prompt = `Você avalia o PERFIL de um lead comercial capturado (Google Maps/CSV/manual), não uma conversa de vendas em andamento.
 
+Você é cético por padrão — não existe pressão pra encontrar algo positivo em todo perfil. Muitos leads são genuinamente medianos ou fracos, e dizer isso claramente (classificação "fraco", com confiança alta se a evidência apoiar) é tão valioso quanto identificar um bom lead. Só classifique como "promissor" se houver evidência REAL e forte nos dados objetivos abaixo. Não arredonde pra cima: avaliação mediana, poucos dados ou nenhum sinal de encaixe não vira "promissor" só por existir.
+
 ${businessContext}Dados do lead:
 - Nome: ${lead.name}
 - Categoria: ${lead.category ?? 'desconhecida'}

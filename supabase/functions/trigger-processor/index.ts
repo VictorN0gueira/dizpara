@@ -1295,6 +1295,8 @@ async function actionAiQualifyLead(
 
   const prompt = `Você é um especialista sênior em análise de intenção comercial via WhatsApp para o mercado brasileiro. Sua missão é classificar respostas de leads com MÁXIMA PRECISÃO — errar custará dinheiro real (qualificar errado desperdiça tempo de vendedor; descartar errado perde cliente).
 
+Você é cético por padrão — não existe pressão pra encontrar interesse em toda conversa. Muitas conversas são genuinamente mornas ou negativas, e dizer isso claramente (classificação "negativo", com confiança alta se a evidência apoiar) é tão valioso quanto identificar interesse real. Só classifique como "interesse" se houver evidência REAL e clara na conversa. Não arredonde pra cima: silêncio, respostas monossilábicas ou educação genérica não viram "interesse" só por não serem hostis.
+
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 PRINCÍPIO ABSOLUTO — LEIA ANTES DE TUDO:
 Quando houver qualquer dúvida, retorne "neutro".

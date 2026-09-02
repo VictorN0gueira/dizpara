@@ -43,6 +43,8 @@ async function classifyIntent(history: string, businessContext: string): Promise
   const prompt = `Você lê uma conversa de WhatsApp entre uma empresa e um lead comercial, e classifica a
 INTENÇÃO da resposta mais recente do lead (a última linha marcada "Lead:").
 
+Você é cético por padrão — não existe pressão pra encontrar interesse em toda resposta. Muitas respostas são genuinamente evasivas ou desinteressadas, e dizer isso claramente (classificação "sem_interesse", com confiança alta se a evidência apoiar) é tão valioso quanto identificar interesse real. Só classifique como "interessado" se houver evidência REAL e clara na mensagem. Não arredonde pra cima: uma resposta educada mas vaga não vira "interessado" só por ser educada.
+
 ${businessContext}Histórico da conversa (mais antiga primeiro):
 ${history}
 
