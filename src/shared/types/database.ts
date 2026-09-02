@@ -1205,6 +1205,13 @@ export interface Database {
         monitor_id: string; found: number; accepted: number; archived: number; pending: number; accept_rate: number
       }[]>
       update_org_name: FnDef<{ p_new_name: string }, void>
+      update_org_business_context: FnDef<{
+        p_segment: string | null
+        p_segment_custom: string | null
+        p_subsegment: string | null
+        p_subsegment_custom: string | null
+        p_description: string | null
+      }, { ok: boolean; org_id: string }>
       bulk_add_tags_to_leads: FnDef<{ p_lead_ids: string[]; p_tags: string[] }, void>
       bulk_add_tags: FnDef<{ p_lead_ids: string[]; p_tags: string[] }, number>
       bulk_remove_tags: FnDef<{ p_lead_ids: string[]; p_tags: string[] }, number>

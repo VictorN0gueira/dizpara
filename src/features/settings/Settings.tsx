@@ -22,18 +22,6 @@ import {
   Camera,
   Database,
   Check,
-  Calculator,
-  Scales,
-  Stethoscope,
-  Briefcase,
-  Heart,
-  Brain,
-  House,
-  Megaphone,
-  GraduationCap,
-  ForkKnife,
-  Ruler,
-  Barbell,
   DownloadSimple,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
@@ -54,6 +42,8 @@ import { ActivityLogSection } from '@/features/settings/components/ActivityLogSe
 import { getInitials } from '@/shared/lib/utils'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/shared/types/database'
+import { BUSINESS_SEGMENTS } from '@/shared/data/businessSegments'
+import { BUSINESS_SEGMENT_ICONS, DEFAULT_SEGMENT_ICON } from '@/shared/data/businessSegmentIcons'
 
 const profileSchema = z.object({
   name: z.string().trim().min(1, 'Obrigatório'),
@@ -95,23 +85,6 @@ const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
   boolean: 'Sim/Não',
   select: 'Seleção',
 }
-
-const NICHES = [
-  { key: 'contador',    label: 'Contador',         Icon: Calculator   },
-  { key: 'advogado',    label: 'Advogado',          Icon: Scales       },
-  { key: 'dentista',    label: 'Dentista',          Icon: Stethoscope  },
-  { key: 'consultor',   label: 'Consultor',         Icon: Briefcase    },
-  { key: 'medico',      label: 'Médico / Clínica',  Icon: Heart        },
-  { key: 'psicologo',   label: 'Psicólogo',         Icon: Brain        },
-  { key: 'imobiliaria', label: 'Imobiliária',       Icon: House        },
-  { key: 'agencia',     label: 'Agência',           Icon: Megaphone    },
-  { key: 'escola',         label: 'Escola / Curso',      Icon: GraduationCap },
-  { key: 'nutricionista',  label: 'Nutricionista',       Icon: ForkKnife     },
-  { key: 'arquiteto',      label: 'Arquiteto',           Icon: Ruler         },
-  { key: 'personal',       label: 'Personal / Academia', Icon: Barbell       },
-] as const
-
-type NicheKey = typeof NICHES[number]['key']
 
 function SettingRow({
   label,
@@ -656,8 +629,12 @@ export default function SettingsPage() {
   const qc = useQueryClient()
 
   const [profileSaving, setProfileSaving] = useState(false)
-  const [nicheSaving, setNicheSaving] = useState(false)
-  const [currentNiche, setCurrentNiche] = useState<NicheKey | null>(null)
+  const [businessSegment, setBusinessSegment] = useState<string | null>(null)
+  const [businessSegmentCustom, setBusinessSegmentCustom] = useState('')
+  const [businessSubsegment, setBusinessSubsegment] = useState<string | null>(null)
+  const [businessSubsegmentCustom, setBusinessSubsegmentCustom] = useState('')
+  const [businessDescription, setBusinessDescription] = useState('')
+  const [businessContextSaving, setBusinessContextSaving] = useState(false)
   const [orgSaving, setOrgSaving] = useState(false)
   const [isDeletingAccount, setIsDeletingAccount] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
@@ -675,22 +652,19 @@ export default function SettingsPage() {
     setAvatarUrl(url)
   }, [user?.user_metadata?.avatar_url])
 
-  // Carrega nicho salvo do perfil
+  // Carrega segmento/sub-segmento/descrição salvos da organização — já vêm
+  // inclusos em `org` via get_my_org_context() (to_jsonb(o) inclui toda
+  // coluna nova sem precisar de query própria, diferente do antigo
+  // profiles.niche que exigia select manual por não estar no Database
+  // gerado — ver migration 457).
   useEffect(() => {
-    if (!user) return
-    // profiles.niche existe no banco mas não foi regenerado no Database
-    // (src/types/database.ts) — as any é o escape hatch até a próxima
-    // regeneração de tipos; a resposta já é tipada manualmente no .then abaixo.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(supabase as any)
-      .from('profiles')
-      .select('niche')
-      .eq('id', user.id)
-      .single()
-      .then(({ data }: { data: { niche: string | null } | null }) => {
-        if (data?.niche) setCurrentNiche(data.niche as NicheKey)
-      })
-  }, [user?.id])
+    if (!org) return
+    setBusinessSegment(org.business_segment ?? null)
+    setBusinessSegmentCustom(org.business_segment_custom ?? '')
+    setBusinessSubsegment(org.business_subsegment ?? null)
+    setBusinessSubsegmentCustom(org.business_subsegment_custom ?? '')
+    setBusinessDescription(org.business_description ?? '')
+  }, [org?.id, org?.business_segment, org?.business_segment_custom, org?.business_subsegment, org?.business_subsegment_custom, org?.business_description])
 
   const name = (user?.user_metadata?.name as string | undefined) ?? user?.email ?? ''
   const initials = getInitials(name || 'U')
@@ -780,24 +754,45 @@ export default function SettingsPage() {
     }
   }
 
-  async function saveNiche(niche: NicheKey) {
-    if (!user || nicheSaving) return
-    setNicheSaving(true)
+  function handleSelectSegment(key: string) {
+    setBusinessSegment(key)
+    setBusinessSubsegment(null)
+    setBusinessSubsegmentCustom('')
+    if (key !== 'outro') setBusinessSegmentCustom('')
+  }
+
+  function handleSelectSubsegment(key: string) {
+    setBusinessSubsegment(key)
+    if (key !== 'outro') setBusinessSubsegmentCustom('')
+  }
+
+  async function saveBusinessContext() {
+    if (!user || businessContextSaving) return
+    if (businessSegment === 'outro' && !businessSegmentCustom.trim()) {
+      toast.error('Descreva seu segmento no campo "Outro".')
+      return
+    }
+    if (businessSegment !== 'outro' && businessSubsegment === 'outro' && !businessSubsegmentCustom.trim()) {
+      toast.error('Descreva sua especialidade no campo "Outro".')
+      return
+    }
+    setBusinessContextSaving(true)
     try {
-      // Mesmo motivo do useEffect acima: profiles.niche não está no Database gerado.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any)
-        .from('profiles')
-        .update({ niche })
-        .eq('id', user.id)
+      const { error } = await supabase.rpc('update_org_business_context', {
+        p_segment: businessSegment,
+        p_segment_custom: businessSegment === 'outro' ? businessSegmentCustom.trim() : null,
+        p_subsegment: businessSegment === 'outro' ? null : businessSubsegment,
+        p_subsegment_custom: businessSegment !== 'outro' && businessSubsegment === 'outro' ? businessSubsegmentCustom.trim() : null,
+        p_description: businessDescription.trim() || null,
+      })
       if (error) throw error
-      setCurrentNiche(niche)
+      refetch()
       qc.invalidateQueries({ queryKey: ['onboarding-profile', user.id] })
-      toast.success('Segmento atualizado!')
+      toast.success('Segmento e descrição atualizados!')
     } catch (err) {
       toast.error('Erro ao salvar: ' + (err instanceof Error ? err.message : String(err)))
     } finally {
-      setNicheSaving(false)
+      setBusinessContextSaving(false)
     }
   }
 
@@ -944,40 +939,119 @@ export default function SettingsPage() {
             </form>
           </SettingRow>
 
-          <SettingRow label="Segmento de atuação" description={currentRole === 'owner' ? "Usado para sugerir templates e personalizar sua experiência. Você pode alterar quando quiser." : "Definido pelo dono da conta."}>
-            <div className="space-y-2">
-              <div className="flex flex-wrap gap-2">
-                {NICHES.map(({ key, label, Icon }) => {
-                  const active = currentNiche === key
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      disabled={currentRole !== 'owner' || nicheSaving}
-                      onClick={() => currentRole === 'owner' && saveNiche(key)}
-                      className={[
-                        'flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50',
-                        active
-                          ? 'bg-brand-blue text-white border-brand-blue'
-                          : currentRole === 'owner'
-                            ? 'bg-background border-border hover:border-brand-blue hover:text-brand-blue'
-                            : 'bg-background border-border cursor-default',
-                      ].join(' ')}
-                    >
-                      {nicheSaving && active
-                        ? <CircleNotch size={12} className="animate-spin" />
-                        : <Icon size={12} />
-                      }
-                      {label}
-                    </button>
-                  )
-                })}
+          <SettingRow
+            label="Segmento de atuação e descrição do negócio"
+            description={
+              currentRole === 'owner'
+                ? 'Usado pela IA de qualificação de leads pra dar um diagnóstico específico do seu ramo — sem isso, a IA analisa de forma genérica.'
+                : 'Definido pelo dono da conta.'
+            }
+          >
+            <div className="space-y-4 max-w-xl">
+              <div className="space-y-2">
+                <Label className="text-xs">Segmento</Label>
+                <div className="flex flex-wrap gap-2">
+                  {BUSINESS_SEGMENTS.map(({ key, label }) => {
+                    const active = businessSegment === key
+                    const SegmentIcon = BUSINESS_SEGMENT_ICONS[key] ?? DEFAULT_SEGMENT_ICON
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={currentRole !== 'owner'}
+                        onClick={() => currentRole === 'owner' && handleSelectSegment(key)}
+                        className={[
+                          'flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50',
+                          active
+                            ? 'bg-brand-blue text-white border-brand-blue'
+                            : currentRole === 'owner'
+                              ? 'bg-background border-border hover:border-brand-blue hover:text-brand-blue'
+                              : 'bg-background border-border cursor-default',
+                        ].join(' ')}
+                      >
+                        <SegmentIcon size={12} />
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+                {businessSegment === 'outro' && (
+                  <div className="space-y-1">
+                    <Input
+                      value={businessSegmentCustom}
+                      onChange={(e) => setBusinessSegmentCustom(e.target.value.slice(0, 60))}
+                      maxLength={60}
+                      placeholder="Descreva seu segmento"
+                      disabled={currentRole !== 'owner'}
+                    />
+                    <p className="text-[11px] text-muted-foreground text-right">{businessSegmentCustom.length}/60</p>
+                  </div>
+                )}
+                {!businessSegment && (
+                  <p className="text-xs text-muted-foreground">Nenhum segmento selecionado.</p>
+                )}
               </div>
-              {!currentNiche && (
-                <p className="text-xs text-muted-foreground">Nenhum segmento selecionado.</p>
+
+              {businessSegment && businessSegment !== 'outro' && (
+                <div className="space-y-2">
+                  <Label className="text-xs">Especialidade (opcional)</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {(BUSINESS_SEGMENTS.find(s => s.key === businessSegment)?.subOptions ?? []).map(({ key, label }) => {
+                      const active = businessSubsegment === key
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          disabled={currentRole !== 'owner'}
+                          onClick={() => currentRole === 'owner' && handleSelectSubsegment(key)}
+                          className={[
+                            'text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50',
+                            active
+                              ? 'bg-brand-blue text-white border-brand-blue'
+                              : currentRole === 'owner'
+                                ? 'bg-background border-border hover:border-brand-blue hover:text-brand-blue'
+                                : 'bg-background border-border cursor-default',
+                          ].join(' ')}
+                        >
+                          {label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {businessSubsegment === 'outro' && (
+                    <div className="space-y-1">
+                      <Input
+                        value={businessSubsegmentCustom}
+                        onChange={(e) => setBusinessSubsegmentCustom(e.target.value.slice(0, 60))}
+                        maxLength={60}
+                        placeholder="Descreva sua especialidade"
+                        disabled={currentRole !== 'owner'}
+                      />
+                      <p className="text-[11px] text-muted-foreground text-right">{businessSubsegmentCustom.length}/60</p>
+                    </div>
+                  )}
+                </div>
               )}
-              {currentRole !== 'owner' && (
-                <p className="text-xs text-muted-foreground">Apenas o dono da organização pode alterar o segmento.</p>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs">Sobre o seu negócio (opcional)</Label>
+                <textarea
+                  value={businessDescription}
+                  onChange={(e) => setBusinessDescription(e.target.value.slice(0, 300))}
+                  maxLength={300}
+                  rows={3}
+                  disabled={currentRole !== 'owner'}
+                  placeholder="O que você faz, o que oferece, quais serviços, seu diferencial..."
+                  className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-none"
+                />
+                <p className="text-[11px] text-muted-foreground text-right">{businessDescription.length}/300</p>
+              </div>
+
+              {currentRole === 'owner' && (
+                <Button type="button" size="sm" onClick={saveBusinessContext} disabled={businessContextSaving}>
+                  {businessContextSaving ? <CircleNotch size={13} className="animate-spin" /> : <Check size={13} />}
+                  Salvar segmento e descrição
+                </Button>
               )}
             </div>
           </SettingRow>
