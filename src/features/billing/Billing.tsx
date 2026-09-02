@@ -2,10 +2,10 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
-import { useOrg, STORAGE_CAP_LIMITS } from '@/contexts/OrgContext'
-import { supabase } from '@/lib/supabase'
-import { IntegrationHub } from '@/components/fx/IntegrationHub'
-import { PLAN_FEATURE_MATRIX } from '@/lib/planFeatures'
+import { useOrg, STORAGE_CAP_LIMITS } from '@/app/providers/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
+import { IntegrationHub } from '@/shared/components/fx/IntegrationHub'
+import { PLAN_FEATURE_MATRIX } from '@/shared/lib/planFeatures'
 import {
   Check,
   Crown,
@@ -261,7 +261,7 @@ async function redirectToCheckout(
     return
   }
 
-  const { data: { session } } = await (await import('@/lib/supabase')).supabase.auth.getSession()
+  const { data: { session } } = await (await import('@/shared/lib/supabase')).supabase.auth.getSession()
   if (!session) {
     toast.error('Sessão expirada. Faça login novamente.')
     return
@@ -303,7 +303,7 @@ async function changePlan(priceId: string, setLoading?: (v: boolean) => void) {
     return
   }
 
-  const { data: { session } } = await (await import('@/lib/supabase')).supabase.auth.getSession()
+  const { data: { session } } = await (await import('@/shared/lib/supabase')).supabase.auth.getSession()
   if (!session) {
     toast.error('Sessão expirada. Faça login novamente.')
     return
