@@ -16,9 +16,9 @@ import {
   ArrowLeft,
   CheckCircle,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { TERMS_VERSION } from '@/lib/termsVersion'
-import { Logo } from '@/components/ui/Logo'
+import { supabase } from '@/shared/lib/supabase'
+import { TERMS_VERSION } from '@/shared/lib/termsVersion'
+import { Logo } from '@/shared/ui/Logo'
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
 const loginSchema = z.object({

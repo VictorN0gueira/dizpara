@@ -5,10 +5,10 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { toast } from 'sonner'
 import { Lock, Eye, EyeSlash } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useAuth } from '@/contexts/AuthContext'
-import { Logo } from '@/components/ui/Logo'
-import { BrandLoader } from '@/components/ui/BrandLoader'
+import { supabase } from '@/shared/lib/supabase'
+import { useAuth } from '@/app/providers/AuthContext'
+import { Logo } from '@/shared/ui/Logo'
+import { BrandLoader } from '@/shared/ui/BrandLoader'
 
 // Mesma política de força usada no cadastro (Auth.tsx) — sem isso, o fluxo
 // de reset permitia contornar a exigência de complexidade do signup.

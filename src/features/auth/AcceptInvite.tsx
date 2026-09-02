@@ -5,11 +5,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { toast } from 'sonner'
 import { CircleNotch, CheckCircle, Warning, Users, Lock, User } from '@phosphor-icons/react'
-import { Logo } from '@/components/ui/Logo'
-import { Input } from '@/components/ui/input'
-import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { TERMS_VERSION } from '@/lib/termsVersion'
+import { Logo } from '@/shared/ui/Logo'
+import { Input } from '@/shared/ui/input'
+import { Button } from '@/shared/ui/button'
+import { Label } from '@/shared/ui/label'
+import { TERMS_VERSION } from '@/shared/lib/termsVersion'
 
 // Ultimate Code Review 5.11: só exigia 8 caracteres, sem nenhuma checagem de
 // complexidade — "12345678" passava, enquanto o cadastro normal (Auth.tsx
