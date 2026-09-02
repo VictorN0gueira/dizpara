@@ -1205,6 +1205,7 @@ export interface Database {
         monitor_id: string; found: number; accepted: number; archived: number; pending: number; accept_rate: number
       }[]>
       update_org_name: FnDef<{ p_new_name: string }, void>
+      update_org_business_segment: FnDef<{ p_segment: string }, { ok: boolean; org_id: string }>
       update_org_business_context: FnDef<{
         p_segment: string | null
         p_segment_custom: string | null

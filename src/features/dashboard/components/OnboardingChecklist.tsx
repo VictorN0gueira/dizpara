@@ -1,30 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle, Circle, Calculator, Scales, Stethoscope, Briefcase, Heart, Brain, House, Megaphone, GraduationCap, ForkKnife, Ruler, Barbell } from '@phosphor-icons/react'
+import { CheckCircle, Circle } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from '@/app/providers/AuthContext'
 import { useOrg } from '@/app/providers/OrgContext'
+import { BUSINESS_SEGMENTS } from '@/shared/data/businessSegments'
+import { BUSINESS_SEGMENT_ICONS, DEFAULT_SEGMENT_ICON } from '@/shared/data/businessSegmentIcons'
 import { Link } from 'react-router-dom'
-
-const NICHES = [
-  { key: 'contador',    label: 'Contador',         Icon: Calculator   },
-  { key: 'advogado',    label: 'Advogado',          Icon: Scales       },
-  { key: 'dentista',    label: 'Dentista',          Icon: Stethoscope  },
-  { key: 'consultor',   label: 'Consultor',         Icon: Briefcase    },
-  { key: 'medico',      label: 'Médico / Clínica',  Icon: Heart        },
-  { key: 'psicologo',   label: 'Psicólogo',         Icon: Brain        },
-  { key: 'imobiliaria', label: 'Imobiliária',       Icon: House        },
-  { key: 'agencia',     label: 'Agência',           Icon: Megaphone    },
-  { key: 'escola',         label: 'Escola / Curso',      Icon: GraduationCap },
-  { key: 'nutricionista',  label: 'Nutricionista',       Icon: ForkKnife     },
-  { key: 'arquiteto',      label: 'Arquiteto',           Icon: Ruler         },
-  { key: 'personal',       label: 'Personal / Academia', Icon: Barbell       },
-] as const
-
-type NicheKey = typeof NICHES[number]['key']
 
 interface ProfileData {
   onboarding_completed_at: string | null
-  niche: NicheKey | null
+  niche: string | null
 }
 
 interface StepConfig {
@@ -108,13 +93,19 @@ export function OnboardingChecklist() {
     qc.invalidateQueries({ queryKey: ['onboarding-profile', user.id] })
   }
 
-  async function selectNiche(niche: NicheKey) {
+  async function selectNiche(niche: string) {
     if (!user) return
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (supabase as any)
       .from('profiles')
       .update({ niche })
       .eq('id', user.id)
+    // Best-effort: update_org_business_segment é dono-only e falha
+    // silenciosamente pra membro comum — preserva a escolha cosmética
+    // pessoal dele sem sobrescrever o segmento da organização (usado pela
+    // IA). Não toca sub-segmento/descrição — evita apagar dado já
+    // preenchido em Configurações (migration 457).
+    await supabase.rpc('update_org_business_segment', { p_segment: niche })
     qc.invalidateQueries({ queryKey: ['onboarding-profile', user.id] })
   }
 
@@ -130,7 +121,8 @@ export function OnboardingChecklist() {
   const allDone = completedCount === stepList.length
   const progressPct = (completedCount / stepList.length) * 100
   const niche = profileData?.niche ?? null
-  const selectedNiche = NICHES.find(n => n.key === niche)
+  const selectedNiche = BUSINESS_SEGMENTS.find(n => n.key === niche)
+  const SelectedNicheIcon = selectedNiche ? (BUSINESS_SEGMENT_ICONS[selectedNiche.key] ?? DEFAULT_SEGMENT_ICON) : null
 
   return (
     <div className="bg-card border rounded-xl p-5">
@@ -158,26 +150,29 @@ export function OnboardingChecklist() {
             Qual é o seu segmento de atuação?
           </p>
           <div className="flex flex-wrap gap-2">
-            {NICHES.map(({ key, label, Icon }) => (
-              <button
-                key={key}
-                onClick={() => selectNiche(key)}
-                className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border bg-background
-                           hover:border-brand-blue hover:text-brand-blue transition-colors"
-              >
-                <Icon size={13} />
-                {label}
-              </button>
-            ))}
+            {BUSINESS_SEGMENTS.filter(({ key }) => key !== 'outro').map(({ key, label }) => {
+              const SegmentIcon = BUSINESS_SEGMENT_ICONS[key] ?? DEFAULT_SEGMENT_ICON
+              return (
+                <button
+                  key={key}
+                  onClick={() => selectNiche(key)}
+                  className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border bg-background
+                             hover:border-brand-blue hover:text-brand-blue transition-colors"
+                >
+                  <SegmentIcon size={13} />
+                  {label}
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
 
       {/* Sugestão de templates após escolher nicho */}
-      {niche && selectedNiche && (
+      {niche && selectedNiche && SelectedNicheIcon && (
         <div className="mb-4 flex items-center justify-between gap-2 py-2 px-3 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900">
           <div className="flex items-center gap-1.5 text-xs text-blue-700 dark:text-blue-300">
-            <selectedNiche.Icon size={13} />
+            <SelectedNicheIcon size={13} />
             <span>Perfil: <strong>{selectedNiche.label}</strong></span>
           </div>
           <Link
