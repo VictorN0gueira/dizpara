@@ -36,7 +36,7 @@ export const CACHE_TTL_DAYS = 30
 
 // Custo de 1 chamada Text Search (Places API New), tier Enterprise +
 // Atmosphere (telefone + nota/avaliacoes): US$40/1.000 chamadas =
-// US$0,04/chamada. Ver instrucoes/google-places-api.md. Usado tanto pra
+// US$0,04/chamada. Ver docs/runbooks/google-places-api.md. Usado tanto pra
 // registrar gasto real quanto economia evitada em places_api_usage_log.
 export const PLACES_TEXT_SEARCH_COST_USD = 0.04
 

@@ -1,0 +1,76 @@
+# Variáveis de ambiente
+
+Duas superfícies distintas: o **frontend** (Vite, prefixo `VITE_*`, embutidas no bundle público — nunca colocar segredo real aqui) e as **Edge Functions** (Deno, lidas via `Deno.env.get`, ficam só no servidor).
+
+## Frontend (`.env`, ver `.env.example`)
+
+| Variável | Obrigatória | Consumida em | Notas |
+|---|---|---|---|
+| `VITE_SUPABASE_URL` | Sim | `src/lib/supabase.ts` + dezenas de `fetch` diretos | URL pública da API (`https://api.dizpara.com` em produção — **não** é um domínio `*.supabase.co`, o projeto é self-hosted) |
+| `VITE_SUPABASE_ANON_KEY` | Sim | `src/lib/supabase.ts` + `fetch`s diretos | Chave pública `anon` — segura de expor, é o que a RLS existe pra conter |
+| `VITE_APP_AUTH_SECRET` | Sim | `src/pages/Auth.tsx` | Segredo compartilhado com as Edge Functions `auth-login`/`auth-signup`/`auth-forgot` — camada anti-bot que rejeita chamada direta à API sem passar pelo proxy |
+| `VITE_SENTRY_DSN` | Não | `src/lib/sentry.ts` | Sem valor, `initSentry()` retorna cedo e Sentry fica **dormente**. Hoje não está setado nem localmente nem (até onde documentado) no Easypanel |
+| `VITE_APP_VERSION` | Não | `src/lib/sentry.ts` | Tag de release no Sentry |
+| `VITE_STRIPE_PUBLISHABLE_KEY` | **Não** | — | ⚠️ Config morta: declarada em `.env.example`, `vite-env.d.ts`, Dockerfile e CI, mas **zero leituras em runtime** — o checkout roda inteiramente server-side (Edge Function `create-checkout-session`). Mantida documentada só até ser removida oficialmente de todos os 6 lugares |
+| `SENTRY_AUTH_TOKEN` | Não | `vite.config.ts` (build-time, Node) | Upload de source maps pro Sentry — sem ele, `sentryVitePlugin` nem é adicionado ao build |
+| `SENTRY_ORG` / `SENTRY_PROJECT` | Não | `vite.config.ts` | Idem, coordenadas do projeto no Sentry |
+
+## Edge Functions (Deno, `Deno.env.get`)
+
+Nenhuma delas vai em `.env.example` — são configuradas direto no ambiente do runtime Deno (Easypanel/Docker), nunca no bundle do frontend. Ver [docs/INSTALACAO.md](./INSTALACAO.md) pra onde configurar.
+
+### Injetadas automaticamente pelo runtime Supabase (não configurar manualmente)
+
+| Variável | Usada em |
+|---|---|
+| `SUPABASE_URL` | ~60 de 61 functions |
+| `SUPABASE_SERVICE_ROLE_KEY` | ~59 de 61 functions |
+| `SUPABASE_ANON_KEY` | ~30 functions (auth-*, collect-leads, send-*, etc.) |
+
+### Infra própria da plataforma
+
+| Variável | Usada em | Notas |
+|---|---|---|
+| `INTERNAL_FUNCTION_TOKEN` | ~23 functions (crons, `advance-sequence`, `stripe-webhook`, etc.) | Autenticação servidor-a-servidor entre cron/Edge Function chamadora e a função alvo |
+| `PUBLIC_API_URL` | `capture-landing-lead`, `send-email`, `weekly-report`, `connect-whatsapp`, etc. | Domínio branded (`api.dizpara.com`) usado em URLs geradas (webhook, links de e-mail) pra não expor o domínio de infra self-hosted |
+| `APP_AUTH_SECRET` | `auth-login`, `auth-signup`, `auth-forgot` | Ver `VITE_APP_AUTH_SECRET` acima — o par cliente/servidor do mesmo segredo |
+| `CRON_SECRET` | `generate-blog-post`, `run-radar-scans`, `run-scheduled-searches` | Autentica a chamada HTTP feita pelo `pg_cron`/`pg_net` |
+| `SITE_URL` | `invite-member` | Base pra montar o link de convite |
+| `APP_URL` | `create-checkout-session`, `create-portal-session` | URLs de retorno do Stripe Checkout/Portal |
+
+### Integrações externas
+
+| Variável | Usada em |
+|---|---|
+| `EVOLUTION_API_URL` / `EVOLUTION_API_KEY` | Todas as ~12 functions de WhatsApp (`connect-whatsapp`, `send-whatsapp`, `whatsapp-webhook`, etc.) + `_shared/evolution.ts` |
+| `STRIPE_SECRET_KEY` | 8 functions de billing |
+| `STRIPE_WEBHOOK_SECRET` | `stripe-webhook` — valida a assinatura do evento recebido |
+| `OPENAI_API_KEY` | 7 functions (`collect-leads`, `generate-blog-post`, `whatsapp-webhook`, etc.) |
+| `ANTHROPIC_API_KEY` | `generate-message` |
+| `GOOGLE_MAPS_API_KEY` | `collect-leads`, `resolve-lead-photos` |
+| `SUPABASE_PUBLIC_URL` | `collect-leads`, `resolve-lead-photos` |
+
+### SMTP — 4 conjuntos independentes, propositalmente separados
+
+Cada um serve um remetente/contexto diferente — misturar credenciais faria e-mail de aviso interno sair com o remetente do produto, ou vice-versa.
+
+| Conjunto | Variáveis | Usado em |
+|---|---|---|
+| Genérico (config do usuário) | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | `invite-member`, `send-radar-digest`, `subscribe-blog` |
+| Transacional da plataforma | `TRANSACTIONAL_SMTP_HOST/PORT/USER/PASSWORD` + 2 outras | `invite-member`, `send-transactional-email`, `weekly-report`, `send-radar-digest` |
+| Landing/campanha da plataforma | `LANDING_SMTP_*` (5 vars) + `LANDING_FROM_EMAIL` | `capture-landing-lead`, `send-platform-campaign` |
+| Blog | `BLOG_SMTP_*` (5 vars) + `BLOG_FROM_EMAIL` | `subscribe-blog` |
+
+### Observabilidade
+
+| Variável | Usada em |
+|---|---|
+| `SENTRY_DSN` | `_shared/sentry-report.ts` |
+
+## Config morta / a investigar
+
+- **`APP_ENCRYPTION_KEY`** — documentada historicamente, **zero referências** em `Deno.env.get` ou em `supabase/migrations/`. Ou está morta (remover da doc), ou vive como GUC do Postgres fora do controle de versão — confirmar antes de apagar a menção.
+
+## Local vs `.env.example`
+
+Rode um diff entre seu `.env` e `.env.example` de vez em quando — é fácil o local ficar pra trás (faltando `VITE_SENTRY_DSN`/`VITE_APP_VERSION`, por exemplo) sem que nada quebre visivelmente, já que ambas são opcionais.

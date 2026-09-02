@@ -1,0 +1,93 @@
+# Arquitetura
+
+## Visão geral
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  Navegador — SPA React (Vite, sem SSR)                            │
+│  AuthContext / OrgContext / ThemeContext                          │
+└───────────────────────────────┬────────────────────────────────────┘
+                                 │ HTTPS + WS (Realtime)
+┌────────────────────────────────▼───────────────────────────────────┐
+│  Cloudflare (proxy, WAF, CDN)                                      │
+└───────┬─────────────────────────────────────────────┬──────────────┘
+        │ dizpara.com                                  │ api.dizpara.com
+┌───────▼──────────┐                        ┌──────────▼───────────────┐
+│  nginx (Docker)   │                        │  Kong (API Gateway)      │
+│  serve o SPA      │                        │  roteia pra:             │
+│  build estático   │                        │  - PostgREST (REST)      │
+└───────────────────┘                        │  - GoTrue (Auth)         │
+                                              │  - Realtime              │
+                                              │  - Storage               │
+                                              │  - Edge Functions (Deno) │
+                                              └──────────┬───────────────┘
+                                                          │
+                                              ┌───────────▼───────────────┐
+                                              │  PostgreSQL (RLS em       │
+                                              │  toda tabela sensível)    │
+                                              │  + pg_cron + pg_net       │
+                                              └──────────┬─────────────────┘
+                                                          │
+                                    ┌─────────────────────┼─────────────────────┐
+                                    ▼                     ▼                     ▼
+                          Evolution API          Stripe API           Google Places API
+                          (WhatsApp)             (cobrança)           (captura de leads)
+```
+
+Tudo roda **self-hosted** num único VPS, orquestrado por Easypanel/Docker — não é Supabase Cloud. Ver [docs/INSTALACAO.md](./INSTALACAO.md) pra como isso é montado do zero.
+
+## Modelo multi-tenant
+
+Isolamento por organização (`organizations`), aplicado via **Row Level Security** em toda tabela que guarda dado de tenant. Duas funções `SECURITY DEFINER` fazem o trabalho pesado, chamadas dentro de praticamente toda policy do banco:
+
+- **`my_org_id()`** — devolve o `org_id` do usuário autenticado (via `profiles`). Acesso de `anon` revogado.
+- **`my_org_role()`** — devolve o `role` (`owner` / `admin` / `member`) do usuário na própria org.
+
+Uma policy típica: `USING (org_id = my_org_id())` pra SELECT, com variações mais restritas pra INSERT/UPDATE/DELETE conforme o `role` exigido pela ação. Convenção usada em centenas de policies pelas 453 migrations.
+
+**Invariantes de negócio relevantes:**
+- Uma org tem **no máximo um `owner`** — reforçado em `create_org_member`/`update_user_profile` (Edge Function `admin-actions`), não só na UI.
+- Toda métrica de cota (leads, campanhas de WhatsApp, créditos de IA, gatilhos, Fluxos PLUS, Smart Lists, e-mails, monitores do Radar, formulários) tem um limite por plano, aplicado por **trigger de banco** (`enforce_*_limit()`), nunca só no frontend — a UI é conveniência, o banco é quem barra de verdade.
+- Gatilhos semeados no onboarding (`seed_default_triggers`, 4 automações padrão por org nova) usam a coluna `is_seed_default` pra ficar de fora da contagem do limite de plano sem virar imutáveis (`is_system`) — ver `supabase/migrations/455_*.sql` pro incidente real que motivou essa distinção.
+
+## Os motores de disparo
+
+Quatro mecanismos independentes decidem "o que enviar, quando" — cada um resolve um formato de campanha diferente, todos convergindo pras mesmas Edge Functions de envio (`send-email`, `send-whatsapp`):
+
+| Motor | Cron | Resolve |
+|---|---|---|
+| `dizpara-resume-next-batch` → **`auto-resume-campaigns`** | `* * * * *` (1 min) | Campanhas avulsas/recorrentes agendadas (`campaigns.status='agendada' AND scheduled_at<=now()`) — claim atômico, despacha em lote, respeita limite diário/horário de funcionamento/velocidade |
+| `advance-sequence-steps` → **`advance-sequence`** | `*/30 * * * *` | Avança sequências multicanal pro próximo passo quando a condição de delay é satisfeita |
+| **`trigger-processor`** | acionado por evento (não por cron) | Automações simples por gatilho: novo lead, mudança de status, agendado, qualificação por IA |
+| **`flow-processor`** | `resume-delayed-flows`, `* * * * *` | Execução do editor visual de fluxos (Fluxos PLUS) — nós de condição, ação, IA, HTTP, MCP |
+
+`dizpara-create-campaign-occurrences` (a cada 5 min) é quem *alimenta* o primeiro motor no caso de campanhas recorrentes: materializa a próxima ocorrência como uma linha comum de `campaigns` com `status='agendada'` — nenhum código de disparo novo, o `auto-resume-campaigns` já existente cuida do resto.
+
+Além desses, ~35 outros cron jobs cuidam de limpeza (dados antigos, cache, tokens expirados), watchdogs de saúde (reconciliação de conexão WhatsApp, campanhas travadas, health de cron), relatórios (resumo semanal, dígest do Radar) e cobrança (aviso de vencimento, suspensão por inadimplência). Lista completa e atualizada: `SELECT jobname, schedule FROM cron.job;` no banco — deliberadamente não replicada aqui, pra não virar mais uma tabela que desatualiza.
+
+## Fluxo de dados de uma campanha (ponta a ponta)
+
+1. **Criação** — `CampaignCreateModal.tsx` monta a campanha (avulsa, agendada, recorrente ou sequência) e persiste em `campaigns` + `campaign_steps` + `campaign_recipients` (o público é resolvido e congelado em linhas nessa tabela no momento da criação — exceto pra Smart Lists/grupos dinâmicos, reavaliados a cada disparo).
+2. **Agendamento** — se não for "enviar agora", vira `status='agendada'` com `scheduled_at`. Recorrência gera uma linha de `campaign_schedules`, que o motor de ocorrências materializa periodicamente.
+3. **Disparo** — o motor correspondente faz *claim* atômico dos destinatários pendentes (`campaign_recipients`, `FOR UPDATE SKIP LOCKED`) e chama `send-email`/`send-whatsapp`.
+4. **Envio** — cada Edge Function de envio aplica as regras anti-ban do canal (velocidade, horário, aquecimento pro WhatsApp), registra `campaign_events`, e atualiza contadores agregados.
+5. **Conclusão** — quando não sobra destinatário pendente ou `end_at` é atingido, a campanha vira `status='concluida'`, dispara notificação, e (se recorrente) o schedule já avançou `next_run_at` pra próxima ocorrência independentemente de sucesso ou skip.
+
+## Storage — buckets
+
+| Bucket | Público? | Limite | Uso |
+|---|---|---|---|
+| `avatars` | Sim | 10 MB | Foto de perfil do usuário |
+| `campaign-media` | **Não** (signed URL) | 50 MB | Mídia anexada em campanha/passo de sequência |
+| `lead-photos` | **Não** (RLS por org) | 5 MB | Foto do estabelecimento, resolvida do Google Places |
+| `platform-campaign-media` | **Não** | 50 MB | Anexos dos templates de campanha da própria plataforma (superadmin) |
+| `knowledge-base-files` | **Não** | 5 MB | Arquivos da base de conhecimento do agente de IA |
+
+`avatars` é o único público de propósito. Os outros quatro já foram, em algum momento, expostos incorretamente (ver histórico nas migrations 344/355 — bucket marcado privado mas com policy de `SELECT` ainda pública, ou nunca marcado privado) — corrigidos e verificados. Criar um bucket novo sem escopar a policy de `storage.objects` por `my_org_id()` repete esse erro.
+
+## Onde ir a partir daqui
+
+- **Subir isso do zero:** [docs/INSTALACAO.md](./INSTALACAO.md)
+- **Variável de ambiente específica:** [docs/ENV.md](./ENV.md)
+- **Operar em produção (deploy, backup, incidente):** [docs/runbooks/](./runbooks/)
+- **Por que uma decisão foi tomada assim:** [docs/adr/](./adr/)
