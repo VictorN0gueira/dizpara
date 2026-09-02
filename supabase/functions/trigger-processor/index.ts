@@ -1603,6 +1603,24 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   // deixar um lead duvidoso em "em_contato" a descartar alguém que ainda pode converter.
   // NÃO fazemos opt-out automático — isso é decisão humana (usuário faz manualmente).
   if (classification === 'negativo' && confidence >= 0.87) {
+    const oldStatus = lead.status
+
+    // Fase 23.8: tag via RPC atômica (evita a race de leitura-escrita);
+    // status via UPDATE com WHERE guard (já era atômico — neq('status','descartado')
+    // impede double-fire concorrente).
+    const { error: tagErr } = await supabase.rpc('add_lead_tag_atomic', {
+      p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: 'descartado-ia',
+    })
+    if (tagErr) console.error(`[ai_qualify_lead] erro ao taggear descarte ${lead.id}:`, tagErr.message)
+
+    const { data: discarded, error: discardErr } = await supabase.from('leads').update({
+      status: 'descartado',
+    }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
+    if (discardErr) console.error(`[ai_qualify_lead] erro ao descartar lead ${lead.id}:`, discardErr.message)
+
+    // ai_notes é escrito DEPOIS da tentativa de update, usando o resultado
+    // real — evita reportar alteraPipeline:true quando o update foi no-op
+    // (lead já estava 'descartado', ex.: reavaliação de lead já qualificado).
     const aiNoteEntry = buildAiNoteEntry({
       origem: 'gatilho',
       classification,
@@ -1610,26 +1628,12 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
       pontosFortesRaw,
       pontosAtencaoRaw,
       recomendacao: recomendacaoRaw,
-      alteraPipeline: true,
+      alteraPipeline: !!discarded,
     })
-    const oldStatus = lead.status
-
-    // Fase 23.8: tag e ai_notes via RPC atômica (evita a race de
-    // leitura-escrita); status via UPDATE com WHERE guard (já era atômico —
-    // neq('status','descartado') impede double-fire concorrente).
-    const { error: tagErr } = await supabase.rpc('add_lead_tag_atomic', {
-      p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: 'descartado-ia',
-    })
-    if (tagErr) console.error(`[ai_qualify_lead] erro ao taggear descarte ${lead.id}:`, tagErr.message)
     const { error: aiNoteErr } = await supabase.rpc('append_lead_ai_note_atomic', {
       p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: aiNoteEntry,
     })
     if (aiNoteErr) console.error(`[ai_qualify_lead] erro ao anexar ai_notes ${lead.id}:`, aiNoteErr.message)
-
-    const { data: discarded, error: discardErr } = await supabase.from('leads').update({
-      status: 'descartado',
-    }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'descartado').select('id').maybeSingle()
-    if (discardErr) console.error(`[ai_qualify_lead] erro ao descartar lead ${lead.id}:`, discardErr.message)
 
     if (discarded) {
       const { error: notifDiscardErr } = await supabase.from('notifications').insert({
@@ -1671,7 +1675,26 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   // Qualificação: apenas interesse com confiança alta
   if (classification !== 'interesse' || confidence < 0.83) return
 
-  // Pacote completo de qualificação
+  const oldStatus = lead.status
+
+  // Fase 23.8: tag via RPC atômica (evita a race de leitura-escrita);
+  // status via UPDATE com WHERE guard (já era atômico —
+  // neq('status','qualificado') previne double-fire concorrente).
+  const { error: tagErr2 } = await supabase.rpc('add_lead_tag_atomic', {
+    p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: 'qualificado-ia',
+  })
+  if (tagErr2) console.error(`[ai_qualify_lead] erro ao taggear qualificação ${lead.id}:`, tagErr2.message)
+
+  // Atualização atômica: apenas se status ainda não for 'qualificado' (previne race condition)
+  const { data: qualified, error: qualifyErr } = await supabase.from('leads').update({
+    status: 'qualificado',
+  }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'qualificado').select('id').maybeSingle()
+  if (qualifyErr) console.error(`[ai_qualify_lead] erro ao qualificar lead ${lead.id}:`, qualifyErr.message)
+
+  // Pacote completo de qualificação — construído e gravado DEPOIS da
+  // tentativa de update, usando o resultado real. Evita reportar
+  // alteraPipeline:true quando o update foi no-op (lead já estava
+  // 'qualificado', ex.: reavaliação após campanha recente).
   const aiNoteEntry = buildAiNoteEntry({
     origem: 'gatilho',
     classification,
@@ -1679,28 +1702,12 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     pontosFortesRaw,
     pontosAtencaoRaw,
     recomendacao: recomendacaoRaw,
-    alteraPipeline: true,
+    alteraPipeline: !!qualified,
   })
-
-  const oldStatus = lead.status
-
-  // Fase 23.8: tag e ai_notes via RPC atômica (evita a race de
-  // leitura-escrita); status via UPDATE com WHERE guard (já era atômico —
-  // neq('status','qualificado') previne double-fire concorrente).
-  const { error: tagErr2 } = await supabase.rpc('add_lead_tag_atomic', {
-    p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: 'qualificado-ia',
-  })
-  if (tagErr2) console.error(`[ai_qualify_lead] erro ao taggear qualificação ${lead.id}:`, tagErr2.message)
   const { error: aiNoteErr2 } = await supabase.rpc('append_lead_ai_note_atomic', {
     p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: aiNoteEntry,
   })
   if (aiNoteErr2) console.error(`[ai_qualify_lead] erro ao anexar ai_notes ${lead.id}:`, aiNoteErr2.message)
-
-  // Atualização atômica: apenas se status ainda não for 'qualificado' (previne race condition)
-  const { data: qualified, error: qualifyErr } = await supabase.from('leads').update({
-    status: 'qualificado',
-  }).eq('id', lead.id).eq('org_id', lead.org_id).neq('status', 'qualificado').select('id').maybeSingle()
-  if (qualifyErr) console.error(`[ai_qualify_lead] erro ao qualificar lead ${lead.id}:`, qualifyErr.message)
 
   if (!qualified) {
     console.log(`[ai_qualify_lead] lead ${lead.id} já estava qualificado — request concorrente ignorado`)
