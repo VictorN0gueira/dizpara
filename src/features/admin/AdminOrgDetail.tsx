@@ -9,15 +9,15 @@ import {
   GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain, Plus, Minus, Eye, EyeSlash,
   Database, Thermometer,
 } from '@phosphor-icons/react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { supabase } from '@/lib/supabase'
-import { adminCall, adminRead } from '@/lib/admin'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import type { Plan } from '@/types/database'
-import { getWarmupState } from '@/lib/warmup'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/shared/ui/dialog'
+import { supabase } from '@/shared/lib/supabase'
+import { adminCall, adminRead } from '@/shared/lib/admin'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import type { Plan } from '@/shared/types/database'
+import { getWarmupState } from '@/shared/lib/warmup'
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Dono', admin: 'Admin', member: 'Vendedor' }
 const ROLE_COLORS: Record<string, string> = {

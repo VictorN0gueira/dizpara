@@ -1,14 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
+import { usePlatformAdmin } from '@/shared/hooks/usePlatformAdmin'
 import { Link } from 'react-router-dom'
 import {
   Crown, Buildings, CurrencyDollar, Users, TrendUp, ArrowRight, CircleNotch,
   ShieldCheck, ListChecks, Warning, Prohibit,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useAuth } from '@/contexts/AuthContext'
-import { fetchMrr, formatBRL, type MrrSnapshot } from '@/lib/admin'
-import { BusinessOverviewLive } from '@/components/features/admin/BusinessOverviewLive'
+import { supabase } from '@/shared/lib/supabase'
+import { useAuth } from '@/app/providers/AuthContext'
+import { fetchMrr, formatBRL, type MrrSnapshot } from '@/shared/lib/admin'
+import { BusinessOverviewLive } from '@/features/admin/components/BusinessOverviewLive'
 
 const AUDIT_ACTION_SHORT: Record<string, string> = {
   update_org_plan:       'Mudou plano',

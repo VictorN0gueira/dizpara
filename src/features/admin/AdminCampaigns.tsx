@@ -4,15 +4,15 @@ import { toast } from 'sonner'
 import {
   Megaphone, Plus, PencilSimple, Trash, Check, CircleNotch, Users, PaperPlaneTilt, X,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { getPlatformCampaignAudienceCount, sendPlatformCampaign } from '@/lib/admin'
-import { renderCampaignEmailHtml } from '@/lib/campaignTemplateRender'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import type { DbPlatformCampaignTemplate, DbPlatformCampaignSend } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { getPlatformCampaignAudienceCount, sendPlatformCampaign } from '@/shared/lib/admin'
+import { renderCampaignEmailHtml } from '@/shared/lib/campaignTemplateRender'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/shared/ui/dialog'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import type { DbPlatformCampaignTemplate, DbPlatformCampaignSend } from '@/shared/types/database'
 
 const CATEGORY_LABELS: Record<DbPlatformCampaignTemplate['category'], string> = {
   promocao: 'Promoção',

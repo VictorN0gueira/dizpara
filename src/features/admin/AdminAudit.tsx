@@ -2,11 +2,11 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ListChecks, CircleNotch, CaretRight, CaretDown, DownloadSimple, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { CustomSelect } from '@/components/ui/custom-select'
-import type { DbAdminAuditLog, AdminAction } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import type { DbAdminAuditLog, AdminAction } from '@/shared/types/database'
 
 interface AuditRow extends DbAdminAuditLog {
   admin_name?: string

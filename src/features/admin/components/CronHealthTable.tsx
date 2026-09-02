@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { CircleNotch, Warning } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 
 // Contrato exato de admin_cron_health() (migration 431) — não renomear campos
 // aqui sem atualizar a RPC junto (self-review do plano exige consistência

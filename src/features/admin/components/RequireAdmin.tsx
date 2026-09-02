@@ -1,6 +1,6 @@
 import { Navigate } from 'react-router-dom'
 import { CircleNotch } from '@phosphor-icons/react'
-import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
+import { usePlatformAdmin } from '@/shared/hooks/usePlatformAdmin'
 
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
   const { data: isAdmin, isLoading, isError, refetch } = usePlatformAdmin()

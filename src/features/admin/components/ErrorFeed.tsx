@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { CircleNotch, Warning, XCircle, Funnel, Check, CheckCircle } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { Button } from '@/components/ui/button'
+import { supabase } from '@/shared/lib/supabase'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { Button } from '@/shared/ui/button'
 
 // Contrato exato de public.platform_error_log (migration 431 + 439).
 interface PlatformErrorLogRow {

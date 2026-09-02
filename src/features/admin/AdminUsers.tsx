@@ -6,15 +6,15 @@ import {
   UsersThree, Plus, Shield, ShieldCheck, CircleNotch, MagnifyingGlass, X, Check,
   PencilSimple, Key, Trash, Warning, Eye, EyeSlash,
 } from '@phosphor-icons/react'
-import { useAuth } from '@/contexts/AuthContext'
-import { supabase } from '@/lib/supabase'
-import { adminCall, adminRead } from '@/lib/admin'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import type { Plan } from '@/types/database'
+import { useAuth } from '@/app/providers/AuthContext'
+import { supabase } from '@/shared/lib/supabase'
+import { adminCall, adminRead } from '@/shared/lib/admin'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/shared/ui/dialog'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import type { Plan } from '@/shared/types/database'
 
 interface ProfileRow {
   id: string

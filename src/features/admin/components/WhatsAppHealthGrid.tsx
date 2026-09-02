@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { CircleNotch, Warning, CheckCircle, XCircle, Circle, Buildings } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 
 // Contrato exato de admin_whatsapp_health() (migration 431) — snake_case
 // ponta a ponta, sem renomear campos aqui.

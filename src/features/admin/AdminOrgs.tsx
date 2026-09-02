@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
+import { usePlatformAdmin } from '@/shared/hooks/usePlatformAdmin'
 import {
   Buildings, MagnifyingGlass, CircleNotch, Prohibit, CheckCircle, ArrowRight,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { Input } from '@/components/ui/input'
-import { CustomSelect } from '@/components/ui/custom-select'
-import type { Plan } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { Input } from '@/shared/ui/input'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import type { Plan } from '@/shared/types/database'
 
 interface AdminOrgRow {
   id: string

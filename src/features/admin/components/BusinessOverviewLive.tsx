@@ -3,8 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Users, TrendUp, Megaphone, Lightning, CaretUp, CaretDown, CircleNotch, Buildings,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { usePlatformAdmin } from '@/hooks/usePlatformAdmin'
+import { supabase } from '@/shared/lib/supabase'
+import { usePlatformAdmin } from '@/shared/hooks/usePlatformAdmin'
 
 // Fase "Visão Geral ao Vivo" (plano superadmin-metrics, Task 6): consome a RPC
 // admin_business_overview() (migration 431) e mantém os números frescos via

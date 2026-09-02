@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { CronHealthTable } from '@/components/features/admin/CronHealthTable'
-import { WhatsAppHealthGrid } from '@/components/features/admin/WhatsAppHealthGrid'
-import { ErrorFeed } from '@/components/features/admin/ErrorFeed'
-import { PlacesApiUsagePanel } from '@/components/features/admin/PlacesApiUsagePanel'
+import { supabase } from '@/shared/lib/supabase'
+import { CronHealthTable } from '@/features/admin/components/CronHealthTable'
+import { WhatsAppHealthGrid } from '@/features/admin/components/WhatsAppHealthGrid'
+import { ErrorFeed } from '@/features/admin/components/ErrorFeed'
+import { PlacesApiUsagePanel } from '@/features/admin/components/PlacesApiUsagePanel'
 
 const REFETCH_INTERVAL_MS = 30_000
 // Cron de backup roda 1x/dia — 26h de folga (2h de tolerância) antes de
