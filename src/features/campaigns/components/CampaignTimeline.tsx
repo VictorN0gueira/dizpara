@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ClockCounterClockwise, CaretDown, CaretUp } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { getCampaignEventMeta, EVENT_TONE_CLASSES } from '@/lib/campaignEventMeta'
-import type { DbCampaignEvent } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { getCampaignEventMeta, EVENT_TONE_CLASSES } from '@/shared/lib/campaignEventMeta'
+import type { DbCampaignEvent } from '@/shared/types/database'
 
 const COLLAPSED_LIMIT = 10
 

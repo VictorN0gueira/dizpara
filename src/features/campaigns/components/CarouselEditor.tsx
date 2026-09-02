@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Plus, Trash, Image as ImageIcon, ArrowUp, ArrowDown, CircleNotch, Rows, Link as LinkIcon, Copy, ChatCircleDots } from '@phosphor-icons/react'
-import { INTERACTIVE_LIMITS, type InteractiveMessage, type CarouselCard, type UrlButton, type CopyButton, type ReplyButton } from '@/lib/interactive/types'
+import { INTERACTIVE_LIMITS, type InteractiveMessage, type CarouselCard, type UrlButton, type CopyButton, type ReplyButton } from '@/shared/lib/interactive/types'
 
 type CardButton = UrlButton | CopyButton | ReplyButton
 

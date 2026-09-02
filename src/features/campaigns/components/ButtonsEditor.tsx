@@ -1,6 +1,6 @@
 import { Plus, Trash, ChatCircleDots } from '@phosphor-icons/react'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { INTERACTIVE_LIMITS, type InteractiveMessage, type ReplyButton } from '@/lib/interactive/types'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { INTERACTIVE_LIMITS, type InteractiveMessage, type ReplyButton } from '@/shared/lib/interactive/types'
 
 // 'none' é o sentinela de "sem intenção" — Radix Select (CustomSelect) não
 // aceita value="" em um Item, então o valor real (undefined) é convertido

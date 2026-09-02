@@ -1,5 +1,5 @@
 import { Plus, Trash, ChartBar } from '@phosphor-icons/react'
-import { INTERACTIVE_LIMITS, type InteractiveMessage, type PollOption } from '@/lib/interactive/types'
+import { INTERACTIVE_LIMITS, type InteractiveMessage, type PollOption } from '@/shared/lib/interactive/types'
 
 function codePointLength(s: string): number {
   return [...s].length

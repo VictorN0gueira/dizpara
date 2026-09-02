@@ -1,6 +1,6 @@
 import { Lock } from '@phosphor-icons/react'
-import { INTERACTIVE_KINDS, INTERACTIVE_KIND_ORDER } from '@/lib/interactive/kinds'
-import type { InteractiveKind } from '@/lib/interactive/types'
+import { INTERACTIVE_KINDS, INTERACTIVE_KIND_ORDER } from '@/shared/lib/interactive/kinds'
+import type { InteractiveKind } from '@/shared/lib/interactive/types'
 
 const ACCENT_CLASSES: Record<string, string> = {
   green: 'bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30',

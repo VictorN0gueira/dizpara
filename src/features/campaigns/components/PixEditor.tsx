@@ -1,6 +1,6 @@
 import { QrCode } from '@phosphor-icons/react'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { INTERACTIVE_LIMITS, type InteractiveMessage, type PixButton, type PixKeyType } from '@/lib/interactive/types'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { INTERACTIVE_LIMITS, type InteractiveMessage, type PixButton, type PixKeyType } from '@/shared/lib/interactive/types'
 
 const KEY_TYPE_OPTIONS: { value: PixKeyType; label: string }[] = [
   { value: 'random', label: 'Aleatória (EVP)' },

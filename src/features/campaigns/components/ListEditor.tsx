@@ -1,5 +1,5 @@
 import { Plus, Trash, ListBullets } from '@phosphor-icons/react'
-import { INTERACTIVE_LIMITS, type InteractiveMessage, type ListRow, type ListSection } from '@/lib/interactive/types'
+import { INTERACTIVE_LIMITS, type InteractiveMessage, type ListRow, type ListSection } from '@/shared/lib/interactive/types'
 
 function codePointLength(s: string): number {
   return [...s].length

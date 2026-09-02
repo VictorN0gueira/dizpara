@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Clock, User, TrendUp, TrendDown, Trophy, NotePencil, Lightbulb } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { computeHealthGrade, GRADE_COLORS, type CampaignBenchmark } from '@/lib/campaignHealthGrade'
-import { buildCampaignInsights } from '@/lib/campaignInsights'
-import type { DbCampaign, DbCampaignEvent, DbCampaignRecipient } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { computeHealthGrade, GRADE_COLORS, type CampaignBenchmark } from '@/shared/lib/campaignHealthGrade'
+import { buildCampaignInsights } from '@/shared/lib/campaignInsights'
+import type { DbCampaign, DbCampaignEvent, DbCampaignRecipient } from '@/shared/types/database'
 
 interface CampaignSummaryCardProps {
   campaign: DbCampaign

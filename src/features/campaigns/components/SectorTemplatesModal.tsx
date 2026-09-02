@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Lock } from '@phosphor-icons/react'
-import { CAMPAIGN_TEMPLATES, TEMPLATE_CATEGORIES } from '@/data/campaignTemplates'
-import type { CampaignTemplate } from '@/data/campaignTemplates'
-import type { CampaignChannel } from '@/types/database'
+import { CAMPAIGN_TEMPLATES, TEMPLATE_CATEGORIES } from '@/shared/data/campaignTemplates'
+import type { CampaignTemplate } from '@/shared/data/campaignTemplates'
+import type { CampaignChannel } from '@/shared/types/database'
 
 // ── Modal de templates por setor ─────────────────────────────────────────────
 // Extraído verbatim de CampaignCreateModal.tsx (Fase 9 da feature de

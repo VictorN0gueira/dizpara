@@ -1,5 +1,5 @@
 import { Plus, Trash, Link as LinkIcon, Copy } from '@phosphor-icons/react'
-import { INTERACTIVE_LIMITS, type InteractiveMessage, type UrlButton, type CopyButton } from '@/lib/interactive/types'
+import { INTERACTIVE_LIMITS, type InteractiveMessage, type UrlButton, type CopyButton } from '@/shared/lib/interactive/types'
 
 type CtaButton = UrlButton | CopyButton
 

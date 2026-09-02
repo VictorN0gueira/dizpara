@@ -7,7 +7,7 @@
 // este cálculo específico de "a recorrência que estou criando vai caber",
 // que é sobre custo futuro, não sobre o estado atual da org.
 
-import { estimateOccurrencesPerCycle, type RecurrenceRule } from '@/lib/recurrence'
+import { estimateOccurrencesPerCycle, type RecurrenceRule } from '@/shared/lib/recurrence'
 
 interface RecurrenceQuotaForecastProps {
   rule: RecurrenceRule

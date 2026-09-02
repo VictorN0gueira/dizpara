@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Sparkle, CircleNotch, ArrowClockwise, Check, Warning } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import type { InteractiveMessage } from '@/lib/interactive/types'
+import { supabase } from '@/shared/lib/supabase'
+import type { InteractiveMessage } from '@/shared/lib/interactive/types'
 
 type Channel = 'whatsapp' | 'email'
 type Tone = 'informal' | 'formal' | 'urgente' | 'amigavel'

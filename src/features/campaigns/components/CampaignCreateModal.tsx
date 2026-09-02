@@ -38,48 +38,48 @@ import {
   At,
   Repeat,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/shared/lib/supabase'
 import { MessageTemplatesModal } from './MessageTemplates'
-import { InstanceHealthBadge } from '@/components/features/connections/InstanceHealthBadge'
+import { InstanceHealthBadge } from '@/features/whatsapp/components/InstanceHealthBadge'
 import { AiMessageGenerator } from './AiMessageGenerator'
 import { CampaignContactHealth } from './CampaignContactHealth'
-import { useOrg } from '@/contexts/OrgContext'
-import { getWarmupState, MATURE_DAILY_CAP } from '@/lib/warmup'
-import { CAMPAIGN_BODY_VARIABLES } from '@/lib/messageVariables'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import { CustomCalendar } from '@/components/ui/custom-calendar'
-import { CustomSelect } from '@/components/ui/custom-select'
-import { LeadScoreBadge } from '@/components/features/leads/LeadScoreBadge'
-import { LeadQualitySignals } from '@/components/features/leads/LeadQualitySignals'
-import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction, SmartListDefinition } from '@/types/database'
+import { useOrg } from '@/app/providers/OrgContext'
+import { getWarmupState, MATURE_DAILY_CAP } from '@/shared/lib/warmup'
+import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { Label } from '@/shared/ui/label'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { CustomCalendar } from '@/shared/ui/custom-calendar'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
+import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySignals'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction, SmartListDefinition } from '@/shared/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
-import { useAutoEnrichLeadData } from '@/hooks/useAutoEnrichLeadData'
-import { WhatsAppPhonePreview } from '@/components/features/messaging/preview/WhatsAppPhonePreview'
-import { MediaUploadSection } from '@/components/features/messaging/MediaUploadSection'
-import { SectorTemplatesModal } from '@/components/features/messaging/SectorTemplatesModal'
-import { InteractiveKindPicker } from '@/components/features/messaging/InteractiveKindPicker'
-import { ButtonsEditor } from '@/components/features/messaging/ButtonsEditor'
-import { ListEditor } from '@/components/features/messaging/ListEditor'
-import { CtaEditor } from '@/components/features/messaging/CtaEditor'
-import { PixEditor } from '@/components/features/messaging/PixEditor'
-import { PollEditor } from '@/components/features/messaging/PollEditor'
-import { LocationEditor } from '@/components/features/messaging/LocationEditor'
-import { ContactEditor } from '@/components/features/messaging/ContactEditor'
-import { CarouselEditor } from '@/components/features/messaging/CarouselEditor'
-import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '@/lib/interactiveGate'
+import { useAutoEnrichLeadData } from '@/shared/hooks/useAutoEnrichLeadData'
+import { WhatsAppPhonePreview } from '@/features/campaigns/components/preview/WhatsAppPhonePreview'
+import { MediaUploadSection } from '@/features/campaigns/components/MediaUploadSection'
+import { SectorTemplatesModal } from '@/features/campaigns/components/SectorTemplatesModal'
+import { InteractiveKindPicker } from '@/features/campaigns/components/InteractiveKindPicker'
+import { ButtonsEditor } from '@/features/campaigns/components/ButtonsEditor'
+import { ListEditor } from '@/features/campaigns/components/ListEditor'
+import { CtaEditor } from '@/features/campaigns/components/CtaEditor'
+import { PixEditor } from '@/features/campaigns/components/PixEditor'
+import { PollEditor } from '@/features/campaigns/components/PollEditor'
+import { LocationEditor } from '@/features/campaigns/components/LocationEditor'
+import { ContactEditor } from '@/features/campaigns/components/ContactEditor'
+import { CarouselEditor } from '@/features/campaigns/components/CarouselEditor'
+import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '@/shared/lib/interactiveGate'
 import { RecurrenceEditor } from './RecurrenceEditor'
 import { RecurrenceQuotaForecast } from './RecurrenceQuotaForecast'
 import { AudienceContractBanner } from './AudienceContractBanner'
-import { defaultsFromAnchor, type RecurrenceRule } from '@/lib/recurrence'
-import { isUnrestricted } from '@/lib/riskProfile'
-import { fetchLeadsContactedToday } from '@/lib/leadsContactedToday'
-import { switchKind, type InteractiveStash } from '@/lib/interactive/migrate'
-import { normalizeForPersist, parseStoredInteractive } from '@/lib/interactive/normalize'
-import { validateInteractive, hasErrors } from '@/lib/interactive/validate'
-import type { InteractiveMessage, InteractiveKind } from '@/lib/interactive/types'
+import { defaultsFromAnchor, type RecurrenceRule } from '@/shared/lib/recurrence'
+import { isUnrestricted } from '@/shared/lib/riskProfile'
+import { fetchLeadsContactedToday } from '@/shared/lib/leadsContactedToday'
+import { switchKind, type InteractiveStash } from '@/shared/lib/interactive/migrate'
+import { normalizeForPersist, parseStoredInteractive } from '@/shared/lib/interactive/normalize'
+import { validateInteractive, hasErrors } from '@/shared/lib/interactive/validate'
+import type { InteractiveMessage, InteractiveKind } from '@/shared/lib/interactive/types'
 
 // ── Sequence step definition ──────────────────────────────────────────────────
 export interface SequenceStep {
@@ -821,14 +821,14 @@ export function CampaignCreateModal({
   // Garante que leads mostrados aqui tenham email mesmo sem passar pela tela de leads.
   useAutoEnrichLeadData(step === 2 ? leads : undefined)
 
-  const { data: smartLists } = useQuery<{ id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]>({
+  const { data: smartLists } = useQuery<{ id: string; name: string; color: string; filters: import('@/shared/types/database').SmartListDefinition }[]>({
     queryKey: ['smart-lists-modal', org?.id],
     queryFn: async () => {
       // Achado 17.1: descartar `error` transformava uma falha real (rede/RLS)
       // em "nenhuma smart list" — indistinguível de uma org sem smart lists.
       const { data, error } = await supabase.from('smart_lists').select('id, name, color, filters').eq('org_id', org!.id).order('name')
       if (error) throw error
-      return (data ?? []) as { id: string; name: string; color: string; filters: import('@/types/database').SmartListDefinition }[]
+      return (data ?? []) as { id: string; name: string; color: string; filters: import('@/shared/types/database').SmartListDefinition }[]
     },
     enabled: step === 2 && !!org?.id,
   })
@@ -1565,8 +1565,8 @@ export function CampaignCreateModal({
             email_config_id: s.email_config_id || null,
             whatsapp_instance_id: s.whatsapp_instance_id || null,
             delay_hours: idx === 0 ? 0 : s.delay_hours,
-            delay_condition: (idx === 0 ? 'always' : s.delay_condition) as import('@/types/database').StepDelayCondition,
-            status: 'pending' as import('@/types/database').CampaignStepStatus,
+            delay_condition: (idx === 0 ? 'always' : s.delay_condition) as import('@/shared/types/database').StepDelayCondition,
+            status: 'pending' as import('@/shared/types/database').CampaignStepStatus,
             media_url: stepMediaUrls[idx]?.url ?? s.media_url ?? null,
             media_type: stepMediaUrls[idx]?.type ?? s.media_type ?? null,
             // Bug real (relatado pelo usuário, 2026-07-30): sem o check de
@@ -1701,8 +1701,8 @@ export function CampaignCreateModal({
             email_config_id: s.email_config_id || null,
             whatsapp_instance_id: (s.instance_split_entries?.length ?? 0) >= 2 ? null : (s.whatsapp_instance_id || null),
             delay_hours: stepIdx === 0 ? 0 : s.delay_hours,
-            delay_condition: (stepIdx === 0 ? 'always' : s.delay_condition) as import('@/types/database').StepDelayCondition,
-            status: 'pending' as import('@/types/database').CampaignStepStatus,
+            delay_condition: (stepIdx === 0 ? 'always' : s.delay_condition) as import('@/shared/types/database').StepDelayCondition,
+            status: 'pending' as import('@/shared/types/database').CampaignStepStatus,
             media_url: stepMediaUrls[stepIdx]?.url ?? null,
             media_type: stepMediaUrls[stepIdx]?.type ?? null,
             // Bug real (relatado pelo usuário, 2026-07-30): sem o check de
@@ -1742,7 +1742,7 @@ export function CampaignCreateModal({
         const recipients = Array.from(selectedLeads).map((lead_id: string) => ({
           campaign_id: campaignId,
           lead_id,
-          status: 'pendente' as import('@/types/database').RecipientStatus,
+          status: 'pendente' as import('@/shared/types/database').RecipientStatus,
         }))
         if (recipients.length > 0) {
           const { error: recipErr } = await supabase.from('campaign_recipients').insert(recipients)
@@ -1756,7 +1756,7 @@ export function CampaignCreateModal({
             group_jid: g.jid,
             group_name: g.name,
             lead_id: null,
-            status: 'pendente' as import('@/types/database').RecipientStatus,
+            status: 'pendente' as import('@/shared/types/database').RecipientStatus,
           }))
           const { error: groupRecipErr } = await supabase.from('campaign_recipients').insert(groupRecipients)
           if (groupRecipErr) throw groupRecipErr
@@ -3295,7 +3295,7 @@ export function CampaignCreateModal({
                               setSelectedSmartListFilters(sl.filters)
                               setSmartListLoading(true)
                               try {
-                                const { resolveSmartList } = await import('@/pages/SmartLists')
+                                const { resolveSmartList } = await import('@/features/smart-lists/SmartLists')
                                 const ids = await resolveSmartList(org!.id, sl.filters)
                                 // Filtra apenas leads que têm o contato necessário para o canal.
                                 // `leads` (aba "Leads") é limitado a 500 registros — um id fora

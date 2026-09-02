@@ -9,17 +9,17 @@ import { useMemo, lazy, Suspense } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Play } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
+import { supabase } from '@/shared/lib/supabase'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { toast } from 'sonner'
-import { describeRecurrence, type RecurrenceRule } from '@/lib/recurrence'
-import { buildScheduleInsights } from '@/lib/scheduleInsights'
-import { computeHealthGrade, GRADE_COLORS, NEGATIVE_EVENT_TYPES } from '@/lib/campaignHealthGrade'
-import { AudienceContractBanner } from '@/components/features/campaigns/AudienceContractBanner'
-import type { DbCampaign, DbCampaignEvent, DbCampaignSchedule, DbCampaignScheduleRun } from '@/types/database'
+import { describeRecurrence, type RecurrenceRule } from '@/shared/lib/recurrence'
+import { buildScheduleInsights } from '@/shared/lib/scheduleInsights'
+import { computeHealthGrade, GRADE_COLORS, NEGATIVE_EVENT_TYPES } from '@/shared/lib/campaignHealthGrade'
+import { AudienceContractBanner } from '@/features/campaigns/components/AudienceContractBanner'
+import type { DbCampaign, DbCampaignEvent, DbCampaignSchedule, DbCampaignScheduleRun } from '@/shared/types/database'
 
 const ScheduleTrendChart = lazy(() =>
-  import('@/components/charts/LazyCampaignCharts').then((m) => ({ default: m.ScheduleTrendChart }))
+  import('@/shared/components/charts/LazyCampaignCharts').then((m) => ({ default: m.ScheduleTrendChart }))
 )
 
 export default function CampaignScheduleDetail() {

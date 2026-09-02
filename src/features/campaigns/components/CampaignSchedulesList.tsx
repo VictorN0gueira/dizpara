@@ -7,11 +7,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Repeat, Trash, ChartLineUp } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
-import { useOrg } from '@/contexts/OrgContext'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import { describeRecurrence, type RecurrenceRule } from '@/lib/recurrence'
-import type { DbCampaignSchedule } from '@/types/database'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { describeRecurrence, type RecurrenceRule } from '@/shared/lib/recurrence'
+import type { DbCampaignSchedule } from '@/shared/types/database'
 
 function scheduleStatusLabel(s: DbCampaignSchedule): { label: string; classes: string } {
   if (!s.enabled) return { label: 'Encerrada', classes: 'bg-muted text-muted-foreground' }

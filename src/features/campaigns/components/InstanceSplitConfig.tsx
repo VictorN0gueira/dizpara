@@ -1,6 +1,6 @@
 import { Plus, Trash } from '@phosphor-icons/react'
-import { Label } from '@/components/ui/label'
-import { CustomSelect } from '@/components/ui/custom-select'
+import { Label } from '@/shared/ui/label'
+import { CustomSelect } from '@/shared/ui/custom-select'
 
 export interface InstanceSplitEntry {
   id: string

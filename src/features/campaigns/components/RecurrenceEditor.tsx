@@ -7,15 +7,15 @@
 
 import { useState, useMemo } from 'react'
 import { Repeat } from '@phosphor-icons/react'
-import { Input } from '@/components/ui/input'
-import { CustomCalendar } from '@/components/ui/custom-calendar'
+import { Input } from '@/shared/ui/input'
+import { CustomCalendar } from '@/shared/ui/custom-calendar'
 import {
   type RecurrenceRule,
   type RecurrenceFreq,
   defaultsFromAnchor,
   describeRecurrence,
   nextOccurrences,
-} from '@/lib/recurrence'
+} from '@/shared/lib/recurrence'
 
 interface RecurrenceEditorProps {
   anchor: Date

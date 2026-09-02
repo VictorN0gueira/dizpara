@@ -1,5 +1,5 @@
 import { Paperclip, Image, FileText, VideoCamera, X } from '@phosphor-icons/react'
-import { Label } from '@/components/ui/label'
+import { Label } from '@/shared/ui/label'
 
 // ── Media upload section ──────────────────────────────────────────────────────
 // Extraído verbatim de CampaignCreateModal.tsx (Fase 9 da feature de

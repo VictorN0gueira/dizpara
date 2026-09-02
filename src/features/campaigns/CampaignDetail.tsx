@@ -37,30 +37,30 @@ import {
   ChatsCircle,
   CalendarX,
 } from '@phosphor-icons/react'
-import { supabase } from '@/lib/supabase'
-import { invalidateCampaigns } from '@/lib/invalidate'
-import { useOrg } from '@/contexts/OrgContext'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Progress } from '@/components/ui/progress'
-import { useAlertDialog } from '@/components/ui/alert-dialog'
-import { getErrorMeta, TONE_CLASSES } from '@/lib/recipientErrorMeta'
-import { campaignStatusConfig as statusConfig, recipientStatusConfig } from '@/lib/campaignStatusMeta'
-import { getWarmupState, MATURE_DAILY_CAP } from '@/lib/warmup'
-import { buildReplyCurveData, computeAvgReplyTimeHours } from '@/lib/replyCurve'
-import { buildTagPerformance } from '@/lib/tagPerformance'
-import { downloadRecipientsCsv } from '@/lib/exportCampaignRecipients'
-import { CampaignTimeline } from '@/components/campaigns/CampaignTimeline'
-import { CampaignSummaryCard } from '@/components/campaigns/CampaignSummaryCard'
+import { supabase } from '@/shared/lib/supabase'
+import { invalidateCampaigns } from '@/shared/lib/invalidate'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { Badge } from '@/shared/ui/badge'
+import { Progress } from '@/shared/ui/progress'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { getErrorMeta, TONE_CLASSES } from '@/shared/lib/recipientErrorMeta'
+import { campaignStatusConfig as statusConfig, recipientStatusConfig } from '@/shared/lib/campaignStatusMeta'
+import { getWarmupState, MATURE_DAILY_CAP } from '@/shared/lib/warmup'
+import { buildReplyCurveData, computeAvgReplyTimeHours } from '@/shared/lib/replyCurve'
+import { buildTagPerformance } from '@/shared/lib/tagPerformance'
+import { downloadRecipientsCsv } from '@/shared/lib/exportCampaignRecipients'
+import { CampaignTimeline } from '@/features/campaigns/components/CampaignTimeline'
+import { CampaignSummaryCard } from '@/features/campaigns/components/CampaignSummaryCard'
 import { toast } from 'sonner'
 
-const BatchSentChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.BatchSentChart })))
-const EmailFunnelChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.EmailFunnelChart })))
-const ErrorBreakdownChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.ErrorBreakdownChart })))
-const ReplyCurveChart = lazy(() => import('@/components/charts/LazyCampaignCharts').then(m => ({ default: m.ReplyCurveChart })))
+const BatchSentChart = lazy(() => import('@/shared/components/charts/LazyCampaignCharts').then(m => ({ default: m.BatchSentChart })))
+const EmailFunnelChart = lazy(() => import('@/shared/components/charts/LazyCampaignCharts').then(m => ({ default: m.EmailFunnelChart })))
+const ErrorBreakdownChart = lazy(() => import('@/shared/components/charts/LazyCampaignCharts').then(m => ({ default: m.ErrorBreakdownChart })))
+const ReplyCurveChart = lazy(() => import('@/shared/components/charts/LazyCampaignCharts').then(m => ({ default: m.ReplyCurveChart })))
 
-import { PERMANENT_ERROR_KINDS, NOT_SAFE_FOR_BULK_RETRY_KINDS } from '@/lib/retryEligibility'
-import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup } from '@/types/database'
+import { PERMANENT_ERROR_KINDS, NOT_SAFE_FOR_BULK_RETRY_KINDS } from '@/shared/lib/retryEligibility'
+import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup } from '@/shared/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null; tags: string[] | null } | null

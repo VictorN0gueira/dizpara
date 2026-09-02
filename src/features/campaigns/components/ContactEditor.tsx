@@ -1,5 +1,5 @@
 import { Plus, Trash, IdentificationCard } from '@phosphor-icons/react'
-import { INTERACTIVE_LIMITS, type InteractiveMessage, type ContactEntry } from '@/lib/interactive/types'
+import { INTERACTIVE_LIMITS, type InteractiveMessage, type ContactEntry } from '@/shared/lib/interactive/types'
 
 function emptyContact(): ContactEntry {
   return { fullName: '', phone: '' }

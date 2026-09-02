@@ -1,5 +1,5 @@
 import { MapPin } from '@phosphor-icons/react'
-import type { InteractiveMessage, LocationPayload } from '@/lib/interactive/types'
+import type { InteractiveMessage, LocationPayload } from '@/shared/lib/interactive/types'
 
 function emptyLocation(): LocationPayload {
   return { latitude: 0, longitude: 0 }
