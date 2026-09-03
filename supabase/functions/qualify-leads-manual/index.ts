@@ -105,6 +105,12 @@ CONCRETO da lista acima (o número exato da avaliação, o nome da categoria, a 
 anos, o valor do capital social etc.). Nunca escreva uma frase genérica que serviria
 pra qualquer lead — se não houver dado concreto pra sustentar um ponto, não o inclua.
 
+O ceticismo do início desta instrução é sobre INVENTAR qualidade que não existe —
+não sobre ignorar uma oportunidade real. Se o Contexto do negócio (acima) junto com
+um dado concreto do lead (ex: "Site: sem site cadastrado") indicar que o lead pode
+precisar do que a organização vende, isso é um PONTO FORTE concreto do lead — vá em
+"pontos_fortes", nunca em "pontos_atencao".
+
 Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentários):
 {"classification":"promissor|fraco|neutro","confidence":0.0,"pontos_fortes":["até 4 itens"],"pontos_atencao":["0 a 3 itens"],"recomendacao":"1 frase prática de próximo passo"}`
 
