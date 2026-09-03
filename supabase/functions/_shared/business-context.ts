@@ -79,6 +79,12 @@ export function buildBusinessContext(org: OrgBusinessContext): string {
   // atenção (o padrão "NUNCA cite X" já funcionou pro achado de CNPJ
   // desconhecido) e (2) a instrução de que a AUSÊNCIA de algo que a
   // organização vende é sinal de oportunidade, não de fraqueza do lead.
+  //
+  // Reforço (3ª rodada): (2) sozinha ainda não bastou — a IA parou de citar a
+  // categoria, mas continuou listando "sem site cadastrado" em
+  // pontos_atencao. Faltava dizer explicitamente EM QUAL campo do JSON isso
+  // deveria entrar (pontos_fortes, não pontos_atencao), não só a ideia geral
+  // de "é oportunidade".
   lines.push(
     'Isso descreve o que A ORGANIZAÇÃO faz — não o tipo de cliente que ela busca. ' +
     'NÃO trate a categoria do lead ser diferente do segmento acima como um sinal ' +
@@ -87,12 +93,14 @@ export function buildBusinessContext(org: OrgBusinessContext): string {
     'advocacia, marketing, seguros, consultoria) atende clientes de qualquer ' +
     'categoria. Avalie se ESSE lead especificamente parece se beneficiar do que a ' +
     'organização oferece, com base nos dados concretos do lead — não pela ' +
-    'categoria dele bater ou não com o segmento da organização. Além disso: se os ' +
-    'dados do lead mostrarem a AUSÊNCIA de algo que a organização vende (ex: lead ' +
-    'sem site cadastrado quando a organização desenvolve sites; lead sem presença ' +
-    'digital quando a organização faz marketing digital), trate isso como um sinal ' +
-    'de OPORTUNIDADE de venda — é exatamente esse tipo de lead que mais se ' +
-    'beneficia do que a organização oferece — NUNCA como um ponto fraco do lead.'
+    'categoria dele bater ou não com o segmento da organização. Além disso: quando ' +
+    'um dado do lead mostrar a AUSÊNCIA de algo que a organização vende (ex: campo ' +
+    'Site como "sem site cadastrado" e a organização desenvolve sites; falta de ' +
+    'presença digital e a organização faz marketing digital), isso é um sinal de ' +
+    'OPORTUNIDADE de venda — coloque em "pontos_fortes" (nunca em ' +
+    '"pontos_atencao"), descrito como oportunidade concreta (ex: "Sem site ' +
+    'cadastrado — pode precisar do serviço da organização"), porque é exatamente ' +
+    'esse tipo de lead que mais se beneficia do que a organização oferece.'
   )
 
   return `Contexto do negócio:\n${lines.join('\n\n')}\n\n`

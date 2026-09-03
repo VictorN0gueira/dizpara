@@ -12,12 +12,14 @@ const REFRAME =
   'advocacia, marketing, seguros, consultoria) atende clientes de qualquer ' +
   'categoria. Avalie se ESSE lead especificamente parece se beneficiar do que a ' +
   'organização oferece, com base nos dados concretos do lead — não pela ' +
-  'categoria dele bater ou não com o segmento da organização. Além disso: se os ' +
-  'dados do lead mostrarem a AUSÊNCIA de algo que a organização vende (ex: lead ' +
-  'sem site cadastrado quando a organização desenvolve sites; lead sem presença ' +
-  'digital quando a organização faz marketing digital), trate isso como um sinal ' +
-  'de OPORTUNIDADE de venda — é exatamente esse tipo de lead que mais se ' +
-  'beneficia do que a organização oferece — NUNCA como um ponto fraco do lead.'
+  'categoria dele bater ou não com o segmento da organização. Além disso: quando ' +
+  'um dado do lead mostrar a AUSÊNCIA de algo que a organização vende (ex: campo ' +
+  'Site como "sem site cadastrado" e a organização desenvolve sites; falta de ' +
+  'presença digital e a organização faz marketing digital), isso é um sinal de ' +
+  'OPORTUNIDADE de venda — coloque em "pontos_fortes" (nunca em ' +
+  '"pontos_atencao"), descrito como oportunidade concreta (ex: "Sem site ' +
+  'cadastrado — pode precisar do serviço da organização"), porque é exatamente ' +
+  'esse tipo de lead que mais se beneficia do que a organização oferece.'
 
 Deno.test('resolveSegmentLabel - segmento fixo', () => {
   assertEquals(resolveSegmentLabel('advogado', null), 'Advogado')
