@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireAdmin, AdminAuthError } from '../_shared/admin-auth.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
@@ -13,16 +14,36 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*' } })
   }
 
-  // Apenas chamadas internas (pg_cron ou admin) — rejeita chamadas externas não autorizadas.
-  // Sem este check, qualquer pessoa com a anon key pública pode disparar chamadas
-  // OpenAI (gpt-4o + web_search) a custo da plataforma.
-  const auth = req.headers.get('Authorization') ?? ''
-  const validTokens = [SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
-  if (!auth || !validTokens.includes(auth)) {
-    return new Response(JSON.stringify({ error: 'Unauthorized — internal only' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-    })
+  const body = await req.json().catch(() => ({})) as { auto?: boolean; mode?: string; topic?: string; notes?: string }
+  const isManualMode = body.mode === 'manual'
+
+  if (isManualMode) {
+    try {
+      await requireAdmin(req)
+    } catch (e) {
+      const status = e instanceof AdminAuthError ? e.status : 500
+      const message = e instanceof AdminAuthError ? e.message : 'Erro de autenticação'
+      return new Response(JSON.stringify({ error: message }), {
+        status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+      })
+    }
+    if (!body.topic?.trim()) {
+      return new Response(JSON.stringify({ error: 'Tema obrigatório' }), {
+        status: 400, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+      })
+    }
+  } else {
+    // Apenas chamadas internas (pg_cron ou admin) — rejeita chamadas externas não autorizadas.
+    // Sem este check, qualquer pessoa com a anon key pública pode disparar chamadas
+    // OpenAI (gpt-4o + web_search) a custo da plataforma.
+    const auth = req.headers.get('Authorization') ?? ''
+    const validTokens = [SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET].filter(Boolean).map(t => `Bearer ${t}`)
+    if (!auth || !validTokens.includes(auth)) {
+      return new Response(JSON.stringify({ error: 'Unauthorized — internal only' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+      })
+    }
   }
 
   try {
@@ -37,6 +58,34 @@ Deno.serve(async (req) => {
 
     const recentTitles = (recentPosts ?? []).map((p: { title: string }) => `- ${p.title}`)
     const today = new Date().toISOString().split('T')[0]
+
+    const manualPrompt = isManualMode ? `Você é um especialista em marketing digital B2B brasileiro escrevendo para o blog da DizPara, plataforma SaaS que ajuda PMEs a capturar leads do Google Maps e enviar campanhas de WhatsApp e e-mail.
+
+Escreva um artigo completo e educativo em português brasileiro sobre EXATAMENTE este tema: "${body.topic}".
+${body.notes?.trim() ? `\nNotas e pontos que devem aparecer no artigo:\n${body.notes.trim()}\n` : ''}
+Use a busca na web pra trazer dados, estatísticas ou fontes reais que sustentem o artigo sobre esse tema específico — não troque de assunto.
+
+Mencione o DizPara de forma natural em no máximo 2 momentos quando for contextualmente relevante.
+
+Retorne SOMENTE o seguinte JSON válido, sem markdown, sem texto antes ou depois:
+
+{
+  "slug": "titulo-em-kebab-case-sem-acentos",
+  "category": "Categoria do artigo",
+  "title": "Título completo do artigo",
+  "excerpt": "Resumo de 1 a 2 frases para listagem do blog, máximo 200 caracteres.",
+  "read_time": "X min",
+  "date": "${new Date().toISOString().split('T')[0]}",
+  "color": "#hexcolor",
+  "content": "<p>HTML completo do artigo aqui</p>",
+  "source_url": "https://url-da-fonte-consultada-ou-null"
+}
+
+Regras obrigatórias:
+- content: HTML com <p>, <h2>, <h3>, <ul>/<ol>/<li>, <strong>. Mínimo 600 palavras.
+- slug: apenas letras minúsculas, números e hífens, sem acentos
+- color: escolha entre #09C0E0 (ciano), #008BFE (azul), #BCE34F (verde-limão), #0A0A93 (navy), #25d366 (verde), #E67E22 (laranja), #9B59B6 (roxo)
+- source_url: se a busca na web trouxe uma fonte relevante, coloque a URL completa (https://...); senão, null.` : null
 
     const prompt = `Você é um especialista em marketing digital B2B brasileiro escrevendo para o blog da DizPara, plataforma SaaS que ajuda PMEs a capturar leads do Google Maps e enviar campanhas de WhatsApp e e-mail.
 
@@ -80,7 +129,7 @@ Regras obrigatórias:
       body: JSON.stringify({
         model: 'gpt-4o',
         tools: [{ type: 'web_search_preview' }],
-        input: prompt,
+        input: isManualMode ? manualPrompt : prompt,
       }),
     })
 
@@ -92,7 +141,7 @@ Regras obrigatórias:
     const aiResult = await res.json()
     await logAiUsage(supabase, {
       orgId: null,
-      usageSite: 'generate_blog_post',
+      usageSite: isManualMode ? 'generate_blog_post_manual' : 'generate_blog_post',
       provider: 'openai',
       model: 'gpt-4o',
       inputTokens: aiResult.usage?.input_tokens,
@@ -170,6 +219,16 @@ Regras obrigatórias:
       return html
     }
     post.content = sanitizeBlogHtml(post.content)
+
+    if (isManualMode) {
+      // Modo manual não grava — devolve o post gerado pro admin revisar/editar
+      // no formulário antes de decidir salvar. Evita rascunho fantasma se o
+      // admin gerar de novo por não ter gostado do resultado.
+      return new Response(
+        JSON.stringify({ ok: true, post }),
+        { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }
+      )
+    }
 
     const { error: insertError } = await supabase
       .from('blog_posts')

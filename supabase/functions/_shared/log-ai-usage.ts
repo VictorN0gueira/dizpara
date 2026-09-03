@@ -11,6 +11,7 @@ export type AiUsageSite =
   | 'classify_lead_responses'
   | 'trigger_processor_ai_qualify'
   | 'generate_blog_post'
+  | 'generate_blog_post_manual'
   | 'generate_message'
   | 'places_cache_embedding'
   | 'whatsapp_audio_transcription'
