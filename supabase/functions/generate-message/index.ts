@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { logError } from '../_shared/log-error.ts'
+import { logAiUsage } from '../_shared/log-ai-usage.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -192,7 +193,16 @@ Output ONLY the final message body, ready to send. Do not include any preamble o
       if (!res.ok) throw new Error(`OpenAI API error: ${await res.text()}`)
       const result = await res.json() as {
         choices: { message: { content: string } }[]
+        usage?: { prompt_tokens?: number; completion_tokens?: number }
       }
+      await logAiUsage(adminClient, {
+        orgId: profile!.org_id,
+        usageSite: 'generate_message',
+        provider: 'openai',
+        model: 'gpt-4.1-mini',
+        inputTokens: result.usage?.prompt_tokens,
+        outputTokens: result.usage?.completion_tokens,
+      })
       text = result.choices?.[0]?.message?.content ?? ''
     } else {
       // ── Claude Haiku ──────────────────────────────────────────────────────
