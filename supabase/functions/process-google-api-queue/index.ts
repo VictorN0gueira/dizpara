@@ -113,8 +113,9 @@ async function callGoogle(svcClient: any, row: QueueRow): Promise<{ ok: boolean;
     // sem essa checagem, esses erros eram gravados como sucesso (achado da
     // revisão de qualidade da Task 3).
     const okStatuses = ['OK', 'ZERO_RESULTS']
-    if (!res.ok || (json.status && !okStatuses.includes(json.status))) {
-      return { ok: false, error: json.status ? `Geocoding status: ${json.status}` : `HTTP ${res.status}` }
+    const status = typeof json.status === 'string' ? json.status : null
+    if (!res.ok || !status || !okStatuses.includes(status)) {
+      return { ok: false, error: status ? `Geocoding status: ${status}` : `HTTP ${res.status}` }
     }
     return { ok: true, result: json }
   } catch (e) {
