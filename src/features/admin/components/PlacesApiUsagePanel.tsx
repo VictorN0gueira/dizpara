@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { CircleNotch, Warning, MagnifyingGlass } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
+import { formatBRL } from '@/shared/lib/currency'
 
 // Contrato exato de admin_places_api_usage() (migration 433) — snake_case
 // ponta a ponta, sem renomear campos aqui.
@@ -32,11 +33,6 @@ interface PlacesApiUsage {
 }
 
 const REFETCH_INTERVAL_MS = 30_000
-const USD_TO_BRL = 5.75 // ver Acessos/Custos/Custos - DizPARA
-
-function formatBRL(usd: number): string {
-  return (usd * USD_TO_BRL).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
 
 // 'YYYY-MM-DD' vindo da RPC — evita `new Date(iso)` puro, que interpreta como
 // UTC meia-noite e pode exibir o dia anterior em fusos negativos (Brasil).

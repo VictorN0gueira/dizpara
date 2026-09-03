@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { CircleNotch, Warning } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
+import { formatBRL } from '@/shared/lib/currency'
 
 interface PerSiteRow {
   usage_site: string
@@ -28,7 +29,6 @@ interface AiUsage {
 }
 
 const REFETCH_INTERVAL_MS = 15_000
-const USD_TO_BRL = 5.75 // ver Acessos/Custos/Custos - DizPARA — mesma constante do painel de Places
 
 // Rótulo amigável por usage_site — mantém a string crua como fallback pra
 // nunca esconder um usage_site novo que ainda não ganhou rótulo aqui.
@@ -40,10 +40,6 @@ const USAGE_SITE_LABELS: Record<string, string> = {
   generate_message: 'Geração de mensagem',
   places_cache_embedding: 'Cache semântico de busca (embedding)',
   whatsapp_audio_transcription: 'Transcrição de áudio (WhatsApp)',
-}
-
-function formatBRL(usd: number): string {
-  return (usd * USD_TO_BRL).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
 function formatUsdSmall(usd: number): string {
