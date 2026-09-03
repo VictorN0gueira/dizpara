@@ -47,6 +47,7 @@ interface Result {
   quota_remaining: number
   queries_tried?: number
   auto_expanded?: boolean
+  google_api_degraded?: boolean
 }
 
 const STAGES = [
@@ -747,6 +748,16 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                           </div>
                         )}
                       </div>
+
+                      {result.google_api_degraded && (
+                        <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-lg max-w-xs text-left">
+                          <Warning size={14} className="text-amber-600 shrink-0 mt-0.5" weight="fill" />
+                          <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                            O Google Maps teve uma instabilidade durante esta busca — pode haver menos
+                            resultados do que o esperado nesta região. Buscar de novo costuma resolver.
+                          </p>
+                        </div>
+                      )}
                     </div>
 
                     {/* Barra de dedup visual */}

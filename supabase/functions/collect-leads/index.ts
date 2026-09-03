@@ -158,31 +158,52 @@ const PLACES_NEW_FIELD_MASK = [
   'places.rating', 'places.userRatingCount', 'places.types', 'places.businessStatus', 'places.photos',
 ].join(',')
 
-async function textSearch(searchQuery: string, mapsKey: string): Promise<PlaceFull[]> {
+// Achado real em produção (2026-09-02): a Places API (New) devolve, de forma
+// intermitente (~5% das chamadas em rajada, medido ao vivo repetindo a MESMA
+// chamada 20x sem pausa), um 403 PERMISSION_DENIED genérico que não é um
+// bloqueio real — a mesma chamada, repetida segundos depois, funciona
+// normalmente (comportamento consistente com um limite de rajada/QPS baixo
+// no projeto do Google Cloud, não cota diária esgotada nem chave inválida).
+// Sem retry, uma única falha transitória fazia textSearch() desistir da
+// região inteira e a busca reportar "0 leads encontrados" pro usuário —
+// indistinguível de uma busca legitimamente vazia. Cada busca do usuário
+// dispara várias chamadas em sequência rápida (expansão automática de
+// região + paginação), o que aumenta bastante a chance de pegar essa janela.
+async function textSearch(searchQuery: string, mapsKey: string): Promise<{ places: PlaceFull[]; hadPersistentError: boolean }> {
   const places: PlaceFull[] = []
   let pageToken: string | undefined
+  let hadPersistentError = false
 
   for (let page = 0; page < 3; page++) {
-    const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': mapsKey,
-        'X-Goog-FieldMask': PLACES_NEW_FIELD_MASK,
-      },
-      body: JSON.stringify({
-        textQuery: searchQuery,
-        languageCode: 'pt-BR',
-        ...(pageToken ? { pageToken } : {}),
-      }),
-    })
-    const json = await res.json() as { places?: PlaceNew[]; nextPageToken?: string; error?: unknown }
-    if (!res.ok || json.error) {
-      console.warn('[collect-leads] Places API (New) searchText falhou:', JSON.stringify(json.error ?? { status: res.status }))
+    let json: { places?: PlaceNew[]; nextPageToken?: string; error?: unknown } | undefined
+    let ok = false
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': mapsKey,
+          'X-Goog-FieldMask': PLACES_NEW_FIELD_MASK,
+        },
+        body: JSON.stringify({
+          textQuery: searchQuery,
+          languageCode: 'pt-BR',
+          ...(pageToken ? { pageToken } : {}),
+        }),
+      })
+      json = await res.json() as { places?: PlaceNew[]; nextPageToken?: string; error?: unknown }
+      if (res.ok && !json.error) { ok = true; break }
+      console.warn(`[collect-leads] Places API (New) searchText falhou (tentativa ${attempt}/3):`, JSON.stringify(json.error ?? { status: res.status }))
+      if (attempt < 3) await new Promise(r => setTimeout(r, 400 * attempt))
+    }
+
+    if (!ok) {
+      hadPersistentError = true
       break
     }
 
-    for (const p of json.places ?? []) {
+    for (const p of json!.places ?? []) {
       const { city, state } = extractCityState(mapAddressComponentsNew(p.addressComponents), p.formattedAddress)
       // "BUSINESS_STATUS_UNSPECIFIED" é o default do Google quando não sabe — trata
       // como ausente (undefined), não como um status confirmado, mesma semântica que
@@ -206,10 +227,10 @@ async function textSearch(searchQuery: string, mapsKey: string): Promise<PlaceFu
       })
     }
 
-    pageToken = json.nextPageToken
+    pageToken = json!.nextPageToken
     if (!pageToken) break
   }
-  return places
+  return { places, hadPersistentError }
 }
 
 const RESOLVE_PHOTO_BATCH = 25
@@ -325,8 +346,8 @@ async function geocodeLocation(
 // ── Cache layer ───────────────────────────────────────────────────────────────
 
 type PlaceLookupResult =
-  | { places: PlaceFull[]; fromCache: true; apiCalled: false }
-  | { places: PlaceFull[]; fromCache: false; apiCalled: true }
+  | { places: PlaceFull[]; fromCache: true; apiCalled: false; apiError: false }
+  | { places: PlaceFull[]; fromCache: false; apiCalled: true; apiError: boolean }
 
 // Grava 1 linha por busca (hit ou miss, em qualquer camada) em
 // places_api_usage_log, pra alimentar admin_places_api_usage() no painel
@@ -391,7 +412,7 @@ async function getPlacesWithCache(
     const ageDays = (Date.now() - new Date(cached.searched_at).getTime()) / 86_400_000
     if (ageDays < CACHE_TTL_DAYS) {
       await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'exact', null)
-      return { places: cached.place_data as PlaceFull[], fromCache: true, apiCalled: false }
+      return { places: cached.place_data as PlaceFull[], fromCache: true, apiCalled: false, apiError: false }
     }
   }
 
@@ -410,7 +431,7 @@ async function getPlacesWithCache(
     const trgmRow = Array.isArray(trgmMatch) ? trgmMatch[0] : trgmMatch
     if (trgmRow?.place_data?.length > 0) {
       await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'trigram', trgmRow.similarity_score)
-      return { places: trgmRow.place_data as PlaceFull[], fromCache: true, apiCalled: false }
+      return { places: trgmRow.place_data as PlaceFull[], fromCache: true, apiCalled: false, apiError: false }
     }
   } catch (e) {
     await logError(svcClient, { functionName: 'collect-leads', error: e, orgId, context: { stage: 'trigram-match' } })
@@ -436,15 +457,16 @@ async function getPlacesWithCache(
       const semRow = Array.isArray(semMatch) ? semMatch[0] : semMatch
       if (semRow?.place_data?.length > 0 && isEmbeddingMatchAcceptable(semRow.similarity_score)) {
         await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'embedding', semRow.similarity_score)
-        return { places: semRow.place_data as PlaceFull[], fromCache: true, apiCalled: false }
+        return { places: semRow.place_data as PlaceFull[], fromCache: true, apiCalled: false, apiError: false }
       }
     } catch (e) {
       await logError(svcClient, { functionName: 'collect-leads', error: e, orgId, context: { stage: 'embedding-match' } })
     }
   }
 
-  // 4/4 — Chamada real (comportamento atual, inalterado).
-  const places = await textSearch(searchQuery, mapsKey)
+  // 4/4 — Chamada real. textSearch() já tenta de novo internamente antes de
+  // desistir — hadPersistentError só é true se TODAS as tentativas falharem.
+  const { places, hadPersistentError } = await textSearch(searchQuery, mapsKey)
 
   if (places.length > 0) {
     // Fase 14 da auditoria (achado 14.A): guarda o objeto JÁ COMPLETO (a
@@ -494,7 +516,7 @@ async function getPlacesWithCache(
   }
 
   await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'miss', null)
-  return { places, fromCache: false, apiCalled: true }
+  return { places, fromCache: false, apiCalled: true, apiError: hadPersistentError }
 }
 
 // UF → nome do estado, para o fallback estadual funcionar mesmo sem geocode.
@@ -925,6 +947,7 @@ Deno.serve(async (req) => {
     let totalSkipped = 0
     let apiCallsUsed = 0
     let cacheHitsUsed = 0
+    let anyApiError = false
     let expansionPool: QueryEntry[] = []
     let poolBuilt = false
 
@@ -959,6 +982,7 @@ Deno.serve(async (req) => {
       )
 
       lookup.fromCache ? cacheHitsUsed++ : apiCallsUsed++
+      if (lookup.apiError) anyApiError = true
 
       // Cross-query dedup
       const unseen = lookup.places.filter(p => !seenPlaceIds.has(p.place_id))
@@ -1239,6 +1263,7 @@ Deno.serve(async (req) => {
       cache_hits: cacheHitsUsed,
       auto_expanded: apiCallsUsed + cacheHitsUsed > 1,
       queries_tried: apiCallsUsed + cacheHitsUsed,
+      google_api_degraded: anyApiError,
     }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
 
   } catch (err) {
