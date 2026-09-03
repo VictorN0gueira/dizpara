@@ -33,10 +33,10 @@ export function CampaignPipelineHealthPanel() {
   useEffect(() => {
     const channel = supabase
       .channel('admin-campaign-pipeline-health')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'flow_automation_runs' }, () => {
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'flow_automation_runs' }, () => {
         queryClient.invalidateQueries({ queryKey: ['admin-campaign-pipeline-health'] })
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'triggers' }, () => {
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'triggers' }, () => {
         queryClient.invalidateQueries({ queryKey: ['admin-campaign-pipeline-health'] })
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'campaigns' }, () => {
