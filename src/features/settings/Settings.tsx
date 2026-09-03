@@ -986,6 +986,7 @@ export default function SettingsPage() {
                         key={key}
                         type="button"
                         disabled={currentRole !== 'owner'}
+                        aria-pressed={active}
                         onClick={() => currentRole === 'owner' && handleSelectSegment(key)}
                         className={[
                           'flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50',
@@ -1030,6 +1031,7 @@ export default function SettingsPage() {
                           key={key}
                           type="button"
                           disabled={currentRole !== 'owner'}
+                          aria-pressed={active}
                           onClick={() => currentRole === 'owner' && handleToggleSubsegment(key)}
                           className={[
                             'text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50',
