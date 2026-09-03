@@ -959,6 +959,24 @@ export interface DbPlatformCampaignSend {
   failure_count: number
 }
 
+export interface DbBlogPost {
+  id: string
+  slug: string
+  category: string
+  title: string
+  excerpt: string
+  read_time: string
+  date: string
+  color: string
+  content: string
+  published: boolean
+  source_url: string | null
+  cover_image_url: string | null
+  cover_image_alt: string | null
+  created_at: string
+  updated_at: string
+}
+
 // ── TableDef helper ───────────────────────────────────────────────────────────
 
 type TableDef<R, I, U> = {
@@ -1173,6 +1191,11 @@ export interface Database {
         DbPlatformCampaignSend,
         Omit<DbPlatformCampaignSend, 'id' | 'sent_at'>,
         Partial<Omit<DbPlatformCampaignSend, 'id' | 'sent_at'>>
+      >
+      blog_posts: TableDef<
+        DbBlogPost,
+        Omit<DbBlogPost, 'id' | 'created_at' | 'updated_at'>,
+        Partial<Omit<DbBlogPost, 'id' | 'created_at' | 'updated_at'>>
       >
     }
     Views: Record<string, never>
