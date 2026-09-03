@@ -1,6 +1,18 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { buildBusinessContext, resolveSegmentLabel, resolveSubsegmentLabels } from './business-context.ts'
 
+// Paragrafo de reenquadramento que buildBusinessContext sempre anexa quando ha
+// segmento ou descricao (achado real: IA tratava categoria do lead diferente
+// do segmento como sinal negativo por padrao — errado pra negocios de servico).
+const REFRAME =
+  'Isso descreve o que A ORGANIZAÇÃO faz — não o tipo de cliente que ela busca. ' +
+  'NÃO trate a categoria do lead ser diferente do segmento acima como um sinal ' +
+  'negativo por si só: a maioria dos negócios de serviço (desenvolvimento, ' +
+  'contabilidade, advocacia, marketing, seguros, consultoria) atende clientes de ' +
+  'qualquer categoria. Avalie se ESSE lead especificamente parece se beneficiar do ' +
+  'que a organização oferece, com base nos dados concretos do lead — não pela ' +
+  'categoria dele bater ou não com o segmento da organização.'
+
 Deno.test('resolveSegmentLabel - segmento fixo', () => {
   assertEquals(resolveSegmentLabel('advogado', null), 'Advogado')
 })
@@ -57,7 +69,7 @@ Deno.test('buildBusinessContext - segmento fixo com uma especialidade', () => {
     business_subsegments: ['trabalhista'], business_subsegment_custom: null,
     business_description: null,
   })
-  assertEquals(result, 'Contexto do negócio:\nSegmento: Advogado > Trabalhista\n\n')
+  assertEquals(result, `Contexto do negócio:\nSegmento: Advogado > Trabalhista\n\n${REFRAME}\n\n`)
 })
 
 Deno.test('buildBusinessContext - multiplas especialidades adiciona dica de considerar todas', () => {
@@ -68,7 +80,7 @@ Deno.test('buildBusinessContext - multiplas especialidades adiciona dica de cons
   })
   assertEquals(
     result,
-    'Contexto do negócio:\nSegmento: Desenvolvedor/Tecnologia > Frontend, Backend (considere TODAS as especialidades listadas, não só a primeira)\n\n',
+    `Contexto do negócio:\nSegmento: Desenvolvedor/Tecnologia > Frontend, Backend (considere TODAS as especialidades listadas, não só a primeira)\n\n${REFRAME}\n\n`,
   )
 })
 
@@ -78,7 +90,7 @@ Deno.test('buildBusinessContext - segmento outro', () => {
     business_subsegments: null, business_subsegment_custom: null,
     business_description: null,
   })
-  assertEquals(result, 'Contexto do negócio:\nSegmento: Fabricante de móveis planejados\n\n')
+  assertEquals(result, `Contexto do negócio:\nSegmento: Fabricante de móveis planejados\n\n${REFRAME}\n\n`)
 })
 
 Deno.test('buildBusinessContext - so descricao, sem segmento', () => {
@@ -87,7 +99,7 @@ Deno.test('buildBusinessContext - so descricao, sem segmento', () => {
     business_subsegments: null, business_subsegment_custom: null,
     business_description: 'Escritório de advocacia trabalhista, atendimento remoto.',
   })
-  assertEquals(result, 'Contexto do negócio:\nDescrição: Escritório de advocacia trabalhista, atendimento remoto.\n\n')
+  assertEquals(result, `Contexto do negócio:\nDescrição: Escritório de advocacia trabalhista, atendimento remoto.\n\n${REFRAME}\n\n`)
 })
 
 Deno.test('buildBusinessContext - tudo vazio retorna string vazia', () => {
@@ -107,6 +119,6 @@ Deno.test('buildBusinessContext - segmento e descricao juntos', () => {
   })
   assertEquals(
     result,
-    'Contexto do negócio:\nSegmento: Dentista/Clínica Odontológica\n\nDescrição: Clínica com foco em ortodontia infantil.\n\n',
+    `Contexto do negócio:\nSegmento: Dentista/Clínica Odontológica\n\nDescrição: Clínica com foco em ortodontia infantil.\n\n${REFRAME}\n\n`,
   )
 })

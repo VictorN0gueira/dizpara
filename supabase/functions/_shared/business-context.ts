@@ -63,5 +63,22 @@ export function buildBusinessContext(org: OrgBusinessContext): string {
   }
   if (description) lines.push(`Descrição: ${description}`)
 
+  // Achado real em produção: a IA tratava "categoria do lead diferente do
+  // segmento da organização" como sinal negativo por padrão — o que é
+  // errado pra maioria dos negócios de serviço (ex: um desenvolvedor de
+  // sites atende QUALQUER categoria de lead; a falta de site do lead é
+  // oportunidade, não desalinhamento). Isso não depende de qual segmento
+  // é — vale pra todos, por isso fica aqui (fonte única) e não em cada
+  // função separadamente.
+  lines.push(
+    'Isso descreve o que A ORGANIZAÇÃO faz — não o tipo de cliente que ela busca. ' +
+    'NÃO trate a categoria do lead ser diferente do segmento acima como um sinal ' +
+    'negativo por si só: a maioria dos negócios de serviço (desenvolvimento, ' +
+    'contabilidade, advocacia, marketing, seguros, consultoria) atende clientes de ' +
+    'qualquer categoria. Avalie se ESSE lead especificamente parece se beneficiar do ' +
+    'que a organização oferece, com base nos dados concretos do lead — não pela ' +
+    'categoria dele bater ou não com o segmento da organização.'
+  )
+
   return `Contexto do negócio:\n${lines.join('\n\n')}\n\n`
 }
