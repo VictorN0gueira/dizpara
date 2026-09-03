@@ -151,6 +151,22 @@ async function main() {
   const baseHtml = readFileSync(join(DIST, 'index.html'), 'utf-8')
   const blogPosts = await fetchPublishedPosts()
 
+  // dist/blog/ já existe fisicamente por causa dos snapshots de post logo
+  // abaixo (dist/blog/<slug>/index.html) — sem um index.html próprio aqui,
+  // o nginx encontra um diretório real sem arquivo de índice e responde 403
+  // em vez de cair no fallback da SPA (try_files $uri $uri/ /index.html).
+  // Isso deixava a própria página de listagem /blog quebrada pra qualquer
+  // navegação direta/fresca (crawler, link externo, refresh) desde sempre —
+  // só não aparecia em navegação client-side dentro do app (React Router
+  // nunca faz um request novo pro servidor). Achado real na verificação ao
+  // vivo da Task 11 do CMS de blog (2026-09-03).
+  const blogListingHtml = replaceMeta(baseHtml, {
+    title: 'Blog — Prospecção B2B, Leads e WhatsApp Marketing',
+    description: 'Artigos práticos sobre prospecção B2B, captura de leads do Google Maps, WhatsApp marketing, campanhas de e-mail e automação de vendas para PMEs brasileiras.',
+    path: '/blog/',
+  })
+  writePage('blog', blogListingHtml)
+
   for (const post of blogPosts) {
     const html = replaceMeta(baseHtml, {
       title: `${post.title} — Blog DizPara`,
