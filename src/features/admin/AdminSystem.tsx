@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass, PaperPlaneTilt } from '@phosphor-icons/react'
+import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass, PaperPlaneTilt, CurrencyDollar } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { CronHealthTable } from '@/features/admin/components/CronHealthTable'
 import { WhatsAppHealthGrid } from '@/features/admin/components/WhatsAppHealthGrid'
 import { ErrorFeed } from '@/features/admin/components/ErrorFeed'
 import { PlacesApiUsagePanel } from '@/features/admin/components/PlacesApiUsagePanel'
 import { CampaignPipelineHealthPanel } from '@/features/admin/components/CampaignPipelineHealthPanel'
+import { AiUsagePanel } from '@/features/admin/components/AiUsagePanel'
 
 const REFETCH_INTERVAL_MS = 30_000
 // Cron de backup roda 1x/dia — 26h de folga (2h de tolerância) antes de
@@ -195,6 +196,10 @@ export default function AdminSystem() {
 
       <SectionCard icon={<PaperPlaneTilt size={16} className="text-indigo-500" />} title="Pipeline de Campanhas">
         <CampaignPipelineHealthPanel />
+      </SectionCard>
+
+      <SectionCard icon={<CurrencyDollar size={16} className="text-fuchsia-500" />} title="Custo de IA">
+        <AiUsagePanel />
       </SectionCard>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
