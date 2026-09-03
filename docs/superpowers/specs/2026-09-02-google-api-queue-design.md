@@ -48,8 +48,8 @@ collect-leads lê o resultado (poll com timeout) e responde exatamente como hoje
 | Coluna | Tipo | Observação |
 |---|---|---|
 | `id` | uuid pk | `gen_random_uuid()` |
-| `request_type` | text | `check in ('search_text','geocode','photo')` |
-| `payload` | jsonb | dados da chamada (query/location/pageToken para search_text; location para geocode; photo_reference para photo) |
+| `request_type` | text | `check in ('search_text','geocode')` — ver nota sobre `photo` abaixo |
+| `payload` | jsonb | dados da chamada (searchQuery/pageToken para search_text; location para geocode) |
 | `status` | text | `check in ('pending','processing','done','failed')`, default `'pending'` |
 | `priority` | smallint | default `0` — reservado para priorização por plano numa fase futura, sem precisar de migração nova quando chegar a hora |
 | `attempts` | int | default `0` |
@@ -78,13 +78,14 @@ Cópia do padrão já comprovado em `claim_pending_flow_runs` (migration 391): `
 - Ao terminar o lote, verifica se ainda há linhas `pending`: se sim, reagenda a si mesma via chamada HTTP após uma pausa curta (mesmo padrão de auto-encadeamento já usado em `send-whatsapp`); se não, encerra.
 - Um heartbeat via `pg_cron` a cada 1 minuto invoca o trabalhador como rede de segurança, cobrindo o caso de um pedido ser enfileirado quando nenhuma cadeia estiver ativa no momento.
 
-### 4. Mudanças em `collect-leads/index.ts` e `_shared/place-photo.ts`
+### 4. Mudanças em `collect-leads/index.ts`
 
-- Novo helper `enqueueAndWait(requestType, payload, orgId)` (em `_shared/`, reaproveitável pelas duas funções): insere a linha, espera (poll a cada 200ms) até `status` virar `done`/`failed`, com teto de espera generoso mas limitado (ex: 45s) — nunca trava pra sempre, respeitando "nunca travar".
+- Novo helper `enqueueAndWait(requestType, payload, orgId)` (em `_shared/google-api-queue-client.ts`): insere a linha, espera (poll a cada 200ms) até `status` virar `done`/`failed`, com teto de espera generoso mas limitado (ex: 45s) — nunca trava pra sempre, respeitando "nunca travar".
 - `textSearch()` e `geocodeLocation()` (ambos em `collect-leads/index.ts`) passam a enfileirar e esperar em vez de chamar `fetch` diretamente.
-- `resolvePhotoUrl()` (em `_shared/place-photo.ts`) recebe a mesma troca internamente — sua assinatura e retorno não mudam, então `collect-leads` **e** `resolve-lead-photos` (o outro chamador desse helper) ganham o benefício automaticamente, sem precisar editar `resolve-lead-photos/index.ts`.
 - **O retry manual adicionado hoje de manhã em `textSearch()` é removido** — o trabalhador passa a ser o dono único dessa lógica. Isso é uma substituição deliberada pela infraestrutura melhor, registrada aqui para não parecer uma regressão silenciosa.
 - `run-radar-scans/index.ts`: **zero mudanças** — continua chamando `collect-leads` por HTTP exatamente como hoje.
+
+**Nota sobre fotos (`resolvePhotoUrl` em `_shared/place-photo.ts`) — FORA do escopo da Fase 1**: diferente de busca e geocoding (JSON de ida e volta), resolver uma foto baixa bytes de imagem do Google e faz upload pro Supabase Storage — não cabe no formato genérico `payload/result jsonb` sem meter bytes binários numa coluna jsonb (caro, arriscado pra fotos maiores) ou reestruturar o worker pra também saber fazer upload de Storage. Além disso, foto já é resolvida sob demanda hoje (uma de cada vez, no momento em que o usuário aceita um lead — não em rajada durante a busca), então não é onde o 403 intermitente de hoje aconteceu. Mantido fora da fila por enquanto; pode entrar numa fase futura se rajadas de foto se mostrarem um problema real.
 
 ## Tratamento de erro
 
