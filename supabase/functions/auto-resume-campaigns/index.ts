@@ -123,13 +123,31 @@ Deno.serve(async (req) => {
   // ── TRIGGER: next_batch — retoma campanhas com next_batch_at chegando ────────
   if (triggerType === 'next_batch') {
     const now = new Date().toISOString()
-    const { data: nextBatchCampaigns } = await supabase
+    // Fase de resiliência multi-tenant (2026-09-03): ordena por justiça entre
+    // orgs (round-robin — a campanha mais antiga pendente de CADA org entra
+    // antes da segunda mais antiga de qualquer org) em vez da ordem default
+    // do banco, que podia deixar uma org com muitas campanhas due no mesmo
+    // minuto ocupar as 20 vagas do tick inteiro.
+    const { data: nextBatchCampaigns } = await supabase.rpc('get_due_campaign_batches_fair', { p_limit: 20 })
+
+    // Alerta de backlog — via logError (platform_error_log), exibido ao vivo
+    // no painel /admin/sistema. Sentry está com SENTRY_DSN vazio em
+    // produção — reportToSentry seria um no-op silencioso.
+    const CAMPAIGN_BACKLOG_ALERT_THRESHOLD = 100
+    const { count: campaignsDue } = await supabase
       .from('campaigns')
-      .select('id, channel, next_batch_step_id')
+      .select('id', { count: 'exact', head: true })
       .eq('status', 'enviando')
       .not('next_batch_at', 'is', null)
       .lte('next_batch_at', now)
-      .limit(20)
+    if ((campaignsDue ?? 0) > CAMPAIGN_BACKLOG_ALERT_THRESHOLD) {
+      await logError(supabase, {
+        functionName: 'auto-resume-campaigns',
+        error: new Error(`backlog de campanhas vencidas (${campaignsDue} > ${CAMPAIGN_BACKLOG_ALERT_THRESHOLD})`),
+        context: { campaignsDue, threshold: CAMPAIGN_BACKLOG_ALERT_THRESHOLD },
+        severity: 'warning',
+      })
+    }
 
     const nextResults: { id: string; dispatched: boolean }[] = []
     for (const campaign of nextBatchCampaigns ?? []) {
