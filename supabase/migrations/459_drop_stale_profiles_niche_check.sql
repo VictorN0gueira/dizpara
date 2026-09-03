@@ -1,0 +1,24 @@
+-- Migration 459 — Remove CHECK constraint obsoleta em profiles.niche
+--
+-- Bug real achado na verificação ao vivo da Frente B (especialidade múltipla
+-- + segmento Desenvolvedor/Tecnologia): update_org_business_context (migration
+-- 457, espelha o segmento em profiles.niche) falhava com 400/23514
+-- "new row for relation "profiles" violates check constraint
+-- "profiles_niche_check"" pra QUALQUER segmento que não fosse um dos 12
+-- originais (contador, advogado, dentista, consultor, medico, psicologo,
+-- imobiliaria, agencia, escola, nutricionista, arquiteto, personal).
+--
+-- Essa constraint é anterior à taxonomia compartilhada
+-- (src/shared/data/businessSegments.ts / _shared/business-segments.ts) e
+-- nunca foi atualizada quando a Frente 1 (2026-09-02, migration 457) já
+-- tinha adicionado 6 segmentos novos + "outro" — ou seja, esse bug já
+-- existia silenciosamente em produção desde o primeiro deploy de hoje,
+-- só nunca tinha sido exercitado porque nenhum teste anterior salvou um dos
+-- segmentos novos através do fluxo completo que espelha pra profiles.niche.
+--
+-- A taxonomia de segmentos agora vive só em código (os dois arquivos acima,
+-- mirrorados) — duplicar a lista numa CHECK constraint do banco é exatamente
+-- o tipo de fonte-dupla-da-verdade que causa esse tipo de bug toda vez que a
+-- taxonomia cresce. Solução: remover a constraint, não atualizá-la — ela não
+-- deveria existir mais.
+alter table public.profiles drop constraint if exists profiles_niche_check;
