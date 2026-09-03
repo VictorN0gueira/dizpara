@@ -958,6 +958,19 @@ Deno.serve(async (req) => {
       lookup.fromCache ? cacheHitsUsed++ : apiCallsUsed++
       if (lookup.apiError) anyApiError = true
 
+      // Circuit breaker (achado da revisão de qualidade da Task 4 da fila de
+      // resiliência multi-tenant): enqueueAndWait espera até 45s antes de
+      // desistir de uma linha — se a fila já falhou uma vez nesta mesma
+      // requisição, é bem provável que seja uma degradação sistêmica
+      // (worker parado, cron do heartbeat quebrado — já aconteceu de verdade
+      // neste projeto com Vault de outro cron), não um Google flakiness
+      // pontual. Sem isso, o pior caso de uma busca com apiCap=30 passaria
+      // de ~90s pra até ~22 minutos, arriscando estourar timeout de proxy
+      // (Cloudflare/nginx) antes do JSON de resposta sair. Para aqui e
+      // devolve o que já foi encontrado, com google_api_degraded=true
+      // avisando o usuário em vez de travar a requisição inteira.
+      if (anyApiError) break
+
       // Cross-query dedup
       const unseen = lookup.places.filter(p => !seenPlaceIds.has(p.place_id))
       unseen.forEach(p => seenPlaceIds.add(p.place_id))
