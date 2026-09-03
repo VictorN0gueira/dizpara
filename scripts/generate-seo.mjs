@@ -17,12 +17,12 @@
 // nginx.conf já serve isso de graça via `try_files $uri $uri/ /index.html`
 // — sem precisar de nenhuma mudança de infra.
 //
-// Limitação conhecida: só cobre os posts ESTÁTICOS (array `posts` de
-// Blog.tsx, replicado abaixo — ver comentário de sync). Posts publicados
-// via banco (blog_posts, fetchPostsFromDB) não geram snapshot próprio nem
-// entram no sitemap ainda — ficam servidos pelo index.html genérico até
-// esse fluxo dinâmico ganhar o mesmo tratamento (achado registrado, fora
-// do escopo desta rodada).
+// Os posts do blog vêm direto do banco (blog_posts) via fetchPublishedPosts()
+// abaixo — mesma fonte que o frontend usa (src/features/legal/Blog.tsx). Até
+// a Task 4 do CMS de blog (2026-09-03) este script tinha um array `BLOG_POSTS`
+// hardcoded e duplicado à mão do array estático que existia em Blog.tsx; os
+// dois foram removidos juntos (achado registrado: posts só no banco não
+// geravam snapshot nem entravam no sitemap — corrigido aqui).
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
