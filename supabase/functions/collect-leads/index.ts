@@ -3,6 +3,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { resolvePhotoUrl } from '../_shared/place-photo.ts'
 import { logError } from '../_shared/log-error.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
+import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
 import {
   CACHE_TTL_DAYS,
   TRIGRAM_QUERY_THRESHOLD,
@@ -151,59 +152,35 @@ interface PlaceNew {
   photos?: { name: string }[]
 }
 
-const PLACES_NEW_FIELD_MASK = [
-  'nextPageToken',
-  'places.id', 'places.displayName', 'places.formattedAddress', 'places.addressComponents',
-  'places.nationalPhoneNumber', 'places.internationalPhoneNumber', 'places.websiteUri',
-  'places.rating', 'places.userRatingCount', 'places.types', 'places.businessStatus', 'places.photos',
-].join(',')
-
-// Achado real em produção (2026-09-02): a Places API (New) devolve, de forma
-// intermitente (~5% das chamadas em rajada, medido ao vivo repetindo a MESMA
-// chamada 20x sem pausa), um 403 PERMISSION_DENIED genérico que não é um
-// bloqueio real — a mesma chamada, repetida segundos depois, funciona
-// normalmente (comportamento consistente com um limite de rajada/QPS baixo
-// no projeto do Google Cloud, não cota diária esgotada nem chave inválida).
-// Sem retry, uma única falha transitória fazia textSearch() desistir da
-// região inteira e a busca reportar "0 leads encontrados" pro usuário —
-// indistinguível de uma busca legitimamente vazia. Cada busca do usuário
-// dispara várias chamadas em sequência rápida (expansão automática de
-// região + paginação), o que aumenta bastante a chance de pegar essa janela.
-async function textSearch(searchQuery: string, mapsKey: string): Promise<{ places: PlaceFull[]; hadPersistentError: boolean }> {
+// Fase 1 da fila de resiliência multi-tenant (2026-09-02): textSearch() não
+// fala mais com o Google direto — enfileira o pedido e espera o trabalhador
+// (process-google-api-queue) processar, que já ritma e retenta. Ver
+// docs/superpowers/specs/2026-09-02-google-api-queue-design.md.
+async function textSearch(
+  searchQuery: string,
+  orgId: string,
+  // deno-lint-ignore no-explicit-any
+  svcClient: any,
+): Promise<{ places: PlaceFull[]; hadPersistentError: boolean }> {
   const places: PlaceFull[] = []
   let pageToken: string | undefined
   let hadPersistentError = false
 
   for (let page = 0; page < 3; page++) {
-    let json: { places?: PlaceNew[]; nextPageToken?: string; error?: unknown } | undefined
-    let ok = false
+    const { ok, result, error } = await enqueueAndWait<{ places?: PlaceNew[]; nextPageToken?: string }>(
+      'search_text',
+      { searchQuery, pageToken },
+      orgId,
+      svcClient,
+    )
 
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': mapsKey,
-          'X-Goog-FieldMask': PLACES_NEW_FIELD_MASK,
-        },
-        body: JSON.stringify({
-          textQuery: searchQuery,
-          languageCode: 'pt-BR',
-          ...(pageToken ? { pageToken } : {}),
-        }),
-      })
-      json = await res.json() as { places?: PlaceNew[]; nextPageToken?: string; error?: unknown }
-      if (res.ok && !json.error) { ok = true; break }
-      console.warn(`[collect-leads] Places API (New) searchText falhou (tentativa ${attempt}/3):`, JSON.stringify(json.error ?? { status: res.status }))
-      if (attempt < 3) await new Promise(r => setTimeout(r, 400 * attempt))
-    }
-
-    if (!ok) {
+    if (!ok || !result) {
+      console.warn('[collect-leads] search_text falhou na fila:', error)
       hadPersistentError = true
       break
     }
 
-    for (const p of json!.places ?? []) {
+    for (const p of result.places ?? []) {
       const { city, state } = extractCityState(mapAddressComponentsNew(p.addressComponents), p.formattedAddress)
       // "BUSINESS_STATUS_UNSPECIFIED" é o default do Google quando não sabe — trata
       // como ausente (undefined), não como um status confirmado, mesma semântica que
@@ -227,7 +204,7 @@ async function textSearch(searchQuery: string, mapsKey: string): Promise<{ place
       })
     }
 
-    pageToken = json!.nextPageToken
+    pageToken = result.nextPageToken
     if (!pageToken) break
   }
   return { places, hadPersistentError }
@@ -290,7 +267,7 @@ const LARGE_CITIES = new Set([
 // já pagamos essa exata string há 6 meses.
 async function geocodeLocation(
   location: string,
-  mapsKey: string,
+  orgId: string,
   // deno-lint-ignore no-explicit-any
   svcClient: any,
 ): Promise<GeoInfo | null> {
@@ -306,18 +283,15 @@ async function geocodeLocation(
     return { city: cached.city, state: cached.state, stateShort: cached.state_short, isLargeCity: cached.is_large_city }
   }
 
+  const { ok, result } = await enqueueAndWait<{
+    status: string
+    results?: Array<{ address_components: Array<{ long_name: string; short_name: string; types: string[] }> }>
+  }>('geocode', { location }, orgId, svcClient)
+
+  if (!ok || !result || result.status !== 'OK' || !result.results?.length) return null
+
   try {
-    const url = new URL('https://maps.googleapis.com/maps/api/geocode/json')
-    url.searchParams.set('address', `${location}, Brasil`)
-    url.searchParams.set('key', mapsKey)
-    url.searchParams.set('language', 'pt-BR')
-    url.searchParams.set('region', 'BR')
-
-    const res = await fetch(url)
-    const data = await res.json()
-    if (data.status !== 'OK' || !data.results?.length) return null
-
-    const comps = data.results[0].address_components as Array<{ long_name: string; short_name: string; types: string[] }>
+    const comps = result.results[0].address_components
     const cityComp = comps.find(c => c.types.includes('locality') || c.types.includes('administrative_area_level_2'))
     const stateComp = comps.find(c => c.types.includes('administrative_area_level_1'))
 
@@ -384,7 +358,6 @@ async function getPlacesWithCache(
   orgId: string,
   // deno-lint-ignore no-explicit-any
   svcClient: any,
-  mapsKey: string,
 ): Promise<PlaceLookupResult> {
   const hash = await sha256hex(`${queryText.toLowerCase().trim()}|${(locationText ?? '').toLowerCase().trim()}`)
   // Capturado no estágio 3 (se calculado com sucesso) e reaproveitado no
@@ -464,9 +437,10 @@ async function getPlacesWithCache(
     }
   }
 
-  // 4/4 — Chamada real. textSearch() já tenta de novo internamente antes de
-  // desistir — hadPersistentError só é true se TODAS as tentativas falharem.
-  const { places, hadPersistentError } = await textSearch(searchQuery, mapsKey)
+  // 4/4 — Chamada real. A fila (process-google-api-queue) já tenta de novo
+  // internamente antes de desistir — hadPersistentError só é true se ela
+  // esgotar as tentativas.
+  const { places, hadPersistentError } = await textSearch(searchQuery, orgId, svcClient)
 
   if (places.length > 0) {
     // Fase 14 da auditoria (achado 14.A): guarda o objeto JÁ COMPLETO (a
@@ -924,7 +898,7 @@ Deno.serve(async (req) => {
 
     // Geocode só vale para busca single (alimenta a expansão por zona)
     const geoPromise = (!isMulti && body.location)
-      ? geocodeLocation(body.location, mapsKey, serviceClient)
+      ? geocodeLocation(body.location, profile.org_id, serviceClient)
       : Promise.resolve(null)
 
     // Entradas iniciais — produto cartesiano nichos × cidades
@@ -978,7 +952,7 @@ Deno.serve(async (req) => {
       const entry = allEntries[i]
       const lookup = await getPlacesWithCache(
         entry.searchQ, entry.queryText, entry.locText,
-        profile.org_id, serviceClient, mapsKey,
+        profile.org_id, serviceClient,
       )
 
       lookup.fromCache ? cacheHitsUsed++ : apiCallsUsed++
