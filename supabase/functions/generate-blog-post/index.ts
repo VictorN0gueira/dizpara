@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { requireAdmin, AdminAuthError } from '../_shared/admin-auth.ts'
+import { requireAdmin, AdminAuthError, jsonResponse, corsHeaders } from '../_shared/admin-auth.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
+import { resolveBlogUsageSite } from '../_shared/blog-usage-site.ts'
 
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -11,7 +12,7 @@ const MAX_PUBLISHED = 8
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*' } })
+    return new Response('ok', { headers: corsHeaders(req) })
   }
 
   const body = await req.json().catch(() => ({})) as { auto?: boolean; mode?: string; topic?: string; notes?: string }
@@ -23,14 +24,10 @@ Deno.serve(async (req) => {
     } catch (e) {
       const status = e instanceof AdminAuthError ? e.status : 500
       const message = e instanceof AdminAuthError ? e.message : 'Erro de autenticação'
-      return new Response(JSON.stringify({ error: message }), {
-        status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-      })
+      return jsonResponse({ error: message }, status, req)
     }
     if (!body.topic?.trim()) {
-      return new Response(JSON.stringify({ error: 'Tema obrigatório' }), {
-        status: 400, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-      })
+      return jsonResponse({ error: 'Tema obrigatório' }, 400, req)
     }
   } else {
     // Apenas chamadas internas (pg_cron ou admin) — rejeita chamadas externas não autorizadas.
@@ -141,7 +138,7 @@ Regras obrigatórias:
     const aiResult = await res.json()
     await logAiUsage(supabase, {
       orgId: null,
-      usageSite: isManualMode ? 'generate_blog_post_manual' : 'generate_blog_post',
+      usageSite: resolveBlogUsageSite(isManualMode),
       provider: 'openai',
       model: 'gpt-4o',
       inputTokens: aiResult.usage?.input_tokens,
@@ -224,10 +221,7 @@ Regras obrigatórias:
       // Modo manual não grava — devolve o post gerado pro admin revisar/editar
       // no formulário antes de decidir salvar. Evita rascunho fantasma se o
       // admin gerar de novo por não ter gostado do resultado.
-      return new Response(
-        JSON.stringify({ ok: true, post }),
-        { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }
-      )
+      return jsonResponse({ ok: true, post }, 200, req)
     }
 
     const { error: insertError } = await supabase

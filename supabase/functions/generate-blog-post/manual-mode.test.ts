@@ -1,16 +1,13 @@
+// index.ts roda Deno.serve() no top-level (exige --allow-net, fora do comando
+// padrão de suíte do projeto), então importamos a função pura direto de
+// _shared/blog-usage-site.ts em vez do módulo inteiro da Edge Function.
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-
-// Testa só a lógica pura de decisão de modo/usage_site — sem chamar rede de
-// verdade (a function inteira depende de fetch pra OpenAI, fora do escopo
-// de um teste unitário rápido).
-function resolveUsageSite(isManualMode: boolean): string {
-  return isManualMode ? 'generate_blog_post_manual' : 'generate_blog_post'
-}
+import { resolveBlogUsageSite } from '../_shared/blog-usage-site.ts'
 
 Deno.test('generate-blog-post manual mode - usage_site correto pro modo manual', () => {
-  assertEquals(resolveUsageSite(true), 'generate_blog_post_manual')
+  assertEquals(resolveBlogUsageSite(true), 'generate_blog_post_manual')
 })
 
 Deno.test('generate-blog-post manual mode - usage_site correto pro modo cron', () => {
-  assertEquals(resolveUsageSite(false), 'generate_blog_post')
+  assertEquals(resolveBlogUsageSite(false), 'generate_blog_post')
 })
