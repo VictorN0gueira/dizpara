@@ -76,7 +76,7 @@ export function BlogPostView({ post, showBackLink = true, showCta = true }: {
         <div className="max-w-2xl mx-auto px-4 sm:px-6">
           <div
             className="prose-blog"
-            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(post.content) }}
+            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(post.content, { ADD_ATTR: ['target'] }) }}
           />
 
           {showCta && (

@@ -109,7 +109,7 @@ export function BlogPostEditor({ open, post, draft, onClose, onSaved }: {
 
   async function submit() {
     const content = editor?.getHTML() ?? ''
-    if (!title.trim() || !category.trim() || !excerpt.trim() || !content || content === '<p></p>') {
+    if (!title.trim() || !category.trim() || !excerpt.trim() || !content || (editor?.isEmpty ?? true)) {
       toast.error('Título, categoria, excerto e conteúdo são obrigatórios')
       return
     }
