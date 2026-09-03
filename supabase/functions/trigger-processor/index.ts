@@ -6,6 +6,7 @@ import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { assertEvoHost } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
+import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { buildAiNoteEntry } from '../_shared/ai-notes.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
 
@@ -1584,6 +1585,14 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     if (!res?.ok) return
 
     const data = await res.json()
+    await logAiUsage(supabase, {
+      orgId: lead.org_id,
+      usageSite: 'trigger_processor_ai_qualify',
+      provider: 'openai',
+      model: 'gpt-4o',
+      inputTokens: data.usage?.prompt_tokens,
+      outputTokens: data.usage?.completion_tokens,
+    })
     const raw = data.choices?.[0]?.message?.content?.trim() ?? ''
     // GPT pode ocasionalmente retornar JSON envolto em markdown (```json ... ```).
     // Tenta parse direto primeiro; se falhar, extrai o bloco JSON antes de retentar.
