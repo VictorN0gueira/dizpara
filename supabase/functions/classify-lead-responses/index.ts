@@ -157,12 +157,12 @@ Deno.serve(async (req: Request) => {
 
     const { data: orgRow } = await supabase
       .from('organizations')
-      .select('business_segment, business_segment_custom, business_subsegment, business_subsegment_custom, business_description')
+      .select('business_segment, business_segment_custom, business_subsegments, business_subsegment_custom, business_description')
       .eq('id', profile.org_id)
       .maybeSingle()
     const businessContext = buildBusinessContext(orgRow ?? {
       business_segment: null, business_segment_custom: null,
-      business_subsegment: null, business_subsegment_custom: null, business_description: null,
+      business_subsegments: null, business_subsegment_custom: null, business_description: null,
     })
 
     const guard = await requireActiveSubscription(supabase, profile.org_id)
