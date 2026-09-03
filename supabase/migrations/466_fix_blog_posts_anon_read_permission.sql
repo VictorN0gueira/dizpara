@@ -1,0 +1,25 @@
+-- Corrige achado CRITICAL descoberto na verificação ao vivo da Task 11 do
+-- plano do CMS de blog (docs/superpowers/plans/2026-09-03-admin-blog-cms-plan.md):
+-- a migration 465 criou a policy `platform_admins_manage_blog_posts`
+-- (FOR ALL USING (is_platform_admin())) em blog_posts, ao lado da policy
+-- pública pré-existente `Public read blog_posts` (FOR SELECT USING
+-- (published = true), migration 095).
+--
+-- Para um SELECT, o Postgres combina as policies PERMISSIVE aplicáveis com
+-- OR — então qualquer SELECT em blog_posts (inclusive anônimo) precisa
+-- avaliar `is_platform_admin()` como parte da expressão combinada. Como o
+-- role `anon` nunca tinha EXECUTE nessa função (só `authenticated` tinha —
+-- confirmado ao vivo via has_function_privilege), o Postgres falha a
+-- verificação de permissão na função ANTES de sequer avaliar a policy
+-- pública, e todo SELECT anônimo em blog_posts (incluindo a página pública
+-- /blog e o sitemap.xml gerado no build) passou a retornar
+-- "permission denied for function is_platform_admin" (42501) — quebrando o
+-- blog público inteiro pra visitantes não autenticados desde que a 465 foi
+-- aplicada.
+--
+-- is_platform_admin() é SECURITY DEFINER e faz só
+-- `EXISTS(SELECT 1 FROM platform_admins WHERE user_id = auth.uid())` — pra
+-- uma chamada anônima, auth.uid() é NULL e a função retorna `false` de forma
+-- limpa (sem erro), que é exatamente o comportamento desejado pela policy
+-- (anon nunca é admin). O único problema era a ausência do GRANT EXECUTE.
+GRANT EXECUTE ON FUNCTION public.is_platform_admin(uuid) TO anon;
