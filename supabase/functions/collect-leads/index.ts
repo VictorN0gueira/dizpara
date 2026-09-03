@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { resolvePhotoUrl } from '../_shared/place-photo.ts'
 import { logError } from '../_shared/log-error.ts'
+import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
 import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
 import {
@@ -417,7 +418,14 @@ async function getPlacesWithCache(
   // rate limit do provider) é tratada como miss.
   if (OPENAI_API_KEY) {
     try {
-      const [embedding] = await embedTexts('openai', OPENAI_API_KEY, [queryText])
+      const { embeddings: [embedding], promptTokens } = await embedTexts('openai', OPENAI_API_KEY, [queryText])
+      await logAiUsage(svcClient, {
+        orgId,
+        usageSite: 'places_cache_embedding',
+        provider: 'openai',
+        model: 'text-embedding-3-small',
+        inputTokens: promptTokens,
+      })
       queryEmbedding = embedding
       const { data: semMatch, error: semErr } = await svcClient.rpc('find_semantic_search_cache', {
         p_embedding: embedding,
@@ -472,7 +480,14 @@ async function getPlacesWithCache(
       // chamada de embedding lá falhou/lançou antes de atribuir). Evita pagar
       // a mesma chamada de embedding duas vezes por busca.
       try {
-        const [emb] = await embedTexts('openai', OPENAI_API_KEY, [queryText])
+        const { embeddings: [emb], promptTokens } = await embedTexts('openai', OPENAI_API_KEY, [queryText])
+        await logAiUsage(svcClient, {
+          orgId,
+          usageSite: 'places_cache_embedding',
+          provider: 'openai',
+          model: 'text-embedding-3-small',
+          inputTokens: promptTokens,
+        })
         embeddingVector = emb
       } catch (e) {
         await logError(svcClient, { functionName: 'collect-leads', error: e, orgId, context: { stage: 'embedding-store' } })

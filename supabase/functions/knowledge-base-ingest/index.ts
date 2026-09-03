@@ -198,7 +198,7 @@ Deno.serve(async (req: Request) => {
 
     let embeddings: number[][]
     try {
-      embeddings = await embedTexts(provider, apiKey as string, chunks)
+      ;({ embeddings } = await embedTexts(provider, apiKey as string, chunks))
     } catch (err) {
       if (storagePath) await supabase.storage.from(KB_FILES_BUCKET).remove([storagePath])
       await logError(supabase, { functionName: 'knowledge-base-ingest', error: err, orgId })

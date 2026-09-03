@@ -1092,7 +1092,7 @@ export async function executeKnowledgeBaseTool(
     })
     if (!apiKey) return JSON.stringify({ error: 'Credencial da base de conhecimento não encontrada' })
 
-    const [embedding] = await embedTexts(credential.provider as EmbeddingProvider, apiKey as string, [query])
+    const { embeddings: [embedding] } = await embedTexts(credential.provider as EmbeddingProvider, apiKey as string, [query])
 
     const { data: matches, error } = await supabase.rpc('match_knowledge_base_chunks', {
       p_org_id: orgId,

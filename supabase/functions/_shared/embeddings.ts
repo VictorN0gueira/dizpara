@@ -23,7 +23,12 @@ export function getEmbeddingDimension(provider: EmbeddingProvider): number {
   return OPENAI_COMPATIBLE[provider].dimension
 }
 
-async function embedOpenAiCompatible(baseUrl: string, apiKey: string, model: string, input: string[]): Promise<number[][]> {
+export interface EmbedResult {
+  embeddings: number[][]
+  promptTokens?: number
+}
+
+async function embedOpenAiCompatible(baseUrl: string, apiKey: string, model: string, input: string[]): Promise<EmbedResult> {
   const res = await fetch(`${baseUrl}/embeddings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
@@ -33,11 +38,17 @@ async function embedOpenAiCompatible(baseUrl: string, apiKey: string, model: str
     const errBody = await res.text().catch(() => '')
     throw new Error(`Embeddings error ${res.status}: ${errBody.slice(0, 300)}`)
   }
-  const data = await res.json() as { data: Array<{ embedding: number[]; index: number }> }
-  return data.data.sort((a, b) => a.index - b.index).map((d) => d.embedding)
+  const data = await res.json() as {
+    data: Array<{ embedding: number[]; index: number }>
+    usage?: { prompt_tokens?: number }
+  }
+  return {
+    embeddings: data.data.sort((a, b) => a.index - b.index).map((d) => d.embedding),
+    promptTokens: data.usage?.prompt_tokens,
+  }
 }
 
-async function embedGemini(apiKey: string, input: string[]): Promise<number[][]> {
+async function embedGemini(apiKey: string, input: string[]): Promise<EmbedResult> {
   const res = await fetch(GEMINI_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -50,10 +61,10 @@ async function embedGemini(apiKey: string, input: string[]): Promise<number[][]>
     throw new Error(`Gemini embeddings error ${res.status}: ${errBody.slice(0, 300)}`)
   }
   const data = await res.json() as { embeddings: Array<{ values: number[] }> }
-  return data.embeddings.map((e) => e.values)
+  return { embeddings: data.embeddings.map((e) => e.values) }
 }
 
-export async function embedTexts(provider: EmbeddingProvider, apiKey: string, input: string[]): Promise<number[][]> {
+export async function embedTexts(provider: EmbeddingProvider, apiKey: string, input: string[]): Promise<EmbedResult> {
   if (provider === 'gemini') return embedGemini(apiKey, input)
   const config = OPENAI_COMPATIBLE[provider]
   return embedOpenAiCompatible(config.baseUrl, apiKey, config.model, input)
