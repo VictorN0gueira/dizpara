@@ -326,9 +326,11 @@ Deno.serve(async (req: Request) => {
         .eq('status', 'pending')
         .lte('resume_at', new Date().toISOString())
       if ((pendingDue ?? 0) > FLOW_BACKLOG_ALERT_THRESHOLD) {
-        await reportToSentry(new Error(`flow-processor: backlog de execuções pendentes (${pendingDue} > ${FLOW_BACKLOG_ALERT_THRESHOLD})`), {
+        await logError(supabase, {
           functionName: 'flow-processor',
-          extra: { pendingDue, threshold: FLOW_BACKLOG_ALERT_THRESHOLD },
+          error: new Error(`backlog de execuções pendentes (${pendingDue} > ${FLOW_BACKLOG_ALERT_THRESHOLD})`),
+          context: { pendingDue, threshold: FLOW_BACKLOG_ALERT_THRESHOLD },
+          severity: 'warning',
         })
       }
 
