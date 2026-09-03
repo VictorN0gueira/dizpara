@@ -72,6 +72,7 @@ interface Trigger {
   enabled: boolean
   is_system: boolean
   run_count: number
+  scheduled_claimed_at?: string | null  // captura atômica de gatilhos agendados (migration 462)
 }
 
 interface Lead {
@@ -482,15 +483,12 @@ async function processEventTriggersSafe(
 }
 
 async function processScheduledTriggers(supabase: ReturnType<typeof createClient>) {
-  // Fase 23.5: faltava o filtro de paused_by_admin que processEventTriggers já
-  // tem (:251) — um gatilho agendado pausado pelo admin continuava disparando.
-  const { data: triggers } = await supabase
-    .from('triggers')
-    .select('*')
-    .eq('event_type', 'scheduled')
-    .eq('enabled', true)
-    .eq('paused_by_admin', false)
-    .limit(50)
+  // Fase de resiliência multi-tenant (2026-09-03): captura atômica em vez de
+  // SELECT simples — sem isso, um tick de cron que demorasse mais de 1
+  // minuto (plausível: até 50 gatilhos × 100 leads cada, com chamadas reais
+  // de WhatsApp/e-mail/IA por lead) fazia o próximo tick ler os MESMOS
+  // gatilhos ainda não marcados como disparados e executar tudo de novo.
+  const { data: triggers } = await supabase.rpc('claim_scheduled_triggers', { p_limit: 50 })
 
   if (!triggers?.length) return
 
