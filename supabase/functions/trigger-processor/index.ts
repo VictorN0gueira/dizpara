@@ -488,7 +488,11 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
   // minuto (plausível: até 50 gatilhos × 100 leads cada, com chamadas reais
   // de WhatsApp/e-mail/IA por lead) fazia o próximo tick ler os MESMOS
   // gatilhos ainda não marcados como disparados e executar tudo de novo.
-  const { data: triggers } = await supabase.rpc('claim_scheduled_triggers', { p_limit: 50 })
+  const { data: triggers, error: claimErr } = await supabase.rpc('claim_scheduled_triggers', { p_limit: 50 })
+  if (claimErr) {
+    console.error('[processScheduledTriggers] falha ao capturar gatilhos agendados:', claimErr.message)
+    return
+  }
 
   if (!triggers?.length) return
 
@@ -496,16 +500,32 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
 
   for (const trigger of triggers as Trigger[]) {
     const cond = trigger.conditions as { run_at?: string; repeat?: string; last_fired?: string }
-    if (!cond.run_at) continue
+
+    // Achado da revisão de qualidade (2026-09-03): claim_scheduled_triggers
+    // captura QUALQUER gatilho agendado elegível, não só os já devidos (o
+    // run_at fica dentro do JSONB conditions, a RPC não filtra por ele). Um
+    // gatilho capturado mas ainda não devido ficaria "reservado" até a
+    // expiração de 5 minutos da migration 462 — pra um gatilho de horário
+    // único, isso significava disparar até ~4min depois do horário
+    // configurado em vez de ~1min (granularidade do cron). Libera a captura
+    // na hora quando o gatilho não vai executar neste ciclo, pra voltar a
+    // ser capturável já no próximo tick — seguro porque isso só acontece
+    // ANTES de qualquer execução real (nenhum lead foi tocado ainda).
+    const releaseAndSkip = async () => {
+      const { error } = await supabase.from('triggers').update({ scheduled_claimed_at: null }).eq('id', trigger.id)
+      if (error) console.error(`[processScheduledTriggers] falha ao liberar claim do gatilho ${trigger.id}:`, error.message)
+    }
+
+    if (!cond.run_at) { await releaseAndSkip(); continue }
 
     const runAt = new Date(cond.run_at)
-    if (isNaN(runAt.getTime()) || runAt > now) continue
+    if (isNaN(runAt.getTime()) || runAt > now) { await releaseAndSkip(); continue }
 
     if (cond.last_fired) {
       const lastFired = new Date(cond.last_fired)
-      if (cond.repeat === 'daily' && now.getTime() - lastFired.getTime() < 23 * 60 * 60 * 1000) continue
-      if (cond.repeat === 'weekly' && now.getTime() - lastFired.getTime() < 6.5 * 24 * 60 * 60 * 1000) continue
-      if (!cond.repeat) continue
+      if (cond.repeat === 'daily' && now.getTime() - lastFired.getTime() < 23 * 60 * 60 * 1000) { await releaseAndSkip(); continue }
+      if (cond.repeat === 'weekly' && now.getTime() - lastFired.getTime() < 6.5 * 24 * 60 * 60 * 1000) { await releaseAndSkip(); continue }
+      if (!cond.repeat) { await releaseAndSkip(); continue }
     }
 
     // Fase 10.2 (ALTO): este loop varre gatilhos agendados de TODAS as orgs
