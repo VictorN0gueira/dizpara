@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logError } from '../_shared/log-error.ts'
+import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
@@ -973,6 +974,10 @@ async function transcribeAudio(sb: SupabaseClient, orgId: string, msg: EvoMessag
     form.append('file', audioBlob, `audio.${ext}`)
     form.append('model', 'whisper-1')
     form.append('language', 'pt') // português — melhora acurácia e reduz custo de inferência
+    // verbose_json traz o campo `duration` (segundos) sem custo/latência
+    // extra — necessário pra calcular o gasto real do Whisper, que cobra
+    // por minuto de áudio, não por token. Ver ai-pricing.ts.
+    form.append('response_format', 'verbose_json')
 
     const whisperRes = await fetch('https://api.openai.com/v1/audio/transcriptions', {
       method: 'POST',
@@ -987,8 +992,18 @@ async function transcribeAudio(sb: SupabaseClient, orgId: string, msg: EvoMessag
       return null
     }
 
-    const whisperJson = await whisperRes.json() as { text?: string }
+    const whisperJson = await whisperRes.json() as { text?: string; duration?: number }
     const transcript = whisperJson.text?.trim() ?? ''
+    // Duração vem em segundos (float) — custo é proporcional ao segundo,
+    // nunca arredondado pra minuto cheio (a maioria dos áudios reais dura
+    // segundos, não minutos — arredondar pra cima infla o custo real).
+    await logAiUsage(sb, {
+      orgId,
+      usageSite: 'whatsapp_audio_transcription',
+      provider: 'openai',
+      model: 'whisper-1',
+      audioSeconds: whisperJson.duration,
+    })
     console.log(`[transcribe] áudio transcrito (${transcript.length} chars): "${transcript.slice(0, 80)}"`)
     return transcript || null
   } catch (err) {
