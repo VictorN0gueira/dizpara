@@ -2,7 +2,7 @@ import type { Icon } from '@phosphor-icons/react'
 import {
   Calculator, Scales, Stethoscope, Briefcase, Heart, Brain, House, Megaphone,
   GraduationCap, ForkKnife, Ruler, Barbell, Sparkle, PawPrint, HardHat,
-  ShieldCheck, ShoppingBag, Confetti, PencilSimple,
+  ShieldCheck, ShoppingBag, Confetti, PencilSimple, Code,
 } from '@phosphor-icons/react'
 
 export const BUSINESS_SEGMENT_ICONS: Record<string, Icon> = {
@@ -24,6 +24,7 @@ export const BUSINESS_SEGMENT_ICONS: Record<string, Icon> = {
   seguros: ShieldCheck,
   ecommerce: ShoppingBag,
   eventos: Confetti,
+  desenvolvedor: Code,
   outro: PencilSimple,
 }
 

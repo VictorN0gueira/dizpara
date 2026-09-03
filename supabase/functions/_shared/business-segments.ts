@@ -154,5 +154,13 @@ export const BUSINESS_SEGMENTS: BusinessSegmentOption[] = [
     { key: 'decoracao', label: 'Decoração' },
     { key: 'outro', label: 'Outro' },
   ] },
+  { key: 'desenvolvedor', label: 'Desenvolvedor/Tecnologia', subOptions: [
+    { key: 'frontend', label: 'Frontend' },
+    { key: 'backend', label: 'Backend' },
+    { key: 'mobile', label: 'Mobile' },
+    { key: 'devops_infraestrutura', label: 'DevOps/Infraestrutura' },
+    { key: 'automacao_ia', label: 'Automação/IA' },
+    { key: 'outro', label: 'Outro' },
+  ] },
   { key: 'outro', label: 'Outro', subOptions: [] },
 ]
