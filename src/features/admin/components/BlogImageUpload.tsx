@@ -15,7 +15,8 @@ export async function uploadBlogImage(file: File): Promise<string> {
   if (!ALLOWED_TYPES.includes(file.type)) {
     throw new Error('Formato não suportado. Use JPEG, PNG, GIF ou WebP.')
   }
-  const ext = file.name.split('.').pop() ?? 'jpg'
+  const nameParts = file.name.split('.')
+  const ext = nameParts.length > 1 ? nameParts.pop() : 'jpg'
   const path = `${crypto.randomUUID()}.${ext}`
   const { error: uploadErr } = await supabase.storage
     .from('blog-media')
