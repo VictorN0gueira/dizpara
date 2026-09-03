@@ -26,6 +26,7 @@ import {
   ChatsCircle,
   Pulse,
   Megaphone,
+  Newspaper,
 } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/shared/lib/supabase'
@@ -106,6 +107,7 @@ const adminGroup: NavGroup = {
     { label: 'Auditoria', href: '/admin/audit', icon: ListChecks },
     { label: 'Sistema', href: '/admin/sistema', icon: Pulse },
     { label: 'Campanhas', href: '/admin/campanhas', icon: Megaphone },
+    { label: 'Blog', href: '/admin/blog', icon: Newspaper },
   ],
 }
 

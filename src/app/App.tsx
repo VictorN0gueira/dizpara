@@ -172,6 +172,7 @@ const AdminUsersPage     = lazy(() => import('@/features/admin/AdminUsers'))
 const AdminAuditPage     = lazy(() => import('@/features/admin/AdminAudit'))
 const AdminSystemPage    = lazy(() => import('@/features/admin/AdminSystem'))
 const AdminCampaignsPage = lazy(() => import('@/features/admin/AdminCampaigns'))
+const AdminBlogPage      = lazy(() => import('@/features/admin/AdminBlog'))
 
 // Admin guard
 const RequireAdmin = lazy(() =>
@@ -304,6 +305,7 @@ export default function App() {
           <Route path="/admin/audit" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminAuditPage /></RequireAdmin></Suspense>} />
           <Route path="/admin/sistema" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminSystemPage /></RequireAdmin></Suspense>} />
           <Route path="/admin/campanhas" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminCampaignsPage /></RequireAdmin></Suspense>} />
+          <Route path="/admin/blog" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminBlogPage /></RequireAdmin></Suspense>} />
 
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
