@@ -33,6 +33,7 @@ const RATE_LIMIT_KEY = 'google-api-queue-worker'
 const RATE_LIMIT_MAX_PER_WINDOW = 5
 const RATE_LIMIT_WINDOW_SECONDS = 1
 const RATE_LIMIT_POLL_MS = 100
+const RATE_LIMIT_MAX_WAIT_MS = 5_000
 
 const PLACES_NEW_FIELD_MASK = [
   'nextPageToken',
@@ -51,13 +52,22 @@ interface QueueRow {
 
 // deno-lint-ignore no-explicit-any
 async function waitForSlot(svcClient: any): Promise<void> {
-  while (true) {
-    const { data: withinLimit } = await svcClient.rpc('check_rate_limit', {
+  const deadline = Date.now() + RATE_LIMIT_MAX_WAIT_MS
+  while (Date.now() < deadline) {
+    const { data: withinLimit, error } = await svcClient.rpc('check_rate_limit', {
       p_key: RATE_LIMIT_KEY, p_max: RATE_LIMIT_MAX_PER_WINDOW, p_window_seconds: RATE_LIMIT_WINDOW_SECONDS,
     })
+    if (error) {
+      // Se o rate limiter em si estiver indisponível, não trava a fila
+      // inteira esperando pra sempre — segue sem o ritmo global só desta
+      // vez (achado da revisão de qualidade da Task 3).
+      console.error('[process-google-api-queue] check_rate_limit falhou, seguindo sem ritmo:', error.message)
+      return
+    }
     if (withinLimit) return
     await new Promise(r => setTimeout(r, RATE_LIMIT_POLL_MS))
   }
+  console.warn('[process-google-api-queue] tempo máximo de espera do rate limit esgotado, seguindo mesmo assim')
 }
 
 // deno-lint-ignore no-explicit-any
@@ -95,8 +105,16 @@ async function callGoogle(svcClient: any, row: QueueRow): Promise<{ ok: boolean;
     url.searchParams.set('region', 'BR')
     const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     const json = await res.json()
-    if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status}` }
+    // A Geocoding API (legada) quase sempre devolve HTTP 200 mesmo em erro —
+    // o resultado real vem no campo "status" do corpo. "OK" e "ZERO_RESULTS"
+    // são respostas válidas (o chamador decide o que fazer com resultado
+    // vazio); qualquer outro status (OVER_QUERY_LIMIT, REQUEST_DENIED,
+    // INVALID_REQUEST, UNKNOWN_ERROR) é uma falha real que merece retry —
+    // sem essa checagem, esses erros eram gravados como sucesso (achado da
+    // revisão de qualidade da Task 3).
+    const okStatuses = ['OK', 'ZERO_RESULTS']
+    if (!res.ok || (json.status && !okStatuses.includes(json.status))) {
+      return { ok: false, error: json.status ? `Geocoding status: ${json.status}` : `HTTP ${res.status}` }
     }
     return { ok: true, result: json }
   } catch (e) {
@@ -110,25 +128,28 @@ async function processRow(svcClient: any, row: QueueRow): Promise<void> {
   const attempts = row.attempts + 1
 
   if (outcome.ok) {
-    await svcClient.from('google_api_request_queue').update({
+    const { error } = await svcClient.from('google_api_request_queue').update({
       status: 'done', result: outcome.result, attempts, completed_at: new Date().toISOString(),
     }).eq('id', row.id)
+    if (error) console.error(`[process-google-api-queue] falha ao gravar sucesso da linha ${row.id}:`, error.message)
     return
   }
 
   if (attempts >= row.max_attempts) {
-    await svcClient.from('google_api_request_queue').update({
+    const { error } = await svcClient.from('google_api_request_queue').update({
       status: 'failed', error: outcome.error, attempts, completed_at: new Date().toISOString(),
     }).eq('id', row.id)
+    if (error) console.error(`[process-google-api-queue] falha ao gravar falha da linha ${row.id}:`, error.message)
     return
   }
 
   // Ainda sobra tentativa — volta pra 'pending' com um atraso crescente
   // (backoff de verdade) antes de poder ser capturada de novo, em vez de
   // reentrar na fila e ser pega imediatamente no mesmo lote.
-  await svcClient.from('google_api_request_queue').update({
+  const { error } = await svcClient.from('google_api_request_queue').update({
     status: 'pending', attempts, next_attempt_at: new Date(Date.now() + backoffMs(attempts)).toISOString(),
   }).eq('id', row.id)
+  if (error) console.error(`[process-google-api-queue] falha ao reagendar retry da linha ${row.id}:`, error.message)
 }
 
 // Auto-encadeamento — mesmo padrão de scheduleNextBatch em send-whatsapp:
@@ -173,10 +194,15 @@ Deno.serve(async (req: Request) => {
     await processRow(svcClient, row)
   }
 
+  // Só conta como "pendente de verdade" o que claim_google_api_requests
+  // realmente conseguiria capturar agora — uma linha em backoff
+  // (next_attempt_at no futuro) não deveria disparar um reagendamento
+  // imediato inútil (achado da revisão de qualidade da Task 3).
   const { count } = await svcClient
     .from('google_api_request_queue')
     .select('id', { count: 'exact', head: true })
     .eq('status', 'pending')
+    .or(`next_attempt_at.is.null,next_attempt_at.lte.${new Date().toISOString()}`)
 
   if ((count ?? 0) > 0) {
     await scheduleNextRun()
