@@ -70,8 +70,19 @@ async function waitForSlot(svcClient: any): Promise<void> {
   console.warn('[process-google-api-queue] tempo máximo de espera do rate limit esgotado, seguindo mesmo assim')
 }
 
+// Achado real na verificação ao vivo do deploy (2026-09-02): a Geocoding API
+// nunca foi habilitada neste projeto do Google Cloud (erro "This API is not
+// activated on your API project") — um bug pré-existente que o código antigo
+// escondia silenciosamente (`if (data.status !== 'OK') return null`). Agora
+// que a fila detecta e reporta o erro corretamente (achado da revisão da
+// Task 3), REQUEST_DENIED/INVALID_REQUEST são condições PERMANENTES — a
+// mesma chamada nunca vai ter sucesso só de tentar de novo, então retentar
+// só desperdiça ~7-10s de backoff por chamada até esgotar as tentativas.
+// OVER_QUERY_LIMIT/UNKNOWN_ERROR continuam retentáveis (podem mudar sozinhos).
+const NON_RETRYABLE_GEOCODE_STATUSES = ['REQUEST_DENIED', 'INVALID_REQUEST']
+
 // deno-lint-ignore no-explicit-any
-async function callGoogle(svcClient: any, row: QueueRow): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+async function callGoogle(svcClient: any, row: QueueRow): Promise<{ ok: boolean; result?: unknown; error?: string; retryable?: boolean }> {
   await waitForSlot(svcClient)
   try {
     if (row.request_type === 'search_text') {
@@ -115,7 +126,8 @@ async function callGoogle(svcClient: any, row: QueueRow): Promise<{ ok: boolean;
     const okStatuses = ['OK', 'ZERO_RESULTS']
     const status = typeof json.status === 'string' ? json.status : null
     if (!res.ok || !status || !okStatuses.includes(status)) {
-      return { ok: false, error: status ? `Geocoding status: ${status}` : `HTTP ${res.status}` }
+      const retryable = !!status && !NON_RETRYABLE_GEOCODE_STATUSES.includes(status)
+      return { ok: false, retryable, error: status ? `Geocoding status: ${status}` : `HTTP ${res.status}` }
     }
     return { ok: true, result: json }
   } catch (e) {
@@ -136,7 +148,10 @@ async function processRow(svcClient: any, row: QueueRow): Promise<void> {
     return
   }
 
-  if (attempts >= row.max_attempts) {
+  // outcome.retryable === false marca uma falha PERMANENTE (ex: Geocoding API
+  // não habilitada no projeto) — tentar de novo nunca muda o resultado, então
+  // falha direto em vez de gastar as tentativas restantes com backoff inútil.
+  if (attempts >= row.max_attempts || outcome.retryable === false) {
     const { error } = await svcClient.from('google_api_request_queue').update({
       status: 'failed', error: outcome.error, attempts, completed_at: new Date().toISOString(),
     }).eq('id', row.id)
