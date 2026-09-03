@@ -315,6 +315,23 @@ Deno.serve(async (req: Request) => {
         console.warn(`[flow-processor] reaper: ${reaped.length} run(s) travado(s) em 'running' marcado(s) como erro`)
       }
 
+      // Fase de resiliência multi-tenant (2026-09-03): alerta de backlog —
+      // mesmo padrão já usado no Radar (run-radar-scans/index.ts). Nunca
+      // bloqueia o processamento normal, só avisa quando o volume pendente
+      // está crescendo mais rápido do que o sistema consegue processar.
+      const FLOW_BACKLOG_ALERT_THRESHOLD = 200
+      const { count: pendingDue } = await supabase
+        .from('flow_automation_runs')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'pending')
+        .lte('resume_at', new Date().toISOString())
+      if ((pendingDue ?? 0) > FLOW_BACKLOG_ALERT_THRESHOLD) {
+        await reportToSentry(new Error(`flow-processor: backlog de execuções pendentes (${pendingDue} > ${FLOW_BACKLOG_ALERT_THRESHOLD})`), {
+          functionName: 'flow-processor',
+          extra: { pendingDue, threshold: FLOW_BACKLOG_ALERT_THRESHOLD },
+        })
+      }
+
       // Fase 10.3 (ALTO): claim atômico (FOR UPDATE SKIP LOCKED, migration 391)
       // em vez de um SELECT simples — sem isso, um lote lento (>1min de
       // chamadas reais de WhatsApp/IA) fazia a próxima invocação do cron
