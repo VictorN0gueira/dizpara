@@ -18,6 +18,7 @@ export default function AdminBlog() {
   const [creatingDraft, setCreatingDraft] = useState<GeneratedDraft | null>(null)
   const [showEditor, setShowEditor] = useState(false)
   const [showGenerate, setShowGenerate] = useState(false)
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
 
   const { data: posts = [], isLoading } = useQuery<DbBlogPost[]>({
     queryKey: ['admin-blog-posts'],
@@ -40,17 +41,29 @@ export default function AdminBlog() {
   }
 
   async function togglePublished(post: DbBlogPost) {
-    const { error } = await supabase.from('blog_posts').update({ published: !post.published }).eq('id', post.id)
-    if (error) { toast.error(error.message); return }
-    toast.success(post.published ? 'Post despublicado' : 'Post republicado')
-    invalidate()
+    if (pendingIds.has(post.id)) return
+    setPendingIds(prev => new Set(prev).add(post.id))
+    try {
+      const { error } = await supabase.from('blog_posts').update({ published: !post.published }).eq('id', post.id)
+      if (error) { toast.error(error.message); return }
+      toast.success(post.published ? 'Post despublicado' : 'Post republicado')
+      invalidate()
+    } finally {
+      setPendingIds(prev => { const next = new Set(prev); next.delete(post.id); return next })
+    }
   }
 
   async function deletePost(post: DbBlogPost) {
-    const { error } = await supabase.from('blog_posts').delete().eq('id', post.id)
-    if (error) { toast.error(error.message); return }
-    toast.success('Post excluído permanentemente')
-    invalidate()
+    if (pendingIds.has(post.id)) return
+    setPendingIds(prev => new Set(prev).add(post.id))
+    try {
+      const { error } = await supabase.from('blog_posts').delete().eq('id', post.id)
+      if (error) { toast.error(error.message); return }
+      toast.success('Post excluído permanentemente')
+      invalidate()
+    } finally {
+      setPendingIds(prev => { const next = new Set(prev); next.delete(post.id); return next })
+    }
   }
 
   function openNew() {
@@ -117,14 +130,14 @@ export default function AdminBlog() {
                   </p>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  <Button size="sm" variant="ghost" onClick={() => togglePublished(post)} title={post.published ? 'Despublicar' : 'Republicar'}>
+                  <Button size="sm" variant="ghost" disabled={pendingIds.has(post.id)} onClick={() => togglePublished(post)} title={post.published ? 'Despublicar' : 'Republicar'}>
                     {post.published ? <EyeSlash size={12} /> : <Eye size={12} />}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => openEdit(post)} title="Editar post">
                     <PencilSimple size={12} />
                   </Button>
                   <Button
-                    size="sm" variant="outline"
+                    size="sm" variant="outline" disabled={pendingIds.has(post.id)}
                     onClick={() => confirm({
                       title: 'Excluir permanentemente?',
                       description: `"${post.title}" será apagado do banco de dados — não pode ser desfeito. Pra só tirar do ar mantendo o histórico, use "Despublicar".`,
