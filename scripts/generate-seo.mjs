@@ -47,28 +47,52 @@ const STATIC_ROUTES = [
   { path: '/lgpd', priority: '0.4', changefreq: 'yearly' },
 ]
 
-// Metadados de SEO dos posts estáticos — manter em sync com o array
-// `posts` de src/features/legal/Blog.tsx (slug/title/excerpt/date/category).
-const BLOG_POSTS = [
-  { slug: 'como-capturar-leads-google-maps', title: 'Como capturar leads qualificados do Google Maps em menos de 5 minutos', excerpt: 'Descubra como usar o DizPara para extrair centenas de empresas segmentadas por nicho e cidade, com e-mail, telefone e site, diretamente do Google Maps.', date: '2026-05-12' },
-  { slug: 'roi-email-marketing-pme', title: 'ROI de e-mail marketing para PMEs: como medir e melhorar seus resultados', excerpt: 'Entenda como calcular o retorno das suas campanhas de e-mail e quais métricas realmente importam para pequenas e médias empresas.', date: '2026-05-15' },
-  { slug: 'whatsapp-business-prospeccao', title: 'WhatsApp Business para prospecção: guia completo para times de vendas', excerpt: 'Como usar o WhatsApp de forma profissional e escalável para prospectar novos clientes sem parecer spam.', date: '2026-05-20' },
-  { slug: 'segmentacao-leads-por-nicho', title: 'Segmentação de leads por nicho: como aumentar sua taxa de conversão', excerpt: 'Aprenda a segmentar sua base de leads por nicho de mercado para campanhas mais certeiras e conversões maiores.', date: '2026-05-25' },
-  { slug: 'lgpd-disparos-email', title: 'LGPD e disparo de e-mails: o que toda empresa precisa saber', excerpt: 'Guia prático de conformidade com a LGPD para quem faz disparo de e-mail e WhatsApp em prospecção B2B.', date: '2026-06-01' },
-  { slug: 'automacao-prospeccao-digital', title: 'Automação de prospecção digital: como escalar sem perder personalização', excerpt: 'Estratégias para automatizar sua prospecção B2B mantendo mensagens personalizadas e taxas de resposta altas.', date: '2026-06-10' },
-]
+// Posts do blog vêm do banco (blog_posts) — busca via REST público no
+// momento do build, mesma URL que o frontend usa. Antes disso era um array
+// hardcoded duplicado à mão do array de Blog.tsx, que já foi removido
+// (achado registrado: posts só no banco não geravam snapshot nem entravam
+// no sitemap — corrigido aqui).
+async function fetchPublishedPosts() {
+  const supabaseUrl = process.env.VITE_SUPABASE_URL
+  const anonKey = process.env.VITE_SUPABASE_ANON_KEY
+  if (!supabaseUrl || !anonKey) {
+    console.warn('[generate-seo] VITE_SUPABASE_URL/VITE_SUPABASE_ANON_KEY ausentes — sitemap/snapshots de blog ficam vazios')
+    return []
+  }
+  const url = `${supabaseUrl}/rest/v1/blog_posts?published=eq.true&order=date.desc&select=slug,title,excerpt,date,cover_image_url`
+  try {
+    const res = await fetch(url, {
+      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+    })
+    if (!res.ok) {
+      console.warn(`[generate-seo] fetch de blog_posts falhou (${res.status}) — sitemap/snapshots de blog ficam vazios`)
+      return []
+    }
+    const rows = await res.json()
+    return rows.map(r => ({
+      slug: r.slug,
+      title: r.title,
+      excerpt: r.excerpt,
+      date: r.date,
+      image: r.cover_image_url || undefined,
+    }))
+  } catch (e) {
+    console.warn('[generate-seo] erro ao buscar blog_posts:', e instanceof Error ? e.message : String(e))
+    return []
+  }
+}
 
 function escapeXml(s) {
   return s.replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]))
 }
 
-function buildSitemap() {
+function buildSitemap(blogPosts) {
   const urls = [
     ...STATIC_ROUTES.map(r => ({ loc: `${SITE}${r.path}`, priority: r.priority, changefreq: r.changefreq })),
     // Barra final: cada post vira um diretório real em dist/blog/<slug>/
     // (writePage abaixo) — sem a barra, o nginx emite um redirect antes de
     // servir 200 (achado SEO: cadeia de redirect http:// atrás do Cloudflare).
-    ...BLOG_POSTS.map(p => ({ loc: `${SITE}/blog/${p.slug}/`, priority: '0.8', changefreq: 'monthly' })),
+    ...blogPosts.map(p => ({ loc: `${SITE}/blog/${p.slug}/`, priority: '0.8', changefreq: 'monthly' })),
   ]
   const body = urls.map(u => `  <url>
     <loc>${escapeXml(u.loc)}</loc>
@@ -108,21 +132,23 @@ function writePage(relPath, html) {
   writeFileSync(join(dir, 'index.html'), html)
 }
 
-function main() {
+async function main() {
   const baseHtml = readFileSync(join(DIST, 'index.html'), 'utf-8')
+  const blogPosts = await fetchPublishedPosts()
 
-  for (const post of BLOG_POSTS) {
+  for (const post of blogPosts) {
     const html = replaceMeta(baseHtml, {
       title: `${post.title} — Blog DizPara`,
       description: post.excerpt,
       path: `/blog/${post.slug}/`,
+      image: post.image,
     })
     writePage(join('blog', post.slug), html)
   }
 
-  writeFileSync(join(DIST, 'sitemap.xml'), buildSitemap())
+  writeFileSync(join(DIST, 'sitemap.xml'), buildSitemap(blogPosts))
 
-  console.log(`[generate-seo] ${BLOG_POSTS.length} snapshots de post + sitemap.xml (${STATIC_ROUTES.length + BLOG_POSTS.length} URLs) gerados.`)
+  console.log(`[generate-seo] ${blogPosts.length} snapshots de post + sitemap.xml (${STATIC_ROUTES.length + blogPosts.length} URLs) gerados.`)
 }
 
 main()
