@@ -49,6 +49,29 @@ export function backoffMs(attempts: number): number {
   return Math.min(500 * 2 ** (attempts - 1), 5_000)
 }
 
+// Achado real na verificação ao vivo do deploy (2026-09-02): sem isso, uma
+// busca nova ficava esperando o heartbeat de pg_cron (até 60s) notar a linha
+// recém-enfileirada — uma busca de UMA região demorou 46s de ponta a ponta
+// mesmo com o Google respondendo instantaneamente. O heartbeat continua
+// existindo como rede de segurança (cobre o caso desta chamada falhar), mas
+// o caminho normal agora acorda o trabalhador na hora, sem esperar passivamente.
+async function wakeWorker(): Promise<void> {
+  const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
+  const token = Deno.env.get('INTERNAL_FUNCTION_TOKEN')
+  if (!url || !token) return
+  try {
+    const res = await fetch(`${url}/functions/v1/process-google-api-queue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Token': token },
+      body: '{}',
+      signal: AbortSignal.timeout(3_000),
+    })
+    res.body?.cancel().catch(() => {})
+  } catch {
+    // Sem problema — o heartbeat de 1 min ainda cobre este pedido.
+  }
+}
+
 // deno-lint-ignore no-explicit-any
 export async function enqueueAndWait<T>(
   requestType: GoogleApiRequestType,
@@ -66,6 +89,11 @@ export async function enqueueAndWait<T>(
   if (insertErr || !inserted?.id) {
     return { ok: false, result: null, error: insertErr?.message ?? 'Falha ao enfileirar pedido' }
   }
+
+  // Não aguardado de propósito — o loop de poll abaixo mantém o isolate vivo
+  // por até MAX_WAIT_MS de qualquer forma, tempo de sobra pra essa chamada
+  // terminar em paralelo sem atrasar o início do polling.
+  wakeWorker()
 
   const deadline = Date.now() + MAX_WAIT_MS
   while (Date.now() < deadline) {
