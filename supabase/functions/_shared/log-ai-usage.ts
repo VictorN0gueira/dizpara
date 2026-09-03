@@ -6,9 +6,18 @@
 // docs/superpowers/specs/2026-09-03-monitoramento-custo-ia-design.md.
 import { calculateAiCost } from './ai-pricing.ts'
 
+export type AiUsageSite =
+  | 'qualify_leads_manual'
+  | 'classify_lead_responses'
+  | 'trigger_processor_ai_qualify'
+  | 'generate_blog_post'
+  | 'generate_message'
+  | 'places_cache_embedding'
+  | 'whatsapp_audio_transcription'
+
 export interface LogAiUsageParams {
   orgId: string | null
-  usageSite: string
+  usageSite: AiUsageSite
   provider: string
   model: string
   inputTokens?: number
@@ -20,7 +29,7 @@ export interface LogAiUsageParams {
 export async function logAiUsage(supabase: any, params: LogAiUsageParams): Promise<void> {
   try {
     const { costUsd, costKnown } = calculateAiCost(params.model, params)
-    await supabase.from('ai_usage_log').insert({
+    const { error } = await supabase.from('ai_usage_log').insert({
       org_id: params.orgId,
       usage_site: params.usageSite,
       provider: params.provider,
@@ -31,6 +40,7 @@ export async function logAiUsage(supabase: any, params: LogAiUsageParams): Promi
       cost_usd: costUsd,
       cost_known: costKnown,
     })
+    if (error) console.warn('[logAiUsage] insert retornou erro:', error.message ?? error)
   } catch (e) {
     console.error('[logAiUsage] falha ao gravar uso de IA:', e instanceof Error ? e.message : String(e))
   }
