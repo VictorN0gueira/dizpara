@@ -48,7 +48,7 @@ export interface DbOrganization {
   // docs/superpowers/specs/2026-09-02-business-context-ai-design.md.
   business_segment: string | null
   business_segment_custom: string | null
-  business_subsegment: string | null
+  business_subsegments: string[] | null
   business_subsegment_custom: string | null
   business_description: string | null
 }
@@ -1209,7 +1209,7 @@ export interface Database {
       update_org_business_context: FnDef<{
         p_segment: string | null
         p_segment_custom: string | null
-        p_subsegment: string | null
+        p_subsegments: string[] | null
         p_subsegment_custom: string | null
         p_description: string | null
       }, { ok: boolean; org_id: string }>

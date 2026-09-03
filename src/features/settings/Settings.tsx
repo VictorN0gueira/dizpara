@@ -631,7 +631,7 @@ export default function SettingsPage() {
   const [profileSaving, setProfileSaving] = useState(false)
   const [businessSegment, setBusinessSegment] = useState<string | null>(null)
   const [businessSegmentCustom, setBusinessSegmentCustom] = useState('')
-  const [businessSubsegment, setBusinessSubsegment] = useState<string | null>(null)
+  const [businessSubsegments, setBusinessSubsegments] = useState<string[]>([])
   const [businessSubsegmentCustom, setBusinessSubsegmentCustom] = useState('')
   const [businessDescription, setBusinessDescription] = useState('')
   const [businessContextSaving, setBusinessContextSaving] = useState(false)
@@ -661,7 +661,7 @@ export default function SettingsPage() {
     if (!org) return
     setBusinessSegment(org.business_segment ?? null)
     setBusinessSegmentCustom(org.business_segment_custom ?? '')
-    setBusinessSubsegment(org.business_subsegment ?? null)
+    setBusinessSubsegments(org.business_subsegments ?? [])
     setBusinessSubsegmentCustom(org.business_subsegment_custom ?? '')
     setBusinessDescription(org.business_description ?? '')
     // Deps listam campos individuais (não `org` inteiro) de propósito: OrgContext
@@ -669,7 +669,21 @@ export default function SettingsPage() {
     // (ex: leads_used) — depender de `org` inteiro re-rodaria este efeito nesses
     // ticks e apagaria uma edição em andamento (descrição/campo "Outro" sendo
     // digitado). Não "corrija" o warning do eslint adicionando `org` aqui.
-  }, [org?.id, org?.business_segment, org?.business_segment_custom, org?.business_subsegment, org?.business_subsegment_custom, org?.business_description])
+    //
+    // business_subsegments é um ARRAY — usar `.join(',')` como dependência
+    // em vez do array em si, porque toda vez que `org` é atualizado (poll ou
+    // Realtime) uma nova referência de array chega mesmo com o MESMO
+    // conteúdo, o que re-rodaria este efeito a cada ~45s e apagaria uma
+    // edição em andamento (o mesmo problema que os campos escalares acima já
+    // evitam, mas array por referência precisa desse cuidado extra).
+  }, [
+    org?.id,
+    org?.business_segment,
+    org?.business_segment_custom,
+    (org?.business_subsegments ?? []).join(','),
+    org?.business_subsegment_custom,
+    org?.business_description,
+  ])
 
   const name = (user?.user_metadata?.name as string | undefined) ?? user?.email ?? ''
   const initials = getInitials(name || 'U')
@@ -762,14 +776,17 @@ export default function SettingsPage() {
   function handleSelectSegment(key: string) {
     if (key === businessSegment) return
     setBusinessSegment(key)
-    setBusinessSubsegment(null)
+    setBusinessSubsegments([])
     setBusinessSubsegmentCustom('')
     if (key !== 'outro') setBusinessSegmentCustom('')
   }
 
-  function handleSelectSubsegment(key: string) {
-    setBusinessSubsegment(key)
-    if (key !== 'outro') setBusinessSubsegmentCustom('')
+  function handleToggleSubsegment(key: string) {
+    const isActive = businessSubsegments.includes(key)
+    setBusinessSubsegments(
+      isActive ? businessSubsegments.filter(k => k !== key) : [...businessSubsegments, key]
+    )
+    if (isActive && key === 'outro') setBusinessSubsegmentCustom('')
   }
 
   async function saveBusinessContext() {
@@ -778,21 +795,21 @@ export default function SettingsPage() {
       toast.error('Descreva seu segmento no campo "Outro".')
       return
     }
-    if (businessSegment !== 'outro' && businessSubsegment === 'outro' && !businessSubsegmentCustom.trim()) {
+    if (businessSegment !== 'outro' && businessSubsegments.includes('outro') && !businessSubsegmentCustom.trim()) {
       toast.error('Descreva sua especialidade no campo "Outro".')
       return
     }
     setBusinessContextSaving(true)
     try {
       // Re-deriva o invariante "outro" aqui como rede de segurança independente
-      // de handleSelectSegment já zerar businessSubsegment ao trocar de segmento
-      // — evita mandar p_subsegment desatualizado se o state ficar dessincronizado
+      // de handleSelectSegment já zerar businessSubsegments ao trocar de segmento
+      // — evita mandar p_subsegments desatualizado se o state ficar dessincronizado
       // por qualquer motivo (ex: edição futura que adicione outro caminho de state).
       const { error } = await supabase.rpc('update_org_business_context', {
         p_segment: businessSegment,
         p_segment_custom: businessSegment === 'outro' ? businessSegmentCustom.trim() : null,
-        p_subsegment: businessSegment === 'outro' ? null : businessSubsegment,
-        p_subsegment_custom: businessSegment !== 'outro' && businessSubsegment === 'outro' ? businessSubsegmentCustom.trim() : null,
+        p_subsegments: businessSegment === 'outro' ? [] : businessSubsegments,
+        p_subsegment_custom: businessSegment !== 'outro' && businessSubsegments.includes('outro') ? businessSubsegmentCustom.trim() : null,
         p_description: businessDescription.trim() || null,
       })
       if (error) throw error
@@ -1004,16 +1021,16 @@ export default function SettingsPage() {
 
               {businessSegment && businessSegment !== 'outro' && (
                 <div className="space-y-2">
-                  <Label className="text-xs">Especialidade (opcional)</Label>
+                  <Label className="text-xs">Especialidade (opcional, pode marcar mais de uma)</Label>
                   <div className="flex flex-wrap gap-2">
                     {(BUSINESS_SEGMENTS.find(s => s.key === businessSegment)?.subOptions ?? []).map(({ key, label }) => {
-                      const active = businessSubsegment === key
+                      const active = businessSubsegments.includes(key)
                       return (
                         <button
                           key={key}
                           type="button"
                           disabled={currentRole !== 'owner'}
-                          onClick={() => currentRole === 'owner' && handleSelectSubsegment(key)}
+                          onClick={() => currentRole === 'owner' && handleToggleSubsegment(key)}
                           className={[
                             'text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50',
                             active
@@ -1028,7 +1045,7 @@ export default function SettingsPage() {
                       )
                     })}
                   </div>
-                  {businessSubsegment === 'outro' && (
+                  {businessSubsegments.includes('outro') && (
                     <div className="space-y-1">
                       <Input
                         value={businessSubsegmentCustom}
