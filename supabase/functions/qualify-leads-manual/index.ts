@@ -16,6 +16,7 @@ import { checkAndConsumeAiQuota, refundAiQuota } from '../_shared/aiQuota.ts'
 import { appendAiNote, buildAiNoteEntry, type AiNoteEntry } from '../_shared/ai-notes.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
+import { logAiUsage } from '../_shared/log-ai-usage.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -56,7 +57,8 @@ function companyAgeYears(foundedAt: string | null): number | null {
   return years > 0 ? years : null
 }
 
-async function classifyProfile(lead: LeadRow, history: string, businessContext: string): Promise<{
+// deno-lint-ignore no-explicit-any
+async function classifyProfile(lead: LeadRow, history: string, businessContext: string, supabase: any, orgId: string): Promise<{
   classification: string
   confidence: number
   pontosFortesRaw: unknown
@@ -148,6 +150,14 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
   try {
     if (!res?.ok) return null
     const data = await res.json()
+    await logAiUsage(supabase, {
+      orgId,
+      usageSite: 'qualify_leads_manual',
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      inputTokens: data.usage?.prompt_tokens,
+      outputTokens: data.usage?.completion_tokens,
+    })
     const raw = data.choices?.[0]?.message?.content?.trim() ?? ''
     let parsed: Record<string, unknown>
     try {
@@ -304,7 +314,7 @@ Deno.serve(async (req: Request) => {
         ? [...(messages ?? [])].reverse().map(m => `${m.direction === 'inbound' ? 'Lead' : 'Empresa'}: ${(m.body ?? '').slice(0, 300)}`).join('\n')
         : '(sem histórico de conversa registrado)'
 
-      const result = await classifyProfile(leadRow, history, businessContext)
+      const result = await classifyProfile(leadRow, history, businessContext, sbService, profile.org_id)
       if (!result) {
         // Fase 9.3 (ALTO): ver comentário equivalente em classify-lead-responses.
         await refundAiQuota(sbService, profile.org_id, 1, quota.from_extras ?? false)
