@@ -2,9 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Corrigir 3 problemas reais de resiliência multi-tenant no pipeline de campanhas — duplicata de gatilho agendado sob overlap de cron, falta de justiça entre orgs na captura de lote, e zero visibilidade de backlog — sem mudar o contrato externo de nenhuma das 3 funções envolvidas.
+**Goal:** Corrigir 3 problemas reais de resiliência multi-tenant no pipeline de campanhas — duplicata de gatilho agendado sob overlap de cron, falta de justiça entre orgs na captura de lote, e zero visibilidade de backlog — sem mudar o contrato externo de nenhuma das 3 funções envolvidas, com visibilidade real (não Sentry, que está morto em produção — `SENTRY_DSN` vazio) no painel `/admin/sistema` que o usuário já usa.
 
-**Architecture:** Uma migration nova adiciona captura atômica (`FOR UPDATE SKIP LOCKED`, mesmo padrão já usado em ~10 filas do projeto) pra gatilhos agendados, reescreve a captura de execuções de fluxo com ordenação round-robin por org (a linha mais antiga de CADA org entra antes da segunda mais antiga de QUALQUER org — nunca desperdiça capacidade quando só uma org tem trabalho, nunca zera orgs menores quando várias competem), e adiciona uma função equivalente pra ordenar campanhas devidas de disparo. Alertas de backlog reaproveitam o padrão de Sentry já usado pelo Radar.
+**Architecture:** Uma migration nova adiciona captura atômica (`FOR UPDATE SKIP LOCKED`, mesmo padrão já usado em ~10 filas do projeto) pra gatilhos agendados, reescreve a captura de execuções de fluxo com ordenação round-robin por org (a linha mais antiga de CADA org entra antes da segunda mais antiga de QUALQUER org — nunca desperdiça capacidade quando só uma org tem trabalho, nunca zera orgs menores quando várias competem), e adiciona uma função equivalente pra ordenar campanhas devidas de disparo.
+
+**Adendo (2026-09-03, durante a execução):** o plano original previa alertas via `reportToSentry` (mesmo padrão do Radar). Verificação ao vivo achou que `SENTRY_DSN` está vazio em produção — o mecanismo inteiro (Radar incluso) é um no-op silencioso, nunca visto por ninguém. O usuário pediu visibilidade real "o mais completo possível... funcional e em tempo real". Investigação achou que o projeto já tem seu próprio sistema de observabilidade funcional: `logError()` (`_shared/log-error.ts`) grava em `platform_error_log` (migration 431), exibido ao vivo via Realtime (não polling) em `<ErrorFeed />` no painel `/admin/sistema`. Decisão: (1) trocar todo `reportToSentry` novo desta fase por `logError` — aparece na hora no feed de erros já existente; (2) além disso, adicionar uma seção NOVA dedicada no painel (`admin_campaign_pipeline_health()`, mesmo padrão de `admin_places_api_usage`/`PlacesApiUsagePanel.tsx`: poll de 30s + invalidação via Realtime) mostrando a saúde da fila em tempo real, não só quando cruza um limiar de alerta. Isso adiciona as Tasks 6-9 abaixo e MUDA o Task 5 original (que assumia zero mudança de frontend) — a Task final de deploy agora cobre frontend também.
 
 **Tech Stack:** Postgres (self-hosted Supabase) + Deno Edge Functions. Sem CI/CD — deploy manual via SSH.
 
@@ -391,7 +393,9 @@ EOF
 
 **Responsável:** Subagente implementador. **Depende da Task 1** (usa a função `get_due_campaign_batches_fair`).
 
-**Contexto pro subagente:** `auto-resume-campaigns/index.ts` já importa `reportToSentry` de `../_shared/sentry-report.ts` (confirmado). O bloco do gatilho `next_batch` já tem uma variável `now` no escopo (`const now = new Date().toISOString()`) — reaproveite-a, não declare de novo.
+**Contexto pro subagente:** `auto-resume-campaigns/index.ts` já importa `logError` de `../_shared/log-error.ts` (confirmado). O bloco do gatilho `next_batch` já tem uma variável `now` no escopo (`const now = new Date().toISOString()`) — reaproveite-a, não declare de novo.
+
+**IMPORTANTE — mudança em relação ao texto original desta Task**: o alerta usa `logError` (grava em `platform_error_log`, exibido ao vivo via Realtime em `<ErrorFeed />` no painel `/admin/sistema`), NÃO `reportToSentry` — o Sentry está com `SENTRY_DSN` vazio em produção, é um no-op silencioso. `logError(supabase, opts)` tem assinatura `{ functionName: string, error: unknown, context?: Record<string, unknown>, severity?: 'error' | 'warning' }` (ver `_shared/log-error.ts`).
 
 - [ ] **Passo 1: Localizar o bloco `next_batch` e substituir a consulta**
 
@@ -417,7 +421,9 @@ Substitua por:
     // minuto ocupar as 20 vagas do tick inteiro.
     const { data: nextBatchCampaigns } = await supabase.rpc('get_due_campaign_batches_fair', { p_limit: 20 })
 
-    // Alerta de backlog — mesmo padrão já usado no Radar (run-radar-scans).
+    // Alerta de backlog — via logError (platform_error_log), exibido ao vivo
+    // no painel /admin/sistema. Sentry está com SENTRY_DSN vazio em
+    // produção — reportToSentry seria um no-op silencioso.
     const CAMPAIGN_BACKLOG_ALERT_THRESHOLD = 100
     const { count: campaignsDue } = await supabase
       .from('campaigns')
@@ -426,9 +432,11 @@ Substitua por:
       .not('next_batch_at', 'is', null)
       .lte('next_batch_at', now)
     if ((campaignsDue ?? 0) > CAMPAIGN_BACKLOG_ALERT_THRESHOLD) {
-      await reportToSentry(new Error(`auto-resume-campaigns: backlog de campanhas vencidas (${campaignsDue} > ${CAMPAIGN_BACKLOG_ALERT_THRESHOLD})`), {
+      await logError(supabase, {
         functionName: 'auto-resume-campaigns',
-        extra: { campaignsDue, threshold: CAMPAIGN_BACKLOG_ALERT_THRESHOLD },
+        error: new Error(`backlog de campanhas vencidas (${campaignsDue} > ${CAMPAIGN_BACKLOG_ALERT_THRESHOLD})`),
+        context: { campaignsDue, threshold: CAMPAIGN_BACKLOG_ALERT_THRESHOLD },
+        severity: 'warning',
       })
     }
 ```
@@ -454,7 +462,8 @@ feat(campanhas): auto-resume-campaigns ordena por justica entre orgs + alerta
 
 Round-robin por org na escolha de quais campanhas processar no tick,
 mesma logica de get_due_campaign_batches_fair (migration 462). Alerta
-de backlog no mesmo padrao ja usado no Radar.
+de backlog via logError (platform_error_log), visivel ao vivo no
+painel /admin/sistema -- Sentry esta com SENTRY_DSN vazio em producao.
 
 Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
 EOF
@@ -463,20 +472,345 @@ EOF
 
 ---
 
-### Task 5: Deploy e verificação ao vivo
+### Task 5: Retrofit — `flow-processor/index.ts` troca `reportToSentry` por `logError`
 
-**Responsável:** Controller (não subagente) — envolve SSH em produção real.
+**Files:**
+- Modify: `supabase/functions/flow-processor/index.ts`
 
-**Files:** nenhum arquivo novo — só deploy dos artefatos das Tasks 1-4.
+**Responsável:** Subagente implementador.
 
-- [ ] **Passo 1: Confirmar que a migration da Task 1 já está aplicada**
+**Contexto pro subagente:** A Task 3 (já commitada, `a951798`) implementou o alerta de backlog usando `reportToSentry` — decisão revertida em seguida porque `SENTRY_DSN` está vazio em produção (no-op silencioso). O arquivo já importa `reportToSentry`; adicione o import de `logError` também.
+
+- [ ] **Passo 1: Adicionar o import**
+
+Encontre o bloco de imports no topo do arquivo (já tem `import { reportToSentry } from '../_shared/sentry-report.ts'`). Adicione logo depois:
+
+```typescript
+import { logError } from '../_shared/log-error.ts'
+```
+
+- [ ] **Passo 2: Trocar a chamada de alerta**
+
+Encontre (bloco adicionado pela Task 3, dentro de `if (resume_pending) { ... }`):
+
+```typescript
+      if ((pendingDue ?? 0) > FLOW_BACKLOG_ALERT_THRESHOLD) {
+        await reportToSentry(new Error(`flow-processor: backlog de execuções pendentes (${pendingDue} > ${FLOW_BACKLOG_ALERT_THRESHOLD})`), {
+          functionName: 'flow-processor',
+          extra: { pendingDue, threshold: FLOW_BACKLOG_ALERT_THRESHOLD },
+        })
+      }
+```
+
+Substitua por:
+
+```typescript
+      if ((pendingDue ?? 0) > FLOW_BACKLOG_ALERT_THRESHOLD) {
+        await logError(supabase, {
+          functionName: 'flow-processor',
+          error: new Error(`backlog de execuções pendentes (${pendingDue} > ${FLOW_BACKLOG_ALERT_THRESHOLD})`),
+          context: { pendingDue, threshold: FLOW_BACKLOG_ALERT_THRESHOLD },
+          severity: 'warning',
+        })
+      }
+```
+
+Não remova o import de `reportToSentry` se outras partes do arquivo ainda o usarem — verifique com `grep -n reportToSentry supabase/functions/flow-processor/index.ts` antes de decidir; se este era o único uso, pode remover o import.
+
+- [ ] **Passo 3: Type-check e regressão**
 
 ```bash
-docker exec dizpara_supabase-db-1 psql -U postgres -d postgres -c "select proname from pg_proc where proname in ('claim_scheduled_triggers','get_due_campaign_batches_fair');"
+cd supabase/functions && deno check flow-processor/index.ts
+deno test --no-check --allow-env flow-processor/
 ```
-Expected: 2 linhas. Se ainda não aplicada, seguir os Passos 2-4 da Task 1 agora.
+Expected: sem erro novo além do padrão sistêmico já conhecido (chamadas `.rpc()`/`.from()` sem tipos gerados); 36 testes passando.
 
-- [ ] **Passo 2: Subir os 3 arquivos editados**
+- [ ] **Passo 4: Commit**
+
+```bash
+git add supabase/functions/flow-processor/index.ts
+git commit -m "$(cat <<'EOF'
+fix(campanhas): flow-processor usa logError em vez de Sentry morto
+
+SENTRY_DSN esta vazio em producao -- reportToSentry era um no-op
+silencioso, nunca visto por ninguem. logError grava em
+platform_error_log, exibido ao vivo (Realtime) no painel
+/admin/sistema que o usuario ja usa.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 6: Migration — `admin_campaign_pipeline_health()`
+
+**Files:**
+- Create: `supabase/migrations/463_admin_campaign_pipeline_health.sql`
+
+**Responsável:** Controller (não subagente) — dry-run via SSH.
+
+- [ ] **Passo 1: Escrever a migration**
+
+```sql
+-- Migration 463 — RPC de saúde do pipeline de campanhas pro painel
+-- /admin/sistema, mesmo padrão de admin_system_stats/admin_places_api_usage
+-- (migration 431/433): SECURITY DEFINER + checagem interna de
+-- is_platform_admin(), chamada direto do frontend com o JWT do usuário
+-- (GRANT a "authenticated", não "service_role").
+--
+-- Não duplica a lógica de "run_at devido" de processScheduledTriggers (isso
+-- vive só em TypeScript, avaliando o JSONB conditions) — reporta a contagem
+-- de gatilhos agendados ELEGÍVEIS (mesmo filtro de claim_scheduled_triggers)
+-- como proxy de volume, não o subconjunto exato "devido agora". Ver
+-- docs/superpowers/specs/2026-09-03-campaign-pipeline-resilience-design.md.
+create or replace function public.admin_campaign_pipeline_health()
+returns table (
+  scheduled_triggers_eligible bigint,
+  scheduled_triggers_claimed bigint,
+  flow_runs_pending_due bigint,
+  flow_runs_running bigint,
+  campaigns_due_next_batch bigint
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not is_platform_admin() then
+    raise exception 'Acesso negado' using errcode = 'insufficient_privilege';
+  end if;
+
+  return query
+  select
+    (select count(*) from public.triggers where event_type = 'scheduled' and enabled = true and paused_by_admin = false),
+    (select count(*) from public.triggers where scheduled_claimed_at is not null and scheduled_claimed_at > now() - interval '5 minutes'),
+    (select count(*) from public.flow_automation_runs where status = 'pending' and resume_at <= now()),
+    (select count(*) from public.flow_automation_runs where status = 'running'),
+    (select count(*) from public.campaigns where status = 'enviando' and next_batch_at is not null and next_batch_at <= now());
+end;
+$$;
+
+revoke all on function public.admin_campaign_pipeline_health() from public;
+grant execute on function public.admin_campaign_pipeline_health() to authenticated;
+```
+
+- [ ] **Passo 2: Dry-run via SSH (BEGIN/ROLLBACK)**
+
+```bash
+docker cp /root/463_admin_campaign_pipeline_health.sql dizpara_supabase-db-1:/tmp/463.sql
+docker exec dizpara_supabase-db-1 psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN;' -f /tmp/463.sql \
+  -c "select * from admin_campaign_pipeline_health();" \
+  -c 'ROLLBACK;'
+```
+Expected: `CREATE FUNCTION` sem erro. A chamada de teste dentro da transação vai falhar com "Acesso negado" (esperado — a sessão psql não é um usuário autenticado via `is_platform_admin()`; isso só confirma que a função existe e o guard funciona, não que retorna dado — verificação de dado real fica pro Passo 4).
+
+- [ ] **Passo 3: Aplicar de verdade**
+
+```bash
+docker exec dizpara_supabase-db-1 psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /tmp/463.sql
+```
+
+- [ ] **Passo 4: Verificar com contexto de admin real**
+
+```bash
+docker exec dizpara_supabase-db-1 psql -U postgres -d postgres -c "select proname from pg_proc where proname='admin_campaign_pipeline_health';"
+```
+Expected: 1 linha. A verificação funcional completa (retorno de dado real) acontece na Task 8 (deploy), chamando via HTTP com um JWT de superadmin de verdade — `is_platform_admin()` depende de `auth.uid()`, que só existe numa sessão autenticada real, não numa sessão `psql` direta.
+
+- [ ] **Passo 5: Commit**
+
+```bash
+git add supabase/migrations/463_admin_campaign_pipeline_health.sql
+git commit -m "$(cat <<'EOF'
+feat(admin): RPC admin_campaign_pipeline_health p/ painel /admin/sistema
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 7: Painel — seção de saúde do pipeline de campanhas em `/admin/sistema`
+
+**Files:**
+- Create: `src/features/admin/components/CampaignPipelineHealthPanel.tsx`
+- Modify: `src/features/admin/AdminSystem.tsx`
+
+**Responsável:** Subagente implementador. **Depende da Task 6** (usa a RPC `admin_campaign_pipeline_health`).
+
+**Contexto pro subagente:** Primeira mudança de FRONTEND desta fase (todo o resto foi só backend). Siga EXATAMENTE o padrão já usado em `src/features/admin/components/PlacesApiUsagePanel.tsx` — leia esse arquivo inteiro primeiro pra copiar a estrutura (poll de 30s via `useQuery` + invalidação via canal Realtime em `postgres_changes` pra sentir "tempo real" de verdade, não só esperar o poll). `AdminSystem.tsx` já importa e usa `PlacesApiUsagePanel` como referência de como plugar um `SectionCard` novo.
+
+- [ ] **Passo 1: Criar o componente do painel**
+
+```typescript
+// src/features/admin/components/CampaignPipelineHealthPanel.tsx
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { CircleNotch, Warning, Clock, ListChecks, PaperPlaneTilt } from '@phosphor-icons/react'
+import { supabase } from '@/shared/lib/supabase'
+
+// Contrato exato de admin_campaign_pipeline_health() (migration 463).
+interface CampaignPipelineHealth {
+  scheduled_triggers_eligible: number
+  scheduled_triggers_claimed: number
+  flow_runs_pending_due: number
+  flow_runs_running: number
+  campaigns_due_next_batch: number
+}
+
+const REFETCH_INTERVAL_MS = 15_000
+
+export function CampaignPipelineHealthPanel() {
+  const queryClient = useQueryClient()
+
+  const { data, isLoading, isError } = useQuery<CampaignPipelineHealth>({
+    queryKey: ['admin-campaign-pipeline-health'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_campaign_pipeline_health' as never)
+      if (error) throw error
+      const row = Array.isArray(data) ? data[0] : data
+      return row as CampaignPipelineHealth
+    },
+    refetchInterval: REFETCH_INTERVAL_MS,
+  })
+
+  // Ao vivo: qualquer mudança nas 3 tabelas envolvidas invalida a query pra
+  // refletir sem esperar o próximo poll de 15s.
+  useEffect(() => {
+    const channel = supabase
+      .channel('admin-campaign-pipeline-health')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'flow_automation_runs' }, () => {
+        queryClient.invalidateQueries({ queryKey: ['admin-campaign-pipeline-health'] })
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'triggers' }, () => {
+        queryClient.invalidateQueries({ queryKey: ['admin-campaign-pipeline-health'] })
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'campaigns' }, () => {
+        queryClient.invalidateQueries({ queryKey: ['admin-campaign-pipeline-health'] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [queryClient])
+
+  if (isLoading) {
+    return (
+      <div className="py-10 flex justify-center">
+        <CircleNotch size={20} className="animate-spin text-muted-foreground/50" />
+      </div>
+    )
+  }
+
+  if (isError || !data) {
+    return (
+      <div className="py-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+        <Warning size={20} className="text-amber-500" />
+        Não foi possível carregar a saúde do pipeline de campanhas.
+      </div>
+    )
+  }
+
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className="bg-card border rounded-2xl p-3">
+        <p className="text-xs text-muted-foreground flex items-center gap-1"><Clock size={12} /> Gatilhos agendados elegíveis</p>
+        <p className="text-xl font-bold tabular-nums">{data.scheduled_triggers_eligible}</p>
+      </div>
+      <div className="bg-card border rounded-2xl p-3">
+        <p className="text-xs text-muted-foreground flex items-center gap-1"><ListChecks size={12} /> Gatilhos em processamento</p>
+        <p className="text-xl font-bold tabular-nums">{data.scheduled_triggers_claimed}</p>
+      </div>
+      <div className="bg-card border rounded-2xl p-3">
+        <p className="text-xs text-muted-foreground flex items-center gap-1"><Clock size={12} /> Fluxos pendentes vencidos</p>
+        <p className="text-xl font-bold tabular-nums">{data.flow_runs_pending_due}</p>
+      </div>
+      <div className="bg-card border rounded-2xl p-3">
+        <p className="text-xs text-muted-foreground flex items-center gap-1"><ListChecks size={12} /> Fluxos em execução</p>
+        <p className="text-xl font-bold tabular-nums">{data.flow_runs_running}</p>
+      </div>
+      <div className="bg-card border rounded-2xl p-3">
+        <p className="text-xs text-muted-foreground flex items-center gap-1"><PaperPlaneTilt size={12} /> Campanhas aguardando lote</p>
+        <p className="text-xl font-bold tabular-nums">{data.campaigns_due_next_batch}</p>
+      </div>
+    </div>
+  )
+}
+```
+
+- [ ] **Passo 2: Plugar no `AdminSystem.tsx`**
+
+Leia `src/features/admin/AdminSystem.tsx` primeiro. Encontre o import de `PlacesApiUsagePanel`:
+
+```typescript
+import { PlacesApiUsagePanel } from '@/features/admin/components/PlacesApiUsagePanel'
+```
+
+Adicione logo depois:
+
+```typescript
+import { CampaignPipelineHealthPanel } from '@/features/admin/components/CampaignPipelineHealthPanel'
+```
+
+Encontre o ícone `Broadcast` ou similar disponível em `@phosphor-icons/react` pro título da seção nova — use `PaperPlaneTilt` (já importado no componente acima, importe também aqui) ou `Lightning`. Encontre o bloco `<SectionCard>` de "Uso da Places API":
+
+```typescript
+      <SectionCard icon={<MagnifyingGlass size={16} className="text-amber-500" />} title="Uso da Places API">
+        <PlacesApiUsagePanel />
+      </SectionCard>
+```
+
+Adicione logo depois (antes do `<div className="grid grid-cols-1 lg:grid-cols-2 gap-4">` de E-mail/Backup):
+
+```typescript
+      <SectionCard icon={<PaperPlaneTilt size={16} className="text-indigo-500" />} title="Pipeline de Campanhas">
+        <CampaignPipelineHealthPanel />
+      </SectionCard>
+```
+
+Adicione `PaperPlaneTilt` ao import de ícones do topo do arquivo (`@phosphor-icons/react`), junto dos outros já importados ali.
+
+- [ ] **Passo 3: Type-check e build**
+
+```bash
+cd c:/Users/santo/Documents/Github/diz-para && pnpm build
+```
+Expected: build limpo (`tsc -b` + vite), sem erro de tipo nem de import.
+
+- [ ] **Passo 4: Commit**
+
+```bash
+git add src/features/admin/components/CampaignPipelineHealthPanel.tsx src/features/admin/AdminSystem.tsx
+git commit -m "$(cat <<'EOF'
+feat(admin): secao de saude do pipeline de campanhas no painel /admin/sistema
+
+Mostra ao vivo (poll 15s + invalidacao via Realtime) gatilhos agendados
+elegiveis, fluxos pendentes/em execucao e campanhas aguardando proximo
+lote -- visibilidade real que o Sentry (SENTRY_DSN vazio em producao)
+nunca deu.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 8: Deploy e verificação ao vivo (backend + frontend)
+
+**Responsável:** Controller (não subagente) — envolve SSH em produção real + deploy de frontend.
+
+**Files:** nenhum arquivo novo — só deploy dos artefatos das Tasks 1-7.
+
+- [ ] **Passo 1: Confirmar que as migrations 462 e 463 já estão aplicadas**
+
+```bash
+docker exec dizpara_supabase-db-1 psql -U postgres -d postgres -c "select proname from pg_proc where proname in ('claim_scheduled_triggers','get_due_campaign_batches_fair','admin_campaign_pipeline_health');"
+```
+Expected: 3 linhas. Se alguma faltar, aplicar a migration correspondente agora (Task 1 ou Task 6).
+
+- [ ] **Passo 2: Subir os 3 arquivos de backend editados**
 
 ```bash
 # via ssh_exec.py, MSYS_NO_PATHCONV=1 obrigatório no Git Bash
@@ -499,52 +833,47 @@ cd /etc/easypanel/projects/dizpara/supabase/code/supabase/code
 docker compose -p dizpara_supabase -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.dizpara-secrets.yml restart functions
 ```
 
-- [ ] **Passo 4: Boot-health-check**
+- [ ] **Passo 4: Boot-health-check do backend**
 
 ```bash
 curl -s -o /dev/null -w 'trigger-processor: %{http_code}\n' -X POST https://api.dizpara.com/functions/v1/trigger-processor
 curl -s -o /dev/null -w 'flow-processor: %{http_code}\n' -X POST https://api.dizpara.com/functions/v1/flow-processor
 curl -s -o /dev/null -w 'auto-resume-campaigns: %{http_code}\n' -X POST https://api.dizpara.com/functions/v1/auto-resume-campaigns
 ```
-Expected: nenhum retorna `500`. `trigger-processor` e `flow-processor` aceitam chamada sem corpo/token específico dependendo da rota interna testada — confirmar que a resposta é um erro esperado (400/401/403), nunca 500.
+Expected: nenhum retorna `500`.
 
 - [ ] **Passo 5: Checar logs por erro novo**
 
 ```bash
 docker logs dizpara_supabase-functions-1 --since 2m 2>&1 | grep -iE "error|exception" | grep -v "Unauthorized\|Forbidden"
 ```
-Expected: nenhuma linha nova de erro relacionada a `trigger-processor`, `flow-processor` ou `auto-resume-campaigns` além do que já existia antes do deploy.
+Expected: nenhuma linha nova de erro relacionada às 3 functions além do que já existia.
 
-- [ ] **Passo 6: Confirmar que os crons continuam disparando sem erro**
-
-Esperar até os próximos ticks de cron (`resume-delayed-flows` e `dizpara-resume-next-batch` rodam a cada minuto) e checar:
-
-```bash
-docker logs dizpara_supabase-functions-1 --since 3m 2>&1 | grep -iE "flow-processor|auto-resume-campaigns|trigger-processor"
-```
-Expected: as 3 funções aparecem sendo servidas normalmente, sem stack trace de erro.
-
-- [ ] **Passo 7: Regressão final da suíte completa**
+- [ ] **Passo 6: Regressão final da suíte completa**
 
 ```bash
 cd supabase/functions && deno test --no-check --allow-env _shared/ trigger-processor/ flow-processor/ qualify-leads-manual/ classify-lead-responses/
 ```
-Expected: todos os testes passando (mesma contagem de antes desta fase + nenhum teste novo quebrado).
+Expected: todos os testes passando.
 
-- [ ] **Passo 8: Confirmar que nenhum arquivo de frontend foi tocado**
+- [ ] **Passo 7: Push do frontend**
 
 ```bash
-git show --stat b5806b9..HEAD -- src/
+git push
+curl -X POST "<DEPLOY_URL_DIZPARA-FRONT de Acessos/Easypanel.md>"
 ```
-(ajustar o hash inicial pro commit real imediatamente anterior ao início desta Task 1, caso `b5806b9` não seja mais o ponto de partida correto)
+Esperar o build do Easypanel completar (poll `https://dizpara.com` até o hash do bundle mudar — mesma técnica usada nas verificações de frontend anteriores desta sessão).
 
-Expected: saída vazia.
+- [ ] **Passo 8: Verificar a seção nova no painel ao vivo**
 
-- [ ] **Passo 9: Push final pro GitHub**
+Login como superadmin (`Acessos/DizPara.md`) via Playwright, navegar até `/admin/sistema`, confirmar visualmente que a seção "Pipeline de Campanhas" aparece com os 5 números (mesmo que zerados) e sem erro de carregamento. Opcional: inserir uma linha de teste em `flow_automation_runs` (status pending, resume_at no passado) via SSH e confirmar que o número na tela atualiza sozinho em até ~15s (ou antes, via Realtime) sem precisar recarregar a página — depois apagar a linha de teste.
+
+- [ ] **Passo 9: Push final pro GitHub (backend)**
 
 ```bash
 git push
 ```
+(idempotente se a Task 7 já tiver feito push — confirmar com `git status` que não sobrou commit local não enviado)
 
 ---
 
