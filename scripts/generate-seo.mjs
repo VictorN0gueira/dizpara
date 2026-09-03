@@ -47,6 +47,15 @@ const STATIC_ROUTES = [
   { path: '/lgpd', priority: '0.4', changefreq: 'yearly' },
 ]
 
+// Slug válido: apenas letras minúsculas, números e hífens (sem
+// traversal/injection) — mesmo padrão de submit-capture-form/track-form-event.
+// Necessário porque slug do banco vira caminho de arquivo em writePage() logo
+// abaixo, e blog_posts não tem CHECK de formato na coluna (CRUD admin direto,
+// RLS é a única defesa — migration 465).
+function isValidSlug(slug) {
+  return typeof slug === 'string' && /^[a-z0-9-]{1,80}$/.test(slug)
+}
+
 // Posts do blog vêm do banco (blog_posts) — busca via REST público no
 // momento do build, mesma URL que o frontend usa. Antes disso era um array
 // hardcoded duplicado à mão do array de Blog.tsx, que já foi removido
@@ -63,13 +72,19 @@ async function fetchPublishedPosts() {
   try {
     const res = await fetch(url, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+      signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) {
       console.warn(`[generate-seo] fetch de blog_posts falhou (${res.status}) — sitemap/snapshots de blog ficam vazios`)
       return []
     }
     const rows = await res.json()
-    return rows.map(r => ({
+    const valid = rows.filter(r => {
+      if (isValidSlug(r.slug)) return true
+      console.warn(`[generate-seo] post com slug inválido ignorado: ${JSON.stringify(r.slug)}`)
+      return false
+    })
+    return valid.map(r => ({
       slug: r.slug,
       title: r.title,
       excerpt: r.excerpt,
@@ -151,4 +166,7 @@ async function main() {
   console.log(`[generate-seo] ${blogPosts.length} snapshots de post + sitemap.xml (${STATIC_ROUTES.length + blogPosts.length} URLs) gerados.`)
 }
 
-main()
+main().catch(e => {
+  console.error('[generate-seo] falha fatal:', e instanceof Error ? e.message : String(e))
+  process.exitCode = 1
+})
