@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { logAiUsage } from '../_shared/log-ai-usage.ts'
 
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -89,6 +90,14 @@ Regras obrigatórias:
     }
 
     const aiResult = await res.json()
+    await logAiUsage(supabase, {
+      orgId: null,
+      usageSite: 'generate_blog_post',
+      provider: 'openai',
+      model: 'gpt-4o',
+      inputTokens: aiResult.usage?.input_tokens,
+      outputTokens: aiResult.usage?.output_tokens,
+    })
 
     // Responses API retorna output[] com itens de tipo 'message' e 'web_search_call'
     const messageItem = (aiResult.output ?? []).find(
