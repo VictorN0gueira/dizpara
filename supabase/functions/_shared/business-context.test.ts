@@ -7,11 +7,17 @@ import { buildBusinessContext, resolveSegmentLabel, resolveSubsegmentLabels } fr
 const REFRAME =
   'Isso descreve o que A ORGANIZAÇÃO faz — não o tipo de cliente que ela busca. ' +
   'NÃO trate a categoria do lead ser diferente do segmento acima como um sinal ' +
-  'negativo por si só: a maioria dos negócios de serviço (desenvolvimento, ' +
-  'contabilidade, advocacia, marketing, seguros, consultoria) atende clientes de ' +
-  'qualquer categoria. Avalie se ESSE lead especificamente parece se beneficiar do ' +
-  'que a organização oferece, com base nos dados concretos do lead — não pela ' +
-  'categoria dele bater ou não com o segmento da organização.'
+  'negativo por si só, e NUNCA cite essa diferença de categoria como ponto de ' +
+  'atenção: a maioria dos negócios de serviço (desenvolvimento, contabilidade, ' +
+  'advocacia, marketing, seguros, consultoria) atende clientes de qualquer ' +
+  'categoria. Avalie se ESSE lead especificamente parece se beneficiar do que a ' +
+  'organização oferece, com base nos dados concretos do lead — não pela ' +
+  'categoria dele bater ou não com o segmento da organização. Além disso: se os ' +
+  'dados do lead mostrarem a AUSÊNCIA de algo que a organização vende (ex: lead ' +
+  'sem site cadastrado quando a organização desenvolve sites; lead sem presença ' +
+  'digital quando a organização faz marketing digital), trate isso como um sinal ' +
+  'de OPORTUNIDADE de venda — é exatamente esse tipo de lead que mais se ' +
+  'beneficia do que a organização oferece — NUNCA como um ponto fraco do lead.'
 
 Deno.test('resolveSegmentLabel - segmento fixo', () => {
   assertEquals(resolveSegmentLabel('advogado', null), 'Advogado')

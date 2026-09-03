@@ -70,14 +70,29 @@ export function buildBusinessContext(org: OrgBusinessContext): string {
   // oportunidade, não desalinhamento). Isso não depende de qual segmento
   // é — vale pra todos, por isso fica aqui (fonte única) e não em cada
   // função separadamente.
+  //
+  // Reforço (mesmo achado, 2ª rodada): a instrução original não foi forte o
+  // bastante — testado ao vivo, a IA continuou citando "categoria não se
+  // alinha" como ponto de atenção e listando "sem site cadastrado" como
+  // fraqueza do lead, mesmo com website/e-mail já expostos no prompt. Faltava
+  // (1) a proibição explícita e imperativa de citar a categoria como ponto de
+  // atenção (o padrão "NUNCA cite X" já funcionou pro achado de CNPJ
+  // desconhecido) e (2) a instrução de que a AUSÊNCIA de algo que a
+  // organização vende é sinal de oportunidade, não de fraqueza do lead.
   lines.push(
     'Isso descreve o que A ORGANIZAÇÃO faz — não o tipo de cliente que ela busca. ' +
     'NÃO trate a categoria do lead ser diferente do segmento acima como um sinal ' +
-    'negativo por si só: a maioria dos negócios de serviço (desenvolvimento, ' +
-    'contabilidade, advocacia, marketing, seguros, consultoria) atende clientes de ' +
-    'qualquer categoria. Avalie se ESSE lead especificamente parece se beneficiar do ' +
-    'que a organização oferece, com base nos dados concretos do lead — não pela ' +
-    'categoria dele bater ou não com o segmento da organização.'
+    'negativo por si só, e NUNCA cite essa diferença de categoria como ponto de ' +
+    'atenção: a maioria dos negócios de serviço (desenvolvimento, contabilidade, ' +
+    'advocacia, marketing, seguros, consultoria) atende clientes de qualquer ' +
+    'categoria. Avalie se ESSE lead especificamente parece se beneficiar do que a ' +
+    'organização oferece, com base nos dados concretos do lead — não pela ' +
+    'categoria dele bater ou não com o segmento da organização. Além disso: se os ' +
+    'dados do lead mostrarem a AUSÊNCIA de algo que a organização vende (ex: lead ' +
+    'sem site cadastrado quando a organização desenvolve sites; lead sem presença ' +
+    'digital quando a organização faz marketing digital), trate isso como um sinal ' +
+    'de OPORTUNIDADE de venda — é exatamente esse tipo de lead que mais se ' +
+    'beneficia do que a organização oferece — NUNCA como um ponto fraco do lead.'
   )
 
   return `Contexto do negócio:\n${lines.join('\n\n')}\n\n`
