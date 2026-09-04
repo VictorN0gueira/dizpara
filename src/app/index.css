@@ -59,6 +59,36 @@
     --sidebar-ring: 189 92% 46%;
   }
 
+  /* Páginas públicas de conteúdo (blog, termos, privacidade, etc.) nunca foram
+     desenhadas para o tema escuro — mistura de bg-white fixo com
+     text-foreground/bg-background (que viram claros no dark) deixava o texto
+     ilegível pra qualquer visitante anônimo com o SO em modo escuro (o
+     ThemeProvider aplica .dark em document.documentElement pra todas as
+     rotas, inclusive públicas, baseado em prefers-color-scheme). Reaplica os
+     valores claros do :root para forçar o tema claro nessas páginas,
+     independente do .dark herdado do <html>. */
+  .theme-force-light {
+    --background: 0 0% 100%;
+    --foreground: 220 20% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 20% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 20% 14%;
+    --primary: 240 87% 31%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 100% 50%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 220 20% 96%;
+    --muted-foreground: 220 12% 46%;
+    --accent: 189 92% 46%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 16% 90%;
+    --input: 220 16% 90%;
+    --ring: 240 87% 31%;
+  }
+
   .dark {
     --background: 240 87% 6%;
     --foreground: 220 20% 95%;

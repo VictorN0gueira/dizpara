@@ -157,7 +157,7 @@ export function BlogPostEditor({ open, post, draft, onClose, onSaved }: {
         </div>
 
         {tab === 'previa' ? (
-          <div className="border rounded-2xl overflow-hidden bg-white">
+          <div className="theme-force-light border rounded-2xl overflow-hidden bg-white">
             <BlogPostView post={previewPost} showBackLink={false} showCta={false} />
           </div>
         ) : (
