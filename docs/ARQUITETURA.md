@@ -47,7 +47,7 @@ Uma policy típica: `USING (org_id = my_org_id())` pra SELECT, com variações m
 
 **Invariantes de negócio relevantes:**
 - Uma org tem **no máximo um `owner`** — reforçado em `create_org_member`/`update_user_profile` (Edge Function `admin-actions`), não só na UI.
-- Toda métrica de cota (leads, campanhas de WhatsApp, créditos de IA, gatilhos, Fluxos PLUS, Smart Lists, e-mails, monitores do Radar, formulários) tem um limite por plano, aplicado por **trigger de banco** (`enforce_*_limit()`), nunca só no frontend — a UI é conveniência, o banco é quem barra de verdade.
+- Toda métrica de cota (leads, campanhas de WhatsApp, créditos de IA, gatilhos, Fluxos PLUS, Smart Lists, e-mails, monitores do Radar, formulários) tem um limite por plano, aplicado por **trigger de banco** (`enforce_*_limit()`), nunca só no frontend — a UI é conveniência, o banco é quem barra de verdade. Exceção relevante: a cota de campanhas WhatsApp (1 unidade por campanha, não por mensagem) não usa esse padrão de trigger — é debitada por uma RPC dedicada (`try_count_whatsapp_campaign_dispatch`, chamada no início do disparo real) e depende também de GRANTs corretos nela e nas RPCs de estorno, e de proteção direta da coluna-marcador `campaigns.whatsapp_quota_counted_at` contra escrita via PostgREST — auditoria de 2026-09-04 achou 3 formas independentes de contornar essa cobrança (RPCs abertas pra `anon`/`authenticated`, PATCH direto na coluna, injeção de step de WhatsApp numa campanha de e-mail), todas corrigidas (migrations 474/475).
 - Gatilhos semeados no onboarding (`seed_default_triggers`, 4 automações padrão por org nova) usam a coluna `is_seed_default` pra ficar de fora da contagem do limite de plano sem virar imutáveis (`is_system`) — ver `supabase/migrations/455_*.sql` pro incidente real que motivou essa distinção.
 
 ## Os motores de disparo
@@ -62,6 +62,8 @@ Quatro mecanismos independentes decidem "o que enviar, quando" — cada um resol
 | **`flow-processor`** | `resume-delayed-flows`, `* * * * *` | Execução do editor visual de fluxos (Fluxos PLUS) — nós de condição, ação, IA, HTTP, MCP |
 
 `dizpara-create-campaign-occurrences` (a cada 5 min) é quem *alimenta* o primeiro motor no caso de campanhas recorrentes: materializa a próxima ocorrência como uma linha comum de `campaigns` com `status='agendada'` — nenhum código de disparo novo, o `auto-resume-campaigns` já existente cuida do resto.
+
+`send-whatsapp` também suporta **modo multi-instância**: uma campanha pode distribuir o envio entre vários números WhatsApp simultaneamente (`campaign_instance_configs`, 1 linha por chip com `split_pct`/`on_limit_action`). Pausa manual (`pause_campaign`) sempre para todos os chips juntos; pausa automática por teto diário de UM chip (`paused_limit`) só afeta aquele chip — os demais continuam enviando. Retomada manual (`resume_campaign`/`restart_campaign`) reativa chips presos nesse estado desde 2026-09-04 (antes só os crons diários/de rate-limit faziam isso).
 
 Além desses, ~35 outros cron jobs cuidam de limpeza (dados antigos, cache, tokens expirados), watchdogs de saúde (reconciliação de conexão WhatsApp, campanhas travadas, health de cron), relatórios (resumo semanal, dígest do Radar) e cobrança (aviso de vencimento, suspensão por inadimplência). Lista completa e atualizada: `SELECT jobname, schedule FROM cron.job;` no banco — deliberadamente não replicada aqui, pra não virar mais uma tabela que desatualiza.
 
