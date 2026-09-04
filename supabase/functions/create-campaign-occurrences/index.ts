@@ -86,9 +86,14 @@ Deno.serve(async (req) => {
 
     try {
       // 1. Assinatura
-      const { data: subActive, error: subErr } = await supabase.rpc('check_subscription_active', { p_org_id: s.org_id })
+      // Achado 2026-09-04: check_subscription_active retorna TEXT ('ok',
+      // 'no_subscription', 'suspended', 'payment_overdue', 'canceled'),
+      // nunca vazio/null -- `if (!subActive)` era sempre falso pra
+      // qualquer status inativo, então esta checagem nunca bloqueou nada
+      // na prática. Comparar com o literal 'ok' é a checagem real.
+      const { data: subStatus, error: subErr } = await supabase.rpc('check_subscription_active', { p_org_id: s.org_id })
       if (subErr) throw subErr
-      if (!subActive) {
+      if (subStatus !== 'ok') {
         outcome = 'skipped_subscription'
         message = 'Assinatura da organização não está ativa.'
       } else if (hasWhatsappLeg(s)) {

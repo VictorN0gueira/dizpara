@@ -320,6 +320,22 @@ export default function CampaignDetailPage() {
         }
       )
       .on(
+        // Achado 2026-09-04 (auditoria multi-chip): status por chip
+        // (Ativa/Limite diário/Pausada/Erro) dependia só de polling de 15s
+        // (e nenhum enquanto a campanha não está 'enviando') -- agora
+        // qualquer mudança em um chip aparece imediatamente na tela.
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'campaign_instance_configs',
+          filter: `campaign_id=eq.${id}`,
+        },
+        () => {
+          qc.invalidateQueries({ queryKey: ['campaign-instance-configs', id] })
+        }
+      )
+      .on(
         'postgres_changes',
         {
           event: 'INSERT',
@@ -460,7 +476,24 @@ export default function CampaignDetailPage() {
     mutationFn: async () => {
       const { error } = await supabase.rpc('resume_campaign', { p_id: id! })
       if (error) throw new Error(error.message)
-      // RPC alterou status para 'enviando' no banco — agora dispara a edge function sem aguardar
+      // RPC alterou status para 'enviando' no banco e resetou os steps
+      // 'running' de volta pra 'pending' -- pra sequência, sem passar
+      // step_id o disparo só marca a campanha como 'enviando' e devolve,
+      // esperando o cron advance-sequence-steps (30 min) pegar o step.
+      // Busca o step pendente de menor ordem pra retomar imediatamente,
+      // igual ao que a retomada automática (auto-resume-campaigns) já faz.
+      let stepId: string | undefined
+      if (campaign?.campaign_type === 'sequence') {
+        const { data: nextStep } = await supabase
+          .from('campaign_steps')
+          .select('id')
+          .eq('campaign_id', id!)
+          .eq('status', 'pending')
+          .order('step_order', { ascending: true })
+          .limit(1)
+          .maybeSingle()
+        stepId = nextStep?.id
+      }
       const { data: { session } } = await supabase.auth.getSession()
       if (session) {
         const fn = campaign!.channel === 'email' ? 'send-email' : 'send-whatsapp'
@@ -471,7 +504,7 @@ export default function CampaignDetailPage() {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${session.access_token}`,
           },
-          body: JSON.stringify({ campaign_id: id }),
+          body: JSON.stringify(stepId ? { campaign_id: id, step_id: stepId } : { campaign_id: id }),
         }).then(res => {
           if (!res.ok) {
             console.error(`[CampaignDetail] retomada falhou (${res.status})`)
@@ -525,9 +558,15 @@ export default function CampaignDetailPage() {
       // deixa retry_count/retry_after antigos — o retry manual é uma chance
       // nova, não deve herdar contagem/backoff de tentativas automáticas passadas.
       const excludedList = Array.from(NOT_SAFE_FOR_BULK_RETRY_KINDS).join(',')
+      // Achado 2026-09-04 (auditoria multi-chip): sem zerar whatsapp_instance_id,
+      // um recipient que falhou apontando pra um chip já removido da distribuição
+      // ficava órfão pra sempre -- nenhum chip nunca mais o reivindica. Em
+      // campanhas single-instância esta coluna já é sempre null, então o reset
+      // é inofensivo; em multi-instância força assign_recipients_to_instances a
+      // redistribuir entre os chips atualmente configurados.
       const { data: updated, error } = await supabase
         .from('campaign_recipients')
-        .update({ status: 'pendente', error_msg: null, retry_count: 0, retry_after: null })
+        .update({ status: 'pendente', error_msg: null, retry_count: 0, retry_after: null, whatsapp_instance_id: null })
         .eq('campaign_id', id!)
         .eq('status', 'falhou')
         .or(`error_kind.is.null,error_kind.not.in.(${excludedList})`)

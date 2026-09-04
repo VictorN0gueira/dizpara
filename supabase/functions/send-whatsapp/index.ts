@@ -1094,14 +1094,23 @@ Deno.serve(async (req) => {
       const instCapHit = !unrestrictedInst && Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= jitteredInstMaxPerDay
 
       if (instCapHit) {
+        // Achado 2026-09-04 (auditoria de campanhas multi-chip): quando o
+        // chip que bateu o teto era o ÚLTIMO ativo restante, não sobra
+        // nenhum destino com split_pct > 0 e a RPC não move nenhuma linha
+        // (retorna 0) -- mas a notificação abaixo dizia "redistribuído com
+        // sucesso" incondicionalmente, mentindo pro usuário exatamente no
+        // caso em que os leads ficaram parados de verdade.
+        let redistributedCount = 0
         if (config.on_limit_action === 'redistribute') {
-          const { error: redistErr } = await supabase.rpc('redistribute_instance_recipients', {
+          const { data: redistData, error: redistErr } = await supabase.rpc('redistribute_instance_recipients', {
             p_campaign_id: campaign_id,
             p_from_instance_id: config.instance_id,
             p_step_id: step_id ?? null,
           })
           if (redistErr) {
             console.error('[multi-instance] redistribute_instance_recipients falhou:', redistErr.message)
+          } else {
+            redistributedCount = typeof redistData === 'number' ? redistData : 0
           }
         }
 
@@ -1113,7 +1122,7 @@ Deno.serve(async (req) => {
         await supabase.from('notifications').insert({
           org_id: campaign.org_id,
           title: `Instância "${instData.instance_name}" atingiu o limite diário`,
-          body: config.on_limit_action === 'redistribute'
+          body: redistributedCount > 0
             ? `Os leads pendentes foram redistribuídos para outras conexões.`
             : `A instância pausou. As outras conexões continuam enviando.`,
           type: 'info',
