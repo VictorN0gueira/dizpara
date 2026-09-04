@@ -224,7 +224,19 @@ Output ONLY the final message body, ready to send. Do not include any preamble o
       if (!res.ok) throw new Error(`Anthropic API error: ${await res.text()}`)
       const result = await res.json() as {
         content: { type: string; text: string }[]
+        usage?: { input_tokens?: number; output_tokens?: number }
       }
+      // Achado real (2026-09-04): esse branch nunca logava uso -- ficaria
+      // invisível no painel de custo se o frontend algum dia mandasse
+      // model='claude' (hoje sempre 'openai', ver AiMessageGenerator.tsx).
+      await logAiUsage(adminClient, {
+        orgId: profile!.org_id,
+        usageSite: 'generate_message',
+        provider: 'anthropic',
+        model: 'claude-haiku-4-5-20251001',
+        inputTokens: result.usage?.input_tokens,
+        outputTokens: result.usage?.output_tokens,
+      })
       text = result.content.find(c => c.type === 'text')?.text ?? ''
     }
 

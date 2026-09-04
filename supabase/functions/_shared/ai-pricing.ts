@@ -15,6 +15,11 @@ export const AI_PRICING: Record<string, AiPricing> = {
   'gpt-4.1-mini': { inputPerMillionUsd: 0.40, outputPerMillionUsd: 1.60 },
   'text-embedding-3-small': { inputPerMillionUsd: 0.02 },
   'whisper-1': { perMinuteAudioUsd: 0.006 },
+  // Confirmado via anthropic.com/claude/haiku e anthropic.com/news/claude-haiku-4-5
+  // (2026-09-04) — usado por generate-message quando model='claude' (hoje
+  // inatingível pelo frontend, mas instrumentado pra não ficar invisível se
+  // alguém religar essa opção no futuro).
+  'claude-haiku-4-5-20251001': { inputPerMillionUsd: 1.00, outputPerMillionUsd: 5.00 },
 }
 
 // A chave de busca é o literal EXATO pedido na chamada (ex: 'gpt-4o-mini'),
