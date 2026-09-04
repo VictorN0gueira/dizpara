@@ -36,17 +36,23 @@ function mapDbPost(row: DbBlogPost): BlogPostData {
   }
 }
 
-async function fetchPostsFromDB(): Promise<BlogPostData[]> {
-  const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/blog_posts?published=eq.true&order=date.desc&limit=6&select=slug,category,title,excerpt,read_time,date,color,content,source_url,cover_image_url,cover_image_alt`
+const PAGE_SIZE = 6
+
+async function fetchPostsFromDB(limit: number): Promise<{ posts: BlogPostData[]; total: number }> {
+  const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/blog_posts?published=eq.true&order=date.desc&limit=${limit}&select=slug,category,title,excerpt,read_time,date,color,content,source_url,cover_image_url,cover_image_alt`
   const res = await fetch(url, {
     headers: {
       apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
       Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+      Prefer: 'count=exact',
     },
   })
   if (!res.ok) throw new Error('DB fetch failed')
   const rows: DbBlogPost[] = await res.json()
-  return rows.map(mapDbPost)
+  // Content-Range: "0-5/23" -- total vem depois da barra, independente do limit aplicado.
+  const contentRange = res.headers.get('content-range')
+  const total = contentRange ? Number(contentRange.split('/')[1]) : rows.length
+  return { posts: rows.map(mapDbPost), total: Number.isFinite(total) ? total : rows.length }
 }
 
 export default function BlogPage() {
@@ -67,18 +73,23 @@ export default function BlogPage() {
   useEffect(() => { window.scrollTo(0, 0) }, [])
 
   // Estado único — evita flash de conteúdo vazio antes do DB responder
-  const [display, setDisplay] = useState<{ data: BlogPostData[]; ready: boolean }>({
+  const [limit, setLimit] = useState(PAGE_SIZE)
+  const [display, setDisplay] = useState<{ data: BlogPostData[]; total: number; ready: boolean; loadingMore: boolean }>({
     data: [],
+    total: 0,
     ready: false,
+    loadingMore: false,
   })
   useEffect(() => {
-    fetchPostsFromDB()
-      .then(rows => setDisplay({ data: rows, ready: true }))
-      .catch(() => setDisplay({ data: [], ready: true }))
-  }, [])
+    setDisplay(d => ({ ...d, loadingMore: limit > PAGE_SIZE }))
+    fetchPostsFromDB(limit)
+      .then(({ posts, total }) => setDisplay({ data: posts, total, ready: true, loadingMore: false }))
+      .catch(() => setDisplay(d => ({ data: d.data, total: d.total, ready: true, loadingMore: false })))
+  }, [limit])
 
   const displayPosts = display.data
   const [featured, ...rest] = displayPosts
+  const hasMore = displayPosts.length < display.total
 
   const [email, setEmail] = useState('')
   const [subState, setSubState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
@@ -188,6 +199,19 @@ export default function BlogPage() {
               </Link>
             ))}
           </div>
+
+          {hasMore && (
+            <div className="flex justify-center mt-10">
+              <button
+                type="button"
+                onClick={() => setLimit(l => l + PAGE_SIZE)}
+                disabled={display.loadingMore}
+                className="h-11 px-6 rounded-xl border border-border text-sm font-bold text-foreground hover:bg-muted transition-colors disabled:opacity-60"
+              >
+                {display.loadingMore ? 'Carregando...' : 'Ver mais artigos'}
+              </button>
+            </div>
+          )}
 
           {/* Newsletter */}
           <div className="text-center mt-14 py-10 border-t border-border">
