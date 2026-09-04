@@ -25,6 +25,39 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 
+const MAX_BODY_BYTES = 10_240
+
+class PayloadTooLargeError extends Error {}
+
+// Achado da revisão de segurança (2026-09-04): o guard antigo confiava no
+// header Content-Length, que fica ausente/zerado com Transfer-Encoding:
+// chunked — bypassável por qualquer chamador. Lê o corpo em stream,
+// contando bytes de verdade e abortando assim que ultrapassa o teto, sem
+// nunca materializar mais que MAX_BODY_BYTES na memória.
+async function readBodyWithLimit(req: Request, maxBytes: number): Promise<string> {
+  const reader = req.body?.getReader()
+  if (!reader) return ''
+  const chunks: Uint8Array[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {})
+      throw new PayloadTooLargeError('payload excede o limite')
+    }
+    chunks.push(value)
+  }
+  const buf = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    buf.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(buf)
+}
+
 interface PlaceBasic {
   place_id: string
   name: string
@@ -681,13 +714,23 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Limite de payload: rejeita requests maiores que 10KB antes de fazer o parse.
-    // Sem isso um atacante pode enviar um JSON gigante para causar OOM ou lentidão.
-    const contentLength = Number(req.headers.get('content-length') ?? '0')
-    if (contentLength > 10_240) {
-      return new Response(JSON.stringify({ error: 'Payload muito grande (máx 10KB)' }), {
-        status: 413, headers: { ...CORS, 'Content-Type': 'application/json' },
-      })
+    // Limite de payload real: NÃO confia só no header Content-Length — achado
+    // da revisão de segurança (2026-09-04): um request com Transfer-Encoding
+    // chunked (ou sem o header) faz `Number(null ?? '0')` virar 0, pulando a
+    // checagem inteira, e req.json() desserializava o corpo por completo
+    // independente do tamanho real. Lê o corpo byte a byte com teto de
+    // verdade, abortando a leitura assim que ultrapassa — nunca materializa
+    // mais que MAX_BODY_BYTES na memória.
+    let bodyText: string
+    try {
+      bodyText = await readBodyWithLimit(req, MAX_BODY_BYTES)
+    } catch (e) {
+      if (e instanceof PayloadTooLargeError) {
+        return new Response(JSON.stringify({ error: 'Payload muito grande (máx 10KB)' }), {
+          status: 413, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+      throw e
     }
 
     // ── Auth: usuário (JWT) ou chamada interna (INTERNAL_FUNCTION_TOKEN + org_id no body) ──
@@ -698,8 +741,8 @@ Deno.serve(async (req) => {
     // sem header (internalToken=null) casar com '' via coerção de tipos.
     const isInternalCall = !!expectedInternalToken && internalToken === expectedInternalToken
 
-    // Lê o body cedo para captar org_id no caso de chamada interna
-    const body: CollectRequest & { org_id?: string } = await req.json()
+    // Corpo já lido (com teto real) acima — parseia aqui em vez de req.json()
+    const body: CollectRequest & { org_id?: string } = JSON.parse(bodyText || '{}')
 
     // Fase 27.7: `query` nunca era validada — string vazia ou ausente virava
     // "undefined em Recife"/" em Recife" na busca (ver niches/nicheList abaixo),
@@ -712,6 +755,15 @@ Deno.serve(async (req) => {
     }
     if (body.query.length > 500) {
       return new Response(JSON.stringify({ error: 'query muito longa (máx 500 caracteres)' }), {
+        status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    // Achado da revisão de segurança (2026-09-04): só `query` era validada —
+    // um `location` de tipo errado (number/object/array) só quebraria lá na
+    // frente (ex.: `.split(',')` em location não-string), depois de já ter
+    // reservado cota, virando um 500 em vez de um 400 limpo.
+    if (body.location !== undefined && (typeof body.location !== 'string' || body.location.length > 500)) {
+      return new Response(JSON.stringify({ error: 'location inválida (deve ser texto, máx 500 caracteres)' }), {
         status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
@@ -1336,10 +1388,12 @@ Deno.serve(async (req) => {
     // a reserva aberta faria o reclaim automático devolver o valor ERRADO
     // (a reserva inteira, não só o refundTotal calculado aqui).
     if (refundClient) await settleReservation(refundClient)
-    const message = err instanceof Error ? err.message
-      : (err && typeof err === 'object' && 'message' in err) ? String((err as { message: unknown }).message)
-      : JSON.stringify(err)
-    return new Response(JSON.stringify({ error: message }), {
+    // Achado da revisão de segurança (2026-09-04): o erro bruto (ex.: texto
+    // de constraint do Postgres, nome de tabela interna, ou uma exceção de
+    // tipo por um campo inesperado no body) ia direto pro cliente — o
+    // detalhe completo já foi pro platform_error_log (logError, acima),
+    // então o response só precisa de uma mensagem genérica e segura.
+    return new Response(JSON.stringify({ error: 'Erro ao processar a busca de leads. Tente novamente em alguns instantes.' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }

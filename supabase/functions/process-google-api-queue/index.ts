@@ -207,7 +207,18 @@ Deno.serve(async (req: Request) => {
 
   const rows = (batch ?? []) as QueueRow[]
   for (const row of rows) {
-    await processRow(svcClient, row)
+    try {
+      await processRow(svcClient, row)
+    } catch (e) {
+      // Achado da revisão de segurança (2026-09-04): sem este try/catch, uma
+      // exceção síncrona/rejeição inesperada nas 3 escritas de processRow
+      // (ex.: falha de serialização de um `result` grande em jsonb) abortava
+      // o loop inteiro — as linhas restantes do lote (já capturadas como
+      // 'processing' por claim_google_api_requests) ficavam órfãs até o
+      // reclaim de 2min da migration 461, mesmo não tendo nada a ver com a
+      // linha que falhou.
+      console.error(`[process-google-api-queue] processRow lançou pra linha ${row.id}:`, e instanceof Error ? e.message : String(e))
+    }
   }
 
   // Só conta como "pendente de verdade" o que claim_google_api_requests
