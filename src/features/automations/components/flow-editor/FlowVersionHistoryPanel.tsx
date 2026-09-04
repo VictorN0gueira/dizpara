@@ -53,16 +53,16 @@ export function FlowVersionHistoryPanel({ flowId, onClose, onRestore }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-[420px] max-h-[80vh] overflow-y-auto"
+        className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-[420px] max-h-[80vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-          <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-700">
+          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
             <ClockCounterClockwise size={16} />
             Histórico de versões
           </h3>
           <button
-            className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-400"
             onClick={onClose}
           >
             <X size={14} />
@@ -70,26 +70,26 @@ export function FlowVersionHistoryPanel({ flowId, onClose, onRestore }: Props) {
         </div>
 
         <div className="p-4 flex flex-col gap-2">
-          {isLoading && <p className="text-[12px] text-slate-400 text-center py-4">Carregando…</p>}
+          {isLoading && <p className="text-[12px] text-slate-400 dark:text-slate-500 text-center py-4">Carregando…</p>}
           {!isLoading && versions.length === 0 && (
-            <p className="text-[12px] text-slate-400 text-center py-4">Nenhuma versão salva ainda.</p>
+            <p className="text-[12px] text-slate-400 dark:text-slate-500 text-center py-4">Nenhuma versão salva ainda.</p>
           )}
           {versions.map((v, i) => (
             <div
               key={v.id}
-              className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50"
+              className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <div>
-                <p className="text-[12px] font-medium text-slate-800">
+                <p className="text-[12px] font-medium text-slate-800 dark:text-slate-100">
                   {i === 0 ? 'Versão mais recente' : `Versão de ${new Date(v.created_at).toLocaleString('pt-BR')}`}
                 </p>
-                <p className="text-[10px] text-slate-400">{formatRelative(v.created_at)} · {v.nodes.length} nós</p>
+                <p className="text-[10px] text-slate-400 dark:text-slate-500">{formatRelative(v.created_at)} · {v.nodes.length} nós</p>
               </div>
               {i > 0 && (
                 <button
                   type="button"
                   onClick={() => onRestore(v)}
-                  className="text-[11px] font-medium text-blue-600 hover:text-blue-700 hover:underline shrink-0 ml-2"
+                  className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline shrink-0 ml-2"
                 >
                   Restaurar
                 </button>

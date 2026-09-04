@@ -100,13 +100,13 @@ export function TestNodeModal({ flowId, nodeId, orgId, onClose }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-[480px] max-h-[80vh] overflow-y-auto"
+        className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-[480px] max-h-[80vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-          <h3 className="text-sm font-semibold text-slate-800">Testar nó</h3>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-700">
+          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Testar nó</h3>
           <button
-            className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+            className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-400"
             onClick={onClose}
           >
             <X size={14} />
@@ -117,38 +117,38 @@ export function TestNodeModal({ flowId, nodeId, orgId, onClose }: Props) {
           {!selectedLead ? (
             <>
               <div className="relative">
-                <MagnifyingGlass size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <MagnifyingGlass size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
                 <input
                   autoFocus
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Buscar lead por nome, email ou telefone…"
-                  className="w-full pl-7 pr-2 py-1.5 text-[12px] rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-400/40"
+                  className="w-full pl-7 pr-2 py-1.5 text-[12px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-400/40"
                 />
               </div>
               <div className="flex flex-col gap-1 max-h-[240px] overflow-y-auto">
                 {results.map((lead) => (
                   <button
                     key={lead.id}
-                    className="text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-50 border border-transparent hover:border-slate-200"
+                    className="text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700"
                     onClick={() => setSelectedLead(lead)}
                   >
-                    <p className="text-[12px] font-medium text-slate-800">{lead.name}</p>
-                    <p className="text-[10px] text-slate-400">{lead.email ?? lead.phone ?? '—'}</p>
+                    <p className="text-[12px] font-medium text-slate-800 dark:text-slate-100">{lead.name}</p>
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500">{lead.email ?? lead.phone ?? '—'}</p>
                   </button>
                 ))}
               </div>
             </>
           ) : (
             <>
-              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <div>
-                  <p className="text-[12px] font-medium text-slate-800">{selectedLead.name}</p>
-                  <p className="text-[10px] text-slate-400">{selectedLead.email ?? selectedLead.phone ?? '—'}</p>
+                  <p className="text-[12px] font-medium text-slate-800 dark:text-slate-100">{selectedLead.name}</p>
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500">{selectedLead.email ?? selectedLead.phone ?? '—'}</p>
                 </div>
                 <button
-                  className="text-[10px] text-blue-600 hover:underline"
+                  className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline"
                   onClick={() => { setSelectedLead(null); setResult(null) }}
                 >
                   Trocar
@@ -169,7 +169,7 @@ export function TestNodeModal({ flowId, nodeId, orgId, onClose }: Props) {
                 <div className="flex flex-col gap-2">
                   <span
                     className={`self-start text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full ${
-                      result.simulated ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'
+                      result.simulated ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300' : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
                     }`}
                   >
                     {result.simulated ? 'Simulado' : 'Executado de verdade'}

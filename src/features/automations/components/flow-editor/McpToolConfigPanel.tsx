@@ -7,8 +7,8 @@ import { CustomSelect } from '@/shared/ui/custom-select'
 import type { McpToolPayload } from './types'
 
 const inputCls =
-  'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300'
-const labelCls = 'block text-xs font-medium text-slate-600 mb-1'
+  'w-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-600'
+const labelCls = 'block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1'
 const fieldCls = 'flex flex-col'
 
 type Props = {
@@ -234,21 +234,21 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
             size="sm"
           />
         ) : (
-          <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2">Nenhum servidor MCP cadastrado.</p>
+          <p className="text-xs text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800 rounded-lg px-3 py-2">Nenhum servidor MCP cadastrado.</p>
         )}
 
         {!showAddServer && (
           <button
             type="button"
             onClick={() => setShowAddServer(true)}
-            className="mt-1.5 text-xs text-blue-600 hover:text-blue-800 self-start"
+            className="mt-1.5 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 self-start"
           >
             + Adicionar servidor
           </button>
         )}
 
         {showAddServer && (
-          <div className="mt-2 flex flex-col gap-2 border border-slate-200 rounded-lg p-3 bg-slate-50">
+          <div className="mt-2 flex flex-col gap-2 border border-slate-200 dark:border-slate-700 rounded-lg p-3 bg-slate-50 dark:bg-slate-800">
             <div className={fieldCls}>
               <label className={labelCls} htmlFor={serverNameId}>Nome do servidor</label>
               <input
@@ -285,7 +285,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                     className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors ${
                       authType === t.key
                         ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
                     {t.label}
@@ -295,7 +295,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
             </div>
 
             {authType === 'none' && (
-              <p className="text-[11px] text-slate-400">Endpoint público — não envia credencial.</p>
+              <p className="text-[11px] text-slate-400 dark:text-slate-500">Endpoint público — não envia credencial.</p>
             )}
 
             {authType === 'bearer' && (
@@ -313,7 +313,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                   <button
                     type="button"
                     onClick={() => setBearerVisible((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
                     aria-label={bearerVisible ? 'Ocultar token' : 'Mostrar token'}
                   >
                     {bearerVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
@@ -342,7 +342,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                     <button
                       type="button"
                       onClick={() => setBasicPasswordVisible((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
                       aria-label={basicPasswordVisible ? 'Ocultar senha' : 'Mostrar senha'}
                     >
                       {basicPasswordVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
@@ -377,7 +377,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                       <button
                         type="button"
                         onClick={() => removeCustomHeaderRow(row.id)}
-                        className="text-slate-400 hover:text-red-600 px-1"
+                        className="text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 px-1"
                         aria-label="Remover header"
                       >
                         <X size={14} />
@@ -388,7 +388,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                 <button
                   type="button"
                   onClick={addCustomHeaderRow}
-                  className="mt-1.5 flex items-center gap-1 text-[11px] text-blue-600 hover:text-blue-800 self-start"
+                  className="mt-1.5 flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 self-start"
                 >
                   <Plus size={12} /> Adicionar header
                 </button>
@@ -415,7 +415,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                     <button
                       type="button"
                       onClick={() => setOauthSecretVisible((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
                       aria-label={oauthSecretVisible ? 'Ocultar client secret' : 'Mostrar client secret'}
                     >
                       {oauthSecretVisible ? <EyeSlash size={16} /> : <Eye size={16} />}
@@ -434,7 +434,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
             )}
 
             {authType !== 'none' && (
-              <p className="flex items-center gap-1 mt-1 text-[11px] text-slate-400">
+              <p className="flex items-center gap-1 mt-1 text-[11px] text-slate-400 dark:text-slate-500">
                 <Lock size={11} />
                 Credenciais armazenadas com segurança (Vault). Nunca aparecem nos logs.
               </p>
@@ -456,7 +456,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
                   setServerName('')
                   setServerUrl('')
                 }}
-                className="flex-1 text-xs border border-slate-200 rounded-lg py-1.5 hover:bg-slate-100 transition-colors"
+                className="flex-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               >
                 Cancelar
               </button>
@@ -473,12 +473,12 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
               type="button"
               onClick={() => discoverTools(payload.mcp_server_id!)}
               disabled={discovering}
-              className="text-[11px] text-blue-600 hover:text-blue-800 disabled:opacity-50"
+              className="text-[11px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 disabled:opacity-50"
             >
               {discovering ? 'Buscando…' : 'Recarregar ferramentas'}
             </button>
           </div>
-          {discoverError && <p className="text-[11px] text-red-600 mb-1">{discoverError}</p>}
+          {discoverError && <p className="text-[11px] text-red-600 dark:text-red-400 mb-1">{discoverError}</p>}
           {tools.length > 0 ? (
             <CustomSelect
               value={payload.mcp_tool_name ?? ''}
@@ -489,7 +489,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
             />
           ) : (
             !discovering && !discoverError && (
-              <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2">
+              <p className="text-xs text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800 rounded-lg px-3 py-2">
                 Nenhuma ferramenta descoberta ainda.
               </p>
             )
