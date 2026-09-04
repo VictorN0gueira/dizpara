@@ -66,23 +66,37 @@ export default function BlogPost() {
     articleSection: post?.category,
     ogImage: post?.coverImageUrl ?? 'https://dizpara.com/og-image.png',
     structuredData: post ? {
-      '@type': 'Article',
-      headline: post.title,
-      description: post.excerpt,
-      image: post.coverImageUrl ?? 'https://dizpara.com/og-image.png',
-      datePublished: new Date(post.date).toISOString(),
-      dateModified: new Date(post.date).toISOString(),
-      author: { '@type': 'Organization', name: 'DizPara', url: 'https://dizpara.com' },
-      publisher: {
-        '@type': 'Organization',
-        name: 'DizPara',
-        logo: { '@type': 'ImageObject', url: 'https://dizpara.com/logo-mark.png' },
-      },
-      mainEntityOfPage: { '@type': 'WebPage', '@id': `https://dizpara.com/blog/${post.slug}/` },
-      articleSection: post.category,
-      url: `https://dizpara.com/blog/${post.slug}/`,
-      inLanguage: 'pt-BR',
-      isPartOf: { '@type': 'Blog', name: 'Blog DizPara', url: 'https://dizpara.com/blog' },
+      '@graph': [
+        {
+          '@type': 'Article',
+          headline: post.title,
+          description: post.excerpt,
+          image: post.coverImageUrl ?? 'https://dizpara.com/og-image.png',
+          datePublished: new Date(post.date).toISOString(),
+          dateModified: new Date(post.date).toISOString(),
+          author: { '@type': 'Organization', name: 'DizPara', url: 'https://dizpara.com' },
+          publisher: {
+            '@type': 'Organization',
+            name: 'DizPara',
+            logo: { '@type': 'ImageObject', url: 'https://dizpara.com/logo-mark.png' },
+          },
+          mainEntityOfPage: { '@type': 'WebPage', '@id': `https://dizpara.com/blog/${post.slug}/` },
+          articleSection: post.category,
+          url: `https://dizpara.com/blog/${post.slug}/`,
+          inLanguage: 'pt-BR',
+          isPartOf: { '@type': 'Blog', name: 'Blog DizPara', url: 'https://dizpara.com/blog' },
+        },
+        // Ajuda o Google (breadcrumbs no resultado de busca) e IAs de busca a
+        // entender a hierarquia da página sem precisar inferir pela URL.
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Início', item: 'https://dizpara.com/' },
+            { '@type': 'ListItem', position: 2, name: 'Blog', item: 'https://dizpara.com/blog' },
+            { '@type': 'ListItem', position: 3, name: post.title, item: `https://dizpara.com/blog/${post.slug}/` },
+          ],
+        },
+      ],
     } : undefined,
   })
 
