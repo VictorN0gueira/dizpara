@@ -32,7 +32,7 @@ export function NicheSuggestions({
         type="button"
         disabled={disabled}
         onClick={() => setOpen(o => !o)}
-        className="flex items-center justify-between w-full h-9 px-3 rounded-lg border border-border/60 bg-white text-xs font-medium text-muted-foreground hover:bg-muted transition-colors disabled:opacity-40"
+        className="flex items-center justify-between w-full h-9 px-3 rounded-lg border border-border/60 bg-white dark:bg-card text-xs font-medium text-muted-foreground hover:bg-muted transition-colors disabled:opacity-40"
       >
         <span className="flex items-center gap-1.5">
           <Sparkle size={13} weight="fill" className="text-brand-cyan" />

@@ -1118,7 +1118,7 @@ export default function RadarPage() {
             {(monitors ?? []).map(m => {
               const stats = statsByMonitor.get(m.id)
               return (
-              <div key={m.id} className={`p-4 rounded-xl border bg-white ${m.active ? 'border-border/60' : 'border-border/40 opacity-70'}`}>
+              <div key={m.id} className={`p-4 rounded-xl border bg-white dark:bg-card ${m.active ? 'border-border/60' : 'border-border/40 opacity-70'}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-semibold text-sm text-foreground truncate" title={m.query}>{m.query}</p>
@@ -1375,7 +1375,7 @@ export default function RadarPage() {
                   type="button"
                   onClick={f.toggle}
                   aria-pressed={f.active}
-                  className={`px-2 py-1 rounded-full text-[11px] font-medium border transition-colors ${f.active ? 'bg-cyan-50 text-cyan-700 border-cyan-300' : 'bg-white text-muted-foreground border-border/60 hover:bg-muted'}`}
+                  className={`px-2 py-1 rounded-full text-[11px] font-medium border transition-colors ${f.active ? 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-400 border-cyan-300 dark:border-cyan-800' : 'bg-white dark:bg-card text-muted-foreground border-border/60 hover:bg-muted'}`}
                 >
                   {f.label}
                 </button>
@@ -1384,7 +1384,7 @@ export default function RadarPage() {
                 value={filterMinRating != null ? String(filterMinRating) : '__any__'}
                 onValueChange={v => setFilterMinRating(v === '__any__' ? null : Number(v))}
                 size="sm"
-                className={`w-auto rounded-full px-2 py-1 text-[11px] font-medium border ${filterMinRating != null ? 'bg-cyan-50 text-cyan-700 border-cyan-300' : 'bg-white text-muted-foreground border-border/60'}`}
+                className={`w-auto rounded-full px-2 py-1 text-[11px] font-medium border ${filterMinRating != null ? 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-400 border-cyan-300 dark:border-cyan-800' : 'bg-white dark:bg-card text-muted-foreground border-border/60'}`}
                 options={[
                   { value: '__any__', label: 'Nota: qualquer' },
                   { value: '3', label: 'Nota ≥ 3' },
@@ -1442,7 +1442,7 @@ export default function RadarPage() {
               return (
                 <div
                   key={o.id}
-                  className={`flex items-start sm:items-center gap-3 p-3 pl-4 rounded-xl border border-l-[3px] bg-white transition-all hover:shadow-sm ${isSel ? 'border-cyan-300 bg-cyan-50/40 border-l-cyan-400' : `border-border/60 ${temp.ring}`}`}
+                  className={`flex items-start sm:items-center gap-3 p-3 pl-4 rounded-xl border border-l-[3px] bg-white dark:bg-card transition-all hover:shadow-sm ${isSel ? 'border-cyan-300 dark:border-cyan-700 bg-cyan-50/40 dark:bg-cyan-950/20 border-l-cyan-400' : `border-border/60 ${temp.ring}`}`}
                 >
                   <input
                     type="checkbox" checked={isSel}

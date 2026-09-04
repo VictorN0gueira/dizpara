@@ -1101,7 +1101,7 @@ export default function AdminOrgDetail() {
                               className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
                                 selectedWarmupDay === chip.day
                                   ? 'bg-orange-500 text-white border-orange-500'
-                                  : 'bg-white text-muted-foreground border-border hover:border-orange-300'
+                                  : 'bg-white dark:bg-card text-muted-foreground border-border hover:border-orange-300'
                               }`}
                             >
                               {chip.label}
@@ -1164,7 +1164,7 @@ export default function AdminOrgDetail() {
                                 className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                   inst.risk_profile === profile
                                     ? 'bg-brand-cyan text-white border-brand-cyan'
-                                    : 'bg-white text-muted-foreground border-border hover:border-brand-cyan/40'
+                                    : 'bg-white dark:bg-card text-muted-foreground border-border hover:border-brand-cyan/40'
                                 }`}
                               >
                                 {profile}
