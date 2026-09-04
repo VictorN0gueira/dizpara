@@ -133,6 +133,7 @@ export default function AdminOrgDetail() {
   const [editPlan, setEditPlan] = useState(false)
   const [newPlan, setNewPlan] = useState<Plan>('inicial')
   const [newLimit, setNewLimit] = useState('')
+  const [newPlanReason, setNewPlanReason] = useState('')
   const [editLeads, setEditLeads] = useState(false)
   const [leadsLimitInput, setLeadsLimitInput] = useState('')
   const [editStorageCap, setEditStorageCap] = useState(false)
@@ -267,7 +268,8 @@ export default function AdminOrgDetail() {
 
   const planMutation = useMutation({
     mutationFn: async () => {
-      const payload: Record<string, unknown> = { org_id: orgId, plan: newPlan }
+      if (newPlanReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
+      const payload: Record<string, unknown> = { org_id: orgId, plan: newPlan, reason: newPlanReason.trim() }
       if (newLimit.trim()) {
         const n = Number(newLimit)
         if (!Number.isFinite(n) || n < 0) throw new Error('Limite de leads inválido')
@@ -279,6 +281,7 @@ export default function AdminOrgDetail() {
       toast.success('Plano atualizado')
       invalidate()
       setEditPlan(false)
+      setNewPlanReason('')
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -716,38 +719,48 @@ export default function AdminOrgDetail() {
               </p>
             </div>
             {editPlan ? (
-              <div className="flex items-center gap-2">
-                <CustomSelect
-                  value={newPlan}
-                  onValueChange={v => setNewPlan(v as Plan)}
-                  options={PLAN_OPTIONS.map(p => ({ value: p, label: p }))}
-                  className="h-9 w-32"
-                />
+              <div className="flex flex-col gap-2 items-end">
+                <div className="flex items-center gap-2">
+                  <CustomSelect
+                    value={newPlan}
+                    onValueChange={v => setNewPlan(v as Plan)}
+                    options={PLAN_OPTIONS.map(p => ({ value: p, label: p }))}
+                    className="h-9 w-32"
+                  />
+                  <Input
+                    type="number"
+                    min={0}
+                    value={newLimit}
+                    onChange={e => setNewLimit(e.target.value)}
+                    placeholder="leads_limit (opcional)"
+                    className="h-9 w-44"
+                  />
+                </div>
                 <Input
-                  type="number"
-                  min={0}
-                  value={newLimit}
-                  onChange={e => setNewLimit(e.target.value)}
-                  placeholder="leads_limit (opcional)"
-                  className="h-9 w-44"
+                  value={newPlanReason}
+                  onChange={e => setNewPlanReason(e.target.value)}
+                  placeholder="Motivo (obrigatório, mín. 5 caracteres)"
+                  className="h-9 w-full"
                 />
-                <Button size="sm" onClick={() => {
-                  confirm({
-                    title: `Mudar plano para "${newPlan}"?`,
-                    description: `O plano de ${org.name} mudará de ${org.plan} → ${newPlan}. Esta ação é registrada na auditoria.`,
-                    confirmLabel: 'Confirmar mudança',
-                    onConfirm: () => planMutation.mutate(),
-                  })
-                }} disabled={planMutation.isPending}>
-                  {planMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
-                  Salvar
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setEditPlan(false)}>Cancelar</Button>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" onClick={() => {
+                    confirm({
+                      title: `Mudar plano para "${newPlan}"?`,
+                      description: `O plano de ${org.name} mudará de ${org.plan} → ${newPlan}. Esta ação é registrada na auditoria. Se a org tiver assinatura Stripe real, será bloqueada — use "Conceder leads/qualificações extra" nesse caso.`,
+                      confirmLabel: 'Confirmar mudança',
+                      onConfirm: () => planMutation.mutate(),
+                    })
+                  }} disabled={planMutation.isPending || newPlanReason.trim().length < 5}>
+                    {planMutation.isPending && <CircleNotch size={12} className="animate-spin" />}
+                    Salvar
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setEditPlan(false); setNewPlanReason('') }}>Cancelar</Button>
+                </div>
               </div>
             ) : (
               <div className="flex items-center gap-2">
                 <span className="capitalize font-semibold text-sm">{org.plan}</span>
-                <Button size="sm" variant="outline" onClick={() => { setEditPlan(true); setNewPlan(org.plan); setNewLimit('') }}>
+                <Button size="sm" variant="outline" onClick={() => { setEditPlan(true); setNewPlan(org.plan); setNewLimit(''); setNewPlanReason('') }}>
                   <PencilSimple size={12} /> Mudar
                 </Button>
               </div>
@@ -1653,7 +1666,7 @@ export default function AdminOrgDetail() {
             </div>
             <div className="flex items-center gap-2">
               <input
-                placeholder="Motivo (obrigatório)"
+                placeholder="Motivo (obrigatório, mín. 5 caracteres)"
                 value={disconnectReason}
                 onChange={e => setDisconnectReason(e.target.value)}
                 className="h-8 text-sm border rounded-md px-2 w-48"
@@ -1662,7 +1675,7 @@ export default function AdminOrgDetail() {
                 size="sm" variant="outline"
                 className="text-amber-600 border-amber-300 hover:bg-amber-50"
                 onClick={() => disconnectWaMutation.mutate()}
-                disabled={disconnectWaMutation.isPending || !disconnectReason.trim()}
+                disabled={disconnectWaMutation.isPending || disconnectReason.trim().length < 5}
               >
                 {disconnectWaMutation.isPending ? <CircleNotch size={13} className="animate-spin" /> : <WifiSlash size={13} />}
                 Desconectar

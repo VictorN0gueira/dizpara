@@ -452,6 +452,7 @@ function UserEditModal({
   const [showPasswordSection, setShowPasswordSection] = useState(false)
   const [showDeleteSection, setShowDeleteSection] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deleteReason, setDeleteReason] = useState('')
   const [showPasswordPreview, setShowPasswordPreview] = useState(false)
 
   // Sincroniza form quando um usuário diferente é aberto
@@ -498,8 +499,11 @@ function UserEditModal({
   })
 
   const deleteMutation = useMutation({
-    mutationFn: () => adminCall('delete_user', { user_id: user!.id }),
-    onSuccess: () => { toast.success('Usuário excluído'); invalidateAudit(); onDone(); onClose() },
+    mutationFn: () => {
+      if (deleteReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
+      return adminCall('delete_user', { user_id: user!.id, reason: deleteReason.trim() })
+    },
+    onSuccess: () => { toast.success('Usuário excluído'); setDeleteReason(''); invalidateAudit(); onDone(); onClose() },
     onError: (e: Error) => toast.error(e.message),
   })
 
@@ -702,6 +706,12 @@ function UserEditModal({
                   <p className="text-[11px] text-muted-foreground">
                     O usuário não conseguirá mais logar. Se for o único da org, use &quot;Excluir org&quot; em vez disso.
                   </p>
+                  <label className="text-[11px] font-semibold block">Motivo (obrigatório, mín. 5 caracteres):</label>
+                  <Input
+                    value={deleteReason}
+                    onChange={e => setDeleteReason(e.target.value)}
+                    placeholder="Motivo da exclusão"
+                  />
                   <label className="text-[11px] font-semibold block">
                     Digite <span className="font-mono bg-muted px-1 rounded">EXCLUIR</span> pra confirmar:
                   </label>
@@ -715,12 +725,12 @@ function UserEditModal({
                       size="sm"
                       variant="destructive"
                       onClick={() => deleteMutation.mutate()}
-                      disabled={deleteMutation.isPending || deleteConfirmText !== 'EXCLUIR'}
+                      disabled={deleteMutation.isPending || deleteConfirmText !== 'EXCLUIR' || deleteReason.trim().length < 5}
                     >
                       {deleteMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <Trash size={12} />}
                       Excluir
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => { setShowDeleteSection(false); setDeleteConfirmText('') }}>
+                    <Button size="sm" variant="ghost" onClick={() => { setShowDeleteSection(false); setDeleteConfirmText(''); setDeleteReason('') }}>
                       Cancelar
                     </Button>
                   </div>

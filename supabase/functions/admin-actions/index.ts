@@ -145,6 +145,35 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     .from('organizations').select('id, name, plan, leads_limit').eq('id', orgId).maybeSingle()
   if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
 
+  // Achado CRÍTICO 2026-09-04 (Fase 2 da mega-auditoria): esta action
+  // sobrescrevia organizations.plan/leads_limit/whatsapp_campaign_limit e
+  // subscriptions.plan incondicionalmente, mesmo quando a org tem uma
+  // assinatura Stripe REAL ativa. O stripe-webhook deriva o plano a partir
+  // do price_id real do Stripe (não do banco) em toda renovação/evento
+  // (invoice.payment_succeeded, customer.subscription.updated) e sobrescreve
+  // as duas tabelas de volta, sem checar se foi alterado manualmente —
+  // "admin dá desconto/upgrade de cortesia, sistema desfaz sozinho até 30
+  // dias depois, sem log nem aviso". Mesmo guard que grantTrial já usa
+  // (Fase 28.3/Ultimate Code Review): bloqueia de vez pra assinatura Stripe
+  // real, direcionando pro caminho durável correto.
+  const { data: prevSubForGuard } = await ctx.adminClient
+    .from('subscriptions').select('status, stripe_subscription_id').eq('org_id', orgId).maybeSingle()
+  if (
+    prevSubForGuard?.stripe_subscription_id &&
+    !prevSubForGuard.stripe_subscription_id.startsWith('admin_trial_') &&
+    !prevSubForGuard.stripe_subscription_id.startsWith('admin_grant_')
+  ) {
+    return jsonResponse({
+      error: 'Org com assinatura Stripe real (status atual: ' + (prevSubForGuard?.status ?? 'desconhecido') + '). '
+        + 'Mudar o plano aqui seria revertido silenciosamente na próxima renovação/evento do Stripe. '
+        + 'Para dar cota extra sem mexer na assinatura, use "Conceder leads/qualificações extra" (não é revertido pelo webhook). '
+        + 'Para mudar o plano de verdade, altere via Stripe/portal do cliente.',
+    }, 409)
+  }
+
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
   // leads_limit explícito vence; senão usa default do plano
   const newLimit = typeof p.leads_limit === 'number' && p.leads_limit > 0
     ? Math.floor(p.leads_limit)
@@ -179,7 +208,9 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     // força 'active' quando a assinatura já é admin-gerenciada (sentinel
     // admin_trial_*/admin_grant_* ou sem stripe_subscription_id nenhum) —
     // pra uma assinatura Stripe real, o status continua sendo domínio do
-    // webhook, não desta action.
+    // webhook, não desta action. O guard acima já bloqueou o caso de
+    // subscription Stripe real antes de chegar aqui, então isAdminManaged
+    // é sempre true neste ponto — mantido como defesa em profundidade.
     const isAdminManaged = !existingSub.stripe_subscription_id
       || existingSub.stripe_subscription_id.startsWith('admin_trial_')
       || existingSub.stripe_subscription_id.startsWith('admin_grant_')
@@ -206,7 +237,7 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     target_org_id: orgId,
     before,
     after,
-    metadata: subErr ? { subscription_update_error: subErr.message } : undefined,
+    metadata: { reason, ...(subErr ? { subscription_update_error: subErr.message } : {}) },
   })
   return jsonResponse({ ok: true, audit_id: auditId, after, subscription_warning: subErr?.message ?? null })
 }
@@ -408,20 +439,30 @@ async function createUserOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     return jsonResponse({ error: 'Trigger handle_new_user falhou — usuário removido' }, 500)
   }
 
+  // Achado MÉDIO 2026-09-04 (Fase 2 da mega-auditoria): nenhum dos 3 updates
+  // abaixo checava {error} -- se qualquer um falhasse (constraint, timeout
+  // transitório), a função seguia em frente e retornava sucesso mesmo com a
+  // org ficando com o plano padrão do trigger, ou a subscription sem virar
+  // active/sentinel admin_grant_*. createOrgMember (ação irmã) já verifica
+  // erro explicitamente -- alinha o mesmo padrão aqui.
+  const stepErrors: string[] = []
+
   // Atualiza org com nome customizado + plano + limite
-  await ctx.adminClient
+  const { error: orgUpdErr } = await ctx.adminClient
     .from('organizations')
     .update({ name: orgName, plan, leads_limit: leadsLimit })
     .eq('id', orgId)
+  if (orgUpdErr) stepErrors.push(`organizations: ${orgUpdErr.message}`)
 
   // Atualiza profile com nome
-  await ctx.adminClient
+  const { error: profileUpdErr } = await ctx.adminClient
     .from('profiles')
     .update({ name: userName })
     .eq('id', newUserId)
+  if (profileUpdErr) stepErrors.push(`profiles: ${profileUpdErr.message}`)
 
   // Marca subscription como active (admin grant) e seta plano correto
-  await ctx.adminClient
+  const { error: subUpdErr } = await ctx.adminClient
     .from('subscriptions')
     .update({
       plan,
@@ -429,13 +470,25 @@ async function createUserOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
       stripe_subscription_id: `admin_grant_${newUserId.slice(0, 8)}`,
     })
     .eq('org_id', orgId)
+  if (subUpdErr) stepErrors.push(`subscriptions: ${subUpdErr.message}`)
 
   const auditId = await auditLog(ctx, {
     action: 'create_user_org',
     target_org_id: orgId,
     target_user_id: newUserId,
     after: { email, user_name: userName, org_name: orgName, plan, leads_limit: leadsLimit },
+    metadata: stepErrors.length > 0 ? { step_errors: stepErrors } : undefined,
   })
+
+  if (stepErrors.length > 0) {
+    return jsonResponse({
+      ok: false,
+      audit_id: auditId,
+      org_id: orgId,
+      user_id: newUserId,
+      error: `Usuário e org criados, mas ${stepErrors.length} ajuste(s) falharam — confira manualmente: ${stepErrors.join('; ')}`,
+    }, 207)
+  }
 
   return jsonResponse({
     ok: true,
@@ -799,6 +852,21 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
     }
   }
 
+  // Achado ALTO 2026-09-04 (Fase 2 da mega-auditoria): diferente de
+  // suspendOrg (que já pausa campanhas 'enviando'/'agendada' antes de tirar
+  // acesso, migration 371), deleteOrg nunca fazia isso -- um lote de
+  // send-whatsapp já em voo no momento da exclusão continua usando seu
+  // snapshot em memória, e as UPDATEs de retorno (sent_count, status de
+  // recipient) simplesmente afetam 0 linhas depois do cascade apagar tudo,
+  // sem erro nenhum -- mensagens reais podiam continuar saindo via Evolution/
+  // SMTP pra leads de uma org que já não existe mais no banco. Mesmo padrão
+  // de suspendOrg, aplicado aqui antes de qualquer cascade.
+  await ctx.adminClient
+    .from('campaigns')
+    .update({ status: 'pausada', pause_reason: 'org_suspended' })
+    .eq('org_id', orgId)
+    .in('status', ['enviando', 'agendada'])
+
   const { data: instancesToLogout } = await ctx.adminClient
     .from('whatsapp_instances').select('instance_name').eq('org_id', orgId)
   const logoutResults = await Promise.allSettled(
@@ -835,15 +903,35 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
       ? userIds[i] : null)
     .filter((x): x is string => x !== null)
 
+  // Achado ALTO 2026-09-04 (Fase 2 da mega-auditoria): antes, se algum
+  // auth.admin.deleteUser() falhasse, o código seguia em frente e deletava
+  // a org mesmo assim -- o cascade de organizations.id apagava o profile
+  // dos usuários que NÃO tinham sido removidos de auth.users (profiles.org_id
+  // ON DELETE CASCADE), deixando uma conta auth.users "fantasma": sem perfil,
+  // sem org, mas ainda existente e capaz de autenticar (GoTrue não depende
+  // de profiles). Agora aborta ANTES do DELETE se sobrou algum usuário não
+  // removido -- o admin precisa resolver manualmente (reason comum: usuário
+  // é o próprio auth.uid() da sessão atual, ou erro transitório) e tentar de
+  // novo, em vez de a org sumir com uma conta órfã pra trás sem rastro.
+  if (failedDeletes.length > 0) {
+    return jsonResponse({
+      ok: false,
+      audit_id: auditId,
+      error: `${failedDeletes.length} usuário(s) não puderam ser removidos — org NÃO foi deletada pra evitar contas órfãs. Resolva manualmente e tente excluir de novo.`,
+      failed_user_deletes: failedDeletes.length,
+    }, 500)
+  }
+
   // 2) Deletar org explicitamente (cascade pra subscriptions, leads, campaigns, etc.)
-  //    Se tudo correu bem no passo 1, profiles já estão deletados; cascade é idempotente.
+  //    Todos os usuários já foram removidos com sucesso no passo 1; profiles
+  //    já estão deletados (cascade de auth.users), cascade da org é idempotente.
   const { error: delErr } = await ctx.adminClient
     .from('organizations').delete().eq('id', orgId)
   if (delErr) {
     return jsonResponse({
       ok: false,
       audit_id: auditId,
-      error: `Org não pôde ser deletada (alguns usuários já foram removidos): ${delErr.message}`,
+      error: `Todos os usuários foram removidos, mas a org em si não pôde ser deletada: ${delErr.message}`,
     }, 500)
   }
 
@@ -1075,6 +1163,13 @@ async function deleteUser(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
   const userId = p.user_id
   if (userId === ctx.adminId) return jsonResponse({ error: 'Não pode deletar a si mesmo' }, 400)
 
+  // Achado MÉDIO 2026-09-04 (Fase 2 da mega-auditoria): era a única ação
+  // irreversível do arquivo sem NENHUM campo de motivo (nem opcional) --
+  // todas as outras concessões/ações sensíveis (reset_user_password,
+  // grant_trial, grant_extra_leads, set_wa_*) exigem reason mínimo 5 chars.
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
   // Anti-lateral-movement: bloqueia deletar outro platform admin.
   // Pra excluir um platform admin, revogue o acesso admin antes.
   if (await isTargetPlatformAdmin(ctx, userId)) {
@@ -1118,6 +1213,7 @@ async function deleteUser(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
     target_user_id: userId,
     target_org_id: profile?.org_id ?? null,
     before: { email: user.email, name: profile?.name, role: profile?.role },
+    metadata: { reason },
   })
 
   const { error } = await ctx.adminClient.auth.admin.deleteUser(userId)
@@ -1274,6 +1370,15 @@ async function disconnectWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin
   if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
   const orgId = String(p.org_id)
 
+  // Achado MÉDIO 2026-09-04 (Fase 2 da mega-auditoria): diferente das outras
+  // ações de WhatsApp (set_wa_warmup_level, set_wa_risk_profile,
+  // clear_wa_throttle), esta não validava reason no servidor — a UI
+  // bloqueava sem motivo, mas quem chamasse a Edge Function direto (JWT
+  // válido) desconectava todas as instâncias sem deixar motivo real no
+  // audit log (caía no literal genérico 'Admin action').
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
+
   const { data: instances } = await ctx.adminClient
     .from('whatsapp_instances').select('id, instance_name, status').eq('org_id', orgId)
   if (!instances?.length) return jsonResponse({ ok: true, disconnected: 0 })
@@ -1308,7 +1413,7 @@ async function disconnectWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin
     target_org_id: orgId,
     before: { instances: instances.map(i => ({ id: i.id, name: i.instance_name, status: i.status })) },
     after:  { status: 'disconnected', count: instances.length },
-    metadata: { reason: String(p.reason ?? 'Admin action'), evo_logout: evoResults },
+    metadata: { reason, evo_logout: evoResults },
   })
   return jsonResponse({ ok: true, disconnected: instances.length, evo_logged_out: evoResults.length, audit_id: auditId })
 }
