@@ -648,6 +648,30 @@ Deno.serve(async (req) => {
   let refundFromExtras = 0
   let refundConsumed = 0
   let refundSettled = false
+  // Migration 469: ledger de reservas (lead_reservations) — rede de segurança
+  // pra quando o processo morre entre a reserva e o fim da execução (nem o
+  // caminho feliz nem este catch chegam a rodar). Um cron reclama sozinho
+  // qualquer reserva ainda aberta 15min depois. settleReservationId() é
+  // chamado nos mesmos pontos onde o refund em memória se resolve.
+  let reservationId: string | null = null
+  // deno-lint-ignore no-explicit-any
+  async function settleReservation(client: any) {
+    if (!reservationId) return
+    const { error } = await client.rpc('settle_lead_reservation', { p_reservation_id: reservationId })
+    if (error) console.error('[collect-leads] settle_lead_reservation falhou:', error.message)
+  }
+  // Retry curto (blip de rede/DB é tipicamente transiente neste projeto —
+  // FD leak do dockerd, zumbi do postgres-meta) antes de desistir e logar.
+  // deno-lint-ignore no-explicit-any
+  async function releaseLeadsWithRetry(client: any, orgId: string, fromPlan: number, fromExtras: number): Promise<boolean> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { error } = await client.rpc('release_leads', { p_org_id: orgId, p_from_plan: fromPlan, p_from_extras: fromExtras })
+      if (!error) return true
+      console.error(`[collect-leads] release_leads falhou (tentativa ${attempt}/3):`, error.message)
+      if (attempt < 3) await new Promise(r => setTimeout(r, 300 * attempt))
+    }
+    return false
+  }
 
   try {
     const authHeader = req.headers.get('Authorization')
@@ -860,6 +884,7 @@ Deno.serve(async (req) => {
       available?: number
       plan_remaining?: number
       extras_remaining?: number
+      reservation_id?: string
     }
     const reserved = reserveResult as ReserveResult | null
 
@@ -883,6 +908,7 @@ Deno.serve(async (req) => {
     refundOrgId = profile.org_id
     refundFromPlan = reservedFromPlan
     refundFromExtras = reservedFromExtras
+    reservationId = reserved.reservation_id ?? null
     const mapsKey = Deno.env.get('GOOGLE_MAPS_API_KEY')
     if (!mapsKey) {
       // throw, não return — a cota já foi reservada (reserve_leads, acima) e o
@@ -1182,21 +1208,32 @@ Deno.serve(async (req) => {
       // Sanity: nunca devolver mais do que reservamos do plano
       releaseFromPlan = Math.min(releaseFromPlan, reservedFromPlan)
       if (releaseFromExtras > 0 || releaseFromPlan > 0) {
-        await serviceClient.rpc('release_leads', {
-          p_org_id: profile.org_id,
-          p_from_plan: releaseFromPlan,
-          p_from_extras: releaseFromExtras,
-        })
+        // Achado da revisão de segurança (2026-09-04): supabase-js resolve com
+        // `error` preenchido em falha de RPC — NÃO lança. Sem checar isso, um
+        // blip de rede/DB (já recorrente neste projeto: FD leak do dockerd,
+        // zumbi do postgres-meta) fazia o release "silenciosamente" não
+        // aplicar o UPDATE, e o código seguia como se tivesse settado —
+        // cota debitada e perdida pra sempre, sem nenhum rastro no admin.
+        const released = await releaseLeadsWithRetry(serviceClient, profile.org_id, releaseFromPlan, releaseFromExtras)
+        if (!released) {
+          await logError(serviceClient, {
+            functionName: 'collect-leads',
+            error: new Error(`release_leads falhou apos 3 tentativas (org=${profile.org_id}, unusedSlots=${unusedSlots})`),
+            orgId: profile.org_id,
+          })
+        }
       }
     }
-    // Conta acertada: o release final correto já rodou; o catch não deve refundar.
-    // Belt-and-suspenders: marca tudo como "consumido" para o refund de emergência.
-    // Assim, mesmo que algo lance entre aqui e o fim, o catch calcularia
-    // refundTotal = reservado − maxResults = 0 → impossível devolver cota em dobro.
-    // (Se o release ACIMA tivesse lançado, refundConsumed ainda seria consumedSlots
-    // e o catch devolveria unusedSlots corretamente — a retry de falha é preservada.)
+    // consumedSlots já é a contabilidade FINAL e conhecida (soubemos exatamente
+    // quanto foi consumido, independente do release acima ter tido sucesso) —
+    // assenta a reserva no ledger (migration 469) pra tirá-la do alcance do
+    // reclaim automático, que devolveria a reserva INTEIRA (não só o não usado)
+    // se ela ficasse aberta. Se o release acima falhou mesmo após retry, o
+    // log acima é o único rastro — cenário raro o bastante (DB indisponível
+    // por 3 tentativas seguidas) pra não justificar mais complexidade aqui.
     refundConsumed = maxResults
     refundSettled = true
+    await settleReservation(serviceClient)
 
     // Dispara lead_created para cada lead novo — await garantido para não perder triggers
     // quando o isolate Supabase encerrar após a resposta HTTP.
@@ -1283,13 +1320,22 @@ Deno.serve(async (req) => {
           // existe no SDK v2 e lança TypeError síncrono (confirmado ao vivo)
           // — dentro do catch mais externo da função, isso quebrava a
           // resposta de erro inteira, e o refund de emergência nunca rodava.
-          const { error: refundErr } = await refundClient.rpc('release_leads', {
-            p_org_id: refundOrgId, p_from_plan: backPlan, p_from_extras: backExtras,
-          })
-          if (refundErr) console.error('[collect-leads] refund de emergência falhou:', refundErr.message)
+          const released = await releaseLeadsWithRetry(refundClient, refundOrgId, backPlan, backExtras)
+          if (!released) {
+            await logError(refundClient, {
+              functionName: 'collect-leads',
+              error: new Error(`refund de emergencia falhou apos 3 tentativas (org=${refundOrgId}, refundTotal=${refundTotal})`),
+              orgId: refundOrgId,
+            })
+          }
         }
       }
     }
+    // Assenta a reserva no ledger (migration 469): sabemos o refundTotal
+    // correto mesmo se o release acima falhou (ficou logado acima) — deixar
+    // a reserva aberta faria o reclaim automático devolver o valor ERRADO
+    // (a reserva inteira, não só o refundTotal calculado aqui).
+    if (refundClient) await settleReservation(refundClient)
     const message = err instanceof Error ? err.message
       : (err && typeof err === 'object' && 'message' in err) ? String((err as { message: unknown }).message)
       : JSON.stringify(err)
