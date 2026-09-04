@@ -1088,19 +1088,21 @@ export default function BillingPage() {
           <div className="flex items-center gap-1 self-start sm:self-auto p-1 rounded-xl bg-muted border border-border">
             <button
               onClick={() => setBillingPeriod('monthly')}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
-              style={billingPeriod === 'monthly'
-                ? { background: 'white', color: '#0A0A93', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }
-                : { color: '#6b7280' }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                billingPeriod === 'monthly'
+                  ? 'bg-white dark:bg-white/10 text-brand-navy dark:text-white shadow-sm'
+                  : 'text-gray-500 dark:text-white/50'
+              }`}
             >
               Mensal
             </button>
             <button
               onClick={() => setBillingPeriod('annual')}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5"
-              style={billingPeriod === 'annual'
-                ? { background: 'white', color: '#0A0A93', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }
-                : { color: '#6b7280' }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                billingPeriod === 'annual'
+                  ? 'bg-white dark:bg-white/10 text-brand-navy dark:text-white shadow-sm'
+                  : 'text-gray-500 dark:text-white/50'
+              }`}
             >
               Anual
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black"
@@ -1127,17 +1129,18 @@ export default function BillingPage() {
             return (
               <div
                 key={p.key}
-                className="relative flex flex-col rounded-3xl overflow-hidden transition-colors duration-200"
+                className={
+                  isDark
+                    ? 'relative flex flex-col rounded-3xl overflow-hidden transition-colors duration-200'
+                    : `relative flex flex-col rounded-3xl overflow-hidden transition-colors duration-200 bg-white dark:bg-card border ${isCurrent ? 'border-brand-lime' : 'border-gray-200 dark:border-border'}`
+                }
                 style={
                   isDark
                     ? {
                         background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
                         border: '1px solid rgba(9,192,224,0.35)',
                       }
-                    : {
-                        background: 'white',
-                        border: `1px solid ${isCurrent ? '#BCE34F' : '#e5e7eb'}`,
-                      }
+                    : undefined
                 }
               >
                 {/* Popular badge */}
@@ -1215,8 +1218,8 @@ export default function BillingPage() {
 
                   {/* Divider */}
                   <div
-                    className="h-px mb-5"
-                    style={{ background: isDark ? 'rgba(255,255,255,0.08)' : '#f3f4f6' }}
+                    className={isDark ? 'h-px mb-5' : 'h-px mb-5 bg-gray-100 dark:bg-border'}
+                    style={isDark ? { background: 'rgba(255,255,255,0.08)' } : undefined}
                   />
 
                   {/* Features */}
@@ -1231,12 +1234,16 @@ export default function BillingPage() {
                 <div className="mt-auto p-6 pt-0">
                   {isCurrent ? (
                     <div
-                      className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold"
-                      style={{
-                        background: isDark ? 'rgba(255,255,255,0.08)' : '#f9fafb',
-                        color: isDark ? 'rgba(255,255,255,0.5)' : '#9ca3af',
-                        border: `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : '#e5e7eb'}`,
-                      }}
+                      className={
+                        isDark
+                          ? 'w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold'
+                          : 'w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-bold bg-gray-50 dark:bg-white/[0.08] text-gray-400 dark:text-white/50 border border-gray-200 dark:border-white/10'
+                      }
+                      style={
+                        isDark
+                          ? { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.1)' }
+                          : undefined
+                      }
                     >
                       <Check size={14} weight="bold" />
                       Plano atual
