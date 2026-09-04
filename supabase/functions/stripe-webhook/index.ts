@@ -672,7 +672,16 @@ Deno.serve(async (req) => {
     // ── TROCA DE PLANO (upgrade / downgrade) ────────────────────────────────────
     // Dispara quando qualquer campo da subscription muda — filtramos por mudança de price_id
     case 'customer.subscription.updated': {
-      const sub = event.data.object as Stripe.Subscription
+      // Achado 2026-09-04 (auditoria de Billing/Stripe): usar event.data.object
+      // direto confia no snapshot de QUANDO o evento foi gerado -- o Stripe não
+      // garante ordem de entrega. Duas trocas de plano rápidas (B, depois C) podem
+      // entregar o evento de B DEPOIS do de C, e esse handler sobrescreveria
+      // organizations.plan de volta pra B mesmo já cobrando por C. Re-buscar o
+      // estado ATUAL via API (mesmo padrão já usado em invoice.payment_succeeded,
+      // linha ~554) fecha essa janela -- se dois eventos chegarem fora de ordem,
+      // os dois leem a MESMA subscription atual e gravam o MESMO plano correto.
+      const eventSub = event.data.object as Stripe.Subscription
+      const sub = await stripe.subscriptions.retrieve(eventSub.id)
       const prevAttr = event.data.previous_attributes as Record<string, unknown> | undefined
 
       const priceId = sub.items.data[0]?.price.id
@@ -845,7 +854,10 @@ Deno.serve(async (req) => {
 
     // ── RETOMADA DE ASSINATURA ───────────────────────────────────────────────────
     case 'customer.subscription.resumed': {
-      const sub = event.data.object as Stripe.Subscription
+      // Mesmo achado/fix do 'customer.subscription.updated' acima -- re-busca
+      // o estado atual em vez de confiar no snapshot do evento.
+      const eventSub = event.data.object as Stripe.Subscription
+      const sub = await stripe.subscriptions.retrieve(eventSub.id)
 
       const priceId = sub.items.data[0]?.price.id
       const plan = planFromPriceId(priceId)
@@ -931,6 +943,29 @@ Deno.serve(async (req) => {
       const refundPurpose = refundSession.metadata?.purpose
 
       if (!refundOrgId) break
+
+      // Achado 2026-09-04 (auditoria de Billing/Stripe): deduct_extra_leads/
+      // deduct_extra_ai_qualifications não têm idempotência própria (ao
+      // contrário das RPCs de crédito, que já dedupam por stripe_session_id
+      // dentro da própria função). O dedup global do webhook (event.id, no
+      // topo deste arquivo) só marca "processado" DEPOIS do switch inteiro
+      // completar -- uma entrega verdadeiramente concorrente do MESMO evento
+      // (ex.: reenvio manual pelo painel Stripe sobrepondo um retry
+      // automático) passaria pelas duas checagens antes de qualquer uma
+      // commitar, deduzindo o crédito do cliente em dobro pelo mesmo
+      // reembolso. Reusa a mesma tabela/padrão (INSERT + unique_violation)
+      // com uma chave mais granular (por charge, não por evento).
+      const refundDedupKey = `refund_topup:${charge.id}`
+      const { error: refundDedupErr } = await supabase
+        .from('stripe_processed_events')
+        .insert({ event_key: refundDedupKey, metadata: { org_id: refundOrgId, purpose: refundPurpose } })
+      if (refundDedupErr) {
+        if (refundDedupErr.code === '23505') {
+          console.log(`[stripe-webhook] charge.refunded: já deduzido antes (charge ${charge.id}), ignorando duplicata`)
+          break
+        }
+        console.error(`[stripe-webhook] charge.refunded: erro ao registrar dedup de reembolso:`, refundDedupErr)
+      }
 
       if (refundPurpose === 'ai_topup') {
         // Reembolso de qualificações IA

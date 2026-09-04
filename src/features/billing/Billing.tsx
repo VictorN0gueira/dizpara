@@ -261,14 +261,22 @@ async function redirectToCheckout(
     return
   }
 
+  // Achado 2026-09-04 (auditoria de Billing/Stripe): setLoading precisa ser
+  // síncrono, ANTES de qualquer await -- se ficar depois do getSession(), há
+  // uma janela real (o estado React ainda não recommitou) em que um duplo
+  // clique/toque passa pelo guard `if (checkoutLoading) return` do onClick e
+  // dispara uma segunda requisição concorrente. Mesmo padrão já correto em
+  // handleCancelSubscription/handleReactivateSubscription.
+  setLoading?.(true)
+
   const { data: { session } } = await (await import('@/shared/lib/supabase')).supabase.auth.getSession()
   if (!session) {
+    setLoading?.(false)
     toast.error('Sessão expirada. Faça login novamente.')
     return
   }
 
   const toastId = toast.loading('Redirecionando para o pagamento...')
-  setLoading?.(true)
 
   try {
     const res = await fetch(
@@ -303,14 +311,18 @@ async function changePlan(priceId: string, setLoading?: (v: boolean) => void) {
     return
   }
 
+  // Mesmo achado/fix de redirectToCheckout acima: setLoading síncrono antes
+  // de qualquer await, fecha a janela de duplo clique/duas abas.
+  setLoading?.(true)
+
   const { data: { session } } = await (await import('@/shared/lib/supabase')).supabase.auth.getSession()
   if (!session) {
+    setLoading?.(false)
     toast.error('Sessão expirada. Faça login novamente.')
     return
   }
 
   const toastId = toast.loading('Alterando plano...')
-  setLoading?.(true)
 
   try {
     const res = await fetch(

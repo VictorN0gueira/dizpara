@@ -2,6 +2,7 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsApp } from '../_shared/cors.ts'
 import { logError } from '../_shared/log-error.ts'
+import { hasPermission } from '../_shared/permissions.ts'
 
 Deno.serve(async (req) => {
   const cors = corsApp(req)
@@ -35,7 +36,7 @@ Deno.serve(async (req) => {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('org_id, role')
+    .select('org_id, role, permissions')
     .eq('id', user.id)
     .single()
   if (!profile) {
@@ -46,6 +47,15 @@ Deno.serve(async (req) => {
   }
   if (!['owner', 'admin'].includes(profile.role)) {
     return new Response(JSON.stringify({ error: 'Apenas administradores podem acessar o portal de cobrança' }), {
+      status: 403,
+      headers: { ...cors, 'Content-Type': 'application/json' },
+    })
+  }
+  // Achado 2026-09-04 (auditoria de Billing/Stripe): mesma inconsistência de
+  // change-plan -- faltava a checagem granular que as outras 2 Edge
+  // Functions de billing já fazem.
+  if (!hasPermission(profile, 'can_access_billing')) {
+    return new Response(JSON.stringify({ error: 'Você não tem permissão para gerenciar a assinatura' }), {
       status: 403,
       headers: { ...cors, 'Content-Type': 'application/json' },
     })

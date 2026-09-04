@@ -4,6 +4,7 @@ import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
 import { PLAN_LIMITS, FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
 import { corsApp } from '../_shared/cors.ts'
 import { logError } from '../_shared/log-error.ts'
+import { hasPermission } from '../_shared/permissions.ts'
 
 // Mantido em sync com PRICE_TO_PLAN em stripe-webhook/index.ts
 const PRICE_TO_PLAN: Record<string, string> = {
@@ -96,7 +97,7 @@ Deno.serve(async (req) => {
   }
 
   const { data: profile } = await supabase
-    .from('profiles').select('org_id, role').eq('id', user.id).single()
+    .from('profiles').select('org_id, role, permissions').eq('id', user.id).single()
   if (!profile) {
     return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
       status: 404,
@@ -105,6 +106,17 @@ Deno.serve(async (req) => {
   }
   if (!['owner', 'admin'].includes(profile.role)) {
     return new Response(JSON.stringify({ error: 'Apenas administradores podem alterar o plano' }), {
+      status: 403,
+      headers: { ...cors, 'Content-Type': 'application/json' },
+    })
+  }
+  // Achado 2026-09-04 (auditoria de Billing/Stripe): as outras 3 Edge
+  // Functions de billing (create-checkout-session, cancel-subscription)
+  // checam a flag granular can_access_billing além do role -- esta e
+  // create-portal-session não checavam, permitindo que um admin com a
+  // permissão explicitamente negada pelo owner ainda trocasse de plano.
+  if (!hasPermission(profile, 'can_access_billing')) {
+    return new Response(JSON.stringify({ error: 'Você não tem permissão para gerenciar a assinatura' }), {
       status: 403,
       headers: { ...cors, 'Content-Type': 'application/json' },
     })
@@ -157,9 +169,16 @@ Deno.serve(async (req) => {
     // Atualiza o plano via subscriptions.update com proration:
     // - Upgrade: cobra a diferença proporcional imediatamente
     // - Downgrade: gera crédito negativo aplicado na próxima fatura
+    // Achado 2026-09-04 (auditoria de Billing/Stripe): sem lock nem chave de
+    // idempotência, duplo clique/duas abas trocando de plano quase ao mesmo
+    // tempo podiam gerar 2 chamadas concorrentes de proração pro mesmo alvo.
+    // idempotencyKey colapsa chamadas idênticas (mesma org + mesmo priceId)
+    // dentro de uma janela de 10s num único evento de proração no Stripe.
     await stripe.subscriptions.update(subId, {
       items: [{ id: currentItemId, price: priceId }],
       proration_behavior: 'create_prorations',
+    }, {
+      idempotencyKey: `change-plan-${profile.org_id}-${priceId}-${Math.floor(Date.now() / 10_000)}`,
     })
 
     // Aplica mudanças locais imediatamente — não depende apenas do webhook
