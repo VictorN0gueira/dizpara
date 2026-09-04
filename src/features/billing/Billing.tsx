@@ -1387,7 +1387,7 @@ export default function BillingPage() {
                 {tableRows.map((row, i) => (
                   <tr
                     key={row.label}
-                    className={`border-b border-border/40 last:border-0 ${i % 2 === 0 ? 'bg-muted/20' : 'bg-white'}`}
+                    className={`border-b border-border/40 last:border-0 ${i % 2 === 0 ? 'bg-muted/20' : 'bg-white dark:bg-card'}`}
                   >
                     <td className="px-5 py-3.5 text-sm text-foreground font-medium">{row.label}</td>
                     <td className="px-4 py-3.5 text-center"><TableCell value={row.basico} /></td>
@@ -1416,7 +1416,7 @@ export default function BillingPage() {
       <div className="grid sm:grid-cols-2 gap-4">
         {/* Portal Stripe */}
         {subscription?.stripe_customer_id ? (
-          <div className="rounded-2xl border border-border/60 bg-white p-6 flex flex-col gap-3">
+          <div className="rounded-2xl border border-border/60 bg-white dark:bg-card p-6 flex flex-col gap-3">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: '#0A0A9310' }}>
               <CreditCard size={18} weight="fill" style={{ color: '#0A0A93' }} />
             </div>
