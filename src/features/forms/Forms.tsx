@@ -119,12 +119,6 @@ export default function FormsPage() {
         if (rtRef.current) clearTimeout(rtRef.current)
         rtRef.current = setTimeout(() => invalidateCaptureForms(qc), 400)
       })
-      .on('postgres_changes', {
-        event: 'INSERT', schema: 'public', table: 'form_submissions',
-      }, () => {
-        if (rtRef.current) clearTimeout(rtRef.current)
-        rtRef.current = setTimeout(() => invalidateCaptureForms(qc), 400)
-      })
       .subscribe()
     return () => { supabase.removeChannel(channel) }
   }, [org?.id, qc])
