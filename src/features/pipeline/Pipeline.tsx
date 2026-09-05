@@ -246,7 +246,10 @@ export default function Pipeline() {
 
   const bulkMoveMutation = useMutation({
     mutationFn: async ({ ids, status }: { ids: string[]; status: LeadStatus }) => {
-      const { error } = await supabase.from('leads').update({ status }).in('id', ids)
+      // Fase 8 da mega-auditoria (MÉDIO, defesa em profundidade): RLS já
+      // impede isso hoje (confirmado ao vivo), mas as outras mutations desta
+      // tela (KanbanBoard.tsx) já incluem org_id explícito — alinha aqui.
+      const { error } = await supabase.from('leads').update({ status }).in('id', ids).eq('org_id', org!.id)
       if (error) throw error
     },
     onSuccess: () => { clearSelection(); invalidatePipelineColumns(); toast.success('Leads movidos') },
@@ -255,7 +258,7 @@ export default function Pipeline() {
 
   const bulkAssignMutation = useMutation({
     mutationFn: async ({ ids, memberId }: { ids: string[]; memberId: string | null }) => {
-      const { error } = await supabase.from('leads').update({ assigned_to: memberId }).in('id', ids)
+      const { error } = await supabase.from('leads').update({ assigned_to: memberId }).in('id', ids).eq('org_id', org!.id)
       if (error) throw error
     },
     onSuccess: () => { clearSelection(); invalidatePipelineColumns(); toast.success('Responsável atualizado') },
@@ -273,7 +276,7 @@ export default function Pipeline() {
 
   const bulkDeleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
-      const { error } = await supabase.from('leads').delete().in('id', ids)
+      const { error } = await supabase.from('leads').delete().in('id', ids).eq('org_id', org!.id)
       if (error) throw error
     },
     onSuccess: () => { clearSelection(); invalidatePipelineColumns(); toast.success('Leads excluídos') },
@@ -301,12 +304,25 @@ export default function Pipeline() {
 
   const moveLead = useCallback(async (lead: DbLead, newStatus: LeadStatus) => {
     const oldStatus = lead.status
-    const { error } = await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id)
+    // Fase 8 da mega-auditoria: org_id explícito (defesa em profundidade,
+    // RLS já cobre) + compare-and-swap (.eq('status', lead.status)) — mesmo
+    // padrão já usado em KanbanBoard.tsx (desktop) pra evitar "last write
+    // wins" silencioso quando dois usuários movem o mesmo lead quase ao
+    // mesmo tempo. Esse handler mobile nunca tinha essa proteção.
+    const { data: updated, error } = await supabase
+      .from('leads')
+      .update({ status: newStatus })
+      .eq('id', lead.id)
+      .eq('org_id', org!.id)
+      .eq('status', lead.status)
+      .select('id')
     if (error) {
       // Sem isso, o card "voltava" silenciosamente pra coluna original em
       // falha de RLS/rede — o invalidateQueries refaz o fetch e reverte a
       // UI sem nenhuma explicação pro usuário.
       toast.error('Não foi possível mover o lead. Tente novamente.')
+    } else if (!updated || updated.length === 0) {
+      toast.warning('Este lead já foi movido por outra pessoa — atualizando o quadro.')
     }
     invalidateLeads(qc)
     // Invalida as colunas afetadas especificamente — este handler é usado pela

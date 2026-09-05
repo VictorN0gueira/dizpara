@@ -65,21 +65,59 @@ function sanitize(value: string): string {
     .slice(0, MAX_FIELD_VALUE_LENGTH_UNTRUSTED)
 }
 
+// Fase 8 da mega-auditoria (MÉDIO): o guard antigo confiava só no header
+// Content-Length, que é declarado pelo PRÓPRIO cliente — uma requisição sem
+// esse header (Transfer-Encoding: chunked) fazia contentLength cair pra 0 e
+// o guard passar direto, deixando req.json() bufferizar/parsear um body
+// arbitrariamente grande antes de qualquer outro limite entrar em ação. Lê
+// o corpo em stream contando bytes reais, abortando assim que ultrapassa o
+// teto — não há como declarar um tamanho falso pra esse caminho.
+async function readBodyLimited(req: Request, maxBytes: number): Promise<string> {
+  const reader = req.body?.getReader()
+  if (!reader) return ''
+  const chunks: Uint8Array[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value) {
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel()
+        throw new Error('PAYLOAD_TOO_LARGE')
+      }
+      chunks.push(value)
+    }
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(merged)
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
-  // Fase 29.2: rejeita payload grosseiramente grande ANTES do parse — defesa
-  // contra DoS agora que campos individuais podem ter até 20.000 chars.
-  const contentLength = Number(req.headers.get('content-length') ?? '0')
-  if (contentLength > MAX_BODY_BYTES) {
+  // Fase 29.2 (endurecido na Fase 8 da mega-auditoria): rejeita payload
+  // grosseiramente grande ANTES do parse — defesa contra DoS agora que campos
+  // individuais podem ter até 20.000 chars. Lê em stream contando bytes reais
+  // (readBodyLimited) em vez de confiar no header Content-Length declarado
+  // pelo cliente, que pode ser omitido via Transfer-Encoding: chunked.
+  let bodyText: string
+  try {
+    bodyText = await readBodyLimited(req, MAX_BODY_BYTES)
+  } catch {
     return json({ error: 'Payload muito grande' }, 413)
   }
 
   // ── Parse e validação do body ──────────────────────────────────────────────
   let body: unknown
   try {
-    body = await req.json()
+    body = JSON.parse(bodyText)
   } catch {
     return json({ error: 'JSON inválido' }, 400)
   }
@@ -255,6 +293,34 @@ Deno.serve(async (req) => {
             }
             sanitizedFields[fieldDef.key] = selected.join('|')
           }
+          break
+        }
+        // Fase 8 da mega-auditoria (ALTO): select/number/phone não tinham
+        // NENHUMA validação server-side — a UI restringe (dropdown de opções
+        // fixas, teclado numérico), mas essa rota é pública e sem sessão,
+        // então um POST direto bypassa qualquer restrição client-side por
+        // completo. O servidor é o único ponto de confiança real aqui.
+        case 'select': {
+          const opts: string[] = fieldDef.options ?? []
+          if (opts.length > 0 && !opts.includes(val)) {
+            return json({ error: `${label}: opção inválida` }, 400)
+          }
+          break
+        }
+        case 'number': {
+          const n = Number(val.replace(',', '.'))
+          if (isNaN(n) || !isFinite(n)) {
+            return json({ error: `${label}: valor numérico inválido` }, 400)
+          }
+          sanitizedFields[fieldDef.key] = String(n)
+          break
+        }
+        case 'phone': {
+          const normalized = normalizePhoneBR(val)
+          if (!normalized || normalized.length < 12 || normalized.length > 13) {
+            return json({ error: `${label}: telefone inválido` }, 400)
+          }
+          sanitizedFields[fieldDef.key] = normalized
           break
         }
         case 'yes_no': {

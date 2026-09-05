@@ -278,7 +278,14 @@ export default function CalendarPage() {
     for (const [campaignId, steps] of stepsByCampaign) {
       const root = campaignsById.get(campaignId)
       if (!root) continue
-      let cursor = root.scheduled_at ? new Date(root.scheduled_at) : new Date(root.created_at)
+      // Fase 8 da mega-auditoria (MÉDIO): faltava o mesmo fallback de 3 níveis
+      // que campaignDate() já usa (Achado 16.6) — sem o intermediário
+      // started_at, uma campanha disparada bem depois de criada (auto-resume
+      // zera scheduled_at ao disparar) calculava a estimativa dos passos
+      // seguintes a partir de created_at, ficando errada por semanas.
+      let cursor = root.scheduled_at ? new Date(root.scheduled_at)
+        : root.started_at ? new Date(root.started_at)
+        : new Date(root.created_at)
       for (const step of steps.sort((a, b) => a.step_order - b.step_order)) {
         const isReal = step.started_at != null
         const date = isReal ? new Date(step.started_at!) : new Date(cursor.getTime() + step.delay_hours * 3_600_000)
@@ -390,11 +397,15 @@ export default function CalendarPage() {
         schema: 'public',
         table: 'campaigns',
         filter: `org_id=eq.${org.id}`,
-      }, (payload) => {
-        const updated = payload.new as CalendarCampaign
-        qc.setQueryData<CalendarCampaign[]>(['campaigns-calendar', org.id], old =>
-          old ? old.map(c => c.id === updated.id ? { ...c, ...updated } : c) : old
-        )
+      }, () => {
+        // Fase 8 da mega-auditoria (ALTO): a query real usa a chave
+        // ['campaigns-calendar', org.id, year, month] (4 elementos) —
+        // setQueryData faz match EXATO de chave, então o setQueryData com só
+        // 2 elementos nunca batia com nada, e este handler nunca tocava a
+        // query realmente renderizada (criava uma entrada de cache órfã).
+        // invalidateQueries faz match por prefixo, igual o handler de INSERT
+        // logo abaixo já fazia corretamente.
+        qc.invalidateQueries({ queryKey: ['campaigns-calendar', org.id] })
       })
       .on('postgres_changes', {
         event: 'INSERT',
@@ -409,12 +420,9 @@ export default function CalendarPage() {
         schema: 'public',
         table: 'campaigns',
         filter: `org_id=eq.${org.id}`,
-      }, (payload) => {
-        const deletedId = (payload.old as { id?: string }).id
-        if (!deletedId) return
-        qc.setQueryData<CalendarCampaign[]>(['campaigns-calendar', org.id], old =>
-          old ? old.filter(c => c.id !== deletedId) : old
-        )
+      }, () => {
+        // Fase 8 da mega-auditoria (ALTO): mesmo bug de chave do handler de UPDATE.
+        qc.invalidateQueries({ queryKey: ['campaigns-calendar', org.id] })
       })
       .on('postgres_changes', {
         // Fase 9 da auditoria: filtrava só por recipient_type=eq.wa_group, sem
