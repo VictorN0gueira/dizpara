@@ -18,9 +18,10 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({})) as { auto?: boolean; mode?: string; topic?: string; notes?: string }
   const isManualMode = body.mode === 'manual'
 
+  let adminCtx: Awaited<ReturnType<typeof requireAdmin>> | null = null
   if (isManualMode) {
     try {
-      await requireAdmin(req)
+      adminCtx = await requireAdmin(req)
     } catch (e) {
       const status = e instanceof AdminAuthError ? e.status : 500
       const message = e instanceof AdminAuthError ? e.message : 'Erro de autenticação'
@@ -28,6 +29,20 @@ Deno.serve(async (req) => {
     }
     if (!body.topic?.trim()) {
       return jsonResponse({ error: 'Tema obrigatório' }, 400, req)
+    }
+    if (body.topic.length > 500 || (body.notes?.length ?? 0) > 2000) {
+      return jsonResponse({ error: 'Tema ou notas excedem o tamanho máximo permitido' }, 400, req)
+    }
+    // Rate limit: máximo 10 gerações manuais por admin por minuto — sem
+    // isso, uma sessão de admin comprometida poderia gerar custo real de
+    // OpenAI (gpt-4o + web_search) em loop sem nenhum teto.
+    const { data: rateOk } = await adminCtx.adminClient.rpc('check_rate_limit', {
+      p_key: `generate_blog_post_manual:${adminCtx.adminId}`,
+      p_max: 10,
+      p_window_seconds: 60,
+    })
+    if (rateOk === false) {
+      return jsonResponse({ error: 'Limite de 10 gerações por minuto atingido.' }, 429, req)
     }
   } else {
     // Apenas chamadas internas (pg_cron ou admin) — rejeita chamadas externas não autorizadas.
@@ -203,10 +218,15 @@ Regras obrigatórias:
     // Sanitiza conteúdo HTML antes de persistir no banco
     // Usa allowlist de tags seguras em vez de blocklist fraca
     function sanitizeBlogHtml(html: string): string {
-      // Remover tags perigosas completas com conteúdo
-      html = html.replace(/<(script|iframe|object|embed|form|base|meta|link)\b[\s\S]*?(?:<\/\1>|\/>)/gi, '')
-      // Remover todos os event handlers (onclick, onerror, onload, etc.)
-      html = html.replace(/\s+on\w+\s*=\s*["'][^"']*["']/gi, '')
+      // Remover tags perigosas completas com conteúdo (svg/math incluídos —
+      // vetores conhecidos de XSS via onload/foreignObject; o editor real
+      // só produz p/h2/h3/ul/ol/li/strong/a/blockquote/img, então bloquear
+      // essas tags não perde nenhuma funcionalidade legítima)
+      html = html.replace(/<(script|iframe|object|embed|form|base|meta|link|svg|math|style)\b[\s\S]*?(?:<\/\1>|\/>)/gi, '')
+      // Remover todos os event handlers (onclick, onerror, onload, etc.),
+      // com OU SEM aspas no valor — <img src=x onerror=alert(1)> não usa
+      // aspas e escapava da regex anterior (só cobria ["'][^"']*["'])
+      html = html.replace(/\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/gi, '')
       // Remover javascript: em qualquer atributo href/src/action
       html = html.replace(/([a-z-]+\s*=\s*["'])javascript:[^"']*/gi, '$1#')
       // Remover atributos src em tags que não sejam img (previne resource loading externo)

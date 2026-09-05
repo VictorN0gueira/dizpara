@@ -7,6 +7,9 @@ import { Button } from '@/shared/ui/button'
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024 // 10 MB — mesmo limite do bucket blog-media (migration 465)
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+const EXT_BY_MIME: Record<string, string> = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp',
+}
 
 export async function uploadBlogImage(file: File): Promise<string> {
   if (file.size > MAX_IMAGE_SIZE) {
@@ -15,9 +18,11 @@ export async function uploadBlogImage(file: File): Promise<string> {
   if (!ALLOWED_TYPES.includes(file.type)) {
     throw new Error('Formato não suportado. Use JPEG, PNG, GIF ou WebP.')
   }
-  const nameParts = file.name.split('.')
-  const ext = nameParts.length > 1 ? nameParts.pop() : 'jpg'
-  const path = `${crypto.randomUUID()}.${ext}`
+  // Extensão derivada do MIME já validado acima (allowlist fixa), nunca de
+  // file.name — um File pode ser construído em JS com qualquer nome
+  // (ex.: contendo "/"), o que poderia produzir uma key de storage com
+  // path traversal se a extensão viesse dali.
+  const path = `${crypto.randomUUID()}.${EXT_BY_MIME[file.type]}`
   const { error: uploadErr } = await supabase.storage
     .from('blog-media')
     .upload(path, file, { contentType: file.type, upsert: false })

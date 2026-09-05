@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import DOMPurify from 'dompurify'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
@@ -119,7 +120,7 @@ export function BlogPostEditor({ open, post, draft, onClose, onSaved }: {
       const payload = {
         slug: finalSlug, category: category.trim(), title: title.trim(),
         excerpt: excerpt.trim(), read_time: readTime.trim() || '5 min', date,
-        color, content, source_url: sourceUrl.trim() || null,
+        color, content: DOMPurify.sanitize(content, { ADD_ATTR: ['target'] }), source_url: sourceUrl.trim() || null,
         cover_image_url: coverImageUrl.trim() || null, cover_image_alt: coverImageAlt.trim() || null,
         published,
       }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CircleNotch, Warning, XCircle, Funnel, Check, CheckCircle } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 import { supabase } from '@/shared/lib/supabase'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { Button } from '@/shared/ui/button'
@@ -36,8 +37,12 @@ export function ErrorFeed() {
   const [showResolved, setShowResolved] = useState(false)
   const [resolvingId, setResolvingId] = useState<string | null>(null)
 
-  // Carga inicial — os próximos 50 chegam via Realtime abaixo, sem precisar
-  // de refetch/polling (é o que diferencia este feed do resto do painel).
+  // Carga inicial — os próximos chegam via Realtime abaixo. Além disso,
+  // `load()` é chamada de novo sempre que o canal reconecta (status
+  // SUBSCRIBED) — sem isso, um blip de rede que derruba o WebSocket faz
+  // este feed (a ferramenta que existe pra substituir o Sentry) parar de
+  // atualizar silenciosamente até o admin recarregar a página manualmente,
+  // já que o reconnect do supabase-js não faz backfill de eventos perdidos.
   useEffect(() => {
     let cancelled = false
     async function load() {
@@ -57,10 +62,7 @@ export function ErrorFeed() {
       setIsLoading(false)
     }
     load()
-    return () => { cancelled = true }
-  }, [])
 
-  useEffect(() => {
     const channel = supabase
       .channel('platform-error-log')
       .on(
@@ -80,8 +82,9 @@ export function ErrorFeed() {
           setErrors(prev => prev.map(e => e.id === updated.id ? updated : e))
         },
       )
-      .subscribe()
-    return () => { supabase.removeChannel(channel) }
+      .subscribe((status) => { if (status === 'SUBSCRIBED') load() })
+
+    return () => { cancelled = true; supabase.removeChannel(channel) }
   }, [])
 
   async function resolveError(id: string) {
@@ -93,6 +96,8 @@ export function ErrorFeed() {
       .eq('id', id)
     if (!error) {
       setErrors(prev => prev.map(e => e.id === id ? { ...e, resolved_at: new Date().toISOString(), resolved_by: user?.id ?? null } : e))
+    } else {
+      toast.error('Erro ao marcar como resolvido: ' + error.message)
     }
     setResolvingId(null)
   }

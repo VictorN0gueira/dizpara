@@ -25,7 +25,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { requireAdmin, AdminAuthError, jsonResponse, corsHeaders, isValidUuid } from '../_shared/admin-auth.ts'
 import { logError } from '../_shared/log-error.ts'
-import { isPublicHttpUrl } from '../_shared/evolution.ts'
+import { isPublicHttpUrlResolved } from '../_shared/evolution.ts'
 
 const SMTP_HOST  = Deno.env.get('LANDING_SMTP_HOST')     ?? Deno.env.get('SMTP_HOST')     ?? 'smtp.hostinger.com'
 const SMTP_PORT  = parseInt(Deno.env.get('LANDING_SMTP_PORT') ?? Deno.env.get('SMTP_PORT') ?? '465', 10)
@@ -256,6 +256,26 @@ Deno.serve(async (req) => {
     .single()
   if (templErr || !template) return jsonResponse({ error: 'Template não encontrado' }, 404, req)
 
+  // Trava de envio: sem isso, um timeout de rede seguido de novo clique (o
+  // envio percorre a audiência inteira via SMTP sequencial, pode levar
+  // minutos) ou duas abas abertas disparam duas execuções concorrentes pro
+  // mesmo template_id, cada uma recalculando a audiência e reenviando do
+  // zero pra quem já recebeu. Lease de 30min: se uma execução travar/morrer
+  // sem liberar, uma nova tentativa depois desse prazo ainda é permitida.
+  const LEASE_MINUTES = 30
+  const leaseExpiredBefore = new Date(Date.now() - LEASE_MINUTES * 60_000).toISOString()
+  const { data: claimed, error: claimErr } = await ctx.adminClient
+    .from('platform_campaign_templates')
+    .update({ sending_started_at: new Date().toISOString() })
+    .eq('id', templateId)
+    .or(`sending_started_at.is.null,sending_started_at.lt.${leaseExpiredBefore}`)
+    .select('id')
+  if (claimErr) return jsonResponse({ error: 'Erro ao travar envio: ' + claimErr.message }, 500, req)
+  if (!claimed || claimed.length === 0) {
+    return jsonResponse({ error: 'Já existe um envio em andamento para este template.' }, 409, req)
+  }
+
+  try {
   const { data: audienceRaw, error: audErr } = await ctx.adminClient.rpc('platform_campaign_audience', {
     p_org_ids: orgIds,
     p_include_landing_leads: includeLandingLeads,
@@ -271,23 +291,49 @@ Deno.serve(async (req) => {
   let attachmentFilename = 'anexo'
   let attachmentMime = 'application/octet-stream'
 
+  const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024 // mesmo teto do bucket platform-campaign-media (migration 446)
+
   if (template.media_url) {
     try {
-      if (!isPublicHttpUrl(template.media_url)) {
+      if (!(await isPublicHttpUrlResolved(template.media_url))) {
         console.warn('[send-platform-campaign] media_url bloqueado (SSRF ou protocolo inválido):', template.media_url)
       } else {
         const res = await fetch(template.media_url, {
           redirect: 'manual',
           signal: AbortSignal.timeout(15_000),
         })
-        if (res.status >= 300 && res.status < 400) {
+        const declaredLength = Number(res.headers.get('content-length') ?? '0')
+        if (declaredLength > MAX_ATTACHMENT_BYTES) {
+          console.error('[send-platform-campaign] media_url excede o limite de 50MB (Content-Length) — ignorando anexo:', template.media_url)
+        } else if (res.status >= 300 && res.status < 400) {
           console.error('[send-platform-campaign] media_url retornou redirect — ignorando anexo:', template.media_url)
-        } else if (res.ok) {
-          const arr = await res.arrayBuffer()
-          attachmentBuffer = new Uint8Array(arr)
-          attachmentMime = template.media_type ?? res.headers.get('content-type') ?? 'application/octet-stream'
-          const urlParts = template.media_url.split('/')
-          attachmentFilename = urlParts[urlParts.length - 1].split('?')[0] || 'anexo'
+        } else if (res.ok && res.body) {
+          // Lê em stream contando bytes reais — Content-Length pode estar
+          // ausente ou mentir; sem isso um servidor controlado pelo mesmo
+          // admin (ou sessão comprometida) poderia servir um arquivo
+          // multi-GB e esgotar memória do runtime da function.
+          const reader = res.body.getReader()
+          const chunks: Uint8Array[] = []
+          let total = 0
+          let tooLarge = false
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            total += value.byteLength
+            if (total > MAX_ATTACHMENT_BYTES) { tooLarge = true; await reader.cancel(); break }
+            chunks.push(value)
+          }
+          if (tooLarge) {
+            console.error('[send-platform-campaign] media_url excede o limite de 50MB (stream) — ignorando anexo:', template.media_url)
+          } else {
+            const merged = new Uint8Array(total)
+            let offset = 0
+            for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength }
+            attachmentBuffer = merged
+            attachmentMime = template.media_type ?? res.headers.get('content-type') ?? 'application/octet-stream'
+            const urlParts = template.media_url.split('/')
+            attachmentFilename = urlParts[urlParts.length - 1].split('?')[0] || 'anexo'
+          }
         }
       }
     } catch {
@@ -345,4 +391,7 @@ Deno.serve(async (req) => {
   return jsonResponse({
     ok: true, recipient_count: audience.length, success_count: success, failure_count: failure,
   }, 200, req)
+  } finally {
+    await ctx.adminClient.from('platform_campaign_templates').update({ sending_started_at: null }).eq('id', templateId)
+  }
 })
