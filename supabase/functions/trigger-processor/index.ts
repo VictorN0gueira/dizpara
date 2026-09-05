@@ -549,12 +549,36 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
       .order('created_at', { ascending: true })
       .limit(100)
 
-    const actionsToRun: TriggerAction[] = trigger.actions?.length > 0
+    let actionsToRun: TriggerAction[] = trigger.actions?.length > 0
       ? trigger.actions
       : [{ action_type: trigger.action_type, action_payload: trigger.action_payload }]
 
     let executionCount = 0
     for (const lead of (leads ?? []) as Lead[]) {
+      // Fase 3 da mega-auditoria (ALTO): um lote agendado pode levar mais de
+      // 5 minutos (janela de reclamação da migration 462) para até 100 leads
+      // com envio real de WhatsApp/e-mail — sem renovar o lease, o próximo
+      // tick do cron reclama o MESMO gatilho e reprocessa os mesmos leads,
+      // duplicando o envio. Renova o claim a cada 10 leads e revalida
+      // enabled/actions do banco — também funciona como kill-switch: desligar
+      // o gatilho no meio do lote interrompe o restante em vez de rodar até
+      // o fim com a config antiga.
+      if (executionCount > 0 && executionCount % 10 === 0) {
+        const { data: fresh } = await supabase
+          .from('triggers')
+          .select('enabled, actions, action_type, action_payload')
+          .eq('id', trigger.id)
+          .maybeSingle()
+        if (!fresh || !fresh.enabled) {
+          console.log(`[processScheduledTriggers] gatilho ${trigger.id} desabilitado/removido durante o lote — abortando leads restantes`)
+          break
+        }
+        actionsToRun = fresh.actions?.length > 0
+          ? fresh.actions
+          : [{ action_type: fresh.action_type, action_payload: fresh.action_payload }]
+        await supabase.from('triggers').update({ scheduled_claimed_at: new Date().toISOString() }).eq('id', trigger.id)
+      }
+
       // Fase 23.5 (ALTO): processScheduledTriggers nunca chamava matchesConditions —
       // a UI oferece "filtrar por tag" para gatilhos agendados, mas o backend
       // disparava para TODOS os leads da org, ignorando o filtro configurado.
@@ -607,9 +631,13 @@ function matchesConditions(
     if (ctx.added_tag === undefined || conditions.tag !== ctx.added_tag) return false
   }
 
-  // Condição de form_submitted: qual formulário
-  if (conditions.form_id && ctx.form_id !== undefined) {
-    if (conditions.form_id !== ctx.form_id) return false
+  // Condição de form_submitted: qual formulário.
+  // Fase 3 da mega-auditoria: mesma classe de bug do fail-open de `tag`
+  // (Fase 23.6) — se ctx.form_id vier undefined por qualquer motivo, a
+  // condição configurada era ignorada e a ação rodava pra QUALQUER
+  // formulário. Falha-fechado: sem form_id no contexto, a condição não é satisfeita.
+  if (conditions.form_id) {
+    if (ctx.form_id === undefined || conditions.form_id !== ctx.form_id) return false
   }
 
   return true
@@ -876,6 +904,16 @@ async function actionSendEmail(
     port: config.smtp_port ?? 587,
     secure: (config.smtp_port ?? 587) === 465,
     auth: { user: config.smtp_user, pass: smtpPassword as string },
+    // Fase 3 da mega-auditoria (ALTO): sem timeout explícito, um smtp_host
+    // configurado pelo próprio usuário (sem validação de alcançabilidade) que
+    // fique inatingível (TCP black-hole) trava até 2min (default do
+    // nodemailer) POR LEAD dentro do loop sequencial — para um gatilho com
+    // dezenas de leads isso trava o lote inteiro (e os demais até 49
+    // gatilhos reclamados junto no mesmo tick). Espelha os timeouts já
+    // usados nos fetch() de WhatsApp/webhook deste arquivo.
+    connectionTimeout: 10_000,
+    greetingTimeout: 5_000,
+    socketTimeout: 15_000,
   })
 
   // escapeHtml=true: dados do lead são interpolados em HTML — sem escape, um nome
@@ -949,9 +987,20 @@ async function actionChangeStatus(
   }
 
   const oldStatus = lead.status
-  await supabase.from('leads').update({ status: payload.status }).eq('id', lead.id)
-    .eq('org_id', lead.org_id)
+
+  // Fase 3 da mega-auditoria (ALTO): mesmo padrão já usado em
+  // actionAiQualifyLead (.neq + .select().maybeSingle()) — sem o guard, duas
+  // automações encadeadas mudando pro mesmo status (config plausível: um
+  // catch-all e uma automação específica escutando o mesmo evento) faziam a
+  // segunda cascatear lead_status_changed de novo mesmo sem transição real
+  // (old_status === new_status), disparando WhatsApp/e-mail em duplicidade
+  // pra qualquer terceira automação encadeada nesse evento.
+  const { data: changed } = await supabase.from('leads').update({ status: payload.status })
+    .eq('id', lead.id).eq('org_id', lead.org_id).neq('status', payload.status)
+    .select('id').maybeSingle()
   lead.status = payload.status // mantém snapshot in-memory em sync para actions subsequentes
+
+  if (!changed) return // já estava nesse status — não recascateia
 
   // Cascateia lead_status_changed para outros gatilhos encadeados
   await fireEventAsync({
@@ -1118,24 +1167,21 @@ async function actionUpdateScore(
   const delta = parseInt(payload.value, 10)
   if (isNaN(delta)) return
 
-  const current = lead.lead_score ?? 50
-  let newScore: number
+  if (payload.operation !== 'set' && payload.operation !== 'increment' && payload.operation !== 'decrement') return
 
-  switch (payload.operation) {
-    case 'set':
-      newScore = Math.max(0, Math.min(100, delta))
-      break
-    case 'increment':
-      newScore = Math.max(0, Math.min(100, current + Math.abs(delta)))
-      break
-    case 'decrement':
-      newScore = Math.max(0, Math.min(100, current - Math.abs(delta)))
-      break
-    default:
-      return
-  }
-
-  await supabase.from('leads').update({ lead_score: newScore }).eq('id', lead.id).eq('org_id', lead.org_id)
+  // Fase 3 da mega-auditoria (MÉDIO): antes lia lead.lead_score em memória,
+  // calculava em JS e escrevia — um gatilho agendado (sem lock por lead) e um
+  // gatilho por evento atualizando o score do mesmo lead quase ao mesmo tempo
+  // partiam de leituras independentes e o último UPDATE vencia, perdendo o
+  // outro incremento (lost update). RPC atômica calcula e escreve no mesmo
+  // UPDATE no banco.
+  const { error } = await supabase.rpc('update_lead_score_atomic', {
+    p_lead_id: lead.id,
+    p_org_id: lead.org_id,
+    p_operation: payload.operation,
+    p_delta: delta,
+  })
+  if (error) console.error(`[actionUpdateScore] erro ao atualizar score do lead ${lead.id}:`, error.message)
 }
 
 // ── Qualificação automática por IA ────────────────────────────────────────────
