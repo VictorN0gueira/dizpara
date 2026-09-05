@@ -18,6 +18,12 @@ export type McpContentBlock = {
 
 export type McpAuthType = 'none' | 'bearer' | 'basic' | 'custom_headers' | 'oauth_client_credentials'
 
+// Fase 4a da mega-auditoria (MÉDIO): sem AbortSignal próprio, a corrida
+// externa (raceWithSignal, em ai-agent-handler.ts) só faz o CHAMADOR parar
+// de esperar — a requisição HTTP em si continua em voo, consumindo socket
+// do isolate indefinidamente contra um servidor MCP/OAuth lento ou malicioso.
+const MCP_FETCH_TIMEOUT_MS = 20_000
+
 export type McpServerAuth = {
   authType: McpAuthType
   secret?: string
@@ -72,6 +78,7 @@ async function fetchOAuthAccessToken(auth: McpServerAuth): Promise<string> {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: params.toString(),
     redirect: 'manual',
+    signal: AbortSignal.timeout(MCP_FETCH_TIMEOUT_MS),
   })
   if (res.type === 'opaqueredirect') {
     throw new Error('Servidor OAuth tentou redirecionar a requisição — não permitido por segurança')
@@ -138,7 +145,10 @@ async function mcpRequest(
   // sem redirect:'manual', o servidor MCP (URL validada em save-mcp-server)
   // podia responder um 3xx pra host interno e a Edge Function seguiria,
   // devolvendo a resposta desse host pro chamador (SSRF com leitura).
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'manual' })
+  const res = await fetch(url, {
+    method: 'POST', headers, body: JSON.stringify(body), redirect: 'manual',
+    signal: AbortSignal.timeout(MCP_FETCH_TIMEOUT_MS),
+  })
   if (res.type === 'opaqueredirect') {
     throw new Error('Servidor MCP tentou redirecionar a requisição — não permitido por segurança')
   }

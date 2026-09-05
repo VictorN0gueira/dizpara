@@ -6,7 +6,7 @@ import { shouldSkipRealEffect } from './actionDryRun.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
-import { assertEvoHost } from '../_shared/evolution.ts'
+import { assertEvoHost, isPublicHttpUrlResolved } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 
@@ -25,30 +25,6 @@ const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
 const EVO_URL_HOSTNAME = (() => {
   try { return new URL(EVOLUTION_API_URL).hostname } catch { return '' }
 })()
-
-// Blocklist SSRF — impede acesso a redes privadas
-// Testamos o hostname isolado (após parse) para evitar bypass via userinfo (http://user@169.254.169.254)
-const SSRF_BLOCKED_HOSTNAMES = new Set(['localhost', 'metadata.google.internal'])
-const SSRF_BLOCKED_PATTERNS = [
-  /^127\./,
-  /^0\./,
-  /^10\./,
-  /^172\.(1[6-9]|2[0-9]|3[01])\./,
-  /^192\.168\./,
-  /^169\.254\./,
-]
-
-function isSsrfBlocked(url: string): boolean {
-  if (!/^https?:\/\//i.test(url)) return true
-  try {
-    const { hostname } = new URL(url)
-    const h = hostname.toLowerCase()
-    if (SSRF_BLOCKED_HOSTNAMES.has(h)) return true
-    return SSRF_BLOCKED_PATTERNS.some(r => r.test(h))
-  } catch {
-    return true // URL inválida = bloquear
-  }
-}
 
 // Allowlist de campos permitidos em lead/update_field — protege colunas sensíveis (org_id, etc.)
 const ALLOWED_LEAD_WRITE_FIELDS = new Set(['name', 'email', 'phone', 'city', 'category', 'notes'])
@@ -1211,8 +1187,12 @@ async function executeActionNode(
         finalUrl += `${sep}${encodeURIComponent(String(payload.auth_key_name))}=${encodeURIComponent(httpSecret ?? '')}`
       }
 
-      // SSRF check após montar URL final (inclui query params e auth)
-      if (isSsrfBlocked(finalUrl)) throw new Error('SSRF blocked: URL não permitida')
+      // SSRF check após montar URL final (inclui query params e auth).
+      // Fase 4a da mega-auditoria (ALTO): a checagem local antiga (isSsrfBlocked,
+      // removida) não tinha proteção IPv6 nenhuma e não resolvia DNS (cega a
+      // rebinding) — trocada pelo helper compartilhado, mais completo e usado
+      // no mesmo ponto de execução real pelos outros nós HttpTool/McpTool.
+      if (!(await isPublicHttpUrlResolved(finalUrl))) throw new Error('SSRF blocked: URL não permitida')
 
       // Build body conforme body_type
       let fetchBody: string | undefined

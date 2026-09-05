@@ -78,6 +78,41 @@ export function isPublicHttpUrl(url: string): boolean {
   }
 }
 
+/**
+ * Fase 4a da mega-auditoria (ALTO, estrutural): isPublicHttpUrl (acima) só
+ * olha o hostname LITERAL — cego a DNS rebinding. Um domínio controlado pelo
+ * atacante resolve pra IP público no cadastro/validação e pra IP interno na
+ * hora real do fetch. Resolve o hostname pros IPs reais (Deno.resolveDns já
+ * funciona neste runtime self-hosted, confirmado em test-smtp) e valida cada
+ * um contra o mesmo blocklist. Falha de resolução = bloqueado (fail-closed):
+ * se o DNS não resolve, o fetch real falharia de qualquer forma, então não
+ * há custo real em recusar aqui. Chamar isso IMEDIATAMENTE antes do fetch
+ * real (não só no cadastro), já que a resolução pode mudar entre os dois
+ * momentos.
+ */
+export async function isPublicHttpUrlResolved(url: string): Promise<boolean> {
+  if (!isPublicHttpUrl(url)) return false
+  let hostname: string
+  try {
+    hostname = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  } catch {
+    return false
+  }
+  // Hostname já é um IP literal (v4 ou v6) — isPublicHttpUrl já validou o valor exato.
+  if (/^[\d.]+$/.test(hostname) || hostname.includes(':')) return true
+  try {
+    const [ipv4, ipv6] = await Promise.all([
+      Deno.resolveDns(hostname, 'A').catch(() => [] as string[]),
+      Deno.resolveDns(hostname, 'AAAA').catch(() => [] as string[]),
+    ])
+    const ips = [...ipv4, ...ipv6]
+    if (ips.length === 0) return false
+    return ips.every((ip) => isPublicHttpUrl(`http://${ip.includes(':') ? `[${ip}]` : ip}`))
+  } catch {
+    return false
+  }
+}
+
 export interface EvoTarget {
   baseUrl: string
   apiKey: string

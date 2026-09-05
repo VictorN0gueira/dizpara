@@ -5,6 +5,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { mcpCallTool, type McpServerAuth } from '../_shared/mcpClient.ts'
 import { embedTexts, type EmbeddingProvider } from '../_shared/embeddings.ts'
+import { isPublicHttpUrlResolved } from '../_shared/evolution.ts'
 
 export type AiMessage = { role: 'user' | 'assistant'; content: string }
 
@@ -70,7 +71,14 @@ function isToolSsrfBlocked(url: string): boolean {
   if (!/^https?:\/\//i.test(url)) return true
   try {
     const { hostname } = new URL(url)
-    const h = hostname.toLowerCase()
+    // Fase 4a da mega-auditoria (ALTO): URL.hostname bracketa IPv6
+    // (new URL('http://[::1]/').hostname === '[::1]', não '::1') — sem tirar
+    // os colchetes, TODAS as regexes/set de IPv6 abaixo nunca batiam contra
+    // o hostname real, deixando ::1, ::ffff:127.0.0.1, fe80::1 etc. passarem
+    // direto. Mesmo bug já corrigido em _shared/evolution.ts::isPublicHttpUrl
+    // (comentário lá documenta a descoberta original) — nunca tinha sido
+    // propagado pra esta cópia paralela.
+    const h = hostname.toLowerCase().replace(/^\[|\]$/g, '')
     if (TOOL_SSRF_BLOCKED_HOSTNAMES.has(h)) return true
     return TOOL_SSRF_BLOCKED_PATTERNS.some(r => r.test(h))
   } catch {
@@ -147,6 +155,13 @@ async function executeHttpTool(
   const rawUrl = p.url ?? ''
 
   if (!rawUrl || isToolSsrfBlocked(rawUrl)) {
+    return JSON.stringify({ error: 'URL inválida ou bloqueada por segurança (SSRF)' })
+  }
+  // Fase 4a da mega-auditoria (ALTO): a checagem acima só olha o hostname
+  // literal, cega a DNS rebinding (domínio resolve pra IP público na hora do
+  // cadastro/config e pra IP interno na hora real do fetch). Camada
+  // adicional que resolve de verdade e valida os IPs retornados.
+  if (!(await isPublicHttpUrlResolved(rawUrl))) {
     return JSON.stringify({ error: 'URL inválida ou bloqueada por segurança (SSRF)' })
   }
 
@@ -1178,6 +1193,17 @@ export async function executeMcpTool(
       .eq('org_id', orgId)
       .single()
     if (serverErr || !server) return JSON.stringify({ error: 'Servidor MCP não encontrado' })
+
+    // Fase 4a da mega-auditoria (CRÍTICO): executeMcpTool nunca revalidava a
+    // URL antes de chamar mcpCallTool — só save-mcp-server (cadastro) e
+    // mcp-discover-tools (listagem) faziam isPublicHttpUrl. TOCTOU real: um
+    // domínio resolvendo pra IP público no cadastro e pra IP interno/loopback
+    // depois (DNS rebinding) passava direto na EXECUÇÃO do fluxo, que roda
+    // desatendida via cron/gatilho — sem essa checagem, SSRF de leitura
+    // contra qualquer serviço interno do VPS a cada disparo do fluxo.
+    if (!(await isPublicHttpUrlResolved(server.url))) {
+      return JSON.stringify({ error: 'A URL cadastrada para este servidor MCP não é mais válida (rede privada/local).' })
+    }
 
     const { data: keyData } = await supabase.rpc('get_mcp_server_key', {
       p_server_id: tool.payload.mcp_server_id,
