@@ -23,6 +23,20 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+// Comparação em tempo constante — achado BAIXO da Fase 5 da mega-auditoria
+// (impraticável de explorar remotamente pela internet, mas defesa em
+// profundidade barata). `===` de string sai fora no primeiro char diferente,
+// criando um side-channel de timing teórico; XOR acumulado sem early-exit
+// evita isso.
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  }
+  return diff === 0
+}
+
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
@@ -103,7 +117,7 @@ Deno.serve(async (req: Request) => {
     // dar sinal de que um instance_name existe via diferença de resposta.
     const urlToken = new URL(req.url).searchParams.get('token') ?? ''
     const incomingKey = req.headers.get('apikey') ?? req.headers.get('x-api-key') ?? ''
-    const isAuthorized = incomingKey === instanceWebhookSecret || urlToken === instanceWebhookSecret
+    const isAuthorized = timingSafeEqual(incomingKey, instanceWebhookSecret) || timingSafeEqual(urlToken, instanceWebhookSecret)
     if (!isAuthorized) {
       console.error(`[whatsapp-webhook] AUTH FAIL instance=${instanceName} — credencial ausente ou inválida.`)
       return new Response(JSON.stringify({ ok: true }), {
@@ -247,15 +261,24 @@ async function handleMessages(
       externalId = `fallback_${[...new Uint8Array(hashBuf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32)}`
     }
     {
-      const { data: dupCheck } = await supabase
-        .from('whatsapp_messages')
-        .select('id')
-        .eq('org_id', org_id)
-        .eq('external_id', externalId)
-        .limit(1)
-        .maybeSingle()
-      if (dupCheck) {
-        console.log(`[whatsapp-webhook] mensagem duplicada ignorada: external_id=${externalId}`)
+      // Achado (Fase 5 da mega-auditoria): antes disto era um SELECT de
+      // verificação seguido, bem mais adiante, do INSERT "de verdade" em
+      // whatsapp_messages — uma retentativa genuína da Evolution (timeout do
+      // lado dela) chegando quase ao mesmo tempo passava pelo MESMO SELECT
+      // duas vezes (nenhuma tinha gravado ainda) e rodava os efeitos
+      // colaterais caros (transcrição de áudio via Whisper, incremento de
+      // score, etc.) em dobro, mesmo o disparo de automação em si já sendo
+      // protegido por um índice único. Trava atômica dedicada
+      // (whatsapp_webhook_dedup, migration 489) reivindicada AGORA, antes de
+      // qualquer efeito colateral — INSERT falha com unique_violation pra
+      // quem perder a corrida, sem depender de nenhum dado só conhecido
+      // depois (corpo transcrito, direção, etc., que o INSERT completo de
+      // whatsapp_messages precisa).
+      const { error: claimErr } = await supabase
+        .from('whatsapp_webhook_dedup')
+        .insert({ org_id, external_id: externalId })
+      if (claimErr) {
+        console.log(`[whatsapp-webhook] mensagem duplicada ignorada (claim atômico): external_id=${externalId}`)
         continue
       }
     }

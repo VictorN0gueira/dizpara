@@ -73,9 +73,15 @@ function GmailLogo({ size = 18, className = '' }: { size?: number; className?: s
 
 // ─── Email Configs ────────────────────────────────────────────
 
+// Formato de hostname (domínio) ou IPv4 — validação de dado (UX, pega typo
+// cedo com mensagem clara), não é a defesa de segurança real: o guard de
+// SSRF de verdade roda no servidor no momento do envio (Fase 5 da
+// mega-auditoria), aqui ou não.
+const SMTP_HOST_RE = /^(([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+|(\d{1,3}\.){3}\d{1,3})$/
+
 const smtpSchema = z.object({
   name: z.string().trim().min(1, 'Obrigatório'),
-  smtp_host: z.string().trim().min(1, 'Obrigatório'),
+  smtp_host: z.string().trim().min(1, 'Obrigatório').regex(SMTP_HOST_RE, 'Host SMTP inválido — use um domínio (ex: smtp.gmail.com) ou IP'),
   smtp_port: z.coerce.number().int().min(1).max(65535),
   smtp_user: z.string().email('Email inválido'),
   smtp_password: z.string(),

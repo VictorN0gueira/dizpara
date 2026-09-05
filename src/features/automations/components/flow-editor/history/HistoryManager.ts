@@ -27,9 +27,9 @@ export class HistoryManager {
     this.redoStack = []
   }
 
-  runBulkCommand(commands: Command[]): void {
+  runBulkCommand(commands: Command[], options?: { skipExecute?: boolean }): void {
     if (commands.length === 0) return
-    this.runCommand(createBulkCommand(commands))
+    this.runCommand(createBulkCommand(commands), options)
   }
 
   undo(): void {

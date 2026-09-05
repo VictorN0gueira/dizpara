@@ -37,7 +37,7 @@ export function KnowledgeBaseToolConfigPanel({ nodeId, payload, orgId, onChangeD
 
   const selectedProvider = lockedProvider ?? payload.provider ?? ''
 
-  const { data: credentials = [] } = useQuery<DbAiAgentCredential[]>({
+  const { data: credentials = [], isError: credentialsError } = useQuery<DbAiAgentCredential[]>({
     queryKey: ['ai-credentials', orgId, selectedProvider],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -87,7 +87,9 @@ export function KnowledgeBaseToolConfigPanel({ nodeId, payload, orgId, onChangeD
       {selectedProvider && (
         <div className="flex flex-col gap-2">
           <label className="text-[11px] font-medium text-slate-500">Credencial</label>
-          {credentials.length > 0 ? (
+          {credentialsError ? (
+            <p className="text-[11px] text-red-600">Erro ao carregar credenciais — tente recarregar a página.</p>
+          ) : credentials.length > 0 ? (
             <CustomSelect
               value={payload.credential_id ?? ''}
               onValueChange={(val) => patchPayload({ credential_id: val })}

@@ -201,6 +201,18 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
     }
   }, [])
 
+  // Cleanup dos timers de debounce de edição de nó (onNodeDataChange, 800ms)
+  // no unmount — sem isso, um timer pendente ainda dispara depois de
+  // desmontado (usuário navegou pra outra página dentro da janela de
+  // 800ms), tentando rodar history.runCommand num componente que já saiu.
+  useEffect(() => {
+    return () => {
+      for (const timer of dataEditTimersRef.current.values()) clearTimeout(timer)
+      dataEditTimersRef.current.clear()
+      if (arrowMoveTimerRef.current) clearTimeout(arrowMoveTimerRef.current)
+    }
+  }, [])
+
   // Node selecionado
   const selectedNode = nodes.find(n => n.selected) ?? null
 
@@ -283,6 +295,13 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
   // Timer por nó (não compartilhado) — editar o nó A e trocar para o nó B
   // dentro dos 800ms não pode cancelar o flush pendente de A.
   const dataEditTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+
+  // Mesmo padrão de debounce de dataEditTimersRef, aplicado ao movimento por
+  // seta do teclado — sem isso, segurar/repetir a seta gera 1 entrada de
+  // histórico POR TECLA, esvaziando o limite de 50 entradas muito mais
+  // rápido que arrastar com o mouse (que já agrupa por gesto início/fim).
+  const arrowMoveBeforeRef = useRef<Map<string, { x: number; y: number }>>(new Map())
+  const arrowMoveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clipboardRef = useRef<{ nodes: FlowNode[]; edges: FlowEdge[] } | null>(null)
 
@@ -694,16 +713,31 @@ export function FlowEditor({ flow, onSave, onToggleEnable, onBack, isSaving, onO
                     : e.key === 'ArrowDown' ? [0, step]
                     : e.key === 'ArrowLeft' ? [-step, 0]
                     : [step, 0]
-                  history.runBulkCommand(
-                    selectedNodes.map(n =>
-                      createUpdateNodeCommand(
-                        n.id,
-                        { position: n.position },
-                        { position: { x: n.position.x + dx, y: n.position.y + dy } },
-                        setNodes,
-                      ),
-                    ),
-                  )
+
+                  // Snapshot da posição só na PRIMEIRA tecla da rajada —
+                  // teclas seguintes dentro da janela de debounce não
+                  // sobrescrevem o "antes" original.
+                  for (const n of selectedNodes) {
+                    if (!arrowMoveBeforeRef.current.has(n.id)) {
+                      arrowMoveBeforeRef.current.set(n.id, { ...n.position })
+                    }
+                  }
+
+                  setNodes(nds => nds.map(n => {
+                    if (!n.selected) return n
+                    return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+                  }))
+
+                  if (arrowMoveTimerRef.current) clearTimeout(arrowMoveTimerRef.current)
+                  arrowMoveTimerRef.current = setTimeout(() => {
+                    arrowMoveTimerRef.current = null
+                    const beforeMap = arrowMoveBeforeRef.current
+                    arrowMoveBeforeRef.current = new Map()
+                    const commands = nodesRef.current
+                      .filter(n => beforeMap.has(n.id))
+                      .map(n => createUpdateNodeCommand(n.id, { position: beforeMap.get(n.id)! }, { position: n.position }, setNodes))
+                    if (commands.length > 0) history.runBulkCommand(commands, { skipExecute: true })
+                  }, 400)
                   return
                 }
               }

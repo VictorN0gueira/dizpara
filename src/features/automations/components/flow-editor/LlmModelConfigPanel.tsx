@@ -54,7 +54,7 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
   const [apiKeyFieldId] = useState(() => `api-key-${crypto.randomUUID()}`)
 
   // Credentials query — filtered by org + provider
-  const { data: credentials = [] } = useQuery<DbAiAgentCredential[]>({
+  const { data: credentials = [], isError: credentialsError } = useQuery<DbAiAgentCredential[]>({
     queryKey: ['ai-credentials', orgId, provider],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -177,7 +177,11 @@ export function LlmModelConfigPanel({ node, onChangeData }: Props) {
       {provider && (
         <div className={fieldCls}>
           <label className={labelCls}>Credencial</label>
-          {credentials.length > 0 ? (
+          {credentialsError ? (
+            <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">
+              Erro ao carregar credenciais — tente recarregar a página.
+            </p>
+          ) : credentials.length > 0 ? (
             <>
               <CustomSelect
                 value={payload.credential_id ?? ''}

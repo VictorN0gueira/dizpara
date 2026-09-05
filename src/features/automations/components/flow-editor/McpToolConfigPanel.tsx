@@ -73,7 +73,7 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
     // eslint-disable-next-line react-hooks/exhaustive-deps -- roda só na montagem para descobrir ferramentas de um nó já configurado; discoverTools é intencionalmente omitido
   }, [])
 
-  const { data: servers = [], refetch: refetchServers } = useQuery<McpServer[]>({
+  const { data: servers = [], refetch: refetchServers, isError: serversError } = useQuery<McpServer[]>({
     queryKey: ['mcp-servers', orgId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -225,7 +225,9 @@ export function McpToolConfigPanel({ nodeId, payload, orgId, onChangeData }: Pro
     <div className="flex flex-col gap-3">
       <div className={fieldCls}>
         <label className={labelCls}>Servidor MCP</label>
-        {servers.length > 0 ? (
+        {serversError ? (
+          <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">Erro ao carregar servidores MCP — tente recarregar a página.</p>
+        ) : servers.length > 0 ? (
           <CustomSelect
             value={payload.mcp_server_id ?? ''}
             onValueChange={handleServerChange}
