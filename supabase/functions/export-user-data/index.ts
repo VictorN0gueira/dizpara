@@ -47,11 +47,12 @@ Deno.serve(async (req) => {
     const adminClient = createClient(supabaseUrl, serviceKey)
 
     // 1. Perfil do usuário
-    const { data: profile } = await adminClient
+    const { data: profile, error: profileErr } = await adminClient
       .from('profiles')
       .select('id, name, role, org_id, created_at, updated_at, niche, avatar_url')
       .eq('id', user.id)
       .maybeSingle()
+    if (profileErr) console.error('[export-user-data] falha ao buscar perfil:', profileErr.message)
 
     if (!profile?.org_id) {
       return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
@@ -131,55 +132,75 @@ Deno.serve(async (req) => {
     }
 
     // 2. Dados da organização (sem campos sensíveis de billing)
-    const { data: org } = await adminClient
+    const { data: org, error: orgErr } = await adminClient
       .from('organizations')
       .select('id, name, slug, plan, leads_used, leads_limit, created_at')
       .eq('id', orgId)
       .maybeSingle()
+    if (orgErr) console.error('[export-user-data] falha ao exportar dados da org:', orgErr.message)
 
     // 3. Leads — inclui custom_fields (Ultimate Code Review 4.5: são os
     // próprios dados submetidos via formulário público, que antes ficavam
     // de fora do export de portabilidade).
-    const { data: leads } = await adminClient
+    //
+    // Fase 6 da mega-auditoria (CRÍTICO): esta query usava nomes de coluna
+    // que não existem (company, score, updated_at em leads) — o SELECT
+    // falhava (PostgREST 400), o erro nunca era checado, e o export
+    // continuava respondendo 200 com essa seção silenciosamente vazia.
+    // Corrigido pros nomes reais (company_name, lead_score) e removido
+    // updated_at (não existe na tabela).
+    const { data: leads, error: leadsErr } = await adminClient
       .from('leads')
-      .select('id, name, phone, email, company, status, tags, score, custom_fields, created_at, updated_at, source')
+      .select('id, name, phone, email, company_name, status, tags, lead_score, custom_fields, created_at, source')
       .eq('org_id', orgId)
       .order('created_at', { ascending: false })
       .limit(10000)
+    if (leadsErr) console.error('[export-user-data] falha ao exportar leads:', leadsErr.message)
 
     // 4. Campanhas
-    const { data: campaigns } = await adminClient
+    // Fase 6 da mega-auditoria (CRÍTICO): opened_count/clicked_count não
+    // existem (nomes reais são open_count/click_count) — mesmo bug de
+    // schema drift do item 3, zerava esta seção silenciosamente.
+    const { data: campaigns, error: campaignsErr } = await adminClient
       .from('campaigns')
-      .select('id, name, status, channel, created_at, updated_at, sent_count, opened_count, clicked_count')
+      .select('id, name, status, channel, created_at, updated_at, sent_count, open_count, click_count')
       .eq('org_id', orgId)
       .order('created_at', { ascending: false })
       .limit(1000)
+    if (campaignsErr) console.error('[export-user-data] falha ao exportar campanhas:', campaignsErr.message)
 
     // 5. Campos personalizados definidos pela org
-    const { data: customFields } = await adminClient
+    const { data: customFields, error: customFieldsErr } = await adminClient
       .from('lead_custom_field_definitions')
       .select('id, name, key, field_type, options, created_at')
       .eq('org_id', orgId)
       .order('sort_order')
+    if (customFieldsErr) console.error('[export-user-data] falha ao exportar campos personalizados:', customFieldsErr.message)
 
     // 6. Tags registradas
-    const { data: tags } = await adminClient
-      .from('tags_registry')
-      .select('id, name, color, created_at')
+    // Fase 6 da mega-auditoria (CRÍTICO): a tabela tags_registry não existe
+    // (nome real é `tags`, sem coluna `color`) — zerava esta seção
+    // silenciosamente também.
+    const { data: tags, error: tagsErr } = await adminClient
+      .from('tags')
+      .select('id, name, created_at')
       .eq('org_id', orgId)
       .order('name')
+    if (tagsErr) console.error('[export-user-data] falha ao exportar tags:', tagsErr.message)
 
     // 7. Instâncias WhatsApp (sem credenciais/tokens)
-    const { data: whatsappInstances } = await adminClient
+    const { data: whatsappInstances, error: waInstErr } = await adminClient
       .from('whatsapp_instances')
       .select('id, instance_name, phone_number, status, created_at')
       .eq('org_id', orgId)
+    if (waInstErr) console.error('[export-user-data] falha ao exportar instâncias WhatsApp:', waInstErr.message)
 
     // 8. Membros da equipe (sem senhas; apenas perfis públicos da org)
-    const { data: teamProfiles } = await adminClient
+    const { data: teamProfiles, error: teamErr } = await adminClient
       .from('profiles')
       .select('id, name, role, created_at')
       .eq('org_id', orgId)
+    if (teamErr) console.error('[export-user-data] falha ao exportar equipe:', teamErr.message)
 
     // Ultimate Code Review 4.5: export incompleto — faltavam whatsapp_messages
     // (maior volume de PII do produto), campaign_recipients, terms_acceptances
@@ -188,48 +209,54 @@ Deno.serve(async (req) => {
     // (leads/campaigns) — best-effort, não é uma garantia de "tudo, sempre".
 
     // 9. Mensagens de WhatsApp — conteúdo das conversas com os leads da org
-    const { data: whatsappMessages } = await adminClient
+    const { data: whatsappMessages, error: waMsgErr } = await adminClient
       .from('whatsapp_messages')
       .select('id, lead_id, phone, direction, body, media_url, media_type, status, sent_at, created_at')
       .eq('org_id', orgId)
       .order('created_at', { ascending: false })
       .limit(10000)
+    if (waMsgErr) console.error('[export-user-data] falha ao exportar mensagens WhatsApp:', waMsgErr.message)
 
     // 10. Destinatários de campanha — histórico de envio por lead
-    const { data: campaignRecipientsExport } = await adminClient
+    const { data: campaignRecipientsExport, error: recipErr } = await adminClient
       .from('campaign_recipients')
       .select('id, campaign_id, lead_id, status, sent_at, error_msg, created_at')
       .in('campaign_id', (campaigns ?? []).map(c => c.id))
       .order('created_at', { ascending: false })
       .limit(10000)
+    if (recipErr) console.error('[export-user-data] falha ao exportar destinatários de campanha:', recipErr.message)
 
     // 11. Aceites de termos — prova do consentimento (nunca alterada, só lida)
-    const { data: termsAcceptances } = await adminClient
+    const { data: termsAcceptances, error: termsErr } = await adminClient
       .from('terms_acceptances')
       .select('id, user_id, terms_version, accepted_at, context, ip_address, user_agent')
       .eq('org_id', orgId)
       .order('accepted_at', { ascending: false })
+    if (termsErr) console.error('[export-user-data] falha ao exportar aceites de termos:', termsErr.message)
 
     // 12. Trilha de auditoria da org
-    const { data: activityLog } = await adminClient
+    const { data: activityLog, error: activityErr } = await adminClient
       .from('org_activity_log')
       .select('id, actor_id, event_type, entity_name, metadata, created_at')
       .eq('org_id', orgId)
       .order('created_at', { ascending: false })
       .limit(5000)
+    if (activityErr) console.error('[export-user-data] falha ao exportar trilha de auditoria:', activityErr.message)
 
     // 13. Histórico de cobrança — assinatura atual + reembolsos concedidos
-    const { data: subscription } = await adminClient
+    const { data: subscription, error: subErr } = await adminClient
       .from('subscriptions')
       .select('stripe_customer_id, stripe_subscription_id, status, plan, current_period_end, cancel_at_period_end, created_at, updated_at')
       .eq('org_id', orgId)
       .maybeSingle()
+    if (subErr) console.error('[export-user-data] falha ao exportar assinatura:', subErr.message)
 
-    const { data: refundHistory } = await adminClient
+    const { data: refundHistory, error: refundErr } = await adminClient
       .from('subscription_refunds')
       .select('refund_amount_cents, stripe_refund_id, billing_email, created_at')
       .eq('org_id', orgId)
       .order('created_at', { ascending: false })
+    if (refundErr) console.error('[export-user-data] falha ao exportar histórico de reembolsos:', refundErr.message)
 
     const exportedAt = new Date().toISOString()
 

@@ -72,7 +72,14 @@ Deno.serve(async (req) => {
   // Modo preview: apenas valida o token e retorna info básica do convite
   if (previewOnly) {
     // Rate limit por IP para não expor dados do convite a força bruta
-    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    // Fase 6 da mega-auditoria (MÉDIO): cf-connecting-ip primeiro — é o único
+    // header que o Cloudflare sempre define com o IP real de conexão e que o
+    // cliente não pode forjar através do CF, diferente de x-forwarded-for
+    // (que aceita o hop que o próprio atacante manda antes de chegar num
+    // proxy que só ANEXA, em vez de sobrescrever). Mesmo padrão já usado em
+    // auth-forgot/auth-login/auth-signup/data-subject-request e outros.
+    const clientIp = req.headers.get('cf-connecting-ip')
+      ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
       ?? req.headers.get('x-real-ip')
       ?? 'unknown'
 
@@ -132,7 +139,14 @@ Deno.serve(async (req) => {
   // auth.admin.createUser) não tinha nenhum, permitindo tentativas de força
   // bruta ilimitadas contra tokens de convite.
   {
-    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    // Fase 6 da mega-auditoria (MÉDIO): cf-connecting-ip primeiro — é o único
+    // header que o Cloudflare sempre define com o IP real de conexão e que o
+    // cliente não pode forjar através do CF, diferente de x-forwarded-for
+    // (que aceita o hop que o próprio atacante manda antes de chegar num
+    // proxy que só ANEXA, em vez de sobrescrever). Mesmo padrão já usado em
+    // auth-forgot/auth-login/auth-signup/data-subject-request e outros.
+    const clientIp = req.headers.get('cf-connecting-ip')
+      ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
       ?? req.headers.get('x-real-ip')
       ?? 'unknown'
     const { data: rateLimitOk } = await supabase.rpc('check_rate_limit', {
@@ -205,7 +219,10 @@ Deno.serve(async (req) => {
   // API) — por isso passamos p_user_id explícito. A RPC (migration 339) só
   // aceita isso vindo de service_role, que é exatamente o client desta function.
   {
-    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    // Fase 6 da mega-auditoria (MÉDIO): mesmo fix de cf-connecting-ip-primeiro
+    // aplicado nos outros 2 pontos deste arquivo.
+    const clientIp = req.headers.get('cf-connecting-ip')
+      ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
       ?? req.headers.get('x-real-ip')
       ?? null
     const { error: acceptError } = await supabase.rpc('record_terms_acceptance', {

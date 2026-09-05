@@ -176,6 +176,21 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
     return json({ error: 'Papel inválido. Use "admin" ou "member"' }, 400, origin)
   }
 
+  // Fase 6 da mega-auditoria (MÉDIO): sem rate limit, um owner (ou sessão
+  // comprometida) podia criar convites ilimitados pra e-mails externos
+  // arbitrários — check_member_limit só conta MEMBROS reais, nunca convites
+  // pendentes em org_invites. Cada convite dispara e-mail transacional via
+  // noreply@dizpara.com — vetor de spam/phishing-adjacente usando a
+  // reputação de envio do domínio compartilhado da plataforma.
+  const { data: inviteRateOk } = await supabase.rpc('check_rate_limit', {
+    p_key: `invite_member:${orgId}`,
+    p_max: 20,
+    p_window_seconds: 3600,
+  })
+  if (inviteRateOk === false) {
+    return json({ error: 'Muitos convites criados recentemente. Tente novamente mais tarde.' }, 429, origin)
+  }
+
   // ── Verifica limite de membros do plano ────────────────────────────────────
   const { data: canAdd, error: limitError } = await supabase.rpc('check_member_limit', {
     p_org_id: orgId,
