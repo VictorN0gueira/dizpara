@@ -60,6 +60,18 @@ export async function requireAdmin(req: Request): Promise<AdminContext> {
 // Helper pra registrar audit log de forma consistente.
 // IMPORTANTE: dá throw em falha — não fazemos mutação silenciosa sem trilha.
 // Se audit falhar, a ação já rolou no banco e o admin recebe 500 (deve verificar manualmente).
+//
+// Achado (Fase 2 da mega-auditoria, "log de auditoria não-atômico com a
+// mutação"): como cada ação de admin-actions faz a mutação via um round-trip
+// REST e o audit log via outro (não há transação única cross-statement
+// exposta pelo PostgREST), uma falha TRANSIENTE (blip de rede, contenção
+// momentânea do banco) bem no meio faz a mutação já ter acontecido, mas o
+// audit falhar. Corrigir isso de forma 100% atômica exigiria reescrever
+// cada uma das ~30 ações desta Edge Function como uma RPC própria (mutação +
+// insert de audit na mesma transação Postgres) — desproporcional ao ganho
+// aqui. Retry curto (3 tentativas, backoff) cobre a maioria das falhas reais
+// (transientes) sem essa reescrita; uma falha persistente ainda cai no
+// fallback já existente (500 + admin verifica manualmente).
 export async function auditLog(
   ctx: AdminContext,
   entry: {
@@ -71,25 +83,32 @@ export async function auditLog(
     metadata?: unknown
   },
 ): Promise<string> {
-  const { data, error } = await ctx.adminClient
-    .from('admin_audit_log')
-    .insert({
-      admin_id: ctx.adminId,
-      action: entry.action,
-      target_org_id: entry.target_org_id ?? null,
-      target_user_id: entry.target_user_id ?? null,
-      before: entry.before ?? null,
-      after: entry.after ?? null,
-      metadata: entry.metadata ?? null,
-      ip_address: ctx.ipAddress,
-    })
-    .select('id')
-    .single()
-  if (error || !data) {
-    console.error('[admin-audit] FALHA CRÍTICA ao gravar audit:', error)
-    throw new Error('Falha ao gravar audit log — verifique manualmente se a ação foi aplicada')
+  const row = {
+    admin_id: ctx.adminId,
+    action: entry.action,
+    target_org_id: entry.target_org_id ?? null,
+    target_user_id: entry.target_user_id ?? null,
+    before: entry.before ?? null,
+    after: entry.after ?? null,
+    metadata: entry.metadata ?? null,
+    ip_address: ctx.ipAddress,
   }
-  return data.id
+
+  const ATTEMPTS = 3
+  let lastError: unknown = null
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    const { data, error } = await ctx.adminClient
+      .from('admin_audit_log')
+      .insert(row)
+      .select('id')
+      .single()
+    if (!error && data) return data.id
+    lastError = error
+    if (attempt < ATTEMPTS) await new Promise(r => setTimeout(r, 200 * attempt))
+  }
+
+  console.error('[admin-audit] FALHA CRÍTICA ao gravar audit (3 tentativas):', lastError)
+  throw new Error('Falha ao gravar audit log — verifique manualmente se a ação foi aplicada')
 }
 
 // Validador de UUID v4 — bloqueia payloads malformados antes de chegar no Postgres

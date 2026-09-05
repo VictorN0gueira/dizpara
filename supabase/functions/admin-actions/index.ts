@@ -54,6 +54,19 @@ Deno.serve(async (req) => {
     return withCors(jsonResponse({ error: 'Erro de autenticação' }, 500))
   }
 
+  // Rate limit: 60 ações por admin por minuto — generoso o bastante pra
+  // trabalho legítimo em lote (ex.: desconectar várias instâncias seguidas),
+  // mas barra abuso automatizado/script contra este endpoint único que
+  // centraliza TODA mutação do painel SuperAdmin.
+  const { data: rateOk } = await ctx.adminClient.rpc('check_rate_limit', {
+    p_key: `admin-actions:${ctx.adminId}`,
+    p_max: 60,
+    p_window_seconds: 60,
+  })
+  if (rateOk === false) {
+    return withCors(jsonResponse({ error: 'Limite de 60 ações por minuto atingido. Aguarde um momento.' }, 429))
+  }
+
   let body: Payload
   try {
     body = await req.json()
@@ -291,10 +304,18 @@ async function grantExtraLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p:
     .from('organizations').select('id, name, extra_leads').eq('id', orgId).maybeSingle()
   if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
 
+  // client_request_id (gerado uma vez pelo frontend por tentativa de
+  // concessão, reenviado em retry) reusa a mesma chave de idempotência de
+  // add_extra_leads que hoje só é usada por compras Stripe — sem isso, um
+  // retry de rede depois de uma concessão manual já creditada dobra o valor.
+  const clientRequestId = typeof p.client_request_id === 'string' && p.client_request_id.length > 0
+    ? `admin_grant:${p.client_request_id}`
+    : null
+
   const { data: newTotal, error: rpcErr } = await ctx.adminClient.rpc('add_extra_leads', {
     p_org_id: orgId,
     p_amount: amount,
-    p_stripe_session_id: null,
+    p_stripe_session_id: clientRequestId,
   })
   if (rpcErr) throw rpcErr
 
@@ -612,6 +633,38 @@ async function unsuspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Re
   return jsonResponse({ ok: true, audit_id: auditId, after })
 }
 
+// Achado MÉDIO 2026-09-04 (Fase 2 da mega-auditoria): grant_admin/revoke_admin
+// — a ação mais sensível do painel (concede/revoga o privilégio mais alto do
+// sistema) — nunca avisava os OUTROS admins. Uma sessão comprometida podia
+// conceder acesso admin pra uma conta própria (backdoor) sem que ninguém mais
+// soubesse até uma revisão manual do audit log. Best-effort (fire-and-forget,
+// nunca bloqueia a ação em si nem falha se o e-mail não sair).
+async function notifyOtherAdmins(
+  ctx: Awaited<ReturnType<typeof requireAdmin>>,
+  action: 'granted' | 'revoked',
+  targetEmail: string,
+  notes: string | null,
+) {
+  try {
+    const { data: otherAdmins } = await ctx.adminClient
+      .from('platform_admins').select('user_id').neq('user_id', ctx.adminId)
+    for (const admin of otherAdmins ?? []) {
+      const { data: { user: adminUser } } = await ctx.adminClient.auth.admin.getUserById(admin.user_id)
+      if (!adminUser?.email) continue
+      sendTransactionalEmail('platform_admin_change', {
+        to_email: adminUser.email,
+        user_name: adminUser.email.split('@')[0],
+        admin_change_action: action,
+        target_email: targetEmail,
+        actor_email: ctx.adminEmail,
+        notes,
+      })
+    }
+  } catch (e) {
+    console.error('[admin-actions] notifyOtherAdmins falhou:', e)
+  }
+}
+
 async function grantAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
   if (!isValidUuid(p.user_id)) return jsonResponse({ error: 'user_id inválido (esperado UUID)' }, 400)
   const userId = p.user_id
@@ -634,6 +687,7 @@ async function grantAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
     target_user_id: userId,
     after: { email: user.email, notes },
   })
+  if (user.email) notifyOtherAdmins(ctx, 'granted', user.email, notes)
   return jsonResponse({ ok: true, audit_id: auditId })
 }
 
@@ -662,6 +716,7 @@ async function revokeAdmin(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Rec
     target_user_id: userId,
     before: { email: user?.email },
   })
+  if (user?.email) notifyOtherAdmins(ctx, 'revoked', user.email, null)
   return jsonResponse({ ok: true, audit_id: auditId })
 }
 
@@ -893,6 +948,23 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
     },
   })
 
+  // Achado MÉDIO 2026-09-04 (Fase 2 da mega-auditoria): deleteOrg nunca
+  // avisava o titular por e-mail (diferente de suspendOrg/resetUserPassword,
+  // que já notificam) — o dono da org descobria a exclusão só ao tentar
+  // logar de novo. Captura o e-mail do owner AGORA (antes de qualquer
+  // deleção) mas só ENVIA depois de confirmar que a exclusão realmente deu
+  // certo — mandar antes seria avisar "sua conta foi excluída" mesmo se a
+  // exclusão abortar por falha parcial (ver failedDeletes abaixo).
+  const { data: ownerProfileForEmail } = await ctx.adminClient
+    .from('profiles').select('id, name').eq('org_id', orgId).eq('role', 'owner').maybeSingle()
+  let ownerEmailForDeletionNotice: string | null = null
+  let ownerNameForDeletionNotice: string | null = null
+  if (ownerProfileForEmail) {
+    const { data: { user: ownerAuthUser } } = await ctx.adminClient.auth.admin.getUserById(ownerProfileForEmail.id)
+    ownerEmailForDeletionNotice = ownerAuthUser?.email ?? null
+    ownerNameForDeletionNotice = ownerProfileForEmail.name ?? null
+  }
+
   // 1) Deletar auth.users PRIMEIRO — cascade limpa profile (profiles.id FK ON DELETE CASCADE).
   //    Paralelizado pra evitar timeout em orgs com muitos usuários.
   const deleteResults = await Promise.allSettled(
@@ -933,6 +1005,16 @@ async function deleteOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Recor
       audit_id: auditId,
       error: `Todos os usuários foram removidos, mas a org em si não pôde ser deletada: ${delErr.message}`,
     }, 500)
+  }
+
+  // Só agora, com a exclusão de fato confirmada, avisa o titular — to_email
+  // explícito porque org_id/auth.users já não existem mais nesse ponto.
+  if (ownerEmailForDeletionNotice) {
+    sendTransactionalEmail('account_deletion', {
+      org_id: orgId,
+      to_email: ownerEmailForDeletionNotice,
+      user_name: ownerNameForDeletionNotice ?? undefined,
+    })
   }
 
   return jsonResponse({
@@ -1076,6 +1158,11 @@ async function getOrgStats(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Rec
     ? (lastLead > lastCampaign ? lastLead : lastCampaign)
     : (lastLead ?? lastCampaign)
 
+  // Cobertura de audit log consistente com getOrgRefundHistory/
+  // listAllUsersWithEmail — achado MÉDIO da Fase 2 da mega-auditoria
+  // (algumas leituras cross-org já logavam, outras não, sem critério).
+  await auditLog(ctx, { action: 'get_org_stats', target_org_id: orgId })
+
   return jsonResponse({ leads_count, campaigns_count, last_activity })
 }
 
@@ -1096,6 +1183,10 @@ async function listOrgUsersWithEmail(ctx: Awaited<ReturnType<typeof requireAdmin
       if (user?.email) emailMap.set(u.id, user.email)
     } catch { /* skip individual lookup failures */ }
   }))
+
+  // Cobertura de audit log consistente — mesma classe de dado sensível
+  // (e-mail/nome/role) que listAllUsersWithEmail já loga.
+  await auditLog(ctx, { action: 'list_org_users_with_email', target_org_id: orgId })
 
   return jsonResponse({ data: rows.map(u => ({ ...u, email: emailMap.get(u.id) ?? null })) })
 }
@@ -1139,6 +1230,9 @@ async function getOrgWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
     .eq('org_id', p.org_id as string)
     .order('created_at', { ascending: true })
   if (error) throw error
+  // Cobertura de audit log consistente com getOrgEmailConfigs (irmã direta
+  // desta função, já loga) — achado MÉDIO da Fase 2 da mega-auditoria.
+  await auditLog(ctx, { action: 'get_org_wa_instances', target_org_id: p.org_id as string })
   return jsonResponse({ data: data ?? [] })
 }
 
@@ -1218,6 +1312,18 @@ async function deleteUser(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Reco
 
   const { error } = await ctx.adminClient.auth.admin.deleteUser(userId)
   if (error) throw error
+
+  // Achado MÉDIO 2026-09-04 (Fase 2 da mega-auditoria): mesmo motivo de
+  // deleteOrg acima — o usuário removido não era avisado. to_email explícito
+  // (já capturado em `user` antes da deleção) porque profile?.org_id não é
+  // necessariamente do próprio usuário deletado (é um membro, não o owner) —
+  // o lookup por org_id de send-transactional-email sempre resolve pro
+  // OWNER da org, que não é quem está sendo excluído aqui.
+  sendTransactionalEmail('account_deletion', {
+    org_id: profile?.org_id ?? undefined,
+    to_email: user.email,
+    user_name: profile?.name ?? undefined,
+  })
 
   return jsonResponse({ ok: true, audit_id: auditId })
 }
@@ -1313,10 +1419,15 @@ async function grantExtraAiQualifications(ctx: Awaited<ReturnType<typeof require
     .from('organizations').select('id, name, extra_ai_qualifications').eq('id', orgId).maybeSingle()
   if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
 
+  // client_request_id: mesmo raciocínio de grantExtraLeads acima.
+  const clientRequestId = typeof p.client_request_id === 'string' && p.client_request_id.length > 0
+    ? `admin_grant:${p.client_request_id}`
+    : null
+
   const { data: rpcResult, error: rpcErr } = await ctx.adminClient.rpc('add_extra_ai_qualifications', {
     p_org_id: orgId,
     p_amount: amount,
-    p_stripe_session_id: null,
+    p_stripe_session_id: clientRequestId,
   })
   if (rpcErr) throw rpcErr
   const newTotal = (rpcResult as { extra_ai_qualifications?: number } | null)?.extra_ai_qualifications ?? null
@@ -1382,6 +1493,23 @@ async function disconnectWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin
   const { data: instances } = await ctx.adminClient
     .from('whatsapp_instances').select('id, instance_name, status').eq('org_id', orgId)
   if (!instances?.length) return jsonResponse({ ok: true, disconnected: 0 })
+
+  // Achado MÉDIO 2026-09-04 (Fase 2 da mega-auditoria): diferente de
+  // suspendOrg/deleteOrg (que já pausam campanhas 'enviando'/'agendada'
+  // antes de agir), disconnectWaInstances nunca fazia isso — um lote de
+  // send-whatsapp já em voo continuava mandando mensagem pela instância que
+  // acabou de ser desconectada por motivo de segurança. send-whatsapp já
+  // tem uma "pausa cooperativa" (recheca campaigns.status a cada N
+  // mensagens, para se vira 'pausada') — pausar aqui também interrompe um
+  // lote em andamento, não só impede lotes futuros. pause_reason dedicado
+  // ('wa_disconnected', migration 487) em vez de reusar 'org_suspended'
+  // (semântica errada — a org não foi suspensa) evita confundir rotinas de
+  // auto-resume que tratam pause_reason por valor específico.
+  await ctx.adminClient
+    .from('campaigns')
+    .update({ status: 'pausada', pause_reason: 'wa_disconnected' })
+    .eq('org_id', orgId)
+    .in('status', ['enviando', 'agendada'])
 
   // Chama Evolution API para desconectar realmente (best-effort — falha não bloqueia)
   const evoResults: string[] = []
@@ -1629,6 +1757,9 @@ async function getWaInstanceHealth(ctx: Awaited<ReturnType<typeof requireAdmin>>
     p_org_id: instance.org_id,
   })
   if (healthErr) throw healthErr
+  // Cobertura de audit log consistente com getWaInstanceEvents (irmã direta
+  // logo abaixo, já loga) — achado MÉDIO da Fase 2 da mega-auditoria.
+  await auditLog(ctx, { action: 'get_wa_instance_health', target_org_id: instance.org_id, metadata: { instance_id: instanceId } })
   return jsonResponse({ data: health })
 }
 
@@ -1777,6 +1908,9 @@ async function getOrgAuditLog(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
     .order('created_at', { ascending: false })
     .limit(50)
   if (error) throw error
+  // Cobertura de audit log consistente — achado MÉDIO da Fase 2 da
+  // mega-auditoria (leituras cross-org sem critério de quais logavam).
+  await auditLog(ctx, { action: 'get_org_audit_log', target_org_id: String(p.org_id) })
   return jsonResponse({ logs: data ?? [] })
 }
 
@@ -1790,6 +1924,7 @@ async function getOrgAiQuota(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
     .order('week_start', { ascending: false })
     .limit(8)
   if (error) throw error
+  await auditLog(ctx, { action: 'get_org_ai_quota', target_org_id: String(p.org_id) })
   return jsonResponse({ quota: data ?? [] })
 }
 
@@ -1818,25 +1953,33 @@ async function getOrgRefundHistory(ctx: Awaited<ReturnType<typeof requireAdmin>>
   const sharedAccountEmails = new Set<string>()
   const sharedIps = new Set<string>()
 
-  if (fingerprints.length + billingEmails.length + accountEmails.length + ips.length > 0) {
-    const orFilters: string[] = []
-    if (fingerprints.length > 0) orFilters.push(`card_fingerprint.in.(${fingerprints.join(',')})`)
-    if (billingEmails.length > 0) orFilters.push(`billing_email.in.(${billingEmails.join(',')})`)
-    if (accountEmails.length > 0) orFilters.push(`account_email.in.(${accountEmails.join(',')})`)
-    if (ips.length > 0) orFilters.push(`ip_address.in.(${ips.join(',')})`)
+  // 4 queries .in() separadas (uma por coluna) em vez de um único .or() com
+  // os valores concatenados manualmente em string — card_fingerprint/
+  // billing_email/account_email/ip_address vêm de dado enviado pelo próprio
+  // usuário no checkout, e concatenar sem escapar permitia injeção de
+  // sintaxe de filtro PostgREST (vírgula/parênteses no valor alterando a
+  // query). .in() do supabase-js escapa os valores internamente.
+  const selectSharedCols = 'card_fingerprint, billing_email, account_email, ip_address, org_id'
+  const [byFingerprint, byBillingEmail, byAccountEmail, byIp] = await Promise.all([
+    fingerprints.length > 0
+      ? ctx.adminClient.from('subscription_refunds').select(selectSharedCols).in('card_fingerprint', fingerprints).neq('org_id', orgId)
+      : Promise.resolve({ data: [] as { card_fingerprint: string | null; billing_email: string | null; account_email: string | null; ip_address: string | null }[] }),
+    billingEmails.length > 0
+      ? ctx.adminClient.from('subscription_refunds').select(selectSharedCols).in('billing_email', billingEmails).neq('org_id', orgId)
+      : Promise.resolve({ data: [] as { card_fingerprint: string | null; billing_email: string | null; account_email: string | null; ip_address: string | null }[] }),
+    accountEmails.length > 0
+      ? ctx.adminClient.from('subscription_refunds').select(selectSharedCols).in('account_email', accountEmails).neq('org_id', orgId)
+      : Promise.resolve({ data: [] as { card_fingerprint: string | null; billing_email: string | null; account_email: string | null; ip_address: string | null }[] }),
+    ips.length > 0
+      ? ctx.adminClient.from('subscription_refunds').select(selectSharedCols).in('ip_address', ips).neq('org_id', orgId)
+      : Promise.resolve({ data: [] as { card_fingerprint: string | null; billing_email: string | null; account_email: string | null; ip_address: string | null }[] }),
+  ])
 
-    const { data: others } = await ctx.adminClient
-      .from('subscription_refunds')
-      .select('card_fingerprint, billing_email, account_email, ip_address, org_id')
-      .or(orFilters.join(','))
-      .neq('org_id', orgId)
-
-    for (const o of others ?? []) {
-      if (o.card_fingerprint) sharedFingerprints.add(o.card_fingerprint)
-      if (o.billing_email) sharedBillingEmails.add(o.billing_email)
-      if (o.account_email) sharedAccountEmails.add(o.account_email)
-      if (o.ip_address) sharedIps.add(o.ip_address)
-    }
+  for (const o of [...(byFingerprint.data ?? []), ...(byBillingEmail.data ?? []), ...(byAccountEmail.data ?? []), ...(byIp.data ?? [])]) {
+    if (o.card_fingerprint) sharedFingerprints.add(o.card_fingerprint)
+    if (o.billing_email) sharedBillingEmails.add(o.billing_email)
+    if (o.account_email) sharedAccountEmails.add(o.account_email)
+    if (o.ip_address) sharedIps.add(o.ip_address)
   }
 
   const { data: org } = await ctx.adminClient

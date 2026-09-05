@@ -22,6 +22,7 @@ import {
   accountDeletionTemplate,
   aiTopupPurchaseTemplate,
   whatsappCampaignTopupPurchaseTemplate,
+  platformAdminChangeTemplate,
   aiQuotaExhaustedTemplate,
   whatsappCampaignQuotaExhaustedTemplate,
   leadStorageExhaustedTemplate,
@@ -50,7 +51,7 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'whatsapp_campaign_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'lead_storage_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated' | 'data_subject_confirmation' | 'password_reset_by_admin'
+type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'whatsapp_campaign_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'lead_storage_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated' | 'data_subject_confirmation' | 'password_reset_by_admin' | 'platform_admin_change'
 
 interface Payload {
   type: EmailType
@@ -69,6 +70,11 @@ interface Payload {
   weekly_limit?: number
   // WhatsApp campaign top-up specific
   campaigns_added?: number
+  // platform_admin_change specific
+  admin_change_action?: 'granted' | 'revoked'
+  target_email?: string
+  actor_email?: string
+  notes?: string | null
   // WhatsApp campaign quota specific
   monthly_limit?: number
   // Lead storage (base) quota specific
@@ -118,14 +124,16 @@ Deno.serve(async (req) => {
   const { type, org_id } = body
   // data_subject_confirmation não tem org_id — quem solicita a exclusão
   // (LGPD Art. 18, IV) é um lead, não necessariamente cliente de nenhuma org.
-  if (!type || (!org_id && type !== 'data_subject_confirmation')) {
+  // platform_admin_change também não — é um alerta admin-pra-admin, não
+  // vinculado a nenhuma organização de cliente.
+  if (!type || (!org_id && type !== 'data_subject_confirmation' && type !== 'platform_admin_change')) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'whatsapp_campaign_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated', 'data_subject_confirmation', 'password_reset_by_admin'].includes(type)) {
+  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'whatsapp_campaign_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated', 'data_subject_confirmation', 'password_reset_by_admin', 'platform_admin_change'].includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
-  if (type === 'data_subject_confirmation' && !body.to_email) {
-    return jsonResponse({ error: 'data_subject_confirmation requer to_email' }, 400)
+  if ((type === 'data_subject_confirmation' || type === 'platform_admin_change') && !body.to_email) {
+    return jsonResponse({ error: `${type} requer to_email` }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
     console.error('[send-transactional-email] SMTP secrets nao configurados')
@@ -172,7 +180,7 @@ Deno.serve(async (req) => {
   // o destinatario pode nem ser cliente de nenhuma org).
   let plan = body.plan
   let currentPeriodEnd = body.current_period_end
-  if ((!plan || !currentPeriodEnd) && type !== 'account_deletion' && type !== 'data_subject_confirmation') {
+  if ((!plan || !currentPeriodEnd) && type !== 'account_deletion' && type !== 'data_subject_confirmation' && type !== 'platform_admin_change') {
     const { data: sub } = await supabase
       .from('subscriptions')
       .select('plan, current_period_end')
@@ -299,6 +307,18 @@ Deno.serve(async (req) => {
       rendered = passwordResetByAdminTemplate({
         userName,
         reason: body.reason ?? 'Redefinida por um administrador da plataforma',
+      })
+      break
+    case 'platform_admin_change':
+      if (!body.admin_change_action || !body.target_email || !body.actor_email) {
+        return jsonResponse({ error: 'platform_admin_change requer admin_change_action, target_email e actor_email' }, 400)
+      }
+      rendered = platformAdminChangeTemplate({
+        userName,
+        action: body.admin_change_action,
+        targetEmail: body.target_email,
+        actorEmail: body.actor_email,
+        notes: body.notes ?? null,
       })
       break
     case 'data_subject_confirmation':

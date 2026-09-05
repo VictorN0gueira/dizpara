@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -395,13 +395,23 @@ export default function AdminOrgDetail() {
   const [extraAiAmount, setExtraAiAmount] = useState('')
   const [extraAiReason, setExtraAiReason] = useState('')
 
+  // client_request_id: gerado uma vez por tentativa de concessão e reenviado
+  // em qualquer retry (sem resetar em onError) — o backend usa isso como
+  // chave de idempotência (mesmo mecanismo de p_stripe_session_id de
+  // add_extra_leads/add_extra_ai_qualifications). Sem isso, um retry de rede
+  // (timeout do cliente, resposta perdida) depois de uma concessão que na
+  // verdade já tinha sido creditada no servidor credita em dobro.
+  const extraLeadsRequestId = useRef<string | null>(null)
+  const extraAiRequestId = useRef<string | null>(null)
+
   const extraLeadsMutation = useMutation({
     mutationFn: () => {
       const n = Number(extraLeadsAmount)
       if (!Number.isInteger(n) || n < 1) throw new Error('Quantidade inválida')
       if (extraLeadsReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
       const action = extraLeadsMode === 'revoke' ? 'revoke_extra_leads' : 'grant_extra_leads'
-      return adminCall(action, { org_id: orgId, amount: n, reason: extraLeadsReason.trim() })
+      if (!extraLeadsRequestId.current) extraLeadsRequestId.current = crypto.randomUUID()
+      return adminCall(action, { org_id: orgId, amount: n, reason: extraLeadsReason.trim(), client_request_id: extraLeadsRequestId.current })
     },
     onSuccess: (d) => {
       const verb = extraLeadsMode === 'revoke' ? 'removidos' : 'concedidos'
@@ -410,6 +420,7 @@ export default function AdminOrgDetail() {
       setExtraLeadsMode(null)
       setExtraLeadsAmount('')
       setExtraLeadsReason('')
+      extraLeadsRequestId.current = null
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -420,7 +431,8 @@ export default function AdminOrgDetail() {
       if (!Number.isInteger(n) || n < 1) throw new Error('Quantidade inválida')
       if (extraAiReason.trim().length < 5) throw new Error('Motivo obrigatório (mín. 5 caracteres)')
       const action = extraAiMode === 'revoke' ? 'revoke_extra_ai_qualifications' : 'grant_extra_ai_qualifications'
-      return adminCall(action, { org_id: orgId, amount: n, reason: extraAiReason.trim() })
+      if (!extraAiRequestId.current) extraAiRequestId.current = crypto.randomUUID()
+      return adminCall(action, { org_id: orgId, amount: n, reason: extraAiReason.trim(), client_request_id: extraAiRequestId.current })
     },
     onSuccess: (d) => {
       const verb = extraAiMode === 'revoke' ? 'removidas' : 'concedidas'
@@ -429,6 +441,7 @@ export default function AdminOrgDetail() {
       setExtraAiMode(null)
       setExtraAiAmount('')
       setExtraAiReason('')
+      extraAiRequestId.current = null
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -1052,10 +1065,13 @@ export default function AdminOrgDetail() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground tabular-nums">{waInstances.length} instância{waInstances.length !== 1 ? 's' : ''}</span>
-              <span className="flex items-center gap-1 text-[10px] text-[#25D366] font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#25D366] animate-pulse" />
-                live
-              </span>
+              {/* Badge "live" removido: RLS de whatsapp_instances exige org_id
+                  = my_org_id() do próprio admin, sem bypass pra is_platform_admin()
+                  — Realtime nunca entrega evento pra org de outro dono (o caso
+                  comum desta tela). Não dá pra adicionar bypass de SELECT sem
+                  cuidado: postgres_changes transmite a linha inteira, incluindo
+                  evolution_key/webhook_secret, que hoje só ficam de fora porque
+                  a leitura inicial da página os omite explicitamente no select. */}
             </div>
           </div>
           {waInstances.length === 0 ? (
@@ -1223,10 +1239,9 @@ export default function AdminOrgDetail() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground tabular-nums">{emailConfigs.length} conta{emailConfigs.length !== 1 ? 's' : ''}</span>
-              <span className="flex items-center gap-1 text-[10px] text-brand-blue font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-brand-blue animate-pulse" />
-                live
-              </span>
+              {/* Badge "live" removido — mesmo motivo do bloco de WhatsApp
+                  acima (RLS sem bypass de admin + risco de vazar smtp_password/
+                  gmail_refresh_token via payload completo do Realtime). */}
             </div>
           </div>
           {emailConfigs.length === 0 ? (

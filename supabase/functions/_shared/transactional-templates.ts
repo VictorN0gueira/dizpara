@@ -347,6 +347,53 @@ export function accountSuspendedTemplate(opts: {
   }
 }
 
+// ─── 3b1b. ACESSO DE PLATFORM ADMIN CONCEDIDO/REVOGADO (alerta pros outros admins) ───
+// Achado MÉDIO 2026-09-04 (Fase 2 da mega-auditoria): grant_admin/revoke_admin
+// — a ação mais sensível do painel (concede/revoga o privilégio mais alto do
+// sistema) — não avisava NINGUÉM além de quem executou. Uma sessão de admin
+// comprometida podia conceder acesso admin a uma conta própria (backdoor)
+// sem que os outros admins soubessem até uma revisão manual do audit log.
+// Mesmo raciocínio de passwordResetByAdminTemplate: torna a ação visível pra
+// quem tem poder de reagir (os outros admins), independente do painel.
+export function platformAdminChangeTemplate(opts: {
+  userName: string
+  action: 'granted' | 'revoked'
+  targetEmail: string
+  actorEmail: string
+  notes: string | null
+}): { subject: string; html: string } {
+  const isGrant = opts.action === 'granted'
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Um alerta de segurança do painel SuperAdmin: acesso de administrador da plataforma foi <strong>${isGrant ? 'concedido' : 'revogado'}</strong>.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef3f2;border:1px solid #fecdca;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#b42318;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${isGrant ? 'Acesso concedido a' : 'Acesso revogado de'}</p>
+        <p style="margin:0;color:#7f1d1d;font-size:15px;font-weight:700">${escapeHtml(opts.targetEmail)}</p>
+        <p style="margin:8px 0 0;color:#b42318;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Executado por</p>
+        <p style="margin:0;color:#7f1d1d;font-size:14px">${escapeHtml(opts.actorEmail)}</p>
+        ${opts.notes ? `<p style="margin:8px 0 0;color:#7f1d1d;font-size:13px"><strong>Nota:</strong> ${escapeHtml(opts.notes)}</p>` : ''}
+      </td></tr>
+    </table>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Se você não reconhece esta ação, revise o log de auditoria do painel imediatamente.
+    </p>
+  `
+
+  return {
+    subject: `[Segurança] Acesso admin ${isGrant ? 'concedido' : 'revogado'}: ${opts.targetEmail}`,
+    html: wrap({
+      preheader: `Acesso de platform admin ${isGrant ? 'concedido a' : 'revogado de'} ${opts.targetEmail}, por ${opts.actorEmail}.`,
+      heading: `Alerta de segurança: acesso admin ${isGrant ? 'concedido' : 'revogado'}`,
+      bodyHtml: body,
+      ctaLabel: 'Revisar log de auditoria',
+      ctaUrl: `${APP_URL}/admin/audit`,
+      accent: 'red',
+    }),
+  }
+}
+
 // ─── 3b2. SENHA REDEFINIDA POR UM ADMINISTRADOR DA PLATAFORMA ───
 // Ultimate Code Review 5.8: resetUserPassword (admin-actions) trocava a
 // senha sem nunca avisar o titular da conta — um takeover via superadmin
