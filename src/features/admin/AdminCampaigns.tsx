@@ -6,7 +6,7 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { getPlatformCampaignAudienceCount, sendPlatformCampaign } from '@/shared/lib/admin'
-import { renderCampaignEmailHtml } from '@/shared/lib/campaignTemplateRender'
+import { renderCampaignEmailHtml, appendUnsubscribeFooter } from '@/shared/lib/campaignTemplateRender'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { CustomSelect } from '@/shared/ui/custom-select'
@@ -431,13 +431,20 @@ function TemplateModal({
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  const previewHtml = renderCampaignEmailHtml({
-    title: title || '(título do e-mail)',
-    badgeText: badgeText.trim() || null,
-    bodyText: bodyText || '(corpo do e-mail)',
-    ctaLabel: ctaLabel.trim() || null,
-    ctaUrl: ctaUrl.trim() || null,
-  })
+  // appendUnsubscribeFooter com URL placeholder ('#') — a prévia não tem um
+  // destinatário real ainda pra gerar o link de descadastro de verdade, mas
+  // precisa mostrar que o rodapé EXISTE (achado da Fase 10: antes disto a
+  // prévia terminava sem ele, diferente de todo e-mail realmente enviado).
+  const previewHtml = appendUnsubscribeFooter(
+    renderCampaignEmailHtml({
+      title: title || '(título do e-mail)',
+      badgeText: badgeText.trim() || null,
+      bodyText: bodyText || '(corpo do e-mail)',
+      ctaLabel: ctaLabel.trim() || null,
+      ctaUrl: ctaUrl.trim() || null,
+    }),
+    '#',
+  )
 
   async function submit() {
     if (!subject.trim() || !title.trim() || !bodyText.trim()) {

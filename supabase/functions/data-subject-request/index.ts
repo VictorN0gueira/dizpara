@@ -355,6 +355,12 @@ async function handleGet(req: Request, url: URL): Promise<Response> {
     const rpcName = requestType === 'erase' ? 'erase_lead_data'
       : requestType === 'object' ? 'object_to_lead_processing'
       : 'revoke_lead_consent'
+    // Achado (Fase 6 da mega-auditoria): erase/object/revoke nunca geravam
+    // log_org_event, diferente de rectify (acima) — o dono da org não tinha
+    // rastro nenhum de por que um lead sumiu/foi desinscrito via LGPD.
+    const eventType = requestType === 'erase' ? 'lgpd_erasure_processed'
+      : requestType === 'object' ? 'lgpd_objection_processed'
+      : 'lgpd_consent_revoked'
     for (const lead of matchingLeads ?? []) {
       const { data: result, error: rpcErr } = await adminClient.rpc(rpcName, {
         p_lead_id: lead.id,
@@ -366,7 +372,13 @@ async function handleGet(req: Request, url: URL): Promise<Response> {
         continue
       }
       // ok:false é esperado (ex.: lead já apagado antes) — não é falha, só no-op.
-      if ((result as { ok?: boolean } | null)?.ok) affectedCount++
+      if ((result as { ok?: boolean } | null)?.ok) {
+        affectedCount++
+        await adminClient.rpc('log_org_event', {
+          p_org_id: lead.org_id, p_actor_id: null, p_event_type: eventType,
+          p_entity_name: email, p_metadata: { lead_id: lead.id },
+        })
+      }
     }
   }
 

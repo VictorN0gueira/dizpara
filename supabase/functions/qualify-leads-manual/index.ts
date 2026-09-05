@@ -13,7 +13,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { checkAndConsumeAiQuota, refundAiQuota } from '../_shared/aiQuota.ts'
-import { appendAiNote, buildAiNoteEntry, type AiNoteEntry } from '../_shared/ai-notes.ts'
+import { buildAiNoteEntry, type AiNoteEntry } from '../_shared/ai-notes.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
@@ -331,7 +331,6 @@ Deno.serve(async (req: Request) => {
       else if (result.classification === 'fraco' && result.confidence >= 0.75) tag = 'perfil-fraco-ia'
 
       if (tag) {
-        const newTags = leadRow.tags.includes(tag) ? leadRow.tags : [...leadRow.tags, tag]
         const entry = buildAiNoteEntry({
           origem: 'perfil',
           classification: result.classification,
@@ -340,9 +339,20 @@ Deno.serve(async (req: Request) => {
           pontosAtencaoRaw: result.pontosAtencaoRaw,
           recomendacao: result.recomendacao,
         })
-        const updatedAiNotes = appendAiNote(leadRow.ai_notes, entry)
-        const { error: updErr } = await supabase.from('leads').update({ tags: newTags, ai_notes: updatedAiNotes }).eq('id', leadId).eq('org_id', profile.org_id)
-        if (!updErr) {
+        // Achado (Fase 9 da mega-auditoria): ler tags/ai_notes em JS, montar o
+        // array novo e regravar tudo de volta é um lost-update em potencial
+        // (mesma org, nunca cross-tenant) se algo mais mexer no lead entre o
+        // SELECT do topo do loop e este UPDATE. add_lead_tag_atomic/
+        // append_lead_ai_note_atomic (RPCs atômicas já criadas na Fase 3 pra
+        // exatamente esse propósito) fazem o append direto no banco, sem
+        // depender do snapshot em memória.
+        const { error: tagErr } = await sbService.rpc('add_lead_tag_atomic', {
+          p_lead_id: leadId, p_org_id: profile.org_id, p_tag: tag,
+        })
+        const { error: noteErr } = await sbService.rpc('append_lead_ai_note_atomic', {
+          p_lead_id: leadId, p_org_id: profile.org_id, p_entry: entry,
+        })
+        if (!tagErr && !noteErr) {
           if (tag === 'perfil-promissor-ia') taggedPromising++
           else taggedWeak++
         }

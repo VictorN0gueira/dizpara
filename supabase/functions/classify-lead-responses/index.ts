@@ -10,7 +10,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { checkAndConsumeAiQuota, refundAiQuota } from '../_shared/aiQuota.ts'
-import { appendAiNote, buildAiNoteEntry, type AiNoteEntry } from '../_shared/ai-notes.ts'
+import { buildAiNoteEntry, type AiNoteEntry } from '../_shared/ai-notes.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
@@ -271,7 +271,6 @@ Deno.serve(async (req: Request) => {
       if (result.confidence >= 0.75) tag = TAG_BY_CLASSIFICATION[result.classification] ?? null
 
       if (tag) {
-        const newTags = leadRow.tags.includes(tag) ? leadRow.tags : [...leadRow.tags, tag]
         const entry = buildAiNoteEntry({
           origem: 'resposta_whatsapp',
           classification: result.classification,
@@ -280,9 +279,18 @@ Deno.serve(async (req: Request) => {
           pontosAtencaoRaw: result.pontosAtencaoRaw,
           recomendacao: result.recomendacao,
         })
-        const updatedAiNotes = appendAiNote(leadRow.ai_notes, entry)
-        const { error: updErr } = await supabase.from('leads').update({ tags: newTags, ai_notes: updatedAiNotes }).eq('id', leadId).eq('org_id', profile.org_id)
-        if (!updErr) {
+        // Achado (Fase 9 da mega-auditoria): mesmo raciocínio de
+        // qualify-leads-manual — troca do read-modify-write em JS pelas RPCs
+        // atômicas já criadas na Fase 3 (add_lead_tag_atomic/
+        // append_lead_ai_note_atomic), fechando um lost-update em potencial
+        // (mesma org, nunca cross-tenant).
+        const { error: tagErr } = await sbService.rpc('add_lead_tag_atomic', {
+          p_lead_id: leadId, p_org_id: profile.org_id, p_tag: tag,
+        })
+        const { error: noteErr } = await sbService.rpc('append_lead_ai_note_atomic', {
+          p_lead_id: leadId, p_org_id: profile.org_id, p_entry: entry,
+        })
+        if (!tagErr && !noteErr) {
           if (tag === 'resposta-interessado-ia') taggedInteressado++
           else if (tag === 'resposta-sem-interesse-ia') taggedSemInteresse++
           else if (tag === 'resposta-duvida-ia') taggedDuvida++

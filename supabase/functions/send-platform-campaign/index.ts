@@ -345,7 +345,7 @@ Deno.serve(async (req) => {
   let failure = 0
   let consecFailures = 0
 
-  for (const recipient of audience) {
+  for (const [recipientIdx, recipient] of audience.entries()) {
     const unsubscribeUrl = recipient.origin === 'profile'
       ? `${PUBLIC_API_URL}/functions/v1/send-platform-campaign?unsubscribe_profile_id=${recipient.ref_id}`
       : `${PUBLIC_API_URL}/functions/v1/capture-landing-lead?unsubscribe=${encodeURIComponent(recipient.email)}`
@@ -377,6 +377,17 @@ Deno.serve(async (req) => {
       }
     }
     await new Promise(r => setTimeout(r, 200))
+
+    // Achado (Fase 10 da mega-auditoria): delay fixo de 200ms + circuit
+    // breaker de 5 falhas seguidas não é batching de verdade — uma base de
+    // clientes maior dispara em rajada contínua contra a MESMA credencial
+    // SMTP compartilhada (Hostinger) usada por e-mails transacionais reais
+    // (confirmação de cadastro, redefinição de senha) em outras functions.
+    // Pausa maior a cada lote de 50 dá um respiro real pro provedor.
+    const BATCH_SIZE = 50
+    if ((recipientIdx + 1) % BATCH_SIZE === 0 && recipientIdx + 1 < audience.length) {
+      await new Promise(r => setTimeout(r, 5_000))
+    }
   }
 
   const { error: sendLogErr } = await ctx.adminClient.from('platform_campaign_sends').insert({

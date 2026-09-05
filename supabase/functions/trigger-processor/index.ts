@@ -501,7 +501,7 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
   const now = new Date()
 
   for (const trigger of triggers as Trigger[]) {
-    const cond = trigger.conditions as { run_at?: string; repeat?: string; last_fired?: string }
+    const cond = trigger.conditions as { run_at?: string; repeat?: string; last_fired?: string; scheduled_failed_lead_ids?: string[] }
 
     // Achado da revisão de qualidade (2026-09-03): claim_scheduled_triggers
     // captura QUALQUER gatilho agendado elegível, não só os já devidos (o
@@ -539,22 +539,36 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
       continue
     }
 
+    // Achado (Fase 3 da mega-auditoria): um gatilho não-recorrente sempre se
+    // autodesabilitava (enabled:false) ao fim do lote, mesmo que a ação real
+    // (WhatsApp/e-mail/IA) tivesse falhado pra alguns leads — sem retry
+    // seletivo, o dono só via "0 erros reportados" mas alguns leads nunca
+    // foram tocados de verdade. scheduled_failed_lead_ids (persistido no
+    // mesmo JSONB conditions que já guarda last_fired/repeat — no máximo 100
+    // UUIDs, não justifica uma tabela nova) faz o PRÓXIMO tick retentar só
+    // os leads que falharam, em vez de reprocessar os até 100 leads inteiros
+    // (que reenviaria pros que já tinham dado certo) ou nunca mais tentar.
+    const retryLeadIds = Array.isArray(cond.scheduled_failed_lead_ids) ? cond.scheduled_failed_lead_ids as string[] : null
+
     // Limite de 100 leads por disparo agendado para evitar timeout da Edge Function.
     // Gatilhos agendados com muitos leads devem usar a API de campanhas, não automações.
     // Fase 23.5: sem ORDER BY, "os primeiros 100" era não determinístico entre
     // execuções do cron — mesmo lote de leads podia ser pulado ou repetido.
-    const { data: leads } = await supabase
-      .from('leads')
-      .select('*')
-      .eq('org_id', trigger.org_id)
-      .order('created_at', { ascending: true })
-      .limit(100)
+    const { data: leads } = retryLeadIds && retryLeadIds.length > 0
+      ? await supabase.from('leads').select('*').eq('org_id', trigger.org_id).in('id', retryLeadIds)
+      : await supabase
+          .from('leads')
+          .select('*')
+          .eq('org_id', trigger.org_id)
+          .order('created_at', { ascending: true })
+          .limit(100)
 
     let actionsToRun: TriggerAction[] = trigger.actions?.length > 0
       ? trigger.actions
       : [{ action_type: trigger.action_type, action_payload: trigger.action_payload }]
 
     let executionCount = 0
+    const failedLeadIds: string[] = []
     for (const lead of (leads ?? []) as Lead[]) {
       // Fase 3 da mega-auditoria (ALTO): um lote agendado pode levar mais de
       // 5 minutos (janela de reclamação da migration 462) para até 100 leads
@@ -584,13 +598,27 @@ async function processScheduledTriggers(supabase: ReturnType<typeof createClient
       // a UI oferece "filtrar por tag" para gatilhos agendados, mas o backend
       // disparava para TODOS os leads da org, ignorando o filtro configurado.
       if (!matchesConditions(trigger.conditions, lead, {})) continue
+      let leadFailed = false
       for (const action of actionsToRun) {
-        await executeSingleAction(supabase, trigger, action, lead, undefined)
+        const ok = await executeSingleAction(supabase, trigger, action, lead, undefined)
+        if (!ok) leadFailed = true
       }
+      if (leadFailed) failedLeadIds.push(lead.id)
       executionCount++
     }
 
-    const condUpdate = { ...cond, last_fired: now.toISOString() }
+    if (failedLeadIds.length > 0) {
+      // Não fecha o ciclo (sem disable, sem atualizar last_fired) — o
+      // próximo tick reclama este gatilho de novo e tenta só estes leads.
+      console.warn(`[processScheduledTriggers] gatilho ${trigger.id}: ${failedLeadIds.length} lead(s) falharam, retry seletivo agendado pro próximo tick`)
+      await supabase.from('triggers').update({
+        conditions: { ...cond, scheduled_failed_lead_ids: failedLeadIds },
+        run_count: trigger.run_count + executionCount,
+      }).eq('id', trigger.id)
+      continue
+    }
+
+    const condUpdate = { ...cond, last_fired: now.toISOString(), scheduled_failed_lead_ids: undefined }
     const runCountUpdate = {
       conditions: condUpdate,
       last_run_at: now.toISOString(),
@@ -656,7 +684,7 @@ async function executeSingleAction(
   interactive_reply?: { kind: 'reply' | 'list'; id: string; label: string } | null,
   interactive_options?: string[],
   declared_intent?: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null,
-): Promise<void> {
+): Promise<boolean> {
   // Adapta funções legadas que recebem trigger: injeta action_type/action_payload no objeto
   const triggerWithAction: Trigger = { ...trigger, action_type: action.action_type, action_payload: action.action_payload }
   try {
@@ -695,9 +723,11 @@ async function executeSingleAction(
         )
         break
     }
+    return true
   } catch (err) {
     await logError(supabase, { functionName: 'trigger-processor', error: err, orgId: trigger.org_id })
     console.error(`trigger ${trigger.id} action ${action.action_type} failed:`, err)
+    return false
   }
 }
 
