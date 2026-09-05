@@ -70,7 +70,19 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const _authHdr = req.headers.get('Authorization')!
+    const contentLength = Number(req.headers.get('content-length') ?? '0')
+    if (contentLength > 10_240) {
+      return new Response(JSON.stringify({ error: 'Payload muito grande (máx 10KB)' }), {
+        status: 413, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const _authHdr = req.headers.get('Authorization')
+    if (!_authHdr) {
+      return new Response(JSON.stringify({ error: 'Não autenticado' }), {
+        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
     const _jwt = _authHdr.replace(/^Bearer\s+/i, '')
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,

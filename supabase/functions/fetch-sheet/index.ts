@@ -32,11 +32,43 @@ Deno.serve(async (req) => {
     })
   }
   const jwt = authHeader.replace(/^Bearer\s+/i, '')
-  const userClient = createClient(SUPABASE_URL, SUPABASE_ANON)
+  const userClient = createClient(SUPABASE_URL, SUPABASE_ANON, {
+    global: { headers: { Authorization: authHeader } },
+  })
   const { data: { user }, error: authErr } = await userClient.auth.getUser(jwt)
   if (authErr || !user) {
     return new Response(JSON.stringify({ error: 'Sessão inválida' }), {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const { data: profile } = await userClient
+    .from('profiles')
+    .select('org_id')
+    .eq('id', user.id)
+    .single()
+  if (!profile?.org_id) {
+    return new Response(JSON.stringify({ error: 'Sessão inválida' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Rate limit: máximo 10 importações de planilha por org por minuto — evita
+  // esgotar o runtime da function e reduz o risco do Google bloquear o IP
+  // compartilhado do servidor (afetaria todas as orgs de uma vez).
+  // check_rate_limit é security definer; requer service_role para executar.
+  const sbService = createClient(
+    SUPABASE_URL,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  )
+  const { data: rateOk } = await sbService.rpc('check_rate_limit', {
+    p_key: `fetch_sheet:${profile.org_id}`,
+    p_max: 10,
+    p_window_seconds: 60,
+  })
+  if (rateOk === false) {
+    return new Response(JSON.stringify({ error: 'Limite de 10 importações de planilha por minuto atingido.' }), {
+      status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
 

@@ -179,7 +179,7 @@ Deno.serve(async (req: Request) => {
     if (guard) return guard
 
     const body = await req.json()
-    const leadIds = (body?.lead_ids ?? []) as string[]
+    const leadIds = [...new Set((body?.lead_ids ?? []) as string[])]
     if (!Array.isArray(leadIds) || leadIds.length === 0) {
       return new Response(JSON.stringify({ error: 'lead_ids é obrigatório' }), {
         status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },

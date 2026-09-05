@@ -8,6 +8,7 @@ import {
   CircleNotch,
 } from '@phosphor-icons/react'
 import { useOrg } from '@/app/providers/OrgContext'
+import { supabase } from '@/shared/lib/supabase'
 import { Button } from '@/shared/ui/button'
 import { type CsvRow, parseCSV } from './csvParsing'
 import { importLeadsBatch } from './importLeadsBatch'
@@ -33,9 +34,18 @@ export function GoogleSheetsImportModal({ onClose, onSuccess }: { onClose: () =>
     setFetchErr(null)
     setRows([])
     try {
+      // Fase 9 da mega-auditoria (ALTO): usava a anon key pública em vez do
+      // token de sessão real — fetch-sheet exige JWT de USUÁRIO (userClient.
+      // auth.getUser(jwt)), que a anon key nunca satisfaz. Feature 100%
+      // quebrada em produção: todo usuário real recebia "Sessão inválida".
+      const { data: { session } } = await supabase.auth.getSession()
       const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/fetch-sheet`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session?.access_token ?? ''}`,
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        },
         body: JSON.stringify({ url: url.trim() }),
       })
       const data = await res.json()
