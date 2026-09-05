@@ -104,6 +104,22 @@ function EmailSection() {
     enabled: !!org?.id,
   })
 
+  // Fase 5 da mega-auditoria (ALTO): esta tela (a que o usuário de verdade
+  // usa) nunca assinava Realtime pra email_configs — só a versão admin
+  // (AdminOrgDetail.tsx) tinha isso. Fora da janela de polling do QR code,
+  // uma mudança de status (ex.: verificação de outra aba/dispositivo) só
+  // aparecia com reload manual.
+  useEffect(() => {
+    if (!org?.id) return
+    const ch = supabase
+      .channel(`connections-email-${org.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'email_configs', filter: `org_id=eq.${org.id}` }, () => {
+        qc.invalidateQueries({ queryKey: ['email-configs', org.id] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [org?.id, qc])
+
   const { register, handleSubmit, formState: { errors, isSubmitting }, reset, setError } = useForm<SmtpForm>({
     resolver: zodResolver(smtpSchema),
     defaultValues: { smtp_port: 587 },
@@ -855,6 +871,22 @@ function WhatsAppSection() {
     },
     enabled: !!org?.id,
   })
+
+  // Fase 5 da mega-auditoria (ALTO): fora da janela de polling do QR code
+  // (startPolling, até 120s), esta tela nunca atualizava status sozinha —
+  // uma desconexão real (chip caiu no celular) só aparecia com reload
+  // manual. Dado que esta mesma tela já tem avisos de anti-ban sobre
+  // reconexão recente, status impreciso tem custo operacional real.
+  useEffect(() => {
+    if (!org?.id) return
+    const ch = supabase
+      .channel(`connections-whatsapp-${org.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'whatsapp_instances', filter: `org_id=eq.${org.id}` }, () => {
+        qc.invalidateQueries({ queryKey: ['whatsapp-instances', org.id] })
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [org?.id, qc])
 
   // Alerta de saúde: verifica score crítico, dias consecutivos de disparo e reconexão recente
   const connectedIds = (instances ?? []).filter(i => i.status === 'connected').map(i => i.id)

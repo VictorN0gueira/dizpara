@@ -307,7 +307,10 @@ Deno.serve(async (req) => {
 
   // Get QR code
   try {
-    const connectRes = await fetch(`${EVO_URL}/instance/connect/${instanceName}`, {
+    // Fase 5 da mega-auditoria (ALTO): instanceName sem encodeURIComponent,
+    // diferente dos outros call sites deste mesmo arquivo — path traversal
+    // real (ex: "../connectionState/<instancia-alvo>").
+    const connectRes = await fetch(`${EVO_URL}/instance/connect/${encodeURIComponent(instanceName)}`, {
       headers: { 'apikey': EVO_KEY },
       signal: AbortSignal.timeout(15_000),
     })

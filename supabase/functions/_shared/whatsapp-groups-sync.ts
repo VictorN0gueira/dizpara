@@ -128,7 +128,13 @@ export async function syncWhatsappGroupsForInstance(
     // getParticipants=true: precisamos da lista de participantes para extrair
     // os admins do grupo (usados no detalhe do grupo). Custo aceito — é uma
     // única chamada, com o mesmo timeout e degradação graciosa já existentes.
-    const endpoint = `${evoUrl}/group/fetchAllGroups/${instanceName}?getParticipants=true`
+    // Fase 5 da mega-auditoria (CRÍTICO): instanceName é texto livre sem
+    // validação de formato no banco (só UNIQUE) — sem encodeURIComponent,
+    // um instance_name tipo "../fetchAllGroups/<instancia-de-outra-org>"
+    // fazia esta chamada buscar (e depois gravar sob o org_id do atacante)
+    // os grupos de QUALQUER outra organização. Mesmo bug já corrigido em
+    // check-whatsapp-status (Fase 2.3) mas nunca propagado pra este arquivo.
+    const endpoint = `${evoUrl}/group/fetchAllGroups/${encodeURIComponent(instanceName)}?getParticipants=true`
     console.log(`[whatsapp-groups-sync] GET ${endpoint} org=${orgId} instance=${instanceName}`)
 
     const evoRes = await fetch(endpoint, {

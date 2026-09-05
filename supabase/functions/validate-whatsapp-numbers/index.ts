@@ -154,7 +154,9 @@ Deno.serve(async (req) => {
   let debugError = ''
 
   try {
-    const endpoint = `${evoUrl}/chat/whatsappNumbers/${instanceName}`
+    // Fase 5 da mega-auditoria (MÉDIO): instanceName sem encodeURIComponent —
+    // mesmo padrão de path traversal já corrigido nos arquivos irmãos.
+    const endpoint = `${evoUrl}/chat/whatsappNumbers/${encodeURIComponent(instanceName)}`
     console.log(`[validate-whatsapp-numbers] POST ${endpoint} unique=${uniquePhones.length} total=${normalizedLeads.length}`)
 
     const evoRes = await fetch(endpoint, {

@@ -9,6 +9,7 @@ import { reportToSentry } from '../_shared/sentry-report.ts'
 import { assertEvoHost, isPublicHttpUrlResolved } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
+import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1077,6 +1078,13 @@ async function executeActionNode(
 
       const { data: smtpPassword } = await supabase.rpc('get_smtp_password', { p_config_id: emailConfigId })
       if (!smtpPassword) throw new Error('Senha SMTP não configurada no Vault')
+
+      // Fase 5 da mega-auditoria (CRÍTICO): guard de SSRF só existia em
+      // test-smtp (botão opcional) — envio real de e-mail nunca validava o
+      // host, salvar smtp_host de rede interna bypassava por completo.
+      if (await isUnsafeSmtpHost(config.smtp_host)) {
+        throw new Error('Host SMTP inválido (rede privada/local não permitida)')
+      }
 
       const transporter = nodemailer.createTransport({
         host: config.smtp_host,

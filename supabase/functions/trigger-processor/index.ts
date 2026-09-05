@@ -6,6 +6,7 @@ import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { assertEvoHost } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
+import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { buildAiNoteEntry } from '../_shared/ai-notes.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
@@ -896,6 +897,14 @@ async function actionSendEmail(
   const { data: smtpPassword } = await supabase.rpc('get_smtp_password', { p_config_id: config.id })
   if (!smtpPassword) {
     console.error(`[actionSendEmail] senha SMTP ausente no Vault para config ${config.id} — e-mail não enviado`)
+    return
+  }
+
+  // Fase 5 da mega-auditoria (CRÍTICO): guard de SSRF só existia em
+  // test-smtp (botão opcional) — este caminho de envio real nunca validava
+  // o host, salvar smtp_host de rede interna bypassava por completo.
+  if (await isUnsafeSmtpHost(config.smtp_host)) {
+    console.error(`[actionSendEmail] host SMTP bloqueado (rede privada/local) para config ${config.id} — e-mail não enviado`)
     return
   }
 

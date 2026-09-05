@@ -113,7 +113,9 @@ Deno.serve(async (req) => {
   let available = true
 
   try {
-    const endpoint = `${evoUrl}/group/inviteCode/${instanceName}?groupJid=${encodeURIComponent(group.group_jid)}`
+    // Fase 5 da mega-auditoria (MÉDIO): instanceName sem encodeURIComponent —
+    // mesmo padrão de path traversal já corrigido nos arquivos irmãos.
+    const endpoint = `${evoUrl}/group/inviteCode/${encodeURIComponent(instanceName)}?groupJid=${encodeURIComponent(group.group_jid)}`
     console.log(`[fetch-whatsapp-group-invite] GET ${endpoint} org=${profile.org_id} group=${group.group_jid}`)
 
     const evoRes = await fetch(endpoint, {

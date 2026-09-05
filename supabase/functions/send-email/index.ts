@@ -8,6 +8,7 @@ import { buildCompletionMessageBody } from '../_shared/campaign-completion-messa
 import { isPublicHttpUrl } from '../_shared/evolution.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logError } from '../_shared/log-error.ts'
+import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 
 // CORS: reflect origin only for known-good origins. Wildcard ('*') would allow
 // any site to call this function with the user's credentials via CSRF.
@@ -1111,6 +1112,14 @@ async function sendSmtp(opts: {
   attachment: { buffer: Uint8Array; filename: string; contentType: string } | null
   unsubscribeUrl?: string
 }) {
+  // Fase 5 da mega-auditoria (CRÍTICO): o guard de SSRF só existia dentro de
+  // test-smtp (botão "Testar", opcional) — o envio real nunca validava o
+  // host. Salvar smtp_host apontando pra rede interna e disparar uma
+  // campanha de verdade bypassava a proteção por completo.
+  if (await isUnsafeSmtpHost(opts.host)) {
+    throw new Error('Host SMTP inválido (rede privada/local não permitida)')
+  }
+
   const transporter = nodemailer.createTransport({
     host: opts.host,
     port: opts.port,

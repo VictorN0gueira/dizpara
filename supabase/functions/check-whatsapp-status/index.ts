@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { logError } from '../_shared/log-error.ts'
+import { hasPermission } from '../_shared/permissions.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -85,7 +86,7 @@ Deno.serve(async (req) => {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
-  const { data: profile } = await supabase.from('profiles').select('org_id, role').eq('id', user.id).single()
+  const { data: profile } = await supabase.from('profiles').select('org_id, role, permissions').eq('id', user.id).single()
   if (!profile) {
     return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -93,6 +94,16 @@ Deno.serve(async (req) => {
   }
   if (!['owner', 'admin'].includes(profile.role)) {
     return new Response(JSON.stringify({ error: 'Apenas administradores podem verificar conexões WhatsApp' }), {
+      status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  // Fase 5 da mega-auditoria (MÉDIO): faltava a mesma checagem granular que
+  // os 4 arquivos irmãos (connect-whatsapp, manage-whatsapp-instance,
+  // fetch-whatsapp-groups, fetch-whatsapp-group-invite) já fazem — um admin
+  // a quem o owner revogou can_access_connections ainda conseguia chamar
+  // esta function livremente.
+  if (!hasPermission(profile, 'can_access_connections')) {
+    return new Response(JSON.stringify({ error: 'Você não tem permissão para gerenciar conexões' }), {
       status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }

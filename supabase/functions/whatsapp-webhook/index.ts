@@ -36,6 +36,17 @@ Deno.serve(async (req: Request) => {
     return new Response('Method not allowed', { status: 405, headers: CORS })
   }
 
+  // Fase 5 da mega-auditoria (ALTO): este endpoint é PÚBLICO — a checagem
+  // de segredo (linha ~95) só roda depois de um SELECT em whatsapp_instances,
+  // e o rate limit por instância só depois disso. Um payload anormalmente
+  // grande antes de qualquer autenticação amplifica o custo de cada
+  // requisição não autenticada (parse de JSON + I/O). A Evolution nunca
+  // manda mais que poucos KB por evento real.
+  const contentLength = Number(req.headers.get('content-length') ?? '0')
+  if (contentLength > 256_000) {
+    return new Response('Payload too large', { status: 413, headers: CORS })
+  }
+
   try {
     const payload = await req.json()
     const { event, instance: instanceName, data } = payload
