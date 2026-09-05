@@ -33,6 +33,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
   const [isRunning, setIsRunning] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const runningRef = useRef(false)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
   const validationIssues = useMemo(
     () => validateFlow(flow.nodes, flow.edges),
@@ -76,6 +77,14 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
     if (runningRef.current) return
     runningRef.current = true
     setIsRunning(true)
+    // Fase 4b da mega-auditoria (MÉDIO): sem timeout/cancelamento, um
+    // flow-processor travado (fila cheia, provedor externo lento) prendia o
+    // usuário indefinidamente em "Executando…" — o X de fechar ficava
+    // desabilitado durante isRunning e não havia outra saída além de
+    // recarregar a página inteira.
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+    const timeoutId = setTimeout(() => controller.abort(), 60_000)
     try {
       const { data: sessionData } = await supabase.auth.getSession()
       const token = sessionData.session?.access_token
@@ -96,6 +105,7 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
           lead_id: selectedLead?.id,
           batch: !selectedLead,
         }),
+        signal: controller.signal,
       })
 
       if (!res.ok) {
@@ -132,12 +142,23 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
       toast.success('Fluxo executado com sucesso!')
       onClose()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro desconhecido'
-      toast.error(msg)
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        toast.error('Tempo esgotado ou execução cancelada.')
+      } else {
+        const msg = err instanceof Error ? err.message : 'Erro desconhecido'
+        toast.error(msg)
+      }
     } finally {
+      clearTimeout(timeoutId)
+      abortControllerRef.current = null
       setIsRunning(false)
       runningRef.current = false
     }
+  }
+
+  function handleClose() {
+    if (isRunning) abortControllerRef.current?.abort()
+    onClose()
   }
 
   const canRun = isFlowValid && (mode === 'all' || (mode === 'specific' && selectedLead !== null))
@@ -149,9 +170,9 @@ export function FlowManualRunModal({ flow, orgId, onClose, onRunComplete }: Prop
         <div className="flex items-start justify-between mb-1">
           <h2 className="text-lg font-semibold text-foreground">Executar Fluxo</h2>
           <button
-            onClick={onClose}
-            disabled={isRunning}
-            className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            onClick={handleClose}
+            title={isRunning ? 'Cancelar execução e fechar' : undefined}
+            className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           >
             <X size={18} />
           </button>

@@ -158,8 +158,8 @@ describe('validateFlow — ai_agent', () => {
   it('não retorna erro quando system_prompt está preenchido e há um llm_model conectado', () => {
     const nodes: FlowNode[] = [
       makeNode('t1', 'trigger_manual'),
-      makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.' }, alias: 'agente1' }),
-      makeNode('lm1', 'llm_model', { payload: { credential_id: 'cred-1' } }),
+      makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.', user_message: '{nome}' }, alias: 'agente1' }),
+      makeNode('lm1', 'llm_model', { payload: { credential_id: 'cred-1', model_id: 'gpt-4o' } }),
     ]
     const edges: FlowEdge[] = [
       edge('t1', 'ai1'),
@@ -177,6 +177,16 @@ describe('validateFlow — ai_agent', () => {
     const issues = validateFlow(nodes, edges)
     expect(issues.some((i) => i.nodeId === 'ai1' && i.message.includes('Modelo de IA'))).toBe(true)
   })
+
+  it('retorna erro quando user_message está vazio', () => {
+    const nodes: FlowNode[] = [
+      makeNode('t1', 'trigger_manual'),
+      makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'Você é um assistente.', user_message: '' } }),
+    ]
+    const edges: FlowEdge[] = [edge('t1', 'ai1')]
+    const issues = validateFlow(nodes, edges)
+    expect(issues.some((i) => i.nodeId === 'ai1' && i.message.includes('Mensagem do usuário'))).toBe(true)
+  })
 })
 
 describe('validateFlow — llm_model', () => {
@@ -193,10 +203,20 @@ describe('validateFlow — llm_model', () => {
   it('não retorna erro quando credential_id está preenchida', () => {
     const nodes: FlowNode[] = [
       makeNode('t1', 'trigger_manual'),
-      makeNode('lm1', 'llm_model', { payload: { credential_id: 'cred-uuid-123' } }),
+      makeNode('lm1', 'llm_model', { payload: { credential_id: 'cred-uuid-123', model_id: 'gpt-4o' } }),
     ]
     const edges: FlowEdge[] = [edge('t1', 'lm1')]
     expect(validateFlow(nodes, edges)).toHaveLength(0)
+  })
+
+  it('retorna erro quando model_id não está selecionado', () => {
+    const nodes: FlowNode[] = [
+      makeNode('t1', 'trigger_manual'),
+      makeNode('lm1', 'llm_model', { payload: { credential_id: 'cred-uuid-123', model_id: '' } }),
+    ]
+    const edges: FlowEdge[] = [edge('t1', 'lm1')]
+    const issues = validateFlow(nodes, edges)
+    expect(issues.some((i) => i.nodeId === 'lm1' && i.message.includes('Modelo'))).toBe(true)
   })
 })
 

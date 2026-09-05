@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { X, ClockCounterClockwise } from '@phosphor-icons/react'
 import type { Viewport } from '@xyflow/react'
@@ -32,6 +33,13 @@ function formatRelative(iso: string): string {
 }
 
 export function FlowVersionHistoryPanel({ flowId, onClose, onRestore }: Props) {
+  // Fase 4b da mega-auditoria (CRÍTICO): "Restaurar" sobrescrevia o fluxo
+  // atual num único clique, sem confirmação nenhuma — diferente de toda
+  // outra ação destrutiva deste projeto (excluir fluxo, excluir gatilho).
+  // Como só save manual gera versão (autosave não), qualquer edição desde o
+  // último save manual não existe em NENHUM lugar recuperável depois do
+  // restore — perda de dado real e irreversível num clique acidental.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const { data: versions = [], isLoading } = useQuery({
     queryKey: ['flow-versions', flowId],
     queryFn: async () => {
@@ -84,15 +92,39 @@ export function FlowVersionHistoryPanel({ flowId, onClose, onRestore }: Props) {
                   {i === 0 ? 'Versão mais recente' : `Versão de ${new Date(v.created_at).toLocaleString('pt-BR')}`}
                 </p>
                 <p className="text-[10px] text-slate-400 dark:text-slate-500">{formatRelative(v.created_at)} · {v.nodes.length} nós</p>
+                {confirmingId === v.id && (
+                  <p className="text-[10px] text-red-500 dark:text-red-400 mt-1">
+                    Substitui o fluxo atual. Alterações desde o último salvamento manual serão perdidas.
+                  </p>
+                )}
               </div>
               {i > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onRestore(v)}
-                  className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline shrink-0 ml-2"
-                >
-                  Restaurar
-                </button>
+                confirmingId === v.id ? (
+                  <div className="flex items-center gap-2 shrink-0 ml-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingId(null)}
+                      className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:underline"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { onRestore(v); setConfirmingId(null) }}
+                      className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline"
+                    >
+                      Confirmar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingId(v.id)}
+                    className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline shrink-0 ml-2"
+                  >
+                    Restaurar
+                  </button>
+                )
               )}
             </div>
           ))}

@@ -82,6 +82,24 @@ describe('getNodeFieldIssues — action: tag, group, campaign', () => {
     expect(getNodeFieldIssues(node).some(i => i.includes('tag'))).toBe(true)
   })
 
+  // Fase 4b da mega-auditoria: create escreve em payload.name (FlowConfigPanel),
+  // não payload.tag — a validação antiga checava o campo errado e bloqueava
+  // TODO nó "Criar tag" corretamente preenchido.
+  it('tag create com payload.name preenchido não retorna erro', () => {
+    const node = makeNode('a1', 'action', { resource: 'tag', operation: 'create', payload: { name: 'vip' } })
+    expect(getNodeFieldIssues(node)).toHaveLength(0)
+  })
+
+  it('tag delete com payload.tag preenchido não retorna erro', () => {
+    const node = makeNode('a1', 'action', { resource: 'tag', operation: 'delete', payload: { tag: 'vip' } })
+    expect(getNodeFieldIssues(node)).toHaveLength(0)
+  })
+
+  it('tag add_to_lead/remove_from_lead sem tag configurada retorna erro', () => {
+    expect(getNodeFieldIssues(makeNode('a1', 'action', { resource: 'tag', operation: 'add_to_lead', payload: {} })).some(i => i.includes('tag'))).toBe(true)
+    expect(getNodeFieldIssues(makeNode('a2', 'action', { resource: 'tag', operation: 'remove_from_lead', payload: {} })).some(i => i.includes('tag'))).toBe(true)
+  })
+
   it('group create sem nome retorna erro', () => {
     const node = makeNode('a1', 'action', { resource: 'group', operation: 'create', payload: {} })
     expect(getNodeFieldIssues(node).some(i => i.includes('grupo'))).toBe(true)
@@ -125,12 +143,39 @@ describe('getNodeFieldIssues — nós não-action (paridade com validateFlow atu
     expect(getNodeFieldIssues(makeNode('sw1', 'logic_switch', { cases: [] })).some(i => i.includes('caso'))).toBe(true)
   })
 
+  it('logic_switch com caso de value vazio retorna erro (nunca casa com dado real)', () => {
+    expect(getNodeFieldIssues(makeNode('sw1', 'logic_switch', { cases: [{ id: 'c1', value: '', label: 'Caso 1' }] })).length).toBeGreaterThan(0)
+  })
+
   it('ai_agent sem prompt retorna erro', () => {
     expect(getNodeFieldIssues(makeNode('ai1', 'ai_agent', { payload: { system_prompt: '' } })).some(i => i.includes('Prompt'))).toBe(true)
   })
 
+  it('ai_agent sem user_message retorna erro (backend lança exceção em runtime sem isso)', () => {
+    expect(getNodeFieldIssues(makeNode('ai1', 'ai_agent', { payload: { system_prompt: 'x', user_message: '' } })).some(i => i.includes('usuário'))).toBe(true)
+  })
+
   it('llm_model sem credencial retorna erro', () => {
     expect(getNodeFieldIssues(makeNode('lm1', 'llm_model', { payload: { credential_id: '' } })).some(i => i.includes('Credencial'))).toBe(true)
+  })
+
+  it('llm_model sem model_id retorna erro', () => {
+    expect(getNodeFieldIssues(makeNode('lm1', 'llm_model', { payload: { credential_id: 'c1', model_id: '' } })).some(i => i.includes('Modelo'))).toBe(true)
+  })
+
+  it('mcp_tool sem servidor ou ferramenta selecionada retorna erro', () => {
+    const issues = getNodeFieldIssues(makeNode('mcp1', 'mcp_tool', { payload: {} }))
+    expect(issues.some(i => i.includes('Servidor MCP'))).toBe(true)
+    expect(issues.some(i => i.includes('Ferramenta MCP'))).toBe(true)
+  })
+
+  it('mcp_tool com servidor e ferramenta selecionados não retorna erro', () => {
+    const node = makeNode('mcp1', 'mcp_tool', { payload: { mcp_server_id: 'srv-1', mcp_tool_name: 'search' } })
+    expect(getNodeFieldIssues(node)).toHaveLength(0)
+  })
+
+  it('knowledge_base_tool sem credencial selecionada retorna erro', () => {
+    expect(getNodeFieldIssues(makeNode('kb1', 'knowledge_base_tool', { payload: {} })).some(i => i.includes('base de conhecimento'))).toBe(true)
   })
 })
 

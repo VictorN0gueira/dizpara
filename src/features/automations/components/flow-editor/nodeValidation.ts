@@ -40,7 +40,21 @@ export function getNodeFieldIssues(node: FlowNode): string[] {
       }
     }
 
-    if (resource === 'tag' && (operation === 'create' || operation === 'delete') && !String(payload.tag ?? '').trim()) {
+    // Fase 4b da mega-auditoria (ALTO): 'create' escreve em payload.name
+    // (FlowConfigPanel.tsx, bloco "tag + create") e é isso que o backend lê
+    // (flow-processor/index.ts) — a checagem antiga lia payload.tag, que
+    // nunca existe nesse caminho, bloqueando a ativação de TODO nó "Criar
+    // tag" mesmo corretamente preenchido. 'delete'/'add_to_lead'/
+    // 'remove_from_lead' escrevem em payload.tag (bloco separado do painel) —
+    // add_to_lead/remove_from_lead nunca eram validados antes.
+    if (resource === 'tag' && operation === 'create' && !String(payload.name ?? '').trim()) {
+      issues.push('Nome da tag não configurado')
+    }
+    if (
+      resource === 'tag' &&
+      (operation === 'delete' || operation === 'add_to_lead' || operation === 'remove_from_lead') &&
+      !String(payload.tag ?? '').trim()
+    ) {
       issues.push('Nome da tag não configurado')
     }
 
@@ -68,16 +82,47 @@ export function getNodeFieldIssues(node: FlowNode): string[] {
   }
 
   if (node.type === 'logic_switch') {
-    const cases = data?.cases as unknown[]
-    if (!cases || cases.length === 0) issues.push('Nenhum caso configurado')
+    const cases = data?.cases as Array<{ value?: unknown }> | undefined
+    if (!cases || cases.length === 0) {
+      issues.push('Nenhum caso configurado')
+    } else if (cases.some(c => !String(c?.value ?? '').trim())) {
+      // Fase 4b da mega-auditoria (MÉDIO): caso com value vazio nunca casa
+      // com nenhum dado real (evaluateSwitchNode compara String(actual) ===
+      // String(c.value)) — o ramo conectado fica morto silenciosamente.
+      issues.push('Existe um caso sem valor configurado')
+    }
   }
 
   if (node.type === 'ai_agent') {
     if (!String(payload.system_prompt ?? '').trim()) issues.push('Prompt de sistema vazio')
+    // Fase 4b da mega-auditoria (ALTO): executeAiAgentNode lança exceção em
+    // runtime se user_message estiver vazio (flow-processor/index.ts) — não
+    // era validado no editor, então o fluxo ativava e falhava em 100% das
+    // execuções sem nenhum aviso prévio.
+    if (!String(payload.user_message ?? '').trim()) issues.push('Mensagem do usuário não configurada')
   }
 
   if (node.type === 'llm_model') {
     if (!String(payload.credential_id ?? '').trim()) issues.push('Credencial não selecionada')
+    // Fase 4b da mega-auditoria (ALTO): model_id nunca era validado — um nó
+    // com credencial selecionada mas sem modelo escolhido passava e o
+    // agente de IA falhava em toda execução (flow-processor/index.ts lança
+    // "Modelo de IA não selecionado").
+    if (!String(payload.model_id ?? '').trim()) issues.push('Modelo de IA não selecionado')
+  }
+
+  // Fase 4b da mega-auditoria (ALTO): mcp_tool/knowledge_base_tool nunca
+  // tinham validação de campo nenhuma — um nó sem servidor/credencial
+  // selecionado ativava normalmente e falhava silenciosamente em runtime
+  // (o erro vira conteúdo da tool call, não uma exceção — o run termina
+  // com status 'success' e ninguém é avisado que a ferramenta nunca funcionou).
+  if (node.type === 'mcp_tool') {
+    if (!String(payload.mcp_server_id ?? '').trim()) issues.push('Servidor MCP não selecionado')
+    if (!String(payload.mcp_tool_name ?? '').trim()) issues.push('Ferramenta MCP não selecionada')
+  }
+
+  if (node.type === 'knowledge_base_tool') {
+    if (!String(payload.credential_id ?? '').trim()) issues.push('Credencial da base de conhecimento não selecionada')
   }
 
   return issues
