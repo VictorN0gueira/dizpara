@@ -89,6 +89,14 @@ const aiTopups: { key: string; amount: number; price: string; priceCents: number
   { key: 'ai_2k',  amount: 2000, price: 'R$ 279', priceCents: 27900, priceId: 'price_1TgFOnDEIM6JilOtz6PglWod' },
 ]
 
+// Pacotes extras de disparo de campanha WhatsApp (one-time). Saldo nunca
+// expira (migration 486). Disparo = campanha lançada, não volume de mensagem.
+const whatsappCampaignTopups: { key: string; amount: number; price: string; priceCents: number; priceId: string; highlight?: boolean }[] = [
+  { key: 'wa_10', amount: 10, price: 'R$ 18', priceCents: 1800, priceId: 'price_1UCLPxDEIM6JilOtgqFELRYY' },
+  { key: 'wa_25', amount: 25, price: 'R$ 40', priceCents: 4000, priceId: 'price_1UCLPyDEIM6JilOtGsotVLuT', highlight: true },
+  { key: 'wa_60', amount: 60, price: 'R$ 90', priceCents: 9000, priceId: 'price_1UCLPyDEIM6JilOtZdW5PXSu' },
+]
+
 // Contato comercial pra plano Business (sob consulta)
 const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
 
@@ -616,12 +624,118 @@ function AiTopUpSection({
   )
 }
 
+// ─── Seção de pacotes extras de disparo de campanha WhatsApp ──────────────────
+function WhatsappCampaignTopUpSection({
+  extraWhatsappCampaigns, whatsappCampaignsUsed, whatsappCampaignLimit, plan, isAwaitingFirstSubscription,
+}: {
+  extraWhatsappCampaigns: number
+  whatsappCampaignsUsed: number
+  whatsappCampaignLimit: number
+  plan: string
+  isAwaitingFirstSubscription: boolean
+}) {
+  const [loadingWaTopup, setLoadingWaTopup] = useState<string | null>(null)
+  if (isAwaitingFirstSubscription) return null
+  if (plan === 'basico') return null
+
+  const percent = whatsappCampaignLimit > 0 ? (whatsappCampaignsUsed / whatsappCampaignLimit) * 100 : 0
+  const isNear = percent >= 80 && percent < 100
+  const isOver = percent >= 100 && whatsappCampaignLimit > 0
+
+  return (
+    <div className="space-y-4 scroll-mt-8">
+      <div className="flex items-end justify-between flex-wrap gap-2">
+        <div>
+          <h3 className="text-lg font-bold text-foreground">Pacotes extras de disparo de campanha WhatsApp</h3>
+          <p className="text-sm text-muted-foreground">
+            Cota mensal de disparos esgotou? Compre disparos avulsos — o saldo nunca expira e acumula automaticamente.
+          </p>
+          {extraWhatsappCampaigns > 0 && (
+            <p className="text-sm font-semibold mt-1" style={{ color: '#16a34a' }}>
+              {extraWhatsappCampaigns.toLocaleString('pt-BR')} disparos extras disponíveis
+            </p>
+          )}
+        </div>
+        {(isNear || isOver) && (
+          <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+            isOver
+              ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
+              : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400'
+          }`}>
+            <Warning size={12} weight="fill" />
+            {isOver
+              ? `Cota mensal esgotada${extraWhatsappCampaigns > 0 ? ' — usando pacotes extras' : ''}`
+              : `${Math.round(percent)}% da cota mensal usada`}
+          </div>
+        )}
+      </div>
+
+      {whatsappCampaignLimit > 0 && (
+        <p className="text-xs text-muted-foreground -mt-2">
+          Este mês: {whatsappCampaignsUsed}/{whatsappCampaignLimit} disparos do plano usados
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {whatsappCampaignTopups.map(tp => (
+          <div
+            key={tp.key}
+            className={`relative bg-card border rounded-2xl p-5 transition-all hover:shadow-md ${
+              tp.highlight ? 'border-green-500/40 ring-1 ring-green-500/20' : ''
+            }`}
+          >
+            {tp.highlight && (
+              <div className="absolute -top-2.5 right-4">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full" style={{ background: '#16a34a', color: 'white' }}>
+                  Melhor custo
+                </span>
+              </div>
+            )}
+            <div className="flex items-center gap-2 mb-3">
+              <WhatsappLogo size={16} weight="fill" className="text-green-500" />
+              <p className="text-sm font-bold text-foreground">
+                {tp.amount.toLocaleString('pt-BR')} disparos
+              </p>
+            </div>
+            <div className="flex items-baseline gap-1 mb-1">
+              <span className="text-3xl font-extrabold text-foreground tracking-tight">{tp.price}</span>
+              <span className="text-xs text-muted-foreground">à vista</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground mb-4">
+              R$ {(tp.priceCents / 100 / tp.amount).toFixed(2).replace('.', ',')} por disparo
+            </p>
+            <button
+              onClick={() => {
+                if (loadingWaTopup) return
+                redirectToCheckout(tp.priceId, 'payment', 'whatsapp_campaign_topup', (v) => setLoadingWaTopup(v ? tp.key : null))
+              }}
+              disabled={loadingWaTopup === tp.key}
+              className="w-full h-10 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ background: 'linear-gradient(135deg, #16a34a, #22c55e)', color: 'white' }}
+            >
+              {loadingWaTopup === tp.key ? (
+                <CircleNotch size={14} className="animate-spin" />
+              ) : (
+                <>Comprar agora <ArrowRight size={14} weight="bold" /></>
+              )}
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[11px] text-muted-foreground text-center">
+        Disparos extras são cobrados uma única vez. O saldo não expira — acumula até você usar.
+      </p>
+    </div>
+  )
+}
+
 // ─── Página principal ─────────────────────────────────────────────────────────
 export default function BillingPage() {
   const {
     org, subscription, leadsUsed, leadsLimit, extraLeads, effectiveLeadsLimit,
     leadsPercent, plan, graceDaysLeft, refetch, extraAiQualifications,
-    whatsappCampaignsUsed, whatsappCampaignLimit,
+    whatsappCampaignsUsed, whatsappCampaignLimit, extraWhatsappCampaigns,
     leadsStored, leadsStorageCap, storagePercent, isOverStorageCap,
   } = useOrg()
   const [showTable, setShowTable] = useState(false)
@@ -639,6 +753,7 @@ export default function BillingPage() {
   const isOverdue = searchParams.get('overdue') === 'true'
   const isTopupSuccess = searchParams.get('topup_success') === 'true'
   const isAiTopupSuccess = searchParams.get('ai_topup_success') === 'true'
+  const isWaTopupSuccess = searchParams.get('whatsapp_topup_success') === 'true'
   const scrollToAiQuota = searchParams.get('section') === 'ai-quota'
 
   const { data: aiQuota, refetch: refetchAiQuota } = useQuery({
@@ -667,6 +782,15 @@ export default function BillingPage() {
     navigate('/billing', { replace: true })
     return () => clearTimeout(t)
   }, [isAiTopupSuccess])
+
+  // Quando retorna de um topup de disparo WhatsApp bem-sucedido, refetch da org.
+  useEffect(() => {
+    if (!isWaTopupSuccess) return
+    toast.success('Pacote de disparos WhatsApp ativado! O saldo já está disponível.')
+    const t = setTimeout(() => refetch(), 5000)
+    navigate('/billing', { replace: true })
+    return () => clearTimeout(t)
+  }, [isWaTopupSuccess])
 
   // Scroll para a seção de IA quando o email CTA redireciona com ?section=ai-quota
   useEffect(() => {
@@ -1360,6 +1484,15 @@ export default function BillingPage() {
         plan={plan}
         isAwaitingFirstSubscription={isAwaitingFirstSubscription}
         sectionRef={aiQuotaRef}
+      />
+
+      {/* ── Pacotes extras de disparo de campanha WhatsApp ── */}
+      <WhatsappCampaignTopUpSection
+        extraWhatsappCampaigns={extraWhatsappCampaigns}
+        whatsappCampaignsUsed={whatsappCampaignsUsed}
+        whatsappCampaignLimit={whatsappCampaignLimit}
+        plan={plan}
+        isAwaitingFirstSubscription={isAwaitingFirstSubscription}
       />
 
       {/* ── Tabela comparativa (expansível) ── */}

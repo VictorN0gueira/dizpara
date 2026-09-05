@@ -724,6 +724,45 @@ export function aiTopupPurchaseTemplate(opts: {
   }
 }
 
+export function whatsappCampaignTopupPurchaseTemplate(opts: {
+  userName: string
+  campaignsAdded: number
+  amountPaidBrl: string
+  extraTotal: number
+}): { subject: string; html: string } {
+  const countLabel = opts.campaignsAdded.toLocaleString('pt-BR')
+  const totalLabel = opts.extraTotal.toLocaleString('pt-BR')
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Seu pacote extra de disparos de campanha WhatsApp foi adicionado à sua conta. Já está disponível para uso.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #86efac;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#15803d;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Pacote adicionado</p>
+        <p style="margin:0;color:#14532d;font-size:22px;font-weight:800">+ ${countLabel} disparos de campanha</p>
+        <p style="margin:8px 0 0;color:#166534;font-size:13px">Pago: ${escapeHtml(opts.amountPaidBrl)} (cobrança única)</p>
+        <p style="margin:6px 0 0;color:#16a34a;font-size:12px">Saldo total de extras: ${totalLabel} disparos · nunca expiram</p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0;font-size:13px">
+      Os disparos extras são consumidos automaticamente quando sua cota mensal do plano se esgota. O saldo <strong>não expira</strong> e acumula entre ciclos. Se precisar de mais, compre um novo pacote em <a href="${APP_URL}/billing" style="color:#008BFE">Planos & Faturamento</a>.
+    </p>
+  `
+
+  return {
+    subject: `+ ${countLabel} disparos de campanha WhatsApp adicionados à sua conta DizPara`,
+    html: wrap({
+      preheader: `Pacote de ${countLabel} disparos de campanha WhatsApp ativado. Saldo nunca expira.`,
+      heading: `Pacote extra de disparos ativado 📣`,
+      bodyHtml: body,
+      ctaLabel: 'Ver campanhas',
+      ctaUrl: `${APP_URL}/campaigns`,
+      accent: 'lime',
+    }),
+  }
+}
+
 // ─── 5c. COTA SEMANAL DE IA ESGOTADA ───────────────────────────────
 export function aiQuotaExhaustedTemplate(opts: {
   userName: string

@@ -31,6 +31,14 @@ const AI_TOPUP_PRICES = new Set<string>([
   'price_1TgFOnDEIM6JilOtz6PglWod', // 2.000 qualificações IA R$279
 ])
 
+// Pacotes extras de disparos de campanha WhatsApp (nunca expiram, mesmo padrão
+// de leads/IA — ver migration de add_extra_whatsapp_campaigns).
+const WHATSAPP_CAMPAIGN_TOPUP_PRICES = new Set<string>([
+  'price_1UCLPxDEIM6JilOtgqFELRYY', // 10 disparos R$18
+  'price_1UCLPyDEIM6JilOtGsotVLuT', // 25 disparos R$40
+  'price_1UCLPyDEIM6JilOtZdW5PXSu', // 60 disparos R$90
+])
+
 Deno.serve(async (req) => {
   const cors = corsApp(req)
   const json = (body: unknown, status = 200) =>
@@ -74,7 +82,10 @@ Deno.serve(async (req) => {
   if (mode === 'payment' && purpose === 'ai_topup' && !AI_TOPUP_PRICES.has(priceId)) {
     return json({ error: 'priceId inválido para pacote extra de IA' }, 400)
   }
-  if (mode === 'payment' && purpose !== 'ai_topup' && !TOPUP_PRICES.has(priceId)) {
+  if (mode === 'payment' && purpose === 'whatsapp_campaign_topup' && !WHATSAPP_CAMPAIGN_TOPUP_PRICES.has(priceId)) {
+    return json({ error: 'priceId inválido para pacote extra de disparos WhatsApp' }, 400)
+  }
+  if (mode === 'payment' && purpose !== 'ai_topup' && purpose !== 'whatsapp_campaign_topup' && !TOPUP_PRICES.has(priceId)) {
     return json({ error: 'priceId inválido para pacote extra' }, 400)
   }
 
@@ -190,7 +201,7 @@ Deno.serve(async (req) => {
 
     // Guard adicional: AI topup só para planos com IA (inicial, pro, business).
     // Básico não tem qualificação por IA — comprar extras seria inútil e confuso.
-    if (purpose === 'ai_topup') {
+    if (purpose === 'ai_topup' || purpose === 'whatsapp_campaign_topup') {
       const { data: org } = await supabase
         .from('organizations')
         .select('plan')
@@ -198,7 +209,9 @@ Deno.serve(async (req) => {
         .single()
       if (!org || !['inicial', 'pro', 'business'].includes(org.plan ?? '')) {
         return json({
-          error: 'Pacotes extras de IA disponíveis apenas nos planos Inicial, Pro e Business.',
+          error: purpose === 'ai_topup'
+            ? 'Pacotes extras de IA disponíveis apenas nos planos Inicial, Pro e Business.'
+            : 'Pacotes extras de disparo WhatsApp disponíveis apenas nos planos Inicial, Pro e Business.',
         }, 403)
       }
     }
@@ -206,10 +219,14 @@ Deno.serve(async (req) => {
     const appUrl = Deno.env.get('APP_URL') ?? 'https://dizpara.com'
 
     // Em mode=payment, metadata.purpose discrimina o tipo de topup para o webhook.
-    const resolvedPurpose = purpose === 'ai_topup' ? 'ai_topup' : 'lead_topup'
+    const resolvedPurpose = purpose === 'ai_topup'
+      ? 'ai_topup'
+      : purpose === 'whatsapp_campaign_topup' ? 'whatsapp_campaign_topup' : 'lead_topup'
     const successUrl = purpose === 'ai_topup'
       ? `${appUrl}/billing?ai_topup_success=true`
-      : `${appUrl}/billing?topup_success=true`
+      : purpose === 'whatsapp_campaign_topup'
+        ? `${appUrl}/billing?whatsapp_topup_success=true`
+        : `${appUrl}/billing?topup_success=true`
 
     const stripeSession = mode === 'payment'
       ? await stripe.checkout.sessions.create({

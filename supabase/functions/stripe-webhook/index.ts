@@ -81,6 +81,16 @@ const AI_TOPUP_PRICE_TO_QUALIFICATIONS: Record<string, number> = {
   'price_1TgFOnDEIM6JilOtz6PglWod': 2000,   // R$279 / 2.000 qualificações
 }
 
+// Pacotes extras de disparo de campanha WhatsApp (one-time). Cada Price ID
+// mapeia para a quantidade de disparos creditados quando o pagamento for
+// confirmado. Valores precisam coincidir com src/features/billing/Billing.tsx
+// (whatsappCampaignTopups) e create-checkout-session/index.ts (WHATSAPP_CAMPAIGN_TOPUP_PRICES).
+const WHATSAPP_CAMPAIGN_TOPUP_PRICE_TO_COUNT: Record<string, number> = {
+  'price_1UCLPxDEIM6JilOtgqFELRYY': 10,  // R$18 / 10 disparos
+  'price_1UCLPyDEIM6JilOtGsotVLuT': 25,  // R$40 / 25 disparos
+  'price_1UCLPyDEIM6JilOtZdW5PXSu': 60,  // R$90 / 60 disparos
+}
+
 const GRACE_PERIOD_DAYS = 3
 
 // Ranking de planos pra detectar upgrade vs downgrade na troca de plano.
@@ -109,7 +119,7 @@ function gracePeriodEnd(): string {
 // 200 pro Stripe mesmo se o email falhar (Stripe nao deve retry por
 // falha de email).
 async function sendTransactionalEmail(
-  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase' | 'ai_topup_purchase' | 'ai_quota_exhausted' | 'plan_change',
+  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase' | 'ai_topup_purchase' | 'whatsapp_campaign_topup_purchase' | 'ai_quota_exhausted' | 'plan_change',
   payload: Record<string, unknown>,
 ): Promise<void> {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -197,6 +207,70 @@ async function creditAiTopup(
   await sendTransactionalEmail('ai_topup_purchase', {
     org_id: orgId,
     qualifications_added: qualificationsToAdd,
+    amount_paid_brl: amountPaidBrl,
+    extra_total: newTotal,
+  })
+  return null
+}
+
+// ── Crédito de top-up de disparos de campanha WhatsApp ("whatsapp_campaign_topup") ──
+// Mesmo motivo de extração/estrutura que creditAiTopup, acima.
+async function creditWhatsappCampaignTopup(
+  supabase: DbClient,
+  orgId: string,
+  session: Stripe.Checkout.Session,
+): Promise<Response | null> {
+  const { data: subAtWebhook } = await supabase
+    .from('subscriptions')
+    .select('status')
+    .eq('org_id', orgId)
+    .single()
+  const statusAtWebhook = subAtWebhook?.status ?? ''
+  if (!statusAtWebhook || !['active', 'past_due'].includes(statusAtWebhook)) {
+    console.warn(`[stripe-webhook] whatsapp_campaign_topup rejeitado: status=${statusAtWebhook} org=${orgId}`)
+    return null
+  }
+
+  const priceId = session.metadata?.price_id ?? ''
+  const campaignsToAdd = WHATSAPP_CAMPAIGN_TOPUP_PRICE_TO_COUNT[priceId] ?? null
+  if (!campaignsToAdd) {
+    console.error(`[stripe-webhook] whatsapp_campaign_topup priceId desconhecido: ${priceId}`)
+    return null
+  }
+
+  // Rejeita cobranças com valor zero — previne uso de códigos promocionais 100% off
+  if ((session.amount_total ?? 0) <= 0) {
+    console.warn(`[stripe-webhook] whatsapp_campaign_topup rejeitado: amount_total=${session.amount_total} org=${orgId}`)
+    return null
+  }
+
+  const { data: newTotal, error: rpcErr } = await supabase.rpc('add_extra_whatsapp_campaigns', {
+    p_org_id: orgId,
+    p_amount: campaignsToAdd,
+    p_stripe_session_id: session.id,
+  })
+  if (rpcErr) {
+    console.error('[stripe-webhook] add_extra_whatsapp_campaigns falhou:', rpcErr)
+    await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { price_id: priceId, campaigns: campaignsToAdd } })
+    return null
+  }
+  console.log(`[stripe-webhook] whatsapp_campaign_topup ${campaignsToAdd} disparos creditados em ${orgId} (total extra: ${newTotal})`)
+
+  const { error: logWaErr } = await supabase.rpc('log_org_event', {
+    p_org_id:      orgId,
+    p_actor_id:    null,
+    p_event_type:  'extra_whatsapp_campaigns_purchased',
+    p_entity_name: `${campaignsToAdd} disparos extras`,
+    p_metadata:    { count: campaignsToAdd, amount_cents: session.amount_total ?? 0 },
+  })
+  if (logWaErr) console.warn('[stripe-webhook] log extra_whatsapp_campaigns falhou:', logWaErr.message)
+
+  const amountTotal = (session.amount_total ?? 0) / 100
+  const amountPaidBrl = `R$ ${amountTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+
+  await sendTransactionalEmail('whatsapp_campaign_topup_purchase', {
+    org_id: orgId,
+    campaigns_added: campaignsToAdd,
     amount_paid_brl: amountPaidBrl,
     extra_total: newTotal,
   })
@@ -465,6 +539,9 @@ Deno.serve(async (req) => {
         if (purpose === 'ai_topup') {
           const activationError = await creditAiTopup(supabase, orgId, session)
           if (activationError) return activationError
+        } else if (purpose === 'whatsapp_campaign_topup') {
+          const activationError = await creditWhatsappCampaignTopup(supabase, orgId, session)
+          if (activationError) return activationError
         } else if (purpose === 'lead_topup') {
           const activationError = await creditLeadTopup(supabase, orgId, session)
           if (activationError) return activationError
@@ -515,6 +592,9 @@ Deno.serve(async (req) => {
         const purpose = session.metadata?.purpose
         if (purpose === 'ai_topup') {
           const activationError = await creditAiTopup(supabase, orgId, session)
+          if (activationError) return activationError
+        } else if (purpose === 'whatsapp_campaign_topup') {
+          const activationError = await creditWhatsappCampaignTopup(supabase, orgId, session)
           if (activationError) return activationError
         } else if (purpose === 'lead_topup') {
           const activationError = await creditLeadTopup(supabase, orgId, session)
@@ -980,6 +1060,23 @@ Deno.serve(async (req) => {
           console.error(`[stripe-webhook] charge.refunded (ai_topup): deduct_extra_ai_qualifications falhou para ${refundOrgId}:`, deductErr)
         } else {
           console.log(`[stripe-webhook] charge.refunded (ai_topup): ${qualificationsToRemove} qualificações deduzidas de ${refundOrgId}`)
+        }
+        break
+      }
+
+      if (refundPurpose === 'whatsapp_campaign_topup') {
+        // Reembolso de disparos de campanha WhatsApp
+        const campaignsToRemove = WHATSAPP_CAMPAIGN_TOPUP_PRICE_TO_COUNT[refundPrice] ?? null
+        if (!campaignsToRemove) break
+
+        const { error: deductErr } = await supabase.rpc('deduct_extra_whatsapp_campaigns', {
+          p_org_id: refundOrgId,
+          p_amount: campaignsToRemove,
+        })
+        if (deductErr) {
+          console.error(`[stripe-webhook] charge.refunded (whatsapp_campaign_topup): deduct_extra_whatsapp_campaigns falhou para ${refundOrgId}:`, deductErr)
+        } else {
+          console.log(`[stripe-webhook] charge.refunded (whatsapp_campaign_topup): ${campaignsToRemove} disparos deduzidos de ${refundOrgId}`)
         }
         break
       }
