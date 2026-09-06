@@ -35,7 +35,7 @@
 
 **Files:** nenhum arquivo do repo — só chamadas à API do Stripe (script Python em scratchpad).
 
-- [ ] **Step 1: Descobrir o Product ID de cada plano/top-up buscando o Price atual (GET, só leitura)**
+- [x] **Step 1: Descobrir o Product ID de cada plano/top-up buscando o Price atual (GET, só leitura)**
 
 Script Python (usar `"C:\Users\santo\AppData\Local\Programs\Python\Python312\python"`, biblioteca `urllib.request` da stdlib, sem dependência nova):
 
@@ -75,11 +75,11 @@ for key, pid in CURRENT_PRICE_IDS.items():
 
 Rodar e anotar o `product` de cada um (mensal e anual do mesmo plano devem ter o MESMO product ID — confirmar isso também).
 
-- [ ] **Step 2: Parar aqui — conferir a saída do Step 1 antes de criar qualquer Price novo**
+- [x] **Step 2: Parar aqui — conferir a saída do Step 1 antes de criar qualquer Price novo**
 
 Confirmar visualmente: 6 `product` IDs distintos faz sentido (1 por plano + os de top-up), `currency` é `brl` em todos, `unit_amount` de cada bate com o valor atual documentado na tabela acima (ex.: `starter_mensal` deve mostrar `unit_amount=14700`).
 
-- [ ] **Step 3: Criar os 12 Price objects novos (POST — ação real, mas segura/reversível)**
+- [x] **Step 3: Criar os 12 Price objects novos (POST — ação real, mas segura/reversível)**
 
 Mesmo script, adicionando (usar o `product` descoberto no Step 1 para cada, `NEW_AMOUNTS` com os centavos da tabela do topo deste plano):
 
@@ -116,9 +116,30 @@ for key, product_id in PRODUCTS.items():  # PRODUCTS montado a partir da saida d
 print(json.dumps(new_prices, indent=2))
 ```
 
-- [ ] **Step 4: Verificar cada Price novo criado (GET) antes de prosseguir**
+- [x] **Step 4: Verificar cada Price novo criado (GET) antes de prosseguir**
 
 Repetir a chamada GET do Step 1 pra cada ID novo, conferir `active=true` e `unit_amount` exatamente igual ao pretendido. Guardar o JSON de `new_prices` (Step 3) — todas as tarefas seguintes dependem desses 12 IDs.
+
+**Resultado real da execução (12/12 confirmados `active=true`, `currency=brl`, `unit_amount` batendo exato):**
+
+```json
+{
+  "basico_mensal": "price_1UCkVBDEIM6JilOthtlaQWvW",
+  "basico_anual": "price_1UCkVCDEIM6JilOtXkEUJ60m",
+  "starter_mensal": "price_1UCkVDDEIM6JilOt2RaOn8EN",
+  "starter_anual": "price_1UCkVDDEIM6JilOtzPUtTmNr",
+  "pro_mensal": "price_1UCkVEDEIM6JilOtBYJqWgcM",
+  "pro_anual": "price_1UCkVFDEIM6JilOtAq5VhKmL",
+  "topup_leads_150": "price_1UCkVFDEIM6JilOt3KaDK3yJ",
+  "topup_leads_350": "price_1UCkVGDEIM6JilOtOLhhSl2M",
+  "topup_leads_700": "price_1UCkVHDEIM6JilOtfu4Qp93n",
+  "topup_ia_100": "price_1UCkVIDEIM6JilOtPlmbiAfd",
+  "topup_ia_500": "price_1UCkVIDEIM6JilOtgx8WPYKh",
+  "topup_ia_2k": "price_1UCkVJDEIM6JilOtPF1RtX0F"
+}
+```
+
+Achado: Básico e Starter compartilham o MESMO Product no Stripe (`prod_UXArOGwVHDKCko`) — Pro tem product próprio (`prod_UXArO70ZHtcW8k`). Não muda nada da execução, só documentando pra referência futura.
 
 ---
 
