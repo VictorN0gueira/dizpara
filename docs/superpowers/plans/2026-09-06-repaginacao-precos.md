@@ -383,28 +383,28 @@ git commit -m "feat(billing): atualiza precos de planos e topups na tela de Plan
 **Files:**
 - Modify: `src/features/landing/Landing.tsx`
 
-- [ ] **Step 1: Atualizar o objeto Básico do array `plans[]` local (linhas ~254-260)**
+- [x] **Step 1: Atualizar o objeto Básico do array `plans[]` local (linhas ~254-260)**
 
 Mesmos valores da Task 4 Step 1 (`price`, `monthly`, `annualMonthly`, `annualTotal`) — este array NÃO tem `priceId` (a Landing linka pra `/billing`, não faz checkout direto).
 
-- [ ] **Step 2: Mesma troca no objeto Starter (linhas ~287-292)**
+- [x] **Step 2: Mesma troca no objeto Starter (linhas ~287-292)**
 
-- [ ] **Step 3: Mesma troca no objeto Pro (linhas ~323-328)**
+- [x] **Step 3: Mesma troca no objeto Pro (linhas ~323-328)**
 
-- [ ] **Step 4: NÃO alterar o selo "-10%" (linha ~1151)** — mesmo motivo da Task 4 Step 7.
+- [x] **Step 4: NÃO alterar o selo "-10%" (linha ~1151)** — mesmo motivo da Task 4 Step 7.
 
-- [ ] **Step 5: NÃO alterar os R$55/125/240 de leadTopups reexibidos na Landing (linhas ~1315-1321) nesta task** — eles são só texto solto; corrigir junto quando a Task 4 (fonte real dos topups) já tiver os valores novos. Ação: copiar os valores novos (R$65/145/240... **atenção: R$290**, não 240) pra cá também, já que são a mesma informação reexibida.
+- [x] **Step 5: NÃO alterar os R$55/125/240 de leadTopups reexibidos na Landing (linhas ~1315-1321) nesta task** — eles são só texto solto; corrigir junto quando a Task 4 (fonte real dos topups) já tiver os valores novos. Ação: copiar os valores novos (R$65/145/240... **atenção: R$290**, não 240) pra cá também, já que são a mesma informação reexibida.
 
 Trocar `R$ 55`/`R$ 125`/`R$ 240` (linhas 1315/1319/1320/1321) por `R$ 65`/`R$ 145`/`R$ 290`.
 
-- [ ] **Step 6: Build limpo**
+- [x] **Step 6: Build limpo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 pnpm build
 ```
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/features/landing/Landing.tsx
