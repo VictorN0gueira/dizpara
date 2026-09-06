@@ -467,9 +467,11 @@ git push origin main
 
 **Files:** nenhum arquivo novo — deploy do que já foi commitado nas Tasks 2, 3 e 6.
 
-- [ ] **Step 1: Parar aqui — pedir confirmação explícita do usuário antes de fazer deploy real do backend**
+- [x] **Step 1: Parar aqui — pedir confirmação explícita do usuário antes de fazer deploy real do backend**
 
-- [ ] **Step 2: ANTES de qualquer deploy, confirmar ao vivo (GET, só leitura) o Price ID atual da assinatura da Josiane**
+Confirmado via AskUserQuestion: "Sim, fazer deploy e verificar (Recomendado)".
+
+- [x] **Step 2: ANTES de qualquer deploy, confirmar ao vivo (GET, só leitura) o Price ID atual da assinatura da Josiane**
 
 ```python
 import urllib.request, json
@@ -483,35 +485,27 @@ with urllib.request.urlopen(req) as resp:
 print("price atual:", sub['items']['data'][0]['price']['id'], "| status:", sub['status'])
 ```
 
-Esperado: `price_1Tl9ZrDEIM6JilOtK8jbYxBG` (R$147, Starter) — este é o baseline "antes".
+Esperado: `price_1Tl9ZrDEIM6JilOtK8jbYxBG` (R$147, Starter) — este é o baseline "antes". Confirmado (`active`, `unit_amount=14700`).
 
-- [ ] **Step 3: Deploy de `stripe-prices.ts`, `change-plan/index.ts`, `stripe-webhook/index.ts`, `create-checkout-session/index.ts` e `transactional-templates.ts` via SSH**
+- [x] **Step 3: Deploy de `stripe-prices.ts`, `change-plan/index.ts`, `stripe-webhook/index.ts`, `create-checkout-session/index.ts` e `transactional-templates.ts` via SSH**
 
-Script Python (paramiko), mesmo padrão já usado nesta sessão: transferir cada arquivo pro volume `/etc/easypanel/projects/dizpara/supabase/code/supabase/code/volumes/functions/<pasta>/<arquivo>.ts`, backup `.bak_<timestamp>` antes de sobrescrever cada um. **Atenção**: `_shared/stripe-prices.ts` e `_shared/transactional-templates.ts` são compartilhados — confirmar via SSH ANTES de transferir se o volume remoto tem uma pasta `_shared/` única (referenciada por todas as functions via import relativo) ou se cada function tem sua própria cópia; adaptar o(s) caminho(s) de destino conforme o que for encontrado.
+Confirmado via SSH: existe uma pasta `_shared/` ÚNICA na raiz de `functions/` (`readlink -f` de `change-plan/../_shared` resolveu pra ela), referenciada por todas as functions via import relativo — nenhuma function tem cópia própria. Os 5 arquivos foram transferidos pra lá, backup `.bak_<timestamp>` de cada um antes de sobrescrever, `docker restart dizpara_supabase-functions-1` em seguida.
 
-Depois de transferir todos: `docker restart dizpara_supabase-functions-1` (um único restart cobre todas as functions, já que rodam no mesmo container).
+- [x] **Step 4: Boot-health-check nas 4 functions tocadas**
 
-- [ ] **Step 4: Boot-health-check nas 4 functions tocadas**
+Resultado real: `change-plan` 401, `create-checkout-session` 401, `stripe-webhook` 400 — nenhum 500.
 
-```bash
-curl -s -o /dev/null -w '%{http_code}' http://<IP_DO_CONTAINER>:9000/change-plan --max-time 10
-curl -s -o /dev/null -w '%{http_code}' http://<IP_DO_CONTAINER>:9000/create-checkout-session --max-time 10
-curl -s -o /dev/null -w '%{http_code}' http://<IP_DO_CONTAINER>:9000/stripe-webhook --max-time 10
-```
+- [x] **Step 5: DEPOIS do deploy, repetir o Step 2 (GET da assinatura da Josiane) — confirmar que NADA mudou**
 
-Esperado: `401`/`400`/`405` — nunca `500`.
+Confirmado: mesmo `price_1Tl9ZrDEIM6JilOtK8jbYxBG`, `active`, `unit_amount=14700` — idêntico ao "antes".
 
-- [ ] **Step 5: DEPOIS do deploy, repetir o Step 2 (GET da assinatura da Josiane) — confirmar que NADA mudou**
+- [x] **Step 6: Teste funcional real — checkout novo (org de teste, NUNCA org de cliente real)**
 
-Esperado: mesmo `price_1Tl9ZrDEIM6JilOtK8jbYxBG`, mesmo `status`. Se o Price ID mudou sozinho, é um incidente grave — parar tudo e investigar antes de continuar (não deveria ser possível dado o mecanismo confirmado na spec, mas é o ponto mais crítico do plano pra checar de verdade, não assumir).
+Login via API do Supabase Auth com a conta admin, chamada real a `create-checkout-session` com o `priceId` novo do Starter: sessão Stripe criada com `amount_total=18700` (R$187) exato, `status='open'` (nunca paga). Sessão expirada manualmente logo depois pra não deixar resíduo.
 
-- [ ] **Step 6: Teste funcional real — checkout novo (org de teste, NUNCA org de cliente real)**
+- [x] **Step 7: Teste funcional — `change-plan` aceita o Price ID novo**
 
-Na org de teste `dizpara-admin` (`1ebf2337-4e4e-4180-839b-3da2a7218f77`), criar uma sessão de checkout de teste pro plano Starter (via a função `create-checkout-session` com o `priceId` novo do Starter) e confirmar que a sessão Stripe criada tem `amount_total=18700` (R$187). **Não é necessário completar o pagamento de verdade** — só confirmar que a sessão é criada com o valor certo (`GET /v1/checkout/sessions/<id>` depois de criar).
-
-- [ ] **Step 7: Teste funcional — `change-plan` aceita o Price ID novo**
-
-Na org de teste, chamar `change-plan` trocando pro `priceId` novo de outro plano (ex. Pro) e confirmar que NÃO retorna 400 "priceId inválido" (não precisa necessariamente completar a troca real se isso cobrar a org de teste de verdade — avaliar no momento se a org de teste tem um método de pagamento de teste associado; se não, validar só que o erro 400 de "priceId inválido" não ocorre mais, o que já prova que o mapa foi atualizado corretamente).
+Chamada real a `change-plan` com o `priceId` novo do Pro: retornou 400 "Nenhuma assinatura ativa" (esperado — a org de teste só tem uma sentinela admin, não uma assinatura Stripe real) e NÃO o erro "priceId inválido para troca de plano" — confirma que o allowlist reconheceu o Price ID novo antes de chegar nessa checagem seguinte.
 
 ---
 
