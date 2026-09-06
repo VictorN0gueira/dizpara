@@ -284,7 +284,7 @@ git commit -m "feat(billing): reprecifica topups de leads e IA, mantem historico
 **Files:**
 - Modify: `src/features/billing/Billing.tsx`
 
-- [ ] **Step 1: Atualizar o objeto Básico em `plans[]` (linhas ~108-118)**
+- [x] **Step 1: Atualizar o objeto Básico em `plans[]` (linhas ~108-118)**
 
 Trocar:
 ```ts
@@ -302,7 +302,7 @@ annualTotal: 936,
 ```
 E trocar `priceId`/`annualPriceId` (linhas ~117-118) pros 2 IDs novos do Básico (Task 1).
 
-- [ ] **Step 2: Mesma troca no objeto Starter (linhas ~142-152)**
+- [x] **Step 2: Mesma troca no objeto Starter (linhas ~142-152)**
 
 ```ts
 price: 'R$187',
@@ -312,7 +312,7 @@ annualTotal: 2016,
 ```
 + `priceId`/`annualPriceId` novos do Starter.
 
-- [ ] **Step 3: Mesma troca no objeto Pro (linhas ~182-192)**
+- [x] **Step 3: Mesma troca no objeto Pro (linhas ~182-192)**
 
 ```ts
 price: 'R$547',
@@ -322,7 +322,7 @@ annualTotal: 5904,
 ```
 + `priceId`/`annualPriceId` novos do Pro.
 
-- [ ] **Step 4: Atualizar `leadTopups` (linha ~79) e `aiTopups` (linha ~86)**
+- [x] **Step 4: Atualizar `leadTopups` (linha ~79) e `aiTopups` (linha ~86)**
 
 ```ts
 export const leadTopups: LeadTopup[] = [
@@ -340,14 +340,14 @@ const aiTopups = [
 
 (preservar qualquer outro campo do objeto original que não seja price/priceCents/priceId — ex. `highlight`)
 
-- [ ] **Step 5: Atualizar `monthlyPriceMap`/`annualPriceMap` (linhas ~804-805) — usado no cálculo de reembolso do cancelamento**
+- [x] **Step 5: Atualizar `monthlyPriceMap`/`annualPriceMap` (linhas ~804-805) — usado no cálculo de reembolso do cancelamento**
 
 ```ts
 const monthlyPriceMap: Record<string, number> = { basico: 87, inicial: 187, pro: 547, business: 0 }
 const annualPriceMap: Record<string, number> = { basico: 936, inicial: 2016, pro: 5904, business: 0 }
 ```
 
-- [ ] **Step 6: Atualizar `planPrices` (linhas ~944-947) — banner "Plano atual"**
+- [x] **Step 6: Atualizar `planPrices` (linhas ~944-947) — banner "Plano atual"**
 
 ```ts
 const planPrices: Record<string, string> = {
@@ -358,18 +358,18 @@ const planPrices: Record<string, string> = {
 }
 ```
 
-- [ ] **Step 7: NÃO alterar o selo "-10%" (linha ~1246)** — desconto anual novo fica entre 10,0% e 10,3% em todos os 3 planos, o texto continua correto.
+- [x] **Step 7: NÃO alterar o selo "-10%" (linha ~1246)** — desconto anual novo fica entre 10,0% e 10,3% em todos os 3 planos, o texto continua correto.
 
-- [ ] **Step 8: Build limpo**
+- [x] **Step 8: Build limpo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 pnpm build
 ```
 
-Esperado: 0 erros de tipo.
+Esperado: 0 erros de tipo. (confirmado)
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add src/features/billing/Billing.tsx
