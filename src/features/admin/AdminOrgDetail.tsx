@@ -123,6 +123,7 @@ interface AuditLogEntry {
 }
 
 const PLAN_OPTIONS: Plan[] = ['basico', 'inicial', 'pro', 'business']
+const PLAN_LABELS: Record<Plan, string> = { basico: 'Básico', inicial: 'Starter', pro: 'Pro', business: 'Business' }
 
 export default function AdminOrgDetail() {
   const { id: orgId = '' } = useParams()
@@ -737,7 +738,7 @@ export default function AdminOrgDetail() {
                   <CustomSelect
                     value={newPlan}
                     onValueChange={v => setNewPlan(v as Plan)}
-                    options={PLAN_OPTIONS.map(p => ({ value: p, label: p }))}
+                    options={PLAN_OPTIONS.map(p => ({ value: p, label: PLAN_LABELS[p] }))}
                     className="h-9 w-32"
                   />
                   <Input
@@ -758,8 +759,8 @@ export default function AdminOrgDetail() {
                 <div className="flex items-center gap-2">
                   <Button size="sm" onClick={() => {
                     confirm({
-                      title: `Mudar plano para "${newPlan}"?`,
-                      description: `O plano de ${org.name} mudará de ${org.plan} → ${newPlan}. Esta ação é registrada na auditoria. Se a org tiver assinatura Stripe real, será bloqueada — use "Conceder leads/qualificações extra" nesse caso.`,
+                      title: `Mudar plano para "${PLAN_LABELS[newPlan]}"?`,
+                      description: `O plano de ${org.name} mudará de ${PLAN_LABELS[org.plan]} → ${PLAN_LABELS[newPlan]}. Esta ação é registrada na auditoria. Se a org tiver assinatura Stripe real, será bloqueada — use "Conceder leads/qualificações extra" nesse caso.`,
                       confirmLabel: 'Confirmar mudança',
                       onConfirm: () => planMutation.mutate(),
                     })
@@ -772,7 +773,7 @@ export default function AdminOrgDetail() {
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <span className="capitalize font-semibold text-sm">{org.plan}</span>
+                <span className="font-semibold text-sm">{PLAN_LABELS[org.plan]}</span>
                 <Button size="sm" variant="outline" onClick={() => { setEditPlan(true); setNewPlan(org.plan); setNewLimit(''); setNewPlanReason('') }}>
                   <PencilSimple size={12} /> Mudar
                 </Button>
