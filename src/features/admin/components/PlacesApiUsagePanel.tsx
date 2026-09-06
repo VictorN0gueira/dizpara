@@ -74,7 +74,7 @@ function DailyTrendChart({ trend }: { trend: DailyTrendRow[] }) {
         {trend.map(d => (
           <div
             key={d.date}
-            className="flex-1 max-w-[16px] mx-auto flex flex-col justify-end gap-0.5"
+            className="flex-1 max-w-[16px] mx-auto h-full flex flex-col justify-end gap-0.5"
             title={`${formatShortDate(d.date)}: ${d.real_calls} reais, ${d.cache_hits} cache`}
           >
             <div

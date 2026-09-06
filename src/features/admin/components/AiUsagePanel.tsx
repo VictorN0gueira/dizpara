@@ -61,7 +61,7 @@ function DailyCostChart({ trend }: { trend: DailyTrendRow[] }) {
         {trend.map(d => (
           <div
             key={d.date}
-            className="flex-1 max-w-[16px] mx-auto flex flex-col justify-end"
+            className="flex-1 max-w-[16px] mx-auto h-full flex flex-col justify-end"
             title={`${formatShortDate(d.date)}: ${formatUsdSmall(d.cost_usd)}`}
           >
             <div
