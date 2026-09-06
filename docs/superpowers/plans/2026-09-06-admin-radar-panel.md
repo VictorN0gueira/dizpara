@@ -733,23 +733,25 @@ git push origin main
 
 **Files:** nenhum arquivo novo — execução do que já foi commitado nas Tasks 1 e 2.
 
-- [ ] **Step 1: Parar aqui — pedir confirmação explícita do usuário antes de aplicar/fazer deploy real**
+- [x] **Step 1: Parar aqui — pedir confirmação explícita do usuário antes de aplicar/fazer deploy real**
 
-- [ ] **Step 2: Aplicar a migration 495 de verdade (repetir Task 1, Steps 3-5, se ainda não feito) e fazer deploy do `collect-leads` via SSH**
+Confirmado via AskUserQuestion: "Sim, aplicar e fazer deploy (Recomendado)".
 
-Script Python (paramiko), mesmo padrão de todo deploy de Edge Function feito nesta sessão: transferir `supabase/functions/collect-leads/index.ts` pro volume `/etc/easypanel/projects/dizpara/supabase/code/supabase/code/volumes/functions/collect-leads/index.ts`, backup `.bak_<timestamp>`, `docker restart dizpara_supabase-functions-1`.
+- [x] **Step 2: Aplicar a migration 495 de verdade (repetir Task 1, Steps 3-5, se ainda não feito) e fazer deploy do `collect-leads` via SSH**
 
-- [ ] **Step 3: Boot-health-check**
+Migration 495 aplicada com sucesso (`ALTER TABLE`, `CREATE INDEX`, `CREATE FUNCTION` x2, `REVOKE`/`GRANT` x4, sem erro). Grants confirmados ao vivo: `admin_radar_monitors_overview` e `admin_radar_summary` ambas `f | t | f` (anon|authenticated|public) — authenticated tem EXECUTE no Postgres mas gated internamente por `is_platform_admin()`, mesmo padrão de `admin_places_api_usage`. Coluna `radar_monitor_id` confirmada presente em `places_api_usage_log`. `collect-leads/index.ts` deployado via SSH (1404 linhas transferidas, backup `.bak_<timestamp>` criado, container reiniciado).
+
+- [x] **Step 3: Boot-health-check**
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}' http://<IP_DO_CONTAINER>:9000/collect-leads --max-time 10
 ```
 
-Esperado: `401` ou `400` — nunca `500`.
+Resultado real: `401` (esperado — nunca `500`).
 
-- [ ] **Step 4: Teste funcional real, na org de teste interna (NUNCA org de cliente real)**
+- [x] **Step 4: Teste funcional real, na org de teste interna (NUNCA org de cliente real)**
 
-Org de teste: `1ebf2337-4e4e-4180-839b-3da2a7218f77` (slug `dizpara-admin`). Logado como admin, ir em `/radar`, clicar "Varrer agora" num monitor real dessa org. Depois, via SSH/psql:
+Org de teste: `1ebf2337-4e4e-4180-839b-3da2a7218f77` (slug `dizpara-admin`). Testado via Playwright: login como admin, `/radar`, clique real em "Varrer agora" no monitor `4296ef39-6e27-42e3-bd1f-d8c39c1c9be2` ("teste concorrencia radar").
 
 ```sql
 SELECT id, org_id, query_text, match_type, radar_monitor_id, created_at
@@ -758,7 +760,7 @@ WHERE org_id = '1ebf2337-4e4e-4180-839b-3da2a7218f77'
 ORDER BY created_at DESC LIMIT 5;
 ```
 
-Esperado: a linha mais recente tem `radar_monitor_id` preenchido (não NULL) com o ID do monitor que acabou de ser varrido.
+Resultado real: as 4 linhas mais recentes (16:47:36-16:47:39) têm `radar_monitor_id` preenchido com o ID do monitor varrido; a linha anterior ao deploy (16:25:07, do teste de concorrência do Plano 1) corretamente ficou com `radar_monitor_id` vazio — confirma que a atribuição retroativa realmente não acontece (comportamento esperado, documentado na spec) e que a propagação nova funciona ponta a ponta. Monitor voltou a `scanning=false` e foi reagendado (`next_scan_at` = 2026-09-13), confirmando que o lock atômico e o resto do fluxo do Radar continuam intactos.
 
 ---
 
