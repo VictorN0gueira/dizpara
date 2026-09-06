@@ -97,19 +97,48 @@ const planLabels: Record<string, string> = {
   business: 'Business',
 }
 
-const adminGroup: NavGroup = {
-  label: 'Admin',
-  accent: 'purple',
-  items: [
-    { label: 'Visão Geral', href: '/admin/dashboard', icon: Crown },
-    { label: 'Organizações', href: '/admin/orgs', icon: Buildings },
-    { label: 'Usuários', href: '/admin/users', icon: UsersThree },
-    { label: 'Auditoria', href: '/admin/audit', icon: ListChecks },
-    { label: 'Sistema', href: '/admin/sistema', icon: Pulse },
-    { label: 'Campanhas', href: '/admin/campanhas', icon: Megaphone },
-    { label: 'Blog', href: '/admin/blog', icon: Newspaper },
-  ],
-}
+// Dividido em 4 grupos (era 1 grupo flat com 7 itens) — reaproveita a
+// MESMA infraestrutura de colapso que os grupos do usuário comum já usam
+// (collapsedGroups/toggleGroup, adiante neste arquivo). Nomes escolhidos
+// pra NÃO colidir com os labels dos grupos do usuário comum ('Visão
+// Geral' linha 57, 'Sistema' linha 84 deste arquivo) — cada grupo usa
+// group.label como key do React E como chave da Set de colapso, então
+// reusar esses nomes faria o grupo admin colapsar/expandir junto com o
+// grupo do usuário comum de mesmo nome.
+const adminGroups: NavGroup[] = [
+  {
+    label: 'Admin',
+    accent: 'purple',
+    items: [
+      { label: 'Visão Geral', href: '/admin/dashboard', icon: Crown },
+    ],
+  },
+  {
+    label: 'Gestão',
+    accent: 'purple',
+    items: [
+      { label: 'Organizações', href: '/admin/orgs', icon: Buildings },
+      { label: 'Usuários', href: '/admin/users', icon: UsersThree },
+    ],
+  },
+  {
+    label: 'Operação',
+    accent: 'purple',
+    items: [
+      { label: 'Sistema', href: '/admin/sistema', icon: Pulse },
+      { label: 'Auditoria', href: '/admin/audit', icon: ListChecks },
+      { label: 'Radar', href: '/admin/radar', icon: Broadcast },
+    ],
+  },
+  {
+    label: 'Conteúdo',
+    accent: 'purple',
+    items: [
+      { label: 'Campanhas', href: '/admin/campanhas', icon: Megaphone },
+      { label: 'Blog', href: '/admin/blog', icon: Newspaper },
+    ],
+  },
+]
 
 function isItemActive(href: string, pathname: string, search: string) {
   // /leads?fav=true e /leads sem query sao DUAS entradas distintas no menu
@@ -182,11 +211,11 @@ export default function Sidebar() {
       (!item.requiresWhatsApp || canUseWhatsApp)
     ),
   }))
-  const groups = isPlatformAdmin ? [...filteredNavGroups, adminGroup] : filteredNavGroups
+  const groups = isPlatformAdmin ? [...filteredNavGroups, ...adminGroups] : filteredNavGroups
 
   // Auto-expande o grupo que contém a rota ativa (e.g., ao navegar via BottomNav)
   useEffect(() => {
-    const allGroups = isPlatformAdmin ? [...navGroups, adminGroup] : navGroups
+    const allGroups = isPlatformAdmin ? [...navGroups, ...adminGroups] : navGroups
     for (const group of allGroups) {
       const hasActive = group.items.some(item =>
         isItemActive(item.href, location.pathname, location.search)
@@ -242,12 +271,12 @@ export default function Sidebar() {
         'flex-1 overflow-y-auto overflow-x-hidden py-3',
         collapsed ? 'px-2 space-y-0' : 'px-3 space-y-4',
       )}>
-        {groups.map((group, groupIndex) => {
+        {(() => { const firstAdminIdx = groups.findIndex(g => g.accent === 'purple'); return groups.map((group, groupIndex) => {
           const isAdminGrp = group.accent === 'purple'
           const isGroupCollapsed = !collapsed && collapsedGroups.has(group.label)
 
           return (
-          <div key={group.label} className={cn(!collapsed && isAdminGrp ? 'pt-2 mt-2 border-t border-purple-500/20' : '')}>
+          <div key={group.label} className={cn(!collapsed && isAdminGrp && groupIndex === firstAdminIdx ? 'pt-2 mt-2 border-t border-purple-500/20' : '')}>
             {/* Separador entre grupos no modo colapsado */}
             {collapsed && groupIndex > 0 && (
               <div className={cn(
@@ -377,7 +406,7 @@ export default function Sidebar() {
             </div>
           </div>
           )
-        })}
+        }) })()}
       </nav>
 
       {/* Usage + Plan */}
