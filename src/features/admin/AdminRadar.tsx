@@ -6,6 +6,10 @@ import { Input } from '@/shared/ui/input'
 import { formatBRL } from '@/shared/lib/currency'
 
 const PAGE_SIZE = 25
+// Mesmo padrão de AdminSystem.tsx: painel de monitoramento admin não tem
+// Realtime (RLS de radar_monitors restringiria a subscription à própria org
+// do admin, não a todas) — polling simples resolve sem tocar em RLS.
+const REFETCH_INTERVAL_MS = 30_000
 
 interface MonitorRow {
   monitor_id: string
@@ -53,6 +57,7 @@ export default function AdminRadar() {
       const row = Array.isArray(data) ? data[0] : data
       return row as SummaryRow
     },
+    refetchInterval: REFETCH_INTERVAL_MS,
   })
 
   const { data: monitorsResult, isLoading } = useQuery<{ rows: MonitorRow[]; totalCount: number }>({
@@ -66,6 +71,7 @@ export default function AdminRadar() {
       return { rows, totalCount: rows[0]?.total_count ?? 0 }
     },
     placeholderData: prev => prev,
+    refetchInterval: REFETCH_INTERVAL_MS,
   })
 
   const allRows = monitorsResult?.rows ?? []
