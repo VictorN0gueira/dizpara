@@ -223,7 +223,7 @@ git commit -m "feat(billing): adiciona Price IDs novos de assinatura (Basico/Sta
 - Modify: `supabase/functions/create-checkout-session/index.ts` (TOPUP_PRICES linha ~20, AI_TOPUP_PRICES linha ~28)
 - Modify: `supabase/functions/stripe-webhook/index.ts` (TOPUP_PRICE_TO_LEADS linha ~56, AI_TOPUP_PRICE_TO_QUALIFICATIONS linha ~78)
 
-- [ ] **Step 1: Em `create-checkout-session/index.ts`, trocar `TOPUP_PRICES` — REMOVER os 3 antigos, ADICIONAR os 3 novos**
+- [x] **Step 1: Em `create-checkout-session/index.ts`, trocar `TOPUP_PRICES` — REMOVER os 3 antigos, ADICIONAR os 3 novos**
 
 Diferente da assinatura: top-up é compra única (`mode: 'payment'`), não tem renovação — uma vez comprado, o Price ID nunca mais é referenciado pra cobrança futura. Seguir o mesmo padrão que o próprio projeto já usou pra aposentar os top-ups v1/v2 (comentário na linha 16-19 do arquivo).
 
@@ -238,7 +238,7 @@ const TOPUP_PRICES = new Set<string>([
 ])
 ```
 
-- [ ] **Step 2: Mesma troca em `AI_TOPUP_PRICES`**
+- [x] **Step 2: Mesma troca em `AI_TOPUP_PRICES`**
 
 ```ts
 const AI_TOPUP_PRICES = new Set<string>([
@@ -248,7 +248,7 @@ const AI_TOPUP_PRICES = new Set<string>([
 ])
 ```
 
-- [ ] **Step 3: Em `stripe-webhook/index.ts`, ADICIONAR (nunca remover) as 6 entradas novas em `TOPUP_PRICE_TO_LEADS`/`AI_TOPUP_PRICE_TO_QUALIFICATIONS`, ao lado das antigas**
+- [x] **Step 3: Em `stripe-webhook/index.ts`, ADICIONAR (nunca remover) as 6 entradas novas em `TOPUP_PRICE_TO_LEADS`/`AI_TOPUP_PRICE_TO_QUALIFICATIONS`, ao lado das antigas**
 
 ```ts
 const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
@@ -266,9 +266,11 @@ const AI_TOPUP_PRICE_TO_QUALIFICATIONS: Record<string, number> = {
 }
 ```
 
-- [ ] **Step 4: `deno check` comparando baseline (mesmo padrão da Task 2, Step 5), incluindo os 2 arquivos desta tarefa**
+- [x] **Step 4: `deno check` comparando baseline (mesmo padrão da Task 2, Step 5), incluindo os 2 arquivos desta tarefa**
 
-- [ ] **Step 5: Commit**
+Baseline 0, depois 0 — igual.
+
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/create-checkout-session/index.ts supabase/functions/stripe-webhook/index.ts
