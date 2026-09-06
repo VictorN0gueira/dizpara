@@ -606,7 +606,9 @@ git commit -m "feat(admin): registra rota /admin/radar"
 - Modify: `src/shared/components/layout/Sidebar.tsx:185` (spread de múltiplos grupos)
 - Modify: `src/shared/components/layout/Sidebar.tsx:250` (borda separadora só no primeiro grupo admin)
 
-- [ ] **Step 1: Trocar o `adminGroup` único por 4 grupos**
+**Achado durante a execução (não estava no plano):** havia um SEGUNDO uso do `adminGroup` singular, no `useEffect` de auto-expandir o grupo da rota ativa (`const allGroups = isPlatformAdmin ? [...navGroups, adminGroup] : navGroups`). O plano só mencionava o uso no cálculo de `groups`. Corrigido junto (mesma troca `adminGroup` → `...adminGroups`) — sem isso o build quebraria (identificador inexistente) e, mesmo que compilasse, só o primeiro dos 4 grupos admin seria considerado pro auto-expand.
+
+- [x] **Step 1: Trocar o `adminGroup` único por 4 grupos**
 
 Trocar (linhas 100-112):
 
@@ -673,7 +675,7 @@ const adminGroups: NavGroup[] = [
 ]
 ```
 
-- [ ] **Step 2: Atualizar o spread que monta `groups`**
+- [x] **Step 2: Atualizar o spread que monta `groups`**
 
 Trocar (linha 185):
 
@@ -687,7 +689,7 @@ por:
   const groups = isPlatformAdmin ? [...filteredNavGroups, ...adminGroups] : filteredNavGroups
 ```
 
-- [ ] **Step 3: Corrigir a borda separadora pra aparecer só antes do primeiro grupo admin**
+- [x] **Step 3: Corrigir a borda separadora pra aparecer só antes do primeiro grupo admin**
 
 Trocar (linha 250):
 
@@ -708,7 +710,7 @@ por (adicionando a variável `firstAdminIdx` logo antes do `.map()`, e usando el
 
 Isso substitui só a linha de abertura do `.map()` (linha 245: `{groups.map((group, groupIndex) => {`) e a `<div key=...>` (linha 250) — todo o conteúdo interno do `.map()` (linhas 246-380 aproximadamente) continua exatamente igual, só a condição da borda muda de `isAdminGrp` pra `isAdminGrp && groupIndex === firstAdminIdx`. Onde o `.map()` fecha hoje (procurar `})}` correspondente, mais adiante no arquivo, depois do fechamento do `<div>` de cada grupo), fechar também o IIFE novo: trocar `})}` (fechamento original do `.map()`) por `}) })()}`.
 
-- [ ] **Step 4: Build limpo**
+- [x] **Step 4: Build limpo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -717,7 +719,7 @@ pnpm build
 
 Esperado: 0 erros de tipo.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/shared/components/layout/Sidebar.tsx
