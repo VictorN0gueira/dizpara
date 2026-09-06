@@ -77,16 +77,16 @@ export interface LeadTopup {
 }
 
 export const leadTopups: LeadTopup[] = [
-  { key: 'topup_150', amount: 150,  price: 'R$ 55',  priceCents: 5500,  priceId: 'price_1TfMqtDEIM6JilOtOvCzhNP6' },
-  { key: 'topup_350', amount: 350,  price: 'R$ 125', priceCents: 12500, priceId: 'price_1TfMqtDEIM6JilOtMRSOWeDc', highlight: true },
-  { key: 'topup_700', amount: 700,  price: 'R$ 240', priceCents: 24000, priceId: 'price_1TfMquDEIM6JilOtk0w9KTD5' },
+  { key: 'topup_150', amount: 150,  price: 'R$ 65',  priceCents: 6500,  priceId: 'price_1UCkVFDEIM6JilOt3KaDK3yJ' },
+  { key: 'topup_350', amount: 350,  price: 'R$ 145', priceCents: 14500, priceId: 'price_1UCkVGDEIM6JilOtOLhhSl2M', highlight: true },
+  { key: 'topup_700', amount: 700,  price: 'R$ 290', priceCents: 29000, priceId: 'price_1UCkVHDEIM6JilOtfu4Qp93n' },
 ]
 
 // Pacotes extras de qualificações por IA (one-time). Saldo nunca expira (migration 162).
 const aiTopups: { key: string; amount: number; price: string; priceCents: number; priceId: string; highlight?: boolean }[] = [
-  { key: 'ai_100',  amount: 100,  price: 'R$ 29',  priceCents: 2900,  priceId: 'price_1TgFLqDEIM6JilOtaxTDQUPl' },
-  { key: 'ai_500',  amount: 500,  price: 'R$ 99',  priceCents: 9900,  priceId: 'price_1TgFNsDEIM6JilOtPHB3he2c', highlight: true },
-  { key: 'ai_2k',  amount: 2000, price: 'R$ 279', priceCents: 27900, priceId: 'price_1TgFOnDEIM6JilOtz6PglWod' },
+  { key: 'ai_100',  amount: 100,  price: 'R$ 35',  priceCents: 3500,  priceId: 'price_1UCkVIDEIM6JilOtPlmbiAfd' },
+  { key: 'ai_500',  amount: 500,  price: 'R$ 119', priceCents: 11900, priceId: 'price_1UCkVIDEIM6JilOtgx8WPYKh', highlight: true },
+  { key: 'ai_2k',  amount: 2000, price: 'R$ 329', priceCents: 32900, priceId: 'price_1UCkVJDEIM6JilOtPF1RtX0F' },
 ]
 
 // Pacotes extras de disparo de campanha WhatsApp (one-time). Saldo nunca
@@ -105,17 +105,17 @@ const plans: Plan[] = [
   {
     key: 'basico',
     name: 'Básico',
-    price: 'R$67',
-    monthly: 67,
-    annualMonthly: 60,
-    annualTotal: 724,
+    price: 'R$87',
+    monthly: 87,
+    annualMonthly: 78,
+    annualTotal: 936,
     period: '/mês',
     description: 'Para começar a prospectar com o essencial',
     icon: Star,
     accentColor: '#6B7280',
     highlight: false,
-    priceId: 'price_1Tl9ZqDEIM6JilOtIjoS0x3j',
-    annualPriceId: 'price_1Tl9ZrDEIM6JilOtrlWNIOUr',
+    priceId: 'price_1UCkVBDEIM6JilOthtlaQWvW',
+    annualPriceId: 'price_1UCkVCDEIM6JilOtXkEUJ60m',
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '200 leads/mês via Google Maps' },
@@ -139,17 +139,17 @@ const plans: Plan[] = [
   {
     key: 'inicial',
     name: 'Starter',
-    price: 'R$147',
-    monthly: 147,
-    annualMonthly: 132,
-    annualTotal: 1588,
+    price: 'R$187',
+    monthly: 187,
+    annualMonthly: 168,
+    annualTotal: 2016,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     icon: Star,
     accentColor: '#008BFE',
     highlight: false,
-    priceId: 'price_1Tl9ZrDEIM6JilOtK8jbYxBG',
-    annualPriceId: 'price_1Tl9ZsDEIM6JilOtprB7mASo',
+    priceId: 'price_1UCkVDDEIM6JilOt2RaOn8EN',
+    annualPriceId: 'price_1UCkVDDEIM6JilOtzPUtTmNr',
     cta: 'Começar agora',
     features: [
       { icon: MapPin, text: '450 leads/mês via Google Maps' },
@@ -179,17 +179,17 @@ const plans: Plan[] = [
   {
     key: 'pro',
     name: 'Pro',
-    price: 'R$347',
-    monthly: 347,
-    annualMonthly: 312,
-    annualTotal: 3748,
+    price: 'R$547',
+    monthly: 547,
+    annualMonthly: 492,
+    annualTotal: 5904,
     period: '/mês',
     description: 'Prospecte no piloto automático — sem anúncios',
     icon: Lightning,
     accentColor: '#09C0E0',
     highlight: true,
-    priceId: 'price_1TcFaDDEIM6JilOtGkTue6md',
-    annualPriceId: 'price_1TcFbvDEIM6JilOt9xDHS7mP',
+    priceId: 'price_1UCkVEDEIM6JilOtBYJqWgcM',
+    annualPriceId: 'price_1UCkVFDEIM6JilOtAq5VhKmL',
     cta: 'Escolher Pro',
     features: [
       { icon: Sparkle, text: '500 créditos de IA por semana (qualificação, gerar mensagem e transcrição compartilham a mesma cota)' },
@@ -801,8 +801,8 @@ export default function BillingPage() {
 
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
   // Precos mensais e anuais 2026
-  const monthlyPriceMap: Record<string, number> = { basico: 67, inicial: 147, pro: 347, business: 0 }
-  const annualPriceMap: Record<string, number> = { basico: 724, inicial: 1588, pro: 3748, business: 0 }
+  const monthlyPriceMap: Record<string, number> = { basico: 87, inicial: 187, pro: 547, business: 0 }
+  const annualPriceMap: Record<string, number> = { basico: 936, inicial: 2016, pro: 5904, business: 0 }
   // Deve ficar em sync com MIN_WINDOW_DAYS em supabase/functions/cancel-subscription/index.ts —
   // achado 6.5 (Ultimate Code Review): sem essa checagem, o modal prometia reembolso proporcional
   // mesmo dentro da carência de 2 dias, em que o backend nunca reembolsa.
@@ -942,9 +942,9 @@ export default function BillingPage() {
     business: 'Business',
   }
   const planPrices: Record<string, string> = {
-    basico: 'R$67',
-    inicial: 'R$147',
-    pro: 'R$347',
+    basico: 'R$87',
+    inicial: 'R$187',
+    pro: 'R$547',
     business: 'Sob consulta',
   }
 
