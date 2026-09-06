@@ -20,11 +20,11 @@ const PLAN_LABELS: Record<string, string> = {
   business: 'Business',
 }
 
-// Precos sincronizados com src/features/billing/Billing.tsx — atualizado em 2026-07-24
+// Precos sincronizados com src/features/billing/Billing.tsx — atualizado em 2026-09-06
 const PLAN_PRICES: Record<string, string> = {
-  basico: 'R$ 67,00',
-  inicial: 'R$ 147,00',
-  pro: 'R$ 347,00',
+  basico: 'R$ 87,00',
+  inicial: 'R$ 187,00',
+  pro: 'R$ 547,00',
   business: 'sob consulta',
 }
 
