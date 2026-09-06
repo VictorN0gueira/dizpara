@@ -768,9 +768,11 @@ Resultado real: as 4 linhas mais recentes (16:47:36-16:47:39) têm `radar_monito
 
 **Files:** nenhum arquivo novo.
 
-- [ ] **Step 1: Parar aqui — pedir confirmação explícita do usuário antes de fazer deploy real do frontend**
+- [x] **Step 1: Parar aqui — pedir confirmação explícita do usuário antes de fazer deploy real do frontend**
 
-- [ ] **Step 2: Confirmar que tudo já foi commitado E pushado antes de disparar o deploy**
+Confirmado via AskUserQuestion: "Sim, fazer deploy e verificar (Recomendado)".
+
+- [x] **Step 2: Confirmar que tudo já foi commitado E pushado antes de disparar o deploy**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -778,20 +780,22 @@ git status --short
 git log --oneline -5
 ```
 
-Esperado: working tree limpo, e os commits das Tasks 1-5 já visíveis no log (CLAUDE.md documenta que o Easypanel builda do GitHub, não do working tree local — deploy sem push serve o build antigo).
+Confirmado ao vivo: working tree limpo, `git rev-list HEAD...origin/main --count` = 0 (nada pendente de push).
 
-- [ ] **Step 3: Disparar o deploy (só após confirmação)**
+- [x] **Step 3: Disparar o deploy (só após confirmação)**
 
 ```bash
 curl -s -X POST "<URL_DO_WEBHOOK_EASYPANEL>"
 ```
 
-(URL real em `Acessos/Easypanel.md`)
+Disparado com sucesso (`200 Deploying...`). Bundle principal mudou de `index-BUSXD5Qp.js` pra `index-YYH0vIL4.js` ~2 min depois (poll a cada 15s).
 
-- [ ] **Step 4: Verificar por CONTEÚDO de chunk, não só hash do bundle principal**
+- [x] **Step 4: Verificar por CONTEÚDO de chunk, não só hash do bundle principal**
 
-Buscar o bundle principal (`https://dizpara.com/`), extrair o nome do chunk `AdminRadar-<hash>.js` de dentro dele (`grep -oE 'AdminRadar-[A-Za-z0-9_-]+\.js'`), buscar esse chunk específico, e confirmar uma STRING LITERAL nova do código (ex.: `"Monitores de todas as orgs"` ou `"Orgs usando Radar"` — nunca um identificador de variável, que a minificação renomeia).
+Chunk real localizado dentro do bundle principal: `AdminRadar-DWb8eg-k.js`. Confirmado ao vivo que contém as strings literais `"Monitores de todas as orgs"` e `"Orgs usando Radar"` (não apenas o hash do arquivo). Também confirmado no chunk `AppLayout-ov9Px5oU.js` (onde o Sidebar é bundlado): strings `"Gestão"`, `"Admin",accent` e `label:"Radar"` presentes — confirma que a reorganização do menu também foi publicada de verdade.
 
-- [ ] **Step 5: Verificação visual final, logado como admin**
+- [x] **Step 5: Verificação visual final, logado como admin**
 
-Login (`santoosvictor447@gmail.com`, credenciais em `Acessos/DizPara.md`) → confirmar que o menu lateral agora mostra 4 grupos roxos colapsáveis ("Admin", "Gestão", "Operação", "Conteúdo") em vez de uma lista única de 7 itens, cada um colapsando/expandindo independentemente (e independentemente dos grupos "Visão Geral"/"Sistema" do usuário comum) → clicar em "Radar" dentro de "Operação" → confirmar que a tela `/admin/radar` carrega os cards de resumo e a tabela paginada com dado real, incluindo o monitor testado na Task 6 aparecendo com custo > R$ 0,00.
+Via Playwright: login como admin → sidebar mostra 8 grupos ao todo — os 4 do usuário comum (Visão Geral, Prospecção, Campanhas, Sistema) e os 4 novos do admin (Admin, Gestão, Operação, Conteúdo), sem colisão de nome — → `/admin/radar` carregou com dado real, incluindo o texto "Monitores de todas as orgs" (header da página) e "teste concorrencia radar" (o monitor testado na Task 6) na tabela.
+
+**Achado durante a verificação (investigado, não é regressão):** a primeira passada do teste visual registrou ~10 erros de console `Failed to load resource: 503`. Investigado com um script à parte que captura `page.on('response')` com URL — uma segunda execução, poucos minutos depois, não reproduziu nenhuma falha (`0` requisições com status >= 400), e checagens diretas confirmaram `dizpara.com` respondendo `200`, `collect-leads` e `run-radar-scans` respondendo `405` (nunca `500`). Conclusão: os 503 foram transitórios — provável janela curta bem no meio do `docker restart dizpara_supabase-functions-1` da Task 6 ou da troca de assets durante a finalização do build do Easypanel — não uma regressão introduzida por este trabalho.
