@@ -150,11 +150,13 @@ Achado: Básico e Starter compartilham o MESMO Product no Stripe (`prod_UXArOGwV
 - Modify: `supabase/functions/change-plan/index.ts` (PRICE_TO_PLAN, linha ~10)
 - Modify: `supabase/functions/stripe-webhook/index.ts` (PRICE_TO_PLAN, linha ~17)
 
-- [ ] **Step 1: Ler o conteúdo atual de `SUBSCRIPTION_PRICES` em `_shared/stripe-prices.ts` (arquivo inteiro) antes de editar**
+- [x] **Step 1: Ler o conteúdo atual de `SUBSCRIPTION_PRICES` em `_shared/stripe-prices.ts` (arquivo inteiro) antes de editar**
 
 Confirmar a estrutura exata (é um `Set<string>` com comentários por versão) antes de adicionar.
 
-- [ ] **Step 2: Adicionar os 6 Price IDs novos de assinatura ao `SUBSCRIPTION_PRICES`, SEM remover nenhum existente**
+- [x] **Step 2: Adicionar os 6 Price IDs novos de assinatura ao `SUBSCRIPTION_PRICES`, SEM remover nenhum existente**
+
+(feito no TOPO do Set em vez do final — mantém a convenção já usada no arquivo de "versão mais nova primeiro"; também atualizados os comentários v5/v3 que viravam retrocompat para dizer isso explicitamente)
 
 Adicionar ao final do `Set`, com comentário indicando a versão nova:
 
@@ -172,7 +174,7 @@ Adicionar ao final do `Set`, com comentário indicando a versão nova:
 
 (substituir `<NOVO_...>` pelos IDs reais obtidos na Task 1, Step 3)
 
-- [ ] **Step 3: Adicionar as mesmas 6 entradas em `PRICE_TO_PLAN` de `change-plan/index.ts`, sem remover nenhuma**
+- [x] **Step 3: Adicionar as mesmas 6 entradas em `PRICE_TO_PLAN` de `change-plan/index.ts`, sem remover nenhuma**
 
 ```ts
 '<NOVO_basico_mensal>': 'basico',
@@ -183,9 +185,13 @@ Adicionar ao final do `Set`, com comentário indicando a versão nova:
 '<NOVO_pro_anual>': 'pro',
 ```
 
-- [ ] **Step 4: Repetir o Step 3 EXATAMENTE em `stripe-webhook/index.ts` (PRICE_TO_PLAN espelhado, sem fonte compartilhada — as duas cópias precisam ficar idênticas)**
+- [x] **Step 4: Repetir o Step 3 EXATAMENTE em `stripe-webhook/index.ts` (PRICE_TO_PLAN espelhado, sem fonte compartilhada — as duas cópias precisam ficar idênticas)**
 
-- [ ] **Step 5: Verificar tipos com `deno check`, comparando contra baseline**
+(também corrigido um comentário desatualizado na linha do Pro v3, que dizia "preço não mudou" — não é mais verdade nesta reprecificação)
+
+- [x] **Step 5: Verificar tipos com `deno check`, comparando contra baseline**
+
+Baseline 0 erros, depois da edição 0 erros — igual.
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para\supabase\functions
@@ -202,7 +208,7 @@ deno check --config deno.json _shared/stripe-prices.ts change-plan/index.ts stri
 
 Esperado: mesmo número de antes.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/stripe-prices.ts supabase/functions/change-plan/index.ts supabase/functions/stripe-webhook/index.ts
