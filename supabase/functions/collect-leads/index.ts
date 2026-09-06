@@ -369,6 +369,7 @@ async function logPlacesApiUsage(
   locationText: string | undefined,
   matchType: MatchType,
   similarityScore: number | null,
+  radarMonitorId: string | null,
 ): Promise<void> {
   try {
     const { error } = await svcClient.from('places_api_usage_log').insert({
@@ -378,6 +379,7 @@ async function logPlacesApiUsage(
       match_type: matchType,
       similarity_score: similarityScore,
       cost_usd: PLACES_TEXT_SEARCH_COST_USD,
+      radar_monitor_id: radarMonitorId,
     })
     if (error) console.warn('[collect-leads] usage log write error:', error.message)
   } catch (e) {
@@ -392,6 +394,7 @@ async function getPlacesWithCache(
   orgId: string,
   // deno-lint-ignore no-explicit-any
   svcClient: any,
+  radarMonitorId: string | null,
 ): Promise<PlaceLookupResult> {
   const hash = await sha256hex(`${queryText.toLowerCase().trim()}|${(locationText ?? '').toLowerCase().trim()}`)
   // Capturado no estágio 3 (se calculado com sucesso) e reaproveitado no
@@ -418,7 +421,7 @@ async function getPlacesWithCache(
   if (cached?.place_data?.length > 0) {
     const ageDays = (Date.now() - new Date(cached.searched_at).getTime()) / 86_400_000
     if (ageDays < CACHE_TTL_DAYS) {
-      await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'exact', null)
+      await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'exact', null, radarMonitorId)
       return { places: cached.place_data as PlaceFull[], fromCache: true, apiCalled: false, apiError: false }
     }
   }
@@ -437,7 +440,7 @@ async function getPlacesWithCache(
     if (trgmErr) throw trgmErr
     const trgmRow = Array.isArray(trgmMatch) ? trgmMatch[0] : trgmMatch
     if (trgmRow?.place_data?.length > 0) {
-      await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'trigram', trgmRow.similarity_score)
+      await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'trigram', trgmRow.similarity_score, radarMonitorId)
       return { places: trgmRow.place_data as PlaceFull[], fromCache: true, apiCalled: false, apiError: false }
     }
   } catch (e) {
@@ -470,7 +473,7 @@ async function getPlacesWithCache(
       if (semErr) throw semErr
       const semRow = Array.isArray(semMatch) ? semMatch[0] : semMatch
       if (semRow?.place_data?.length > 0 && isEmbeddingMatchAcceptable(semRow.similarity_score)) {
-        await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'embedding', semRow.similarity_score)
+        await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'embedding', semRow.similarity_score, radarMonitorId)
         return { places: semRow.place_data as PlaceFull[], fromCache: true, apiCalled: false, apiError: false }
       }
     } catch (e) {
@@ -537,7 +540,7 @@ async function getPlacesWithCache(
     if (cacheWriteErr) console.warn('[collect-leads] cache write error:', cacheWriteErr.message)
   }
 
-  await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'miss', null)
+  await logPlacesApiUsage(svcClient, orgId, queryText, locationText, 'miss', null, radarMonitorId)
   return { places, fromCache: false, apiCalled: true, apiError: hadPersistentError }
 }
 
@@ -1046,6 +1049,7 @@ Deno.serve(async (req) => {
       const lookup = await getPlacesWithCache(
         entry.searchQ, entry.queryText, entry.locText,
         profile.org_id, serviceClient,
+        body.radar_monitor_id ?? null,
       )
 
       lookup.fromCache ? cacheHitsUsed++ : apiCallsUsed++
