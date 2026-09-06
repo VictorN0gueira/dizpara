@@ -254,10 +254,10 @@ const features = [
 const plans = [
   {
     name: 'Básico',
-    price: 'R$67',
-    monthly: 67,
-    annualMonthly: 60,
-    annualTotal: 724,
+    price: 'R$87',
+    monthly: 87,
+    annualMonthly: 78,
+    annualTotal: 936,
     period: '/mês',
     description: 'Para começar a prospectar com o essencial',
     highlight: false,
@@ -286,10 +286,10 @@ const plans = [
   },
   {
     name: 'Starter',
-    price: 'R$147',
-    monthly: 147,
-    annualMonthly: 132,
-    annualTotal: 1588,
+    price: 'R$187',
+    monthly: 187,
+    annualMonthly: 168,
+    annualTotal: 2016,
     period: '/mês',
     description: 'Para quem está começando a prospectar',
     highlight: false,
@@ -322,10 +322,10 @@ const plans = [
   },
   {
     name: 'Pro',
-    price: 'R$347',
-    monthly: 347,
-    annualMonthly: 312,
-    annualTotal: 3748,
+    price: 'R$547',
+    monthly: 547,
+    annualMonthly: 492,
+    annualTotal: 5904,
     period: '/mês',
     description: 'Prospecte no piloto automático — sem anúncios',
     highlight: true,
@@ -1312,13 +1312,13 @@ export default function LandingPage() {
               <div className="flex-1 text-center sm:text-left">
                 <p className="text-sm font-bold text-foreground mb-0.5">Acabou seus leads no meio do mês?</p>
                 <p className="text-xs text-muted-foreground">
-                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 55</strong>. Disponível nos planos Básico, Starter e Pro.
+                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 65</strong>. Disponível nos planos Básico, Starter e Pro.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 justify-center">
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-border">150 leads · R$ 55</span>
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-brand-cyan/40">350 leads · R$ 125</span>
-                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-border">700 leads · R$ 240</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-border">150 leads · R$ 65</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-brand-cyan/40">350 leads · R$ 145</span>
+                <span className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-card border border-border">700 leads · R$ 290</span>
               </div>
             </div>
           </div>
