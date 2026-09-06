@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { CircleNotch, Warning, MagnifyingGlass } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { formatBRL } from '@/shared/lib/currency'
@@ -51,9 +51,11 @@ function formatShortDate(isoDate: string): string {
 // limitadas a ~16px (spec "≤24px, nunca preencher o slot") e rótulos de data
 // nas pontas pra dar contexto temporal sem poluir com um valor por barra.
 function DailyTrendChart({ trend }: { trend: DailyTrendRow[] }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const maxDailyCalls = Math.max(1, ...trend.map(d => d.real_calls + d.cache_hits))
   const firstDate = trend[0]?.date
   const lastDate = trend[trend.length - 1]?.date
+  const hovered = hoveredIdx !== null ? trend[hoveredIdx] : null
 
   return (
     <div className="bg-card border rounded-2xl p-3">
@@ -70,23 +72,39 @@ function DailyTrendChart({ trend }: { trend: DailyTrendRow[] }) {
           </span>
         </div>
       </div>
-      <div className="flex items-end gap-1 h-24">
-        {trend.map(d => (
+      <div className="relative">
+        {hovered && (
           <div
-            key={d.date}
-            className="flex-1 max-w-[16px] mx-auto h-full flex flex-col justify-end gap-0.5"
-            title={`${formatShortDate(d.date)}: ${d.real_calls} reais, ${d.cache_hits} cache`}
+            className="absolute -top-1 -translate-x-1/2 -translate-y-full z-10 pointer-events-none whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1.5 text-[11px] shadow-lg"
+            style={{ left: `${((hoveredIdx! + 0.5) / trend.length) * 100}%` }}
           >
-            <div
-              className="bg-blue-600 dark:bg-blue-500 rounded-t-sm"
-              style={{ height: `${(d.real_calls / maxDailyCalls) * 100}%` }}
-            />
-            <div
-              className="bg-green-600 rounded-t-sm"
-              style={{ height: `${(d.cache_hits / maxDailyCalls) * 100}%` }}
-            />
+            <p className="font-medium text-muted-foreground">{formatShortDate(hovered.date)}</p>
+            <p className="font-bold text-foreground">
+              <span className="text-blue-600 dark:text-blue-500">{hovered.real_calls} reais</span>
+              {' · '}
+              <span className="text-green-600">{hovered.cache_hits} cache</span>
+            </p>
           </div>
-        ))}
+        )}
+        <div className="flex items-end gap-1 h-24">
+          {trend.map((d, i) => (
+            <div
+              key={d.date}
+              className="flex-1 max-w-[16px] mx-auto h-full flex flex-col justify-end gap-0.5 cursor-default"
+              onMouseEnter={() => setHoveredIdx(i)}
+              onMouseLeave={() => setHoveredIdx(null)}
+            >
+              <div
+                className={`bg-blue-600 dark:bg-blue-500 rounded-t-sm transition-opacity ${hoveredIdx !== null && hoveredIdx !== i ? 'opacity-40' : ''}`}
+                style={{ height: `${(d.real_calls / maxDailyCalls) * 100}%` }}
+              />
+              <div
+                className={`bg-green-600 rounded-t-sm transition-opacity ${hoveredIdx !== null && hoveredIdx !== i ? 'opacity-40' : ''}`}
+                style={{ height: `${(d.cache_hits / maxDailyCalls) * 100}%` }}
+              />
+            </div>
+          ))}
+        </div>
       </div>
       {firstDate && lastDate && (
         <div className="flex items-center justify-between text-[11px] text-muted-foreground/70 mt-1">

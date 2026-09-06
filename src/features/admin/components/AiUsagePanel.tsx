@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { CircleNotch, Warning } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { formatBRL } from '@/shared/lib/currency'
@@ -48,28 +48,42 @@ function formatUsdSmall(usd: number): string {
 }
 
 function DailyCostChart({ trend }: { trend: DailyTrendRow[] }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const maxDailyCost = Math.max(0.0001, ...trend.map(d => d.cost_usd))
   const firstDate = trend[0]?.date
   const lastDate = trend[trend.length - 1]?.date
   const formatShortDate = (isoDate: string) =>
     new Date(`${isoDate}T00:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  const hovered = hoveredIdx !== null ? trend[hoveredIdx] : null
 
   return (
     <div className="bg-card border rounded-2xl p-3">
       <p className="text-xs text-muted-foreground mb-2">Custo diário (últimos 30 dias)</p>
-      <div className="flex items-end gap-1 h-24">
-        {trend.map(d => (
+      <div className="relative">
+        {hovered && (
           <div
-            key={d.date}
-            className="flex-1 max-w-[16px] mx-auto h-full flex flex-col justify-end"
-            title={`${formatShortDate(d.date)}: ${formatUsdSmall(d.cost_usd)}`}
+            className="absolute -top-1 -translate-x-1/2 -translate-y-full z-10 pointer-events-none whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1.5 text-[11px] shadow-lg"
+            style={{ left: `${((hoveredIdx! + 0.5) / trend.length) * 100}%` }}
           >
-            <div
-              className="bg-fuchsia-600 dark:bg-fuchsia-500 rounded-t-sm"
-              style={{ height: `${(d.cost_usd / maxDailyCost) * 100}%` }}
-            />
+            <p className="font-medium text-muted-foreground">{formatShortDate(hovered.date)}</p>
+            <p className="font-bold text-foreground">{formatUsdSmall(hovered.cost_usd)}</p>
           </div>
-        ))}
+        )}
+        <div className="flex items-end gap-1 h-24">
+          {trend.map((d, i) => (
+            <div
+              key={d.date}
+              className="flex-1 max-w-[16px] mx-auto h-full flex flex-col justify-end cursor-default"
+              onMouseEnter={() => setHoveredIdx(i)}
+              onMouseLeave={() => setHoveredIdx(null)}
+            >
+              <div
+                className={`bg-fuchsia-600 dark:bg-fuchsia-500 rounded-t-sm transition-opacity ${hoveredIdx !== null && hoveredIdx !== i ? 'opacity-40' : ''}`}
+                style={{ height: `${(d.cost_usd / maxDailyCost) * 100}%` }}
+              />
+            </div>
+          ))}
+        </div>
       </div>
       {firstDate && lastDate && (
         <div className="flex items-center justify-between text-[11px] text-muted-foreground/70 mt-1">
