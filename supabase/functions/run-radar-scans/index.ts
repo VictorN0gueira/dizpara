@@ -81,8 +81,12 @@ function previewScore(lead: ScannedLead): number {
 
 // Poucos monitores por chamada para não estourar o timeout da Edge Function.
 // Cada monitor só fica "due" conforme seu scan_interval_days, então o cron pode
-// rodar com frequência e ir drenando a fila aos poucos.
-const MAX_BATCH = 3
+// rodar com frequência e ir drenando a fila aos poucos. Subiu de 3 pra 5 na
+// migration 494 (cron também passou de */30 pra */5) — throughput real vem
+// da frequência 6x maior, não de processar muito mais por execução (isso
+// mantém cada execução curta e previsível). O limiar de alerta de backlog
+// (BACKLOG_ALERT_THRESHOLD, abaixo) escala automaticamente com este valor.
+const MAX_BATCH = 5
 
 // Fase 14 da auditoria (achado 14.9): quando um monitor pausa por
 // assinatura irregular ou cota esgotada, reagenda em 24h em vez do
@@ -597,14 +601,23 @@ Deno.serve(async (req: Request) => {
       .eq('scanning', true)
       .or(`last_scan_at.lt.${orphanCutoff},last_scan_at.is.null`)
 
-    const { data: due } = await supabase
-      .from('radar_monitors')
-      .select(MONITOR_SELECT)
-      .eq('active', true)
-      .eq('scanning', false)
-      .lte('next_scan_at', nowIso)
-      .order('next_scan_at', { ascending: true })
-      .limit(MAX_BATCH)
+    // Migration 494: radar_due_monitors_fair() faz o mesmo filtro (active,
+    // !scanning, next_scan_at vencido) mas em rodízio por org (mesmo padrão
+    // de claim_pending_flow_runs) — uma org com muitos monitores atrasados
+    // não trava mais as de outras orgs. É só-de-leitura (não muda nenhuma
+    // linha); a lógica de claim atômico em processMonitor() continua igual.
+    const { data: fairIds } = await supabase.rpc('radar_due_monitors_fair', { p_limit: MAX_BATCH })
+    const orderedIds = (fairIds ?? []).map((r: { id: string }) => r.id)
+    let due: RadarMonitor[] = []
+    if (orderedIds.length > 0) {
+      const { data: dueRows } = await supabase
+        .from('radar_monitors')
+        .select(MONITOR_SELECT)
+        .in('id', orderedIds)
+      // .in() não garante a ordem — reordena pela ordem justa que a RPC já calculou.
+      const byId = new Map((dueRows ?? []).map((m: RadarMonitor) => [m.id, m]))
+      due = orderedIds.map((id: string) => byId.get(id)).filter(Boolean) as RadarMonitor[]
+    }
 
     if (!due?.length) {
       return new Response(JSON.stringify({ processed: 0 }), {
@@ -632,8 +645,21 @@ Deno.serve(async (req: Request) => {
       })
     }
 
+    // Proteção nova (pedida explicitamente): com MAX_BATCH=5 e combos que
+    // podem esperar até 90s cada na fila do Google, o pior caso teórico de
+    // um lote poderia se aproximar do timeout da Edge Function. Corta o
+    // lote no meio se estiver demorando demais — o monitor não processado
+    // NUNCA foi reivindicado (scanning continua false), então ele aparece
+    // de novo na próxima consulta de radar_due_monitors_fair(), 5 min
+    // depois (não 30 como antes da migration 494).
+    const TIME_BUDGET_MS = 100_000
+    const batchStartedAt = Date.now()
     const results: ScanResult[] = []
-    for (const m of due as RadarMonitor[]) {
+    for (const m of due) {
+      if (Date.now() - batchStartedAt > TIME_BUDGET_MS) {
+        console.log(`[run-radar-scans] orçamento de tempo esgotado (${TIME_BUDGET_MS}ms) — parando lote em ${results.length}/${due.length}, restante fica pro próximo tick`)
+        break
+      }
       results.push(await processMonitor(supabase, m))
     }
 
