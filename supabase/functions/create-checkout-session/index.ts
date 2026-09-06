@@ -13,22 +13,23 @@ import { logError } from '../_shared/log-error.ts'
 //
 // TOPUP_PRICES (abaixo) permanece local — é exclusivo do checkout.
 
-// Top-ups v1/v2 removidos desta allowlist em 2026-07-24 — não vendidos mais
-// (sem botão na UI), e continuavam aceitando checkout novo com preço muito
-// abaixo do pretendido. TOPUP_PRICE_TO_LEADS em stripe-webhook/index.ts
-// mantém as entradas v1/v2 pra resolver webhooks de compras já concluídas.
+// Top-ups anteriores (150/350/700 leads R$55/125/240) aposentados em 2026-09-06 —
+// substituídos pelos valores novos abaixo. TOPUP_PRICE_TO_LEADS em stripe-webhook/index.ts
+// mantém as entradas antigas pra resolver webhooks de compras já concluídas ou em trânsito
+// (mesmo padrão usado pra aposentar os top-ups v1/v2 em 2026-07-24).
 const TOPUP_PRICES = new Set<string>([
-  'price_1TfMqtDEIM6JilOtOvCzhNP6', // 150 leads R$55
-  'price_1TfMqtDEIM6JilOtMRSOWeDc', // 350 leads R$125
-  'price_1TfMquDEIM6JilOtk0w9KTD5', // 700 leads R$240
+  'price_1UCkVFDEIM6JilOt3KaDK3yJ', // 150 leads R$65
+  'price_1UCkVGDEIM6JilOtOLhhSl2M', // 350 leads R$145
+  'price_1UCkVHDEIM6JilOtfu4Qp93n', // 700 leads R$290
 ])
 
 // Pacotes extras de qualificações por IA. Separados de TOPUP_PRICES para prevenir
 // que o price de IA seja usado no fluxo de leads e vice-versa.
+// Valores anteriores (R$29/99/279) aposentados em 2026-09-06 — mesma lógica acima.
 const AI_TOPUP_PRICES = new Set<string>([
-  'price_1TgFLqDEIM6JilOtaxTDQUPl', // 100 qualificações IA R$29
-  'price_1TgFNsDEIM6JilOtPHB3he2c', // 500 qualificações IA R$99
-  'price_1TgFOnDEIM6JilOtz6PglWod', // 2.000 qualificações IA R$279
+  'price_1UCkVIDEIM6JilOtPlmbiAfd', // 100 qualificações IA R$35
+  'price_1UCkVIDEIM6JilOtgx8WPYKh', // 500 qualificações IA R$119
+  'price_1UCkVJDEIM6JilOtPF1RtX0F', // 2.000 qualificações IA R$329
 ])
 
 // Pacotes extras de disparos de campanha WhatsApp (nunca expiram, mesmo padrão

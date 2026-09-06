@@ -63,9 +63,14 @@ const PRICE_TO_PLAN: Record<string, string> = {
 // para a quantidade de leads que o cliente recebe quando o pagamento
 // for confirmado. Valores precisam coincidir com src/features/billing/Billing.tsx.
 const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
-  // Top-ups v3 (preço R$55/125/240 inalterado — quantidade reajustada em
-  // 2026-07-24 pra nenhum pacote ficar mais barato por lead que o plano
-  // Básico, R$0,335/lead. Manter em sync com leadTopups em src/features/billing/Billing.tsx)
+  // Top-ups v4 (R$65/145/290 — reprecificados em 2026-09-06). Manter em sync
+  // com leadTopups em src/features/billing/Billing.tsx.
+  'price_1UCkVFDEIM6JilOt3KaDK3yJ': 150,    // R$65 / 150 leads
+  'price_1UCkVGDEIM6JilOtOLhhSl2M': 350,    // R$145 / 350 leads
+  'price_1UCkVHDEIM6JilOtfu4Qp93n': 700,    // R$290 / 700 leads
+  // Top-ups v3 (R$55/125/240) — retrocompat, retirados de venda em
+  // create-checkout-session (TOPUP_PRICES), mantidos aqui pra resolver
+  // webhooks de compras já concluídas ou em trânsito no momento do deploy.
   'price_1TfMqtDEIM6JilOtOvCzhNP6': 150,    // R$55 / 150 leads (era 200)
   'price_1TfMqtDEIM6JilOtMRSOWeDc': 350,    // R$125 / 350 leads (era 500)
   'price_1TfMquDEIM6JilOtk0w9KTD5': 700,    // R$240 / 700 leads (era 1.000)
@@ -85,6 +90,12 @@ const TOPUP_PRICE_TO_LEADS: Record<string, number> = {
 // para a quantidade de qualificações creditadas quando o pagamento for confirmado.
 // Valores precisam coincidir com src/features/billing/Billing.tsx (aiTopups).
 const AI_TOPUP_PRICE_TO_QUALIFICATIONS: Record<string, number> = {
+  'price_1UCkVIDEIM6JilOtPlmbiAfd': 100,    // R$35 / 100 qualificações
+  'price_1UCkVIDEIM6JilOtgx8WPYKh': 500,    // R$119 / 500 qualificações
+  'price_1UCkVJDEIM6JilOtPF1RtX0F': 2000,   // R$329 / 2.000 qualificações
+  // Preço anterior (R$29/99/279) — retrocompat, retirados de venda em
+  // create-checkout-session (AI_TOPUP_PRICES), mantidos aqui pra resolver
+  // webhooks de compras já concluídas ou em trânsito no momento do deploy.
   'price_1TgFLqDEIM6JilOtaxTDQUPl': 100,    // R$29 / 100 qualificações
   'price_1TgFNsDEIM6JilOtPHB3he2c': 500,    // R$99 / 500 qualificações
   'price_1TgFOnDEIM6JilOtz6PglWod': 2000,   // R$279 / 2.000 qualificações
