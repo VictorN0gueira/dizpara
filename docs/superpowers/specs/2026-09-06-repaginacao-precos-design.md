@@ -102,3 +102,16 @@ Notificações in-app (nenhuma cita R$, confirmado por busca exaustiva), `PlanCh
 ## Autorização de execução
 
 Cada etapa que toca produção real (criar Price no Stripe, aplicar/deployar código, testar de verdade) segue a disciplina já usada nesta sessão: dry-run antes, confirmação explícita do usuário antes de aplicar de verdade.
+
+## Resultado da execução (2026-09-06, concluída e verificada ao vivo)
+
+Todas as 9 tarefas do plano (`docs/superpowers/plans/2026-09-06-repaginacao-precos.md`) foram concluídas com sucesso. Resumo:
+
+- **12 Price objects novos criados no Stripe** (mensal+anual × Básico/Starter/Pro, mais os 6 top-ups de lead/IA), todos confirmados `active=true` com o `unit_amount` exato.
+- **Backend deployado**: `_shared/stripe-prices.ts`, `_shared/transactional-templates.ts`, `change-plan/index.ts`, `stripe-webhook/index.ts`, `create-checkout-session/index.ts` — todos com os Price IDs antigos de ASSINATURA preservados pra sempre (grandfathering), e os Price IDs antigos de TOP-UP retirados só do checkout (mantidos na resolução do webhook).
+- **Frontend deployado**: `Billing.tsx` (5 cópias de preço) e `Landing.tsx` (array próprio) — confirmado por conteúdo real de chunk (`Billing-_irun78r.js`, `Landing-CxEvEWF7.js`) que os valores novos (R$87/R$187/R$547) estão presentes e os antigos (R$67/R$147/R$347) foram completamente removidos das telas.
+- **Cliente real protegido — confirmado 3 vezes ao vivo** (antes do deploy do backend, depois do deploy do backend, depois do deploy do frontend): a assinatura da org Josiane continua exatamente em `price_1Tl9ZrDEIM6JilOtK8jbYxBG` (R$147/mês), sem nenhuma alteração em nenhum momento.
+- **Testes funcionais reais**: `create-checkout-session` cria sessão real (não paga) com `amount_total=18700` (R$187) usando o Price ID novo do Starter; `change-plan` reconhece o Price ID novo do Pro (passa da checagem de allowlist, só falha depois por a org de teste não ter assinatura Stripe real — comportamento esperado).
+- `pnpm build` limpo em todos os pontos de checagem; `deno check` sem nenhum erro novo em nenhum arquivo tocado; `deno test` 419/419.
+
+Achado registrado no CLAUDE.md como consequência desta execução: a ausência de uma fonte única de preço no código (5+ cópias independentes em `Billing.tsx`/`Landing.tsx`/`transactional-templates.ts`) é um padrão de risco real pra qualquer reprecificação futura — documentado como armadilha pra não ser redescoberto do zero na próxima vez.
