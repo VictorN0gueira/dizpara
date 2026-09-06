@@ -1508,10 +1508,20 @@ async function executeLeadOperation(
   } else if (operation === 'update_score') {
     const op = String(payload.operation ?? 'set')
     const val = Number(payload.value ?? 0)
-    const current = lead.lead_score ?? 0
-    const raw = op === 'set' ? val : op === 'increment' ? current + val : current - val
-    const newScore = Math.max(0, Math.min(100, raw))
-    await supabase.from('leads').update({ lead_score: newScore }).eq('id', lead.id).eq('org_id', lead.org_id)
+    // trigger-processor já corrigiu esse mesmo lost-update (leitura de
+    // lead_score em memória + cálculo em JS + UPDATE separado — dois
+    // engines de automação tocando o score do mesmo lead quase ao mesmo
+    // tempo partiam de leituras independentes e o último UPDATE vencia,
+    // perdendo o outro incremento) via a RPC atômica update_lead_score_atomic
+    // (migration 478), mas o flow-processor ainda fazia a versão antiga.
+    // Reusa a mesma RPC em vez de duplicar a lógica de cálculo.
+    const { error: scoreErr } = await supabase.rpc('update_lead_score_atomic', {
+      p_lead_id: lead.id,
+      p_org_id: lead.org_id,
+      p_operation: op,
+      p_delta: val,
+    })
+    if (scoreErr) console.error(`[executeLeadOperation] erro ao atualizar score do lead ${lead.id}:`, scoreErr.message)
   } else if (operation === 'add_note') {
     // BUG-1 FIX: a tabela lead_notes não existe; notas ficam em leads.notes (coluna text)
     const note = String(payload.note ?? '').trim()
