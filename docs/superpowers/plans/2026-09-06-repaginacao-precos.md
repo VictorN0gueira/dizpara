@@ -418,7 +418,7 @@ git commit -m "feat(landing): atualiza precos de planos e topups na landing page
 **Files:**
 - Modify: `supabase/functions/_shared/transactional-templates.ts` (linha ~24)
 
-- [ ] **Step 1: Atualizar `PLAN_PRICES`**
+- [x] **Step 1: Atualizar `PLAN_PRICES`**
 
 ```ts
 const PLAN_PRICES: Record<string, string> = {
@@ -431,9 +431,11 @@ const PLAN_PRICES: Record<string, string> = {
 
 `PLAN_LEADS`/`PLAN_FLOW_LIMITS`/`PLAN_WHATSAPP_LIMITS`/`PLAN_WHATSAPP_CAMPAIGNS`/`PLAN_STORAGE_CAP` (linhas 31-72) **não mudam** — cotas continuam as mesmas.
 
-- [ ] **Step 2: `deno check` comparando baseline neste arquivo**
+- [x] **Step 2: `deno check` comparando baseline neste arquivo**
 
-- [ ] **Step 3: Commit**
+Baseline 0, depois 0 — igual.
+
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/functions/_shared/transactional-templates.ts
@@ -444,16 +446,16 @@ git commit -m "feat(billing): atualiza preco nos templates de e-mail transaciona
 
 ### Task 7: Rodar a suíte de testes Deno completa antes do deploy
 
-- [ ] **Step 1**
+- [x] **Step 1**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions
 ```
 
-Esperado: `419 passed | 0 failed` (mesmo total já visto nesta sessão — nenhum teste novo foi adicionado, só constantes mudaram).
+Esperado: `419 passed | 0 failed` (mesmo total já visto nesta sessão — nenhum teste novo foi adicionado, só constantes mudaram). Confirmado.
 
-- [ ] **Step 2: Push de tudo que já foi commitado (Tasks 2-6)**
+- [x] **Step 2: Push de tudo que já foi commitado (Tasks 2-6)**
 
 ```bash
 git push origin main
