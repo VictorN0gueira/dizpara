@@ -13,10 +13,19 @@
 // Mantido em sync com PRICE_TO_PLAN (stripe-webhook) e plans (src/features/billing/Billing.tsx).
 // ─────────────────────────────────────────────────────────────────────────────
 export const SUBSCRIPTION_PRICES = new Set<string>([
-  // Básico 2026 v5 (R$67 mensal / R$724 anual)
+  // Básico 2026 v6 (R$87 mensal / R$936 anual)
+  'price_1UCkVBDEIM6JilOthtlaQWvW', // Básico mensal R$87
+  'price_1UCkVCDEIM6JilOtXkEUJ60m', // Básico anual R$936
+  // Starter 2026 v6 (R$187 mensal / R$2016 anual)
+  'price_1UCkVDDEIM6JilOt2RaOn8EN', // Starter mensal R$187
+  'price_1UCkVDDEIM6JilOtzPUtTmNr', // Starter anual R$2016
+  // Pro 2026 v4 (R$547 mensal / R$5904 anual)
+  'price_1UCkVEDEIM6JilOtBYJqWgcM', // Pro mensal R$547
+  'price_1UCkVFDEIM6JilOtAq5VhKmL', // Pro anual R$5904
+  // Básico 2026 v5 (R$67 mensal / R$724 anual) — retrocompat assinantes existentes
   'price_1Tl9ZqDEIM6JilOtIjoS0x3j', // Básico mensal R$67
   'price_1Tl9ZrDEIM6JilOtrlWNIOUr', // Básico anual R$724
-  // Starter 2026 v5 (R$147 mensal / R$1588 anual)
+  // Starter 2026 v5 (R$147 mensal / R$1588 anual) — retrocompat assinantes existentes
   'price_1Tl9ZrDEIM6JilOtK8jbYxBG', // Starter mensal R$147
   'price_1Tl9ZsDEIM6JilOtprB7mASo', // Starter anual R$1588
   // Básico 2026 v4 (R$55 mensal / R$594 anual) — retrocompat assinantes existentes
@@ -31,7 +40,7 @@ export const SUBSCRIPTION_PRICES = new Set<string>([
   // Starter 2026 v3 (R$120 mensal / R$1296 anual) — retrocompat
   'price_1TcFXuDEIM6JilOtl6mUUtJx', // Starter mensal R$120
   'price_1TcFbuDEIM6JilOt1wbpjZvm', // Starter anual R$1296
-  // Pro 2026 v3 (R$347 mensal / R$3748 anual)
+  // Pro 2026 v3 (R$347 mensal / R$3748 anual) — retrocompat assinantes existentes
   'price_1TcFaDDEIM6JilOtGkTue6md', // Pro mensal R$347
   'price_1TcFbvDEIM6JilOt9xDHS7mP', // Pro anual R$3748
   // Prices 2026 v2 — retrocompat

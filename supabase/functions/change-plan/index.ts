@@ -8,6 +8,12 @@ import { hasPermission } from '../_shared/permissions.ts'
 
 // Mantido em sync com PRICE_TO_PLAN em stripe-webhook/index.ts
 const PRICE_TO_PLAN: Record<string, string> = {
+  'price_1UCkVBDEIM6JilOthtlaQWvW': 'basico', // Básico mensal R$87 (v6)
+  'price_1UCkVCDEIM6JilOtXkEUJ60m': 'basico', // Básico anual R$936 (v6)
+  'price_1UCkVDDEIM6JilOt2RaOn8EN': 'inicial', // Starter mensal R$187 (v6)
+  'price_1UCkVDDEIM6JilOtzPUtTmNr': 'inicial', // Starter anual R$2016 (v6)
+  'price_1UCkVEDEIM6JilOtBYJqWgcM': 'pro', // Pro mensal R$547 (v4)
+  'price_1UCkVFDEIM6JilOtAq5VhKmL': 'pro', // Pro anual R$5904 (v4)
   'price_1Tl9ZqDEIM6JilOtIjoS0x3j': 'basico',
   'price_1Tl9ZrDEIM6JilOtrlWNIOUr': 'basico',
   'price_1Tl9ZrDEIM6JilOtK8jbYxBG': 'inicial',
