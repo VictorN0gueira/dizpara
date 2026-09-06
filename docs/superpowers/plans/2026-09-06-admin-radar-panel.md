@@ -553,7 +553,7 @@ git commit -m "feat(admin): pagina /admin/radar com resumo e tabela paginada de 
 **Files:**
 - Modify: `src/app/App.tsx`
 
-- [ ] **Step 1: Adicionar o lazy import**
+- [x] **Step 1: Adicionar o lazy import**
 
 Encontrar a linha (por volta de 175):
 
@@ -567,7 +567,7 @@ Adicionar logo abaixo:
 const AdminRadarPage     = lazy(() => import('@/features/admin/AdminRadar'))
 ```
 
-- [ ] **Step 2: Adicionar a rota**
+- [x] **Step 2: Adicionar a rota**
 
 Encontrar a linha (por volta de 308):
 
@@ -581,7 +581,7 @@ Adicionar logo abaixo:
           <Route path="/admin/radar" element={<Suspense fallback={<PageLoadingFallback />}><RequireAdmin><AdminRadarPage /></RequireAdmin></Suspense>} />
 ```
 
-- [ ] **Step 3: Build limpo**
+- [x] **Step 3: Build limpo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -590,7 +590,7 @@ pnpm build
 
 Esperado: 0 erros de tipo.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/app/App.tsx
