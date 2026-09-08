@@ -333,6 +333,19 @@ function writePage(relPath, html) {
 
 async function main() {
   const baseHtml = readFileSync(join(DIST, 'index.html'), 'utf-8')
+
+  // App shell: cópia do HTML pristino (ANTES de qualquer meta-tag swap ou
+  // injeção de conteúdo pré-renderizado) — usada pelo nginx como fallback
+  // de SPA (qualquer rota client-side sem arquivo físico, ex. /dashboard,
+  // /leads) em vez de dist/index.html. Precisa ser um arquivo SEPARADO:
+  // depois que a pré-renderização de conteúdo (mais abaixo) injeta o HTML
+  // real da Landing dentro de dist/index.html, servir esse MESMO arquivo
+  // como fallback genérico fazia QUALQUER rota autenticada mostrar a
+  // Landing por um instante até o React montar por cima — bug real achado
+  // em produção logo depois da pré-renderização de SEO entrar no ar
+  // (2026-09-08, relatado pelo usuário: "recarrega e aparece a landing").
+  writeFileSync(join(DIST, 'app-shell.html'), baseHtml)
+
   const blogPosts = await fetchPublishedPosts()
 
   // dist/blog/ já existe fisicamente por causa dos snapshots de post logo
