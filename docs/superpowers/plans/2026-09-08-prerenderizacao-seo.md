@@ -258,7 +258,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 **Files:**
 - Modify: `Dockerfile`
 
-- [ ] **Step 1: Trocar a imagem base do estágio de build**
+- [x] **Step 1: Trocar a imagem base do estágio de build**
 
 Trocar:
 ```dockerfile
@@ -269,7 +269,7 @@ por:
 FROM node:22-bookworm-slim AS builder
 ```
 
-- [ ] **Step 2: Adicionar a instalação do Chromium logo após o `pnpm install`**
+- [x] **Step 2: Adicionar a instalação do Chromium logo após o `pnpm install`**
 
 Trocar:
 ```dockerfile
@@ -287,11 +287,13 @@ RUN npx playwright install --with-deps chromium
 COPY . .
 ```
 
-- [ ] **Step 3: Confirmar que o estágio final NÃO mudou**
+- [x] **Step 3: Confirmar que o estágio final NÃO mudou**
 
 Ler o restante do `Dockerfile` (linhas do `# ---- Serve stage ----` em diante) e confirmar que continua exatamente `FROM nginx:alpine` — nenhuma mudança ali.
 
-- [ ] **Step 4: Build local da imagem Docker completa, pra validar antes do deploy real**
+Confirmado: `# ---- Serve stage ----` continua `FROM nginx:alpine`, sem alteração nenhuma.
+
+- [x] **Step 4: Build local da imagem Docker completa, pra validar antes do deploy real**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -300,7 +302,9 @@ docker build -t dizpara-test-prerender --build-arg VITE_SUPABASE_URL=https://api
 
 Esperado: build completa sem erro, com a mesma linha de log `[generate-seo] pré-renderização de conteúdo: N/N rotas com sucesso.` aparecendo durante o build. Se isso não rodar Docker localmente (ambiente Windows sem Docker Desktop configurado), pular este step e validar direto no deploy real (Task 4), com atenção redobrada no log do build do Easypanel.
 
-- [ ] **Step 5: Commit**
+**Resultado real**: Docker Desktop instalado mas o daemon não estava rodando neste ambiente (`docker info` falhou: `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`). Seguindo a própria contingência prevista neste step, pulado — validação real fica pra Task 4 (log do build no Easypanel).
+
+- [x] **Step 5: Commit**
 
 ```bash
 git add Dockerfile

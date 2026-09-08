@@ -1,5 +1,8 @@
 # ---- Build stage ----
-FROM node:22-alpine AS builder
+# debian-slim (não alpine) porque o Chromium do Playwright, usado pela
+# pré-renderização de SEO no postbuild (scripts/generate-seo.mjs), depende de
+# glibc — o musl do Alpine não é suportado pelo binário que o Playwright baixa.
+FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 
 # pnpm v9: compatível com Node 22 e sem a política agressiva de bloquear build
@@ -8,6 +11,7 @@ RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
+RUN npx playwright install --with-deps chromium
 
 COPY . .
 
