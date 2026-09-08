@@ -320,9 +320,9 @@ git push origin main
 
 **Files:** nenhum arquivo novo.
 
-- [ ] **Step 1: Parar aqui — pedir confirmação explícita do usuário antes de disparar o deploy real**
+- [x] **Step 1: Parar aqui — pedir confirmação explícita do usuário antes de disparar o deploy real**
 
-- [ ] **Step 2: Confirmar que tudo está commitado e pushado**
+- [x] **Step 2: Confirmar que tudo está commitado e pushado**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -330,7 +330,7 @@ git status --short
 git log --oneline -5
 ```
 
-- [ ] **Step 3: Disparar o deploy (só após confirmação)**
+- [x] **Step 3: Disparar o deploy (só após confirmação)**
 
 ```bash
 curl -s -X POST "<URL_DO_WEBHOOK_EASYPANEL>"
@@ -338,9 +338,15 @@ curl -s -X POST "<URL_DO_WEBHOOK_EASYPANEL>"
 
 **Atenção**: esse build vai demorar bem mais que o normal (baixa o Chromium + roda a pré-renderização de cada rota) — não interpretar demora como falha antes de checar o log de verdade no painel do Easypanel.
 
-- [ ] **Step 4: Acompanhar o log do build no Easypanel, procurando a linha de confirmação**
+- [x] **Step 4: Acompanhar o log do build no Easypanel, procurando a linha de confirmação**
 
 Esperado: `[generate-seo] pré-renderização de conteúdo: N/N rotas com sucesso.` aparece no log do build, sem erro fatal antes disso.
+
+**Terceiro bug real achado — desta vez travando o build de PRODUÇÃO, não só mascarando sucesso:** a linha `16/16 rotas com sucesso` apareceu no log (print screen do usuário confirmou), mas o build INTEIRO ficou travado por 16+ minutos depois disso, sem nenhum container novo subir. Investigação ao vivo via SSH (`ps`, `ss -tlnp`) achou a causa raiz: `previewProcess.kill()` (usado no `finally` de `prerenderAll()`) só manda SIGTERM pro processo de topo retornado por `spawn('npx', ...)` — mas `npx` gera um processo FILHO (`node .../vite.js preview`) que não recebe esse sinal e fica órfão. No servidor (Docker com `--network host`), esse órfão continuou ouvindo na porta 4321 do HOST, e como os streams `stdio: 'pipe'` do processo vivo mantinham o event loop do script `node scripts/generate-seo.mjs` ocupado, o `RUN pnpm build` do Dockerfile nunca retornava — travando o build inteiro pra sempre (não é timeout, é hang permanente). Achado que o MESMO vazamento acontece no Windows local (confirmado via `netstat` achando um `node.exe` de uma execução de teste anterior, minutos depois do build ter "terminado com sucesso") — só que lá o encadeamento de streams se rompe mais cedo e o script em si retorna (por isso nunca foi percebido nos testes locais anteriores).
+
+**Ação tomada:** matados os 2 processos travados na VPS via SSH (`kill -9` no `vite preview` órfão e no `docker buildx` pendurado), com confirmação explícita do usuário antes — confirmado que isso NÃO afetou o site em produção (container antigo continuou saudável, `curl` retornou 200 o tempo todo). Corrigido `scripts/generate-seo.mjs`: `spawn()` agora usa `detached: true` no POSIX (torna o processo retornado líder de um grupo, então o vite/node real herda esse grupo) e a limpeza usa `process.kill(-pid, 'SIGKILL')` (mata o GRUPO inteiro) no POSIX, ou `taskkill /pid <pid> /T /F` (mata a árvore inteira) no Windows — nova função `killPreviewProcessTree()`. Validado: (1) reprodução isolada via SSH do padrão exato `setsid` + `kill -- -PGID` no kernel real do servidor confirmou que mata a árvore inteira; (2) rebuild local (`pnpm build` limpo) com o fix não deixou nenhum processo na porta 4321 depois de terminar (antes deixava).
+
+**Lição pro processo:** um log de sucesso no meio do build NÃO prova que o build vai terminar — só prova que aquela etapa específica passou. "Travando há muito tempo" reportado pelo usuário foi o sinal real de que algo estava errado, mesmo com o log parecendo bom.
 
 - [ ] **Step 5: Verificar por CONTEÚDO real, sem JS (curl), na home e num post de blog**
 

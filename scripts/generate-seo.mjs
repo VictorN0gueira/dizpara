@@ -27,7 +27,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawn } from 'node:child_process'
+import { spawn, execSync } from 'node:child_process'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DIST = join(__dirname, '..', 'dist')
@@ -190,6 +190,28 @@ function routeToFilePath(routePath) {
 // pré-renderização de conteúdo, deixando as páginas com o comportamento já
 // existente (só meta tags trocadas, sem o corpo real). Ver docs/superpowers/
 // specs/2026-09-08-prerenderizacao-seo-design.md pro raciocínio completo.
+function killPreviewProcessTree(previewProcess) {
+  if (!previewProcess || previewProcess.pid == null || previewProcess.killed) return
+  if (process.platform === 'win32') {
+    // /T mata a árvore inteira (não só o PID de topo); /F força. Sem isso, o
+    // processo real do vite (filho de um filho, via cmd/npx) sobrevive.
+    try {
+      execSync(`taskkill /pid ${previewProcess.pid} /T /F`, { stdio: 'ignore' })
+    } catch {
+      // já pode ter saído sozinho — não é fatal.
+    }
+  } else {
+    // PID negativo = sinal pro GRUPO de processos inteiro (só funciona porque
+    // spawn() foi chamado com detached:true, que torna previewProcess.pid o
+    // líder desse grupo).
+    try {
+      process.kill(-previewProcess.pid, 'SIGKILL')
+    } catch {
+      // já pode ter saído sozinho — não é fatal.
+    }
+  }
+}
+
 async function prerenderAll(blogPosts) {
   let chromium
   try {
@@ -205,6 +227,21 @@ async function prerenderAll(blogPosts) {
       cwd: join(__dirname, '..'),
       stdio: 'pipe',
       shell: true, // no Windows, "npx" é um .cmd — sem shell:true, spawn() falha com ENOENT
+      // detached:true no POSIX faz o processo retornado (o "sh -c npx ...") virar
+      // líder de um grupo de processos novo, e o vite/node real que ele spawna por
+      // baixo herda esse mesmo grupo — sem isso, `previewProcess.kill()` mata só o
+      // topo (sh/npx) e o vite preview real (processo neto) fica órfão. Confirmado
+      // ao vivo em produção (Docker/Linux, build com --network host): um
+      // `node .../vite.js preview` ficou 16+ minutos ouvindo na porta 4321 do HOST
+      // depois do log de sucesso, travando o `RUN pnpm build` do Docker
+      // indefinidamente (os streams `stdio: 'pipe'` do filho vivo mantinham o
+      // event loop do script postbuild ocupado, então ele nunca retornava). No
+      // Windows local o script em si RETORNAVA (o encadeamento de pipes se
+      // rompe mais cedo ali), mas o processo órfão vazava do mesmo jeito —
+      // confirmado via `netstat` achando o `vite preview` ainda vivo minutos
+      // depois do build "terminado". `killPreviewProcessTree()` mata a árvore
+      // inteira nos dois SOs, então corrige as duas plataformas de uma vez.
+      detached: process.platform !== 'win32',
     })
     // spawn() reporta falha (ex.: ENOENT) via evento assíncrono, não via exceção
     // síncrona — sem esse listener, um erro aqui sobe como 'Unhandled error event'
@@ -244,7 +281,7 @@ async function prerenderAll(blogPosts) {
   } catch (e) {
     console.warn(`[generate-seo] pré-renderização de conteúdo falhou por completo (${e instanceof Error ? e.message : String(e)}) — build segue normalmente, só meta tags ficam atualizadas.`)
   } finally {
-    previewProcess?.kill()
+    killPreviewProcessTree(previewProcess)
   }
 }
 
