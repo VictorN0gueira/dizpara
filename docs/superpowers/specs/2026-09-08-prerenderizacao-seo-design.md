@@ -48,3 +48,12 @@ O `Dockerfile` builda hoje em `node:22-alpine` (estágio de build). Alpine usa `
 2. Abrir um arquivo gerado (`dist/blog/<slug>/index.html` e `dist/index.html`) e confirmar visualmente que o HTML bruto (sem rodar JS) já contém texto de conteúdo real, não só o esqueleto de loading.
 3. Deploy real + reconfirmar com `curl` (sem JS) que a home e um post de blog em produção retornam texto de verdade no HTML bruto.
 4. Confirmar visualmente no navegador que o app continua funcionando normalmente pra um usuário logado (nenhuma regressão de comportamento).
+
+## Resultado real (2026-09-08, implementado e verificado ao vivo)
+
+Implementado e deployado com sucesso. Detalhes de execução completos em `docs/superpowers/plans/2026-09-08-prerenderizacao-seo.md` (as 4 tasks, todas fechadas). Dois pontos deste design precisam de correção retroativa à luz do que a implementação real encontrou:
+
+1. **A linha 23 ("Encerra o vite preview no final, garante que não fica processo órfão") estava errada na prática.** A implementação original (`previewProcess.kill()`) matava só o processo de topo (`npx`), não o processo neto real (`node .../vite.js preview`) — em produção (Docker/Linux, build com `--network host`), isso deixou o servidor de preview órfão vivo, ouvindo na porta 4321 do HOST, e travou o build inteiro por 16+ minutos antes de ser descoberto e corrigido (matando os processos travados na VPS via SSH com confirmação do usuário, e trocando a limpeza por `detached:true` + `process.kill(-pid)` no POSIX / `taskkill /T /F` no Windows). O mesmo vazamento também acontecia silenciosamente no Windows local (não travava o script ali, mas deixava o processo pendurado do mesmo jeito) — só apareceu ao investigar via `netstat` depois do incidente em produção.
+2. **A verificação por `curl | grep -c "app-boot"` esperando `0` (linha do plano, Task 4 Step 5) estava mal calibrada.** `#app-boot` é o overlay estático de loading + watchdog anti-tela-branca (fora do `<div id="root">`), sempre presente no HTML — antes e depois desta mudança. O sinal real de sucesso é o conteúdo DENTRO de `#root`, confirmado via tamanho de arquivo (home: 363KB; post de blog testado: 33,7KB, ambos muito acima do esqueleto vazio) e via presença de texto real (menu da Landing, header/nav do artigo).
+
+Verificado em produção: `curl` na home e num post de blog reais confirmam texto de conteúdo dentro de `#root`; login + navegação (Dashboard, Leads) via Playwright confirmam zero regressão pra usuário autenticado, zero erro de console.

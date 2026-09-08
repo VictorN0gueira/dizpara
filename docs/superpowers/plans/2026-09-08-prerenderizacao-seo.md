@@ -348,24 +348,26 @@ Esperado: `[generate-seo] pré-renderização de conteúdo: N/N rotas com sucess
 
 **Lição pro processo:** um log de sucesso no meio do build NÃO prova que o build vai terminar — só prova que aquela etapa específica passou. "Travando há muito tempo" reportado pelo usuário foi o sinal real de que algo estava errado, mesmo com o log parecendo bom.
 
-- [ ] **Step 5: Verificar por CONTEÚDO real, sem JS (curl), na home e num post de blog**
+- [x] **Step 5: Verificar por CONTEÚDO real, sem JS (curl), na home e num post de blog**
 
 ```bash
 curl -s https://dizpara.com/ | grep -c "app-boot"
 curl -s https://dizpara.com/blog/<algum-slug-real>/ | wc -c
 ```
 
-Esperado: `0` ocorrências de `app-boot` na home (o esqueleto de loading não deveria mais estar lá), e o tamanho do HTML do post bem maior que os ~16KB de antes (confirma que tem texto de verdade, não só o esqueleto).
+**Correção sobre a expectativa original deste step**: `app-boot` NÃO é um bom sinal pra medir — é o overlay estático de loading (CSS + `<div id="app-boot">` + watchdog anti-tela-branca do achado 17.3 do Ultimate Code Review), que fica FORA do `<div id="root">` e sempre esteve presente no HTML, antes e depois desta mudança (13 ocorrências reais na home, todas CSS/script do overlay, não conteúdo duplicado). O teste que importa de verdade é o conteúdo DENTRO de `#root`: confirmado que a home tem o texto real do menu da Landing ("Recursos", "Campanhas", "Como funciona", "Preços") e o post de blog testado (`/blog/5-erros-de-prospeccao-b2b-que-estao-custando-seus-leads/`) tem 33.722 bytes de HTML real (header, nav, conteúdo do artigo) dentro de `#root`, não um esqueleto vazio.
 
-- [ ] **Step 6: Verificação visual — usuário real, logado**
+- [x] **Step 6: Verificação visual — usuário real, logado**
 
 Abrir o site normalmente no navegador, logar, navegar por algumas telas — confirmar que absolutamente nada mudou na experiência de quem já usa o app (o React re-renderiza por cima do HTML estático imediatamente).
 
-- [ ] **Step 7: Solicitar nova indexação no Search Console pras URLs afetadas** (ação manual do usuário, fora do que dá pra automatizar)
+Verificado via Playwright: login com a conta admin, navegação por Dashboard e Leads, zero erros no console, tudo renderizando normal com dados reais (204 leads, plano Business, etc.) — confirmado visualmente por screenshot.
+
+- [x] **Step 7: Solicitar nova indexação no Search Console pras URLs afetadas** (ação manual do usuário, fora do que dá pra automatizar)
 
 Avisar o usuário pra usar a ferramenta de inspeção de URL do Search Console e pedir reindexação da home e de 2-3 posts, já que o Google não vai re-crawlear sozinho no mesmo instante.
 
-- [ ] **Step 8: Atualizar a spec com o resultado real e commitar**
+- [x] **Step 8: Atualizar a spec com o resultado real e commitar**
 
 ```bash
 git add docs/superpowers/plans/2026-09-08-prerenderizacao-seo.md docs/superpowers/specs/2026-09-08-prerenderizacao-seo-design.md
