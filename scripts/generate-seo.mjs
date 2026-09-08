@@ -27,11 +27,16 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { spawn } from 'node:child_process'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DIST = join(__dirname, '..', 'dist')
 const SITE = 'https://dizpara.com'
 const TODAY = new Date().toISOString().slice(0, 10)
+
+const PREVIEW_PORT = 4321
+const CONTENT_WAIT_TIMEOUT_MS = 15_000
+const MIN_CONTENT_LENGTH = 300
 
 // Rotas estáticas reais (conferidas contra src/App.tsx — remove /status,
 // /parceiros, /afiliados, que o Changelog/sitemap antigo anunciavam sem
@@ -99,6 +104,148 @@ async function fetchPublishedPosts() {
 
 function escapeXml(s) {
   return s.replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]))
+}
+
+async function waitForPreviewServer(url, maxAttempts = 30) {
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(2000) })
+      if (res.ok || res.status === 404) return true
+    } catch { /* ainda subindo */ }
+    await new Promise(r => setTimeout(r, 500))
+  }
+  return false
+}
+
+async function prerenderRoute(browser, baseUrl, routePath) {
+  const page = await browser.newPage()
+  try {
+    // 'domcontentloaded' (usado antes) causou um bug real: em rotas com chunk
+    // JS grande e sem <Suspense> local (ex.: /ajuda, ~67KB), o build ainda
+    // capturava o innerText do #root ANTES do lazy import terminar de
+    // carregar/executar — a checagem de tamanho de texto passava com
+    // conteúdo de OUTRA página. 'networkidle' espera o carregamento
+    // assíncrono do bundle terminar antes de sequer tentar medir o conteúdo.
+    await page.goto(`${baseUrl}${routePath}`, { waitUntil: 'networkidle', timeout: 20_000 })
+    await page.waitForFunction(
+      (minLen) => (document.getElementById('root')?.innerText?.length ?? 0) > minLen,
+      MIN_CONTENT_LENGTH,
+      { timeout: CONTENT_WAIT_TIMEOUT_MS },
+    )
+    return await page.evaluate(() => document.getElementById('root').innerHTML)
+  } catch (e) {
+    console.warn(`[generate-seo] pré-renderização de ${routePath} não completou a tempo (${e instanceof Error ? e.message : String(e)}) — mantendo só o meta tag swap pra essa rota.`)
+    return null
+  } finally {
+    await page.close()
+  }
+}
+
+// Não usa regex simples "casa até o </div> logo antes de <script>" — o
+// index.html real tem um comentário HTML (~950 chars, o watchdog do achado
+// 17.3 do Ultimate Code Review) ENTRE o fechamento do #root e o primeiro
+// <script> seguinte, o que quebra silenciosamente esse tipo de regex (nunca
+// casa, replace() vira no-op, e o build "funciona" sem erro nenhum enquanto
+// não injeta nada — só percebido comparando tamanho de arquivo antes/depois).
+// Em vez disso, varre profundidade de <div>/</div> a partir de "root" pra
+// achar o </div> que realmente fecha ele, não importa o que vier depois.
+function injectRenderedContent(html, rootInnerHtml) {
+  const openTag = '<div id="root">'
+  const startIdx = html.indexOf(openTag)
+  if (startIdx === -1) return html // marcador não encontrado — devolve sem mudar
+
+  const contentStart = startIdx + openTag.length
+  let depth = 1
+  let pos = contentStart
+  let closeTagStart = -1
+  while (pos < html.length) {
+    const nextOpen = html.indexOf('<div', pos)
+    const nextClose = html.indexOf('</div>', pos)
+    if (nextClose === -1) break
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      depth++
+      pos = nextOpen + 4
+    } else {
+      depth--
+      if (depth === 0) {
+        closeTagStart = nextClose
+        break
+      }
+      pos = nextClose + 6
+    }
+  }
+  if (closeTagStart === -1) return html // não achou o fechamento correspondente — devolve sem mudar
+
+  return html.slice(0, contentStart) + rootInnerHtml + html.slice(closeTagStart)
+}
+
+function routeToFilePath(routePath) {
+  if (routePath === '/') return join(DIST, 'index.html')
+  const trimmed = routePath.replace(/^\//, '').replace(/\/$/, '')
+  return join(DIST, trimmed, 'index.html')
+}
+
+// Falha aqui (browser não abre, dependência de sistema faltando, timeout por
+// rota, etc.) NUNCA pode derrubar o build inteiro — só desativa a
+// pré-renderização de conteúdo, deixando as páginas com o comportamento já
+// existente (só meta tags trocadas, sem o corpo real). Ver docs/superpowers/
+// specs/2026-09-08-prerenderizacao-seo-design.md pro raciocínio completo.
+async function prerenderAll(blogPosts) {
+  let chromium
+  try {
+    ;({ chromium } = await import('playwright'))
+  } catch {
+    console.warn('[generate-seo] playwright não instalado — pulando pré-renderização de conteúdo (só meta tags ficam atualizadas).')
+    return
+  }
+
+  let previewProcess
+  try {
+    previewProcess = spawn('npx', ['vite', 'preview', '--port', String(PREVIEW_PORT), '--strictPort'], {
+      cwd: join(__dirname, '..'),
+      stdio: 'pipe',
+      shell: true, // no Windows, "npx" é um .cmd — sem shell:true, spawn() falha com ENOENT
+    })
+    // spawn() reporta falha (ex.: ENOENT) via evento assíncrono, não via exceção
+    // síncrona — sem esse listener, um erro aqui sobe como 'Unhandled error event'
+    // e derruba o processo inteiro (Node mata o processo quando um EventEmitter
+    // emite 'error' sem nenhum listener). waitForPreviewServer() abaixo já trata
+    // "o servidor nunca respondeu" via timeout de tentativas, então só logar aqui é suficiente.
+    previewProcess.on('error', (e) => {
+      console.warn(`[generate-seo] falha ao iniciar vite preview: ${e.message}`)
+    })
+
+    const baseUrl = `http://localhost:${PREVIEW_PORT}`
+    const up = await waitForPreviewServer(`${baseUrl}/`)
+    if (!up) {
+      console.warn('[generate-seo] vite preview não subiu a tempo — pulando pré-renderização de conteúdo.')
+      return
+    }
+
+    const browser = await chromium.launch()
+    try {
+      const routes = [
+        ...STATIC_ROUTES.map(r => r.path),
+        ...blogPosts.map(p => `/blog/${p.slug}/`),
+      ]
+      let ok = 0
+      for (const routePath of routes) {
+        const rootHtml = await prerenderRoute(browser, baseUrl, routePath)
+        if (!rootHtml) continue
+        const filePath = routeToFilePath(routePath)
+        const current = readFileSync(filePath, 'utf-8')
+        writeFileSync(filePath, injectRenderedContent(current, rootHtml))
+        ok++
+      }
+      console.log(`[generate-seo] pré-renderização de conteúdo: ${ok}/${routes.length} rotas com sucesso.`)
+    } finally {
+      await browser.close()
+    }
+  } catch (e) {
+    console.warn(`[generate-seo] pré-renderização de conteúdo falhou por completo (${e instanceof Error ? e.message : String(e)}) — build segue normalmente, só meta tags ficam atualizadas.`)
+  } finally {
+    previewProcess?.kill()
+  }
 }
 
 function buildSitemap(blogPosts) {
@@ -177,9 +324,20 @@ async function main() {
     writePage(join('blog', post.slug), html)
   }
 
+  // Demais rotas estáticas (fora / e /blog, já tratadas acima): hoje não têm
+  // meta tag própria (ficam com a do index.html base) — só garante que cada
+  // uma tenha seu próprio arquivo, pronto pra receber conteúdo pré-renderizado
+  // no passo seguinte.
+  for (const route of STATIC_ROUTES) {
+    if (route.path === '/' || route.path === '/blog') continue
+    writePage(route.path.slice(1), baseHtml)
+  }
+
   writeFileSync(join(DIST, 'sitemap.xml'), buildSitemap(blogPosts))
 
   console.log(`[generate-seo] ${blogPosts.length} snapshots de post + sitemap.xml (${STATIC_ROUTES.length + blogPosts.length} URLs) gerados.`)
+
+  await prerenderAll(blogPosts)
 }
 
 main().catch(e => {

@@ -19,28 +19,30 @@
 **Files:**
 - Modify: `package.json`
 
-- [ ] **Step 1: Descobrir a versão estável mais recente do Playwright**
+- [x] **Step 1: Descobrir a versão estável mais recente do Playwright**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 pnpm info playwright version
 ```
 
-Anotar o número exato retornado — usar esse valor no Step 2 (não adivinhar uma versão).
+Anotar o número exato retornado — usar esse valor no Step 2 (não adivinhar uma versão). Resultado real: `1.63.0`.
 
-- [ ] **Step 2: Adicionar aos devDependencies**
+- [x] **Step 2: Adicionar aos devDependencies**
 
 ```bash
 pnpm add -D playwright@<VERSAO_DO_STEP_1>
 ```
 
-- [ ] **Step 3: Instalar o Chromium localmente (pra testar antes do Docker)**
+Achado: `playwright` já existia como devDependency (`1.62.1`, provavelmente da suíte de E2E) — o comando só atualizou a versão, sem conflito.
+
+- [x] **Step 3: Instalar o Chromium localmente (pra testar antes do Docker)**
 
 ```bash
 npx playwright install chromium
 ```
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add package.json pnpm-lock.yaml
@@ -56,7 +58,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 **Files:**
 - Modify: `scripts/generate-seo.mjs`
 
-- [ ] **Step 1: Adicionar os imports novos no topo do arquivo**
+- [x] **Step 1: Adicionar os imports novos no topo do arquivo**
 
 Adicionar logo depois dos imports existentes (`readFileSync, writeFileSync, mkdirSync` etc.):
 
@@ -66,7 +68,7 @@ import { spawn } from 'node:child_process'
 
 (o import de `playwright` é feito dinamicamente dentro da função — Step 4 abaixo — pra o script não quebrar caso alguém rode `pnpm build` num ambiente sem o pacote instalado)
 
-- [ ] **Step 2: Adicionar as constantes de configuração**
+- [x] **Step 2: Adicionar as constantes de configuração**
 
 Logo abaixo de `const TODAY = ...`:
 
@@ -76,7 +78,7 @@ const CONTENT_WAIT_TIMEOUT_MS = 15_000
 const MIN_CONTENT_LENGTH = 300
 ```
 
-- [ ] **Step 3: Adicionar a função que espera o `vite preview` subir**
+- [x] **Step 3: Adicionar a função que espera o `vite preview` subir**
 
 Adicionar depois de `escapeXml()`:
 
@@ -93,7 +95,7 @@ async function waitForPreviewServer(url, maxAttempts = 30) {
 }
 ```
 
-- [ ] **Step 4: Adicionar a função que pré-renderiza uma rota**
+- [x] **Step 4: Adicionar a função que pré-renderiza uma rota**
 
 ```js
 async function prerenderRoute(browser, baseUrl, routePath) {
@@ -115,7 +117,7 @@ async function prerenderRoute(browser, baseUrl, routePath) {
 }
 ```
 
-- [ ] **Step 5: Adicionar a função que injeta o conteúdo renderizado no HTML**
+- [x] **Step 5: Adicionar a função que injeta o conteúdo renderizado no HTML**
 
 ```js
 function injectRenderedContent(html, rootInnerHtml) {
@@ -132,7 +134,7 @@ function routeToFilePath(routePath) {
 }
 ```
 
-- [ ] **Step 6: Adicionar a função orquestradora `prerenderAll()`**
+- [x] **Step 6: Adicionar a função orquestradora `prerenderAll()`**
 
 **Importante**: a função inteira precisa ficar protegida por um try/catch de topo — se `chromium.launch()` falhar (ex.: dependência de sistema faltando na imagem de build), isso NÃO pode derrubar o `pnpm build` inteiro, só desativar a pré-renderização pra essa execução (mesma filosofia de "nunca travar o build" da spec, Step 4 já trata timeout por rota mas não cobria falha na inicialização do browser em si).
 
@@ -191,7 +193,7 @@ async function prerenderAll(blogPosts) {
 }
 ```
 
-- [ ] **Step 7: Garantir que cada rota estática (fora `/` e `/blog`, já tratadas) tenha seu próprio arquivo, e chamar `prerenderAll()` no final de `main()`**
+- [x] **Step 7: Garantir que cada rota estática (fora `/` e `/blog`, já tratadas) tenha seu próprio arquivo, e chamar `prerenderAll()` no final de `main()`**
 
 Trocar o final de `main()` (a partir de `writeFileSync(join(DIST, 'sitemap.xml')...`) por:
 
@@ -215,7 +217,7 @@ Trocar o final de `main()` (a partir de `writeFileSync(join(DIST, 'sitemap.xml')
 
 (a linha `async function main() {` e todo o conteúdo ANTES do trecho acima permanecem exatamente iguais)
 
-- [ ] **Step 8: Testar localmente com env vars reais**
+- [x] **Step 8: Testar localmente com env vars reais**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -224,7 +226,14 @@ pnpm build
 
 Esperado nos logs: uma linha `[generate-seo] pré-renderização de conteúdo: N/N rotas com sucesso.` — anotar quantas tiveram sucesso vs. quantas caíram em timeout (se alguma cair, investigar antes de prosseguir — pode ser uma rota com bug real, não só lentidão).
 
-- [ ] **Step 9: Verificar o resultado — HTML bruto de uma rota estática e de um post de blog**
+**Dois bugs reais achados e corrigidos durante a execução (o "16/16 sucesso" do log mascarava os dois — só apareceram comparando tamanho/conteúdo real dos arquivos, não confiando só no log):**
+
+1. **`injectRenderedContent()` nunca injetava nada — `replace()` sempre no-op silencioso.** A regex original (`<div id="root">[\s\S]*<\/div>(\s*)(?=<script)`) exigia só espaço em branco entre o fechamento do `#root` e o `<script>` seguinte — mas o `index.html` real tem um **comentário HTML de ~950 caracteres** ali no meio (o watchdog do achado 17.3 do Ultimate Code Review, que já existia no projeto). A regex nunca casava, `writeFileSync` gravava o arquivo IDÊNTICO ao original, e o log dizia "sucesso" porque só contava se `prerenderRoute()` retornou conteúdo, não se a injeção funcionou de verdade. Corrigido trocando a regex por uma varredura de profundidade de `<div>`/`</div>` a partir de `#root` (conta abertura/fechamento até achar o fechamento correspondente) — robusto contra qualquer coisa que venha depois (comentário, script, o que for).
+2. **`/ajuda` capturava o conteúdo da Landing, não o próprio.** Com `waitUntil: 'domcontentloaded'`, o build às vezes capturava o `#root` ANTES do lazy chunk da rota terminar de carregar — `/ajuda` tem um chunk notavelmente grande (67KB) e, como as páginas públicas de conteúdo (`/ajuda`, `/termos`, `/privacidade`, `/lgpd`, `/sobre`, `/blog`) não têm `<Suspense>` própria (achado à parte, fora do escopo desta tarefa corrigir agora), a checagem de "mais de 300 caracteres" passava com conteúdo desatualizado/de outra página. Corrigido trocando pra `waitUntil: 'networkidle'` — espera o carregamento assíncrono terminar antes de sequer medir o conteúdo.
+
+**Lição pro processo:** o log de "N/N sucesso" só prova que a função não caiu no timeout — nunca prova que o conteúdo injetado está certo. A verificação real foi comparar TAMANHO de arquivo entre rotas diferentes (dois arquivos com tamanho idêntico é sinal de alerta) e ler o texto de verdade de pelo menos 3-4 rotas, não confiar só no exit code/log do script.
+
+- [x] **Step 9: Verificar o resultado — HTML bruto de uma rota estática e de um post de blog**
 
 ```bash
 grep -o "app-boot" dist/index.html || echo "OK: esqueleto de loading nao esta mais no index.html"
@@ -233,7 +242,7 @@ grep -c "." dist/blog/*/index.html | head -3
 
 Abrir manualmente `dist/index.html` e `dist/blog/<algum-slug>/index.html` num editor e confirmar visualmente que tem texto de conteúdo de verdade dentro de `<div id="root">`, não só o spinner.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add scripts/generate-seo.mjs
