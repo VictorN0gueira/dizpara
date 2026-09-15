@@ -92,7 +92,7 @@ export function PriceAnchorCta({ monthly, leadsPerMonth }: PriceAnchorCtaProps) 
           </button>
         </Link>
 
-        <p className="text-white/40 text-xs mt-6 leading-relaxed">
+        <p className="text-white/60 text-xs mt-6 leading-relaxed">
           Quer disparar por WhatsApp também? A partir do Starter. · DAS do MEI de serviços em
           2026: R$ {brl(DAS_MEI_SERVICOS_2026)}.
         </p>
