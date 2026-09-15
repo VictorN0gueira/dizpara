@@ -33,6 +33,7 @@ function WhatsAppMockup() {
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([])
   const rafRef = useRef<number | null>(null)
   const startRef = useRef<number | null>(null)
+  const messagesRef = useRef<HTMLDivElement | null>(null)
 
   const steps: WaStep[] = [
     {
@@ -203,6 +204,16 @@ function WhatsAppMockup() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Rola a lista até o fim a cada mensagem nova. A área tem altura FIXA
+  // (ver abaixo), então isso rola por dentro do celular, sem mexer na altura
+  // da página — era essa altura variável que fazia a Landing inteira subir e
+  // descer ~540px a cada ciclo (medido em 2026-09-15, viewport 390x844).
+  useEffect(() => {
+    const el = messagesRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  }, [visibleSteps])
+
   return (
     <div
       className="w-full max-w-[320px] mx-auto rounded-[28px] overflow-hidden shadow-2xl"
@@ -241,8 +252,12 @@ function WhatsAppMockup() {
         </div>
       </div>
 
-      {/* Messages */}
-      <div className="px-3 py-4 space-y-3 min-h-[300px]">
+      {/* Messages — altura FIXA + rolagem interna (ver comentário do efeito acima) */}
+      <div
+        ref={messagesRef}
+        className="px-3 py-4 space-y-3 h-[360px] overflow-y-auto [&::-webkit-scrollbar]:hidden"
+        style={{ scrollbarWidth: 'none' }}
+      >
         <AnimatePresence initial={false}>
           {steps
             .filter((s) => visibleSteps.includes(s.id))
@@ -510,12 +525,16 @@ export function CampaignAnimation() {
               </button>
             </div>
 
-            {/* Mockup area */}
-            <div className="w-full relative">
+            {/* Mockup area — altura FIXA: os dois mockups têm alturas naturais
+                diferentes e o e-mail ainda expande sozinho; com os dois
+                posicionados absolutamente dentro de uma caixa de altura fixa,
+                nenhuma dessas mudanças empurra o restante da página. */}
+            <div className="w-full relative h-[470px] sm:h-[500px]">
               <AnimatePresence mode="wait">
                 {activeTab === 'whatsapp' ? (
                   <motion.div
                     key="whatsapp"
+                    className="absolute inset-0"
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: 20 }}
@@ -526,6 +545,7 @@ export function CampaignAnimation() {
                 ) : (
                   <motion.div
                     key="email"
+                    className="absolute inset-0"
                     initial={{ opacity: 0, x: 20 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -20 }}
