@@ -215,6 +215,8 @@ function WhatsAppMockup({ isPaused, prefersReduced }: { isPaused: boolean; prefe
       timersRef.current.forEach(clearTimeout)
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
     }
+  // steps e startAnimation são recriados a cada render; incluí-los no array
+  // reiniciaria o ciclo a cada render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPaused, prefersReduced])
 
@@ -397,6 +399,9 @@ export function CampaignAnimation() {
 
   const startAutoSwitch = () => {
     if (intervalRef.current) clearInterval(intervalRef.current)
+    // Clique manual na aba também não pode rearmar o ciclo para quem pediu
+    // menos movimento no sistema, nem com a seção fora da tela.
+    if (prefersReduced || isPaused) return
     // 9,5s (era 8s) — o passo 6 novo (clique em botão) só aparece em 8s;
     // com o intervalo antigo a aba trocava pra e-mail antes de dar tempo
     // de ler o passo.
@@ -426,6 +431,8 @@ export function CampaignAnimation() {
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current)
     }
+  // startAutoSwitch é recriado a cada render; incluí-lo no array reiniciaria
+  // o intervalo a cada render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPaused, prefersReduced])
 
