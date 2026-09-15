@@ -96,14 +96,35 @@ O texto abaixo promete **apenas o que o plano de R$ 87 entrega**, e aponta o Wha
 
 Valores oficiais do DAS do MEI em 2026: comércio **R$ 82,05**, serviços **R$ 86,05**, comércio+serviços **R$ 87,05**. O plano Básico custa **R$ 87,00** — praticamente o mesmo que o MEI de serviços já paga de imposto, e 5 centavos a menos que o MEI misto. É uma comparação que o público faz de cabeça, porque todo MEI sabe quanto paga de DAS.
 
-### Conteúdo
+### Conteúdo (texto final, aprovado após a conferência de veracidade abaixo)
 
 - **Selo:** PARA MEI E PEQUENAS EMPRESAS
-- **Título:** Custa o mesmo que o seu DAS. A diferença é que este aqui traz cliente.
-- **Subtítulo:** Por R$ 87 por mês, o DizPara garimpa 200 empresas por mês no Google Maps, do jeito que você procuraria no celular — e dispara suas campanhas de e-mail sem limite.
+- **Título:** Custa quase o mesmo que o seu DAS. A diferença é que este aqui procura cliente por você.
+- **Subtítulo:** Por R$ 87 por mês, o DizPara garimpa 200 empresas por mês no Google Maps — do jeito que você procuraria no celular, só que sozinho — e dispara suas campanhas de e-mail sem limite.
 - **Três provas (chips):** `R$ 2,90 por dia` · `R$ 0,44 por empresa encontrada` · `Sem fidelidade`
 - **Botão:** Começar agora → (`/auth?tab=signup`)
 - **Rodapé pequeno:** Quer disparar por WhatsApp também? A partir do Starter. · DAS do MEI de serviços em 2026: R$ 86,05.
+
+### Conferência de veracidade (exigida pelo usuário antes de aprovar o texto)
+
+Toda afirmação do texto foi checada contra o sistema real e contra os nossos próprios documentos legais. Motivo: pelo CDC (arts. 30 e 37), a publicidade vincula quem anuncia, e uma promessa na Landing que os Termos negam é contradição interna.
+
+| Afirmação | Verificação | Resultado |
+|---|---|---|
+| R$ 87/mês | `Landing.tsx:258` (`monthly: 87`) + preço real no Stripe (repaginação de 2026-09-06) | ✅ |
+| 200 empresas/mês | `OrgContext.tsx:9-14` — `PLAN_LIMITS.basico = 200` (captura por ciclo) | ✅ |
+| Campanhas de e-mail sem limite | `OrgContext.tsx:38-41` — cota só existe para WhatsApp; comentário: "e-mail continua ilimitado" | ✅ |
+| R$ 2,90 por dia | 87 ÷ 30 = 2,90 | ✅ |
+| R$ 0,44 por empresa | 87 ÷ 200 = 0,435, arredondado **para cima** (não subestima o custo) | ✅ |
+| Sem fidelidade | `Termos.tsx` seção 6 — cancelamento a qualquer momento, sem prazo mínimo | ✅ |
+| DAS de serviços R$ 86,05 | INSS R$ 81,05 (5% do salário mínimo de R$ 1.621, Agência Brasil) + ISS R$ 5,00 | ✅ |
+
+**Duas correções que a conferência forçou:**
+
+1. **"Custa o mesmo que o seu DAS" → "Custa quase o mesmo".** Para o MEI de serviços o DAS é R$ 86,05 contra R$ 87,00 do plano: o DizPara custa 95 centavos **a mais**. Só para o MEI misto (R$ 87,05) é que custa menos. "O mesmo" seria impreciso.
+2. **"traz cliente" → "procura cliente por você".** `Termos.tsx` seção 8(a) diz que o DizPara "não se responsabiliza por resultados de vendas ou conversões geradas via campanhas". Prometer cliente na Landing contradiria o próprio contrato. O texto novo descreve o que a ferramenta faz (busca empresas e dispara campanhas), sem garantir conversão.
+
+Pelo mesmo motivo, o texto diz "200 empresas do Google Maps" e nunca "200 empresas ativas": a seção 8(d) dos Termos avisa que o Google Maps pode listar estabelecimentos já fechados.
 
 ### Preço não pode ser hardcoded
 
