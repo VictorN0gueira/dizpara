@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import {
   WhatsappLogo,
   EnvelopeSimple,
@@ -27,7 +27,7 @@ interface WaStep {
 // reiniciar.
 const LOOP_DURATION_MS = 11_500
 
-function WhatsAppMockup() {
+function WhatsAppMockup({ isPaused, prefersReduced }: { isPaused: boolean; prefersReduced: boolean }) {
   const [visibleSteps, setVisibleSteps] = useState<number[]>([])
   const [progress, setProgress] = useState(0)
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([])
@@ -194,6 +194,20 @@ function WhatsAppMockup() {
   }
 
   useEffect(() => {
+    // Quem pediu menos movimento no sistema vê a conversa inteira montada,
+    // sem loop e sem barra de progresso correndo.
+    if (prefersReduced) {
+      setVisibleSteps(steps.map((s) => s.id))
+      setProgress(100)
+      return
+    }
+    // Pausado = seção fora da tela. A Landing tem ~20.000px de altura, então
+    // sem isso os timers rodariam o tempo todo, gastando bateria no celular.
+    if (isPaused) {
+      timersRef.current.forEach(clearTimeout)
+      if (rafRef.current) cancelAnimationFrame(rafRef.current)
+      return
+    }
     startAnimation()
     const loopTimer = setInterval(startAnimation, LOOP_DURATION_MS)
     return () => {
@@ -202,7 +216,7 @@ function WhatsAppMockup() {
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [isPaused, prefersReduced])
 
   // Rola a lista até o fim a cada mensagem nova. A área tem altura FIXA
   // (ver abaixo), então isso rola por dentro do celular, sem mexer na altura
@@ -211,8 +225,8 @@ function WhatsAppMockup() {
   useEffect(() => {
     const el = messagesRef.current
     if (!el) return
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [visibleSteps])
+    el.scrollTo({ top: el.scrollHeight, behavior: prefersReduced ? 'auto' : 'smooth' })
+  }, [visibleSteps, prefersReduced])
 
   return (
     <div
@@ -376,7 +390,10 @@ function EmailMockup() {
 // ─── Main Component ───────────────────────────────────────────────────────────
 export function CampaignAnimation() {
   const [activeTab, setActiveTab] = useState<TabId>('whatsapp')
+  const [isPaused, setIsPaused] = useState(true)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const prefersReduced = useReducedMotion() ?? false
 
   const startAutoSwitch = () => {
     if (intervalRef.current) clearInterval(intervalRef.current)
@@ -388,12 +405,29 @@ export function CampaignAnimation() {
     }, 9500)
   }
 
+  // Só anima enquanto a seção está na tela.
   useEffect(() => {
+    const el = sectionRef.current
+    if (!el) return
+    const obs = new IntersectionObserver(
+      ([entry]) => setIsPaused(!entry.isIntersecting),
+      { threshold: 0.15 },
+    )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (isPaused || prefersReduced) {
+      if (intervalRef.current) clearInterval(intervalRef.current)
+      return
+    }
     startAutoSwitch()
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current)
     }
-  }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPaused, prefersReduced])
 
   const handleTabClick = (tab: TabId) => {
     setActiveTab(tab)
@@ -424,6 +458,7 @@ export function CampaignAnimation() {
   return (
     <section
       id="campanhas"
+      ref={sectionRef}
       className="py-24 overflow-hidden"
       style={{ background: 'linear-gradient(180deg, #ffffff 0%, #f0f4ff 100%)' }}
     >
@@ -540,7 +575,7 @@ export function CampaignAnimation() {
                     exit={{ opacity: 0, x: 20 }}
                     transition={{ duration: 0.3, ease: 'easeInOut' }}
                   >
-                    <WhatsAppMockup />
+                    <WhatsAppMockup isPaused={isPaused} prefersReduced={prefersReduced} />
                   </motion.div>
                 ) : (
                   <motion.div
