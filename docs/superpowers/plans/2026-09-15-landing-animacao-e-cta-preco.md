@@ -32,7 +32,7 @@
 **Files:**
 - Modify: `src/shared/components/landing/CampaignAnimation.tsx`
 
-- [ ] **Step 1: Medir o estado atual (linha de base)**
+- [x] **Step 1: Medir o estado atual (linha de base)**
 
 Crie `medir_pulo.py` no diretório de scratchpad da sessão (NÃO no repo) com este conteúdo:
 
@@ -75,7 +75,7 @@ Rode contra produção (que ainda tem o código antigo):
 
 Esperado: `RESULTADO: OSCILANDO`, com variação da página perto de 540px. Anote o número — é a linha de base.
 
-- [ ] **Step 2: Adicionar o ref e o efeito de rolagem automática no `WhatsAppMockup`**
+- [x] **Step 2: Adicionar o ref e o efeito de rolagem automática no `WhatsAppMockup`**
 
 Em `CampaignAnimation.tsx`, dentro de `function WhatsAppMockup()`, logo abaixo de `const startRef = useRef<number | null>(null)` (linha ~35), acrescente:
 
@@ -97,7 +97,7 @@ E, logo acima do `return (` do componente (linha ~206), acrescente o efeito:
   }, [visibleSteps])
 ```
 
-- [ ] **Step 3: Trocar a lista de mensagens para altura fixa com rolagem**
+- [x] **Step 3: Trocar a lista de mensagens para altura fixa com rolagem**
 
 Ainda em `WhatsAppMockup`, troque a div das mensagens (linha ~245):
 
@@ -117,7 +117,7 @@ por:
       >
 ```
 
-- [ ] **Step 4: Dar altura fixa ao contêiner das duas abas**
+- [x] **Step 4: Dar altura fixa ao contêiner das duas abas**
 
 Em `function CampaignAnimation()`, troque a div que envolve o `AnimatePresence` (linha ~514):
 
@@ -136,7 +136,7 @@ por:
             <div className="w-full relative h-[470px] sm:h-[500px]">
 ```
 
-- [ ] **Step 5: Posicionar as duas abas absolutamente dentro do contêiner**
+- [x] **Step 5: Posicionar as duas abas absolutamente dentro do contêiner**
 
 Nas duas `motion.div` de dentro do `AnimatePresence` (linhas ~517 e ~527), acrescente `className="absolute inset-0"`:
 
@@ -166,7 +166,7 @@ Nas duas `motion.div` de dentro do `AnimatePresence` (linhas ~517 e ~527), acres
                 )}
 ```
 
-- [ ] **Step 6: Build e medição local**
+- [x] **Step 6: Build e medição local**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -184,7 +184,7 @@ Esperado: `RESULTADO: ESTAVEL`, com `variacao=0px` na página. Se ainda oscilar,
 
 Encerre o `vite preview` (Ctrl+C) quando terminar.
 
-- [ ] **Step 7: Conferir visualmente que a animação continua rodando**
+- [x] **Step 7: Conferir visualmente que a animação continua rodando**
 
 Com o `vite preview` no ar, abra `http://localhost:4173/#campanhas` no navegador e confirme, por 2 ciclos:
 - as mensagens aparecem uma a uma e a lista **rola sozinha** até a última;
@@ -192,7 +192,7 @@ Com o `vite preview` no ar, abra `http://localhost:4173/#campanhas` no navegador
 - o corpo do e-mail expande;
 - nada fora do celular se mexe.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/shared/components/landing/CampaignAnimation.tsx
@@ -213,7 +213,7 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 **Files:**
 - Modify: `src/shared/components/landing/CampaignAnimation.tsx`
 
-- [ ] **Step 1: Importar o hook de reduced-motion do framer-motion**
+- [x] **Step 1: Importar o hook de reduced-motion do framer-motion**
 
 No topo do arquivo (linha 3), troque:
 
@@ -229,7 +229,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 
 `useReducedMotion` já é usado assim em `src/features/landing/Landing.tsx:4` — é o padrão do projeto, não crie hook próprio.
 
-- [ ] **Step 2: Fazer o `WhatsAppMockup` aceitar as duas flags**
+- [x] **Step 2: Fazer o `WhatsAppMockup` aceitar as duas flags**
 
 Troque a assinatura (linha ~30):
 
@@ -243,7 +243,7 @@ por:
 function WhatsAppMockup({ isPaused, prefersReduced }: { isPaused: boolean; prefersReduced: boolean }) {
 ```
 
-- [ ] **Step 3: Respeitar reduced-motion na rolagem automática**
+- [x] **Step 3: Respeitar reduced-motion na rolagem automática**
 
 Troque o efeito criado na Tarefa 1 (o que tem `el.scrollTo`) por:
 
@@ -255,7 +255,7 @@ Troque o efeito criado na Tarefa 1 (o que tem `el.scrollTo`) por:
   }, [visibleSteps, prefersReduced])
 ```
 
-- [ ] **Step 4: Trocar o efeito do loop por um que pausa e respeita reduced-motion**
+- [x] **Step 4: Trocar o efeito do loop por um que pausa e respeita reduced-motion**
 
 Troque o `useEffect` do loop (linhas ~195-204):
 
@@ -301,7 +301,7 @@ por:
   }, [isPaused, prefersReduced])
 ```
 
-- [ ] **Step 5: Observar a visibilidade da seção no componente principal**
+- [x] **Step 5: Observar a visibilidade da seção no componente principal**
 
 Em `function CampaignAnimation()`, troque o bloco de estado e efeito (linhas ~363-381):
 
@@ -371,7 +371,7 @@ por:
   }, [isPaused, prefersReduced])
 ```
 
-- [ ] **Step 6: Ligar o ref na section e passar as flags pro mockup**
+- [x] **Step 6: Ligar o ref na section e passar as flags pro mockup**
 
 Na `<section>` (linha ~410), acrescente o `ref`:
 
@@ -390,7 +390,7 @@ E na renderização do mockup (linha ~524), passe as props:
                     <WhatsAppMockup isPaused={isPaused} prefersReduced={prefersReduced} />
 ```
 
-- [ ] **Step 7: Build e verificação**
+- [x] **Step 7: Build e verificação**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -403,7 +403,7 @@ Confira em `http://localhost:4173/`:
 2. Rode a medição de novo: `medir_pulo.py http://localhost:4173/` → `RESULTADO: ESTAVEL`.
 3. No DevTools (F12 → Ctrl+Shift+P → "Show Rendering" → "Emulate CSS prefers-reduced-motion: reduce"), recarregue: a conversa aparece inteira de uma vez, sem loop, e as abas ainda trocam ao clicar.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/shared/components/landing/CampaignAnimation.tsx
@@ -424,7 +424,7 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 - Create: `src/shared/components/landing/PriceAnchorCta.tsx`
 - Modify: `src/features/landing/Landing.tsx`
 
-- [ ] **Step 1: Criar o componente**
+- [x] **Step 1: Criar o componente**
 
 Crie `src/shared/components/landing/PriceAnchorCta.tsx` com exatamente este conteúdo:
 
@@ -533,7 +533,7 @@ export function PriceAnchorCta({ monthly, leadsPerMonth }: PriceAnchorCtaProps) 
 }
 ```
 
-- [ ] **Step 2: Declarar a cota do plano de entrada como constante única**
+- [x] **Step 2: Declarar a cota do plano de entrada como constante única**
 
 Em `src/features/landing/Landing.tsx`, logo **acima** do array `plans` (hoje linha 254), acrescente:
 
@@ -556,7 +556,7 @@ por:
       { text: `${BASICO_LEADS_MES} leads capturados/mês via Google Maps`, included: true },
 ```
 
-- [ ] **Step 3: Importar o componente na Landing**
+- [x] **Step 3: Importar o componente na Landing**
 
 Ainda em `Landing.tsx`, junto dos outros imports de componentes de landing (procure a linha que importa `KanbanDemo`), acrescente:
 
@@ -566,7 +566,7 @@ import { PriceAnchorCta } from '@/shared/components/landing/PriceAnchorCta'
 
 Se o `KanbanDemo` estiver sendo importado com `lazy(...)`, siga o mesmo padrão do arquivo em vez deste import direto.
 
-- [ ] **Step 4: Renderizar a faixa entre o Kanban e os preços**
+- [x] **Step 4: Renderizar a faixa entre o Kanban e os preços**
 
 Entre o bloco `{/* ─── KANBAN DEMO ─── */}` e o bloco `{/* ─── PRICING ─── */}` (hoje por volta das linhas 1099-1105), acrescente:
 
@@ -575,7 +575,7 @@ Entre o bloco `{/* ─── KANBAN DEMO ─── */}` e o bloco `{/* ───
       <PriceAnchorCta monthly={plans[0].monthly} leadsPerMonth={BASICO_LEADS_MES} />
 ```
 
-- [ ] **Step 5: Build**
+- [x] **Step 5: Build**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -584,7 +584,7 @@ pnpm build
 
 Esperado: build limpo, sem erro de TypeScript. Se o `tsc` reclamar que `BASICO_LEADS_MES` é usado antes de ser declarado, confirme que a constante está acima do array `plans`.
 
-- [ ] **Step 6: Conferir o texto contra os números reais**
+- [x] **Step 6: Conferir o texto contra os números reais**
 
 Com `npx vite preview --port 4173`, abra a Landing e confirme na faixa nova:
 - o preço exibido é **R$ 87,00** e bate com o card "Básico" logo abaixo;
@@ -592,11 +592,11 @@ Com `npx vite preview --port 4173`, abra a Landing e confirme na faixa nova:
 - o texto diz "campanhas de e-mail sem limite" e **não** promete WhatsApp (o Básico não tem WhatsApp — `OrgContext.tsx:26`);
 - o rodapé cita o DAS de R$ 86,05.
 
-- [ ] **Step 7: Conferir responsivo e tema escuro**
+- [x] **Step 7: Conferir responsivo e tema escuro**
 
 No DevTools, com o modo dispositivo ligado, confira a faixa em **320, 390, 768 e 1440 px**: o título não deve estourar, os chips empilham no celular e o botão ocupa a largura toda. Ative o tema escuro do site (botão no topo da Landing) e confirme que a faixa continua legível — ela tem fundo escuro próprio, então não deve mudar.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/shared/components/landing/PriceAnchorCta.tsx src/features/landing/Landing.tsx
@@ -615,11 +615,11 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 
 **Files:** nenhum arquivo novo.
 
-- [ ] **Step 1: Parar aqui e pedir confirmação explícita do usuário antes do deploy**
+- [x] **Step 1: Parar aqui e pedir confirmação explícita do usuário antes do deploy**
 
 Não dispare o webhook sem um "pode" explícito nesta conversa.
 
-- [ ] **Step 2: Medição final local, 3 ciclos completos**
+- [x] **Step 2: Medição final local, 3 ciclos completos**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -635,7 +635,7 @@ Em outro terminal:
 
 Esperado: `variacao=0px` e `RESULTADO: ESTAVEL`. Compare com a linha de base da Tarefa 1 (≈540px) e registre os dois números.
 
-- [ ] **Step 3: Confirmar que está tudo commitado e pushado**
+- [x] **Step 3: Confirmar que está tudo commitado e pushado**
 
 ```bash
 git status --short
@@ -643,7 +643,7 @@ git log --oneline -4
 git push origin main
 ```
 
-- [ ] **Step 4: Disparar o deploy (só após a confirmação do Step 1)**
+- [x] **Step 4: Disparar o deploy (só após a confirmação do Step 1)**
 
 ```bash
 curl -s -X POST "<URL_DO_WEBHOOK_EM_Acessos/Easypanel.md>"
@@ -651,7 +651,7 @@ curl -s -X POST "<URL_DO_WEBHOOK_EM_Acessos/Easypanel.md>"
 
 Resposta esperada: `Deploying...`. O build leva de 2 a 4 minutos.
 
-- [ ] **Step 5: Confirmar que o deploy subiu, por conteúdo (não por hash)**
+- [x] **Step 5: Confirmar que o deploy subiu, por conteúdo (não por hash)**
 
 ```bash
 curl -s https://dizpara.com/ | grep -c "Custa quase o mesmo que o seu DAS"
@@ -659,7 +659,7 @@ curl -s https://dizpara.com/ | grep -c "Custa quase o mesmo que o seu DAS"
 
 Esperado: `1`. O CLAUDE.md registra que conferir o hash do `index-*.js` NÃO prova publicação; aqui a checagem é por string literal nova, que a minificação preserva. A Landing é pré-renderizada (`scripts/generate-seo.mjs`), então o texto aparece no HTML.
 
-- [ ] **Step 6: Medição em produção**
+- [x] **Step 6: Medição em produção**
 
 ```bash
 "C:\Users\santo\AppData\Local\Programs\Python\Python312\python" medir_pulo.py https://dizpara.com/
@@ -667,11 +667,11 @@ Esperado: `1`. O CLAUDE.md registra que conferir o hash do `index-*.js` NÃO pro
 
 Esperado: `RESULTADO: ESTAVEL`, `variacao=0px`.
 
-- [ ] **Step 7: Conferência visual em produção**
+- [x] **Step 7: Conferência visual em produção**
 
 No celular de verdade (não só no emulador), abra `https://dizpara.com/`, role até a seção de campanhas e confirme que a página não se mexe mais sozinha. Depois role até a faixa nova e confira o texto.
 
-- [ ] **Step 8: Marcar plano e spec como concluídos e commitar**
+- [x] **Step 8: Marcar plano e spec como concluídos e commitar**
 
 ```bash
 git add docs/superpowers/plans/2026-09-15-landing-animacao-e-cta-preco.md docs/superpowers/specs/2026-09-15-landing-animacao-e-cta-preco-design.md

@@ -1,5 +1,11 @@
 # Landing: animação estável + faixa de CTA com âncora de preço — Design
 
+> **Status: implementado e em produção em 2026-09-15.** Commits `5d45677` (altura fixa
+> e rolagem interna), `61d622b` (pausa fora da tela + `prefers-reduced-motion`),
+> `d09e59e` (clique manual na aba não rearma o ciclo com reduced-motion),
+> `4b76dea` (faixa de CTA) e `c9b287d` (contraste do rodapé da faixa).
+> Medido ao vivo em `https://dizpara.com/`: oscilação de **0 px** (era ≈540 px).
+
 ## Contexto
 
 Duas demandas do usuário (2026-09-15), ambas na Landing pública:
