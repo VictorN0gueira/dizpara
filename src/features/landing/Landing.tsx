@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useEffect, useState, useRef, lazy, Suspense, Component } from 'react'
 import type { ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
+import { PriceAnchorCta } from '@/shared/components/landing/PriceAnchorCta'
 const Player = lazy(() => import('@lottiefiles/react-lottie-player').then(m => ({ default: m.Player })))
 
 // Error boundary silencioso para as animações Lottie (conteúdo decorativo).
@@ -251,6 +252,11 @@ const features = [
   },
 ]
 
+// Cota de captura do plano de entrada. Usada na feature do plano e na faixa de
+// âncora de preço — declarada uma vez pra não divergirem (ver CLAUDE.md sobre
+// preço/cota duplicados em 6 lugares).
+const BASICO_LEADS_MES = 200
+
 const plans = [
   {
     name: 'Básico',
@@ -263,7 +269,7 @@ const plans = [
     highlight: false,
     badge: null,
     features: [
-      { text: '200 leads capturados/mês via Google Maps', included: true },
+      { text: `${BASICO_LEADS_MES} leads capturados/mês via Google Maps`, included: true },
       { text: 'Base de até 1.500 leads guardados', included: true },
       { text: 'Radar de Oportunidades: 1 monitor', included: true },
       { text: '1 conta de e-mail SMTP', included: true },
@@ -1100,6 +1106,9 @@ export default function LandingPage() {
       <Suspense fallback={<div style={{ minHeight: 420 }} />}>
         <KanbanDemo />
       </Suspense>
+
+      {/* ─── ÂNCORA DE PREÇO (antes dos planos) ─── */}
+      <PriceAnchorCta monthly={plans[0].monthly} leadsPerMonth={BASICO_LEADS_MES} />
 
       {/* ─── PRICING ─── */}
       <section id="pricing" className="py-24 bg-background">
