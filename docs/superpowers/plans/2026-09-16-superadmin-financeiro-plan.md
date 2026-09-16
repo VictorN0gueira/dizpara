@@ -22,6 +22,7 @@ Ao transformar a spec em código exato, três problemas foram achados e corrigid
 4. **Fatura de proração não pode alimentar a reconstrução de snapshot** (achado real na revisão de qualidade da Tarefa 2, 2026-09-16): uma fatura `billing_reason='subscription_update'` (troca de plano no meio do ciclo) tem período curto por natureza — às vezes poucas horas, o restante do ciclo atual. Normalizar isso pra mensal explode o valor (uma cobrança de R$5 num período de 1h vira ~R$3.600/mês, mesmo com o guard de `normalizeInvoiceToMonthlyCents` corrigido na Tarefa 2). Corrigido: `admin_backfill_snapshot_from_invoices` (Task 5) só usa faturas com `billing_reason IN ('subscription_create', 'subscription_cycle')` pra reconstruir o snapshot. `admin_org_margin`/`admin_platform_result` não são afetados — eles somam `amount_paid_cents` bruto (dinheiro real recebido), nunca o valor normalizado.
 5. **`billing_daily_snapshot` ganhou `updated_at`, e os 3 `REVOKE` passaram a nomear `PUBLIC` explicitamente** (achados reais de um `database-reviewer` na Tarefa 4, 2026-09-16): a tabela é desenhada pra upsert diário (`service_role` tem `UPDATE`), e sem `updated_at` não sobra rastro de quando um snapshot foi corrigido depois do dia original — lacuna de auditoria real numa tabela cujo propósito é credibilidade financeira. `REVOKE ... FROM PUBLIC, anon, authenticated` (não só as duas últimas) é defesa em profundidade de custo zero, mesma disciplina que o `CLAUDE.md` já exige pra funções — não confirmado ao vivo se o mesmo mecanismo (`ALTER DEFAULT PRIVILEGES`) afeta tabelas neste cluster, mas nomear `PUBLIC` é no-op inofensivo se não afetar. A Tarefa 10 precisa confirmar com `has_table_privilege` pras 3 roles nas 3 tabelas, não só nas RPCs. O upsert da Tarefa 8 (`billing-snapshot`) precisa mandar `updated_at` explícito no payload — o `upsert` do supabase-js só atualiza no conflito as colunas presentes no payload.
 6. **`admin_revenue_overview` fazia o MRR histórico desaparecer quando uma org era excluída** (achado Crítico de um `database-reviewer` na Tarefa 5, 2026-09-16): filtrava `org_id IS NOT NULL`, e `ON DELETE SET NULL` zera `org_id` em TODAS as linhas históricas da org excluída — o filtro então derrubava meses já mostrados no gráfico. Corrigido usando `COALESCE(org_id, stripe_subscription_id, id)` como chave de agrupamento (`entity_key`) em vez de só `org_id` — `stripe_subscription_id` sobrevive à exclusão e continua identificando a entidade. Cuidado ao reimplementar: usar só `id` da linha como desempate (em vez de `stripe_subscription_id`) pareceria corrigir mas na verdade infla o MRR do mês, porque cada dia da org excluída viraria sua própria partição em vez de serem agrupados entre si. `admin_revenue_movements` também corrigido: o `LAG` era calculado só sobre a janela `[p_from-1, p_to]`, então uma falha de cron exatamente no dia `p_from-1` gerava um evento de "entrada" falso — o `LAG` agora roda sobre o histórico inteiro, com o filtro de período aplicado só depois. `admin_org_margin` tem uma fragmentação conhecida e aceita (orgs excluídas podem aparecer em mais de uma linha "Org excluída" — os totais continuam corretos, só a granularidade degrada) porque não existe coluna em comum entre as 3 fontes que sobreviva à exclusão pra correlacionar de verdade; documentado inline, não corrigido.
+7. **`trigger_billing_snapshot()` nasceria executável por `anon` sem login** (achado Crítico de um `database-reviewer` na Tarefa 6, 2026-09-16): a spec original desta migration copiou o texto de `trigger_radar_scans()` de **antes** da correção da migration 470, sem o par `REVOKE`/`GRANT` — e este projeto tem `ALTER DEFAULT PRIVILEGES` no schema `public` que concede `EXECUTE` direto pra `anon`/`authenticated` em função nova (confirmado ao vivo naquela migration: "anon pode chamar `trigger_radar_scans()` — SEM LOGIN", antes do fix). Corrigido acrescentando `REVOKE ALL ... FROM PUBLIC, anon, authenticated` + `GRANT EXECUTE ... TO service_role` (não `authenticated` — só o próprio `pg_cron` deveria chamar isso, nunca via API). **Toda função `SECURITY DEFINER` nova neste plano precisa desse par, sem exceção** — as 6 RPCs de leitura da Tarefa 5 já tinham (`TO authenticated`, porque são chamadas pelo frontend); esta é a primeira função de trigger de cron da feature e quase escapou.
 
 ---
 
@@ -1274,6 +1275,18 @@ BEGIN
 END;
 $$;
 
+-- Sem este par, a função nasceria executável por anon/authenticated SEM
+-- LOGIN: este projeto tem ALTER DEFAULT PRIVILEGES no schema public que
+-- concede EXECUTE direto pra anon/authenticated em função nova (achado real
+-- confirmado ao vivo na migration 470, que corrigiu exatamente essa mesma
+-- classe de bug pra trigger_radar_scans() -- função gêmea desta, estrutura
+-- idêntica). service_role, não authenticated: só o próprio pg_cron deveria
+-- chamar isto, nunca via API. (Achado real na revisão de qualidade da
+-- Tarefa 6, 2026-09-16 -- a spec original desta migration tinha copiado o
+-- texto de ANTES da correção 470, sem o REVOKE/GRANT.)
+REVOKE ALL ON FUNCTION public.trigger_billing_snapshot() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.trigger_billing_snapshot() TO service_role;
+
 -- 05:10 UTC — depois do fechamento do dia em São Paulo (UTC-3, ou seja
 -- 02:10 local) e antes do cron de limpeza de dados das 06:30 UTC
 -- (dizpara-data-cleanup, migration 077/427).
@@ -1316,6 +1329,16 @@ SELECT jobname, schedule, username FROM cron.job WHERE jobname = 'dizpara-billin
 ```
 
 Esperado: exatamente **1** linha. Se aparecer mais de uma, algo já tinha esse nome — investigue antes de seguir (não é esperado, mas o `CLAUDE.md` documenta que esse é exatamente o sintoma do bug de `cron.unschedule` de texto).
+
+**Verificação de grants obrigatória** (achado real da revisão de qualidade — `trigger_radar_scans()` já esteve exposta a `anon` sem login pelo mesmo mecanismo antes da migration 470):
+
+```sql
+SELECT has_function_privilege('public', 'trigger_billing_snapshot()', 'EXECUTE'),
+       has_function_privilege('anon', 'trigger_billing_snapshot()', 'EXECUTE'),
+       has_function_privilege('authenticated', 'trigger_billing_snapshot()', 'EXECUTE'),
+       has_function_privilege('service_role', 'trigger_billing_snapshot()', 'EXECUTE');
+-- esperado: f, f, f, t
+```
 
 **Não** teste chamando `trigger_billing_snapshot()` manualmente ainda — a Edge Function (Task 8) não existe até essa tarefa terminar. A verificação real do cron acontece na Task 10.
 
