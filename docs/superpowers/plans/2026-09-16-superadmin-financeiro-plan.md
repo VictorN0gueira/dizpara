@@ -21,6 +21,7 @@ Ao transformar a spec em código exato, três problemas foram achados e corrigid
 3. **Backfill de `billing_daily_snapshot`**: a Stripe não expõe "qual era o MRR no dia X" do passado — só o estado atual. A spec original não detalhava como preencher o histórico anterior a hoje. Solução: reconstruir os dias passados a partir do **período de cada fatura paga** (`billing_invoices.period_start/period_end`), normalizando o valor pago pra mensal com base na duração real do período — sem depender de conhecer o preço do plano em nenhum lugar novo. Isso só cobre orgs que já pagaram pelo menos uma fatura (correto: sem fatura paga não há receita a reconstruir), e usa `ON CONFLICT DO NOTHING` pra nunca sobrescrever um dia que o cron diário real (mais preciso, sabe de trial/past_due) já tiver gravado.
 4. **Fatura de proração não pode alimentar a reconstrução de snapshot** (achado real na revisão de qualidade da Tarefa 2, 2026-09-16): uma fatura `billing_reason='subscription_update'` (troca de plano no meio do ciclo) tem período curto por natureza — às vezes poucas horas, o restante do ciclo atual. Normalizar isso pra mensal explode o valor (uma cobrança de R$5 num período de 1h vira ~R$3.600/mês, mesmo com o guard de `normalizeInvoiceToMonthlyCents` corrigido na Tarefa 2). Corrigido: `admin_backfill_snapshot_from_invoices` (Task 5) só usa faturas com `billing_reason IN ('subscription_create', 'subscription_cycle')` pra reconstruir o snapshot. `admin_org_margin`/`admin_platform_result` não são afetados — eles somam `amount_paid_cents` bruto (dinheiro real recebido), nunca o valor normalizado.
 5. **`billing_daily_snapshot` ganhou `updated_at`, e os 3 `REVOKE` passaram a nomear `PUBLIC` explicitamente** (achados reais de um `database-reviewer` na Tarefa 4, 2026-09-16): a tabela é desenhada pra upsert diário (`service_role` tem `UPDATE`), e sem `updated_at` não sobra rastro de quando um snapshot foi corrigido depois do dia original — lacuna de auditoria real numa tabela cujo propósito é credibilidade financeira. `REVOKE ... FROM PUBLIC, anon, authenticated` (não só as duas últimas) é defesa em profundidade de custo zero, mesma disciplina que o `CLAUDE.md` já exige pra funções — não confirmado ao vivo se o mesmo mecanismo (`ALTER DEFAULT PRIVILEGES`) afeta tabelas neste cluster, mas nomear `PUBLIC` é no-op inofensivo se não afetar. A Tarefa 10 precisa confirmar com `has_table_privilege` pras 3 roles nas 3 tabelas, não só nas RPCs. O upsert da Tarefa 8 (`billing-snapshot`) precisa mandar `updated_at` explícito no payload — o `upsert` do supabase-js só atualiza no conflito as colunas presentes no payload.
+6. **`admin_revenue_overview` fazia o MRR histórico desaparecer quando uma org era excluída** (achado Crítico de um `database-reviewer` na Tarefa 5, 2026-09-16): filtrava `org_id IS NOT NULL`, e `ON DELETE SET NULL` zera `org_id` em TODAS as linhas históricas da org excluída — o filtro então derrubava meses já mostrados no gráfico. Corrigido usando `COALESCE(org_id, stripe_subscription_id, id)` como chave de agrupamento (`entity_key`) em vez de só `org_id` — `stripe_subscription_id` sobrevive à exclusão e continua identificando a entidade. Cuidado ao reimplementar: usar só `id` da linha como desempate (em vez de `stripe_subscription_id`) pareceria corrigir mas na verdade infla o MRR do mês, porque cada dia da org excluída viraria sua própria partição em vez de serem agrupados entre si. `admin_revenue_movements` também corrigido: o `LAG` era calculado só sobre a janela `[p_from-1, p_to]`, então uma falha de cron exatamente no dia `p_from-1` gerava um evento de "entrada" falso — o `LAG` agora roda sobre o histórico inteiro, com o filtro de período aplicado só depois. `admin_org_margin` tem uma fragmentação conhecida e aceita (orgs excluídas podem aparecer em mais de uma linha "Org excluída" — os totais continuam corretos, só a granularidade degrada) porque não existe coluna em comum entre as 3 fontes que sobreviva à exclusão pra correlacionar de verdade; documentado inline, não corrigido.
 
 ---
 
@@ -754,15 +755,32 @@ BEGIN
       '1 month'::interval
     ) d
   ),
-  -- último snapshot de cada org em cada mês (o dia mais recente <= fim do mês)
+  -- último snapshot de cada ENTIDADE (org viva, ou org já excluída
+  -- identificada por stripe_subscription_id) em cada mês. entity_key NUNCA
+  -- usa só org_id: apagar uma org zera org_id (ON DELETE SET NULL, de
+  -- propósito -- migration 496) em TODAS as linhas históricas dela, então
+  -- agrupar só por org_id faria linhas de orgs excluídas diferentes
+  -- colidirem umas com as outras (todo NULL cai no mesmo grupo). Achado
+  -- real na revisão de qualidade da Tarefa 5, 2026-09-16: o filtro anterior
+  -- (`AND s.org_id IS NOT NULL`) excluía TODO o histórico de uma org depois
+  -- dela ser apagada, mudando retroativamente o gráfico de meses passados
+  -- que já tinham sido mostrados -- exatamente o que a migration 496 dizia
+  -- que nunca deveria acontecer. stripe_subscription_id (texto simples, não
+  -- é FK, não é zerado pela exclusão) é quem continua identificando a
+  -- entidade depois do org_id sumir.
   eom_snapshot AS (
-    SELECT m.month_start, s.org_id, s.mrr_cents, s.is_paying,
-           row_number() OVER (PARTITION BY m.month_start, s.org_id ORDER BY s.snapshot_date DESC) AS rn
+    SELECT m.month_start,
+           s.org_id,
+           COALESCE(s.org_id::text, s.stripe_subscription_id, s.id::text) AS entity_key,
+           s.mrr_cents, s.is_paying,
+           row_number() OVER (
+             PARTITION BY m.month_start, COALESCE(s.org_id::text, s.stripe_subscription_id, s.id::text)
+             ORDER BY s.snapshot_date DESC
+           ) AS rn
     FROM months m
     JOIN public.billing_daily_snapshot s
       ON s.snapshot_date <= (m.month_start + interval '1 month' - interval '1 day')::date
      AND s.snapshot_date >  (m.month_start - interval '1 month')::date
-     AND s.org_id IS NOT NULL
   ),
   monthly AS (
     SELECT month_start,
@@ -772,12 +790,12 @@ BEGIN
     WHERE rn = 1
     GROUP BY month_start
   ),
-  -- entradas: org que não tinha snapshot pagante no mês anterior e passou a ter
+  -- entradas: entidade que não tinha snapshot pagante no mês anterior e passou a ter
   flags AS (
-    SELECT month_start, org_id,
+    SELECT month_start, entity_key,
            bool_or(is_paying) FILTER (WHERE rn = 1) AS paying_this_month
     FROM eom_snapshot
-    GROUP BY month_start, org_id
+    GROUP BY month_start, entity_key
   ),
   movement AS (
     SELECT f.month_start,
@@ -789,7 +807,7 @@ BEGIN
            ) AS churned_orgs
     FROM flags f
     LEFT JOIN flags prev
-      ON prev.org_id = f.org_id
+      ON prev.entity_key = f.entity_key
      AND prev.month_start = (f.month_start - interval '1 month')::date
     GROUP BY f.month_start
   )
@@ -838,11 +856,17 @@ BEGIN
 
   RETURN QUERY
   WITH ranked AS (
+    -- Sem corte de snapshot_date aqui: o LAG precisa olhar o historico
+    -- INTEIRO da org pra achar o ultimo dia real antes de p_from, nao so
+    -- p_from-1 -- se o cron falhar bem nesse dia (ja aconteceu neste
+    -- projeto, falha de Vault/auth), a primeira linha visivel ficaria sem
+    -- "anterior" e geraria um evento de entrada falso. O filtro de periodo
+    -- fica so no WHERE externo, depois do LAG ja ter sido calculado.
+    -- (Achado real na revisão de qualidade da Tarefa 5, 2026-09-16.)
     SELECT s.*, LAG(s.plan) OVER w AS prev_plan, LAG(s.mrr_cents) OVER w AS prev_mrr,
            LAG(s.is_paying) OVER w AS prev_is_paying
     FROM public.billing_daily_snapshot s
     WHERE s.org_id IS NOT NULL
-      AND s.snapshot_date BETWEEN (p_from - 1) AND p_to -- 1 dia antes pra ter "prev" no início do período
     WINDOW w AS (PARTITION BY s.org_id ORDER BY s.snapshot_date)
   )
   SELECT
@@ -861,7 +885,7 @@ BEGIN
     r.mrr_cents
   FROM ranked r
   JOIN public.organizations o ON o.id = r.org_id
-  WHERE r.snapshot_date >= p_from
+  WHERE r.snapshot_date >= p_from AND r.snapshot_date <= p_to
     AND (
       (r.is_paying AND NOT COALESCE(r.prev_is_paying, false)) OR
       (NOT r.is_paying AND COALESCE(r.prev_is_paying, false)) OR
@@ -923,6 +947,13 @@ BEGIN
     WHERE a.created_at::date BETWEEN p_from AND p_to
     GROUP BY a.org_id
   ),
+  -- Orgs excluídas (org_id NULL em mais de uma das 3 fontes) podem aparecer
+  -- fragmentadas em várias linhas "Org excluída" em vez de uma só --
+  -- diferente do snapshot diário, não existe nenhuma coluna em comum entre
+  -- billing_invoices/places_api_usage_log/ai_usage_log que sobreviva à
+  -- exclusão pra correlacionar de verdade. Os totais agregados continuam
+  -- corretos; só a granularidade por linha degrada nesse caso raro
+  -- (avaliado e aceito na revisão de qualidade da Tarefa 5, 2026-09-16).
   combined AS (
     SELECT
       COALESCE(inv.org_id, places.org_id, ai.org_id) AS org_id,
