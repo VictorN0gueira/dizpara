@@ -1911,6 +1911,18 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST "https://<SUPABASE_URL>/functio
 
 Esperado: `401` nas duas (sem header de auth).
 
+- [ ] **Step 3.5: Verificar os campos reais da API da Stripe antes de confiar no backfill**
+
+Achado da implementação da Tarefa 8: a documentação mais recente da Stripe (via Context7) mostra que `Invoice.charge`/`Invoice.subscription`/`Invoice.payment_intent` foram reestruturados pra dentro de `invoice.parent.subscription_details.*` nas versões mais novas da API, e `line.price` virou `line.pricing`. O código pina `stripe@17` (SDK antigo) com `apiVersion: '2024-11-20.acacia'`, então **deveria** ter o formato antigo (campos no nível raiz) — mas isso não foi confirmado contra uma chamada real, só contra a doc mais atual do SDK (que reflete uma API mais nova). Antes do Step 4, rode:
+
+```bash
+curl -s "https://api.stripe.com/v1/invoices?limit=1&status=paid" \
+  -u "$STRIPE_SECRET_KEY:" \
+  -H "Stripe-Version: 2024-11-20.acacia" | python -m json.tool
+```
+
+Confirme que a resposta tem, no nível raiz do objeto (não dentro de `parent`): `charge`, `subscription`, `customer`, `billing_reason`, `status_transitions.paid_at`, `amount_paid`, `currency`, `created`, e que `lines.data[0]` tem `period.start`/`period.end` e `price.id` (não `pricing`). Se algum campo estiver em formato diferente do que o código em `billing-snapshot/index.ts` e `billing-backfill/index.ts` espera, **pare e corrija o código antes de prosseguir** — não aplique/rode o backfill com um campo não confirmado.
+
 - [ ] **Step 4: Disparar o backfill uma vez, como superadmin de verdade**
 
 Pela sessão logada do superadmin (não pela org de teste — aqui precisa ser a conta real, porque é ela que tem o JWT com `is_platform_admin() = true`):
