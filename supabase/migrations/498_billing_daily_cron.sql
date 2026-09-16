@@ -37,6 +37,9 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.trigger_billing_snapshot() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.trigger_billing_snapshot() TO service_role;
+
 -- 05:10 UTC — depois do fechamento do dia em São Paulo (UTC-3, ou seja
 -- 02:10 local) e antes do cron de limpeza de dados das 06:30 UTC
 -- (dizpara-data-cleanup, migration 077/427).
