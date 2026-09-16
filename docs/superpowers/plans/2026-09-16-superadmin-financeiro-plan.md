@@ -20,6 +20,7 @@ Ao transformar a spec em código exato, três problemas foram achados e corrigid
 2. **Consequência do item 1**: `org_id` não pode mais ser parte da chave primária (uma FK com `ON DELETE SET NULL` nunca pode apontar para uma coluna de PK, porque colunas de PK são `NOT NULL` por definição). A tabela ganha `id uuid PRIMARY KEY DEFAULT gen_random_uuid()` e `UNIQUE (snapshot_date, org_id)` no lugar da PK composta.
 3. **Backfill de `billing_daily_snapshot`**: a Stripe não expõe "qual era o MRR no dia X" do passado — só o estado atual. A spec original não detalhava como preencher o histórico anterior a hoje. Solução: reconstruir os dias passados a partir do **período de cada fatura paga** (`billing_invoices.period_start/period_end`), normalizando o valor pago pra mensal com base na duração real do período — sem depender de conhecer o preço do plano em nenhum lugar novo. Isso só cobre orgs que já pagaram pelo menos uma fatura (correto: sem fatura paga não há receita a reconstruir), e usa `ON CONFLICT DO NOTHING` pra nunca sobrescrever um dia que o cron diário real (mais preciso, sabe de trial/past_due) já tiver gravado.
 4. **Fatura de proração não pode alimentar a reconstrução de snapshot** (achado real na revisão de qualidade da Tarefa 2, 2026-09-16): uma fatura `billing_reason='subscription_update'` (troca de plano no meio do ciclo) tem período curto por natureza — às vezes poucas horas, o restante do ciclo atual. Normalizar isso pra mensal explode o valor (uma cobrança de R$5 num período de 1h vira ~R$3.600/mês, mesmo com o guard de `normalizeInvoiceToMonthlyCents` corrigido na Tarefa 2). Corrigido: `admin_backfill_snapshot_from_invoices` (Task 5) só usa faturas com `billing_reason IN ('subscription_create', 'subscription_cycle')` pra reconstruir o snapshot. `admin_org_margin`/`admin_platform_result` não são afetados — eles somam `amount_paid_cents` bruto (dinheiro real recebido), nunca o valor normalizado.
+5. **`billing_daily_snapshot` ganhou `updated_at`, e os 3 `REVOKE` passaram a nomear `PUBLIC` explicitamente** (achados reais de um `database-reviewer` na Tarefa 4, 2026-09-16): a tabela é desenhada pra upsert diário (`service_role` tem `UPDATE`), e sem `updated_at` não sobra rastro de quando um snapshot foi corrigido depois do dia original — lacuna de auditoria real numa tabela cujo propósito é credibilidade financeira. `REVOKE ... FROM PUBLIC, anon, authenticated` (não só as duas últimas) é defesa em profundidade de custo zero, mesma disciplina que o `CLAUDE.md` já exige pra funções — não confirmado ao vivo se o mesmo mecanismo (`ALTER DEFAULT PRIVILEGES`) afeta tabelas neste cluster, mas nomear `PUBLIC` é no-op inofensivo se não afetar. A Tarefa 10 precisa confirmar com `has_table_privilege` pras 3 roles nas 3 tabelas, não só nas RPCs. O upsert da Tarefa 8 (`billing-snapshot`) precisa mandar `updated_at` explícito no payload — o `upsert` do supabase-js só atualiza no conflito as colunas presentes no payload.
 
 ---
 
@@ -590,6 +591,7 @@ CREATE TABLE public.billing_daily_snapshot (
   currency text NOT NULL DEFAULT 'brl',
   is_paying boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (snapshot_date, org_id)
 );
 
@@ -599,7 +601,7 @@ CREATE INDEX idx_billing_snapshot_org ON public.billing_daily_snapshot (org_id, 
 ALTER TABLE public.billing_daily_snapshot ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "platform_admins_read_billing_snapshot" ON public.billing_daily_snapshot
   FOR SELECT USING (is_platform_admin());
-REVOKE ALL ON public.billing_daily_snapshot FROM anon, authenticated;
+REVOKE ALL ON public.billing_daily_snapshot FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.billing_daily_snapshot TO authenticated; -- gated pela RLS acima
 GRANT INSERT, UPDATE ON public.billing_daily_snapshot TO service_role;
 
@@ -638,7 +640,7 @@ CREATE INDEX idx_billing_invoices_paid_at ON public.billing_invoices (paid_at);
 ALTER TABLE public.billing_invoices ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "platform_admins_read_billing_invoices" ON public.billing_invoices
   FOR SELECT USING (is_platform_admin());
-REVOKE ALL ON public.billing_invoices FROM anon, authenticated;
+REVOKE ALL ON public.billing_invoices FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.billing_invoices TO authenticated;
 GRANT INSERT, UPDATE ON public.billing_invoices TO service_role;
 
@@ -656,7 +658,7 @@ CREATE TABLE public.fx_rates_daily (
 ALTER TABLE public.fx_rates_daily ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "platform_admins_read_fx_rates" ON public.fx_rates_daily
   FOR SELECT USING (is_platform_admin());
-REVOKE ALL ON public.fx_rates_daily FROM anon, authenticated;
+REVOKE ALL ON public.fx_rates_daily FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.fx_rates_daily TO authenticated;
 GRANT INSERT ON public.fx_rates_daily TO service_role;
 ```
@@ -679,10 +681,16 @@ ROLLBACK;
 Depois do dry-run limpo, aplique via SSH (sem `BEGIN`/`ROLLBACK`) e confirme:
 
 ```sql
-SELECT has_table_privilege('anon', 'public.billing_daily_snapshot', 'SELECT'),
+SELECT has_table_privilege('public', 'public.billing_daily_snapshot', 'SELECT'),
+       has_table_privilege('anon', 'public.billing_daily_snapshot', 'SELECT'),
+       has_table_privilege('public', 'public.billing_invoices', 'SELECT'),
        has_table_privilege('anon', 'public.billing_invoices', 'SELECT'),
+       has_table_privilege('public', 'public.fx_rates_daily', 'SELECT'),
        has_table_privilege('anon', 'public.fx_rates_daily', 'SELECT');
--- esperado: f, f, f
+-- esperado: f, f, f, f, f, f (checa a role PUBLIC também, não só anon —
+-- achado da revisão de segurança da Tarefa 4: REVOKE nomeando PUBLIC
+-- explicitamente é defesa em profundidade, e a verificação precisa cobrir
+-- as duas roles pra confirmar que funcionou)
 ```
 
 **Teste negativo:** logado como usuário comum da org de teste, `SELECT * FROM billing_daily_snapshot LIMIT 1` via PostgREST (JWT de usuário comum) tem que devolver **0 linhas** (RLS bloqueando), nunca erro de "tabela não existe" nem dado real.
@@ -1497,6 +1505,10 @@ async function snapshotSubscriptions(supabase: ReturnType<typeof createClient>, 
       mrr_cents,
       currency: 'brl',
       is_paying: (status === 'active' || status === 'past_due') && mrr_cents > 0,
+      // Explícito, não só o DEFAULT now() da coluna: o upsert do supabase-js
+      // só atualiza no conflito as colunas presentes no payload — sem isso
+      // updated_at nunca mudaria depois do primeiro INSERT de cada org.
+      updated_at: new Date().toISOString(),
     }
   })
 
