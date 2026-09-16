@@ -81,6 +81,24 @@ export async function adminRead<T = unknown>(
   return res.json() as Promise<T>
 }
 
+// Dispara a carga histórica de faturas Stripe pra popular billing_snapshots
+// (Edge Function billing-backfill, migration 497 — Tarefa 13 do plano
+// superadmin-financeiro). Mesmo padrão de fetchMrr acima.
+export async function runBillingBackfill(): Promise<{ invoices_ingested: number; snapshot_rows_inserted: number }> {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Sessão inválida')
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/billing-backfill`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error ?? 'Erro ao rodar carga histórica')
+  }
+  return res.json()
+}
+
 export function formatBRL(cents: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100)
 }
