@@ -991,13 +991,17 @@ BEGIN
     INTO v_revenue, v_fee
     FROM public.billing_invoices WHERE paid_at::date BETWEEN p_from AND p_to;
 
-  SELECT COALESCE(ROUND(SUM(p.cost_usd * COALESCE(fx.usd_brl, 1)) * 100), 0)
+  -- Fallback de câmbio igual ao de admin_org_margin: cotação exata da data
+  -- do gasto, senão a última conhecida. Câmbio 1:1 (versão anterior desta
+  -- função, achado real da implementação da Tarefa 5) subestimava o custo
+  -- em ~5x e divergia sem motivo do padrão já usado na RPC irmã.
+  SELECT COALESCE(ROUND(SUM(p.cost_usd * COALESCE(fx.usd_brl, (SELECT usd_brl FROM public.fx_rates_daily ORDER BY rate_date DESC LIMIT 1))) * 100), 0)
     INTO v_places
     FROM public.places_api_usage_log p
     LEFT JOIN public.fx_rates_daily fx ON fx.rate_date = p.created_at::date
     WHERE p.created_at::date BETWEEN p_from AND p_to AND p.match_type = 'miss';
 
-  SELECT COALESCE(ROUND(SUM(a.cost_usd * COALESCE(fx.usd_brl, 1)) * 100), 0)
+  SELECT COALESCE(ROUND(SUM(a.cost_usd * COALESCE(fx.usd_brl, (SELECT usd_brl FROM public.fx_rates_daily ORDER BY rate_date DESC LIMIT 1))) * 100), 0)
     INTO v_ai
     FROM public.ai_usage_log a
     LEFT JOIN public.fx_rates_daily fx ON fx.rate_date = a.created_at::date
