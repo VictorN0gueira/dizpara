@@ -1551,10 +1551,26 @@ async function snapshotSubscriptions(supabase: ReturnType<typeof createClient>, 
 
   // 2) Nossa tabela `subscriptions` é a fonte da verdade de org↔assinatura —
   // inclui admin_trial_*/admin_grant_* que nunca existiram na Stripe.
-  const { data: ourSubs, error } = await supabase
-    .from('subscriptions')
-    .select('org_id, stripe_subscription_id, plan, status')
-  if (error) throw error
+  // Paginado (não confia no default de max_rows do PostgREST — hoje 1000,
+  // supabase/config.toml). Sem isso, passar de 1000 orgs cortaria o
+  // snapshot em silêncio: orgs_snapshotted reportaria sucesso parcial como
+  // se fosse total (achado real na revisão de qualidade da Tarefa 8,
+  // 2026-09-16).
+  const PAGE_SIZE = 1000
+  const ourSubs: { org_id: string; stripe_subscription_id: string | null; plan: string; status: string }[] = []
+  let from = 0
+  while (true) {
+    const { data, error } = await supabase
+      .from('subscriptions')
+      .select('org_id, stripe_subscription_id, plan, status')
+      .order('org_id')
+      .range(from, from + PAGE_SIZE - 1)
+    if (error) throw error
+    if (!data || data.length === 0) break
+    ourSubs.push(...data)
+    if (data.length < PAGE_SIZE) break
+    from += PAGE_SIZE
+  }
 
   const rows = (ourSubs ?? []).map((s: { org_id: string; stripe_subscription_id: string | null; plan: string; status: string }) => {
     const stripeInfo = s.stripe_subscription_id ? byStripeId.get(s.stripe_subscription_id) : undefined
@@ -1675,18 +1691,39 @@ Deno.serve(async (req: Request) => {
   const stripe = new Stripe(STRIPE_KEY, { apiVersion: '2024-11-20.acacia' })
   const dateIso = todayIso()
 
+  // Declaradas fora do try: se um passo falhar no meio, o catch precisa
+  // saber até onde chegou pra registrar contexto útil no platform_error_log
+  // -- achado real da revisão de qualidade: sem isso, o log só tinha a
+  // mensagem de erro, sem dizer qual dos 3 passos falhou nem quanto já
+  // tinha sido processado (o snapshot do passo 2 pode já ter sido gravado
+  // com sucesso mesmo que o passo 3 falhe).
+  let step = 'ensureFxRate'
+  let rate: number | null = null
+  let snapshotCount = 0
+  let invoiceCount = 0
+
   try {
-    const rate = await ensureFxRate(supabase, dateIso)
-    const snapshotCount = await snapshotSubscriptions(supabase, stripe, dateIso)
-    const invoiceCount = await ingestRecentInvoices(supabase, stripe, rate)
+    rate = await ensureFxRate(supabase, dateIso)
+    step = 'snapshotSubscriptions'
+    snapshotCount = await snapshotSubscriptions(supabase, stripe, dateIso)
+    step = 'ingestRecentInvoices'
+    invoiceCount = await ingestRecentInvoices(supabase, stripe, rate)
 
     return new Response(JSON.stringify({
       ok: true, date: dateIso, usd_brl: rate, orgs_snapshotted: snapshotCount, invoices_ingested: invoiceCount,
     }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
   } catch (e) {
-    await logError(supabase, { functionName: 'billing-snapshot', error: e, severity: 'error' })
-    console.error('[billing-snapshot]', e)
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : 'Erro desconhecido' }), {
+    await logError(supabase, {
+      functionName: 'billing-snapshot',
+      error: e,
+      severity: 'error',
+      context: { step, date: dateIso, usd_brl: rate, orgs_snapshotted: snapshotCount, invoices_ingested_before_failure: invoiceCount },
+    })
+    console.error('[billing-snapshot]', step, e)
+    return new Response(JSON.stringify({
+      error: e instanceof Error ? e.message : 'Erro desconhecido',
+      step, orgs_snapshotted: snapshotCount, invoices_ingested_before_failure: invoiceCount,
+    }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
