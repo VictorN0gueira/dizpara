@@ -27,6 +27,7 @@ CREATE TABLE public.billing_daily_snapshot (
   currency text NOT NULL DEFAULT 'brl',
   is_paying boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (snapshot_date, org_id)
 );
 
@@ -36,7 +37,7 @@ CREATE INDEX idx_billing_snapshot_org ON public.billing_daily_snapshot (org_id, 
 ALTER TABLE public.billing_daily_snapshot ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "platform_admins_read_billing_snapshot" ON public.billing_daily_snapshot
   FOR SELECT USING (is_platform_admin());
-REVOKE ALL ON public.billing_daily_snapshot FROM anon, authenticated;
+REVOKE ALL ON public.billing_daily_snapshot FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.billing_daily_snapshot TO authenticated; -- gated pela RLS acima
 GRANT INSERT, UPDATE ON public.billing_daily_snapshot TO service_role;
 
@@ -75,7 +76,7 @@ CREATE INDEX idx_billing_invoices_paid_at ON public.billing_invoices (paid_at);
 ALTER TABLE public.billing_invoices ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "platform_admins_read_billing_invoices" ON public.billing_invoices
   FOR SELECT USING (is_platform_admin());
-REVOKE ALL ON public.billing_invoices FROM anon, authenticated;
+REVOKE ALL ON public.billing_invoices FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.billing_invoices TO authenticated;
 GRANT INSERT, UPDATE ON public.billing_invoices TO service_role;
 
@@ -93,6 +94,6 @@ CREATE TABLE public.fx_rates_daily (
 ALTER TABLE public.fx_rates_daily ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "platform_admins_read_fx_rates" ON public.fx_rates_daily
   FOR SELECT USING (is_platform_admin());
-REVOKE ALL ON public.fx_rates_daily FROM anon, authenticated;
+REVOKE ALL ON public.fx_rates_daily FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.fx_rates_daily TO authenticated;
 GRANT INSERT ON public.fx_rates_daily TO service_role;
