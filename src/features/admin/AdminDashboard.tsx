@@ -291,7 +291,7 @@ export default function AdminDashboard() {
             ))}
             <div className="px-6 py-3 flex items-center justify-between bg-muted/30">
               <span className="text-xs text-muted-foreground">
-                Trialing: {mrr.trialing_count} · Cancelados (30d): {mrr.canceled_last_30d}
+                Trialing: {mrr.trialing_count}
               </span>
               <span className="text-xs text-muted-foreground">
                 Atualizado {new Date(mrr.generated_at).toLocaleTimeString('pt-BR')}

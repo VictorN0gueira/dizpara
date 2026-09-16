@@ -39,7 +39,6 @@ export interface MrrSnapshot {
   mrr_total_cents: number
   active_count: number
   by_plan: Record<string, { count: number; mrr_cents: number }>
-  canceled_last_30d: number
   trialing_count: number
   generated_at: string
 }
