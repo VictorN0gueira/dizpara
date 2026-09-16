@@ -19,6 +19,7 @@ Ao transformar a spec em código exato, três problemas foram achados e corrigid
 1. **`billing_daily_snapshot.org_id` não pode ser `ON DELETE CASCADE`** com a tabela apagando o histórico da org junto — isso faria o MRR de meses passados mudar retroativamente toda vez que uma org fosse excluída, o que é errado (o gráfico de um mês precisa continuar mostrando o que era verdade naquele mês). Corrigido para `ON DELETE SET NULL`, igual a `billing_invoices`.
 2. **Consequência do item 1**: `org_id` não pode mais ser parte da chave primária (uma FK com `ON DELETE SET NULL` nunca pode apontar para uma coluna de PK, porque colunas de PK são `NOT NULL` por definição). A tabela ganha `id uuid PRIMARY KEY DEFAULT gen_random_uuid()` e `UNIQUE (snapshot_date, org_id)` no lugar da PK composta.
 3. **Backfill de `billing_daily_snapshot`**: a Stripe não expõe "qual era o MRR no dia X" do passado — só o estado atual. A spec original não detalhava como preencher o histórico anterior a hoje. Solução: reconstruir os dias passados a partir do **período de cada fatura paga** (`billing_invoices.period_start/period_end`), normalizando o valor pago pra mensal com base na duração real do período — sem depender de conhecer o preço do plano em nenhum lugar novo. Isso só cobre orgs que já pagaram pelo menos uma fatura (correto: sem fatura paga não há receita a reconstruir), e usa `ON CONFLICT DO NOTHING` pra nunca sobrescrever um dia que o cron diário real (mais preciso, sabe de trial/past_due) já tiver gravado.
+4. **Fatura de proração não pode alimentar a reconstrução de snapshot** (achado real na revisão de qualidade da Tarefa 2, 2026-09-16): uma fatura `billing_reason='subscription_update'` (troca de plano no meio do ciclo) tem período curto por natureza — às vezes poucas horas, o restante do ciclo atual. Normalizar isso pra mensal explode o valor (uma cobrança de R$5 num período de 1h vira ~R$3.600/mês, mesmo com o guard de `normalizeInvoiceToMonthlyCents` corrigido na Tarefa 2). Corrigido: `admin_backfill_snapshot_from_invoices` (Task 5) só usa faturas com `billing_reason IN ('subscription_create', 'subscription_cycle')` pra reconstruir o snapshot. `admin_org_margin`/`admin_platform_result` não são afetados — eles somam `amount_paid_cents` bruto (dinheiro real recebido), nunca o valor normalizado.
 
 ---
 
@@ -1095,6 +1096,16 @@ BEGIN
     SELECT generate_series(v_min_date, CURRENT_DATE - 1, '1 day'::interval)::date AS d
   ),
   covered AS (
+    -- billing_reason filtrado pra 'subscription_create'/'subscription_cycle':
+    -- fatura de PRORAÇÃO ('subscription_update', troca de plano no meio do
+    -- ciclo) tem period_start/period_end curto por natureza (o restante do
+    -- ciclo atual, às vezes poucas horas) — mrr_cents_normalized(500 centavos
+    -- em período de 1h) já vira ~360000 mesmo com o guard de
+    -- normalizeInvoiceToMonthlyCents (achado real na revisão de qualidade da
+    -- Tarefa 2, 2026-09-16). Fatura de proração é fato contábil real (fica em
+    -- billing_invoices pra receita/admin_org_margin, que soma valor bruto
+    -- pago, sem normalizar) mas não representa "o MRR daquele dia" e não deve
+    -- alimentar a reconstrução de snapshot.
     SELECT d.d AS snapshot_date, i.org_id, i.plan, i.mrr_cents_normalized, i.currency,
            i.stripe_subscription_id,
            row_number() OVER (PARTITION BY d.d, i.org_id ORDER BY i.paid_at DESC) AS rn
@@ -1102,6 +1113,7 @@ BEGIN
     JOIN public.billing_invoices i
       ON i.org_id IS NOT NULL
      AND i.period_start IS NOT NULL AND i.period_end IS NOT NULL
+     AND i.billing_reason IN ('subscription_create', 'subscription_cycle')
      AND d.d >= i.period_start::date
      AND d.d <  i.period_end::date
   )
