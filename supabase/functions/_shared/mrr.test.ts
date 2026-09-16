@@ -39,3 +39,21 @@ Deno.test('normalizeInvoiceToMonthlyCents - periodo invalido (fim <= inicio) nao
   const end = new Date('2026-01-01T00:00:00Z')
   assertEquals(normalizeInvoiceToMonthlyCents(8700, start, end), 8700) // fallback: usa o valor bruto
 })
+
+Deno.test('normalizeToMonthlyCents - intervalCount zero cai no fallback de 1', () => {
+  assertEquals(normalizeToMonthlyCents(8700, 1, 'month', 0), 8700)
+})
+
+Deno.test('normalizeToMonthlyCents - intervalCount negativo tambem cai no fallback (nao gera MRR negativo)', () => {
+  assertEquals(normalizeToMonthlyCents(8700, 1, 'month', -1), 8700)
+})
+
+Deno.test('normalizeToMonthlyCents - quantity zero da MRR zero', () => {
+  assertEquals(normalizeToMonthlyCents(8700, 0, 'month', 1), 0)
+})
+
+Deno.test('normalizeInvoiceToMonthlyCents - periodo de poucas horas cai no fallback (nao explode o valor)', () => {
+  const start = new Date('2026-01-01T00:00:00Z')
+  const end = new Date('2026-01-01T01:00:00Z') // 1 hora
+  assertEquals(normalizeInvoiceToMonthlyCents(500, start, end), 500) // NAO ~360000
+})

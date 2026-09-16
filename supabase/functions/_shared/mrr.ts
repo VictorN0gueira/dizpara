@@ -18,8 +18,11 @@ export function normalizeToMonthlyCents(
   if (interval === 'year') return Math.round(total / 12)
   if (interval === 'week') return Math.round((total * 52) / 12)
   if (interval === 'day') return Math.round((total * 365) / 12)
-  // month
-  return Math.round(total / (intervalCount || 1))
+  // month — guard explícito (não só `|| 1`): intervalCount <= 0 nunca deveria
+  // acontecer (a Stripe sempre manda um inteiro positivo), mas um `-1 || 1`
+  // não pegaria negativo (só 0/NaN/'' são falsy em JS) e produziria MRR
+  // negativo em silêncio se algum chamador futuro passar dado corrompido.
+  return Math.round(total / (intervalCount > 0 ? intervalCount : 1))
 }
 
 // Normaliza uma fatura PAGA pra mensal usando a duração real do período
@@ -33,6 +36,11 @@ export function normalizeInvoiceToMonthlyCents(
   periodEnd: Date,
 ): number {
   const days = (periodEnd.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)
-  if (!Number.isFinite(days) || days <= 0) return amountPaidCents // período inválido: não inventa proporção
+  // days < 1 (não só <= 0): período de poucas horas também não é "1 dia de
+  // assinatura" — normalizar isso pra mensal explode o valor (uma fatura de
+  // R$5 com período de 1h viraria ~R$3.600/mês). Faturas de proração (troca
+  // de plano no meio do ciclo) têm período curto por natureza — cai no
+  // fallback do valor bruto em vez de inventar uma proporção sem sentido.
+  if (!Number.isFinite(days) || days < 1) return amountPaidCents
   return Math.round((amountPaidCents * 30) / days)
 }
