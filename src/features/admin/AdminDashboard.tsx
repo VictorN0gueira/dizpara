@@ -3,7 +3,7 @@ import { usePlatformAdmin } from '@/shared/hooks/usePlatformAdmin'
 import { Link } from 'react-router-dom'
 import {
   Crown, Buildings, CurrencyDollar, Users, TrendUp, ArrowRight, CircleNotch,
-  ShieldCheck, ListChecks, Warning, Prohibit,
+  ShieldCheck, ListChecks, Warning, Prohibit, ChartLineUp,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from '@/app/providers/AuthContext'
@@ -260,8 +260,11 @@ export default function AdminDashboard() {
 
       {/* MRR breakdown */}
       <div className="bg-card border rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b">
+        <div className="px-6 py-4 border-b flex items-center justify-between">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">MRR por plano</p>
+          <Link to="/admin/financeiro" className="text-xs font-semibold text-purple-500 hover:underline">
+            Ver detalhe →
+          </Link>
         </div>
         {loadingMrr ? (
           <div className="py-10 flex justify-center">
@@ -386,10 +389,11 @@ export default function AdminDashboard() {
       </div>
 
       {/* Quick links */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <QuickLink to="/admin/orgs"  icon={Buildings}  label="Organizações"  desc="Listar, editar plano e suspender" />
-        <QuickLink to="/admin/users" icon={Users}      label="Usuários"      desc="Criar conta + promover admin" />
-        <QuickLink to="/admin/audit" icon={ListChecks} label="Auditoria"     desc="Histórico de ações" />
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <QuickLink to="/admin/orgs"       icon={Buildings}    label="Organizações"  desc="Listar, editar plano e suspender" />
+        <QuickLink to="/admin/users"      icon={Users}        label="Usuários"      desc="Criar conta + promover admin" />
+        <QuickLink to="/admin/audit"      icon={ListChecks}   label="Auditoria"     desc="Histórico de ações" />
+        <QuickLink to="/admin/financeiro" icon={ChartLineUp}  label="Financeiro"    desc="MRR, margem e resultado da plataforma" />
       </div>
     </div>
   )
