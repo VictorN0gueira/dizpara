@@ -10,7 +10,7 @@
 // stripe-webhook quando o evento customer.subscription.updated chega — por isso
 // é seguro que change-plan aceite os mesmos prices que o checkout reconhece.
 //
-// Mantido em sync com PRICE_TO_PLAN (stripe-webhook) e plans (src/features/billing/Billing.tsx).
+// Mantido em sync com PRICE_TO_PLAN (abaixo, neste mesmo arquivo) e plans (src/features/billing/Billing.tsx).
 // ─────────────────────────────────────────────────────────────────────────────
 export const SUBSCRIPTION_PRICES = new Set<string>([
   // Básico 2026 v6 (R$87 mensal / R$936 anual)
