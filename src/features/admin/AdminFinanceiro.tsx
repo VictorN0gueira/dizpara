@@ -49,7 +49,7 @@ export default function AdminFinanceiroPage() {
   const from = isoDate(new Date(today.getFullYear(), today.getMonth(), 1))
   const to = isoDate(today)
 
-  const { data: overview, isLoading: loadingOverview } = useQuery<RevenueMonth[]>({
+  const { data: overview, isLoading: loadingOverview, error: overviewError } = useQuery<RevenueMonth[]>({
     queryKey: ['admin-revenue-overview', months],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('admin_revenue_overview' as never, { p_months: Number(months) } as never)
@@ -88,7 +88,17 @@ export default function AdminFinanceiroPage() {
         </Button>
       </div>
 
-      {!loadingOverview && !hasHistory && (
+      {/* Erro checado antes do banner de "sem histórico" -- sem isso uma falha
+          na RPC principal caía no mesmo aviso de vazio genuíno, escondendo o
+          erro real (achado real na revisão de qualidade da Tarefa 13,
+          2026-09-16). !overviewError na condição seguinte evita mostrar as
+          duas mensagens ao mesmo tempo. */}
+      {overviewError && (
+        <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-4 text-sm text-red-600 dark:text-red-400">
+          Erro ao carregar visão geral de receita: {overviewError instanceof Error ? overviewError.message : 'erro desconhecido'}
+        </div>
+      )}
+      {!loadingOverview && !overviewError && !hasHistory && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-sm text-amber-700 dark:text-amber-400">
           Ainda sem histórico suficiente. Rode a carga histórica acima pra popular a partir das faturas já pagas na Stripe.
         </div>

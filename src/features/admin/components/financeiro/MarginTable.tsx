@@ -26,7 +26,7 @@ export function MarginTable({ from, to }: { from: string; to: string }) {
   const [sortKey, setSortKey] = useState<SortKey>('margin_brl_cents')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc') // pior margem primeiro por padrão
 
-  const { data, isLoading } = useQuery<MarginRow[]>({
+  const { data, isLoading, error } = useQuery<MarginRow[]>({
     queryKey: ['admin-org-margin', from, to],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('admin_org_margin' as never, { p_from: from, p_to: to, p_limit: 200, p_offset: 0 } as never)
@@ -36,6 +36,10 @@ export function MarginTable({ from, to }: { from: string; to: string }) {
   })
 
   if (isLoading) return <div className="py-10 flex justify-center"><CircleNotch size={20} className="animate-spin text-muted-foreground/50" /></div>
+  // Erro checado antes do estado vazio -- sem isso uma falha na RPC caía no
+  // mesmo "Sem faturas pagas...", indistinguível de vazio genuíno (achado
+  // real na revisão de qualidade da Tarefa 13, 2026-09-16).
+  if (error) return <p className="text-sm text-red-500 py-6 text-center">Erro ao carregar margem por cliente: {error instanceof Error ? error.message : 'erro desconhecido'}</p>
   if (!data || data.length === 0) return <p className="text-sm text-muted-foreground py-6 text-center">Sem faturas pagas no período — rode a carga histórica.</p>
 
   const sorted = [...data].sort((a, b) => {
@@ -75,8 +79,10 @@ export function MarginTable({ from, to }: { from: string; to: string }) {
           </tr>
         </thead>
         <tbody className="divide-y">
-          {sorted.map((r) => (
-            <tr key={r.org_id ?? 'excluida'} className={r.margin_brl_cents < 0 ? 'bg-red-500/5' : undefined}>
+          {sorted.map((r, i) => (
+            // org_id pode ser null (org já excluída) -- usa o índice como
+            // desempate pra não colidir a key entre múltiplas linhas "excluída".
+            <tr key={r.org_id ?? `excluida-${i}`} className={r.margin_brl_cents < 0 ? 'bg-red-500/5' : undefined}>
               <td className="px-4 py-2.5 font-medium">{r.org_name}</td>
               <td className="px-4 py-2.5 font-mono">{formatBRL(r.revenue_brl_cents)}</td>
               <td className={`px-4 py-2.5 font-mono font-semibold ${r.margin_brl_cents < 0 ? 'text-red-500' : ''}`}>{formatBRL(r.margin_brl_cents)}</td>

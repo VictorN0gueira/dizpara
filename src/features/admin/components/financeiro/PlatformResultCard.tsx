@@ -21,12 +21,24 @@ interface PlatformResult {
   breakeven_customers: number | null
 }
 
+// Se tiver vírgula, é formato BR (ponto = milhar, vírgula = decimal) -- remove
+// os pontos antes de trocar a vírgula por ponto decimal. Sem vírgula, assume
+// que já está em formato decimal simples (ex.: o placeholder "166.66").
+// Sem isso, "1.234,56" virava "1.234.56" -> parseFloat parava no 2º ponto e
+// lia só "1.234", salvando o custo fixo ~1000x menor (achado real na revisão
+// de qualidade da Tarefa 13, 2026-09-16).
+function parseBrCurrencyToCents(raw: string): number {
+  const hasComma = raw.includes(',')
+  const normalized = hasComma ? raw.replace(/\./g, '').replace(',', '.') : raw
+  return Math.round(parseFloat(normalized) * 100)
+}
+
 export function PlatformResultCard({ from, to }: { from: string; to: string }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
 
-  const { data, isLoading } = useQuery<PlatformResult>({
+  const { data, isLoading, error } = useQuery<PlatformResult>({
     queryKey: ['admin-platform-result', from, to],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('admin_platform_result' as never, { p_from: from, p_to: to } as never)
@@ -36,7 +48,7 @@ export function PlatformResultCard({ from, to }: { from: string; to: string }) {
   })
 
   async function saveFixedCost() {
-    const cents = Math.round(parseFloat(draft.replace(',', '.')) * 100)
+    const cents = parseBrCurrencyToCents(draft)
     if (!Number.isFinite(cents) || cents < 0) {
       toast.error('Valor inválido')
       return
@@ -51,6 +63,11 @@ export function PlatformResultCard({ from, to }: { from: string; to: string }) {
     queryClient.invalidateQueries({ queryKey: ['admin-platform-result'] })
   }
 
+  // error checado ANTES de isLoading/!data -- no TanStack Query v5, isLoading
+  // vira false mesmo quando a query falha, mas data continua undefined; sem
+  // essa ordem o spinner fica preso pra sempre em caso de erro na RPC
+  // (achado real na revisão de qualidade da Tarefa 13, 2026-09-16).
+  if (error) return <p className="text-sm text-red-500 py-6 text-center col-span-2">Erro ao carregar resultado da plataforma: {error instanceof Error ? error.message : 'erro desconhecido'}</p>
   if (isLoading || !data) return <div className="py-10 flex justify-center"><CircleNotch size={20} className="animate-spin text-muted-foreground/50" /></div>
 
   const isPositive = data.result_brl_cents >= 0
@@ -70,14 +87,14 @@ export function PlatformResultCard({ from, to }: { from: string; to: string }) {
         <div className="flex items-center justify-between">
           <p className="text-xs text-muted-foreground font-medium">Custo fixo mensal (editável)</p>
           {!editing && (
-            <button onClick={() => { setDraft((data.fixed_cost_brl_cents / 100).toFixed(2)); setEditing(true) }} className="text-muted-foreground hover:text-foreground">
+            <button aria-label="Editar custo fixo" onClick={() => { setDraft((data.fixed_cost_brl_cents / 100).toFixed(2)); setEditing(true) }} className="text-muted-foreground hover:text-foreground">
               <PencilSimple size={14} />
             </button>
           )}
         </div>
         {editing ? (
           <div className="flex items-center gap-2 mt-1">
-            <Input value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8 text-sm" placeholder="166.66" />
+            <Input aria-label="Custo fixo mensal em reais" value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8 text-sm" placeholder="166.66" />
             <Button size="sm" onClick={saveFixedCost}>Salvar</Button>
             <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancelar</Button>
           </div>

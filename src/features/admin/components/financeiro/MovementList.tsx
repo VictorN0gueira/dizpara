@@ -24,7 +24,7 @@ const EVENT_LABEL: Record<Movement['event_type'], { label: string; icon: React.E
 }
 
 export function MovementList({ from, to }: { from: string; to: string }) {
-  const { data, isLoading } = useQuery<Movement[]>({
+  const { data, isLoading, error } = useQuery<Movement[]>({
     queryKey: ['admin-revenue-movements', from, to],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('admin_revenue_movements' as never, { p_from: from, p_to: to } as never)
@@ -34,6 +34,10 @@ export function MovementList({ from, to }: { from: string; to: string }) {
   })
 
   if (isLoading) return <div className="py-10 flex justify-center"><CircleNotch size={20} className="animate-spin text-muted-foreground/50" /></div>
+  // Erro checado antes do estado vazio -- sem isso uma falha na RPC caía no
+  // mesmo "Nenhuma movimentação...", indistinguível de vazio genuíno (achado
+  // real na revisão de qualidade da Tarefa 13, 2026-09-16).
+  if (error) return <p className="text-sm text-red-500 py-6 text-center">Erro ao carregar movimentações: {error instanceof Error ? error.message : 'erro desconhecido'}</p>
   if (!data || data.length === 0) return <p className="text-sm text-muted-foreground py-6 text-center">Nenhuma movimentação no período.</p>
 
   return (
