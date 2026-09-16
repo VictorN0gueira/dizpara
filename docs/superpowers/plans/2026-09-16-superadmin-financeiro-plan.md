@@ -27,7 +27,7 @@ Ao transformar a spec em código exato, três problemas foram achados e corrigid
 - Próxima migration livre: **496**. Confirme com `ls supabase/migrations | tail -3` antes de criar a próxima, caso outra tarefa já tenha consumido um número.
 - Org de teste pra qualquer chamada de teste negativo: `1ebf2337-4e4e-4180-839b-3da2a7218f77`. **Nunca** orgs de cliente real.
 - `npx tsc --noEmit -p .` é no-op neste repo — use sempre `pnpm build`.
-- `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions` roda a suíte inteira.
+- `deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read=supabase/functions --permit-no-files supabase/functions` roda a suíte inteira.
 - `cron.unschedule('nome' text)` é no-op silencioso neste projeto — sempre buscar `jobid` por nome e usar `cron.unschedule(jobid bigint)`.
 - Toda migration: dry-run em transação (`BEGIN;` ... conferir ... `ROLLBACK;`) via SSH antes de aplicar de verdade.
 - Depois de aplicar migration com RPC nova: `has_function_privilege` ao vivo pras 3 roles (`public`, `anon`, `authenticated`) — nunca confiar no texto da migration.
@@ -196,9 +196,9 @@ E **delete** o bloco `const PRICE_TO_PLAN: Record<string, string> = { ... }` (li
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 git stash
-deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions 2>&1 | tail -5
+deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read=supabase/functions --permit-no-files supabase/functions 2>&1 | tail -5
 git stash pop
-deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions
+deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read=supabase/functions --permit-no-files supabase/functions
 ```
 
 Esperado: mesma contagem de `passed` antes e depois, mais os 2 testes novos (`419 passed` era o baseline registrado nesta sessão — confirme o número real e exija `N+2 passed | 0 failed`).
@@ -2584,7 +2584,7 @@ pnpm build
 - [ ] **Step 3: Suíte Deno completa**
 
 ```bash
-deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions
+deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read=supabase/functions --permit-no-files supabase/functions
 ```
 
 Esperado: baseline + os testes novos das Tasks 1 e 2, `0 failed`.
