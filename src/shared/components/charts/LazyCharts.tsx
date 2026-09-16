@@ -114,3 +114,41 @@ export function LeadsBarChart({ data }: LeadsBarChartProps) {
     </ResponsiveContainer>
   )
 }
+
+interface MrrPoint { month_start: string; mrr_cents: number }
+
+export function MrrLineChart({ data }: { data: MrrPoint[] }) {
+  const chartData = data.map((d) => ({
+    label: new Date(d.month_start).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }),
+    mrr: d.mrr_cents / 100,
+  }))
+  const maxMrr = Math.max(1, ...chartData.map((d) => d.mrr))
+
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <AreaChart data={chartData} margin={{ top: 5, right: 5, bottom: 0, left: 10 }}>
+        <defs>
+          <linearGradient id="gradMrr" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="#BCE34F" stopOpacity={0.3} />
+            <stop offset="95%" stopColor="#BCE34F" stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+        <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} />
+        <YAxis
+          tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+          tickLine={false}
+          axisLine={false}
+          domain={[0, maxMrr * 1.15]}
+          tickFormatter={(v) => `R$${Math.round(v)}`}
+        />
+        <Tooltip
+          contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 10, fontSize: 12 }}
+          labelStyle={{ fontWeight: 600, marginBottom: 2 }}
+          formatter={(v: number) => [v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), 'MRR']}
+        />
+        <Area type="monotone" dataKey="mrr" stroke="#a8cc44" strokeWidth={2} fill="url(#gradMrr)" />
+      </AreaChart>
+    </ResponsiveContainer>
+  )
+}
