@@ -43,6 +43,8 @@ Deno.serve(async (req) => {
     }, 500, req)
   }
 
+  // Mesma versão usada com sucesso pelo stripe-webhook. Versões inválidas/inexistentes
+  // fazem o SDK rejeitar com erro genérico que é difícil de diagnosticar.
   const stripe = new Stripe(STRIPE_KEY, { apiVersion: '2024-11-20.acacia' })
 
   const snapshot: MrrSnapshot = {
@@ -81,7 +83,8 @@ Deno.serve(async (req) => {
         }
       }
       starting_after = page.has_more ? page.data[page.data.length - 1]?.id : undefined
-      if ((page.data.length ?? 0) === 0) break
+      // Safety: limita iterações em caso de bug com has_more
+      if (page.data.length === 0) break
     } while (starting_after)
 
     // ─── Trialing count (com paginação — antes travava em 100) ─────────────────
@@ -94,11 +97,13 @@ Deno.serve(async (req) => {
       })
       snapshot.trialing_count += page.data.length
       trialingAfter = page.has_more ? page.data[page.data.length - 1]?.id : undefined
+      // Safety: limita iterações em caso de bug com has_more
       if (page.data.length === 0) break
     } while (trialingAfter)
 
     return jsonResponse(snapshot, 200, req)
   } catch (e) {
+    // Mensagem detalhada — frontend exibe pro admin
     const stripeErr = e as { type?: string; message?: string; code?: string }
     const msg = stripeErr.type
       ? `Stripe ${stripeErr.type}${stripeErr.code ? `/${stripeErr.code}` : ''}: ${stripeErr.message}`
