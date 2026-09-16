@@ -119,7 +119,12 @@ interface MrrPoint { month_start: string; mrr_cents: number }
 
 export function MrrLineChart({ data }: { data: MrrPoint[] }) {
   const chartData = data.map((d) => ({
-    label: new Date(d.month_start).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }),
+    // T00:00:00 (sem 'Z') força o parsing como hora LOCAL, não UTC — sem
+    // isso, 'YYYY-MM-DD' sozinho vira meia-noite UTC, que no Brasil (UTC-3)
+    // cai às 21h do dia anterior em hora local, fazendo o mês exibido
+    // "voltar" um mês inteiro em todo ponto da série (achado real na
+    // revisão de qualidade da Tarefa 12, 2026-09-16).
+    label: new Date(`${d.month_start}T00:00:00`).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }),
     mrr: d.mrr_cents / 100,
   }))
   const maxMrr = Math.max(1, ...chartData.map((d) => d.mrr))
