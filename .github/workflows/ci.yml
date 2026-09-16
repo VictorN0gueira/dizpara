@@ -61,7 +61,7 @@ jobs:
       # pré-existente, fora de escopo desta correção). Bloquear o teste real
       # nesse type-check faria CI vermelho sempre, ensinando a ignorá-lo.
       - name: deno test (--no-check)
-        run: deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions
+        run: deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read=supabase/functions --permit-no-files supabase/functions
 
       # deno check informativo, não bloqueante (continue-on-error) — mesmo
       # gap sistêmico acima faria isso vermelho sempre se fosse obrigatório.
