@@ -392,6 +392,26 @@ GRANT EXECUTE ON FUNCTION public.admin_set_platform_fixed_cost(integer) TO authe
 -- ON CONFLICT DO NOTHING: nunca sobrescreve um dia que o cron diário (mais
 -- preciso — sabe de trial/past_due, que fatura sozinha não revela) já
 -- tenha gravado de verdade.
+--
+-- SEM guarda interna de is_platform_admin(): diferente das outras RPCs de
+-- leitura desta migration (chamadas direto pelo frontend com o JWT do
+-- usuário comum), esta função é chamada EXCLUSIVAMENTE pela Edge Function
+-- billing-backfill via ctx.adminClient — um client service_role puro
+-- (supabase/functions/_shared/admin-auth.ts, requireAdmin()), sem o JWT do
+-- admin propagado. O gate de autorização já acontece ali (JWT +
+-- is_platform_admin, na camada do Edge Function) antes desta RPC ser
+-- chamada. Uma guarda `IF NOT is_platform_admin()` aqui usaria auth.uid(),
+-- que sob service_role puro resolve sempre NULL — `user_id = NULL` nunca é
+-- verdadeiro (semântica de 3 valores do SQL), então a guarda SEMPRE
+-- levantaria 'Acesso negado', mesmo pra chamada legítima do Edge Function
+-- (achado real na revisão de qualidade da Tarefa 9, 2026-09-16: o
+-- .rpc() não checava error, então essa falha passava silenciosa —
+-- devolvia HTTP 200 como se o backfill tivesse rodado). Mesmo padrão de
+-- platform_campaign_audience() (migrations 447/484, chamada por
+-- send-platform-campaign/index.ts) e das ~10 RPCs chamadas via
+-- ctx.adminClient em admin-actions/index.ts (add_extra_leads,
+-- check_rate_limit, deduct_extra_leads, etc.) — nenhuma delas tem guarda
+-- interna, todas confiam no gate já feito no Edge Function.
 CREATE OR REPLACE FUNCTION public.admin_backfill_snapshot_from_invoices()
 RETURNS integer
 LANGUAGE plpgsql
@@ -402,10 +422,6 @@ DECLARE
   v_min_date date;
   v_inserted integer;
 BEGIN
-  IF NOT is_platform_admin() THEN
-    RAISE EXCEPTION 'Acesso negado' USING ERRCODE = 'insufficient_privilege';
-  END IF;
-
   SELECT MIN(period_start)::date INTO v_min_date
     FROM public.billing_invoices WHERE org_id IS NOT NULL AND period_start IS NOT NULL;
 
@@ -451,5 +467,5 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.admin_backfill_snapshot_from_invoices() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_backfill_snapshot_from_invoices() TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_backfill_snapshot_from_invoices() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_backfill_snapshot_from_invoices() TO service_role;

@@ -4,14 +4,15 @@
 // historico proprio. Depois de ingerir, chama a RPC que reconstroi
 // billing_daily_snapshot a partir do periodo de cada fatura (migration 497).
 //
-// Reaproveita a MESMA logica de ingestao de fatura da Task 8
-// (billing-snapshot) — nao duplicada aqui porque o volume e pequeno o
-// suficiente (poucos clientes) pra nao justificar extrair um 3o modulo
-// so pra isso; se o volume crescer, considerar mover pra
-// _shared/billing-ingest.ts.
+// Duplica DE PROPOSITO a logica de ingestao de fatura da Task 8
+// (billing-snapshot/ingestRecentInvoices) em vez de importar — ainda nao
+// extraida pra modulo compartilhado porque o volume e pequeno o suficiente
+// (poucos clientes) pra nao justificar um 3o modulo so pra isso; se o
+// volume crescer, considerar mover pra _shared/billing-ingest.ts.
 
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { requireAdmin, jsonResponse, corsHeaders, AdminAuthError, auditLog } from '../_shared/admin-auth.ts'
+import { logError } from '../_shared/log-error.ts'
 import { PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
 
 const STRIPE_KEY = Deno.env.get('STRIPE_SECRET_KEY') ?? ''
@@ -30,6 +31,11 @@ Deno.serve(async (req) => {
   const stripe = new Stripe(STRIPE_KEY, { apiVersion: '2024-11-20.acacia' })
   let invoiceCount = 0
   let startingAfter: string | undefined
+  // Declarada fora do try: se falhar no meio, o catch precisa saber até onde
+  // chegou (mesmo padrão de billing-snapshot/index.ts) — sem isso o log só
+  // tinha a mensagem de erro, sem dizer se falhou ingerindo faturas ou
+  // rodando a RPC de reconstrução do snapshot.
+  let step = 'ingestInvoices'
 
   try {
     do {
@@ -95,7 +101,9 @@ Deno.serve(async (req) => {
       if (page.data.length === 0) break
     } while (startingAfter)
 
-    const { data: snapshotRows } = await ctx.adminClient.rpc('admin_backfill_snapshot_from_invoices')
+    step = 'runBackfillRpc'
+    const { data: snapshotRows, error: rpcError } = await ctx.adminClient.rpc('admin_backfill_snapshot_from_invoices')
+    if (rpcError) throw rpcError
 
     await auditLog(ctx, {
       action: 'billing_backfill_run',
@@ -104,7 +112,33 @@ Deno.serve(async (req) => {
 
     return jsonResponse({ ok: true, invoices_ingested: invoiceCount, snapshot_rows_inserted: snapshotRows }, 200, req)
   } catch (e) {
-    console.error('[billing-backfill]', e)
-    return jsonResponse({ error: e instanceof Error ? e.message : 'Erro desconhecido' }, 502, req)
+    await logError(ctx.adminClient, {
+      functionName: 'billing-backfill',
+      error: e,
+      severity: 'error',
+      context: { step, invoices_ingested_before_failure: invoiceCount, admin_id: ctx.adminId },
+    })
+    try {
+      await auditLog(ctx, {
+        action: 'billing_backfill_run',
+        metadata: {
+          success: false,
+          step,
+          invoices_ingested_before_failure: invoiceCount,
+          error: e instanceof Error ? e.message : String(e),
+        },
+      })
+    } catch {
+      // auditLog dá throw por design se a própria inserção de audit falhar
+      // (ver admin-auth.ts) — não deixamos isso mascarar a resposta de erro
+      // real; o logError acima já garante rastro em platform_error_log
+      // mesmo que este também falhe.
+    }
+    console.error('[billing-backfill]', step, e)
+    return jsonResponse({
+      error: e instanceof Error ? e.message : 'Erro desconhecido',
+      step,
+      invoices_ingested_before_failure: invoiceCount,
+    }, 502, req)
   }
 })
