@@ -1,43 +1,10 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
+import { SUBSCRIPTION_PRICES, PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
 import { PLAN_LIMITS, FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
 import { corsApp } from '../_shared/cors.ts'
 import { logError } from '../_shared/log-error.ts'
 import { hasPermission } from '../_shared/permissions.ts'
-
-// Mantido em sync com PRICE_TO_PLAN em stripe-webhook/index.ts
-const PRICE_TO_PLAN: Record<string, string> = {
-  'price_1UCkVBDEIM6JilOthtlaQWvW': 'basico', // Básico mensal R$87 (v6)
-  'price_1UCkVCDEIM6JilOtXkEUJ60m': 'basico', // Básico anual R$936 (v6)
-  'price_1UCkVDDEIM6JilOt2RaOn8EN': 'inicial', // Starter mensal R$187 (v6)
-  'price_1UCkVDDEIM6JilOtzPUtTmNr': 'inicial', // Starter anual R$2016 (v6)
-  'price_1UCkVEDEIM6JilOtBYJqWgcM': 'pro', // Pro mensal R$547 (v4)
-  'price_1UCkVFDEIM6JilOtAq5VhKmL': 'pro', // Pro anual R$5904 (v4)
-  'price_1Tl9ZqDEIM6JilOtIjoS0x3j': 'basico',
-  'price_1Tl9ZrDEIM6JilOtrlWNIOUr': 'basico',
-  'price_1Tl9ZrDEIM6JilOtK8jbYxBG': 'inicial',
-  'price_1Tl9ZsDEIM6JilOtprB7mASo': 'inicial',
-  'price_1TfMqGDEIM6JilOtU2yyXUSH': 'basico',
-  'price_1TfMqHDEIM6JilOtr4uXlrSm': 'basico',
-  'price_1TfMqIDEIM6JilOtCLlJY8z2': 'inicial',
-  'price_1TfMqIDEIM6JilOtZ2paDik8': 'inicial',
-  'price_1TcGEuDEIM6JilOtaha8WM2h': 'basico',
-  'price_1TcGEuDEIM6JilOtEPWeqHdf': 'basico',
-  'price_1TcFXuDEIM6JilOtl6mUUtJx': 'inicial',
-  'price_1TcFbuDEIM6JilOt1wbpjZvm': 'inicial',
-  'price_1TcFaDDEIM6JilOtGkTue6md': 'pro',
-  'price_1TcFbvDEIM6JilOt9xDHS7mP': 'pro',
-  'price_1TZDtsDEIM6JilOt59WiBkxB': 'inicial',
-  'price_1TZDuODEIM6JilOtpGL4MZcE': 'inicial',
-  'price_1TZDuEDEIM6JilOtpOyxhWPC': 'pro',
-  'price_1TZDudDEIM6JilOt5yz2WmZ4': 'pro',
-  'price_1TYxlhDEIM6JilOt94SFUW8A': 'inicial',
-  'price_1TYxlhDEIM6JilOt9nVgXq5H': 'pro',
-  'price_1TY6WlDEIM6JilOtABykzgoK': 'inicial',
-  'price_1TY6XFDEIM6JilOtv1CQgbJy': 'pro',
-  'price_1TY6XHDEIM6JilOtpAQy6e0S': 'business',
-}
 
 const PLAN_RANK: Record<string, number> = {
   basico: 1, inicial: 2, pro: 3, business: 4,

@@ -56,3 +56,54 @@ export const SUBSCRIPTION_PRICES = new Set<string>([
   'price_1TY6XFDEIM6JilOtv1CQgbJy', // pro antigo
   'price_1TY6XHDEIM6JilOtpAQy6e0S', // business antigo
 ])
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Mapa Price ID → plano efetivo. Fonte única — antes duplicado byte a byte em
+// stripe-webhook/index.ts e change-plan/index.ts (achado na spec do painel de
+// financeiro do superadmin, 2026-09-16). Todo Price ID aqui TEM que também
+// estar em SUBSCRIPTION_PRICES acima — o teste de consistência abaixo garante.
+// ─────────────────────────────────────────────────────────────────────────────
+export const PRICE_TO_PLAN: Record<string, string> = {
+  // Básico 2026 v6 (R$87 mensal / R$936 anual)
+  'price_1UCkVBDEIM6JilOthtlaQWvW': 'basico',  // Básico mensal R$87
+  'price_1UCkVCDEIM6JilOtXkEUJ60m': 'basico',  // Básico anual R$936
+  // Starter 2026 v6 (R$187 mensal / R$2016 anual)
+  'price_1UCkVDDEIM6JilOt2RaOn8EN': 'inicial', // Starter mensal R$187
+  'price_1UCkVDDEIM6JilOtzPUtTmNr': 'inicial', // Starter anual R$2016
+  // Pro 2026 v4 (R$547 mensal / R$5904 anual)
+  'price_1UCkVEDEIM6JilOtBYJqWgcM': 'pro',     // Pro mensal R$547
+  'price_1UCkVFDEIM6JilOtAq5VhKmL': 'pro',     // Pro anual R$5904
+  // Básico 2026 v5 (R$67 mensal / R$724 anual) — retrocompat assinantes existentes
+  'price_1Tl9ZqDEIM6JilOtIjoS0x3j': 'basico',
+  'price_1Tl9ZrDEIM6JilOtrlWNIOUr': 'basico',
+  // Starter 2026 v5 (R$147 mensal / R$1588 anual) — retrocompat
+  'price_1Tl9ZrDEIM6JilOtK8jbYxBG': 'inicial',
+  'price_1Tl9ZsDEIM6JilOtprB7mASo': 'inicial',
+  // Básico 2026 v4 (R$55 mensal / R$594 anual) — retrocompat
+  'price_1TfMqGDEIM6JilOtU2yyXUSH': 'basico',
+  'price_1TfMqHDEIM6JilOtr4uXlrSm': 'basico',
+  // Starter 2026 v4 (R$125 mensal / R$1350 anual) — retrocompat
+  'price_1TfMqIDEIM6JilOtCLlJY8z2': 'inicial',
+  'price_1TfMqIDEIM6JilOtZ2paDik8': 'inicial',
+  // Básico 2026 v3 (R$52 mensal / R$562 anual) — retrocompat
+  'price_1TcGEuDEIM6JilOtaha8WM2h': 'basico',
+  'price_1TcGEuDEIM6JilOtEPWeqHdf': 'basico',
+  // Starter 2026 v3 (R$120 mensal / R$1296 anual) — retrocompat
+  'price_1TcFXuDEIM6JilOtl6mUUtJx': 'inicial',
+  'price_1TcFbuDEIM6JilOt1wbpjZvm': 'inicial',
+  // Pro 2026 v3 (R$347 mensal / R$3748 anual) — retrocompat
+  'price_1TcFaDDEIM6JilOtGkTue6md': 'pro',
+  'price_1TcFbvDEIM6JilOt9xDHS7mP': 'pro',
+  // Prices 2026 v2 — retrocompat
+  'price_1TZDtsDEIM6JilOt59WiBkxB': 'inicial',
+  'price_1TZDuODEIM6JilOtpGL4MZcE': 'inicial',
+  'price_1TZDuEDEIM6JilOtpOyxhWPC': 'pro',
+  'price_1TZDudDEIM6JilOt5yz2WmZ4': 'pro',
+  // Prices 2026 v1 — retrocompat
+  'price_1TYxlhDEIM6JilOt94SFUW8A': 'inicial',
+  'price_1TYxlhDEIM6JilOt9nVgXq5H': 'pro',
+  // Prices antigos arquivados — retrocompat
+  'price_1TY6WlDEIM6JilOtABykzgoK': 'inicial',
+  'price_1TY6XFDEIM6JilOtv1CQgbJy': 'pro',
+  'price_1TY6XHDEIM6JilOtpAQy6e0S': 'business',
+}
