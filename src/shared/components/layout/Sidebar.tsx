@@ -27,6 +27,7 @@ import {
   Pulse,
   Megaphone,
   Newspaper,
+  ChartLineUp,
 } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/shared/lib/supabase'
@@ -111,6 +112,7 @@ const adminGroups: NavGroup[] = [
     accent: 'purple',
     items: [
       { label: 'Visão Geral', href: '/admin/dashboard', icon: Crown },
+      { label: 'Financeiro', href: '/admin/financeiro', icon: ChartLineUp },
     ],
   },
   {

@@ -9,6 +9,7 @@ import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from '@/app/providers/AuthContext'
 import { fetchMrr, formatBRL, type MrrSnapshot } from '@/shared/lib/admin'
 import { BusinessOverviewLive } from '@/features/admin/components/BusinessOverviewLive'
+import { KpiCard } from '@/features/admin/components/KpiCard'
 
 const AUDIT_ACTION_SHORT: Record<string, string> = {
   update_org_plan:       'Mudou plano',
@@ -389,35 +390,6 @@ export default function AdminDashboard() {
         <QuickLink to="/admin/orgs"  icon={Buildings}  label="Organizações"  desc="Listar, editar plano e suspender" />
         <QuickLink to="/admin/users" icon={Users}      label="Usuários"      desc="Criar conta + promover admin" />
         <QuickLink to="/admin/audit" icon={ListChecks} label="Auditoria"     desc="Histórico de ações" />
-      </div>
-    </div>
-  )
-}
-
-function KpiCard({
-  icon: Icon, label, value, hint, color,
-}: {
-  icon: React.ElementType
-  label: string
-  value: string | undefined
-  hint: string
-  color: 'cyan' | 'lime' | 'blue' | 'purple'
-}) {
-  const colorMap = {
-    cyan:   'bg-brand-cyan/10 text-brand-cyan border-brand-cyan/30',
-    lime:   'bg-brand-lime/10 text-brand-lime border-brand-lime/40',
-    blue:   'bg-brand-blue/10 text-brand-blue border-brand-blue/30',
-    purple: 'bg-purple-500/10 text-purple-500 border-purple-500/30',
-  }
-  return (
-    <div className="bg-card border rounded-2xl p-5 space-y-3">
-      <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${colorMap[color]}`}>
-        <Icon size={18} weight="fill" />
-      </div>
-      <div>
-        <p className="text-xs text-muted-foreground font-medium">{label}</p>
-        <p className="text-2xl font-bold tracking-tight tabular-nums">{value ?? '—'}</p>
-        {hint && <p className="text-[11px] text-muted-foreground/70 mt-0.5">{hint}</p>}
       </div>
     </div>
   )

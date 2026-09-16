@@ -4,6 +4,7 @@ import {
   Robot, CalendarBlank, UsersThree, Funnel, FileText,
   PlugsConnected, CreditCard, Gear, SignOut, X, ChatsCircle,
   Broadcast, Bell, Crown, Buildings, ListChecks, Pulse, Megaphone,
+  Newspaper, ChartLineUp,
 } from '@phosphor-icons/react'
 import { useAuth } from '@/app/providers/AuthContext'
 import { useOrg } from '@/app/providers/OrgContext'
@@ -38,13 +39,21 @@ const allSecondaryItems: Array<{ label: string; href: string; icon: React.Elemen
 
 // Fase 20.1: mesmo grupo /admin/* que a sidebar desktop mostra pra platform
 // admin — sumia inteiro no mobile (sem entrada nenhuma neste drawer).
+// Tarefa 11 (plano superadmin-financeiro, 2026-09-16): array estava
+// desatualizado desde a criação de AdminBlog e AdminRadar (drawer nunca
+// acompanhou essas telas) — completado aqui junto com a entrada nova de
+// Financeiro, espelhando os grupos Admin/Gestão/Operação/Conteúdo da
+// sidebar desktop (Sidebar.tsx).
 const adminItems: Array<{ label: string; href: string; icon: React.ElementType }> = [
   { label: 'Visão Geral', href: '/admin/dashboard', icon: Crown },
+  { label: 'Financeiro', href: '/admin/financeiro', icon: ChartLineUp },
   { label: 'Organizações', href: '/admin/orgs', icon: Buildings },
   { label: 'Usuários', href: '/admin/users', icon: UsersThree },
   { label: 'Auditoria', href: '/admin/audit', icon: ListChecks },
   { label: 'Sistema', href: '/admin/sistema', icon: Pulse },
+  { label: 'Radar', href: '/admin/radar', icon: Broadcast },
   { label: 'Campanhas', href: '/admin/campanhas', icon: Megaphone },
+  { label: 'Blog', href: '/admin/blog', icon: Newspaper },
 ]
 
 export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
