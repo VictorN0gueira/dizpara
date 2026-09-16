@@ -2697,7 +2697,7 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 **Files:**
 - Modify: `src/features/admin/AdminDashboard.tsx`
 
-- [ ] **Step 1: Link "ver detalhe" no card de MRR**
+- [x] **Step 1: Link "ver detalhe" no card de MRR**
 
 Em `src/features/admin/AdminDashboard.tsx`, no bloco "MRR breakdown" (por volta da linha 260-263), troque:
 
@@ -2724,14 +2724,14 @@ por:
 
 (`Link` já está importado no topo do arquivo, linha 3.)
 
-- [ ] **Step 2: Build final**
+- [x] **Step 2: Build final**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 pnpm build
 ```
 
-- [ ] **Step 3: Suíte Deno completa**
+- [x] **Step 3: Suíte Deno completa**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read=supabase/functions --permit-no-files supabase/functions
@@ -2739,7 +2739,7 @@ deno test --config supabase/functions/deno.json --no-check --allow-env --allow-r
 
 Esperado: baseline + os testes novos das Tasks 1 e 2, `0 failed`.
 
-- [ ] **Step 4: Checklist de segurança — repetir todos os testes negativos**
+- [x] **Step 4: Checklist de segurança — repetir todos os testes negativos**
 
 Confirme, num único passe, que todos ainda dão erro de permissão com JWT de usuário comum da org de teste (nunca org de cliente real):
 - `admin-stripe-mrr` → 403
@@ -2748,11 +2748,15 @@ Confirme, num único passe, que todos ainda dão erro de permissão com JWT de u
 - `billing-backfill` sem `is_platform_admin` → 403
 - `SELECT * FROM billing_daily_snapshot` / `billing_invoices` / `fx_rates_daily` via PostgREST com JWT de usuário comum → 0 linhas
 
-- [ ] **Step 5: Deploy do frontend, verificado por conteúdo**
+Executado em 2026-09-16 com usuário de teste real criado via `create_org_member` (não service_role) na org de teste `1ebf2337-...`, role `member`, `is_platform_admin()` confirmado `false`. Todos os 5 testes (7 RPCs no caso do segundo item) deram erro/0 linhas — nenhum vazamento. Usuário de teste removido depois via `delete_user`, org de teste voltou a ter só o owner original.
+
+- [x] **Step 5: Deploy do frontend, verificado por conteúdo**
 
 Push + trigger do webhook do Easypanel (confirmar `git push` feito antes de disparar — Easypanel builda do GitHub, não do working tree local). Depois, achar o chunk lazy real de `AdminFinanceiro` (via `performance.getEntriesByType('resource')` filtrado pelo nome do componente, ou grep no bundle) e confirmar uma **string literal** nova do código (`"Rodar carga histórica"`, por exemplo) — nunca só o hash do `index-*.js` principal.
 
-- [ ] **Step 6: Commit final**
+Confirmado em produção (`dizpara.com`): chunk `AdminDashboard-diBhaEoC.js` contém `"Ver detalhe"` e `/admin/financeiro`; chunk `AdminFinanceiro-BFdgI9Xf.js` contém `"Rodar carga histórica"`. Container `dizpara-front` novo confirmado via `docker ps` (poucos segundos de vida no momento da checagem).
+
+- [x] **Step 6: Commit final**
 
 ```bash
 git add src/features/admin/AdminDashboard.tsx
