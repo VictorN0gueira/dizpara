@@ -856,23 +856,30 @@ BEGIN
 
   RETURN QUERY
   WITH ranked AS (
-    -- Sem corte de snapshot_date aqui: o LAG precisa olhar o historico
-    -- INTEIRO da org pra achar o ultimo dia real antes de p_from, nao so
-    -- p_from-1 -- se o cron falhar bem nesse dia (ja aconteceu neste
-    -- projeto, falha de Vault/auth), a primeira linha visivel ficaria sem
-    -- "anterior" e geraria um evento de entrada falso. O filtro de periodo
-    -- fica so no WHERE externo, depois do LAG ja ter sido calculado.
-    -- (Achado real na revisão de qualidade da Tarefa 5, 2026-09-16.)
-    SELECT s.*, LAG(s.plan) OVER w AS prev_plan, LAG(s.mrr_cents) OVER w AS prev_mrr,
+    -- entity_key (não só org_id) pelo mesmo motivo de admin_revenue_overview:
+    -- excluir uma org zera org_id (ON DELETE SET NULL) em TODAS as linhas
+    -- históricas dela, inclusive eventos já mostrados no passado -- sem
+    -- isso, um evento de "saída" já exibido ao admin sumiria silenciosamente
+    -- depois da org ser excluída (achado real na re-revisão da Tarefa 5,
+    -- 2026-09-16 -- mesma classe do achado crítico original, que não tinha
+    -- sido propagada pra essa função irmã). Sem corte de snapshot_date na
+    -- CTE: o LAG precisa olhar o histórico INTEIRO da entidade pra achar o
+    -- último dia real antes de p_from, não só p_from-1 -- se o cron falhar
+    -- bem nesse dia (já aconteceu neste projeto, falha de Vault/auth), a
+    -- primeira linha visível ficaria sem "anterior" e geraria um evento de
+    -- entrada falso. O filtro de período fica só no WHERE externo, depois
+    -- do LAG já ter sido calculado.
+    SELECT s.*,
+           COALESCE(s.org_id::text, s.stripe_subscription_id, s.id::text) AS entity_key,
+           LAG(s.plan) OVER w AS prev_plan, LAG(s.mrr_cents) OVER w AS prev_mrr,
            LAG(s.is_paying) OVER w AS prev_is_paying
     FROM public.billing_daily_snapshot s
-    WHERE s.org_id IS NOT NULL
-    WINDOW w AS (PARTITION BY s.org_id ORDER BY s.snapshot_date)
+    WINDOW w AS (PARTITION BY COALESCE(s.org_id::text, s.stripe_subscription_id, s.id::text) ORDER BY s.snapshot_date)
   )
   SELECT
     r.snapshot_date,
     r.org_id,
-    o.name,
+    COALESCE(o.name, 'Org excluída'),
     CASE
       WHEN r.is_paying AND NOT COALESCE(r.prev_is_paying, false) THEN 'entrada'
       WHEN NOT r.is_paying AND COALESCE(r.prev_is_paying, false) THEN 'saida'
@@ -884,7 +891,7 @@ BEGIN
     COALESCE(r.prev_mrr, 0),
     r.mrr_cents
   FROM ranked r
-  JOIN public.organizations o ON o.id = r.org_id
+  LEFT JOIN public.organizations o ON o.id = r.org_id
   WHERE r.snapshot_date >= p_from AND r.snapshot_date <= p_to
     AND (
       (r.is_paying AND NOT COALESCE(r.prev_is_paying, false)) OR
