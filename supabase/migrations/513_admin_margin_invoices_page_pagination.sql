@@ -66,6 +66,13 @@ BEGIN
     WHERE a.created_at::date BETWEEN p_from AND p_to
     GROUP BY a.org_id
   ),
+  -- Orgs excluídas (org_id NULL em mais de uma das 3 fontes) podem aparecer
+  -- fragmentadas em várias linhas "Org excluída" em vez de uma só --
+  -- diferente do snapshot diário, não existe nenhuma coluna em comum entre
+  -- billing_invoices/places_api_usage_log/ai_usage_log que sobreviva à
+  -- exclusão pra correlacionar de verdade. Os totais agregados continuam
+  -- corretos; só a granularidade por linha degrada nesse caso raro
+  -- (avaliado e aceito na revisão de qualidade da Tarefa 5, 2026-09-16).
   combined AS (
     SELECT
       COALESCE(inv.org_id, places.org_id, ai.org_id) AS org_id,
@@ -93,7 +100,7 @@ BEGIN
   FROM combined c
   LEFT JOIN public.organizations o ON o.id = c.org_id
   CROSS JOIN total
-  ORDER BY (c.revenue_cents - c.fee_cents - c.places_cents - c.ai_cents) ASC
+  ORDER BY (c.revenue_cents - c.fee_cents - c.places_cents - c.ai_cents) ASC -- pior margem primeiro
   LIMIT p_page_size OFFSET (p_page - 1) * p_page_size;
 END;
 $function$;
