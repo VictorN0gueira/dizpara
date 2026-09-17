@@ -58,7 +58,8 @@ export function TransactionalSendLogModal({ channel, onClose }: Props) {
     queryKey: ['transactional-send-log-orgs', orgIds.join(',')],
     queryFn: async () => {
       if (orgIds.length === 0) return []
-      const { data } = await supabase.from('organizations').select('id, name').in('id', orgIds)
+      const { data, error } = await supabase.from('organizations').select('id, name').in('id', orgIds)
+      if (error) throw error
       return (data ?? []) as { id: string; name: string }[]
     },
     enabled: orgIds.length > 0,
