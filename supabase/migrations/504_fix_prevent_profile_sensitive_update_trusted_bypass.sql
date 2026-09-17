@@ -33,8 +33,10 @@
 --      introduziu o bloqueio de `permissions` no trigger sem atualizar essa
 --      função em conjunto. Um dono de org tentando editar permissões
 --      granulares de um membro recebe erro.
---   c) record_terms_acceptance() (versão viva, migration 340) já sinaliza o
---      GUC `app.trusted_terms_update` corretamente antes do seu UPDATE, mas
+--   c) record_terms_acceptance() (versão viva hoje é a migration 348, que
+--      supersede a 340 adicionando suporte a p_instance_id/Modo Livre do
+--      WhatsApp, mas manteve o mesmo sinal de GUC) já sinaliza o GUC
+--      `app.trusted_terms_update` corretamente antes do seu UPDATE, mas
 --      como o trigger não bloqueia mais `accepted_terms_at`/`terms_version`
 --      NEM olha pra esse GUC, o aceite de termos voltou a ser REPUDIÁVEL --
 --      qualquer usuário autenticado pode, em tese, forjar
