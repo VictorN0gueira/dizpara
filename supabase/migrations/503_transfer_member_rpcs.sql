@@ -32,7 +32,15 @@ CREATE OR REPLACE FUNCTION public.admin_preview_member_transfer(
 )
 RETURNS TABLE(
   current_org_id uuid,
-  current_role text,
+  -- Aspas obrigatórias: current_role é palavra RESERVADA no Postgres
+  -- (pg_get_keywords() -> catcode 'R'), igual current_user -- sem as aspas o
+  -- parser quebra com "syntax error at or near \"current_role\"" e a migration
+  -- inteira falha, ou seja, a função NUNCA chega a existir. Achado no dry-run
+  -- da Tarefa 6 (2026-09-16) -- revisão de código não pega isso, só o Postgres
+  -- real pega. As aspas NÃO mudam o nome externo da coluna: proargnames
+  -- continua exatamente 'current_role', então o JSON devolvido pelo PostgREST
+  -- e a interface Preview do TransferMemberDialog.tsx seguem iguais.
+  "current_role" text,
   leads_to_unassign integer,
   favorites_to_delete integer,
   campaigns_to_pause integer,
