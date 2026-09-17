@@ -24,6 +24,14 @@ interface EmailHealth {
   failed_7d: number
 }
 
+// Contrato exato de admin_whatsapp_campaign_health() (migration 509).
+interface WhatsappCampaignHealth {
+  sent_24h: number
+  failed_24h: number
+  sent_7d: number
+  failed_7d: number
+}
+
 // Contrato exato de admin_system_stats() (migration 431).
 interface SystemStats {
   db_size_pretty: string
@@ -84,6 +92,46 @@ function EmailHealthSection() {
       <div className="py-6 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
         <Warning size={18} className="text-amber-500" />
         Não foi possível carregar a saúde de e-mail.
+      </div>
+    )
+  }
+
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <div className="rounded-xl border p-3">
+        <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Últimas 24h</p>
+        <p className="text-xl font-bold">{successRate(data.sent_24h, data.failed_24h)}</p>
+        <p className="text-xs text-muted-foreground">{data.sent_24h} enviados · {data.failed_24h} falharam</p>
+      </div>
+      <div className="rounded-xl border p-3">
+        <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Últimos 7 dias</p>
+        <p className="text-xl font-bold">{successRate(data.sent_7d, data.failed_7d)}</p>
+        <p className="text-xs text-muted-foreground">{data.sent_7d} enviados · {data.failed_7d} falharam</p>
+      </div>
+    </div>
+  )
+}
+
+function WhatsappCampaignHealthSection() {
+  const { data, isLoading, isError } = useQuery<WhatsappCampaignHealth | null>({
+    queryKey: ['admin-whatsapp-campaign-health'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_whatsapp_campaign_health' as never)
+      if (error) throw error
+      const row = Array.isArray(data) ? data[0] : data
+      return (row ?? null) as WhatsappCampaignHealth | null
+    },
+    refetchInterval: REFETCH_INTERVAL_MS,
+  })
+
+  if (isLoading) {
+    return <div className="py-6 flex justify-center"><CircleNotch size={18} className="animate-spin text-muted-foreground/50" /></div>
+  }
+  if (isError || !data) {
+    return (
+      <div className="py-6 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+        <Warning size={18} className="text-amber-500" />
+        Não foi possível carregar a saúde de campanha WhatsApp.
       </div>
     )
   }
@@ -186,6 +234,10 @@ export default function AdminSystem() {
       <SectionCard icon={<WhatsappLogo size={16} weight="fill" className="text-green-500" />} title="WhatsApp">
         <div className="space-y-4">
           <WhatsAppHealthGrid />
+          <div>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Campanha</p>
+            <WhatsappCampaignHealthSection />
+          </div>
           <div>
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Automação (Gatilhos/Fluxos)</p>
             <TransactionalSendHealthSection channel="whatsapp" />
