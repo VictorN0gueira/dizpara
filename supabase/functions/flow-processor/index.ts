@@ -10,6 +10,7 @@ import { assertEvoHost, isPublicHttpUrlResolved } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
+import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1002,44 +1003,57 @@ async function executeActionNode(
         const mediaType = String(payload.media_type ?? '') as 'image' | 'video' | 'document' | ''
 
         if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
-          if (mediaUrl && mediaType) {
-            const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
-            const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
-            const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
-            const mediaPayload: Record<string, unknown> = {
-              number, mediatype: mediaType, media: mediaUrl,
-              delay: composingDelayMs(message),
-            }
-            if (mediaType === 'document') {
-              mediaPayload.fileName = fileName
-              mediaPayload.mimetype = mimetype
-              if (message.trim()) mediaPayload.caption = message
-            } else {
-              mediaPayload.caption = message
-            }
-            if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
-            // Fase 23.2 (ALTO): sem checar res.ok e sem timeout, um chip caído
-            // fazia o nó terminar 'success' com a mensagem nunca enviada, e uma
-            // Evolution pendurada travava o run em 'running' para sempre.
-            const resMedia = await fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
-              body: JSON.stringify(mediaPayload),
-              signal: AbortSignal.timeout(25_000),
-            })
-            if (!resMedia.ok) throw new Error(`Evolution API error: ${resMedia.status}`)
-          } else {
-            const resText = await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
-              body: JSON.stringify({
-                number, text: message,
+          try {
+            if (mediaUrl && mediaType) {
+              const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
+              const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
+              const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+              const mediaPayload: Record<string, unknown> = {
+                number, mediatype: mediaType, media: mediaUrl,
                 delay: composingDelayMs(message),
-                ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
-              }),
-              signal: AbortSignal.timeout(15_000),
+              }
+              if (mediaType === 'document') {
+                mediaPayload.fileName = fileName
+                mediaPayload.mimetype = mimetype
+                if (message.trim()) mediaPayload.caption = message
+              } else {
+                mediaPayload.caption = message
+              }
+              if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
+              // Fase 23.2 (ALTO): sem checar res.ok e sem timeout, um chip caído
+              // fazia o nó terminar 'success' com a mensagem nunca enviada, e uma
+              // Evolution pendurada travava o run em 'running' para sempre.
+              const resMedia = await fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
+                body: JSON.stringify(mediaPayload),
+                signal: AbortSignal.timeout(25_000),
+              })
+              if (!resMedia.ok) throw new Error(`Evolution API error: ${resMedia.status}`)
+            } else {
+              const resText = await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
+                body: JSON.stringify({
+                  number, text: message,
+                  delay: composingDelayMs(message),
+                  ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
+                }),
+                signal: AbortSignal.timeout(15_000),
+              })
+              if (!resText.ok) throw new Error(`Evolution API error: ${resText.status}`)
+            }
+            await logTransactionalSend(supabase, {
+              channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',
+              metadata: { flow_id: flowId, node_id: node.id },
             })
-            if (!resText.ok) throw new Error(`Evolution API error: ${resText.status}`)
+          } catch (sendErr) {
+            await logTransactionalSend(supabase, {
+              channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'failed',
+              errorMessage: sendErr instanceof Error ? sendErr.message : String(sendErr),
+              metadata: { flow_id: flowId, node_id: node.id },
+            })
+            throw sendErr
           }
         }
       }
