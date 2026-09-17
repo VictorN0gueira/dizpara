@@ -18,6 +18,24 @@ export type PermissionKey =
   | 'can_export_leads'
   | 'can_delete_leads'
 
+// Lista em runtime das mesmas 11 chaves do union acima -- necessária pra
+// código que recebe `permissions` como JSON não confiável (ex.: payload de
+// admin-actions/index.ts) e precisa filtrar chaves desconhecidas antes de
+// gravar no banco, já que um `type` não existe em tempo de execução.
+export const PERMISSION_KEYS: readonly PermissionKey[] = [
+  'can_access_connections',
+  'can_access_billing',
+  'can_access_automations',
+  'can_manage_campaigns',
+  'can_manage_forms',
+  'can_access_radar',
+  'can_access_pipeline',
+  'can_access_calendar',
+  'can_access_smart_lists',
+  'can_export_leads',
+  'can_delete_leads',
+]
+
 const MEMBER_DEFAULT_TRUE: ReadonlySet<PermissionKey> = new Set([
   'can_manage_campaigns',
   'can_manage_forms',

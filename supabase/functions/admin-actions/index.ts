@@ -10,6 +10,7 @@ import {
 import { reconcileConnectedInstances } from '../_shared/wa-connection-check.ts'
 import { WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
 import { logError } from '../_shared/log-error.ts'
+import { PERMISSION_KEYS, type PermissionKey } from '../_shared/permissions.ts'
 
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
 const EVO_KEY = Deno.env.get('EVOLUTION_API_KEY') ?? ''
@@ -2091,6 +2092,21 @@ async function createOrgMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p:
   return jsonResponse({ ok: true, audit_id: auditId, user_id: newUserId })
 }
 
+// Filtra um `new_permissions` vindo de JSON não confiável pra manter só as
+// chaves reconhecidas em PERMISSION_KEYS, coagindo cada valor pra boolean --
+// hasPermission() (_shared/permissions.ts) lê `permissions[key]` sem
+// Boolean(...), então uma chave conhecida com valor truthy não-boolean (ex.
+// string "false") seria tratada como permissão concedida se gravada como veio.
+function sanitizePermissions(raw: unknown): Partial<Record<PermissionKey, boolean>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const input = raw as Record<string, unknown>
+  const sanitized: Partial<Record<PermissionKey, boolean>> = {}
+  for (const key of PERMISSION_KEYS) {
+    if (key in input) sanitized[key] = Boolean(input[key])
+  }
+  return sanitized
+}
+
 // ─── TRANSFERIR MEMBRO ENTRE ORGS ────────────────────────────────────────────
 // Move um membro existente pra outra organização, ajustando role/permissions
 // no destino. A lógica atômica (desvincular leads, apagar favoritos, pausar
@@ -2102,13 +2118,18 @@ async function transferMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
   const userId = p.user_id
   const newOrgId = p.new_org_id
   const newRole = String(p.new_role ?? '')
-  const newPermissions = (p.new_permissions && typeof p.new_permissions === 'object' && !Array.isArray(p.new_permissions))
-    ? p.new_permissions
-    : {}
+  const newPermissions = sanitizePermissions(p.new_permissions)
 
   if (!['owner', 'admin', 'member'].includes(newRole)) {
     return jsonResponse({ error: 'new_role inválido. Use owner, admin ou member' }, 400)
   }
+
+  // Mutação com impacto comparável a deleteUser (move a pessoa de org,
+  // desatribui leads, apaga favoritos permanentemente, pausa campanhas) --
+  // mesma exigência de motivo documentado já usada nas outras ~12 ações
+  // sensíveis/irreversíveis deste arquivo.
+  const reason = String(p.reason ?? '')
+  if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
 
   // Anti-lateral-movement: mesmo padrão de updateUserProfile/deleteUser --
   // não mexe no perfil de outro platform admin por esta via.
@@ -2125,6 +2146,12 @@ async function transferMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
   const { data: newOrg } = await ctx.adminClient
     .from('organizations').select('id, name').eq('id', newOrgId).maybeSingle()
   if (!newOrg) return jsonResponse({ error: 'Organização de destino não encontrada' }, 404)
+
+  // Simétrico à busca de newOrg -- sem isso, AdminAudit.tsx (que só hidrata
+  // nome de org a partir de target_org_id, aqui sempre o destino) mostraria
+  // o destino com nome legível e a origem como UUID cru no log.
+  const { data: previousOrg } = await ctx.adminClient
+    .from('organizations').select('id, name').eq('id', before.org_id).maybeSingle()
 
   const { data: result, error } = await ctx.adminClient.rpc('admin_transfer_member', {
     p_user_id: userId,
@@ -2144,7 +2171,9 @@ async function transferMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
     before: { org_id: before.org_id, role: before.role },
     after: { org_id: newOrgId, role: newRole },
     metadata: {
+      reason,
       previous_org_id: before.org_id,
+      previous_org_name: previousOrg?.name ?? null,
       new_org_name: newOrg.name,
       leads_unassigned: impact?.leads_unassigned ?? 0,
       favorites_deleted: impact?.favorites_deleted ?? 0,
