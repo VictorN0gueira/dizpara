@@ -135,7 +135,7 @@ SELECT cron.schedule(
 
 Leia o arquivo de volta e confirme visualmente que:
 - A lista de valores do `CHECK` tem as 6 originais (`user, max_occurrences, ends_at, consecutive_failures, consecutive_skips, plan_downgrade`) + `member_transferred` — 7 no total, nenhuma removida.
-- A lista de retenção de 365 dias tem as 10 originais (migration 499) + `member_transferred_out`, `member_transferred_in` — 12 no total, **nas DUAS ocorrências** da lista dentro do `DELETE` (a do `IN` de 365 dias e a do `NOT IN` de 60 dias — as duas listas precisam ser idênticas, é assim que a 499 já funciona: "tipo está na lista → 365 dias; não está → 60 dias").
+- A lista de retenção de 365 dias tem as 12 originais (migration 499) + `member_transferred_out`, `member_transferred_in` — 14 no total, **nas DUAS ocorrências** da lista dentro do `DELETE` (a do `IN` de 365 dias e a do `NOT IN` de 60 dias — as duas listas precisam ser idênticas, é assim que a 499 já funciona: "tipo está na lista → 365 dias; não está → 60 dias"). (Correção de contagem feita na Tarefa 1, 2026-09-16 — o SQL sempre esteve certo, só a contagem descrita aqui estava errada.)
 
 Não é possível rodar `deno check`/`pnpm build` pra validar SQL — a única verificação aqui é leitura cuidadosa. **Não aplique esta migration em nenhum banco agora** — isso é exclusivo da Tarefa 6.
 
@@ -956,7 +956,17 @@ Dry-run de cada uma:
 ```bash
 (echo "BEGIN;"; cat NNN_nome.sql; echo "ROLLBACK;") | docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres
 ```
-Confirme sem erro, terminando em `ROLLBACK`. Depois aplique de verdade (sem `BEGIN`/`ROLLBACK`) via SFTP + `cat /root/NNN_nome.sql | docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres`.
+Confirme sem erro, terminando em `ROLLBACK`. Depois aplique de verdade via SFTP + SSH. **Achado da revisão de qualidade da Tarefa 1**: aplicar via `cat arquivo.sql | psql` sem transação explícita roda cada statement com autocommit — na migration 502 isso abre uma janela real (embora sem vetor de dado inválido hoje) entre o `DROP CONSTRAINT` e o `ADD CONSTRAINT` de `campaign_schedules.disabled_reason`, onde a coluna fica sem nenhum CHECK. Fechar isso sem custo: envolva a aplicação real da 502 em transação explícita:
+```bash
+(echo "BEGIN;"; cat /root/502_transfer_member_schema.sql; echo "COMMIT;") | docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres
+```
+(a 503 não tem esse problema — só cria funções, não altera constraint — pode aplicar normalmente sem esse cuidado extra.)
+
+Depois de aplicar a 502, confirme exatamente 1 linha do cron (mesma recomendação já no CLAUDE.md, reforçada pela revisão de qualidade da Tarefa 1):
+```sql
+SELECT jobid, jobname, schedule FROM cron.job WHERE jobname = 'cleanup-org-activity-log';
+```
+Esperado: exatamente 1 linha (o `cron.schedule()` sempre INSERE, nunca faz upsert por nome — só fica seguro porque o `cron.unschedule(jobid)` anterior já garante que o antigo foi removido de verdade).
 
 - [ ] **Step 3: Verificar grants ao vivo das 2 RPCs novas**
 
