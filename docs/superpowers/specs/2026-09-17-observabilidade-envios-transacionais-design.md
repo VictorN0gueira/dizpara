@@ -112,10 +112,15 @@ admin_transactional_send_log(p_channel text, p_status text DEFAULT NULL, p_send_
 
 ### UI (`/admin/sistema`)
 
-- `EmailHealthSection` atual renomeada/relabelada como card de **campanha** (o dado que ela já mostra não muda) — só ajusta o texto pra não sugerir que cobre tudo.
-- Componente novo `TransactionalSendHealthSection.tsx`, parametrizado por `channel: 'email' | 'whatsapp'` (reusado pros dois, já que a forma dos dados é idêntica) — mesmo layout 24h/7d do card de e-mail atual, clicável (o card inteiro é um `<button>`/`onClick`), abrindo:
-- Componente novo `TransactionalSendLogModal.tsx` — `Dialog` com tabela paginada (quando, tipo, org, destinatário, status, motivo do erro se falhou), filtro por status (todos/enviado/falhou) e por tipo (`CustomSelect`), paginação `PAGE_SIZE`/`limit`/"Carregar mais" no mesmo padrão de `AdminAudit.tsx`.
-- Posicionamento: card de e-mail transacional ao lado do card de campanha (mesma seção "E-mail"); card de WhatsApp automação dentro/ao lado da seção "WhatsApp" já existente (perto do `WhatsAppHealthGrid`, não substituindo).
+**Correção feita após revisão visual do usuário (screenshot da tela real)**: `AdminSystem.tsx` hoje só tem UMA linha em grid de 2 colunas — `SectionCard "E-mail"` pareado com `SectionCard "Banco / Backup"` (linhas 205-212). Todas as outras seções (Crons, WhatsApp, Erros, Places API, Pipeline de Campanhas, Custo de IA) já são `SectionCard` de linha inteira, uma por vez. Acrescentar um 3º item nessa única linha de grid quebraria o layout (o item extra cai numa linha nova, sozinho — o "Banco / Backup" fica desalinhado/solto). Dois ajustes pra evitar isso:
+
+- **E-mail**: em vez de um card novo ao lado, o `SectionCard "E-mail"` existente cresce **por dentro** — mostra dois blocos (Campanha, já existente sem mudar o dado; Transacional, novo), cada um com seu 24h/7d e clicável independentemente. O grid de 2 colunas continua com exatamente 2 células (`E-mail` | `Banco / Backup`), sem nenhuma mudança de estrutura — só o conteúdo interno do card "E-mail" fica mais alto.
+- **WhatsApp**: o `SectionCard "WhatsApp"` já existe como linha própria, full-width, antes do grid de 2 colunas (linhas 185-187, hoje só com `WhatsAppHealthGrid`). O card de automação entra **dentro dessa mesma seção**, abaixo/ao lado do grid de conexão por instância — não mexe no grid de 2 colunas de jeito nenhum.
+
+Componentes:
+- `TransactionalSendHealthSection.tsx`, parametrizado por `channel: 'email' | 'whatsapp'` (reusado pros dois, forma de dado idêntica) — mesmo layout 24h/7d já usado hoje, clicável (o bloco inteiro é um `<button>`/`onClick`).
+- `TransactionalSendLogModal.tsx` — `Dialog` com tabela paginada (quando, tipo, org, destinatário, status, motivo do erro se falhou), filtro por status (todos/enviado/falhou) e por tipo (`CustomSelect`), paginação `PAGE_SIZE`/`limit`/"Carregar mais" no mesmo padrão de `AdminAudit.tsx`.
+- `EmailHealthSection` (a existente) ganha um rótulo "Campanha" pra deixar claro o recorte (o dado que ela mostra não muda) e passa a ficar lado a lado com o bloco novo "Transacional", dentro do mesmo `SectionCard "E-mail"`.
 
 ### Retenção — correção feita durante o design (achado real, não estava no design aprovado originalmente)
 
