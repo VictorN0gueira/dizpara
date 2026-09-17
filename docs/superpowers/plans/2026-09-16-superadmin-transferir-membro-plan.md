@@ -47,7 +47,7 @@
 **Files:**
 - Create: `supabase/migrations/502_transfer_member_schema.sql`
 
-- [ ] **Step 1: Confirmar o nome real da constraint no banco (ao vivo, na Tarefa 6 — aqui só prepare o SQL defensivo)**
+- [x] **Step 1: Confirmar o nome real da constraint no banco (ao vivo, na Tarefa 6 — aqui só prepare o SQL defensivo)**
 
 A constraint de `campaign_schedules.disabled_reason` é anônima (`CHECK` inline, sem `CONSTRAINT nome`) — o Postgres a nomeia automaticamente como `campaign_schedules_disabled_reason_check`. Escreva a migration já assumindo esse nome padrão, mas com uma consulta de segurança embutida como comentário pra conferir na Tarefa 6 antes de aplicar:
 
@@ -57,7 +57,7 @@ A constraint de `campaign_schedules.disabled_reason` é anônima (`CHECK` inline
 --   AND contype = 'c' AND conname LIKE '%disabled_reason%';
 ```
 
-- [ ] **Step 2: Escrever a migration completa**
+- [x] **Step 2: Escrever a migration completa**
 
 Crie `supabase/migrations/502_transfer_member_schema.sql`:
 
@@ -131,7 +131,7 @@ SELECT cron.schedule(
 );
 ```
 
-- [ ] **Step 3: Verificação local (sintática, sem aplicar em produção)**
+- [x] **Step 3: Verificação local (sintática, sem aplicar em produção)**
 
 Leia o arquivo de volta e confirme visualmente que:
 - A lista de valores do `CHECK` tem as 6 originais (`user, max_occurrences, ends_at, consecutive_failures, consecutive_skips, plan_downgrade`) + `member_transferred` — 7 no total, nenhuma removida.
@@ -139,7 +139,7 @@ Leia o arquivo de volta e confirme visualmente que:
 
 Não é possível rodar `deno check`/`pnpm build` pra validar SQL — a única verificação aqui é leitura cuidadosa. **Não aplique esta migration em nenhum banco agora** — isso é exclusivo da Tarefa 6.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/migrations/502_transfer_member_schema.sql
@@ -164,7 +164,7 @@ EOF
 **Files:**
 - Create: `supabase/migrations/503_transfer_member_rpcs.sql`
 
-- [ ] **Step 1: Escrever a migration completa**
+- [x] **Step 1: Escrever a migration completa**
 
 Crie `supabase/migrations/503_transfer_member_rpcs.sql`:
 
@@ -377,7 +377,7 @@ REVOKE ALL ON FUNCTION public.admin_transfer_member(uuid, uuid, text, jsonb) FRO
 GRANT EXECUTE ON FUNCTION public.admin_transfer_member(uuid, uuid, text, jsonb) TO authenticated;
 ```
 
-- [ ] **Step 2: Verificação local (sintática — não aplicar em produção agora)**
+- [x] **Step 2: Verificação local (sintática — não aplicar em produção agora)**
 
 Leia o arquivo de volta e confirme:
 - As duas funções têm `SECURITY DEFINER`, `SET search_path TO 'public'`, e a guarda `IF NOT is_platform_admin() THEN RAISE EXCEPTION ... END IF;` logo no início do `BEGIN`.
@@ -385,7 +385,7 @@ Leia o arquivo de volta e confirme:
 - As 4 travas de bloqueio (`same_org`, `is_owner`, `is_sole_member`, `destination_already_has_owner`) aparecem nas DUAS funções, na mesma ordem de prioridade (a prévia calcula sem executar; a execução revalida e efetivamente bloqueia).
 - `admin_transfer_member` não tem nenhum bloco `EXCEPTION` capturando erro — isso é proposital: se qualquer `UPDATE`/`DELETE`/`RAISE EXCEPTION` no meio falhar, a função inteira desfaz tudo automaticamente (comportamento padrão de transação do Postgres), o que é exatamente a atomicidade que este RPC precisa.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/migrations/503_transfer_member_rpcs.sql
@@ -413,7 +413,7 @@ EOF
 - Modify: `supabase/functions/admin-actions/index.ts`
 - Modify: `src/shared/types/database.ts`
 
-- [ ] **Step 1: Acrescentar `'transfer_member'` ao tipo `AdminAction`**
+- [x] **Step 1: Acrescentar `'transfer_member'` ao tipo `AdminAction`**
 
 Em `src/shared/types/database.ts`, no fim do union `AdminAction` (depois de `'revoke_extra_ai_qualifications'`, linha ~101), acrescente:
 
@@ -423,7 +423,7 @@ Em `src/shared/types/database.ts`, no fim do union `AdminAction` (depois de `'re
   | 'transfer_member'
 ```
 
-- [ ] **Step 2: Escrever a função `transferMember` em `admin-actions/index.ts`**
+- [x] **Step 2: Escrever a função `transferMember` em `admin-actions/index.ts`**
 
 No fim do arquivo `supabase/functions/admin-actions/index.ts` (depois da função `createOrgMember`), acrescente:
 
@@ -494,7 +494,7 @@ async function transferMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
 }
 ```
 
-- [ ] **Step 3: Registrar no dispatcher**
+- [x] **Step 3: Registrar no dispatcher**
 
 No `switch(action)` principal (procure por `case 'create_org_member':`, por volta da linha 101), acrescente logo depois:
 
@@ -503,7 +503,7 @@ No `switch(action)` principal (procure por `case 'create_org_member':`, por volt
       case 'transfer_member':         return withCors(await transferMember(ctx, payload))
 ```
 
-- [ ] **Step 4: Verificar**
+- [x] **Step 4: Verificar**
 
 ```bash
 cd supabase/functions
@@ -517,7 +517,7 @@ pnpm build
 ```
 Esperado: limpo (o `AdminAction` novo não deveria quebrar nada, já que é só uma adição ao union).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/admin-actions/index.ts src/shared/types/database.ts
@@ -543,7 +543,7 @@ EOF
 
 Este projeto **não tem teste de componente** — a verificação aqui é `pnpm build` limpo + conferência visual (feita na Tarefa 6, contra as orgs de teste).
 
-- [ ] **Step 1: Escrever o componente completo**
+- [x] **Step 1: Escrever o componente completo**
 
 Crie `src/features/admin/components/TransferMemberDialog.tsx`:
 
@@ -777,7 +777,7 @@ export function TransferMemberDialog({ member, currentOrgId, currentOrgName, onC
 }
 ```
 
-- [ ] **Step 2: Verificar**
+- [x] **Step 2: Verificar**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -786,7 +786,7 @@ pnpm build
 
 Se o build reclamar de algum import (`Dialog`/`DialogContent`/`DialogHeader`/`DialogTitle`/`DialogFooter` de `@/shared/ui/dialog`, ou `Input` de `@/shared/ui/input`), confira o nome real do módulo/exportação em `src/shared/ui/` antes de ajustar — o padrão de `Dialog` usado em `AdminOrgDetail.tsx` (delete de org) já importa exatamente desses caminhos, então deveria bater igual.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add src/features/admin/components/TransferMemberDialog.tsx
@@ -813,7 +813,7 @@ EOF
 - Modify: `src/features/admin/AdminOrgDetail.tsx`
 - Modify: `src/features/settings/components/ActivityLogSection.tsx`
 
-- [ ] **Step 1: Import e estado novo em `AdminOrgDetail.tsx`**
+- [x] **Step 1: Import e estado novo em `AdminOrgDetail.tsx`**
 
 No topo do arquivo, junto dos outros imports de componentes admin:
 
@@ -829,7 +829,7 @@ const [transferringUser, setTransferringUser] = useState<UserRow | null>(null)
 
 (`UserRow` é o tipo local já definido no topo deste mesmo arquivo, linha ~67 — não precisa importar nada novo; é mais enxuto que `DbOrgMember` e é exatamente o que `TransferMemberDialog` espera.)
 
-- [ ] **Step 2: Botão novo na linha do membro**
+- [x] **Step 2: Botão novo na linha do membro**
 
 No bloco de ações por membro (linhas ~1317-1341, entre o botão de editar `PencilSimple` e o de remover `Trash`), acrescente um botão do meio, visível só pra quem não é dono (mesma condição `!isOwner` já usada no botão de remover):
 
@@ -873,7 +873,7 @@ No bloco de ações por membro (linhas ~1317-1341, entre o botão de editar `Pen
 
 Acrescente `ArrowRight` aos imports de ícone do `@phosphor-icons/react` no topo do arquivo (confirme antes se já não está importado por outro motivo).
 
-- [ ] **Step 3: Renderizar o modal**
+- [x] **Step 3: Renderizar o modal**
 
 Junto dos outros `<Dialog>`/modais já renderizados perto do fim do componente (procure pelo modal de "Excluir organização", `showDeleteDialog`), acrescente:
 
@@ -888,7 +888,7 @@ Junto dos outros `<Dialog>`/modais já renderizados perto do fim do componente (
       )}
 ```
 
-- [ ] **Step 4: Rótulos no activity log (`ActivityLogSection.tsx`)**
+- [x] **Step 4: Rótulos no activity log (`ActivityLogSection.tsx`)**
 
 Em `EVENT_CONFIG` (linha ~51, depois de `member_role_changed`), acrescente:
 
@@ -906,7 +906,7 @@ Em `renderDetail` (switch, linha ~143, depois do `case 'member_role_changed':`),
     case 'member_transferred_in':  return `Entrou como ${m.new_role}`
 ```
 
-- [ ] **Step 5: Verificar**
+- [x] **Step 5: Verificar**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -914,7 +914,7 @@ pnpm build
 ```
 Esperado: limpo.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/features/admin/AdminOrgDetail.tsx src/features/settings/components/ActivityLogSection.tsx
@@ -937,11 +937,11 @@ EOF
 
 **Files:** nenhum arquivo novo — só deploy e verificação.
 
-- [ ] **Step 1: Parar aqui e pedir confirmação explícita do usuário**
+- [x] **Step 1: Parar aqui e pedir confirmação explícita do usuário**
 
 Esta tarefa aplica 2 migrations em produção, publica uma Edge Function alterada, faz mutações reais (mesmo que só em orgs de teste descartáveis), e faz deploy do frontend. **Não prossiga sem um "pode" explícito nesta conversa.**
 
-- [ ] **Step 2: Aplicar as 2 migrations em sequência, cada uma com dry-run antes**
+- [x] **Step 2: Aplicar as 2 migrations em sequência, cada uma com dry-run antes**
 
 Ordem: 502 → 503. Antes de aplicar a 502 de verdade, confirme o nome real da constraint:
 
@@ -968,7 +968,7 @@ SELECT jobid, jobname, schedule FROM cron.job WHERE jobname = 'cleanup-org-activ
 ```
 Esperado: exatamente 1 linha (o `cron.schedule()` sempre INSERE, nunca faz upsert por nome — só fica seguro porque o `cron.unschedule(jobid)` anterior já garante que o antigo foi removido de verdade).
 
-- [ ] **Step 3: Verificar grants ao vivo das 2 RPCs novas**
+- [x] **Step 3: Verificar grants ao vivo das 2 RPCs novas**
 
 ```sql
 SELECT
@@ -990,7 +990,7 @@ SELECT jobid, jobname, schedule FROM cron.job WHERE jobname = 'cleanup-org-activ
 ```
 Esperado: exatamente 1 linha (o reagendamento da 502 não deveria duplicar — já usa `cron.unschedule(jobid bigint)` corretamente).
 
-- [ ] **Step 4: Deploy da Edge Function `admin-actions`**
+- [x] **Step 4: Deploy da Edge Function `admin-actions`**
 
 Backup do arquivo atual no servidor antes de sobrescrever (`.bak_<timestamp>`), subir o `admin-actions/index.ts` novo via SFTP + `cp` (path relativo, depois mover — nunca path absoluto no SFTP deste servidor), `docker compose ... restart functions` (com os 3 `-f`, nunca reiniciar o stack inteiro), boot-health check:
 ```bash
@@ -998,7 +998,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST https://api.dizpara.com/functio
 ```
 Esperado: `401` (sem auth) — nunca `500`.
 
-- [ ] **Step 5: Teste ponta a ponta com 2 orgs de teste descartáveis**
+- [x] **Step 5: Teste ponta a ponta com 2 orgs de teste descartáveis**
 
 **Nunca envolver a org "DizPara Admin" (`1ebf2337-...`), "Josiane" ou "DizPara"/joaovictor neste teste.** Crie 2 orgs novas via a própria ação já existente `create_user_org` (login como superadmin, chamar `admin-actions` com `action: 'create_user_org'`):
 
@@ -1023,15 +1023,15 @@ SELECT event_type, org_id FROM org_activity_log WHERE actor_id = '<user_id>' ORD
 
 **Teste do bloqueio de dono**: tente transferir o dono de uma das orgs de teste (o usuário criado junto da org, que nasce como `owner`) — espere erro `'Não é possível transferir o dono da organização...'`, sem nenhuma mutação.
 
-- [ ] **Step 6: Limpar as orgs de teste**
+- [x] **Step 6: Limpar as orgs de teste**
 
 Chame `delete_org` (ação já existente) nas 2 orgs de teste criadas no Step 5, com `confirm_name` = nome exato de cada org, pra não deixar lixo (usuários fake, orgs fake, assinaturas `admin_grant_*`) em produção.
 
-- [ ] **Step 7: Deploy do frontend, verificado por conteúdo**
+- [x] **Step 7: Deploy do frontend, verificado por conteúdo**
 
 Push + trigger do webhook do Easypanel (confirmar `git push` feito antes de disparar). Depois, achar o chunk real onde `TransferMemberDialog`/o botão novo estariam (provavelmente dentro do bundle de `AdminOrgDetail-<hash>.js`, já que não é lazy-loaded separadamente), `fetch()` esse chunk e confirmar uma string literal nova, por exemplo `"Mover para outra org"` — nunca só o hash do `index-*.js` principal.
 
-- [ ] **Step 8: Commit final**
+- [x] **Step 8: Commit final**
 
 ```bash
 git add docs/superpowers/plans/2026-09-16-superadmin-transferir-membro-plan.md
@@ -1043,3 +1043,14 @@ EOF
 )"
 git push origin main
 ```
+
+---
+
+## Fechamento real (2026-09-17) — desvios da execução em relação a este texto
+
+- **A premissa do Step 2 estava errada**: as migrations 502/503 nunca tinham sido aplicadas antes desta tarefa (não "já aplicadas ao lado do incidente da 504", como se supunha na sessão anterior). Confirmado ao vivo antes de qualquer ação e aplicadas nesta mesma tarefa.
+- **Migration 503 era 100% inaplicável como escrita**: `RETURNS TABLE(..., current_role text, ...)` — `current_role` é palavra reservada do Postgres, o `CREATE FUNCTION` inteiro falhava com erro de sintaxe. Corrigido com aspas no identificador (`"current_role"`, migration 503 editada in-place + commit `99b8e05`), sem mudar o contrato externo (`proargnames` idêntico). Nem a revisão de aderência à spec nem a de qualidade da Tarefa 2 pegaram isso — só o dry-run em transação. Documentado no CLAUDE.md.
+- **Incidente real de ~6min**: primeiro deploy do `admin-actions/index.ts` quebrou com `worker boot error` (500 em todo POST) porque `_shared/permissions.ts` no servidor estava desatualizado (faltava o export `PERMISSION_KEYS`, usado pelo `sanitizePermissions` da correção da Tarefa 3). Detectado pelo boot-health-check em segundos, revertido, depois corrigido de vez subindo os dois arquivos juntos. Documentado no CLAUDE.md (drift de módulos `_shared/` não acompanha o `index.ts`).
+- **Teste ponta a ponta real** (script Python via `admin-actions`/REST direto, 2 orgs descartáveis `Org Teste Transferencia A/B`, nunca org de cliente real): teste negativo (JWT de membro comum barrado nos 3 caminhos: RPC de prévia, RPC de execução, ação `transfer_member`), prévia sem bloqueio, transferência real bem-sucedida (perfil movido, permissões aplicadas, 2 linhas de `org_activity_log` corretas), bloqueio de dono confirmado. Órgãos de teste limpos ao final — zero resíduo confirmado em `organizations`/`profiles`/`auth.users`.
+- **Payload real de `transfer_member` na Tarefa 6 difere do texto original do Step 5 acima**: inclui `reason` (mín. 5 chars) e `confirm_name` (nome exato da org de origem) — exigências adicionadas nas correções das Tarefas 3/4, depois deste texto ter sido escrito.
+- **Deploy do frontend verificado por conteúdo**: string literal `"Mover para outra org"` e `"Motivo da transferência"` confirmadas dentro do chunk `AdminOrgDetail-<hash>.js` publicado (o modal não é lazy-loaded separadamente, fica embutido nesse chunk).
