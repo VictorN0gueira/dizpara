@@ -1,6 +1,6 @@
 # Observabilidade de Envios Transacionais (E-mail + WhatsApp) — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Fechar o ponto cego real do painel `/admin/sistema`: hoje nenhum envio transacional (boas-vindas, fatura, convite, aviso de carência, etc) tem log de sucesso em lugar nenhum, e mensagens de WhatsApp automatizadas (Gatilhos/Fluxos) só logam falha. Dar visibilidade agregada (card 24h/7d, clicável) + lista detalhada paginada, pros dois canais.
 
@@ -53,7 +53,7 @@
 **Files:**
 - Create: `supabase/migrations/506_transactional_send_log.sql`
 
-- [ ] **Step 1: Confirmar o próximo número de migration livre**
+- [x] **Step 1: Confirmar o próximo número de migration livre**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -61,7 +61,7 @@ ls supabase/migrations | tail -3
 ```
 Esperado: `505_fix_admin_transfer_member_auth_guard.sql` é o mais recente. Se houver algo depois, ajuste o número desta migration (506) e de todas as seguintes deste plano.
 
-- [ ] **Step 2: Escrever a migration**
+- [x] **Step 2: Escrever a migration**
 
 Crie `supabase/migrations/506_transactional_send_log.sql`:
 
@@ -123,7 +123,7 @@ GRANT INSERT ON public.transactional_send_log TO service_role;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.transactional_send_log;
 ```
 
-- [ ] **Step 3: Verificar sintaxe localmente (sem banco)**
+- [x] **Step 3: Verificar sintaxe localmente (sem banco)**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -131,7 +131,7 @@ cat supabase/migrations/506_transactional_send_log.sql | grep -c "CREATE\|GRANT\
 ```
 Esperado: 9 (não precisa bater exato, é só uma conferência visual de que o arquivo não está vazio/truncado). Esta migration **não é aplicada em produção nesta tarefa** — só escrita e commitada. O dry-run real acontece na Tarefa 11.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/migrations/506_transactional_send_log.sql
@@ -157,7 +157,7 @@ EOF
 **Files:**
 - Create: `supabase/migrations/507_admin_transactional_health.sql`
 
-- [ ] **Step 1: Escrever a migration**
+- [x] **Step 1: Escrever a migration**
 
 Crie `supabase/migrations/507_admin_transactional_health.sql`:
 
@@ -202,7 +202,7 @@ REVOKE ALL ON FUNCTION public.admin_transactional_health(text) FROM PUBLIC, anon
 GRANT EXECUTE ON FUNCTION public.admin_transactional_health(text) TO authenticated;
 ```
 
-- [ ] **Step 2: Commit**
+- [x] **Step 2: Commit**
 
 ```bash
 git add supabase/migrations/507_admin_transactional_health.sql
@@ -225,7 +225,7 @@ EOF
 **Files:**
 - Create: `supabase/functions/_shared/log-transactional-send.ts`
 
-- [ ] **Step 1: Confirmar o padrão real de `_shared/log-ai-usage.ts`**
+- [x] **Step 1: Confirmar o padrão real de `_shared/log-ai-usage.ts`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -245,7 +245,7 @@ export async function logAiUsage(supabase: any, params: LogAiUsageParams): Promi
 ```
 Se o arquivo real divergir deste trecho, adapte o Step 2 pro padrão real (não force o texto abaixo cegamente).
 
-- [ ] **Step 2: Escrever o helper novo**
+- [x] **Step 2: Escrever o helper novo**
 
 Crie `supabase/functions/_shared/log-transactional-send.ts`:
 
@@ -287,7 +287,7 @@ export async function logTransactionalSend(supabase: any, params: LogTransaction
 }
 ```
 
-- [ ] **Step 3: Verificar com `deno check`**
+- [x] **Step 3: Verificar com `deno check`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para\supabase\functions
@@ -295,7 +295,7 @@ deno check --config deno.json _shared/log-transactional-send.ts
 ```
 Esperado: sem erro.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/functions/_shared/log-transactional-send.ts
@@ -320,7 +320,7 @@ EOF
 
 Este é o ponto único que cobre automaticamente ~10 chamadores (admin-actions, stripe-webhook, delete-account, data-subject-request, collect-leads, aiQuota.ts, send-whatsapp, e os 3 gatilhos via SQL/cron que chamam este mesmo endpoint via `net.http_post`).
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -328,7 +328,7 @@ grep -n "transporter.sendMail\|console.log(\`\[send-transactional-email\]\|logEr
 ```
 Esperado (linhas podem variar ligeiramente): a chamada a `transporter.sendMail` por volta da linha 344, o `console.log` de sucesso por volta da 354, o `logError` de falha por volta da 358. Ajuste os números de linha abaixo se divergirem.
 
-- [ ] **Step 2: Adicionar o import**
+- [x] **Step 2: Adicionar o import**
 
 No topo do arquivo, junto dos outros imports de `_shared/`:
 
@@ -337,7 +337,7 @@ import { logError } from '../_shared/log-error.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 ```
 
-- [ ] **Step 3: Instrumentar sucesso e falha**
+- [x] **Step 3: Instrumentar sucesso e falha**
 
 Localize o bloco `try { const info = await transporter.sendMail(...) ... } catch (e) { ... }` (por volta das linhas 343-361) e substitua por:
 
@@ -380,7 +380,7 @@ Localize o bloco `try { const info = await transporter.sendMail(...) ... } catch
 
 `org_id` pode ser `undefined` pra `data_subject_confirmation`/`platform_admin_change` (já validado mais acima no arquivo) — `org_id ?? null` cobre isso.
 
-- [ ] **Step 4: Verificar com `deno check`**
+- [x] **Step 4: Verificar com `deno check`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para\supabase\functions
@@ -388,7 +388,7 @@ deno check --config deno.json send-transactional-email/index.ts
 ```
 Esperado: sem erro novo (compare contra baseline via `git stash`/`git stash pop` se o projeto já tiver erros pré-existentes de tipagem do supabase-js via esm.sh — o critério é nenhum erro NOVO).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/send-transactional-email/index.ts
@@ -415,7 +415,7 @@ EOF
 
 Único chamador de e-mail transacional que faz SMTP direto, sem passar por `send-transactional-email`.
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -423,7 +423,7 @@ grep -n "async function sendInviteEmail\|sendInviteEmail(" supabase/functions/in
 ```
 Esperado: a definição da função por volta da linha 31, e duas chamadas (reenvio ~155, convite novo ~292). Ajuste os passos abaixo se os números divergirem.
 
-- [ ] **Step 2: Adicionar o import**
+- [x] **Step 2: Adicionar o import**
 
 No topo do arquivo:
 
@@ -431,7 +431,7 @@ No topo do arquivo:
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 ```
 
-- [ ] **Step 3: Mudar a assinatura de `sendInviteEmail` pra receber `supabase` e `orgId`, e instrumentar**
+- [x] **Step 3: Mudar a assinatura de `sendInviteEmail` pra receber `supabase` e `orgId`, e instrumentar**
 
 Substitua a função inteira (linhas ~31-49):
 
@@ -473,7 +473,7 @@ async function sendInviteEmail(
 
 Note que `sendInviteEmail` agora relança a exceção no `catch` (`throw e`) — isso preserva exatamente o comportamento atual, já que os dois call sites já têm `.catch((e) => console.error(...))` encadeado.
 
-- [ ] **Step 4: Atualizar as duas chamadas**
+- [x] **Step 4: Atualizar as duas chamadas**
 
 Chamada de reenvio (dentro do bloco `if (action === 'resend')`, por volta da linha 155-160):
 
@@ -501,7 +501,7 @@ Chamada de convite novo (perto do fim da função, por volta da linha 292-297):
 
 `supabase` e `orgId` já existem no escopo de `handleInvite` nos dois pontos (linhas 71-74 e 101) — não precisa declarar nada novo.
 
-- [ ] **Step 5: Verificar com `deno check`**
+- [x] **Step 5: Verificar com `deno check`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para\supabase\functions
@@ -509,7 +509,7 @@ deno check --config deno.json invite-member/index.ts
 ```
 Esperado: sem erro novo.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/invite-member/index.ts
@@ -534,7 +534,7 @@ EOF
 **Files:**
 - Modify: `supabase/functions/trigger-processor/index.ts`
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -542,7 +542,7 @@ grep -n "async function actionSendWhatsApp\|if (!res.ok)" supabase/functions/tri
 ```
 Esperado: a função por volta da linha 736, o `if (!res.ok)` por volta da 887 (é o ÚLTIMO trecho da função — depois dele a função termina implicitamente com sucesso). Ajuste os números abaixo se divergirem. **Importante**: a função tem vários `return` antecipados por guard (telefone vazio, lead descartado, opt-out, instância desconectada, bloqueio anti-ban, grupo não encontrado, API key ausente) — esses são *no-ops silenciosos intencionais*, não falhas de envio, e **não devem gerar nenhuma linha no log novo** (logar esses casos como "failed" geraria alarme falso pra comportamento correto de compliance/anti-ban).
 
-- [ ] **Step 2: Adicionar o import**
+- [x] **Step 2: Adicionar o import**
 
 No topo do arquivo, junto dos outros imports de `_shared/`:
 
@@ -550,7 +550,7 @@ No topo do arquivo, junto dos outros imports de `_shared/`:
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 ```
 
-- [ ] **Step 3: Instrumentar sucesso e falha no fim da função**
+- [x] **Step 3: Instrumentar sucesso e falha no fim da função**
 
 Localize o trecho final de `actionSendWhatsApp` (por volta das linhas 885-892):
 
@@ -594,7 +594,7 @@ Substitua por:
 
 `number` já é declarado no topo da função (`let number: string`, por volta da linha 805) e continua no escopo até o fim — não precisa de nenhuma variável nova. `trigger.name` existe na interface `Trigger` (linha 68).
 
-- [ ] **Step 4: Verificar com `deno check`**
+- [x] **Step 4: Verificar com `deno check`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para\supabase\functions
@@ -602,7 +602,7 @@ deno check --config deno.json trigger-processor/index.ts
 ```
 Esperado: sem erro novo.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/trigger-processor/index.ts
@@ -627,7 +627,7 @@ EOF
 **Files:**
 - Modify: `supabase/functions/flow-processor/index.ts`
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -639,7 +639,7 @@ Esperado: o bloco `else if (resource === 'whatsapp')` por volta da linha 923, o 
 
 Também existe um guard de dry-run (`shouldSkipRealEffect('whatsapp', !dryRun)`) — quando `dryRun` é `true`, o `fetch` real nem acontece. **Não logar nada quando `dryRun` for `true`** (não é um envio de verdade).
 
-- [ ] **Step 2: Adicionar o import**
+- [x] **Step 2: Adicionar o import**
 
 No topo do arquivo:
 
@@ -647,7 +647,7 @@ No topo do arquivo:
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 ```
 
-- [ ] **Step 3: Envolver o envio real num try/catch local**
+- [x] **Step 3: Envolver o envio real num try/catch local**
 
 Localize o bloco (por volta das linhas 1004-1044):
 
@@ -756,7 +756,7 @@ Substitua por (só acrescenta o `try/catch` local + duas chamadas de log, todo o
 
 O `throw sendErr` no fim garante que o `catch` genérico da função (que grava em `platform_error_log` e marca o nó como `error` no `nodesLog`) continua dominando exatamente como hoje — esta mudança só acrescenta o registro em `transactional_send_log` antes de relançar.
 
-- [ ] **Step 4: Verificar com `deno check`**
+- [x] **Step 4: Verificar com `deno check`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para\supabase\functions
@@ -764,7 +764,7 @@ deno check --config deno.json flow-processor/index.ts
 ```
 Esperado: sem erro novo.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/flow-processor/index.ts
@@ -790,7 +790,7 @@ EOF
 
 **Armadilha documentada no CLAUDE.md deste projeto ("lógica perdida em `CREATE OR REPLACE FUNCTION`")**: esta migration precisa colar o corpo **inteiro** da versão viva de `cleanup_old_data()` (`supabase/migrations/427_fix_cleanup_old_data_isolation.sql`) e só acrescentar o bloco novo. Nunca resumir ou reescrever os blocos existentes.
 
-- [ ] **Step 1: Confirmar a versão viva atual**
+- [x] **Step 1: Confirmar a versão viva atual**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -798,7 +798,7 @@ grep -rl "CREATE OR REPLACE FUNCTION public.cleanup_old_data" supabase/migration
 ```
 Esperado: `supabase/migrations/427_fix_cleanup_old_data_isolation.sql`. Se vier outro arquivo mais recente, leia esse em vez do 427 como base — a versão viva é sempre a última migration que reescreveu a função, não necessariamente a 427.
 
-- [ ] **Step 2: Escrever a migration**
+- [x] **Step 2: Escrever a migration**
 
 Crie `supabase/migrations/508_cleanup_transactional_send_log.sql` colando o corpo inteiro de `cleanup_old_data()` (de `427_fix_cleanup_old_data_isolation.sql`) com 3 acréscimos: (a) uma variável nova `v_transactional_send_log` no `DECLARE`, (b) um bloco de purge novo **sem gate de org**, ao lado do bloco de `rate_limit_counters` (não no meio dos 10 blocos gateados por `organizations.next_cleanup_at` — essa tabela é observabilidade só-superadmin, sem relação com o ciclo de campanhas de uma org), (c) o contador novo nos dois `RETURN jsonb_build_object(...)` (o de saída antecipada quando `v_orgs_processed = 0`, e o final):
 
@@ -1149,7 +1149,7 @@ REVOKE ALL ON FUNCTION public.cleanup_old_data() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cleanup_old_data() TO service_role;
 ```
 
-- [ ] **Step 3: Conferência linha a linha contra a versão viva**
+- [x] **Step 3: Conferência linha a linha contra a versão viva**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -1157,7 +1157,7 @@ diff <(sed -n '20,332p' supabase/migrations/427_fix_cleanup_old_data_isolation.s
 ```
 Objetivo: confirmar visualmente que **nenhum bloco existente foi alterado** — a única diferença real deve ser a variável nova, o bloco de purge novo, e as 2 linhas do contador novo no `jsonb_build_object`. Se o diff mostrar qualquer outra divergência, corrija antes de prosseguir (não é um comando que precisa produzir output vazio, é uma ferramenta de revisão visual).
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/migrations/508_cleanup_transactional_send_log.sql
@@ -1184,7 +1184,7 @@ EOF
 
 Este projeto não tem teste de componente — verificação é `pnpm build` limpo (conferência visual acontece na Tarefa 11).
 
-- [ ] **Step 1: Confirmar os imports reais disponíveis**
+- [x] **Step 1: Confirmar os imports reais disponíveis**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -1192,7 +1192,7 @@ ls src/shared/ui/dialog.tsx src/shared/ui/custom-select.tsx src/shared/ui/button
 ```
 Esperado: os 3 arquivos existem (já usados em `TransferMemberDialog.tsx`, `AdminAudit.tsx` desta mesma sessão).
 
-- [ ] **Step 2: Criar `TransactionalSendLogModal.tsx`**
+- [x] **Step 2: Criar `TransactionalSendLogModal.tsx`**
 
 Crie `src/features/admin/components/TransactionalSendLogModal.tsx`:
 
@@ -1339,7 +1339,7 @@ export function TransactionalSendLogModal({ channel, onClose }: Props) {
 }
 ```
 
-- [ ] **Step 3: Criar `TransactionalSendHealthSection.tsx`**
+- [x] **Step 3: Criar `TransactionalSendHealthSection.tsx`**
 
 Crie `src/features/admin/components/TransactionalSendHealthSection.tsx`:
 
@@ -1423,7 +1423,7 @@ export function TransactionalSendHealthSection({ channel }: Props) {
 }
 ```
 
-- [ ] **Step 4: Verificar com `pnpm build`**
+- [x] **Step 4: Verificar com `pnpm build`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -1431,7 +1431,7 @@ pnpm build
 ```
 Esperado: limpo. Os dois componentes ainda não são importados em lugar nenhum (Tarefa 10 faz isso) — `tsc -b` type-checa mesmo assim, mas não vai gerar chunk próprio ainda.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/features/admin/components/TransactionalSendHealthSection.tsx src/features/admin/components/TransactionalSendLogModal.tsx
@@ -1457,7 +1457,7 @@ EOF
 
 **Restrição confirmada com o usuário (screenshot real da tela)**: `AdminSystem.tsx` só tem UMA linha em grid de 2 colunas (`SectionCard "E-mail"` pareado com `SectionCard "Banco / Backup"`, linhas 205-212). Esta tarefa **não pode** acrescentar um item nessa linha — o grid tem que continuar com exatamente 2 células. Os cards novos entram **dentro** dos `SectionCard` já existentes.
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -1465,7 +1465,7 @@ grep -n "SectionCard.*E-mail\|SectionCard.*WhatsApp\|EmailHealthSection\|WhatsAp
 ```
 Esperado: `SectionCard "WhatsApp"` por volta da linha 185, `SectionCard "E-mail"` por volta da 206. Ajuste os passos abaixo se os números divergirem.
 
-- [ ] **Step 2: Adicionar o import**
+- [x] **Step 2: Adicionar o import**
 
 No topo do arquivo, junto dos outros imports de `@/features/admin/components/`:
 
@@ -1473,7 +1473,7 @@ No topo do arquivo, junto dos outros imports de `@/features/admin/components/`:
 import { TransactionalSendHealthSection } from '@/features/admin/components/TransactionalSendHealthSection'
 ```
 
-- [ ] **Step 3: WhatsApp — acrescentar o bloco de automação dentro do `SectionCard` já existente**
+- [x] **Step 3: WhatsApp — acrescentar o bloco de automação dentro do `SectionCard` já existente**
 
 Localize (por volta das linhas 185-187):
 
@@ -1497,7 +1497,7 @@ Substitua por:
       </SectionCard>
 ```
 
-- [ ] **Step 4: E-mail — acrescentar o bloco transacional dentro do `SectionCard` já existente, sem tocar no grid**
+- [x] **Step 4: E-mail — acrescentar o bloco transacional dentro do `SectionCard` já existente, sem tocar no grid**
 
 Localize (por volta das linhas 205-212):
 
@@ -1534,7 +1534,7 @@ Substitua por (o grid continua com exatamente 2 células — só o conteúdo int
       </div>
 ```
 
-- [ ] **Step 5: Verificar com `pnpm build`**
+- [x] **Step 5: Verificar com `pnpm build`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -1542,7 +1542,7 @@ pnpm build
 ```
 Esperado: limpo.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/features/admin/AdminSystem.tsx
@@ -1566,11 +1566,11 @@ EOF
 
 **Files:** nenhum arquivo novo — só deploy e verificação.
 
-- [ ] **Step 1: Parar aqui e pedir confirmação explícita do usuário**
+- [x] **Step 1: Parar aqui e pedir confirmação explícita do usuário**
 
 Esta tarefa aplica 3 migrations em produção, publica 4 Edge Functions alteradas + 1 arquivo `_shared/` novo, faz mutações reais (mesmo que só em org de teste descartável). **Não prossiga sem um "pode" explícito nesta conversa.**
 
-- [ ] **Step 2: Aplicar as 3 migrations em sequência, cada uma com dry-run antes**
+- [x] **Step 2: Aplicar as 3 migrations em sequência, cada uma com dry-run antes**
 
 Ordem: 506 → 507 → 508. Dry-run de cada uma:
 ```bash
@@ -1585,7 +1585,7 @@ cat /root/507_admin_transactional_health.sql | docker exec -i dizpara_supabase-d
 cat /root/508_cleanup_transactional_send_log.sql | docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres
 ```
 
-- [ ] **Step 3: Verificar grants ao vivo**
+- [x] **Step 3: Verificar grants ao vivo**
 
 ```sql
 SELECT
@@ -1609,7 +1609,7 @@ SELECT * FROM admin_transactional_health('whatsapp');
 ```
 Esperado: 4 colunas (`sent_24h, failed_24h, sent_7d, failed_7d`), todas 0 nesse momento (ainda não passou nenhum envio pelo código instrumentado em produção).
 
-- [ ] **Step 4: Deploy das 4 Edge Functions + `_shared/log-transactional-send.ts`**
+- [x] **Step 4: Deploy das 4 Edge Functions + `_shared/log-transactional-send.ts`**
 
 Siga `docs/runbooks/deploy-backend-vps.md`. **Confirme antes de subir**: `_shared/log-transactional-send.ts` precisa estar presente no servidor ANTES de reiniciar o container — os 4 `index.ts` novos importam esse módulo, e subir só os `index.ts` sem o `_shared/` novo derruba as 4 funções com `worker boot error` (mesma armadilha real já documentada no CLAUDE.md, aconteceu nesta mesma sessão com `_shared/permissions.ts`).
 
@@ -1623,7 +1623,7 @@ Esperado: nenhum 500. `send-transactional-email` espera 403 (token interno ausen
 
 Capture um baseline de saúde de TODAS as Edge Functions que importam qualquer módulo `_shared/` tocado nesta tarefa **antes** de reiniciar (mesma disciplina já usada com sucesso nesta sessão pro incidente do `_shared/permissions.ts`), e recompare depois do restart.
 
-- [ ] **Step 5: Teste funcional real de ponta a ponta**
+- [x] **Step 5: Teste funcional real de ponta a ponta**
 
 Crie 1 org de teste descartável (nunca org de cliente real):
 ```json
@@ -1650,18 +1650,18 @@ Chame `admin_transactional_health('email')` de novo e confirme que `sent_24h` au
 
 Abra `/admin/sistema` no navegador (login superadmin — credenciais em `Acessos/DizPara.md`), confirme visualmente: o card "E-mail" mostra os blocos "Campanha" e "Transacional" lado a lado; clique no bloco "Transacional" e confirme que o modal abre com a linha do teste; confirme que "Banco / Backup" continua no lugar de sempre, sem desalinhamento.
 
-- [ ] **Step 6: Limpar a org de teste**
+- [x] **Step 6: Limpar a org de teste**
 
 ```json
 {"action": "delete_org", "payload": {"org_id": "<org_id>", "confirm_name": "Org Teste Observabilidade"}}
 ```
 Confirme zero resíduo em `organizations`/`profiles`/`auth.users`/`transactional_send_log` (a linha de log fica órfã com `org_id = NULL` por `ON DELETE SET NULL` — isso é esperado e correto, não é um resíduo a limpar; confirme só que a linha continua existindo com `org_id IS NULL`, provando que o `ON DELETE SET NULL` funciona como projetado).
 
-- [ ] **Step 7: Deploy do frontend, verificado por conteúdo**
+- [x] **Step 7: Deploy do frontend, verificado por conteúdo**
 
 Confirme `git push origin main` feito. Dispare o deploy conforme `docs/runbooks/deploy-frontend-easypanel.md`. Ache o chunk real onde os blocos novos estariam (dentro do bundle onde `AdminSystem` é carregado — confirme o nome do chunk real, não assuma), `fetch()` esse chunk e confirme uma string literal nova, por exemplo `"Automação (Gatilhos/Fluxos)"` — nunca só o hash do `index-*.js` principal.
 
-- [ ] **Step 8: Commit final**
+- [x] **Step 8: Commit final**
 
 ```bash
 git add docs/superpowers/plans/2026-09-17-observabilidade-envios-transacionais-plan.md
