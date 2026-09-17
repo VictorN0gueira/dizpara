@@ -14,6 +14,14 @@
 -- faria sentido semântico nenhum e ainda o deixaria bloqueado por
 -- campaigns.status = 'enviando' de alguma org, sem motivo.
 --
+-- Correção pós-revisão de qualidade da Tarefa 8: o "sem gate de org" vem do
+-- precedente de rate_limit_counters, mas o DELETE em si usa LIMIT 5000 via
+-- subquery (id IN (SELECT ... LIMIT N)) — o mesmo padrão de cap dos outros
+-- 10 blocos gateados, não o de rate_limit_counters (que não tem LIMIT porque
+-- sua retenção de 7 dias já é naturalmente auto-limitante). Sem esse cap, um
+-- cron parado por um período (já aconteceu neste projeto por outros motivos)
+-- varreria um backlog grande de transactional_send_log de uma vez só.
+--
 -- ARMADILHA (ver CLAUDE.md, seção "Lógica perdida em CREATE OR REPLACE
 -- FUNCTION" — já aconteceu 3 vezes neste projeto: plan_resource_limit(),
 -- get_ready_sequence_steps(), prevent_profile_sensitive_update() duas vezes
@@ -61,10 +69,20 @@ BEGIN
   END;
 
   -- Novo (migration 508): mesmo padrão ungated de rate_limit_counters acima
-  -- -- log de observabilidade só-superadmin, não dado por-org.
+  -- -- log de observabilidade só-superadmin, não dado por-org. LIMIT via
+  -- subquery (mesmo padrão dos 10 blocos gateados abaixo, não do bloco de
+  -- rate_limit_counters que virou modelo pro "sem gate de org" mas não pro
+  -- "sem LIMIT") -- achado real da revisão de qualidade: sem cap, um cron
+  -- parado por um tempo (já aconteceu neste projeto por outros motivos)
+  -- varreria um backlog grande de uma vez só, travando a transação por mais
+  -- tempo que o necessário.
   BEGIN
     DELETE FROM transactional_send_log
-    WHERE created_at < NOW() - INTERVAL '90 days';
+    WHERE id IN (
+      SELECT id FROM transactional_send_log
+      WHERE created_at < NOW() - INTERVAL '90 days'
+      LIMIT 5000
+    );
     GET DIAGNOSTICS v_transactional_send_log = ROW_COUNT;
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING '[cleanup_old_data] falha ao purgar transactional_send_log: %', SQLERRM;
