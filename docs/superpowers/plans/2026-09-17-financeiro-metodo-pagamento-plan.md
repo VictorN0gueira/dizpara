@@ -1,6 +1,6 @@
 # Método de Pagamento na Tela Financeiro — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Responder ao pedido real do usuário em `/admin/financeiro` — mostrar método de pagamento (cartão/pix/boleto + bandeira) das faturas pagas. Card de resumo por método/bandeira no período + lista paginada de faturas individuais, clicável.
 
@@ -46,7 +46,7 @@
 **Files:**
 - Create: `supabase/migrations/510_billing_invoices_payment_method.sql`
 
-- [ ] **Step 1: Confirmar o próximo número de migration livre**
+- [x] **Step 1: Confirmar o próximo número de migration livre**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -54,7 +54,7 @@ ls supabase/migrations | tail -3
 ```
 Esperado: `509_admin_whatsapp_campaign_health.sql` é o mais recente. Se houver algo depois, ajuste o número desta migration e das seguintes.
 
-- [ ] **Step 2: Escrever a migration**
+- [x] **Step 2: Escrever a migration**
 
 ```sql
 -- Migration 510 — acrescenta metodo de pagamento (tipo + bandeira) em
@@ -76,7 +76,7 @@ ALTER TABLE public.billing_invoices
   ADD COLUMN payment_method_brand text;
 ```
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/migrations/510_billing_invoices_payment_method.sql
@@ -100,7 +100,7 @@ EOF
 **Files:**
 - Create: `supabase/migrations/511_admin_payment_method_rpcs.sql`
 
-- [ ] **Step 1: Confirmar o schema real de `billing_invoices` e `organizations`**
+- [x] **Step 1: Confirmar o schema real de `billing_invoices` e `organizations`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -108,7 +108,7 @@ grep -n "CREATE TABLE public.billing_invoices" -A 20 supabase/migrations/496_bil
 ```
 Confirme que as colunas usadas abaixo (`org_id`, `amount_paid_cents`, `paid_at`, e as 2 novas da Tarefa 1) existem exatamente com esses nomes.
 
-- [ ] **Step 2: Escrever a migration**
+- [x] **Step 2: Escrever a migration**
 
 ```sql
 -- Migration 511 — RPCs de leitura pro bloco de metodo de pagamento em
@@ -207,7 +207,7 @@ REVOKE ALL ON FUNCTION public.admin_invoices_list(date, date, integer, integer) 
 GRANT EXECUTE ON FUNCTION public.admin_invoices_list(date, date, integer, integer) TO authenticated;
 ```
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/migrations/511_admin_payment_method_rpcs.sql
@@ -230,7 +230,7 @@ EOF
 **Files:**
 - Modify: `supabase/functions/billing-snapshot/index.ts`
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -238,7 +238,7 @@ grep -n "chargeId\|feeCents\|billing_invoices').upsert" supabase/functions/billi
 ```
 Esperado: bloco por volta das linhas 172-222 (função `ingestRecentInvoices`). Ajuste os números abaixo se divergirem.
 
-- [ ] **Step 2: Ler mais 2 campos do objeto `charge` já buscado**
+- [x] **Step 2: Ler mais 2 campos do objeto `charge` já buscado**
 
 Localize:
 ```ts
@@ -273,7 +273,7 @@ Substitua por:
       }
 ```
 
-- [ ] **Step 3: Incluir os 2 campos no `upsert`**
+- [x] **Step 3: Incluir os 2 campos no `upsert`**
 
 Localize dentro do mesmo bloco:
 ```ts
@@ -303,7 +303,7 @@ Substitua as linhas iniciais mantendo o resto igual, acrescentando logo depois d
 
 (O resto do objeto do `upsert` — `billing_reason`, `plan`, `mrr_cents_normalized`, `period_start`, `period_end`, `paid_at` — permanece exatamente igual, não toque.)
 
-- [ ] **Step 4: Verificar com `deno check`**
+- [x] **Step 4: Verificar com `deno check`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para\supabase\functions
@@ -311,7 +311,7 @@ deno check --config deno.json billing-snapshot/index.ts
 ```
 Esperado: sem erro novo (compare contra baseline via `git stash`/`git stash pop` se o projeto já tiver erros pré-existentes).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/billing-snapshot/index.ts
@@ -336,7 +336,7 @@ EOF
 
 Mesma mudança da Tarefa 3, no "motor irmão" (código duplicado de propósito, ver comentário no topo do arquivo).
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -344,7 +344,7 @@ grep -n "chargeId\|feeCents\|billing_invoices').upsert" supabase/functions/billi
 ```
 Esperado: bloco por volta das linhas 49-97. Ajuste os números abaixo se divergirem.
 
-- [ ] **Step 2: Ler mais 2 campos do objeto `charge` já buscado**
+- [x] **Step 2: Ler mais 2 campos do objeto `charge` já buscado**
 
 Localize:
 ```ts
@@ -377,7 +377,7 @@ Substitua por:
         }
 ```
 
-- [ ] **Step 3: Incluir os 2 campos no `upsert`**
+- [x] **Step 3: Incluir os 2 campos no `upsert`**
 
 Localize:
 ```ts
@@ -407,7 +407,7 @@ Substitua acrescentando as 2 linhas logo depois de `fee_cents: feeCents,`:
 
 (Resto do objeto permanece igual.)
 
-- [ ] **Step 4: Verificar com `deno check`**
+- [x] **Step 4: Verificar com `deno check`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para\supabase\functions
@@ -415,7 +415,7 @@ deno check --config deno.json billing-backfill/index.ts
 ```
 Esperado: sem erro novo.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/billing-backfill/index.ts
@@ -441,7 +441,7 @@ EOF
 
 Este projeto não tem teste de componente — verificação é `pnpm build` limpo.
 
-- [ ] **Step 1: Confirmar os imports reais disponíveis**
+- [x] **Step 1: Confirmar os imports reais disponíveis**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -450,7 +450,7 @@ grep -n "export function formatBRL" src/shared/lib/admin.ts
 ```
 Esperado: os 2 arquivos de UI existem (já usados em `MarginTable.tsx`/`TransferMemberDialog.tsx`), e `formatBRL` existe em `src/shared/lib/admin.ts`.
 
-- [ ] **Step 2: Criar `InvoiceListModal.tsx`**
+- [x] **Step 2: Criar `InvoiceListModal.tsx`**
 
 ```tsx
 // Modal de detalhe do card de metodo de pagamento -- lista paginada de
@@ -571,7 +571,7 @@ export function InvoiceListModal({ from, to, onClose }: Props) {
 }
 ```
 
-- [ ] **Step 3: Criar `PaymentMethodBreakdownCard.tsx`**
+- [x] **Step 3: Criar `PaymentMethodBreakdownCard.tsx`**
 
 ```tsx
 // Card de resumo de metodo de pagamento (cartao/pix/boleto + bandeira) no
@@ -651,7 +651,7 @@ export function PaymentMethodBreakdownCard({ from, to }: { from: string; to: str
 }
 ```
 
-- [ ] **Step 4: Verificar com `pnpm build`**
+- [x] **Step 4: Verificar com `pnpm build`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -659,7 +659,7 @@ pnpm build
 ```
 Esperado: limpo. Os dois componentes ainda não são importados em lugar nenhum (Tarefa 6 faz isso).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/features/admin/components/financeiro/PaymentMethodBreakdownCard.tsx src/features/admin/components/financeiro/InvoiceListModal.tsx
@@ -682,7 +682,7 @@ EOF
 **Files:**
 - Modify: `src/features/admin/AdminFinanceiro.tsx`
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -690,7 +690,7 @@ grep -n "Movimentações do mês\|Margem por cliente\|MovementList\|MarginTable"
 ```
 Esperado: bloco "Movimentações" por volta da linha 146-152, bloco "Margem por cliente" por volta da 154-160. Ajuste os passos abaixo se os números divergirem.
 
-- [ ] **Step 2: Adicionar o import**
+- [x] **Step 2: Adicionar o import**
 
 No topo do arquivo, junto dos outros imports de `@/features/admin/components/financeiro/`:
 
@@ -698,7 +698,7 @@ No topo do arquivo, junto dos outros imports de `@/features/admin/components/fin
 import { PaymentMethodBreakdownCard } from '@/features/admin/components/financeiro/PaymentMethodBreakdownCard'
 ```
 
-- [ ] **Step 3: Inserir o card entre "Movimentações" e "Margem por cliente"**
+- [x] **Step 3: Inserir o card entre "Movimentações" e "Margem por cliente"**
 
 Localize:
 
@@ -731,7 +731,7 @@ Substitua por (acrescenta o bloco novo entre os dois, sem tocar em mais nada):
       {/* Margem por cliente */}
 ```
 
-- [ ] **Step 4: Verificar com `pnpm build`**
+- [x] **Step 4: Verificar com `pnpm build`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -739,7 +739,7 @@ pnpm build
 ```
 Esperado: limpo.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/features/admin/AdminFinanceiro.tsx
@@ -760,11 +760,11 @@ EOF
 
 **Files:** nenhum arquivo novo — só deploy, backfill e verificação.
 
-- [ ] **Step 1: Parar aqui e pedir confirmação explícita do usuário**
+- [x] **Step 1: Parar aqui e pedir confirmação explícita do usuário**
 
 Esta tarefa aplica 2 migrations em produção (uma delas `ALTER TABLE` numa tabela real de faturas pagas) e publica 2 Edge Functions alteradas. **Não prossiga sem confirmação explícita nesta conversa.**
 
-- [ ] **Step 2: Aplicar as 2 migrations em sequência, cada uma com dry-run antes**
+- [x] **Step 2: Aplicar as 2 migrations em sequência, cada uma com dry-run antes**
 
 Ordem: 510 → 511. Dry-run de cada uma:
 ```bash
@@ -772,7 +772,7 @@ Ordem: 510 → 511. Dry-run de cada uma:
 ```
 Confirme sem erro, terminando em `ROLLBACK`. Depois, aplique de verdade (sem `BEGIN`/`ROLLBACK`).
 
-- [ ] **Step 3: Verificar grants e chamar as 2 RPCs de verdade**
+- [x] **Step 3: Verificar grants e chamar as 2 RPCs de verdade**
 
 ```sql
 SELECT
@@ -784,11 +784,11 @@ SELECT
 
 Chame as 2 RPCs de verdade simulando um JWT de superadmin real (mesma técnica já usada nesta sessão — `SET LOCAL role authenticated; SET LOCAL request.jwt.claim.sub = '<user_id real de platform_admins>';` dentro de uma transação `BEGIN;`/`ROLLBACK;`), não só verificação de grants.
 
-- [ ] **Step 4: Deploy das 2 Edge Functions**
+- [x] **Step 4: Deploy das 2 Edge Functions**
 
 Siga `docs/runbooks/deploy-backend-vps.md`. Nenhum arquivo `_shared/` novo é necessário aqui (nenhum import novo foi adicionado) — só os 2 `index.ts` tocados. Backup `.bak_<timestamp>` de cada um antes de sobrescrever. Restart só do container de functions. Boot-health-check (esperado: sem 500 — `billing-snapshot` é chamada só por cron/CRON_SECRET, `billing-backfill` exige JWT de admin).
 
-- [ ] **Step 5: Rodar o backfill de verdade e confirmar que as faturas existentes ganham o dado novo**
+- [x] **Step 5: Rodar o backfill de verdade e confirmar que as faturas existentes ganham o dado novo**
 
 Login como superadmin em `https://dizpara.com/admin/financeiro`, clicar em "Rodar carga histórica" (botão já existente na tela). Depois, confirmar via SQL:
 ```sql
@@ -796,15 +796,15 @@ SELECT stripe_invoice_id, payment_method_type, payment_method_brand FROM billing
 ```
 Esperado: as faturas já existentes (ingeridas antes desta tarefa) agora têm `payment_method_type` preenchido (não mais NULL).
 
-- [ ] **Step 6: Deploy do frontend, verificado por conteúdo**
+- [x] **Step 6: Deploy do frontend, verificado por conteúdo**
 
 Confirme `git push origin main` feito. Dispare o deploy conforme `docs/runbooks/deploy-frontend-easypanel.md`. Ache o chunk real onde `AdminFinanceiro` é carregado, `fetch()` esse chunk e confirme uma string literal nova, ex. `"Método de pagamento"` — nunca só o hash do `index-*.js` principal.
 
-- [ ] **Step 7: Verificação visual real em produção**
+- [x] **Step 7: Verificação visual real em produção**
 
 Abrir `/admin/financeiro` no navegador (credenciais em `Acessos/DizPara.md`), confirmar visualmente: o card "Método de pagamento" aparece entre "Movimentações" e "Margem por cliente", mostra pelo menos 1 método com dado real, clique abre o modal com a lista de faturas.
 
-- [ ] **Step 8: Commit final**
+- [x] **Step 8: Commit final**
 
 ```bash
 git add docs/superpowers/plans/2026-09-17-financeiro-metodo-pagamento-plan.md
