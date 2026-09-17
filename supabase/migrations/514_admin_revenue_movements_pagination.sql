@@ -44,6 +44,13 @@ BEGIN
 
   RETURN QUERY
   WITH ranked AS (
+    -- entity_key (não só org_id) pelo mesmo motivo de admin_revenue_overview:
+    -- excluir uma org zera org_id (ON DELETE SET NULL) em TODAS as linhas
+    -- históricas dela, inclusive eventos já mostrados no passado -- sem
+    -- isso, um evento de "saída" já exibido ao admin sumiria silenciosamente
+    -- depois da org ser excluída (achado real na re-revisão da Tarefa 5,
+    -- 2026-09-16 -- mesma classe do achado crítico original, que não tinha
+    -- sido propagada pra essa função irmã).
     SELECT s.*,
            COALESCE(s.org_id::text, s.stripe_subscription_id, s.id::text) AS entity_key,
            LAG(s.plan) OVER w AS prev_plan, LAG(s.mrr_cents) OVER w AS prev_mrr,
