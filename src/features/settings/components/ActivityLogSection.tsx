@@ -49,6 +49,8 @@ const EVENT_CONFIG: Record<string, EventConf> = {
   member_invited:        { label: 'Membro convidado',       badge: 'bg-orange-500/10 text-orange-700 border-orange-500/20',   icon: <UsersThree size={13} weight="bold" /> },
   member_removed:        { label: 'Membro removido',        badge: 'bg-orange-500/10 text-orange-700 border-orange-500/20',   icon: <UsersThree size={13} weight="bold" /> },
   member_role_changed:   { label: 'Papel alterado',         badge: 'bg-orange-500/10 text-orange-700 border-orange-500/20',   icon: <UsersThree size={13} weight="bold" /> },
+  member_transferred_out: { label: 'Membro transferido (saída)',   badge: 'bg-orange-500/10 text-orange-700 border-orange-500/20', icon: <UsersThree size={13} weight="bold" /> },
+  member_transferred_in:  { label: 'Membro transferido (entrada)', badge: 'bg-orange-500/10 text-orange-700 border-orange-500/20', icon: <UsersThree size={13} weight="bold" /> },
   radar_monitor_created: { label: 'Monitor do Radar criado',   badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
   radar_monitor_deleted: { label: 'Monitor do Radar removido', badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
   radar_scan_completed:  { label: 'Radar varreu',             badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
@@ -141,6 +143,8 @@ function renderDetail(entry: LogEntry): string {
     case 'extra_ai_purchased':    return `+${m.count} qualificações`
     case 'member_invited':        return `Como ${m.role}`
     case 'member_role_changed':   return `${m.from} → ${m.to}`
+    case 'member_transferred_out': return `Foi para outra org · ${m.campaigns_paused ?? 0} campanha(s) pausada(s)`
+    case 'member_transferred_in':  return `Entrou como ${m.new_role}`
     default:                      return ''
   }
 }

@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  ArrowLeft, Buildings, CircleNotch, Prohibit, CheckCircle, PencilSimple,
+  ArrowLeft, ArrowRight, Buildings, CircleNotch, Prohibit, CheckCircle, PencilSimple,
   CreditCard, Users, Lightning, Warning, Trash, ArrowsClockwise,
   WhatsappLogo, EnvelopeSimple, WifiHigh, WifiSlash, QrCode, SmileyXEyes,
   GoogleLogo, Plugs, Timer, Gift, ClockCounterClockwise, Brain, Plus, Minus, Eye, EyeSlash,
@@ -16,6 +16,7 @@ import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { TransferMemberDialog } from '@/features/admin/components/TransferMemberDialog'
 import type { Plan } from '@/shared/types/database'
 import { getWarmupState } from '@/shared/lib/warmup'
 
@@ -458,6 +459,7 @@ export default function AdminOrgDetail() {
   const [editingUser, setEditingUser] = useState<UserRow | null>(null)
   const [editUserName, setEditUserName] = useState('')
   const [editUserRole, setEditUserRole] = useState('')
+  const [transferringUser, setTransferringUser] = useState<UserRow | null>(null)
 
   const extendGraceMutation = useMutation({
     mutationFn: () => adminCall('extend_grace_period', { org_id: orgId, days: graceDays }),
@@ -1325,6 +1327,16 @@ export default function AdminOrgDetail() {
                     {!isOwner && (
                       <Button
                         size="sm" variant="ghost"
+                        className="h-7 w-7 p-0 text-purple-500 hover:text-purple-600 hover:bg-purple-50"
+                        onClick={() => setTransferringUser(u)}
+                        title="Mover para outra org"
+                      >
+                        <ArrowRight size={13} />
+                      </Button>
+                    )}
+                    {!isOwner && (
+                      <Button
+                        size="sm" variant="ghost"
                         className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-50"
                         disabled={deleteUserMutation.isPending}
                         onClick={() => confirm({
@@ -1799,6 +1811,16 @@ export default function AdminOrgDetail() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Modal: Transferir membro para outra org */}
+      {transferringUser && (
+        <TransferMemberDialog
+          member={transferringUser}
+          currentOrgId={orgId}
+          currentOrgName={org.name}
+          onClose={() => setTransferringUser(null)}
+        />
+      )}
 
       {/* ── Log de Auditoria ─────────────────────────────────────────────────── */}
       <div className="bg-card border rounded-2xl overflow-hidden">
