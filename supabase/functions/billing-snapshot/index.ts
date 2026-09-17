@@ -171,11 +171,18 @@ async function ingestRecentInvoices(supabase: any, stripe: Stripe, usdBrl: numbe
       if (!invoice.id || invoice.amount_paid <= 0) continue
       const chargeId = typeof invoice.charge === 'string' ? invoice.charge : invoice.charge?.id
       let feeCents: number | null = null
+      let paymentMethodType: string | null = null
+      let paymentMethodBrand: string | null = null
       if (chargeId) {
         try {
           const charge = await stripe.charges.retrieve(chargeId, { expand: ['balance_transaction'] })
           const bt = charge.balance_transaction
           feeCents = typeof bt === 'object' && bt !== null ? bt.fee : null
+          // charge.payment_method_details já vem no objeto padrão (sem
+          // precisar de expand adicional nem chamada extra à API).
+          const pmd = charge.payment_method_details
+          paymentMethodType = pmd?.type ?? null
+          paymentMethodBrand = pmd?.type === 'card' ? (pmd.card?.brand ?? null) : null
         } catch { /* fatura pode não ter charge (ex.: valor zerado/crédito) */ }
       }
 
@@ -210,6 +217,8 @@ async function ingestRecentInvoices(supabase: any, stripe: Stripe, usdBrl: numbe
         stripe_subscription_id: subId,
         amount_paid_cents: invoice.amount_paid,
         fee_cents: feeCents,
+        payment_method_type: paymentMethodType,
+        payment_method_brand: paymentMethodBrand,
         currency: invoice.currency,
         billing_reason: invoice.billing_reason ?? null,
         plan,
