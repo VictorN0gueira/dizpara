@@ -1812,9 +1812,13 @@ export default function AdminOrgDetail() {
         </DialogContent>
       </Dialog>
 
-      {/* Modal: Transferir membro para outra org */}
+      {/* Modal: Transferir membro para outra org -- key força remount por
+          identidade do membro, independente de como a UI de fundo evolua no
+          futuro (defesa extra contra o mesmo tipo de vazamento de estado
+          entre destinos já corrigido dentro do próprio TransferMemberDialog). */}
       {transferringUser && (
         <TransferMemberDialog
+          key={transferringUser.id}
           member={transferringUser}
           currentOrgId={orgId}
           currentOrgName={org.name}
