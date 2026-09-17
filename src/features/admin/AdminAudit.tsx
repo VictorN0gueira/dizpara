@@ -50,6 +50,8 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   grant_extra_ai_qualifications:  { label: 'Concedeu qualificações IA extras', color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' },
   revoke_extra_leads:             { label: 'Removeu leads extras',     color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
   revoke_extra_ai_qualifications: { label: 'Removeu qualificações IA extras', color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
+  // Transferir membro entre orgs
+  transfer_member:        { label: 'Transferiu membro',    color: 'bg-indigo-500/10 text-indigo-500 border-indigo-500/30' },
 }
 
 const PAGE_SIZE = 50

@@ -99,6 +99,7 @@ Deno.serve(async (req) => {
       case 'reset_user_password':     return withCors(await resetUserPassword(ctx, payload))
       case 'delete_user':             return withCors(await deleteUser(ctx, payload))
       case 'create_org_member':       return withCors(await createOrgMember(ctx, payload))
+      case 'transfer_member':         return withCors(await transferMember(ctx, payload))
       // ── Novas ações admin ────────────────────────────────────────────────────
       case 'extend_grace_period':     return withCors(await extendGracePeriod(ctx, payload))
       case 'reset_ai_quota':          return withCors(await resetAiQuota(ctx, payload))
@@ -2088,4 +2089,74 @@ async function createOrgMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p:
   })
 
   return jsonResponse({ ok: true, audit_id: auditId, user_id: newUserId })
+}
+
+// ─── TRANSFERIR MEMBRO ENTRE ORGS ────────────────────────────────────────────
+// Move um membro existente pra outra organização, ajustando role/permissions
+// no destino. A lógica atômica (desvincular leads, apagar favoritos, pausar
+// campanhas do usuário) vive inteira na RPC admin_transfer_member — aqui só
+// valida payload, bloqueia mexer em platform admin e registra o audit log.
+async function transferMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.user_id)) return jsonResponse({ error: 'user_id inválido (esperado UUID)' }, 400)
+  if (!isValidUuid(p.new_org_id)) return jsonResponse({ error: 'new_org_id inválido (esperado UUID)' }, 400)
+  const userId = p.user_id
+  const newOrgId = p.new_org_id
+  const newRole = String(p.new_role ?? '')
+  const newPermissions = (p.new_permissions && typeof p.new_permissions === 'object' && !Array.isArray(p.new_permissions))
+    ? p.new_permissions
+    : {}
+
+  if (!['owner', 'admin', 'member'].includes(newRole)) {
+    return jsonResponse({ error: 'new_role inválido. Use owner, admin ou member' }, 400)
+  }
+
+  // Anti-lateral-movement: mesmo padrão de updateUserProfile/deleteUser --
+  // não mexe no perfil de outro platform admin por esta via.
+  if (await isTargetPlatformAdmin(ctx, userId)) {
+    return jsonResponse({
+      error: 'Alvo é um platform admin — revogue o acesso admin antes de transferir',
+    }, 403)
+  }
+
+  const { data: before } = await ctx.adminClient
+    .from('profiles').select('id, name, role, org_id').eq('id', userId).maybeSingle()
+  if (!before) return jsonResponse({ error: 'Usuário não encontrado' }, 404)
+
+  const { data: newOrg } = await ctx.adminClient
+    .from('organizations').select('id, name').eq('id', newOrgId).maybeSingle()
+  if (!newOrg) return jsonResponse({ error: 'Organização de destino não encontrada' }, 404)
+
+  const { data: result, error } = await ctx.adminClient.rpc('admin_transfer_member', {
+    p_user_id: userId,
+    p_new_org_id: newOrgId,
+    p_new_role: newRole,
+    p_new_permissions: newPermissions,
+  })
+  if (error) return jsonResponse({ error: error.message }, 400)
+
+  const impact = (Array.isArray(result) ? result[0] : result) as
+    { leads_unassigned: number; favorites_deleted: number; campaigns_paused: number } | undefined
+
+  const auditId = await auditLog(ctx, {
+    action: 'transfer_member',
+    target_user_id: userId,
+    target_org_id: newOrgId,
+    before: { org_id: before.org_id, role: before.role },
+    after: { org_id: newOrgId, role: newRole },
+    metadata: {
+      previous_org_id: before.org_id,
+      new_org_name: newOrg.name,
+      leads_unassigned: impact?.leads_unassigned ?? 0,
+      favorites_deleted: impact?.favorites_deleted ?? 0,
+      campaigns_paused: impact?.campaigns_paused ?? 0,
+    },
+  })
+
+  return jsonResponse({
+    ok: true,
+    audit_id: auditId,
+    leads_unassigned: impact?.leads_unassigned ?? 0,
+    favorites_deleted: impact?.favorites_deleted ?? 0,
+    campaigns_paused: impact?.campaigns_paused ?? 0,
+  })
 }

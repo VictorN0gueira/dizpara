@@ -99,6 +99,8 @@ export type AdminAction =
   | 'grant_extra_ai_qualifications'
   | 'revoke_extra_leads'
   | 'revoke_extra_ai_qualifications'
+  // Transferir membro entre orgs
+  | 'transfer_member'
 
 export interface DbAdminAuditLog {
   id: string
