@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { teamInviteTemplate } from '../_shared/transactional-templates.ts'
+import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 
 const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
 
@@ -28,7 +29,12 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME  = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-async function sendInviteEmail(opts: { to: string; orgName: string; inviteUrl: string; role: string }) {
+// deno-lint-ignore no-explicit-any -- mesmo padrão de logTransactionalSend: SupabaseClient
+// genérico não infere de forma estável entre call sites via ReturnType<typeof createClient>.
+async function sendInviteEmail(
+  supabase: any,
+  opts: { to: string; orgName: string; inviteUrl: string; role: string; orgId: string },
+) {
   if (!SMTP_USER || !SMTP_PASS) {
     console.warn('[invite-member] SMTP não configurado — email não enviado')
     return
@@ -40,12 +46,23 @@ async function sendInviteEmail(opts: { to: string; orgName: string; inviteUrl: s
     auth: { user: SMTP_USER, pass: SMTP_PASS },
   })
   const { subject, html } = teamInviteTemplate(opts)
-  await transporter.sendMail({
-    from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
-    to: opts.to,
-    subject,
-    html,
-  })
+  try {
+    await transporter.sendMail({
+      from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
+      to: opts.to,
+      subject,
+      html,
+    })
+    await logTransactionalSend(supabase, {
+      channel: 'email', sendType: 'team_invite', orgId: opts.orgId, recipient: opts.to, status: 'sent',
+    })
+  } catch (e) {
+    await logTransactionalSend(supabase, {
+      channel: 'email', sendType: 'team_invite', orgId: opts.orgId, recipient: opts.to, status: 'failed',
+      errorMessage: e instanceof Error ? e.message : String(e),
+    })
+    throw e
+  }
 }
 
 Deno.serve(async (req) => {
@@ -152,11 +169,12 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
     if (action === 'resend') {
       const { data: orgForResend } = await supabase
         .from('organizations').select('name').eq('id', orgId).single()
-      await sendInviteEmail({
+      await sendInviteEmail(supabase, {
         to: invite.email,
         orgName: orgForResend?.name ?? 'sua organização',
         inviteUrl,
         role: invite.role,
+        orgId,
       }).catch((e: unknown) => console.error('[invite-member] falha ao reenviar email:', e))
     }
 
@@ -289,11 +307,12 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
   const inviteUrl = `${SITE_URL}/accept-invite?token=${token}`
 
   // fire-and-forget: retorna o link imediatamente sem aguardar o SMTP
-  sendInviteEmail({
+  sendInviteEmail(supabase, {
     to: email,
     orgName: orgData?.name ?? 'sua organização',
     inviteUrl,
     role,
+    orgId,
   }).catch((e: unknown) => console.error('[invite-member] falha ao enviar email:', e))
 
   return json({ invite_url: inviteUrl }, 200, origin)
