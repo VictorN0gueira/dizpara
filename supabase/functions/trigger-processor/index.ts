@@ -10,6 +10,7 @@ import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { buildAiNoteEntry } from '../_shared/ai-notes.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
+import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -887,8 +888,26 @@ async function actionSendWhatsApp(
   if (!res.ok) {
     const body = await res.text()
     console.error(`[trigger-processor] Evolution API retornou ${res.status}:`, body)
+    await logTransactionalSend(supabase, {
+      channel: 'whatsapp',
+      sendType: 'trigger_action',
+      orgId: trigger.org_id,
+      recipient: number,
+      status: 'failed',
+      errorMessage: `Evolution API error: ${res.status}`,
+      metadata: { trigger_id: trigger.id, trigger_name: trigger.name },
+    })
     throw new Error(`Evolution API error: ${res.status}`)
   }
+
+  await logTransactionalSend(supabase, {
+    channel: 'whatsapp',
+    sendType: 'trigger_action',
+    orgId: trigger.org_id,
+    recipient: number,
+    status: 'sent',
+    metadata: { trigger_id: trigger.id, trigger_name: trigger.name },
+  })
 }
 
 async function actionSendEmail(
