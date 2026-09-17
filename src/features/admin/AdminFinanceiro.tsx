@@ -12,6 +12,7 @@ import { KpiCard } from '@/features/admin/components/KpiCard'
 import { MovementList } from '@/features/admin/components/financeiro/MovementList'
 import { MarginTable } from '@/features/admin/components/financeiro/MarginTable'
 import { PlatformResultCard } from '@/features/admin/components/financeiro/PlatformResultCard'
+import { PaymentMethodBreakdownCard } from '@/features/admin/components/financeiro/PaymentMethodBreakdownCard'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { Button } from '@/shared/ui/button'
 import { CurrencyDollar, TrendUp, Users, ChartLineUp, CircleNotch, ClockCounterClockwise } from '@phosphor-icons/react'
@@ -150,6 +151,9 @@ export default function AdminFinanceiroPage() {
         </div>
         <MovementList from={from} to={to} />
       </div>
+
+      {/* Método de pagamento */}
+      <PaymentMethodBreakdownCard from={from} to={to} />
 
       {/* Margem por cliente */}
       <div className="bg-card border rounded-2xl overflow-hidden">
