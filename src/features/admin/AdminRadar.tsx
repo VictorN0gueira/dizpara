@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Broadcast, CircleNotch, CaretLeft, CaretRight } from '@phosphor-icons/react'
+import { Broadcast, CircleNotch } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { Input } from '@/shared/ui/input'
+import { PaginationControls } from '@/shared/ui/pagination-controls'
 import { formatBRL } from '@/shared/lib/currency'
 
 const PAGE_SIZE = 25
@@ -174,25 +175,7 @@ export default function AdminRadar() {
             </table>
           </div>
         )}
-        {totalPages > 1 && (
-          <div className="px-3 py-3 border-t flex items-center justify-center gap-3">
-            <button
-              onClick={() => setPage(p => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="p-1.5 rounded-md border disabled:opacity-40 hover:bg-muted"
-            >
-              <CaretLeft size={14} />
-            </button>
-            <span className="text-[11px] text-muted-foreground">Página {page} de {totalPages}</span>
-            <button
-              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="p-1.5 rounded-md border disabled:opacity-40 hover:bg-muted"
-            >
-              <CaretRight size={14} />
-            </button>
-          </div>
-        )}
+        <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
       </div>
     </div>
   )
