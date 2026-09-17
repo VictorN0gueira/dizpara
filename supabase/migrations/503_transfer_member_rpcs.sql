@@ -145,6 +145,14 @@ BEGIN
       USING ERRCODE = 'insufficient_privilege';
   END IF;
 
+  -- Trava a linha da ORG de origem (não só o perfil sendo movido) --
+  -- sem isso, 2 transferências concorrentes dos 2 últimos membros da mesma
+  -- org poderiam cada uma ler count=2 e passar a checagem de "único membro",
+  -- esvaziando a org sem nenhuma constraint de banco pra pegar isso (mesma
+  -- lição do FOR SHARE/FOR UPDATE já documentada no CLAUDE.md deste projeto
+  -- -- achado real na revisão de qualidade da Tarefa 2, 2026-09-16).
+  PERFORM 1 FROM public.organizations WHERE id = v_current_org_id FOR UPDATE;
+
   SELECT COUNT(*) INTO v_member_count FROM public.profiles WHERE org_id = v_current_org_id;
   IF v_member_count <= 1 THEN
     RAISE EXCEPTION 'Não é possível transferir o único membro da organização';
@@ -202,5 +210,15 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.admin_transfer_member(uuid, uuid, text, jsonb) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_transfer_member(uuid, uuid, text, jsonb) TO authenticated;
+-- admin_transfer_member MUTA profiles.role/org_id/permissions -- a tabela tem
+-- um trigger BEFORE UPDATE (prevent_profile_sensitive_update, migration 357)
+-- que só libera essa mutação pra current_setting('role') IN ('service_role',
+-- 'postgres', 'supabase_admin'). O único caminho real de chamada é a Edge
+-- Function admin-actions via ctx.adminClient (SUPABASE_SERVICE_ROLE_KEY), ou
+-- seja 'service_role' -- não existe caminho legítimo com o JWT do usuário
+-- (isso é diferente da prévia, só leitura, que continua TO authenticated).
+-- Mesmo padrão do precedente admin_backfill_snapshot_from_invoices (migration
+-- 497, Bloco A) -- GRANT TO authenticated aqui não teria função nenhuma (bate
+-- de frente no trigger e sempre falha) além de confundir quem for ler depois.
+REVOKE ALL ON FUNCTION public.admin_transfer_member(uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_transfer_member(uuid, uuid, text, jsonb) TO service_role;
