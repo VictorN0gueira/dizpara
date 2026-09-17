@@ -8,6 +8,7 @@ import { ErrorFeed } from '@/features/admin/components/ErrorFeed'
 import { PlacesApiUsagePanel } from '@/features/admin/components/PlacesApiUsagePanel'
 import { CampaignPipelineHealthPanel } from '@/features/admin/components/CampaignPipelineHealthPanel'
 import { AiUsagePanel } from '@/features/admin/components/AiUsagePanel'
+import { TransactionalSendHealthSection } from '@/features/admin/components/TransactionalSendHealthSection'
 
 const REFETCH_INTERVAL_MS = 30_000
 // Cron de backup roda 1x/dia — 26h de folga (2h de tolerância) antes de
@@ -183,7 +184,13 @@ export default function AdminSystem() {
       </SectionCard>
 
       <SectionCard icon={<WhatsappLogo size={16} weight="fill" className="text-green-500" />} title="WhatsApp">
-        <WhatsAppHealthGrid />
+        <div className="space-y-4">
+          <WhatsAppHealthGrid />
+          <div>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Automação (Gatilhos/Fluxos)</p>
+            <TransactionalSendHealthSection channel="whatsapp" />
+          </div>
+        </div>
       </SectionCard>
 
       <SectionCard icon={<Bug size={16} className="text-red-500" />} title="Erros (ao vivo)">
@@ -204,7 +211,16 @@ export default function AdminSystem() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <SectionCard icon={<EnvelopeSimple size={16} className="text-cyan-500" />} title="E-mail">
-          <EmailHealthSection />
+          <div className="space-y-4">
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Campanha</p>
+              <EmailHealthSection />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Transacional</p>
+              <TransactionalSendHealthSection channel="email" />
+            </div>
+          </div>
         </SectionCard>
         <SectionCard icon={<HardDrives size={16} className="text-violet-500" />} title="Banco / Backup">
           <BackupSection />
