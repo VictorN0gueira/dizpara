@@ -85,10 +85,22 @@ export function TransferMemberDialog({ member, currentOrgId, currentOrgName, onC
     enabled: newOrgId.length > 0,
   })
 
-  // Reseta a permissão selecionada quando o papel muda pra 'admin' -- o
-  // MemberPermissionsPanel já aplica o default correto por papel via
-  // effectiveDefault(role, memberDefault) internamente.
-  useEffect(() => { setPermissions({}) }, [newRole])
+  // Reseta a permissão selecionada quando o papel OU a org destino mudam --
+  // trocar só a org (mesmo papel) deixava os overrides de permissão da org
+  // anterior aplicados à nova (achado 2, revisão react-reviewer da Tarefa 4).
+  // O MemberPermissionsPanel também recebe key={`${newOrgId}-${newRole}`} no
+  // JSX abaixo pra remontar e reconstruir seu estado interno (buildInitialState)
+  // do zero a cada troca de destino/papel -- sem isso, trocar de papel
+  // (member→admin) não remontava o painel e os toggles continuavam
+  // refletindo os defaults do papel anterior (achado 1).
+  useEffect(() => { setPermissions({}) }, [newOrgId, newRole])
+
+  // reason/confirmName preenchidos pra um destino não valem pra outro --
+  // trocar de org destino depois de já ter digitado motivo e confirmação
+  // deixava os dois campos preenchidos e "válidos" pro destino errado (o
+  // campo de confirmação compara contra currentOrgName, fixo -- a origem, não
+  // muda com newOrgId -- então nem percebia a troca) (achado 3).
+  useEffect(() => { setReason(''); setConfirmName('') }, [newOrgId])
 
   // reason exigido pelo backend (admin-actions/index.ts, transferMember) --
   // mesma exigência de motivo documentado (min 5 chars) já usada nas outras
@@ -104,6 +116,7 @@ export function TransferMemberDialog({ member, currentOrgId, currentOrgName, onC
         new_role: newRole,
         new_permissions: permissions,
         reason: reason.trim(),
+        confirm_name: confirmName.trim(),
       })
       toast.success(`${member.name || member.email} transferido(a) com sucesso`)
       queryClient.invalidateQueries({ queryKey: ['admin-org-users-email', currentOrgId] })
@@ -175,6 +188,7 @@ export function TransferMemberDialog({ member, currentOrgId, currentOrgName, onC
 
           {newOrgId && (
             <MemberPermissionsPanel
+              key={`${newOrgId}-${newRole}`}
               member={previewMember}
               onSave={async (_memberId, perms) => { setPermissions(perms) }}
               onClose={() => {}}

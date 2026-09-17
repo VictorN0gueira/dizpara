@@ -2131,6 +2131,15 @@ async function transferMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
   const reason = String(p.reason ?? '')
   if (reason.length < 5) return jsonResponse({ error: 'reason obrigatório (min 5 chars)' }, 400)
 
+  // Confirmação por nome da org de ORIGEM -- mesmo padrão de deleteOrg
+  // (que valida confirm_name contra before.name). Aqui `before` é o profile
+  // da PESSOA (não tem nome de org), então a comparação correta é contra
+  // previousOrg.name, buscado mais abaixo a partir de before.org_id. Sem
+  // essa checagem no servidor, a confirmação por nome no frontend
+  // (TransferMemberDialog.tsx) era só um freio client-side, contornável
+  // chamando a Edge Function direto.
+  const confirmName = String(p.confirm_name ?? '').trim()
+
   // Anti-lateral-movement: mesmo padrão de updateUserProfile/deleteUser --
   // não mexe no perfil de outro platform admin por esta via.
   if (await isTargetPlatformAdmin(ctx, userId)) {
@@ -2152,6 +2161,10 @@ async function transferMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
   // o destino com nome legível e a origem como UUID cru no log.
   const { data: previousOrg } = await ctx.adminClient
     .from('organizations').select('id, name').eq('id', before.org_id).maybeSingle()
+
+  if (confirmName !== previousOrg?.name) {
+    return jsonResponse({ error: 'Confirmação inválida — digite o nome exato da organização atual' }, 400)
+  }
 
   const { data: result, error } = await ctx.adminClient.rpc('admin_transfer_member', {
     p_user_id: userId,
