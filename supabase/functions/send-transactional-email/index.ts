@@ -11,6 +11,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { logError } from '../_shared/log-error.ts'
+import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import {
   purchaseTemplate,
   renewalTemplate,
@@ -352,10 +353,25 @@ Deno.serve(async (req) => {
       text: htmlToPlainText(rendered.html),
     })
     console.log(`[send-transactional-email] type=${type} org=${org_id} to=${recipientEmail} messageId=${info.messageId}`)
+    await logTransactionalSend(supabase, {
+      channel: 'email',
+      sendType: type,
+      orgId: org_id ?? null,
+      recipient: recipientEmail,
+      status: 'sent',
+    })
     return jsonResponse({ ok: true, type, to: recipientEmail, message_id: info.messageId })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     await logError(supabase, { functionName: 'send-transactional-email', error: e, orgId: org_id })
+    await logTransactionalSend(supabase, {
+      channel: 'email',
+      sendType: type,
+      orgId: org_id ?? null,
+      recipient: recipientEmail,
+      status: 'failed',
+      errorMessage: msg,
+    })
     console.error(`[send-transactional-email] SMTP error type=${type} org=${org_id}: ${msg}`)
     return jsonResponse({ ok: false, error: 'Falha ao enviar email', detail: msg }, 500)
   }
