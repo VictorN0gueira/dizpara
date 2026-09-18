@@ -1,0 +1,247 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { hasPermission } from '../_shared/permissions.ts'
+
+// Edge Function do Embedded Signup (WhatsApp API Oficial, Fase 1) -- recebe
+// o `code` do FB.login() + phone_number_id/waba_id do postMessage
+// WA_EMBEDDED_SIGNUP (o frontend, ainda por vir na Task 3, manda os três
+// juntos), troca o code por access_token, registra o número na Meta, assina
+// o app no webhook da WABA, e grava/atualiza whatsapp_instances com
+// provider='meta_official'. Ver docs/superpowers/specs/
+// 2026-09-18-whatsapp-api-oficial-fase1-conexao-design.md.
+//
+// Autenticação idêntica a connect-whatsapp/index.ts -- JWT de usuário comum
+// (dono/admin da ORG). NUNCA usar _shared/admin-auth.ts aqui: é exclusivo de
+// superadmin de plataforma (is_platform_admin()), gate errado pra uma ação
+// de dono de org.
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const META_APP_ID = Deno.env.get('META_APP_ID') ?? ''
+const META_APP_SECRET = Deno.env.get('META_APP_SECRET') ?? ''
+const META_GRAPH_VERSION = Deno.env.get('META_GRAPH_VERSION') ?? 'v21.0'
+const GRAPH_BASE = `https://graph.facebook.com/${META_GRAPH_VERSION}`
+
+// Gera um PIN numérico de 6 dígitos exigido pelo endpoint /register da Meta.
+// Sem precedente de PIN no projeto -- o mais próximo é
+// data-subject-request/index.ts (crypto.getRandomValues, mas token hex de 32
+// bytes). Aqui usamos a mesma fonte de aleatoriedade segura, só formatada
+// como 6 dígitos.
+function generatePin(): string {
+  const bytes = new Uint8Array(4)
+  crypto.getRandomValues(bytes)
+  const n = new DataView(bytes.buffer).getUint32(0) % 1_000_000
+  return n.toString().padStart(6, '0')
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+  )
+
+  // Verify JWT and get user (padrão idêntico a connect-whatsapp/index.ts)
+  const authHeader = req.headers.get('Authorization')
+  if (!authHeader) {
+    return new Response(JSON.stringify({ error: 'Não autenticado' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const jwt = authHeader.replace('Bearer ', '')
+  const { data: { user }, error: authErr } = await supabase.auth.getUser(jwt)
+  if (authErr || !user) {
+    return new Response(JSON.stringify({ error: 'Token inválido' }), {
+      status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Get org + role/permissões
+  const { data: profile } = await supabase.from('profiles').select('org_id, role, permissions').eq('id', user.id).single()
+  if (!profile) {
+    return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
+      status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  if (!['owner', 'admin'].includes(profile.role)) {
+    return new Response(JSON.stringify({ error: 'Apenas administradores podem configurar instâncias WhatsApp' }), {
+      status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  if (!hasPermission(profile, 'can_access_connections')) {
+    return new Response(JSON.stringify({ error: 'Você não tem permissão para gerenciar conexões' }), {
+      status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  const { data: org } = await supabase.from('organizations').select('id').eq('id', profile.org_id).single()
+  if (!org) {
+    return new Response(JSON.stringify({ error: 'Organização não encontrada' }), {
+      status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Gate: verificar assinatura ativa antes de conectar WhatsApp -- API
+  // oficial ainda não tem gate de plano próprio (isso é responsabilidade da
+  // Fase 5), mas a assinatura ativa vale pra qualquer provedor.
+  const subGuard = await requireActiveSubscription(supabase, org.id)
+  if (subGuard) return subGuard
+
+  // Freio server-side -- mesmo espírito do wa_create/wa_connect de
+  // connect-whatsapp (Anti-ban v3, Fase 6.2.1): sem isso, o botão de
+  // Embedded Signup clicado em loop gera uma tentativa de /register por
+  // clique (que por sua vez já tem rate limit próprio de 10/72h na Meta,
+  // mas chegar lá 10 vezes em minutos já é abuso).
+  const { data: rateOk } = await supabase.rpc('check_rate_limit', {
+    p_key: `wa_meta_connect:${org.id}`,
+    p_max: 5,
+    p_window_seconds: 600,
+  })
+  if (!rateOk) {
+    return new Response(JSON.stringify({ error: 'Muitas tentativas de conexão — aguarde alguns minutos.' }), {
+      status: 429, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Parsear o body e trocar code por access_token.
+  let body: { code?: string; phone_number_id?: string; waba_id?: string }
+  try {
+    body = await req.json()
+  } catch {
+    return new Response(JSON.stringify({ error: 'JSON inválido' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  const { code, phone_number_id, waba_id } = body
+  if (!code || !phone_number_id || !waba_id) {
+    return new Response(JSON.stringify({ error: 'Dados incompletos do Embedded Signup' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Troca do code OAuth (uso único, expira em ~30s) pelo access_token do
+  // System User -- formato confirmado via busca web (2026-09-18) contra
+  // documentação/exemplos reais da Meta: GET .../oauth/access_token com
+  // client_id+client_secret+code, resposta { access_token, expires_in }.
+  const tokenRes = await fetch(
+    `${GRAPH_BASE}/oauth/access_token?client_id=${META_APP_ID}&client_secret=${META_APP_SECRET}&code=${encodeURIComponent(code)}`
+  )
+  if (!tokenRes.ok) {
+    const errBody = await tokenRes.text()
+    console.error('[meta-embedded-signup-callback] falha ao trocar code por token:', errBody)
+    return new Response(JSON.stringify({ error: 'Não foi possível confirmar a conexão com a Meta, tente novamente.' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  const tokenJson = await tokenRes.json() as { access_token?: string }
+  const accessToken = tokenJson.access_token
+  if (!accessToken) {
+    return new Response(JSON.stringify({ error: 'Não foi possível confirmar a conexão com a Meta, tente novamente.' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Checar conflito de phone_number_id ANTES de qualquer chamada de escrita
+  // na Meta -- índice único parcial da migration 515 garante isso no banco,
+  // mas checar aqui devolve um 409 com mensagem clara em vez do erro de
+  // constraint cru, e evita registrar/assinar um número que não vamos
+  // conseguir salvar mesmo.
+  const { data: existing } = await supabase
+    .from('whatsapp_instances')
+    .select('id, org_id')
+    .eq('phone_number_id', phone_number_id)
+    .maybeSingle()
+
+  if (existing && existing.org_id !== org.id) {
+    return new Response(JSON.stringify({ error: 'Este número já está conectado a outra conta.' }), {
+      status: 409, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+  const isReconnect = !!existing
+
+  // Registrar o número com PIN gerado -- formato do body confirmado via
+  // busca web (2026-09-18) contra a doc real de "Registering phone numbers":
+  // POST /{phone-number-id}/register com { messaging_product: "whatsapp",
+  // pin: "<6 dígitos>" }.
+  const pin = generatePin()
+  const registerRes = await fetch(`${GRAPH_BASE}/${phone_number_id}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ messaging_product: 'whatsapp', pin }),
+  })
+  if (!registerRes.ok) {
+    const errBody = await registerRes.text()
+    // "já registrado" não é falha real -- número pode já ter sido ativado
+    // pelo próprio fluxo do Embedded Signup antes de chegarmos aqui.
+    // ATENÇÃO: o includes('already') é uma heurística inicial não
+    // confirmada contra a resposta real da Meta (não achamos o texto/código
+    // numérico exato de "already registered" numa busca dedicada) -- validar
+    // no teste ponta a ponta real (Task 4 do plano) e ajustar se o texto ou
+    // error.code numérico divergir.
+    if (!errBody.toLowerCase().includes('already')) {
+      console.error('[meta-embedded-signup-callback] falha ao registrar número:', errBody)
+      return new Response(JSON.stringify({ error: 'Não foi possível ativar o número na Meta. Tente novamente ou contate o suporte.' }), {
+        status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+  }
+
+  // Assinar o app no webhook da WABA -- não-crítico, não aborta o fluxo. Uma
+  // falha aqui pode ser corrigida depois (reassinatura manual ou no cron de
+  // renovação de token da Fase seguinte); a instância fica salva mesmo assim.
+  const subscribeRes = await fetch(`${GRAPH_BASE}/${waba_id}/subscribed_apps`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!subscribeRes.ok) {
+    console.error('[meta-embedded-signup-callback] falha ao assinar webhook da WABA (não-crítico):', await subscribeRes.text())
+  }
+
+  // Buscar dados de exibição pra mostrar na UI (mesmo se falhar, seguimos --
+  // não é crítico pro fluxo de conexão em si).
+  const displayRes = await fetch(`${GRAPH_BASE}/${phone_number_id}?fields=display_phone_number,quality_rating`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  const displayJson = displayRes.ok ? await displayRes.json() as { display_phone_number?: string; quality_rating?: string } : {}
+
+  const instanceRow = {
+    org_id: org.id,
+    // instance_name gerado a partir do phone_number_id (garante unicidade
+    // sem pedir nome ao usuário) -- diferente da Evolution, que exige nome
+    // escolhido pelo cliente.
+    instance_name: `meta-${phone_number_id}`,
+    provider: 'meta_official' as const,
+    status: 'connected',
+    waba_id,
+    phone_number_id,
+    display_phone_number: displayJson.display_phone_number ?? null,
+    quality_rating: displayJson.quality_rating ?? null,
+    // meta_access_token dispara o trigger de Vault da migration 515
+    // (trg_whatsapp_instance_meta_token_vault_sync) -- só o client
+    // service_role (criado no topo desta função) tem permissão de escrever
+    // aqui; o padrão do projeto inteiro usa service_role nas Edge Functions
+    // após validar o JWT manualmente, nunca o client anon/authenticated.
+    meta_access_token: accessToken,
+    meta_token_expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+  }
+
+  const { data: saved, error: saveErr } = isReconnect
+    ? await supabase.from('whatsapp_instances').update(instanceRow).eq('id', existing!.id).select('id, display_phone_number, quality_rating').single()
+    : await supabase.from('whatsapp_instances').insert(instanceRow).select('id, display_phone_number, quality_rating').single()
+
+  if (saveErr || !saved) {
+    console.error('[meta-embedded-signup-callback] falha ao salvar instância:', saveErr)
+    return new Response(JSON.stringify({ error: 'Conexão confirmada na Meta, mas falhou ao salvar no DizPara. Contate o suporte.' }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  return new Response(JSON.stringify(saved), {
+    status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
+  })
+})
