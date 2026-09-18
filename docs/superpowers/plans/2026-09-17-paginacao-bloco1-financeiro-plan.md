@@ -1,6 +1,6 @@
 # Paginação Unificada — Bloco 1 (Financeiro) — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Converter as 3 listas do Financeiro (`MarginTable`, `InvoiceListModal`, `MovementList`) pro padrão único de paginação por página numerada (`PaginationControls`, Bloco 0 já commitado). `MarginTable`/`InvoiceListModal` trocam `p_limit`/`p_offset` por `p_page`/`p_page_size`; `MovementList` ganha paginação real pela primeira vez (hoje só finge, com `slice` client-side).
 
@@ -43,7 +43,7 @@
 **Files:**
 - Create: `supabase/migrations/513_admin_margin_invoices_page_pagination.sql`
 
-- [ ] **Step 1: Confirmar as versões vivas reais**
+- [x] **Step 1: Confirmar as versões vivas reais**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -53,7 +53,7 @@ cat supabase/migrations/512_fix_admin_invoices_list_bigint_cast.sql
 ```
 Confirme que 513 é o próximo número livre, e que o corpo das duas funções abaixo bate com o que está nesses dois arquivos (500 = versão viva de `admin_org_margin`; 512 = versão viva de `admin_invoices_list`, já com o fix do cast `::bigint`). Se algo divergir (outra migration mais recente já tiver reescrito alguma delas), use a versão realmente mais recente como base, não estes dois arquivos cegamente.
 
-- [ ] **Step 2: Escrever a migration**
+- [x] **Step 2: Escrever a migration**
 
 Crie `supabase/migrations/513_admin_margin_invoices_page_pagination.sql`:
 
@@ -211,7 +211,7 @@ REVOKE ALL ON FUNCTION public.admin_invoices_list(date, date, integer, integer) 
 GRANT EXECUTE ON FUNCTION public.admin_invoices_list(date, date, integer, integer) TO authenticated;
 ```
 
-- [ ] **Step 3: Conferência linha a linha contra as versões vivas**
+- [x] **Step 3: Conferência linha a linha contra as versões vivas**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -219,7 +219,7 @@ diff <(sed -n '/CREATE OR REPLACE FUNCTION public.admin_org_margin/,/GRANT EXECU
 ```
 Objetivo: confirmar visualmente que a ÚNICA diferença real é a assinatura (`p_limit integer DEFAULT 100, p_offset integer DEFAULT 0` → `p_page integer DEFAULT 1, p_page_size integer DEFAULT 50`) e a linha final (`LIMIT p_limit OFFSET p_offset` → `LIMIT p_page_size OFFSET (p_page - 1) * p_page_size`). Repita o mesmo raciocínio (manualmente, o `admin_invoices_list` é menor) comparando contra a migration 512.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/migrations/513_admin_margin_invoices_page_pagination.sql
@@ -243,7 +243,7 @@ EOF
 **Files:**
 - Create: `supabase/migrations/514_admin_revenue_movements_pagination.sql`
 
-- [ ] **Step 1: Confirmar a versão viva real**
+- [x] **Step 1: Confirmar a versão viva real**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -251,7 +251,7 @@ grep -rn "CREATE OR REPLACE FUNCTION public.admin_revenue_movements" supabase/mi
 ```
 Confirme qual é a migration mais recente que define essa função (esperado: `497_billing_rpcs.sql`, com assinatura `(p_from date, p_to date)`, sem paginação). Se houver uma reescrita mais recente, use essa como base.
 
-- [ ] **Step 2: Escrever a migration**
+- [x] **Step 2: Escrever a migration**
 
 Crie `supabase/migrations/514_admin_revenue_movements_pagination.sql`:
 
@@ -356,7 +356,7 @@ GRANT EXECUTE ON FUNCTION public.admin_revenue_movements(date, date, integer, in
 
 **Ponto de atenção pra quem executar**: `mrr_before_cents`/`mrr_after_cents` continuam `integer` (não `bigint`) no `RETURNS TABLE`, exatamente como na versão original — `billing_daily_snapshot.mrr_cents` é `integer NOT NULL` (migration 496) e `LAG()` preserva o tipo da coluna de origem, então não precisa de nenhum cast aqui. Não "corrija" pra `bigint` por precaução — isso NÃO é o mesmo bug da migration 512 (lá o problema era declarar `bigint` sem cast quando a coluna de origem era `integer`; aqui a declaração já é `integer`, batendo com a origem).
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/migrations/514_admin_revenue_movements_pagination.sql
@@ -383,7 +383,7 @@ EOF
 **Files:**
 - Modify: `src/features/admin/components/financeiro/MarginTable.tsx`
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -391,7 +391,7 @@ cat src/features/admin/components/financeiro/MarginTable.tsx
 ```
 (Arquivo pequeno, ~132 linhas — releia inteiro, não só grep.)
 
-- [ ] **Step 2: Reescrever o arquivo**
+- [x] **Step 2: Reescrever o arquivo**
 
 Substitua o conteúdo de `src/features/admin/components/financeiro/MarginTable.tsx` por:
 
@@ -526,7 +526,7 @@ export function MarginTable({ from, to }: { from: string; to: string }) {
 
 Note: `Button` não é mais importado (o botão "Carregar mais" foi removido) — confirme que não sobra import não utilizado.
 
-- [ ] **Step 3: Verificar com `pnpm build`**
+- [x] **Step 3: Verificar com `pnpm build`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -534,7 +534,7 @@ pnpm build
 ```
 Esperado: limpo.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/features/admin/components/financeiro/MarginTable.tsx
@@ -559,14 +559,14 @@ EOF
 **Files:**
 - Modify: `src/features/admin/components/financeiro/InvoiceListModal.tsx`
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 cat src/features/admin/components/financeiro/InvoiceListModal.tsx
 ```
 
-- [ ] **Step 2: Reescrever o arquivo**
+- [x] **Step 2: Reescrever o arquivo**
 
 Substitua o conteúdo de `src/features/admin/components/financeiro/InvoiceListModal.tsx` por:
 
@@ -684,14 +684,14 @@ export function InvoiceListModal({ from, to, onClose }: Props) {
 
 Note: `Button` não é mais importado (era só usado pelo botão "Carregar mais").
 
-- [ ] **Step 3: Verificar com `pnpm build`**
+- [x] **Step 3: Verificar com `pnpm build`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 pnpm build
 ```
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/features/admin/components/financeiro/InvoiceListModal.tsx
@@ -712,14 +712,14 @@ EOF
 **Files:**
 - Modify: `src/features/admin/components/financeiro/MovementList.tsx`
 
-- [ ] **Step 1: Confirmar o estado real do arquivo**
+- [x] **Step 1: Confirmar o estado real do arquivo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 cat src/features/admin/components/financeiro/MovementList.tsx
 ```
 
-- [ ] **Step 2: Reescrever o arquivo**
+- [x] **Step 2: Reescrever o arquivo**
 
 Substitua o conteúdo de `src/features/admin/components/financeiro/MovementList.tsx` por:
 
@@ -819,14 +819,14 @@ export function MovementList({ from, to }: { from: string; to: string }) {
 
 Note: `Button` não é mais importado.
 
-- [ ] **Step 3: Verificar com `pnpm build`**
+- [x] **Step 3: Verificar com `pnpm build`**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
 pnpm build
 ```
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/features/admin/components/financeiro/MovementList.tsx
@@ -848,17 +848,17 @@ EOF
 
 **Files:** nenhum arquivo novo — só deploy e verificação.
 
-- [ ] **Step 1: Parar aqui e pedir confirmação explícita do usuário**
+- [x] **Step 1: Parar aqui e pedir confirmação explícita do usuário**
 
 Esta tarefa aplica 2 migrations em produção que RECRIAM 3 RPCs já usadas ativamente pela tela `/admin/financeiro` — mudança de assinatura "breaking" (nomes de parâmetro mudam). Migration e frontend precisam ser aplicados JUNTOS, na mesma janela. **Não prossiga sem confirmação explícita nesta conversa.**
 
-- [ ] **Step 2: Aplicar as 2 migrations em sequência, cada uma com dry-run antes**
+- [x] **Step 2: Aplicar as 2 migrations em sequência, cada uma com dry-run antes**
 
 Ordem: 513 → 514. Dry-run de cada uma (`BEGIN;`/`ROLLBACK;` via SSH). Preste atenção especial no dry-run da 514: dentro da mesma transação de teste, depois do `DROP FUNCTION`/`CREATE FUNCTION`, rode `SELECT * FROM admin_revenue_movements(CURRENT_DATE - 30, CURRENT_DATE, 1, 20);` de verdade (como `postgres`, mesmo sem contexto de JWT — vai falhar com "Acesso negado", o que já PROVA que a função existe e o guard funciona; pra testar o retorno de dado de verdade, simule o JWT como já feito nos blocos anteriores) e confirme que não dá erro de "structure of query does not match function result type" (a lição da migration 512 — testar de verdade, não só a criação).
 
 Depois de confirmado, aplique as 2 de verdade.
 
-- [ ] **Step 3: Verificar grants e chamar as 3 RPCs de verdade**
+- [x] **Step 3: Verificar grants e chamar as 3 RPCs de verdade**
 
 ```sql
 SELECT has_function_privilege('authenticated', 'public.admin_org_margin(date,date,integer,integer)', 'EXECUTE');
@@ -875,15 +875,15 @@ SELECT proname, pronargs FROM pg_proc WHERE proname = 'admin_revenue_movements';
 -- Esperado: 1 linha só, pronargs = 4.
 ```
 
-- [ ] **Step 4: Deploy do frontend, verificado por conteúdo**
+- [x] **Step 4: Deploy do frontend, verificado por conteúdo**
 
 Confirme `git push origin main` feito. Dispare o deploy conforme `docs/runbooks/deploy-frontend-easypanel.md`. Ache o chunk real onde `AdminFinanceiro` é carregado, confirme por conteúdo (string literal nova, ou ausência da string antiga "Carregar mais" nesse chunk específico — como as 3 listas deste bloco perderam esse botão, sua ausência no chunk de Financeiro é um sinal de que o deploy pegou).
 
-- [ ] **Step 5: Verificação visual real em produção**
+- [x] **Step 5: Verificação visual real em produção**
 
 Login como superadmin, abrir `/admin/financeiro`. Confirmar: card "Margem por cliente" mostra `◄ Página 1 de N ►` em vez de "Carregar mais" (se houver mais de 50 orgs — com o volume atual pode não ter mais de 1 página, o que é esperado, `PaginationControls` retorna `null` nesse caso); mesma verificação pro modal de "Método de pagamento" (clique no card, confirme paginação no modal); mesma verificação pro bloco "Movimentações do mês".
 
-- [ ] **Step 6: Commit final**
+- [x] **Step 6: Commit final**
 
 ```bash
 git add docs/superpowers/plans/2026-09-17-paginacao-bloco1-financeiro-plan.md
