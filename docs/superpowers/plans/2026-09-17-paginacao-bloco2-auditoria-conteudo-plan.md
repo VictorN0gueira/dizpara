@@ -595,38 +595,38 @@ EOF
 
 Este bloco **não tem nenhuma migration nem Edge Function** — as 3 telas já liam direto da tabela via RLS, e `.range()` é só uma forma diferente de paginar a mesma query PostgREST que `.limit()` já fazia. O único artefato que muda em produção é o bundle do frontend.
 
-- [ ] **Step 1: Travar e pedir confirmação explícita do usuário**
+- [x] **Step 1: Travar e pedir confirmação explícita do usuário**
 
 Antes de qualquer ação de deploy real, perguntar ao usuário nesta conversa e aguardar confirmação explícita (ex. "pode") antes de prosseguir — mesmo padrão de gate usado nos Blocos 0 e 1 desta mesma iniciativa. Não prosseguir por conta própria.
 
-- [ ] **Step 2: Build local limpo**
+- [x] **Step 2: Build local limpo**
 
 Run: `pnpm build`
 Expected: build sem erro.
 
-- [ ] **Step 3: Confirmar `git push`**
+- [x] **Step 3: Confirmar `git push`**
 
 Run: `git status` e `git log origin/main..HEAD --oneline`
 Expected: nenhum commit local pendente de push (Easypanel builda do GitHub, não do working tree local — armadilha já documentada no CLAUDE.md). Se houver commits não empurrados, `git push`.
 
-- [ ] **Step 4: Disparar o deploy do frontend**
+- [x] **Step 4: Disparar o deploy do frontend**
 
 Seguir o runbook de deploy já usado nos blocos anteriores desta sessão (webhook do Easypanel), aguardar o container novo (polling em background via script Python, nunca manualmente).
 
-- [ ] **Step 5: Verificar o deploy por conteúdo, não por hash**
+- [x] **Step 5: Verificar o deploy por conteúdo, não por hash**
 
 Achar os chunks lazy-loaded reais de `AdminAudit`, `AdminBlog` e o chunk que contém `TransactionalSendLogModal` (provavelmente dentro do chunk de `AdminSystem`), buscar o conteúdo publicado e confirmar:
 - Ausência da string literal `"Carregar mais"` (ou `Carregar ` seguido do padrão antigo) nos 3 chunks.
 - Presença de uma string nova introduzida por esta mudança, por exemplo `"Nada para exportar com estes filtros."` no chunk de `AdminAudit` (string literal nova do código-fonte — nunca confiar em identificador de variável, minificação renomeia).
 
-- [ ] **Step 6: Verificação visual real**
+- [x] **Step 6: Verificação visual real**
 
 Login real (Playwright ou navegação manual) com as credenciais de admin (`Acessos/DizPara.md`), navegar pra `/admin/auditoria` (ou rota equivalente), `/admin/blog` e abrir o modal de envios transacionais em `/admin/sistema`. Confirmar:
 - Cada tela mostra `◄ Página N de M ►` no lugar do antigo "Carregar mais" (quando há mais de 1 página de resultado).
 - Trocar de página funciona (clique em `►` avança, dados mudam).
 - Em `AdminAudit`, aplicar um filtro e clicar em "Exportar CSV" — confirmar que o arquivo baixado contém linhas além da primeira página exibida na tela (quando o total filtrado for maior que `PAGE_SIZE`), e que nomes de admin/org aparecem corretos mesmo pra linhas fora da página 1 atual.
 
-- [ ] **Step 7: Marcar o plano como concluído**
+- [x] **Step 7: Marcar o plano como concluído**
 
 Marcar todos os checkboxes deste arquivo como `[x]` e commitar:
 
