@@ -4,13 +4,20 @@
 -- docs/superpowers/specs/2026-09-17-paginacao-unificada-admin-design.md).
 --
 -- As duas funcoes mantem a MESMA assinatura de TIPOS (date, date, integer,
--- integer) -- so os NOMES dos parametros mudam. O Postgres identifica uma
--- funcao por nome+tipos dos parametros, nao pelos nomes deles, entao este
--- CREATE OR REPLACE substitui a funcao existente de verdade, sem deixar
--- nenhum overload orfao no banco. Corpo colado integralmente das versoes
--- vivas (admin_org_margin: migration 500; admin_invoices_list: migration
--- 512, ja com o fix do cast ::bigint em amount_paid_cents) -- unica
--- mudanca real e trocar "LIMIT p_limit OFFSET p_offset" por
+-- integer) -- so os NOMES dos parametros mudam. Isso e suficiente pro
+-- Postgres continuar tratando como a MESMA funcao (identifica por
+-- nome+tipos, nao pelos nomes dos parametros) -- mas o CREATE OR REPLACE
+-- em si NAO PERMITE renomear parametro de entrada, mesmo mantendo o tipo
+-- identico (`ERROR: cannot change name of input parameter "p_limit"`,
+-- pego no dry-run desta migration -- nem a revisao de codigo nem a
+-- redacao do plano pegaram, so a execucao real contra Postgres). Por isso
+-- o DROP FUNCTION explicito antes de cada CREATE OR REPLACE abaixo --
+-- sem ele, a migration falha com o erro acima e nao aplica nada.
+--
+-- Corpo colado integralmente das versoes vivas (admin_org_margin:
+-- migration 500; admin_invoices_list: migration 512, ja com o fix do
+-- cast ::bigint em amount_paid_cents) -- unica mudanca real e trocar
+-- "LIMIT p_limit OFFSET p_offset" por
 -- "LIMIT p_page_size OFFSET (p_page - 1) * p_page_size" no fim de cada
 -- funcao, e os nomes dos parametros na assinatura.
 --
@@ -20,6 +27,8 @@
 -- quebrou no primeiro teste real, nunca na revisao de codigo. Os tipos
 -- abaixo sao colados EXATAMENTE como estao nas versoes vivas -- nenhuma
 -- coluna teve tipo alterado por esta migration.
+DROP FUNCTION IF EXISTS public.admin_org_margin(date, date, integer, integer);
+
 CREATE OR REPLACE FUNCTION public.admin_org_margin(
   p_from date, p_to date, p_page integer DEFAULT 1, p_page_size integer DEFAULT 50
 )
@@ -107,6 +116,8 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.admin_org_margin(date, date, integer, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_org_margin(date, date, integer, integer) TO authenticated;
+
+DROP FUNCTION IF EXISTS public.admin_invoices_list(date, date, integer, integer);
 
 CREATE OR REPLACE FUNCTION public.admin_invoices_list(
   p_from date, p_to date, p_page integer DEFAULT 1, p_page_size integer DEFAULT 50
