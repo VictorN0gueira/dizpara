@@ -408,7 +408,7 @@ EOF
 
 **Contexto:** Releia o helper `callEdge` (linhas ~1058-1073 do arquivo real) e o fluxo `onSubmit`/`reconnectInstance` (linhas ~1075-1113) — são os padrões a seguir. Este botão é **temporário e mínimo**: sem card dedicado, sem badge de provedor, sem estimativa de custo — só o suficiente pra provar que o fluxo de conexão funciona. A Fase 6 substitui isso pelo componente completo.
 
-- [ ] **Step 1: Carregar o SDK JS da Meta sob demanda**
+- [x] **Step 1: Carregar o SDK JS da Meta sob demanda**
 
 ```tsx
 function loadMetaSdk(): Promise<void> {
@@ -428,7 +428,7 @@ function loadMetaSdk(): Promise<void> {
 }
 ```
 
-- [ ] **Step 2: Botão + listener de postMessage + chamada da Edge Function**
+- [x] **Step 2: Botão + listener de postMessage + chamada da Edge Function**
 
 ```tsx
 async function connectMetaOfficial() {
@@ -484,7 +484,7 @@ Adicionar um botão simples próximo ao botão existente de "Conectar WhatsApp":
 
 **Nota pro implementador**: confirme os nomes exatos dos campos do evento `postMessage` (`data.type`, `data.event`, `data.data.phone_number_id`) contra a doc ao vivo da Meta antes de finalizar — mesma ressalva da Task 1. Ajuste o parsing se os nomes reais divergirem.
 
-- [ ] **Step 3: Adicionar as env vars locais (`.env.example`) e verificar build**
+- [x] **Step 3: Adicionar as env vars locais (`.env.example`) e verificar build**
 
 Adicionar em `.env.example` (se o arquivo existir e listar as `VITE_*` já documentadas em `docs/ENV.md`):
 ```
@@ -494,7 +494,7 @@ VITE_META_EMBEDDED_SIGNUP_CONFIG_ID=
 
 Run: `pnpm build` — deve continuar limpo (as env vars ausentes em build local não quebram, só ficam `undefined`, o botão simplesmente não funcionaria sem elas configuradas).
 
-- [ ] **Step 4: Commitar**
+- [x] **Step 4: Commitar**
 
 ```bash
 git add src/features/settings/Connections.tsx .env.example
