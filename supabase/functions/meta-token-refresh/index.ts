@@ -100,12 +100,26 @@ Deno.serve(async (req: Request) => {
         failed++
         continue
       }
-      const refreshJson = await refreshRes.json() as { access_token?: string }
+      const refreshJson = await refreshRes.json() as { access_token?: string; expires_in?: number }
       if (!refreshJson.access_token) {
         console.error(`[meta-token-refresh] resposta sem access_token pra instância ${inst.id}`)
+        await logError(supabase, { functionName: 'meta-token-refresh', error: new Error('resposta sem access_token'), orgId: inst.org_id, context: { step: 'refresh_response_missing_token', instanceId: inst.id } })
         failed++
         continue
       }
+
+      // Usa o expires_in real devolvido pela Meta quando presente -- a Task 1
+      // já confirmou que a resposta de oauth/access_token tem a forma
+      // { access_token, expires_in }, mas o refresh (grant_type=
+      // fb_exchange_token) nunca teve esse campo lido de fato até agora.
+      // Sem isso, uma validade real menor que 60 dias faria o token sair da
+      // janela de renovação (`< now() + 10 dias`) antes de vencer de
+      // verdade -- exatamente o "cliente perde conexão sem aviso" que este
+      // cron existe pra evitar. Fallback pros 60 dias documentados só se a
+      // Meta não mandar expires_in.
+      const expiresInMs = typeof refreshJson.expires_in === 'number' && refreshJson.expires_in > 0
+        ? refreshJson.expires_in * 1000
+        : 60 * 24 * 60 * 60 * 1000
 
       const { error: updateErr } = await supabase
         .from('whatsapp_instances')
@@ -113,7 +127,7 @@ Deno.serve(async (req: Request) => {
           // meta_access_token dispara o trigger de Vault da migration 515
           // (trg_whatsapp_instance_meta_token_vault_sync) de novo.
           meta_access_token: refreshJson.access_token,
-          meta_token_expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+          meta_token_expires_at: new Date(Date.now() + expiresInMs).toISOString(),
         })
         .eq('id', inst.id)
 
