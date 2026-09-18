@@ -1,11 +1,13 @@
 // Lista de movimentações de MRR (entrada/saída/troca de plano) no período —
-// consome admin_revenue_movements (migration 497, Tarefa 2 do plano
-// superadmin-financeiro).
+// consome admin_revenue_movements (migration 497, convertida pra
+// p_page/p_page_size real na 514 -- antes disso a RPC trazia o período
+// inteiro e a "paginação" era só slice client-side de um array já 100%
+// carregado).
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/shared/lib/supabase'
 import { formatBRL } from '@/shared/lib/admin'
-import { Button } from '@/shared/ui/button'
+import { PaginationControls } from '@/shared/ui/pagination-controls'
 import { CircleNotch, ArrowUp, ArrowDown, ArrowsLeftRight } from '@phosphor-icons/react'
 
 interface Movement {
@@ -17,6 +19,7 @@ interface Movement {
   plan_after: string | null
   mrr_before_cents: number
   mrr_after_cents: number
+  total_count: number
 }
 
 const EVENT_LABEL: Record<Movement['event_type'], { label: string; icon: React.ElementType; color: string }> = {
@@ -28,20 +31,20 @@ const EVENT_LABEL: Record<Movement['event_type'], { label: string; icon: React.E
 const PAGE_SIZE = 20
 
 export function MovementList({ from, to }: { from: string; to: string }) {
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const [page, setPage] = useState(1)
 
-  // Reseta a paginação sempre que o período muda -- senão "carregar mais" de
-  // um período anterior ficaria acumulado indevidamente num período novo
-  // (mesmo padrão de AdminAudit/AdminBlog).
-  useEffect(() => { setVisibleCount(PAGE_SIZE) }, [from, to])
+  // Reseta pra primeira página sempre que o período muda -- mesmo padrão já
+  // usado antes da conversão pra página numerada.
+  useEffect(() => { setPage(1) }, [from, to])
 
   const { data, isLoading, error } = useQuery<Movement[]>({
-    queryKey: ['admin-revenue-movements', from, to],
+    queryKey: ['admin-revenue-movements', from, to, page],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc('admin_revenue_movements' as never, { p_from: from, p_to: to } as never)
+      const { data, error } = await supabase.rpc('admin_revenue_movements' as never, { p_from: from, p_to: to, p_page: page, p_page_size: PAGE_SIZE } as never)
       if (error) throw error
       return (data ?? []) as Movement[]
     },
+    placeholderData: prev => prev,
   })
 
   if (isLoading) return <div className="py-10 flex justify-center"><CircleNotch size={20} className="animate-spin text-muted-foreground/50" /></div>
@@ -51,15 +54,13 @@ export function MovementList({ from, to }: { from: string; to: string }) {
   if (error) return <p className="text-sm text-red-500 py-6 text-center">Erro ao carregar movimentações: {error instanceof Error ? error.message : 'erro desconhecido'}</p>
   if (!data || data.length === 0) return <p className="text-sm text-muted-foreground py-6 text-center">Nenhuma movimentação no período.</p>
 
-  // admin_revenue_movements não tem p_limit -- a RPC sempre traz o período
-  // inteiro. A paginação aqui é só de exibição, cortando a lista já
-  // carregada (o volume esperado não justifica mexer na RPC/migration).
-  const hasMore = visibleCount < data.length
+  const totalCount = data[0]?.total_count ?? 0
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
   return (
     <>
       <div className="divide-y">
-        {data.slice(0, visibleCount).map((m, i) => {
+        {data.map((m, i) => {
           const cfg = EVENT_LABEL[m.event_type]
           const Icon = cfg.icon
           return (
@@ -84,18 +85,7 @@ export function MovementList({ from, to }: { from: string; to: string }) {
           )
         })}
       </div>
-      {hasMore && (
-        <div className="px-6 py-4 border-t flex items-center justify-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setVisibleCount(v => v + PAGE_SIZE)}
-          >
-            Carregar mais
-          </Button>
-          <span className="text-[11px] text-muted-foreground">{visibleCount} de {data.length} exibidos</span>
-        </div>
-      )}
+      <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
     </>
   )
 }
