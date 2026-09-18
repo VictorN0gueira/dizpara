@@ -17,7 +17,7 @@
 
 **Contexto:** `whatsapp_instances` foi criada em `001_initial.sql:73-85` com `evolution_url text not null` e `evolution_key text not null`. A migration 085 (`supabase/migrations/085_vault_credentials.sql`) já implementa o padrão de Vault pra `evolution_key`: trigger `BEFORE INSERT OR UPDATE OF evolution_key` que move o valor pra `vault.secrets` e zera a coluna, RPC `get_evolution_key(p_instance_id)` que lê `vault.decrypted_secrets` com fallback pro valor bruto. Vamos replicar esse padrão EXATAMENTE para um token da Meta, com uma correção deliberada nos grants (ver Step 3).
 
-- [ ] **Step 1: Escrever o `ALTER TABLE` com as colunas novas e o `DROP NOT NULL`**
+- [x] **Step 1: Escrever o `ALTER TABLE` com as colunas novas e o `DROP NOT NULL`**
 
 Conteúdo do arquivo `supabase/migrations/515_whatsapp_instances_meta_official_provider.sql`:
 
@@ -52,7 +52,7 @@ COMMENT ON COLUMN public.whatsapp_instances.meta_access_token IS
   'Efêmero -- trigger whatsapp_instance_meta_token_vault_sync move pro Vault e zera esta coluna, igual evolution_key (migration 085)';
 ```
 
-- [ ] **Step 2: Adicionar o trigger de Vault pro token da Meta**
+- [x] **Step 2: Adicionar o trigger de Vault pro token da Meta**
 
 Adicionar ao MESMO arquivo, logo após o `ALTER TABLE`:
 
@@ -90,7 +90,7 @@ BEFORE INSERT OR UPDATE OF meta_access_token ON public.whatsapp_instances
 FOR EACH ROW EXECUTE FUNCTION public.trg_whatsapp_instance_meta_token_vault_sync();
 ```
 
-- [ ] **Step 3: Adicionar a RPC de leitura do token, com grants CORRIGIDOS (não copiar o `REVOKE` antigo)**
+- [x] **Step 3: Adicionar a RPC de leitura do token, com grants CORRIGIDOS (não copiar o `REVOKE` antigo)**
 
 Adicionar ao MESMO arquivo:
 
@@ -121,7 +121,7 @@ REVOKE ALL ON FUNCTION public.get_meta_token(UUID) FROM PUBLIC, anon, authentica
 GRANT EXECUTE ON FUNCTION public.get_meta_token(UUID) TO service_role;
 ```
 
-- [ ] **Step 4: Dry-run local (sem produção ainda) e commit**
+- [x] **Step 4: Dry-run local (sem produção ainda) e commit**
 
 Este projeto não tem banco local de desenvolvimento configurado neste plano — a validação de sintaxe/lógica acontece via dry-run em produção na Task 4 (gated). Por enquanto, revisar o SQL visualmente contra os 3 checkpoints: (a) toda coluna nova tem tipo e, quando fizer sentido, `CHECK`; (b) o trigger só dispara `BEFORE INSERT OR UPDATE OF meta_access_token` (não em todo UPDATE da tabela); (c) o `REVOKE` nomeia as 3 roles.
 
@@ -152,7 +152,7 @@ EOF
 
 **Contexto:** Padrão de RLS de `whatsapp_instances` confirmado em `145_whatsapp_instances_messages_campaign_steps_admin_write.sql:30-61`: leitura por `org_id = public.my_org_id()`, escrita restrita por `public.my_org_role() IN ('owner', 'admin')`. Padrão de log de custo confirmado em `464_ai_usage_monitoring.sql`: `SECURITY DEFINER`/`is_platform_admin()` pra função agregadora, `GRANT INSERT ... TO service_role` na tabela (só Edge Function grava).
 
-- [ ] **Step 1: `whatsapp_templates`**
+- [x] **Step 1: `whatsapp_templates`**
 
 ```sql
 -- Migration 516 — 3 tabelas novas da Fase 0 (WhatsApp API Oficial). Ver
@@ -205,7 +205,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.whatsapp_templates TO authenticat
 GRANT ALL ON public.whatsapp_templates TO service_role;
 ```
 
-- [ ] **Step 2: `whatsapp_official_usage_log`**
+- [x] **Step 2: `whatsapp_official_usage_log`**
 
 Adicionar ao MESMO arquivo:
 
@@ -240,7 +240,7 @@ GRANT SELECT ON public.whatsapp_official_usage_log TO authenticated;
 GRANT INSERT ON public.whatsapp_official_usage_log TO service_role;
 ```
 
-- [ ] **Step 3: `whatsapp_conversation_prices`**
+- [x] **Step 3: `whatsapp_conversation_prices`**
 
 Adicionar ao MESMO arquivo:
 
@@ -271,7 +271,7 @@ GRANT ALL ON public.whatsapp_conversation_prices TO service_role;
 
 **Nota:** leitura liberada pra todo `authenticated` (não filtrado por org) porque é tabela de preço público da Meta, igual pra todo mundo — não é dado de nenhuma org específica. Confirmar esse raciocínio no self-review antes de aplicar.
 
-- [ ] **Step 4: Verificar e commitar**
+- [x] **Step 4: Verificar e commitar**
 
 Revisar visualmente: as 3 tabelas têm RLS habilitada, nenhuma tem policy de `INSERT`/`UPDATE`/`DELETE` liberada pra `authenticated` além do que a Task exige (`whatsapp_templates` é a única com escrita de usuário, restrita a owner/admin).
 
@@ -302,7 +302,7 @@ EOF
 
 **Contexto:** `docs/ENV.md:41-45` já documenta o padrão pra segredo global de integração externa (`EVOLUTION_API_URL`/`EVOLUTION_API_KEY`, `OPENAI_API_KEY`) — variável de ambiente do runtime Deno, nunca em `.env.example`, configurada direto no Docker/Easypanel. As variáveis da Meta seguem o mesmo padrão. Esta tarefa é só documentação — nenhuma variável é configurada de verdade no servidor ainda (isso acontece na Fase 1, quando o código que as usa existir).
 
-- [ ] **Step 1: Adicionar a seção de variáveis da Meta em `docs/ENV.md`**
+- [x] **Step 1: Adicionar a seção de variáveis da Meta em `docs/ENV.md`**
 
 Localizar a tabela "### Integrações externas" (linha ~41-45 do arquivo atual) e adicionar logo abaixo da linha de `EVOLUTION_API_URL`/`EVOLUTION_API_KEY`:
 
@@ -322,7 +322,7 @@ E na tabela do Frontend (`### Frontend`, topo do arquivo, logo abaixo de `VITE_S
 
 (`Não*` = não obrigatória enquanto a Fase 6 não existir; passa a ser obrigatória quando o botão de conectar for construído.)
 
-- [ ] **Step 2: Commitar**
+- [x] **Step 2: Commitar**
 
 ```bash
 git add docs/ENV.md
