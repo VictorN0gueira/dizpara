@@ -8,7 +8,16 @@
 CREATE TABLE public.whatsapp_templates (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
-  instance_id uuid NOT NULL REFERENCES public.whatsapp_instances(id) ON DELETE CASCADE,
+  -- RESTRICT, não CASCADE -- mesmo padrão de instance_id em tabelas de
+  -- campanha (199_multi_instance_campaigns.sql:10,27, campaign_recipients/
+  -- campaign_instance_configs), com manage-whatsapp-instance/index.ts:161-186
+  -- traduzindo o erro 23503 do FK numa resposta 409 acionável ("desconecte
+  -- em vez de excluir, ou remova as campanhas relacionadas primeiro") em
+  -- vez de deixar apagar em cascata. Templates aprovados pela Meta levam
+  -- dias pra reaprovação -- merecem a mesma proteção contra exclusão
+  -- acidental da instância (inclusive limpeza automática de instância
+  -- "fantasma", que ainda não filtra por provider).
+  instance_id uuid NOT NULL REFERENCES public.whatsapp_instances(id) ON DELETE RESTRICT,
   meta_template_id text,
   name text NOT NULL,
   language text NOT NULL DEFAULT 'pt_BR',
@@ -23,6 +32,16 @@ CREATE TABLE public.whatsapp_templates (
 );
 CREATE INDEX idx_whatsapp_templates_org ON public.whatsapp_templates (org_id);
 CREATE INDEX idx_whatsapp_templates_instance ON public.whatsapp_templates (instance_id);
+
+-- A Meta não permite dois templates com o mesmo nome+idioma na mesma WABA
+-- -- refletimos essa regra aqui (tabela ainda vazia, sem risco de colisão
+-- com dado existente). meta_template_id só é único quando preenchido
+-- (nasce NULL em 'draft', até ser submetido e a Meta atribuir o ID real).
+CREATE UNIQUE INDEX idx_whatsapp_templates_instance_name_lang
+  ON public.whatsapp_templates (instance_id, name, language);
+CREATE UNIQUE INDEX idx_whatsapp_templates_meta_template_id
+  ON public.whatsapp_templates (meta_template_id)
+  WHERE meta_template_id IS NOT NULL;
 
 ALTER TABLE public.whatsapp_templates ENABLE ROW LEVEL SECURITY;
 
@@ -91,6 +110,20 @@ CREATE TABLE public.whatsapp_official_usage_log (
 );
 CREATE INDEX idx_whatsapp_official_usage_log_created ON public.whatsapp_official_usage_log (created_at DESC);
 CREATE INDEX idx_whatsapp_official_usage_log_org ON public.whatsapp_official_usage_log (org_id, created_at DESC);
+-- Toda FK deveria ter índice -- sem isso, o ON DELETE SET NULL acima faz
+-- seq scan na tabela inteira toda vez que uma instância é excluída.
+CREATE INDEX idx_whatsapp_official_usage_log_instance ON public.whatsapp_official_usage_log (instance_id);
+
+-- Dedup de reentrega de webhook: a Meta documenta entrega "at least once"
+-- -- sem essa constraint, o mesmo evento faturável pode ser gravado 2x,
+-- dobrando o custo mostrado à org (o que esta tabela existe justamente
+-- pra evitar). Mesma classe de bug que o CLAUDE.md já documenta pro
+-- trigger-processor ("lote agendado duplicava envio" por lease expirado).
+-- Parcial (WHERE conversation_id IS NOT NULL) porque nem toda linha tem
+-- conversation_id (ex. linha de teste/backfill manual).
+CREATE UNIQUE INDEX idx_whatsapp_official_usage_log_dedup
+  ON public.whatsapp_official_usage_log (conversation_id, category)
+  WHERE conversation_id IS NOT NULL;
 
 ALTER TABLE public.whatsapp_official_usage_log ENABLE ROW LEVEL SECURITY;
 
@@ -117,6 +150,10 @@ CREATE TABLE public.whatsapp_conversation_prices (
   category text NOT NULL CHECK (category IN ('MARKETING', 'UTILITY', 'AUTHENTICATION', 'SERVICE')),
   price_usd numeric(10, 6) NOT NULL,
   effective_from date NOT NULL DEFAULT CURRENT_DATE,
+  -- Origem/autoria do preço (ex. "importado manualmente 2026-09-18" ou
+  -- nome de quem importou) -- não é FK pra usuário, só rastro em texto
+  -- pra investigar se um preço foi digitado errado.
+  source text,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (country, category, effective_from)
 );
