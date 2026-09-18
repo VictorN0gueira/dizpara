@@ -345,15 +345,15 @@ EOF
 
 **Files:** nenhum arquivo novo — só aplicação das migrations 515/516 e verificação.
 
-- [ ] **Step 1: Travar e pedir confirmação explícita do usuário**
+- [x] **Step 1: Travar e pedir confirmação explícita do usuário**
 
 Antes de qualquer ação real em produção, perguntar ao usuário nesta conversa e aguardar confirmação explícita (ex. "pode") — mesmo padrão de gate usado em todos os blocos anteriores desta sessão. Não prosseguir por conta própria.
 
-- [ ] **Step 2: Dry-run das duas migrations via SSH**
+- [x] **Step 2: Dry-run das duas migrations via SSH**
 
 `BEGIN;` + colar o conteúdo de `515_whatsapp_instances_meta_official_provider.sql` + `516_whatsapp_official_tables.sql` + `ROLLBACK;` — confirmar que ambas aplicam sem erro antes de qualquer aplicação real. Prestar atenção especial ao `ALTER COLUMN ... DROP NOT NULL` (não deveria falhar nunca, mas confirmar mesmo assim) e ao `CREATE POLICY` (nomes de policy não podem colidir com nada existente).
 
-- [ ] **Step 3: Aplicar de verdade**
+- [x] **Step 3: Aplicar de verdade**
 
 Antes do `ALTER TABLE` de verdade em produção, rodar na mesma sessão/transação:
 
@@ -365,7 +365,7 @@ O `ADD COLUMN provider ... DEFAULT` sozinho é metadata-only, mas o `CHECK` cola
 
 Aplicar as duas migrations em sequência (515 antes de 516 — 516 não depende de 515, mas seguir a ordem numérica é mais simples de rastrear).
 
-- [ ] **Step 4: Verificar grants ao vivo**
+- [x] **Step 4: Verificar grants ao vivo**
 
 ```sql
 SELECT has_function_privilege('anon', 'get_meta_token(uuid)', 'execute');          -- esperado: false
@@ -373,7 +373,7 @@ SELECT has_function_privilege('authenticated', 'get_meta_token(uuid)', 'execute'
 SELECT has_function_privilege('service_role', 'get_meta_token(uuid)', 'execute');  -- esperado: true
 ```
 
-- [ ] **Step 5: Teste funcional do trigger de Vault (org de teste, nunca org real)**
+- [x] **Step 5: Teste funcional do trigger de Vault (org de teste, nunca org real)**
 
 Usando a org `1ebf2337-4e4e-4180-839b-3da2a7218f77` ("DizPara Admin"):
 
@@ -394,18 +394,18 @@ SELECT get_meta_token('<id retornado acima>');
 ROLLBACK; -- nunca deixar a linha de teste em produção
 ```
 
-- [ ] **Step 6: Confirmar que instâncias Evolution existentes não foram afetadas**
+- [x] **Step 6: Confirmar que instâncias Evolution existentes não foram afetadas**
 
 ```sql
 SELECT provider, count(*) FROM whatsapp_instances GROUP BY provider;
 -- esperado: só 'evolution', com a contagem total igual à que existia antes
 ```
 
-- [ ] **Step 7: `pnpm build` local limpo**
+- [x] **Step 7: `pnpm build` local limpo**
 
 Confirmar que nada no frontend quebrou (nenhum código toca as tabelas/colunas novas ainda, mas o build precisa continuar limpo).
 
-- [ ] **Step 8: Marcar o plano como concluído**
+- [x] **Step 8: Marcar o plano como concluído**
 
 ```bash
 git add docs/superpowers/plans/2026-09-17-whatsapp-api-oficial-fase0-plan.md
