@@ -1,14 +1,13 @@
 // Modal de detalhe do card de metodo de pagamento -- lista paginada de
-// faturas do periodo (admin_invoices_list, migration 511), mesmo padrao de
-// paginacao ja usado em MarginTable.tsx (RPC com p_limit/p_offset,
-// total_count replicado em cada linha, nao leitura direta de tabela).
+// faturas do periodo (admin_invoices_list, migration 511/512, convertida
+// pra p_page/p_page_size na 513).
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { CircleNotch, Warning } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { formatBRL } from '@/shared/lib/admin'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
-import { Button } from '@/shared/ui/button'
+import { PaginationControls } from '@/shared/ui/pagination-controls'
 
 const PAGE_SIZE = 50
 
@@ -23,10 +22,6 @@ interface InvoiceRow {
   total_count: number
 }
 
-// Compartilhada com PaymentMethodBreakdownCard.tsx -- mesma logica de rótulo
-// em ambos, não extraída para módulo compartilhado dado o tamanho trivial
-// (2 arquivos, ~10 linhas cada) — mesmo raciocínio de não-abstração
-// prematura já usado noutros pontos desta sessão.
 function methodLabel(type: string | null, brand: string | null): string {
   if (!type) return 'Desconhecido'
   const typeLabels: Record<string, string> = { card: 'Cartão', boleto: 'Boleto', pix: 'Pix' }
@@ -44,14 +39,14 @@ interface Props {
 }
 
 export function InvoiceListModal({ from, to, onClose }: Props) {
-  const [limit, setLimit] = useState(PAGE_SIZE)
+  const [page, setPage] = useState(1)
 
-  useEffect(() => { setLimit(PAGE_SIZE) }, [from, to])
+  useEffect(() => { setPage(1) }, [from, to])
 
   const { data, isLoading, isFetching, error } = useQuery<InvoiceRow[]>({
-    queryKey: ['admin-invoices-list', from, to, limit],
+    queryKey: ['admin-invoices-list', from, to, page],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc('admin_invoices_list' as never, { p_from: from, p_to: to, p_limit: limit, p_offset: 0 } as never)
+      const { data, error } = await supabase.rpc('admin_invoices_list' as never, { p_from: from, p_to: to, p_page: page, p_page_size: PAGE_SIZE } as never)
       if (error) throw error
       return (data ?? []) as InvoiceRow[]
     },
@@ -59,7 +54,7 @@ export function InvoiceListModal({ from, to, onClose }: Props) {
   })
 
   const totalCount = data?.[0]?.total_count ?? 0
-  const hasMore = (data?.length ?? 0) < totalCount
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
@@ -102,12 +97,10 @@ export function InvoiceListModal({ from, to, onClose }: Props) {
           </div>
         )}
 
-        {hasMore && (
-          <div className="flex justify-center pt-3">
-            <Button variant="outline" size="sm" disabled={isFetching} onClick={() => setLimit(l => l + PAGE_SIZE)}>
-              {isFetching ? <CircleNotch size={14} className="animate-spin" /> : null}
-              Carregar {PAGE_SIZE} mais ({data?.length ?? 0} de {totalCount})
-            </Button>
+        <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
+        {isFetching && !isLoading && (
+          <div className="pt-2 flex justify-center">
+            <CircleNotch size={14} className="animate-spin text-muted-foreground/50" />
           </div>
         )}
       </DialogContent>
