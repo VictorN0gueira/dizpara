@@ -355,6 +355,14 @@ Antes de qualquer ação real em produção, perguntar ao usuário nesta convers
 
 - [ ] **Step 3: Aplicar de verdade**
 
+Antes do `ALTER TABLE` de verdade em produção, rodar na mesma sessão/transação:
+
+```sql
+SET lock_timeout = '5s';
+```
+
+O `ADD COLUMN provider ... DEFAULT` sozinho é metadata-only, mas o `CHECK` colado na mesma cláusula do `ALTER TABLE` (migration 515) exige varredura de validação sob lock `ACCESS EXCLUSIVE` — se alguma transação já segurar lock na tabela (comum aqui, com os motores de disparo tocando `whatsapp_instances` o tempo todo), toda query nova (inclusive um SELECT simples) entra na fila atrás do `ALTER TABLE`. Com `lock_timeout` baixo, o `ALTER TABLE` falha rápido (e pode ser tentado de novo) em vez de enfileirar tudo atrás dele indefinidamente.
+
 Aplicar as duas migrations em sequência (515 antes de 516 — 516 não depende de 515, mas seguir a ordem numérica é mais simples de rastrear).
 
 - [ ] **Step 4: Verificar grants ao vivo**
