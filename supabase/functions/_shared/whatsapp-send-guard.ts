@@ -34,6 +34,7 @@ export interface WhatsAppGuardInstance {
   id: string
   connected_at: string | null
   risk_profile: string | null
+  provider?: string | null
 }
 
 export interface WhatsAppGuardResult {
@@ -52,6 +53,12 @@ export async function checkWhatsAppSendGuard(
   instance: WhatsAppGuardInstance,
   orgId: string,
 ): Promise<WhatsAppGuardResult> {
+  // API oficial da Meta não tem conceito de aquecimento de chip/WhatsApp Web
+  // (esse risco é exclusivo do transporte via Baileys/Evolution) -- bypass
+  // total, não uma checagem por messaging_limit_tier (campo ainda não
+  // populado por nenhum código, ver spec da Fase 2, seção "Guard anti-ban").
+  if (instance.provider === 'meta_official') return { blocked: false }
+
   const riskProfile: RiskProfile = isRiskProfile(instance.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
   const unrestricted = isUnrestricted(riskProfile)
   if (unrestricted) return { blocked: false }
