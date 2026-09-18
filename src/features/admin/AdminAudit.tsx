@@ -143,11 +143,18 @@ export default function AdminAudit() {
       const [adminsRes, orgsRes] = await Promise.all([
         exportAdminIds.length > 0
           ? supabase.from('profiles').select('id, name').in('id', exportAdminIds)
-          : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+          : Promise.resolve({ data: [] as { id: string; name: string }[], error: null }),
         exportOrgIds.length > 0
           ? supabase.from('organizations').select('id, name').in('id', exportOrgIds)
-          : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+          : Promise.resolve({ data: [] as { id: string; name: string }[], error: null }),
       ])
+      // Falha na hidratação não deve impedir o download (o CSV ainda é válido,
+      // só com nomes vazios) mas precisa avisar -- silenciar isso numa tela de
+      // compliance deixaria `admin_name`/`target_org_name` vazios em todas as
+      // linhas sem nenhum sinal de que os dados estão incompletos.
+      if (adminsRes.error || orgsRes.error) {
+        toast.warning('Não foi possível carregar nomes de admin/organização para todas as linhas — o CSV usará os IDs brutos nesses casos.')
+      }
       const exportAdminMap = new Map((adminsRes.data ?? []).map(p => [p.id, p.name]))
       const exportOrgMap = new Map((orgsRes.data ?? []).map(o => [o.id, o.name]))
 
