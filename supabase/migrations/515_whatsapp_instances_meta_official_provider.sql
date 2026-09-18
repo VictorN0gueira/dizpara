@@ -83,3 +83,21 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_meta_token(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_meta_token(UUID) TO service_role;
+
+-- meta_token_vault_id é o ponteiro pro segredo real no Vault -- se um
+-- admin/owner da própria org conseguisse escrever esse UUID diretamente
+-- (sem passar pelo trigger, que só intercepta meta_access_token), poderia
+-- apontar pra QUALQUER outro secret do sistema (token de outra org,
+-- evolution_vault_id, smtp_vault_id) e a RPC get_meta_token viraria um
+-- oráculo de descriptografia cross-tenant. REVOKE por coluna não quebra o
+-- trigger: a checagem de privilégio de coluna é sobre o SET do comando SQL
+-- original, não sobre atribuição interna de um trigger SECURITY DEFINER.
+REVOKE UPDATE (meta_token_vault_id) ON public.whatsapp_instances FROM authenticated;
+
+-- phone_number_id é global e único no mundo real (atribuído pela Meta) --
+-- é o campo que o webhook (Fase 3) vai usar pra rotear mensagem recebida
+-- até a instância certa. Índice parcial (só linhas preenchidas) evita
+-- sequential scan e impede duas instâncias acabarem com o mesmo número.
+CREATE UNIQUE INDEX idx_whatsapp_instances_phone_number_id
+  ON public.whatsapp_instances (phone_number_id)
+  WHERE phone_number_id IS NOT NULL;
