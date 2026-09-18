@@ -204,7 +204,7 @@ EOF
 
 **Contexto:** Releia `supabase/migrations/498_billing_daily_cron.sql` inteiro (RPC `trigger_billing_snapshot()` + `cron.schedule`) — é o modelo exato a replicar. Releia `supabase/functions/billing-snapshot/index.ts` (linhas ~1-30, ~241-249) pro padrão de autenticação `Bearer CRON_SECRET`.
 
-- [ ] **Step 1: Edge Function `meta-token-refresh`**
+- [x] **Step 1: Edge Function `meta-token-refresh`**
 
 ```ts
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -304,7 +304,7 @@ Deno.serve(async (req: Request) => {
 })
 ```
 
-- [ ] **Step 2: Migration do cron**
+- [x] **Step 2: Migration do cron**
 
 ```sql
 -- Migration 518 — cron diário de renovação do token de acesso da Meta
@@ -376,7 +376,7 @@ SELECT cron.schedule(
 );
 ```
 
-- [ ] **Step 3: Verificar localmente e commitar**
+- [x] **Step 3: Verificar localmente e commitar**
 
 Run: `deno check supabase/functions/meta-token-refresh/index.ts` (comparar contra baseline).
 Run: `pnpm build`.
