@@ -18,6 +18,7 @@ Deno.test('classifyMetaError - mapeia cada código de erro real da Meta pro kind
 
 Deno.test('classifyMetaError - código desconhecido cai em unknown', () => {
   assertEquals(classifyMetaError(JSON.stringify({ error: { code: 999999 } })), 'unknown')
+  assertEquals(classifyMetaError(JSON.stringify({ error: { message: 'x' } })), 'unknown')
 })
 
 Deno.test('classifyMetaError - JSON inválido cai em unknown sem lançar', () => {
