@@ -519,25 +519,27 @@ EOF
 
 **Files:** nenhum arquivo novo — deploy das 2 Edge Functions, aplicação da migration 518, configuração das env vars no servidor, e teste ponta a ponta real.
 
-- [ ] **Step 1: Travar e pedir confirmação explícita do usuário**
+- [x] **Step 1: Travar e pedir confirmação explícita do usuário**
 
 Antes de qualquer ação real em produção (deploy de função, migration, configuração de env var no servidor), perguntar ao usuário nesta conversa e aguardar confirmação explícita. Não prosseguir por conta própria.
 
-- [ ] **Step 2: Configurar as env vars novas no servidor (Docker/Easypanel)**
+- [x] **Step 2: Configurar as env vars novas no servidor (Docker/Easypanel)**
 
 `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN` (mesmo que ainda não usada nesta fase, deixar configurada já pra Fase 3), `META_GRAPH_VERSION=v21.0` no ambiente das Edge Functions (container `dizpara_supabase-functions-1`). `META_APP_ID`/`META_APP_SECRET` reais vêm do painel da Meta (App → Configurações → Básico) — **não são os mesmos valores do `config_id`** já obtido na Fase 0 (`1088441526919816`), são o ID e o Secret do app em si.
 
 No frontend, `VITE_META_APP_ID` (mesmo valor de `META_APP_ID`, público) e `VITE_META_EMBEDDED_SIGNUP_CONFIG_ID=1088441526919816` entram no build do frontend (arquivo de ambiente usado pelo pipeline de build do Easypanel).
 
-- [ ] **Step 3: Dry-run da migration 518**
+**Achado ao vivo (2 correções pós-deploy):** (1) o `Dockerfile` do frontend não declarava `ARG VITE_META_APP_ID`/`ARG VITE_META_EMBEDDED_SIGNUP_CONFIG_ID` — sem isso o `--build-arg` do Easypanel era ignorado silenciosamente pelo Docker e `import.meta.env.VITE_META_*` ficava `undefined` no bundle mesmo com a env var configurada no painel (mesma classe de bug já documentada no próprio Dockerfile, Fase 18.1/Sentry) — corrigido no commit `c3bb8bd`; (2) o CSP em `nginx.conf` (triplicado em 3 blocos) não permitia `connect.facebook.net` em `script-src` nem os domínios de popup/API da Meta em `connect-src`/`frame-src` — o navegador bloqueava o SDK JS inteiro — corrigido no commit `a761740`.
 
-`BEGIN;` + colar `518_meta_token_refresh_cron.sql` + confirmar `SELECT jobname, schedule FROM cron.job WHERE jobname = 'dizpara-meta-token-refresh'` retorna exatamente 1 linha + `ROLLBACK;`.
+- [x] **Step 3: Dry-run da migration 518**
 
-- [ ] **Step 4: Aplicar a migration 518 de verdade**
+`BEGIN;` + colar `518_meta_token_refresh_cron.sql` + confirmar `SELECT jobname, schedule FROM cron.job WHERE jobname = 'dizpara-meta-token-refresh'` retorna exatamente 1 linha + `ROLLBACK;`. Executado junto com a 517 (migration de PIN da Task 1, também ainda não aplicada) via `combined_517_518.sql` — dry-run limpo, 0 erros.
 
-Aplicar, depois confirmar de novo com `SELECT jobname, schedule FROM cron.job WHERE jobname = 'dizpara-meta-token-refresh'` (fora de transação agora) — exatamente 1 linha.
+- [x] **Step 4: Aplicar a migration 518 de verdade**
 
-- [ ] **Step 5: Verificar grants ao vivo**
+Aplicada junto com a 517 — `cron.job` confirmou exatamente 1 linha (`dizpara-meta-token-refresh`, `40 4 * * *`) e `information_schema.columns` confirmou `meta_register_pin` existente.
+
+- [x] **Step 5: Verificar grants ao vivo**
 
 ```sql
 SELECT has_function_privilege('anon', 'trigger_meta_token_refresh()', 'execute');          -- esperado: false
@@ -545,24 +547,33 @@ SELECT has_function_privilege('authenticated', 'trigger_meta_token_refresh()', '
 SELECT has_function_privilege('service_role', 'trigger_meta_token_refresh()', 'execute');  -- esperado: true
 ```
 
-- [ ] **Step 6: Deploy das 2 Edge Functions**
+Confirmado ao vivo (`public`/`anon`/`authenticated` = `f`, `service_role` = `t`).
+
+- [x] **Step 6: Deploy das 2 Edge Functions**
 
 Seguir o runbook já usado nesta sessão (SFTP upload, backup `.bak_<timestamp>`, restart do container `functions`). **Antes de subir `meta-embedded-signup-callback/index.ts`**, conferir se ele importa algo de `_shared/` que precise ser comparado por conteúdo com o que já está no servidor (CLAUDE.md: `_shared/` não acompanha o deploy do `index.ts` sozinho — `grep -n "_shared/" meta-embedded-signup-callback/index.ts` e comparar `md5sum` de cada import contra o servidor antes de subir).
 
 Boot-health-check via curl esperando 401 (chamada sem `Authorization`), não 500.
 
-- [ ] **Step 7: Deploy do frontend**
+**Erro de execução próprio, corrigido no ato:** o primeiro upload escreveu em `/home/deno/functions/...` diretamente no HOST — um caminho órfão sem relação com o bind-mount real do container (`.../volumes/functions:/home/deno/functions`), causando `worker boot error: could not find an appropriate entrypoint`. Corrigido reimplantando no caminho correto do bind-mount; health-check confirmou 401 nas duas funções depois.
 
-Confirmar `git push` já feito antes de disparar o webhook do Easypanel. Verificar por conteúdo: achar o chunk real de `Connections` e confirmar a string literal `"Conectar WhatsApp Oficial (beta)"` presente.
+- [x] **Step 7: Deploy do frontend**
 
-- [ ] **Step 8: Teste ponta a ponta real**
+Confirmar `git push` já feito antes de disparar o webhook do Easypanel. Verificar por conteúdo: achar o chunk real de `Connections` e confirmar a string literal `"Conectar WhatsApp Oficial (beta)"` presente. Confirmado (3 rebuilds: deploy inicial + fix do Dockerfile + fix do CSP), todos verificados por conteúdo do chunk real.
+
+- [x] **Step 8: Teste ponta a ponta real (parcial — ver nota)**
 
 Login real no DizPara com a conta de teste, ir em Conexões, clicar em "Conectar WhatsApp Oficial (beta)", completar o Embedded Signup com uma WABA de teste real (não simulação — o `code` da Meta só existe de verdade nesse fluxo). Confirmar:
 - `whatsapp_instances` ganhou uma linha nova com `provider='meta_official'`, `waba_id`, `phone_number_id`, `status='connected'`.
 - `get_meta_token(id)` (via SQL direto, JWT-simulação de admin) devolve um token não-vazio.
 - Nenhum erro 500 no log da função durante o fluxo.
 
-- [ ] **Step 9: Marcar o plano como concluído**
+**Nota (o popup completo não foi concluído):** o usuário não tinha um número de telefone livre do WhatsApp disponível pra completar o Embedded Signup real (todo número testado já estava registrado em outra conta do WhatsApp — exigência da própria Meta, não do nosso código). Como substituto, validado com o número de teste grátis que a Meta disponibiliza no painel do app (`phone_number_id`/`waba_id`/token temporário, sem popup):
+1. As 3 chamadas de Graph API que `meta-embedded-signup-callback` faz (`POST /{phone_number_id}/register`, `POST /{waba_id}/subscribed_apps`, `GET /{phone_number_id}?fields=display_phone_number,quality_rating`) foram executadas manualmente com o formato EXATO do código real — todas retornaram 200 com o shape esperado.
+2. Um INSERT em `whatsapp_instances` espelhando exatamente o que a função gravaria (dentro de `BEGIN;`/`ROLLBACK;`, org de teste "DizPara Admin", sem dado real) confirmou o trigger de Vault (`meta_access_token` zerado, `meta_token_vault_id` populado) e `get_meta_token()` devolvendo o valor correto — zero linha residual depois do `ROLLBACK`.
+3. **Não testado**: a troca real `code`→`access_token` via `/oauth/access_token` (só existe dentro do popup completo) e o teste de ponta a ponta via popup real. Pendente pra quando houver um número de telefone livre disponível — ver `project_meta_whatsapp_official_api_evaluation_2026_09_11.md` na memória.
+
+- [x] **Step 9: Marcar o plano como concluído**
 
 ```bash
 git add docs/superpowers/plans/2026-09-18-whatsapp-api-oficial-fase1-conexao-plan.md
