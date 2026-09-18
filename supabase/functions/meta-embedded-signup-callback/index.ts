@@ -159,13 +159,22 @@ Deno.serve(async (req) => {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
-  const tokenJson = await tokenRes.json() as { access_token?: string }
+  const tokenJson = await tokenRes.json() as { access_token?: string; expires_in?: number }
   const accessToken = tokenJson.access_token
   if (!accessToken) {
     return new Response(JSON.stringify({ error: 'Não foi possível confirmar a conexão com a Meta, tente novamente.' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+  // Usa o expires_in real devolvido pela Meta em vez de hardcodar 60 dias --
+  // mesmo motivo do fix já aplicado em meta-token-refresh (revisão de
+  // segurança da Task 2): se a validade real vier menor que 60 dias, o cron
+  // de renovação (que só olha `< now() + 10 dias`) pode não pegar a tempo, e
+  // o cliente perde a conexão sem aviso. 60 dias é só o fallback documentado
+  // se a Meta não mandar expires_in.
+  const expiresInMs = typeof tokenJson.expires_in === 'number' && tokenJson.expires_in > 0
+    ? tokenJson.expires_in * 1000
+    : 60 * 24 * 60 * 60 * 1000
 
   // Checar conflito de phone_number_id ANTES de qualquer chamada de escrita
   // na Meta -- índice único parcial da migration 515 garante isso no banco,
@@ -279,7 +288,7 @@ Deno.serve(async (req) => {
     // aqui; o padrão do projeto inteiro usa service_role nas Edge Functions
     // após validar o JWT manualmente, nunca o client anon/authenticated.
     meta_access_token: accessToken,
-    meta_token_expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+    meta_token_expires_at: new Date(Date.now() + expiresInMs).toISOString(),
     // Persistido pra poder ser reenviado idêntico numa reconexão futura
     // (migration 517) -- ver comentário acima de generatePin()/register.
     meta_register_pin: pin,
