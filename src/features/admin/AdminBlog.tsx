@@ -10,6 +10,7 @@ import { CustomSelect } from '@/shared/ui/custom-select'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { BlogPostEditor, type GeneratedDraft } from './components/BlogPostEditor'
 import { GenerateBlogPostDialog } from './components/GenerateBlogPostDialog'
+import { PaginationControls } from '@/shared/ui/pagination-controls'
 
 const PAGE_SIZE = 10
 
@@ -18,26 +19,27 @@ export default function AdminBlog() {
   const { confirm, dialog } = useAlertDialog()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft'>('all')
-  const [limit, setLimit] = useState(PAGE_SIZE)
+  const [page, setPage] = useState(1)
   const [editingPost, setEditingPost] = useState<DbBlogPost | null>(null)
   const [creatingDraft, setCreatingDraft] = useState<GeneratedDraft | null>(null)
   const [showEditor, setShowEditor] = useState(false)
   const [showGenerate, setShowGenerate] = useState(false)
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
 
-  // Reseta a paginação sempre que um filtro muda -- senão "carregar mais" de
-  // uma busca anterior ficaria acumulado indevidamente numa busca nova.
-  useEffect(() => { setLimit(PAGE_SIZE) }, [search, statusFilter])
+  // Reseta a paginação sempre que um filtro muda -- senão a página 3 de uma
+  // busca anterior ficaria selecionada indevidamente numa busca nova.
+  useEffect(() => { setPage(1) }, [search, statusFilter])
 
   const searchTerm = search.trim()
 
   const { data: queryResult, isLoading, isFetching } = useQuery<{ posts: DbBlogPost[]; total: number }>({
-    queryKey: ['admin-blog-posts', searchTerm, statusFilter, limit],
+    queryKey: ['admin-blog-posts', searchTerm, statusFilter, page],
     queryFn: async () => {
+      const offset = (page - 1) * PAGE_SIZE
       let q = supabase.from('blog_posts')
         .select('*', { count: 'exact' })
         .order('date', { ascending: false })
-        .limit(limit)
+        .range(offset, offset + PAGE_SIZE - 1)
       if (searchTerm) q = q.ilike('title', `%${searchTerm}%`)
       if (statusFilter !== 'all') q = q.eq('published', statusFilter === 'published')
       const { data, error, count } = await q
@@ -48,7 +50,7 @@ export default function AdminBlog() {
   })
   const posts = queryResult?.posts ?? []
   const totalCount = queryResult?.total ?? 0
-  const isAtLimit = posts.length >= limit && posts.length < totalCount
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['admin-blog-posts'] })
@@ -116,7 +118,7 @@ export default function AdminBlog() {
           <div>
             <h1 className="text-2xl font-bold">Blog</h1>
             <p className="text-sm text-muted-foreground">
-              {totalCount === 0 ? 'Nenhum post' : isAtLimit ? `${posts.length}+ de ${totalCount} posts` : `${totalCount} post${totalCount !== 1 ? 's' : ''}`}
+              {totalCount === 0 ? 'Nenhum post' : `${totalCount} post${totalCount !== 1 ? 's' : ''}`}
             </p>
           </div>
         </div>
@@ -204,18 +206,10 @@ export default function AdminBlog() {
                 </div>
               ))}
             </div>
-            {isAtLimit && (
-              <div className="px-5 py-4 border-t flex items-center justify-center gap-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setLimit(l => l + PAGE_SIZE)}
-                  disabled={isFetching}
-                >
-                  {isFetching ? <CircleNotch size={13} className="animate-spin" /> : null}
-                  Carregar {PAGE_SIZE} mais
-                </Button>
-                <span className="text-[11px] text-muted-foreground">{posts.length} de {totalCount} exibidos</span>
+            <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
+            {isFetching && !isLoading && (
+              <div className="pb-4 flex justify-center">
+                <CircleNotch size={14} className="animate-spin text-muted-foreground/50" />
               </div>
             )}
           </>
