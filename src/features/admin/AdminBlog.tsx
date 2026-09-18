@@ -52,6 +52,11 @@ export default function AdminBlog() {
   const totalCount = queryResult?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
+  // Corrige `page` automaticamente se ficar maior que o total de páginas --
+  // acontece quando uma exclusão (ou o Realtime de outra aba) esvazia a
+  // última página exibida. Mesmo padrão de Radar.tsx e LeadGroupDetail.tsx.
+  useEffect(() => { if (page > totalPages) setPage(totalPages) }, [page, totalPages])
+
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['admin-blog-posts'] })
   }
@@ -150,6 +155,9 @@ export default function AdminBlog() {
           size="sm"
           className="w-44"
         />
+        {isFetching && !isLoading && (
+          <CircleNotch size={14} className="animate-spin text-muted-foreground/50 self-center" />
+        )}
       </div>
 
       <div className="bg-card border rounded-2xl overflow-hidden">
@@ -160,60 +168,61 @@ export default function AdminBlog() {
         ) : posts.length === 0 ? (
           <div className="py-10 text-center text-sm text-muted-foreground">Nenhum post encontrado</div>
         ) : (
-          <>
-            <div className="divide-y">
-              {posts.map(post => (
-                <div key={post.id} className="px-5 py-3 flex items-center gap-3 text-sm">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-semibold truncate">{post.title}</p>
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${post.published ? 'bg-green-500/10 text-green-600' : 'bg-muted text-muted-foreground'}`}>
-                        {post.published ? 'Publicado' : 'Rascunho'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      {post.category} · {new Date(post.date).toLocaleDateString('pt-BR')}
-                    </p>
+          <div className="divide-y">
+            {posts.map(post => (
+              <div key={post.id} className="px-5 py-3 flex items-center gap-3 text-sm">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="font-semibold truncate">{post.title}</p>
+                    <span className={`text-xs px-2 py-0.5 rounded-full ${post.published ? 'bg-green-500/10 text-green-600' : 'bg-muted text-muted-foreground'}`}>
+                      {post.published ? 'Publicado' : 'Rascunho'}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-1 flex-shrink-0">
-                    {post.published && (
-                      <Button size="sm" variant="ghost" asChild title="Ver no blog">
-                        <a href={`/blog/${post.slug}/`} target="_blank" rel="noopener noreferrer">
-                          <ArrowSquareOut size={12} />
-                        </a>
-                      </Button>
-                    )}
-                    <Button size="sm" variant="ghost" disabled={pendingIds.has(post.id)} onClick={() => togglePublished(post)} title={post.published ? 'Despublicar' : 'Republicar'}>
-                      {post.published ? <EyeSlash size={12} /> : <Eye size={12} />}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(post)} title="Editar post">
-                      <PencilSimple size={12} />
-                    </Button>
-                    <Button
-                      size="sm" variant="outline" disabled={pendingIds.has(post.id)}
-                      onClick={() => confirm({
-                        title: 'Excluir permanentemente?',
-                        description: `"${post.title}" será apagado do banco de dados — não pode ser desfeito. Pra só tirar do ar mantendo o histórico, use "Despublicar".`,
-                        confirmLabel: 'Excluir',
-                        variant: 'destructive',
-                        onConfirm: () => deletePost(post),
-                      })}
-                      title="Excluir permanentemente"
-                    >
-                      <Trash size={12} />
-                    </Button>
-                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {post.category} · {new Date(post.date).toLocaleDateString('pt-BR')}
+                  </p>
                 </div>
-              ))}
-            </div>
-            <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
-            {isFetching && !isLoading && (
-              <div className="pb-4 flex justify-center">
-                <CircleNotch size={14} className="animate-spin text-muted-foreground/50" />
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  {post.published && (
+                    <Button size="sm" variant="ghost" asChild title="Ver no blog">
+                      <a href={`/blog/${post.slug}/`} target="_blank" rel="noopener noreferrer">
+                        <ArrowSquareOut size={12} />
+                      </a>
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" disabled={pendingIds.has(post.id)} onClick={() => togglePublished(post)} title={post.published ? 'Despublicar' : 'Republicar'}>
+                    {post.published ? <EyeSlash size={12} /> : <Eye size={12} />}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => openEdit(post)} title="Editar post">
+                    <PencilSimple size={12} />
+                  </Button>
+                  <Button
+                    size="sm" variant="outline" disabled={pendingIds.has(post.id)}
+                    onClick={() => confirm({
+                      title: 'Excluir permanentemente?',
+                      description: `"${post.title}" será apagado do banco de dados — não pode ser desfeito. Pra só tirar do ar mantendo o histórico, use "Despublicar".`,
+                      confirmLabel: 'Excluir',
+                      variant: 'destructive',
+                      onConfirm: () => deletePost(post),
+                    })}
+                    title="Excluir permanentemente"
+                  >
+                    <Trash size={12} />
+                  </Button>
+                </div>
               </div>
-            )}
-          </>
+            ))}
+          </div>
         )}
+
+        {/* Fora do ternário de cima de propósito -- se ficar em cima só do
+            branch "com posts", uma exclusão que esvazia a página atual (ou o
+            Realtime de outra aba/sessão invalidando a query com o mesmo
+            `page`) faz `posts` cair pra 0 sem que `page` seja corrigido,
+            escondendo o único jeito de voltar pra uma página válida junto
+            com a lista. Mesmo padrão de AdminAudit.tsx (Task 1) -- o
+            componente já retorna null sozinho quando totalPages <= 1. */}
+        <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
       </div>
 
       <BlogPostEditor
