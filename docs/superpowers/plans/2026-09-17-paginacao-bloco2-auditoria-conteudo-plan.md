@@ -19,7 +19,7 @@
 
 **Contexto:** Arquivo inteiro já lido nesta sessão. Estado atual: `limit` (`useState(PAGE_SIZE)`, `PAGE_SIZE = 50`) cresce via `setLimit(l => l + PAGE_SIZE)` no botão "Carregar mais" (linhas 349-363); a query usa `.limit(limit)` (linha 83); `exportCsv()` (linhas 103-135) exporta a variável `logs` (as linhas já carregadas na tela) e mostra um aviso (`toast.warning`) quando `logs.length < totalCount`.
 
-- [ ] **Step 1: Trocar `limit` por `page` e a query por `.range()`**
+- [x] **Step 1: Trocar `limit` por `page` e a query por `.range()`**
 
 Em `src/features/admin/AdminAudit.tsx`, substituir:
 
@@ -105,7 +105,7 @@ por (nota: `.select`/filtros/`ORDER BY` idênticos — só a paginação muda de
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 ```
 
-- [ ] **Step 2: Corrigir `exportCsv()` pra não depender de `logs` (a página atual)**
+- [x] **Step 2: Corrigir `exportCsv()` pra não depender de `logs` (a página atual)**
 
 Adicionar um novo estado `isExporting` logo abaixo de `page`:
 
@@ -219,7 +219,7 @@ para:
 
 (`disabled` agora usa `totalCount` em vez de `logs.length` — antes um filtro com resultado só fora da página 1 nunca acontecia porque `logs` sempre continha tudo; com página fixa isso deixaria o botão desabilitado incorretamente em páginas vazias-por-engano, mas `totalCount` reflete o recorte inteiro, então é a checagem correta agora.)
 
-- [ ] **Step 3: Trocar o cabeçalho e o bloco de paginação**
+- [x] **Step 3: Trocar o cabeçalho e o bloco de paginação**
 
 Substituir a linha de contagem no cabeçalho:
 
@@ -261,7 +261,7 @@ por:
         <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
 ```
 
-- [ ] **Step 4: Import do componente compartilhado**
+- [x] **Step 4: Import do componente compartilhado**
 
 Adicionar ao topo do arquivo:
 
@@ -269,12 +269,12 @@ Adicionar ao topo do arquivo:
 import { PaginationControls } from '@/shared/ui/pagination-controls'
 ```
 
-- [ ] **Step 5: Verificar localmente**
+- [x] **Step 5: Verificar localmente**
 
 Run: `pnpm build`
 Expected: build limpo, sem erro de tipo (confirmar que `isAtLimit` e `limit`/`setLimit` não sobraram referenciados em nenhum lugar — `grep -n "isAtLimit\|setLimit\b" src/features/admin/AdminAudit.tsx` deve retornar vazio).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/features/admin/AdminAudit.tsx
@@ -303,7 +303,7 @@ EOF
 
 **Contexto:** Arquivo inteiro já lido nesta sessão. `PAGE_SIZE = 10`. Estado `limit` cresce via "Carregar mais" (linhas 207-220); query usa `.limit(limit)` (linha 40). Sem exportação nem hidratação cruzada — mais simples que a Task 1.
 
-- [ ] **Step 1: Trocar `limit` por `page` e a query por `.range()`**
+- [x] **Step 1: Trocar `limit` por `page` e a query por `.range()`**
 
 Substituir:
 
@@ -382,7 +382,7 @@ por:
 
 `isFetching` continua usado embaixo (indicador de carregamento) — não remover a desestruturação.
 
-- [ ] **Step 2: Trocar o texto do cabeçalho e o bloco de paginação**
+- [x] **Step 2: Trocar o texto do cabeçalho e o bloco de paginação**
 
 Substituir:
 
@@ -421,7 +421,7 @@ por:
             <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
 ```
 
-- [ ] **Step 3: Import do componente compartilhado**
+- [x] **Step 3: Import do componente compartilhado**
 
 Adicionar ao topo do arquivo:
 
@@ -429,12 +429,12 @@ Adicionar ao topo do arquivo:
 import { PaginationControls } from '@/shared/ui/pagination-controls'
 ```
 
-- [ ] **Step 4: Verificar localmente**
+- [x] **Step 4: Verificar localmente**
 
 Run: `pnpm build`
 Expected: build limpo. Confirmar `grep -n "isAtLimit\|setLimit\b" src/features/admin/AdminBlog.tsx` vazio.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/features/admin/AdminBlog.tsx
@@ -459,7 +459,7 @@ EOF
 
 **Contexto:** Arquivo inteiro já lido nesta sessão. `PAGE_SIZE = 50`. Único ponto de leitura direta de `transactional_send_log` no painel, mesmo padrão de `AdminAudit`/`AdminBlog` (introduzido no bloco "Observabilidade de envios transacionais" desta mesma sessão, já citando `AdminAudit.tsx` como referência de paginação no comentário de topo do arquivo).
 
-- [ ] **Step 1: Trocar `limit` por `page` e a query por `.range()`**
+- [x] **Step 1: Trocar `limit` por `page` e a query por `.range()`**
 
 Substituir:
 
@@ -525,7 +525,7 @@ por:
 
 `isFetching` segue usado no bloco de paginação — ver Step 2.
 
-- [ ] **Step 2: Trocar o bloco final de paginação**
+- [x] **Step 2: Trocar o bloco final de paginação**
 
 Substituir:
 
@@ -555,7 +555,7 @@ por:
 
 `Button` deixa de ser usado neste arquivo depois desta troca — remover o import `import { Button } from '@/shared/ui/button'` se `grep -n "<Button" src/features/admin/components/TransactionalSendLogModal.tsx` não retornar mais nenhuma ocorrência (conferir no Step 4 antes de remover).
 
-- [ ] **Step 3: Import do componente compartilhado**
+- [x] **Step 3: Import do componente compartilhado**
 
 Adicionar ao topo do arquivo:
 
@@ -563,7 +563,7 @@ Adicionar ao topo do arquivo:
 import { PaginationControls } from '@/shared/ui/pagination-controls'
 ```
 
-- [ ] **Step 4: Verificar localmente**
+- [x] **Step 4: Verificar localmente**
 
 Run: `grep -n "<Button" src/features/admin/components/TransactionalSendLogModal.tsx`
 Expected: vazio (nenhum outro uso de `Button` no arquivo) — se vazio, remover o import não usado de `Button` (regra do projeto: sem import morto).
@@ -571,7 +571,7 @@ Expected: vazio (nenhum outro uso de `Button` no arquivo) — se vazio, remover 
 Run: `pnpm build`
 Expected: build limpo, sem warning de import não usado, sem referência sobrando a `limit`/`setLimit`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/features/admin/components/TransactionalSendLogModal.tsx
