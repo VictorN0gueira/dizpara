@@ -852,6 +852,31 @@ type WaForm = z.infer<typeof waSchema>
 
 type QrState = { instance_id: string; qr_base64: string | null; qr_code: string | null }
 
+// Botão de teste MÍNIMO e TEMPORÁRIO pra WhatsApp API Oficial (Fase 1,
+// Task 3 do plano 2026-09-18-whatsapp-api-oficial-fase1-conexao-plan.md).
+// Sem card dedicado, sem badge de provedor, sem estimativa de custo -- só o
+// suficiente pra provar que o fluxo de Embedded Signup funciona ponta a
+// ponta. A Fase 6 substitui isso pelo componente completo
+// (OfficialConnectionCard, ProviderBadge).
+//
+// Carrega o SDK JS da Meta sob demanda (nunca no load da página) -- só
+// quando o usuário de fato clica no botão de teste.
+function loadMetaSdk(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if ((window as unknown as { FB?: unknown }).FB) { resolve(); return }
+    const script = document.createElement('script')
+    script.src = 'https://connect.facebook.net/en_US/sdk.js'
+    script.async = true
+    script.onload = () => {
+      const FB = (window as unknown as { FB: { init: (opts: Record<string, unknown>) => void } }).FB
+      FB.init({ appId: import.meta.env.VITE_META_APP_ID, version: 'v21.0' })
+      resolve()
+    }
+    script.onerror = () => reject(new Error('Falha ao carregar SDK da Meta'))
+    document.body.appendChild(script)
+  })
+}
+
 function WhatsAppSection() {
   const { org, plan, canUseWhatsApp, whatsappLimit } = useOrg()
   const qc = useQueryClient()
@@ -859,6 +884,9 @@ function WhatsAppSection() {
   const [qrState, setQrState] = useState<QrState | null>(null)
   const [connectingId, setConnectingId] = useState<string | null>(null)
   const [webhookRegisteringId, setWebhookRegisteringId] = useState<string | null>(null)
+  // Fase 1 da API oficial do WhatsApp (Task 3) -- botão de teste mínimo,
+  // ver comentário de loadMetaSdk() acima.
+  const [metaConnecting, setMetaConnecting] = useState(false)
   const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const { confirm, dialog } = useAlertDialog()
 
@@ -1072,6 +1100,89 @@ function WhatsAppSection() {
     return json
   }
 
+  // Fase 1 da API oficial do WhatsApp (Task 3 do plano) -- dispara o
+  // Embedded Signup da Meta (FB.login), captura phone_number_id/waba_id do
+  // postMessage WA_EMBEDDED_SIGNUP (formato confirmado via busca web em
+  // 2026-09-18 contra a doc real de Embedded Signup da Meta e
+  // implementações de terceiros que a espelham -- doc interativa da Meta
+  // não exporta snippet em texto simples pra fetch automático, mesma
+  // ressalva já registrada nas Tasks 1/2), e chama
+  // meta-embedded-signup-callback com tudo junto.
+  async function connectMetaOfficial() {
+    if (metaConnecting) return
+    setMetaConnecting(true)
+
+    try {
+      await loadMetaSdk()
+    } catch {
+      toast.error('Não foi possível carregar o SDK da Meta. Verifique sua conexão e tente novamente.')
+      setMetaConnecting(false)
+      return
+    }
+
+    // O FB.login() só devolve o `code` OAuth -- phone_number_id/waba_id
+    // chegam separadamente via postMessage enquanto o popup ainda está
+    // aberto, por isso precisam ser capturados num listener à parte.
+    let pendingData: { phone_number_id?: string; waba_id?: string } = {}
+    const messageHandler = (event: MessageEvent) => {
+      if (!event.origin.endsWith('facebook.com')) return
+      try {
+        const data = JSON.parse(event.data)
+        if (data.type === 'WA_EMBEDDED_SIGNUP' && data.event === 'FINISH') {
+          pendingData = { phone_number_id: data.data?.phone_number_id, waba_id: data.data?.waba_id }
+        }
+      } catch {
+        // Mensagens de outra origem/formato (a página da Meta manda várias
+        // mensagens que não são o nosso JSON de interesse) -- ignorar.
+      }
+    }
+    window.addEventListener('message', messageHandler)
+
+    // Sempre remove o listener e destrava o botão, não importa como o fluxo
+    // termina (sucesso, cancelamento, erro de rede, exceção síncrona do
+    // SDK) -- sem isso, cada clique acumularia mais um listener de
+    // 'message' preso no window pra sempre.
+    const cleanup = () => {
+      window.removeEventListener('message', messageHandler)
+      setMetaConnecting(false)
+    }
+
+    try {
+      const FB = (window as unknown as {
+        FB: { login: (cb: (r: { authResponse?: { code?: string } }) => void, opts: Record<string, unknown>) => void }
+      }).FB
+      FB.login((response) => {
+        const code = response.authResponse?.code
+        if (!code || !pendingData.phone_number_id || !pendingData.waba_id) {
+          cleanup()
+          toast.error('Conexão cancelada ou incompleta.')
+          return
+        }
+        callEdge('meta-embedded-signup-callback', {
+          code,
+          phone_number_id: pendingData.phone_number_id,
+          waba_id: pendingData.waba_id,
+        })
+          .then(() => {
+            toast.success('WhatsApp Oficial conectado com sucesso!')
+            invalidateWhatsappInstances(qc)
+          })
+          .catch((err: unknown) => {
+            toast.error(err instanceof Error ? err.message : 'Erro ao conectar WhatsApp Oficial')
+          })
+          .finally(cleanup)
+      }, {
+        config_id: import.meta.env.VITE_META_EMBEDDED_SIGNUP_CONFIG_ID,
+        response_type: 'code',
+        override_default_response_type: true,
+        extras: { setup: {}, featureType: '', sessionInfoVersion: '3' },
+      })
+    } catch {
+      cleanup()
+      toast.error('Não foi possível iniciar a conexão com a Meta.')
+    }
+  }
+
   async function onSubmit(data: WaForm) {
     try {
       // Validar unicidade do nome antes de chamar a edge function
@@ -1234,16 +1345,32 @@ function WhatsAppSection() {
             </p>
           </div>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setShowForm(v => !v)}
-          disabled={atLimit}
-          title={atLimit ? `Limite de ${whatsappLimit} número(s) atingido` : undefined}
-        >
-          <Plus size={14} />
-          Adicionar
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setShowForm(v => !v)}
+            disabled={atLimit}
+            title={atLimit ? `Limite de ${whatsappLimit} número(s) atingido` : undefined}
+          >
+            <Plus size={14} />
+            Adicionar
+          </Button>
+          {/* Botão de teste MÍNIMO e TEMPORÁRIO -- Fase 1 da API oficial do
+              WhatsApp (Embedded Signup). Sem card dedicado, sem badge de
+              provedor: só prova que o fluxo funciona ponta a ponta. A Fase 6
+              substitui isso pelo componente completo. */}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={connectMetaOfficial}
+            disabled={metaConnecting}
+            title="Botão de teste temporário — Fase 1 da API oficial do WhatsApp (Embedded Signup)"
+          >
+            {metaConnecting ? <CircleNotch size={14} className="animate-spin" /> : null}
+            Conectar WhatsApp Oficial (beta)
+          </Button>
+        </div>
       </div>
 
       <div className="p-5 space-y-4">

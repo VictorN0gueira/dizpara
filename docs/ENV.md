@@ -11,13 +11,13 @@ Duas superfícies distintas: o **frontend** (Vite, prefixo `VITE_*`, embutidas n
 | `VITE_APP_AUTH_SECRET` | Sim | `src/features/auth/Auth.tsx` | Segredo compartilhado com as Edge Functions `auth-login`/`auth-signup`/`auth-forgot` — camada anti-bot que rejeita chamada direta à API sem passar pelo proxy |
 | `VITE_SENTRY_DSN` | Não | `src/shared/lib/sentry.ts` | Sem valor, `initSentry()` retorna cedo e Sentry fica **dormente**. Hoje não está setado nem localmente nem (até onde documentado) no Easypanel |
 | `VITE_APP_VERSION` | Não | `src/shared/lib/sentry.ts` | Tag de release no Sentry |
-| `VITE_META_APP_ID` | Não* | Botão "Conectar WhatsApp Oficial" (Fase 6) | Espelho público de `META_APP_ID` — inicializa o SDK JS da Meta no navegador |
-| `VITE_META_EMBEDDED_SIGNUP_CONFIG_ID` | Não* | Botão "Conectar WhatsApp Oficial" (Fase 6) | `1088441526919816` — Configuration ID do Embedded Signup, criado no painel da Meta em 2026-09-17 |
+| `VITE_META_APP_ID` | Não* | Botão de teste "Conectar WhatsApp Oficial (beta)" em `Connections.tsx` (Fase 1, Task 3 — mínimo/temporário; o card completo é Fase 6) | Espelho público de `META_APP_ID` — inicializa o SDK JS da Meta no navegador |
+| `VITE_META_EMBEDDED_SIGNUP_CONFIG_ID` | Não* | Botão de teste "Conectar WhatsApp Oficial (beta)" em `Connections.tsx` (Fase 1, Task 3 — mínimo/temporário; o card completo é Fase 6) | `1088441526919816` — Configuration ID do Embedded Signup, criado no painel da Meta em 2026-09-17 |
 | `VITE_STRIPE_PUBLISHABLE_KEY` | **Não** | — | ⚠️ Config morta: declarada em `.env.example`, `vite-env.d.ts`, Dockerfile e CI, mas **zero leituras em runtime** — o checkout roda inteiramente server-side (Edge Function `create-checkout-session`). Mantida documentada só até ser removida oficialmente de todos os 6 lugares |
 | `SENTRY_AUTH_TOKEN` | Não | `vite.config.ts` (build-time, Node) | Upload de source maps pro Sentry — sem ele, `sentryVitePlugin` nem é adicionado ao build |
 | `SENTRY_ORG` / `SENTRY_PROJECT` | Não | `vite.config.ts` | Idem, coordenadas do projeto no Sentry |
 
-\* Não obrigatória enquanto a Fase 6 (botão "Conectar WhatsApp Oficial") não existir; passa a ser obrigatória quando o botão for construído.
+\* Não obrigatória em build local (fica `undefined`, o botão de teste simplesmente não funciona sem elas); passa a ser obrigatória em produção assim que o botão de teste (Fase 1, Task 3) for publicado.
 
 ## Edge Functions (Deno, `Deno.env.get`)
 
