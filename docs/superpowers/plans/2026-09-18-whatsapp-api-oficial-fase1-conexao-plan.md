@@ -23,13 +23,13 @@ Releia também `supabase/migrations/515_whatsapp_instances_meta_official_provide
 
 **Antes de escrever o código**, abra no navegador `https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation` e confirme os nomes de campo exatos do endpoint de troca de `code` por token e do `POST /register` — a spec (`docs/superpowers/specs/2026-09-18-whatsapp-api-oficial-fase1-conexao-design.md`, seção "Fluxo do Embedded Signup") documenta o formato estável e amplamente usado, mas não foi copiado literalmente de uma página renderizada (a doc interativa da Meta não exporta código em texto simples). Se algum nome de campo divergir do que a spec descreve, siga a doc real e reporte a divergência no seu relatório final.
 
-- [ ] **Step 1: Estrutura base — CORS, client, autenticação de usuário comum**
+- [x] **Step 1: Estrutura base — CORS, client, autenticação de usuário comum**
 
 Copiar literalmente o padrão de `connect-whatsapp/index.ts:1-85` (imports `createClient`, `hasPermission`, `requireActiveSubscription`; `CORS` idêntico; client com `SUPABASE_URL`+`SUPABASE_SERVICE_ROLE_KEY`; extração de JWT; `profiles.role`; `hasPermission(..., 'can_access_connections')`; `organizations`; `requireActiveSubscription`). Adaptar só o nome da função e remover o que for específico da Evolution (não precisa de `WHATSAPP_LIMITS` por plano aqui — o gate de plano da API oficial é responsabilidade da Fase 5, ainda não existe).
 
 Adicionar rate limit via a RPC `check_rate_limit` já existente no projeto (mesmo padrão de `connect-whatsapp/index.ts:119-128`), chave `wa_meta_connect:{org.id}`, limite sugerido 5 tentativas por 600s (mesmo valor usado pra criação de instância Evolution).
 
-- [ ] **Step 2: Parsear o body e trocar `code` por `access_token`**
+- [x] **Step 2: Parsear o body e trocar `code` por `access_token`**
 
 ```ts
 let body: { code?: string; phone_number_id?: string; waba_id?: string }
@@ -71,7 +71,7 @@ if (!accessToken) {
 }
 ```
 
-- [ ] **Step 3: Checar conflito de `phone_number_id` ANTES de qualquer chamada de escrita na Meta**
+- [x] **Step 3: Checar conflito de `phone_number_id` ANTES de qualquer chamada de escrita na Meta**
 
 ```ts
 const { data: existing } = await supabase
@@ -90,7 +90,7 @@ const isReconnect = !!existing
 
 (`org` aqui é o registro carregado no Step 1, igual `connect-whatsapp/index.ts:76-81`.)
 
-- [ ] **Step 4: Registrar o número com PIN gerado**
+- [x] **Step 4: Registrar o número com PIN gerado**
 
 ```ts
 function generatePin(): string {
@@ -121,7 +121,7 @@ if (!registerRes.ok) {
 
 **Nota pro implementador**: confirme contra a resposta real da Meta (teste ao vivo na Task 5) qual é o texto/código exato de erro de "número já registrado" — o `includes('already')` acima é uma heurística inicial, ajuste se a resposta real da Meta usar outro texto/`error.code` numérico.
 
-- [ ] **Step 5: Assinar o app no webhook da WABA (não-crítico, não aborta o fluxo)**
+- [x] **Step 5: Assinar o app no webhook da WABA (não-crítico, não aborta o fluxo)**
 
 ```ts
 const subscribeRes = await fetch(`${GRAPH_BASE}/${waba_id}/subscribed_apps`, {
@@ -133,7 +133,7 @@ if (!subscribeRes.ok) {
 }
 ```
 
-- [ ] **Step 6: Buscar dados de exibição e gravar/atualizar `whatsapp_instances`**
+- [x] **Step 6: Buscar dados de exibição e gravar/atualizar `whatsapp_instances`**
 
 ```ts
 const displayRes = await fetch(`${GRAPH_BASE}/${phone_number_id}?fields=display_phone_number,quality_rating`, {
@@ -172,7 +172,7 @@ return new Response(JSON.stringify(saved), {
 
 **Atenção**: o `supabase` client usado aqui precisa ser o de `SUPABASE_SERVICE_ROLE_KEY` (já criado no Step 1) — é ele quem escreve `meta_access_token`, disparando o trigger de Vault da migration 515. O padrão do projeto inteiro usa service_role nas Edge Functions após validar o JWT manualmente — seguir o mesmo.
 
-- [ ] **Step 7: Verificar localmente e commitar**
+- [x] **Step 7: Verificar localmente e commitar**
 
 Run: `deno check supabase/functions/meta-embedded-signup-callback/index.ts` (comparar contagem de erros contra baseline via `git stash` — CLAUDE.md documenta que este projeto tem erros pré-existentes de tipagem dos clients Supabase; o critério é nenhum erro NOVO).
 Run: `pnpm build` (deve continuar limpo, frontend não toca esta function ainda).
@@ -200,7 +200,7 @@ EOF
 
 **Files:**
 - Create: `supabase/functions/meta-token-refresh/index.ts`
-- Create: `supabase/migrations/517_meta_token_refresh_cron.sql`
+- Create: `supabase/migrations/518_meta_token_refresh_cron.sql`
 
 **Contexto:** Releia `supabase/migrations/498_billing_daily_cron.sql` inteiro (RPC `trigger_billing_snapshot()` + `cron.schedule`) — é o modelo exato a replicar. Releia `supabase/functions/billing-snapshot/index.ts` (linhas ~1-30, ~241-249) pro padrão de autenticação `Bearer CRON_SECRET`.
 
@@ -307,7 +307,7 @@ Deno.serve(async (req: Request) => {
 - [ ] **Step 2: Migration do cron**
 
 ```sql
--- Migration 517 — cron diário de renovação do token de acesso da Meta
+-- Migration 518 — cron diário de renovação do token de acesso da Meta
 -- (WhatsApp API Oficial, Fase 1). Mesmo padrão exato de
 -- trigger_billing_snapshot (migration 498): lê cron_secret/URL do Vault,
 -- chama a Edge Function via net.http_post com Bearer cron_secret.
@@ -382,7 +382,7 @@ Run: `deno check supabase/functions/meta-token-refresh/index.ts` (comparar contr
 Run: `pnpm build`.
 
 ```bash
-git add supabase/functions/meta-token-refresh/index.ts supabase/migrations/517_meta_token_refresh_cron.sql
+git add supabase/functions/meta-token-refresh/index.ts supabase/migrations/518_meta_token_refresh_cron.sql
 git commit -m "$(cat <<'EOF'
 feat(whatsapp): cria meta-token-refresh e cron diario de renovacao (Fase 1)
 
@@ -517,7 +517,7 @@ EOF
 
 ### Task 4: Aplicação em produção
 
-**Files:** nenhum arquivo novo — deploy das 2 Edge Functions, aplicação da migration 517, configuração das env vars no servidor, e teste ponta a ponta real.
+**Files:** nenhum arquivo novo — deploy das 2 Edge Functions, aplicação da migration 518, configuração das env vars no servidor, e teste ponta a ponta real.
 
 - [ ] **Step 1: Travar e pedir confirmação explícita do usuário**
 
@@ -529,11 +529,11 @@ Antes de qualquer ação real em produção (deploy de função, migration, conf
 
 No frontend, `VITE_META_APP_ID` (mesmo valor de `META_APP_ID`, público) e `VITE_META_EMBEDDED_SIGNUP_CONFIG_ID=1088441526919816` entram no build do frontend (arquivo de ambiente usado pelo pipeline de build do Easypanel).
 
-- [ ] **Step 3: Dry-run da migration 517**
+- [ ] **Step 3: Dry-run da migration 518**
 
-`BEGIN;` + colar `517_meta_token_refresh_cron.sql` + confirmar `SELECT jobname, schedule FROM cron.job WHERE jobname = 'dizpara-meta-token-refresh'` retorna exatamente 1 linha + `ROLLBACK;`.
+`BEGIN;` + colar `518_meta_token_refresh_cron.sql` + confirmar `SELECT jobname, schedule FROM cron.job WHERE jobname = 'dizpara-meta-token-refresh'` retorna exatamente 1 linha + `ROLLBACK;`.
 
-- [ ] **Step 4: Aplicar a migration 517 de verdade**
+- [ ] **Step 4: Aplicar a migration 518 de verdade**
 
 Aplicar, depois confirmar de novo com `SELECT jobname, schedule FROM cron.job WHERE jobname = 'dizpara-meta-token-refresh'` (fora de transação agora) — exatamente 1 linha.
 
@@ -570,7 +570,7 @@ git commit -m "$(cat <<'EOF'
 docs: marca a Fase 1 (conexao) da API oficial do WhatsApp como concluida
 
 meta-embedded-signup-callback e meta-token-refresh em producao,
-migration 517 aplicada e verificada (grants corretos, 1 job de cron),
+migration 518 aplicada e verificada (grants corretos, 1 job de cron),
 teste ponta a ponta real confirmado com WABA de teste. Fase 2 (envio)
 fica pra proximo plano.
 
