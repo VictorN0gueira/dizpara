@@ -859,6 +859,16 @@ type QrState = { instance_id: string; qr_base64: string | null; qr_code: string 
 // ponta. A Fase 6 substitui isso pelo componente completo
 // (OfficialConnectionCard, ProviderBadge).
 //
+// Allowlist exata de origem pro listener de `postMessage` do Embedded
+// Signup -- revisão de qualidade (pós-commit d9c789e) achou que
+// `event.origin.endsWith('facebook.com')` tem bypass real: um domínio como
+// `https://attacker-facebook.com` também termina em "facebook.com" e
+// passaria na checagem. `includes` numa allowlist de origem exata fecha
+// isso. As duas origens documentadas pelo próprio fluxo de Embedded Signup
+// da Meta (o popup pode ser servido por qualquer uma das duas conforme o
+// dispositivo/sessão do usuário).
+const ALLOWED_META_ORIGINS = ['https://www.facebook.com', 'https://web.facebook.com']
+
 // Carrega o SDK JS da Meta sob demanda (nunca no load da página) -- só
 // quando o usuário de fato clica no botão de teste.
 function loadMetaSdk(): Promise<void> {
@@ -1110,6 +1120,16 @@ function WhatsAppSection() {
   // meta-embedded-signup-callback com tudo junto.
   async function connectMetaOfficial() {
     if (metaConnecting) return
+
+    // Checagem cedo pra não confundir "não configurado neste ambiente" com
+    // "usuário cancelou" -- sem isso, faltando as env vars, o fluxo abre o
+    // popup do FB.login sem config_id válido e o usuário só via a mensagem
+    // genérica de cancelamento lá na frente, o que é enganoso.
+    if (!import.meta.env.VITE_META_APP_ID || !import.meta.env.VITE_META_EMBEDDED_SIGNUP_CONFIG_ID) {
+      toast.error('WhatsApp Oficial não configurado neste ambiente.')
+      return
+    }
+
     setMetaConnecting(true)
 
     try {
@@ -1125,7 +1145,10 @@ function WhatsAppSection() {
     // aberto, por isso precisam ser capturados num listener à parte.
     let pendingData: { phone_number_id?: string; waba_id?: string } = {}
     const messageHandler = (event: MessageEvent) => {
-      if (!event.origin.endsWith('facebook.com')) return
+      // Allowlist exata (ver ALLOWED_META_ORIGINS acima) -- nunca
+      // `endsWith`, que um domínio tipo "https://attacker-facebook.com"
+      // passaria.
+      if (!ALLOWED_META_ORIGINS.includes(event.origin)) return
       try {
         const data = JSON.parse(event.data)
         if (data.type === 'WA_EMBEDDED_SIGNUP' && data.event === 'FINISH') {
@@ -1138,12 +1161,24 @@ function WhatsAppSection() {
     }
     window.addEventListener('message', messageHandler)
 
-    // Sempre remove o listener e destrava o botão, não importa como o fluxo
-    // termina (sucesso, cancelamento, erro de rede, exceção síncrona do
-    // SDK) -- sem isso, cada clique acumularia mais um listener de
-    // 'message' preso no window pra sempre.
-    const cleanup = () => {
+    // Watchdog: se o usuário deixar o popup aberto e ocioso (trocar de aba,
+    // minimizar, esquecer), o FB.login só invoca o callback quando o popup
+    // fecha -- sem esse timeout, o botão ficava travado em "conectando..."
+    // e o listener ficava registrado indefinidamente, sem caminho de
+    // recuperação a não ser recarregar a página.
+    const META_LOGIN_TIMEOUT_MS = 5 * 60 * 1000
+    const timeoutId = setTimeout(() => {
+      cleanup()
+      toast.error('Tempo esgotado ao conectar com a Meta. Tente novamente.')
+    }, META_LOGIN_TIMEOUT_MS)
+
+    // Sempre remove o listener, cancela o watchdog e destrava o botão, não
+    // importa como o fluxo termina (sucesso, cancelamento, erro de rede,
+    // exceção síncrona do SDK, timeout) -- sem isso, cada clique
+    // acumularia mais um listener de 'message' preso no window pra sempre.
+    function cleanup() {
       window.removeEventListener('message', messageHandler)
+      clearTimeout(timeoutId)
       setMetaConnecting(false)
     }
 
