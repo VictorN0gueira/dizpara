@@ -1,0 +1,61 @@
+// supabase/functions/_shared/whatsapp/provider.ts
+//
+// Camada de despacho pro envio via API oficial do WhatsApp (Meta Cloud API).
+// Chamado pelos motores de automação (trigger-processor, flow-processor)
+// quando whatsapp_instances.provider === 'meta_official' -- o caminho
+// Evolution existente continua 100% inalterado nos dois motores.
+//
+// Fora de escopo (YAGNI): esta interface só cobre o que trigger-processor e
+// flow-processor precisam hoje (texto + mídia simples). send-whatsapp (motor
+// de Campanhas) é uma Fase 2b separada, com maior risco -- ver
+// docs/superpowers/specs/2026-09-18-whatsapp-api-oficial-fase2-provider-envio-design.md.
+
+import { metaGraphPost } from './meta.ts'
+
+export interface MetaSendParams {
+  instanceId: string
+  phoneNumberId: string
+  to: string // telefone E.164, sem formatação (ex.: "5581999999999")
+  text?: string
+  mediaUrl?: string
+  mediaType?: 'image' | 'video' | 'document' | 'audio'
+}
+
+export interface MetaSendResult {
+  ok: boolean
+  status: number
+  rawError?: string // corpo cru do erro da Meta -- mesmo contrato do evoFetch (_shared/evolution.ts)
+  waMessageId?: string // wamid, pra correlacionar recibos no webhook (Fase 3)
+}
+
+// deno-lint-ignore no-explicit-any
+export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams): Promise<MetaSendResult> {
+  const { data: accessToken } = await supabase.rpc('get_meta_token', { p_instance_id: params.instanceId })
+  if (!accessToken) {
+    return { ok: false, status: 0, rawError: 'Token de acesso da Meta não encontrado para esta instância' }
+  }
+
+  const body: Record<string, unknown> = { messaging_product: 'whatsapp', to: params.to }
+  if (params.mediaUrl && params.mediaType) {
+    body.type = params.mediaType
+    body[params.mediaType] = { link: params.mediaUrl }
+  } else {
+    body.type = 'text'
+    body.text = { body: params.text ?? '' }
+  }
+
+  const res = await metaGraphPost(`/${encodeURIComponent(params.phoneNumberId)}/messages`, accessToken as string, body)
+  if (!res.ok) {
+    return { ok: false, status: res.status, rawError: res.rawBody }
+  }
+
+  let waMessageId: string | undefined
+  try {
+    const parsed = JSON.parse(res.rawBody) as { messages?: Array<{ id?: string }> }
+    waMessageId = parsed.messages?.[0]?.id
+  } catch {
+    // corpo de sucesso sem JSON parseável -- inesperado, mas não é falha de envio
+  }
+
+  return { ok: true, status: res.status, waMessageId }
+}
