@@ -10,7 +10,7 @@ import { CircleNotch, Warning } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
 import { CustomSelect } from '@/shared/ui/custom-select'
-import { Button } from '@/shared/ui/button'
+import { PaginationControls } from '@/shared/ui/pagination-controls'
 
 const PAGE_SIZE = 50
 
@@ -31,18 +31,19 @@ interface Props {
 
 export function TransactionalSendLogModal({ channel, onClose }: Props) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'sent' | 'failed'>('all')
-  const [limit, setLimit] = useState(PAGE_SIZE)
+  const [page, setPage] = useState(1)
 
-  useEffect(() => { setLimit(PAGE_SIZE) }, [statusFilter])
+  useEffect(() => { setPage(1) }, [statusFilter])
 
   const { data: queryResult, isLoading, isFetching } = useQuery<{ logs: SendLogRow[]; total: number }>({
-    queryKey: ['admin-transactional-send-log', channel, statusFilter, limit],
+    queryKey: ['admin-transactional-send-log', channel, statusFilter, page],
     queryFn: async () => {
+      const offset = (page - 1) * PAGE_SIZE
       let q = supabase.from('transactional_send_log')
         .select('id, send_type, org_id, recipient, status, error_message, created_at', { count: 'exact' })
         .eq('channel', channel)
         .order('created_at', { ascending: false })
-        .limit(limit)
+        .range(offset, offset + PAGE_SIZE - 1)
       if (statusFilter !== 'all') q = q.eq('status', statusFilter)
       const { data, error, count } = await q
       if (error) throw error
@@ -52,6 +53,15 @@ export function TransactionalSendLogModal({ channel, onClose }: Props) {
   })
   const logs = queryResult?.logs ?? []
   const totalCount = queryResult?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
+
+  // Clamp reativo: se o filtro de status reduzir o total de resultados e a
+  // pagina atual ficar fora do intervalo (ex. estava na pagina 3 e o novo
+  // total so tem 1 pagina), volta pra ultima pagina valida -- mesmo padrao
+  // de AdminAudit.tsx/AdminBlog.tsx (Tasks 1/2 deste bloco).
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
 
   const orgIds = [...new Set(logs.map(l => l.org_id).filter((x): x is string => !!x))]
   const { data: orgs = [] } = useQuery({
@@ -127,12 +137,10 @@ export function TransactionalSendLogModal({ channel, onClose }: Props) {
           </div>
         )}
 
-        {logs.length < totalCount && (
-          <div className="flex justify-center pt-3">
-            <Button variant="outline" size="sm" disabled={isFetching} onClick={() => setLimit(l => l + PAGE_SIZE)}>
-              {isFetching ? <CircleNotch size={14} className="animate-spin" /> : null}
-              Carregar {PAGE_SIZE} mais ({logs.length} de {totalCount})
-            </Button>
+        <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
+        {isFetching && !isLoading && (
+          <div className="pt-2 flex justify-center">
+            <CircleNotch size={14} className="animate-spin text-muted-foreground/50" />
           </div>
         )}
       </DialogContent>
