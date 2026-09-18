@@ -42,3 +42,9 @@ Deno.test('calcRetryAfter - backoff exponencial em segundos (60s, 120s, 240s)', 
   assertEquals(near(second, 120), true)
   assertEquals(near(third, 240), true)
 })
+
+Deno.test('isRetryEligible - erros permanentes da API oficial do WhatsApp NUNCA são elegíveis a retry', () => {
+  assertEquals(isRetryEligible('outside_24h_window', 0), false)
+  assertEquals(isRetryEligible('template_invalid', 0), false)
+  assertEquals(isRetryEligible('billing_not_configured', 0), false)
+})

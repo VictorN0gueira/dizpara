@@ -13,6 +13,9 @@ const PERMANENT_ERRORS = new Set([
   'lead_discarded',
   'invalid_phone',
   'group_unavailable',
+  'outside_24h_window',
+  'template_invalid',
+  'billing_not_configured',
 ])
 
 // Erros transitórios: problema de infra/rede — vale tentar de novo até 3x
