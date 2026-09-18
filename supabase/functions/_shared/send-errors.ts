@@ -16,6 +16,9 @@ export type WhatsAppErrorKind =
   | 'interactive_degraded'   // interativa não pôde ser enviada e caiu pro texto equivalente (não é falha de entrega)
   | 'missing_phone'          // lead sem telefone
   | 'group_unavailable'      // grupo removeu o número ou deixou de existir — permanente, não adianta reenviar
+  | 'outside_24h_window'     // API oficial da Meta: fora da janela de 24h, precisa de template aprovado
+  | 'template_invalid'       // API oficial da Meta: template rejeitado, pausado ou com parâmetro inválido
+  | 'billing_not_configured' // API oficial da Meta: cliente não configurou cartão na própria WABA
   | 'unknown'
 
 export type EmailErrorKind =
@@ -271,6 +274,9 @@ export const ERROR_KIND_LABEL: Record<string, string> = {
   invalid_format:         'Telefone com formato inválido',
   instance_disconnected:  'WhatsApp desconectado',
   instance_unauthorized:  'Credencial do WhatsApp inválida',
+  outside_24h_window:     'Fora da janela de 24h (precisa de template)',
+  template_invalid:       'Template rejeitado ou inválido',
+  billing_not_configured: 'Pagamento não configurado na Meta',
   // Email
   recipient_invalid:      'E-mail inválido',
   recipient_inexistent:   'E-mail inexistente',
