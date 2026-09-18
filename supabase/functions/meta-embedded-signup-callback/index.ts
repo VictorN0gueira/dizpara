@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { hasPermission } from '../_shared/permissions.ts'
+import { logError } from '../_shared/log-error.ts'
 
 // Edge Function do Embedded Signup (WhatsApp API Oficial, Fase 1) -- recebe
 // o `code` do FB.login() + phone_number_id/waba_id do postMessage
@@ -123,14 +124,34 @@ Deno.serve(async (req) => {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+  // IDs da Meta (phone_number_id/waba_id) são sempre numéricos -- validação
+  // de formato antes de interpolar em URL. Mesma classe de bug já corrigida
+  // em connect-whatsapp/index.ts (Fase 5 da mega-auditoria: instanceName sem
+  // encodeURIComponent = path traversal real); aqui reforçamos com
+  // whitelist de formato além do encodeURIComponent em cada interpolação.
+  if (!/^\d+$/.test(phone_number_id) || !/^\d+$/.test(waba_id)) {
+    return new Response(JSON.stringify({ error: 'Dados incompletos do Embedded Signup' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 
   // Troca do code OAuth (uso único, expira em ~30s) pelo access_token do
   // System User -- formato confirmado via busca web (2026-09-18) contra
   // documentação/exemplos reais da Meta: GET .../oauth/access_token com
   // client_id+client_secret+code, resposta { access_token, expires_in }.
-  const tokenRes = await fetch(
-    `${GRAPH_BASE}/oauth/access_token?client_id=${META_APP_ID}&client_secret=${META_APP_SECRET}&code=${encodeURIComponent(code)}`
-  )
+  let tokenRes: Response
+  try {
+    tokenRes = await fetch(
+      `${GRAPH_BASE}/oauth/access_token?client_id=${META_APP_ID}&client_secret=${META_APP_SECRET}&code=${encodeURIComponent(code)}`,
+      { signal: AbortSignal.timeout(15_000) }
+    )
+  } catch (e) {
+    await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'oauth_exchange' } })
+    console.error('[meta-embedded-signup-callback] erro de rede ao trocar code por token:', e instanceof Error ? e.message : String(e))
+    return new Response(JSON.stringify({ error: 'Não foi possível confirmar a conexão com a Meta, tente novamente.' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
   if (!tokenRes.ok) {
     const errBody = await tokenRes.text()
     console.error('[meta-embedded-signup-callback] falha ao trocar code por token:', errBody)
@@ -153,7 +174,7 @@ Deno.serve(async (req) => {
   // conseguir salvar mesmo.
   const { data: existing } = await supabase
     .from('whatsapp_instances')
-    .select('id, org_id')
+    .select('id, org_id, meta_register_pin')
     .eq('phone_number_id', phone_number_id)
     .maybeSingle()
 
@@ -168,12 +189,28 @@ Deno.serve(async (req) => {
   // busca web (2026-09-18) contra a doc real de "Registering phone numbers":
   // POST /{phone-number-id}/register com { messaging_product: "whatsapp",
   // pin: "<6 dígitos>" }.
-  const pin = generatePin()
-  const registerRes = await fetch(`${GRAPH_BASE}/${phone_number_id}/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-    body: JSON.stringify({ messaging_product: 'whatsapp', pin }),
-  })
+  //
+  // A Meta associa o PIN ao phone_number_id no primeiro /register e nunca
+  // devolve esse valor de volta depois -- numa reconexão (isReconnect) é
+  // preciso reenviar o MESMO PIN já salvo (migration 517), nunca gerar um
+  // novo, ou a chamada tende a falhar sem chance de recuperação. Só gera PIN
+  // novo em conexão nova ou reconexão de linha legada sem PIN salvo.
+  const pin = (isReconnect && existing?.meta_register_pin) ? existing.meta_register_pin : generatePin()
+  let registerRes: Response
+  try {
+    registerRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ messaging_product: 'whatsapp', pin }),
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch (e) {
+    await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'register_number' } })
+    console.error('[meta-embedded-signup-callback] erro de rede ao registrar número:', e instanceof Error ? e.message : String(e))
+    return new Response(JSON.stringify({ error: 'Não foi possível ativar o número na Meta. Tente novamente ou contate o suporte.' }), {
+      status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
   if (!registerRes.ok) {
     const errBody = await registerRes.text()
     // "já registrado" não é falha real -- número pode já ter sido ativado
@@ -194,20 +231,35 @@ Deno.serve(async (req) => {
   // Assinar o app no webhook da WABA -- não-crítico, não aborta o fluxo. Uma
   // falha aqui pode ser corrigida depois (reassinatura manual ou no cron de
   // renovação de token da Fase seguinte); a instância fica salva mesmo assim.
-  const subscribeRes = await fetch(`${GRAPH_BASE}/${waba_id}/subscribed_apps`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${accessToken}` },
-  })
-  if (!subscribeRes.ok) {
-    console.error('[meta-embedded-signup-callback] falha ao assinar webhook da WABA (não-crítico):', await subscribeRes.text())
+  try {
+    const subscribeRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(waba_id)}/subscribed_apps`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!subscribeRes.ok) {
+      console.error('[meta-embedded-signup-callback] falha ao assinar webhook da WABA (não-crítico):', await subscribeRes.text())
+    }
+  } catch (e) {
+    await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'subscribe_webhook' }, severity: 'warning' })
+    console.error('[meta-embedded-signup-callback] erro de rede ao assinar webhook da WABA (não-crítico):', e instanceof Error ? e.message : String(e))
   }
 
   // Buscar dados de exibição pra mostrar na UI (mesmo se falhar, seguimos --
   // não é crítico pro fluxo de conexão em si).
-  const displayRes = await fetch(`${GRAPH_BASE}/${phone_number_id}?fields=display_phone_number,quality_rating`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  })
-  const displayJson = displayRes.ok ? await displayRes.json() as { display_phone_number?: string; quality_rating?: string } : {}
+  let displayJson: { display_phone_number?: string; quality_rating?: string } = {}
+  try {
+    const displayRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}?fields=display_phone_number,quality_rating`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (displayRes.ok) {
+      displayJson = await displayRes.json() as { display_phone_number?: string; quality_rating?: string }
+    }
+  } catch (e) {
+    await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'fetch_display_info' }, severity: 'warning' })
+    console.error('[meta-embedded-signup-callback] erro de rede ao buscar dados de exibição (não-crítico):', e instanceof Error ? e.message : String(e))
+  }
 
   const instanceRow = {
     org_id: org.id,
@@ -228,11 +280,28 @@ Deno.serve(async (req) => {
     // após validar o JWT manualmente, nunca o client anon/authenticated.
     meta_access_token: accessToken,
     meta_token_expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+    // Persistido pra poder ser reenviado idêntico numa reconexão futura
+    // (migration 517) -- ver comentário acima de generatePin()/register.
+    meta_register_pin: pin,
   }
 
   const { data: saved, error: saveErr } = isReconnect
     ? await supabase.from('whatsapp_instances').update(instanceRow).eq('id', existing!.id).select('id, display_phone_number, quality_rating').single()
     : await supabase.from('whatsapp_instances').insert(instanceRow).select('id, display_phone_number, quality_rating').single()
+
+  // Corrida entre duas requisições concorrentes: ambas passam pela checagem
+  // SELECT de conflito (nenhuma via a outra), e uma perde a corrida no
+  // INSERT/UPDATE contra o índice único parcial da migration 515 (erro
+  // 23505). Nesse ponto o número JÁ foi registrado/assinado na Meta de
+  // verdade (efeito irreversível) só que sem persistir -- tratado como o
+  // mesmo 409 claro do conflito pré-checado, não como 500 genérico, e
+  // logado com destaque pra reconciliação manual.
+  if (saveErr?.code === '23505') {
+    console.error('[meta-embedded-signup-callback] corrida de phone_number_id -- numero ja registrado na Meta mas linha nao persistiu, precisa reconciliacao manual:', phone_number_id)
+    return new Response(JSON.stringify({ error: 'Este número já está conectado a outra conta.' }), {
+      status: 409, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
 
   if (saveErr || !saved) {
     console.error('[meta-embedded-signup-callback] falha ao salvar instância:', saveErr)
