@@ -6,6 +6,7 @@ import { supabase } from '@/shared/lib/supabase'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { CustomSelect } from '@/shared/ui/custom-select'
+import { PaginationControls } from '@/shared/ui/pagination-controls'
 import type { DbAdminAuditLog, AdminAction } from '@/shared/types/database'
 
 interface AuditRow extends DbAdminAuditLog {
@@ -63,24 +64,22 @@ export default function AdminAudit() {
   const [orgFilter, setOrgFilter] = useState<string>('all')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
-  const [limit, setLimit] = useState(PAGE_SIZE)
+  const [page, setPage] = useState(1)
+  const [isExporting, setIsExporting] = useState(false)
 
   // Reseta paginação quando qualquer filtro muda
-  useEffect(() => { setLimit(PAGE_SIZE) }, [actionFilter, adminFilter, orgFilter, dateFrom, dateTo])
+  useEffect(() => { setPage(1) }, [actionFilter, adminFilter, orgFilter, dateFrom, dateTo])
 
   const hasActiveFilter = actionFilter !== 'all' || adminFilter !== 'all' || orgFilter !== 'all' || !!dateFrom || !!dateTo
 
   const { data: queryResult, isLoading, isFetching } = useQuery<{ logs: AuditRow[]; total: number }>({
-    queryKey: ['admin-audit', actionFilter, adminFilter, orgFilter, dateFrom, dateTo, limit],
+    queryKey: ['admin-audit', actionFilter, adminFilter, orgFilter, dateFrom, dateTo, page],
     queryFn: async () => {
-      // Fase 30.8: count:'exact' pra saber se `logs` (a página carregada) é
-      // só parte dos resultados filtrados — sem isso, "Exportar CSV" exportava
-      // silenciosamente uma fração do total (500 filtrados podiam virar um
-      // CSV de 50), grave numa tela de auditoria/compliance.
+      const offset = (page - 1) * PAGE_SIZE
       let q = supabase.from('admin_audit_log')
         .select('*', { count: 'exact' })
         .order('created_at', { ascending: false })
-        .limit(limit)
+        .range(offset, offset + PAGE_SIZE - 1)
       if (actionFilter !== 'all') q = q.eq('action', actionFilter)
       if (adminFilter !== 'all') q = q.eq('admin_id', adminFilter)
       if (orgFilter !== 'all') q = q.eq('target_org_id', orgFilter)
@@ -99,39 +98,90 @@ export default function AdminAudit() {
   })
   const logs = queryResult?.logs ?? []
   const totalCount = queryResult?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
-  function exportCsv() {
-    if (logs.length < totalCount) {
-      toast.warning(`Exportando ${logs.length} de ${totalCount} resultados filtrados — clique em "Carregar mais" até esgotar a lista pra exportar tudo.`)
+  const EXPORT_LIMIT = 5000
+
+  // Desacoplado de `logs` (a página exibida na tela) de propósito -- com
+  // paginação por página fixa, `logs` nunca tem mais que PAGE_SIZE linhas, e
+  // o CSV desta tela é de compliance/auditoria (precisa do recorte FILTRADO
+  // inteiro, não só da página aberta no momento do clique). Busca própria,
+  // com os mesmos filtros e ORDER BY, teto de segurança em EXPORT_LIMIT pra
+  // não travar o navegador nem baixar um CSV de tamanho descontrolado.
+  async function exportCsv() {
+    setIsExporting(true)
+    try {
+      let q = supabase.from('admin_audit_log')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .limit(EXPORT_LIMIT)
+      if (actionFilter !== 'all') q = q.eq('action', actionFilter)
+      if (adminFilter !== 'all') q = q.eq('admin_id', adminFilter)
+      if (orgFilter !== 'all') q = q.eq('target_org_id', orgFilter)
+      if (dateFrom) q = q.gte('created_at', new Date(`${dateFrom}T00:00:00`).toISOString())
+      if (dateTo) {
+        const end = new Date(`${dateTo}T00:00:00`)
+        end.setDate(end.getDate() + 1)
+        q = q.lt('created_at', end.toISOString())
+      }
+      const { data, error, count } = await q
+      if (error) { toast.error(error.message); return }
+      const exportRows = (data ?? []) as AuditRow[]
+      if (exportRows.length === 0) {
+        toast.warning('Nada para exportar com estes filtros.')
+        return
+      }
+      if ((count ?? 0) > exportRows.length) {
+        toast.warning(`Exportando os ${exportRows.length} registros mais recentes de ${count} filtrados — refine os filtros (ex. período) pra exportar tudo.`)
+      }
+
+      // Hidrata admin/org pro recorte EXPORTADO -- pode conter linhas de fora
+      // da página exibida na tela, então não dá pra reusar adminMap/orgMap
+      // (esses só cobrem `logs`, a página atual).
+      const exportAdminIds = [...new Set(exportRows.map(l => l.admin_id).filter((x): x is string => !!x))]
+      const exportOrgIds = [...new Set(exportRows.map(l => l.target_org_id).filter(Boolean))] as string[]
+      const [adminsRes, orgsRes] = await Promise.all([
+        exportAdminIds.length > 0
+          ? supabase.from('profiles').select('id, name').in('id', exportAdminIds)
+          : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+        exportOrgIds.length > 0
+          ? supabase.from('organizations').select('id, name').in('id', exportOrgIds)
+          : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+      ])
+      const exportAdminMap = new Map((adminsRes.data ?? []).map(p => [p.id, p.name]))
+      const exportOrgMap = new Map((orgsRes.data ?? []).map(o => [o.id, o.name]))
+
+      // ip_address omitido do CSV (dado pessoal — LGPD Art. 5º)
+      const headers = ['created_at', 'admin_id', 'admin_name', 'action', 'target_org_id', 'target_org_name', 'target_user_id', 'before', 'after', 'metadata']
+      const rows = exportRows.map(l => [
+        l.created_at,
+        l.admin_id,
+        exportAdminMap.get(l.admin_id) ?? '',
+        l.action,
+        l.target_org_id ?? '',
+        l.target_org_id ? (exportOrgMap.get(l.target_org_id) ?? '') : '',
+        l.target_user_id ?? '',
+        l.before ? JSON.stringify(l.before) : '',
+        l.after ? JSON.stringify(l.after) : '',
+        l.metadata ? JSON.stringify(l.metadata) : '',
+      ])
+      const csv = [headers, ...rows].map(r =>
+        r.map(cell => {
+          let s = String(cell ?? '')
+          if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
+          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+        }).join(',')
+      ).join('\n')
+      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      setIsExporting(false)
     }
-    // ip_address omitido do CSV (dado pessoal — LGPD Art. 5º)
-    const headers = ['created_at', 'admin_id', 'admin_name', 'action', 'target_org_id', 'target_org_name', 'target_user_id', 'before', 'after', 'metadata']
-    const rows = logs.map(l => [
-      l.created_at,
-      l.admin_id,
-      adminMap.get(l.admin_id) ?? '',
-      l.action,
-      l.target_org_id ?? '',
-      l.target_org_id ? (orgMap.get(l.target_org_id) ?? '') : '',
-      l.target_user_id ?? '',
-      l.before ? JSON.stringify(l.before) : '',
-      l.after  ? JSON.stringify(l.after) : '',
-      l.metadata ? JSON.stringify(l.metadata) : '',
-    ])
-    const csv = [headers, ...rows].map(r =>
-      r.map(cell => {
-        let s = String(cell ?? '')
-        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
-        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-      }).join(',')
-    ).join('\n')
-    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
   }
 
   // Hydrate admin + org names em paralelo
@@ -182,8 +232,6 @@ export default function AdminAudit() {
   const adminMap = new Map(profiles.map(p => [p.id, p.name]))
   const orgMap = new Map(orgs.map(o => [o.id, o.name]))
 
-  const isAtLimit = logs.length >= limit
-
   return (
     <div className="max-w-6xl space-y-5">
       <div className="flex items-center gap-3">
@@ -193,7 +241,7 @@ export default function AdminAudit() {
         <div>
           <h1 className="text-2xl font-bold">Auditoria</h1>
           <p className="text-sm text-muted-foreground">
-            {logs.length === 0 ? 'Sem registros' : isAtLimit ? `${logs.length}+ ações` : `${logs.length} ação(ões)`}
+            {totalCount === 0 ? 'Sem registros' : `${totalCount} ação${totalCount !== 1 ? 'ões' : ''}`}
             {hasActiveFilter ? ' com filtros aplicados' : ''}
           </p>
         </div>
@@ -230,8 +278,8 @@ export default function AdminAudit() {
             className="h-9 w-48"
           />
           <div className="flex-1" />
-          <Button size="sm" variant="outline" onClick={exportCsv} disabled={logs.length === 0}>
-            <DownloadSimple size={13} /> Exportar CSV
+          <Button size="sm" variant="outline" onClick={exportCsv} disabled={totalCount === 0 || isExporting}>
+            {isExporting ? <CircleNotch size={13} className="animate-spin" /> : <DownloadSimple size={13} />} Exportar CSV
           </Button>
         </div>
 
@@ -346,21 +394,7 @@ export default function AdminAudit() {
           </div>
         )}
 
-        {/* Paginação — carregar mais */}
-        {isAtLimit && (
-          <div className="px-5 py-4 border-t flex items-center justify-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setLimit(l => l + PAGE_SIZE)}
-              disabled={isFetching}
-            >
-              {isFetching ? <CircleNotch size={13} className="animate-spin" /> : null}
-              Carregar {PAGE_SIZE} mais
-            </Button>
-            <span className="text-[11px] text-muted-foreground">{logs.length} exibidos</span>
-          </div>
-        )}
+        <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
       </div>
     </div>
   )
