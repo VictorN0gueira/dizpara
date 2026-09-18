@@ -30,7 +30,10 @@ export interface MetaSendResult {
 
 // deno-lint-ignore no-explicit-any
 export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams): Promise<MetaSendResult> {
-  const { data: accessToken } = await supabase.rpc('get_meta_token', { p_instance_id: params.instanceId })
+  const { data: accessToken, error: tokenError } = await supabase.rpc('get_meta_token', { p_instance_id: params.instanceId })
+  if (tokenError) {
+    return { ok: false, status: 0, rawError: `Falha ao buscar token da Meta: ${tokenError.message ?? String(tokenError)}` }
+  }
   if (!accessToken) {
     return { ok: false, status: 0, rawError: 'Token de acesso da Meta não encontrado para esta instância' }
   }
