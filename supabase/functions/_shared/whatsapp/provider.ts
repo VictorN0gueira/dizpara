@@ -41,7 +41,14 @@ export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams)
   const body: Record<string, unknown> = { messaging_product: 'whatsapp', to: params.to }
   if (params.mediaUrl && params.mediaType) {
     body.type = params.mediaType
-    body[params.mediaType] = { link: params.mediaUrl }
+    const mediaObject: Record<string, unknown> = { link: params.mediaUrl }
+    // A Graph API aceita "caption" pra image/video/document, mas NAO pra audio
+    // (mensagens de audio nao tem legenda na API oficial da Meta) -- omitir
+    // condicionalmente pra nao mandar um campo que a API rejeitaria/ignoraria.
+    if (params.text && params.mediaType !== 'audio') {
+      mediaObject.caption = params.text
+    }
+    body[params.mediaType] = mediaObject
   } else {
     body.type = 'text'
     body.text = { body: params.text ?? '' }

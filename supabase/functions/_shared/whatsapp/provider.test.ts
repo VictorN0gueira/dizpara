@@ -21,6 +21,29 @@ function stubFetch(response: { ok: boolean; status: number; body: string }): () 
   }
 }
 
+// Variante do stubFetch que captura o body da requisição -- usada pra inspecionar
+// o payload montado por sendViaMetaOfficial (ex.: caption de mídia).
+function stubFetchCapture(response: { ok: boolean; status: number; body: string }): { restore: () => void; getCapturedBody: () => unknown } {
+  const original = globalThis.fetch
+  let capturedBody: unknown
+  // deno-lint-ignore no-explicit-any
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (init?.body) capturedBody = JSON.parse(init.body as string)
+    return {
+      ok: response.ok,
+      status: response.status,
+      text: async () => response.body,
+    }
+    // deno-lint-ignore no-explicit-any
+  }) as any
+  return {
+    restore: () => {
+      globalThis.fetch = original
+    },
+    getCapturedBody: () => capturedBody,
+  }
+}
+
 Deno.test('sendViaMetaOfficial - erro da RPC (ex.: permissão negada) não é confundido com token ausente', async () => {
   const supabase = fakeSupabase({ data: null, error: { message: 'permission denied for function get_meta_token' } })
   const result = await sendViaMetaOfficial(supabase, { instanceId: 'x', phoneNumberId: '123', to: '5581999999999', text: 'oi' })
@@ -56,6 +79,48 @@ Deno.test('sendViaMetaOfficial - falha da Graph API retorna rawError cru', async
     assertEquals(result.ok, false)
     assertEquals(result.status, 400)
     assertEquals(result.rawError, JSON.stringify({ error: { code: 131047 } }))
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('sendViaMetaOfficial - envio de mídia com texto inclui caption no objeto da mídia', async () => {
+  const { restore, getCapturedBody } = stubFetchCapture({ ok: true, status: 200, body: JSON.stringify({ messages: [{ id: 'wamid.IMG1' }] }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-token', error: null })
+    const result = await sendViaMetaOfficial(supabase, {
+      instanceId: 'x',
+      phoneNumberId: '123',
+      to: '5581999999999',
+      text: 'Legenda da imagem',
+      mediaUrl: 'https://example.com/foto.jpg',
+      mediaType: 'image',
+    })
+    assertEquals(result.ok, true)
+    const body = getCapturedBody() as { image?: { link?: string; caption?: string } }
+    assertEquals(body.image?.link, 'https://example.com/foto.jpg')
+    assertEquals(body.image?.caption, 'Legenda da imagem')
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('sendViaMetaOfficial - envio de áudio com texto NÃO inclui caption (Meta não suporta pra audio)', async () => {
+  const { restore, getCapturedBody } = stubFetchCapture({ ok: true, status: 200, body: JSON.stringify({ messages: [{ id: 'wamid.AUD1' }] }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-token', error: null })
+    const result = await sendViaMetaOfficial(supabase, {
+      instanceId: 'x',
+      phoneNumberId: '123',
+      to: '5581999999999',
+      text: 'Texto que não deveria virar caption',
+      mediaUrl: 'https://example.com/audio.ogg',
+      mediaType: 'audio',
+    })
+    assertEquals(result.ok, true)
+    const body = getCapturedBody() as { audio?: { link?: string; caption?: string } }
+    assertEquals(body.audio?.link, 'https://example.com/audio.ogg')
+    assertEquals('caption' in (body.audio ?? {}), false)
   } finally {
     restore()
   }
