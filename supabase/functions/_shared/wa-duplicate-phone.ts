@@ -82,11 +82,15 @@ export interface DuplicatePhoneResult {
 }
 
 // Verifica se o número já paginado (recém conectado) desta instância está
-// 'connected' em outra instância — de QUALQUER organização. Se estiver,
-// desconecta a instância NOVA na Evolution (best-effort), marca 'error' no
-// banco e notifica a organização — a instância antiga, já legítima, nunca é
-// tocada. Retorna isDuplicate=true quando a chamadora deve abortar o fluxo
-// normal de "marcar como connected".
+// 'connected' em outra instância — de QUALQUER organização, e independente
+// de ela ser Evolution (coluna phone_number) ou Meta oficial (coluna
+// display_phone_number): a comparação é feita por phoneFingerprint, não por
+// igualdade exata de coluna, então uma colisão Evolution-vs-Meta também é
+// pega. Se estiver, desconecta a instância NOVA na Evolution (best-effort;
+// no-op inofensivo se a instância nova for Meta, que não tem esse endpoint),
+// marca 'error' no banco e notifica a organização — a instância antiga, já
+// legítima, nunca é tocada. Retorna isDuplicate=true quando a chamadora deve
+// abortar o fluxo normal de "marcar como connected".
 export async function blockIfDuplicatePhone(
   supabase: SupabaseLike,
   evoUrl: string,
@@ -99,11 +103,22 @@ export async function blockIfDuplicatePhone(
   const targetFp = phoneFingerprint(phoneNumber)
   if (!targetFp) return { isDuplicate: false, phoneNumber }
 
+  // Sem filtro exato de coluna no SQL (a comparação real é via fingerprint,
+  // em memória, contra phone_number OU display_phone_number) -- por isso o
+  // .limit() explícito abaixo: sem ele, o PostgREST aplicaria o limite
+  // default de linhas (tipicamente 1000) e, se a contagem de instâncias
+  // 'connected' um dia ultrapassar isso, uma duplicata real fora da
+  // primeira página seria descartada SILENCIOSAMENTE (falso negativo, não
+  // só lentidão). 5000 é uma folga generosa acima de qualquer contagem
+  // realista hoje; se a tabela crescer a esse ponto, a solução correta é um
+  // índice dedicado pro cruzamento de coluna, não aumentar este número
+  // (decisão registrada, não bloqueia esta task).
   const { data: candidates } = await supabase
     .from('whatsapp_instances')
     .select('id, instance_name, phone_number, display_phone_number')
     .eq('status', 'connected')
     .neq('id', p.instanceId)
+    .limit(5000)
 
   const duplicate = (candidates ?? []).find((c: { phone_number: string | null; display_phone_number: string | null }) =>
     phoneFingerprint(c.phone_number ?? c.display_phone_number ?? '') === targetFp,
