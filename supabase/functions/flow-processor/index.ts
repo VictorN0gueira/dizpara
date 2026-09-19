@@ -997,11 +997,18 @@ async function executeActionNode(
           }
           const number = normalizeBrazilianPhone(lead.phone ?? '')
           if (!number) {
-            await logTransactionalSend(supabase, {
-              channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: lead.phone ?? null, status: 'failed',
-              errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
-              metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone' },
-            })
+            // Nao loga em dry-run/"testar noh" -- shouldSkipRealEffect logo
+            // abaixo ja segue a mesma regra pros logs de sucesso/falha do
+            // envio real; sem esse guard, testar um noh com lead de telefone
+            // mal formatado gravava um 'failed' falso e permanente em
+            // transactional_send_log, poluindo o painel /admin/sistema.
+            if (!dryRun) {
+              await logTransactionalSend(supabase, {
+                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: lead.phone ?? null, status: 'failed',
+                errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
+                metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone' },
+              })
+            }
             throw new Error(`Telefone inválido após normalização: "${lead.phone}"`)
           }
           if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
@@ -1055,11 +1062,15 @@ async function executeActionNode(
           } else {
             const normalized = normalizeBrazilianPhone(lead.phone ?? '')
             if (!normalized) {
-              await logTransactionalSend(supabase, {
-                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: lead.phone ?? null, status: 'failed',
-                errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
-                metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone' },
-              })
+              // Mesmo guard do branch meta_official acima -- nao loga em
+              // dry-run/"testar noh" (ver comentario la em cima).
+              if (!dryRun) {
+                await logTransactionalSend(supabase, {
+                  channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: lead.phone ?? null, status: 'failed',
+                  errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
+                  metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone' },
+                })
+              }
               throw new Error(`Telefone inválido após normalização: "${lead.phone}"`)
             }
             number = normalized
