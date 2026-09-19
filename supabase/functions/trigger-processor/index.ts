@@ -11,6 +11,7 @@ import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { buildAiNoteEntry } from '../_shared/ai-notes.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
+import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 
@@ -819,7 +820,16 @@ async function actionSendWhatsApp(
       })
       return
     }
-    const number = lead.phone!.replace(/\D/g, '')
+    const number = normalizeBrazilianPhone(lead.phone ?? '')
+    if (!number) {
+      console.error(`[actionSendWhatsApp] telefone inválido após normalização: "${lead.phone}"`)
+      await logTransactionalSend(supabase, {
+        channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: lead.phone ?? null,
+        status: 'failed', errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
+        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: 'invalid_phone' },
+      })
+      return
+    }
     const result = await sendViaMetaOfficial(supabase, {
       instanceId: inst.id,
       phoneNumberId: inst.phone_number_id ?? '',
@@ -863,7 +873,17 @@ async function actionSendWhatsApp(
     }
     number = groupJid
   } else {
-    number = lead.phone!.replace(/\D/g, '')
+    const normalized = normalizeBrazilianPhone(lead.phone ?? '')
+    if (!normalized) {
+      console.error(`[actionSendWhatsApp] telefone inválido após normalização: "${lead.phone}"`)
+      await logTransactionalSend(supabase, {
+        channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: lead.phone ?? null,
+        status: 'failed', errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
+        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: 'invalid_phone' },
+      })
+      return
+    }
+    number = normalized
   }
 
   const { data: vaultEvoKey } = await supabase.rpc('get_evolution_key', { p_instance_id: inst.id })
