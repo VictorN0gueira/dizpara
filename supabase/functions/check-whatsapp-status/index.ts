@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { hasPermission } from '../_shared/permissions.ts'
+import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -271,36 +272,21 @@ Deno.serve(async (req) => {
     let webhookRegistered: boolean = inst.webhook_registered ?? false
 
     if (newStatus === 'connected') {
-      // ── Verificar número duplicado ────────────────────────────────────────
-      // Um número só pode estar conectado em uma instância por vez.
-      // Se o usuário escaneou o QR com um número já conectado em outra
-      // instância, desconectamos a nova e retornamos erro.
+      // ── Verificar número duplicado (Evolution OU Meta oficial) ────────────
+      // Um número físico só pode estar conectado a um produto WhatsApp por
+      // vez -- checagem global (nem na mesma org, nem em outra), delegada
+      // pra blockIfDuplicatePhone (_shared/wa-duplicate-phone.ts), que
+      // compara por fingerprint contra phone_number E display_phone_number.
       if (phone_number) {
-        const { data: duplicate } = await supabase
-          .from('whatsapp_instances')
-          .select('id, instance_name')
-          .eq('phone_number', phone_number)
-          .eq('status', 'connected')
-          .neq('id', instance_id)
-          .maybeSingle()
-
-        if (duplicate) {
-          // Desconectar a nova instância na Evolution API
-          await fetch(
-            `${evoUrl}/instance/logout/${encodeURIComponent(inst.instance_name)}`,
-            { method: 'DELETE', headers: { apikey: apiKey } },
-          ).catch(() => {})
-
-          await supabase.from('whatsapp_instances').update({
-            status: 'error',
-            qr_code: null,
-            webhook_registered: false,
-          }).eq('id', instance_id)
-
+        const dup = await blockIfDuplicatePhone(supabase, evoUrl, apiKey, {
+          instanceId: instance_id, instanceName: inst.instance_name, orgId: profile.org_id,
+          knownPhoneNumber: phone_number,
+        })
+        if (dup.isDuplicate) {
           return new Response(JSON.stringify({
             status: 'error',
             error: 'duplicate_phone',
-            message: `O número +${phone_number} já está conectado em outra instância. Desconecte-o primeiro ou use um número diferente.`,
+            message: `O número +${dup.phoneNumber} já está conectado em outra instância. Desconecte-o primeiro ou use um número diferente.`,
           }), { status: 409, headers: { ...CORS, 'Content-Type': 'application/json' } })
         }
       }
