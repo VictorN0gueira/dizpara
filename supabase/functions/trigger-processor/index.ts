@@ -14,6 +14,7 @@ import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
+import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -907,44 +908,52 @@ async function actionSendWhatsApp(
   const mediaType = payload.media_type || ''
 
   let res: Response
+  let finalNumber = number
   if (mediaUrl && mediaType) {
     const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
     const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
     const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
-    const mediaPayload: Record<string, unknown> = {
-      number, mediatype: mediaType, media: mediaUrl,
-      delay: composingDelayMs(message),
+    const buildMediaPayload = (n: string): Record<string, unknown> => {
+      const p: Record<string, unknown> = {
+        number: n, mediatype: mediaType, media: mediaUrl,
+        delay: composingDelayMs(message),
+      }
+      if (mediaType === 'document') {
+        p.fileName = fileName
+        p.mimetype = mimetype
+        if (message.trim()) p.caption = message
+      } else {
+        p.caption = message
+      }
+      if (mentionsEveryOne) p.mentionsEveryOne = true
+      return p
     }
-    if (mediaType === 'document') {
-      mediaPayload.fileName = fileName
-      mediaPayload.mimetype = mimetype
-      if (message.trim()) mediaPayload.caption = message
-    } else {
-      mediaPayload.caption = message
-    }
-    if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
     // Fase 2.3 (CRÍTICO): instance_name é texto livre sem validação de
     // caracteres no servidor — encodeURIComponent fecha o path traversal.
-    res = await fetch(`${evoUrl}/message/sendMedia/${encodeURIComponent(inst.instance_name ?? '')}`, {
+    const fallback = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendMedia/${encodeURIComponent(inst.instance_name ?? '')}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: apiKey },
-      body: JSON.stringify(mediaPayload),
+      body: JSON.stringify(buildMediaPayload(n)),
       signal: AbortSignal.timeout(25_000),
-    })
+    }))
+    res = fallback.res
+    finalNumber = fallback.number
   } else {
-    res = await fetch(`${evoUrl}/message/sendText/${encodeURIComponent(inst.instance_name ?? '')}`, {
+    const fallback = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendText/${encodeURIComponent(inst.instance_name ?? '')}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         apikey: apiKey,
       },
       body: JSON.stringify({
-        number, text: message,
+        number: n, text: message,
         delay: composingDelayMs(message), linkPreview: true,
         ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
       }),
       signal: AbortSignal.timeout(15_000),
-    })
+    }))
+    res = fallback.res
+    finalNumber = fallback.number
   }
 
   if (!res.ok) {
@@ -954,7 +963,7 @@ async function actionSendWhatsApp(
       channel: 'whatsapp',
       sendType: 'trigger_action',
       orgId: trigger.org_id,
-      recipient: number,
+      recipient: finalNumber,
       status: 'failed',
       errorMessage: `Evolution API error: ${res.status}`,
       metadata: { trigger_id: trigger.id, trigger_name: trigger.name },
@@ -966,7 +975,7 @@ async function actionSendWhatsApp(
     channel: 'whatsapp',
     sendType: 'trigger_action',
     orgId: trigger.org_id,
-    recipient: number,
+    recipient: finalNumber,
     status: 'sent',
     metadata: { trigger_id: trigger.id, trigger_name: trigger.name },
   })
