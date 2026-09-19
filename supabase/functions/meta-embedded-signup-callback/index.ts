@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { logError } from '../_shared/log-error.ts'
+import { phoneFingerprint } from '../_shared/wa-duplicate-phone.ts'
 
 // Edge Function do Embedded Signup (WhatsApp API Oficial, Fase 1) -- recebe
 // o `code` do FB.login() + phone_number_id/waba_id do postMessage
@@ -176,6 +177,22 @@ Deno.serve(async (req) => {
     ? tokenJson.expires_in * 1000
     : 60 * 24 * 60 * 60 * 1000
 
+  // Buscar dados de exibição pra mostrar na UI (mesmo se falhar, seguimos --
+  // não é crítico pro fluxo de conexão em si).
+  let displayJson: { display_phone_number?: string; quality_rating?: string } = {}
+  try {
+    const displayRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}?fields=display_phone_number,quality_rating`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (displayRes.ok) {
+      displayJson = await displayRes.json() as { display_phone_number?: string; quality_rating?: string }
+    }
+  } catch (e) {
+    await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'fetch_display_info' }, severity: 'warning' })
+    console.error('[meta-embedded-signup-callback] erro de rede ao buscar dados de exibição (não-crítico):', e instanceof Error ? e.message : String(e))
+  }
+
   // Checar conflito de phone_number_id ANTES de qualquer chamada de escrita
   // na Meta -- índice único parcial da migration 515 garante isso no banco,
   // mas checar aqui devolve um 409 com mensagem clara em vez do erro de
@@ -193,6 +210,32 @@ Deno.serve(async (req) => {
     })
   }
   const isReconnect = !!existing
+
+  // Bloqueio de instancia duplicada entre provedores: um numero fisico so
+  // pode estar ativo num produto WhatsApp por vez (Evolution/WhatsApp Web
+  // OU API oficial da Meta, nunca os dois). Checagem GLOBAL (sem filtro de
+  // org), mesmo escopo ja usado pra Evolution-vs-Evolution desde 2026-07-30
+  // (_shared/wa-duplicate-phone.ts) -- aqui e o caminho simetrico pro lado
+  // Meta, que descobre o numero ANTES de qualquer acao irreversivel
+  // (/register), entao so rejeita, sem precisar desfazer nada.
+  if (displayJson.display_phone_number) {
+    const targetFp = phoneFingerprint(displayJson.display_phone_number)
+    if (targetFp) {
+      const { data: candidates } = await supabase
+        .from('whatsapp_instances')
+        .select('id, instance_name, phone_number, display_phone_number')
+        .eq('status', 'connected')
+        .limit(5000)
+      const dup = (candidates ?? []).find((c: { id: string; phone_number: string | null; display_phone_number: string | null }) =>
+        c.id !== existing?.id && phoneFingerprint(c.phone_number ?? c.display_phone_number ?? '') === targetFp,
+      )
+      if (dup) {
+        return new Response(JSON.stringify({
+          error: `O número ${displayJson.display_phone_number} já está conectado via WhatsApp Web nesta plataforma. Desconecte-o primeiro (em Conexões) ou use outro número.`,
+        }), { status: 409, headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+    }
+  }
 
   // Registrar o número com PIN gerado -- formato do body confirmado via
   // busca web (2026-09-18) contra a doc real de "Registering phone numbers":
@@ -252,22 +295,6 @@ Deno.serve(async (req) => {
   } catch (e) {
     await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'subscribe_webhook' }, severity: 'warning' })
     console.error('[meta-embedded-signup-callback] erro de rede ao assinar webhook da WABA (não-crítico):', e instanceof Error ? e.message : String(e))
-  }
-
-  // Buscar dados de exibição pra mostrar na UI (mesmo se falhar, seguimos --
-  // não é crítico pro fluxo de conexão em si).
-  let displayJson: { display_phone_number?: string; quality_rating?: string } = {}
-  try {
-    const displayRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}?fields=display_phone_number,quality_rating`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(15_000),
-    })
-    if (displayRes.ok) {
-      displayJson = await displayRes.json() as { display_phone_number?: string; quality_rating?: string }
-    }
-  } catch (e) {
-    await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'fetch_display_info' }, severity: 'warning' })
-    console.error('[meta-embedded-signup-callback] erro de rede ao buscar dados de exibição (não-crítico):', e instanceof Error ? e.message : String(e))
   }
 
   const instanceRow = {
