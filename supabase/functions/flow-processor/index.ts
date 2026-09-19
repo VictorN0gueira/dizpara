@@ -11,6 +11,8 @@ import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
+import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
+import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -928,6 +930,9 @@ async function executeActionNode(
       const target = payload.target === 'group' ? 'group' : 'lead'
       const groupJid = String(payload.group_jid ?? '').trim()
       const hasDestination = target === 'group' ? !!groupJid : !!lead.phone
+      const mentionsEveryOne = target === 'group' && payload.mention_all === true
+      const mediaUrl = String(payload.media_url ?? '').trim()
+      const mediaType = String(payload.media_type ?? '') as 'image' | 'video' | 'document' | ''
 
       // Guards de opt-out/pausa/descarte só fazem sentido pra destino lead — mesmo
       // precedente já usado em campanhas e trigger-processor. pode_contatar() é a
@@ -956,7 +961,7 @@ async function executeActionNode(
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
           .from('whatsapp_instances')
-          .select('instance_name, evolution_url, status, connected_at, risk_profile')
+          .select('instance_name, evolution_url, status, connected_at, risk_profile, provider, phone_number_id')
           .eq('id', instanceId)
           .eq('org_id', orgId)
           .single()
@@ -970,10 +975,50 @@ async function executeActionNode(
           return
         }
         // Fase 23.3: mesmo aquecimento/freio de saúde/piso de madrugada que
-        // uma campanha já respeita no mesmo chip.
-        const guardResult = await checkWhatsAppSendGuard(supabase, { id: instanceId, connected_at: instance.connected_at, risk_profile: instance.risk_profile }, orgId)
+        // uma campanha já respeita no mesmo chip -- pulado inteiramente pra
+        // provider='meta_official' (ver _shared/whatsapp-send-guard.ts).
+        const guardResult = await checkWhatsAppSendGuard(supabase, { id: instanceId, connected_at: instance.connected_at, risk_profile: instance.risk_profile, provider: instance.provider }, orgId)
         if (guardResult.blocked) {
           nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: `bloqueado por anti-ban (${guardResult.reason})` } })
+          return
+        }
+
+        // WhatsApp API Oficial (Fase 2): grupos nunca existiram na plataforma
+        // da Meta -- bloqueia ANTES de qualquer chamada de rede, nunca cai no
+        // caminho Evolution abaixo.
+        if (instance.provider === 'meta_official') {
+          if (target === 'group') {
+            nodesLog.push({ node_id: node.id, type: 'action', status: 'error', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'API oficial não suporta envio para grupos' } })
+            throw new Error('API oficial do WhatsApp não suporta envio para grupos')
+          }
+          const number = lead.phone!.replace(/\D/g, '')
+          if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
+            try {
+              const result = await sendViaMetaOfficial(supabase, {
+                instanceId,
+                phoneNumberId: instance.phone_number_id ?? '',
+                to: number,
+                text: message,
+                mediaUrl: mediaUrl || undefined,
+                mediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+              })
+              if (!result.ok) {
+                const kind = classifyMetaError(result.rawError ?? '')
+                throw new Error(`Meta API error: ${result.status} (${kind})`)
+              }
+              await logTransactionalSend(supabase, {
+                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',
+                metadata: { flow_id: flowId, node_id: node.id, wa_message_id: result.waMessageId },
+              })
+            } catch (sendErr) {
+              await logTransactionalSend(supabase, {
+                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'failed',
+                errorMessage: sendErr instanceof Error ? sendErr.message : String(sendErr),
+                metadata: { flow_id: flowId, node_id: node.id },
+              })
+              throw sendErr
+            }
+          }
           return
         }
 
@@ -997,10 +1042,6 @@ async function executeActionNode(
 
         const { data: vaultKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instanceId })
         const apiKey = (vaultKey as string | null) || EVO_KEY
-
-        const mentionsEveryOne = target === 'group' && payload.mention_all === true
-        const mediaUrl = String(payload.media_url ?? '').trim()
-        const mediaType = String(payload.media_type ?? '') as 'image' | 'video' | 'document' | ''
 
         if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
           try {
