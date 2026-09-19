@@ -28,6 +28,32 @@ export function extractPhoneNumber(match: Record<string, unknown> | undefined): 
   return digits || null
 }
 
+// Reduz qualquer numero (Evolution, digitos crus tipo "5581987348633", ou
+// Meta, formatado tipo "+55 81 98734-8633") a uma chave comparavel: DDD +
+// ultimos 8 digitos, ignorando o 9º digito opcional. Duas representações do
+// MESMO numero real (com/sem 9, com/sem simbolos de formatacao) sempre
+// produzem a mesma fingerprint -- é isso que permite comparar uma coluna
+// Evolution (phone_number) contra uma coluna Meta (display_phone_number).
+export function phoneFingerprint(raw: string): string | null {
+  const digits = (raw || '').replace(/\D/g, '')
+  // Precisa de pelo menos DDD (2) + 8 digitos = 10; no maximo DDI(2)+DDD(2)+9(1)+8 = 13
+  if (digits.length < 10 || digits.length > 13) return null
+  const last8 = digits.slice(-8)
+  const prefix = digits.slice(0, digits.length - 8)
+  // O 9º dígito (quando presente) é sempre o ÚLTIMO caractere do prefixo
+  // (logo antes do início do número local de 8 dígitos) -- nunca faz parte
+  // do DDI nem do DDD. As 4 combinações possíveis (DDI×9º dígito) resultam
+  // em tamanhos totais 10/11/12/13, e o total é ÍMPAR sse o 9º dígito está
+  // presente (11 = DDD+9+8, 13 = DDI+DDD+9+8) -- isso permite descartá-lo
+  // sem ambiguidade antes de pegar os 2 dígitos do DDD, que de outra forma
+  // ficaria deslocado em 1 posição quando o 9 está presente.
+  const has9thDigit = digits.length % 2 !== 0
+  const dddSource = has9thDigit ? prefix.slice(0, -1) : prefix
+  const ddd = dddSource.slice(-2)
+  if (ddd.length !== 2) return null
+  return `${ddd}${last8}`
+}
+
 async function fetchPhoneNumber(evoUrl: string, evoKey: string, instanceName: string): Promise<string | null> {
   try {
     const res = await fetch(
@@ -65,19 +91,23 @@ export async function blockIfDuplicatePhone(
   supabase: SupabaseLike,
   evoUrl: string,
   evoKey: string,
-  p: { instanceId: string; instanceName: string; orgId: string },
+  p: { instanceId: string; instanceName: string; orgId: string; knownPhoneNumber?: string | null },
 ): Promise<DuplicatePhoneResult> {
-  const phoneNumber = await fetchPhoneNumber(evoUrl, evoKey, p.instanceName)
+  const phoneNumber = p.knownPhoneNumber ?? await fetchPhoneNumber(evoUrl, evoKey, p.instanceName)
   if (!phoneNumber) return { isDuplicate: false, phoneNumber: null }
 
-  const { data: duplicate } = await supabase
+  const targetFp = phoneFingerprint(phoneNumber)
+  if (!targetFp) return { isDuplicate: false, phoneNumber }
+
+  const { data: candidates } = await supabase
     .from('whatsapp_instances')
-    .select('id, instance_name')
-    .eq('phone_number', phoneNumber)
+    .select('id, instance_name, phone_number, display_phone_number')
     .eq('status', 'connected')
     .neq('id', p.instanceId)
-    .maybeSingle()
 
+  const duplicate = (candidates ?? []).find((c: { phone_number: string | null; display_phone_number: string | null }) =>
+    phoneFingerprint(c.phone_number ?? c.display_phone_number ?? '') === targetFp,
+  )
   if (!duplicate) return { isDuplicate: false, phoneNumber }
 
   await fetch(`${evoUrl}/instance/logout/${encodeURIComponent(p.instanceName)}`, {
