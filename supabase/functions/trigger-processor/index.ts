@@ -11,6 +11,8 @@ import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { buildAiNoteEntry } from '../_shared/ai-notes.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
+import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
+import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -778,7 +780,7 @@ async function actionSendWhatsApp(
 
   const { data: instance } = await supabase
     .from('whatsapp_instances')
-    .select('id, evolution_url, instance_name, status, connected_at, risk_profile')
+    .select('id, evolution_url, instance_name, status, connected_at, risk_profile, provider, phone_number_id')
     .eq('id', payload.instance_id)
     .eq('org_id', trigger.org_id)
     .single()
@@ -787,6 +789,7 @@ async function actionSendWhatsApp(
   const inst = instance as {
     id: string; evolution_url: string | null; instance_name: string | null; status: string | null
     connected_at: string | null; risk_profile: string | null
+    provider: string | null; phone_number_id: string | null
   }
   // Fase 23 (tabela de proteções): send-whatsapp aborta se o chip não estiver
   // 'connected'; trigger-processor martelava a Evolution mesmo com o chip caído.
@@ -795,11 +798,50 @@ async function actionSendWhatsApp(
     return
   }
   // Fase 23.3: mesmo aquecimento/freio de saúde/piso de madrugada que uma
-  // campanha já respeita no mesmo chip — antes, um gatilho ignorava as 12
-  // proteções que send-whatsapp acumulou em 3 fases do plano Anti-ban v3.
+  // campanha já respeita no mesmo chip -- pulado inteiramente pra
+  // provider='meta_official' (ver _shared/whatsapp-send-guard.ts).
   const guardResult = await checkWhatsAppSendGuard(supabase, inst, trigger.org_id)
   if (guardResult.blocked) {
     console.warn(`[actionSendWhatsApp] bloqueado por anti-ban (${guardResult.reason}) — instância ${inst.id}`)
+    return
+  }
+
+  // WhatsApp API Oficial (Fase 2): grupos nunca existiram na plataforma da
+  // Meta -- bloqueia ANTES de qualquer chamada de rede, nunca cai no caminho
+  // Evolution abaixo.
+  if (inst.provider === 'meta_official') {
+    if (target === 'group') {
+      console.error(`[actionSendWhatsApp] instância ${inst.id} é da API oficial da Meta — grupos não são suportados`)
+      await logTransactionalSend(supabase, {
+        channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: payload.group_jid ?? null,
+        status: 'failed', errorMessage: 'API oficial não suporta envio para grupos',
+        metadata: { trigger_id: trigger.id, trigger_name: trigger.name },
+      })
+      return
+    }
+    const number = lead.phone!.replace(/\D/g, '')
+    const result = await sendViaMetaOfficial(supabase, {
+      instanceId: inst.id,
+      phoneNumberId: inst.phone_number_id ?? '',
+      to: number,
+      text: message,
+      mediaUrl: payload.media_url,
+      mediaType: payload.media_type || undefined,
+    })
+    if (!result.ok) {
+      const kind = classifyMetaError(result.rawError ?? '')
+      console.error(`[actionSendWhatsApp] Meta API retornou ${result.status} (kind=${kind}):`, result.rawError)
+      await logTransactionalSend(supabase, {
+        channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: number,
+        status: 'failed', errorMessage: `Meta API error: ${result.status}`,
+        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: kind },
+      })
+      throw new Error(`Meta API error: ${result.status}`)
+    }
+    await logTransactionalSend(supabase, {
+      channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: number,
+      status: 'sent', metadata: { trigger_id: trigger.id, trigger_name: trigger.name, wa_message_id: result.waMessageId },
+    })
     return
   }
 
