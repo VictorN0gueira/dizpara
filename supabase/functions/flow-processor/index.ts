@@ -984,11 +984,14 @@ async function executeActionNode(
         }
 
         // WhatsApp API Oficial (Fase 2): grupos nunca existiram na plataforma
-        // da Meta -- bloqueia ANTES de qualquer chamada de rede, nunca cai no
-        // caminho Evolution abaixo.
+        // da Meta -- lanca igual aos outros throws desta funcao (instancia nao
+        // encontrada, grupo Evolution nao encontrado), sem push manual em
+        // nodesLog -- os 2 catches existentes (executeActionNode/traverseGraph)
+        // ja cobrem isso; um push manual aqui duplicava a entrada de erro e
+        // fazia nodesLog.find(status==='error') pegar a entrada errada (sem o
+        // campo `error`), zerando error_msg no registro final do run.
         if (instance.provider === 'meta_official') {
           if (target === 'group') {
-            nodesLog.push({ node_id: node.id, type: 'action', status: 'error', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'API oficial não suporta envio para grupos' } })
             throw new Error('API oficial do WhatsApp não suporta envio para grupos')
           }
           const number = lead.phone!.replace(/\D/g, '')
@@ -1019,82 +1022,87 @@ async function executeActionNode(
               throw sendErr
             }
           }
-          return
-        }
-
-        const instanceName = instance.instance_name ?? instanceId
-        const evoUrl = assertEvoHost(instance.evolution_url || EVOLUTION_API_URL, EVO_URL_HOSTNAME)
-
-        let number: string
-        if (target === 'group') {
-          const { data: group } = await supabase
-            .from('whatsapp_groups')
-            .select('group_jid')
-            .eq('group_jid', groupJid)
-            .eq('org_id', orgId)
-            .eq('instance_id', instanceId)
-            .maybeSingle()
-          if (!group) throw new Error(`Grupo de WhatsApp ${groupJid} não encontrado para este org/instância`)
-          number = groupJid
+          // Sem `return` aqui de proposito -- precisa cair no push
+          // compartilhado de sucesso no fim da funcao, exatamente como o
+          // caminho Evolution no `else` abaixo. Achado real da revisao de
+          // qualidade: o `return` incondicional anterior fazia todo envio
+          // bem-sucedido via API oficial sumir do nodes_log do run em
+          // producao, e zerava a resposta do endpoint de "testar noh" (dry-run).
         } else {
-          number = lead.phone!.replace(/\D/g, '')
-        }
+          const instanceName = instance.instance_name ?? instanceId
+          const evoUrl = assertEvoHost(instance.evolution_url || EVOLUTION_API_URL, EVO_URL_HOSTNAME)
 
-        const { data: vaultKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instanceId })
-        const apiKey = (vaultKey as string | null) || EVO_KEY
+          let number: string
+          if (target === 'group') {
+            const { data: group } = await supabase
+              .from('whatsapp_groups')
+              .select('group_jid')
+              .eq('group_jid', groupJid)
+              .eq('org_id', orgId)
+              .eq('instance_id', instanceId)
+              .maybeSingle()
+            if (!group) throw new Error(`Grupo de WhatsApp ${groupJid} não encontrado para este org/instância`)
+            number = groupJid
+          } else {
+            number = lead.phone!.replace(/\D/g, '')
+          }
 
-        if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
-          try {
-            if (mediaUrl && mediaType) {
-              const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
-              const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
-              const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
-              const mediaPayload: Record<string, unknown> = {
-                number, mediatype: mediaType, media: mediaUrl,
-                delay: composingDelayMs(message),
-              }
-              if (mediaType === 'document') {
-                mediaPayload.fileName = fileName
-                mediaPayload.mimetype = mimetype
-                if (message.trim()) mediaPayload.caption = message
-              } else {
-                mediaPayload.caption = message
-              }
-              if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
-              // Fase 23.2 (ALTO): sem checar res.ok e sem timeout, um chip caído
-              // fazia o nó terminar 'success' com a mensagem nunca enviada, e uma
-              // Evolution pendurada travava o run em 'running' para sempre.
-              const resMedia = await fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
-                body: JSON.stringify(mediaPayload),
-                signal: AbortSignal.timeout(25_000),
-              })
-              if (!resMedia.ok) throw new Error(`Evolution API error: ${resMedia.status}`)
-            } else {
-              const resText = await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
-                body: JSON.stringify({
-                  number, text: message,
+          const { data: vaultKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instanceId })
+          const apiKey = (vaultKey as string | null) || EVO_KEY
+
+          if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
+            try {
+              if (mediaUrl && mediaType) {
+                const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
+                const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
+                const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+                const mediaPayload: Record<string, unknown> = {
+                  number, mediatype: mediaType, media: mediaUrl,
                   delay: composingDelayMs(message),
-                  ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
-                }),
-                signal: AbortSignal.timeout(15_000),
+                }
+                if (mediaType === 'document') {
+                  mediaPayload.fileName = fileName
+                  mediaPayload.mimetype = mimetype
+                  if (message.trim()) mediaPayload.caption = message
+                } else {
+                  mediaPayload.caption = message
+                }
+                if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
+                // Fase 23.2 (ALTO): sem checar res.ok e sem timeout, um chip caído
+                // fazia o nó terminar 'success' com a mensagem nunca enviada, e uma
+                // Evolution pendurada travava o run em 'running' para sempre.
+                const resMedia = await fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
+                  body: JSON.stringify(mediaPayload),
+                  signal: AbortSignal.timeout(25_000),
+                })
+                if (!resMedia.ok) throw new Error(`Evolution API error: ${resMedia.status}`)
+              } else {
+                const resText = await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
+                  body: JSON.stringify({
+                    number, text: message,
+                    delay: composingDelayMs(message),
+                    ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
+                  }),
+                  signal: AbortSignal.timeout(15_000),
+                })
+                if (!resText.ok) throw new Error(`Evolution API error: ${resText.status}`)
+              }
+              await logTransactionalSend(supabase, {
+                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',
+                metadata: { flow_id: flowId, node_id: node.id },
               })
-              if (!resText.ok) throw new Error(`Evolution API error: ${resText.status}`)
+            } catch (sendErr) {
+              await logTransactionalSend(supabase, {
+                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'failed',
+                errorMessage: sendErr instanceof Error ? sendErr.message : String(sendErr),
+                metadata: { flow_id: flowId, node_id: node.id },
+              })
+              throw sendErr
             }
-            await logTransactionalSend(supabase, {
-              channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',
-              metadata: { flow_id: flowId, node_id: node.id },
-            })
-          } catch (sendErr) {
-            await logTransactionalSend(supabase, {
-              channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'failed',
-              errorMessage: sendErr instanceof Error ? sendErr.message : String(sendErr),
-              metadata: { flow_id: flowId, node_id: node.id },
-            })
-            throw sendErr
           }
         }
       }
