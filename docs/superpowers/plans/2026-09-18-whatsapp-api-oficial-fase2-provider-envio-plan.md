@@ -507,6 +507,10 @@ EOF
 )"
 ```
 
+**Achados da revisão de segurança da Task 6 (pós-implementação, fechados em commit separado):**
+1. `provider` não tinha a mesma proteção de coluna que `meta_token_vault_id` ganhou na migration 515 — ver migration 519 (`REVOKE UPDATE (provider) ... FROM authenticated`), aplicação em produção documentada no Step 2 da Task 9.
+2. `whatsapp-send-guard.ts` nunca tinha teste — `supabase/functions/_shared/whatsapp-send-guard.test.ts` criado cobrindo o bypass `meta_official` (retorna cedo sem chamar RPC) e confirmando que `evolution`/`undefined`/`null` caem no fluxo normal.
+
 ---
 
 ### Task 7: Branch `meta_official` em `trigger-processor/index.ts`
@@ -1024,7 +1028,11 @@ EOF
 
 Antes de qualquer ação real em produção, perguntar ao usuário nesta conversa e aguardar confirmação explícita. Não prosseguir por conta própria.
 
-- [ ] **Step 2: Deploy dos arquivos `_shared/` tocados**
+- [ ] **Step 2: Aplicar a migration 519 (achado "Menor" da revisão de segurança da Task 6)**
+
+`supabase/migrations/519_whatsapp_instances_protect_provider_column.sql` — `REVOKE UPDATE (provider) ON public.whatsapp_instances FROM authenticated`. Defesa em profundidade: mesma lógica já aplicada a `meta_token_vault_id` na migration 515, agora também na própria coluna `provider` — sem isso, um admin/owner da própria org poderia em teoria setar `provider='meta_official'` via PATCH direto no PostgREST numa instância Evolution real sua (pior caso analisado: "auto-DoS", a instância fica sem token real e o envio falha — não é abuso do bypass anti-ban da Task 6, porque a Meta ainda rejeitaria qualquer chamada real sem token/phone_number_id válidos). Migration já criada e com SQL revisado, mas **ainda não aplicada em produção** — dry-run obrigatório em transação (`BEGIN;` ... `ROLLBACK;`) via SSH antes do `COMMIT` real, seguindo o runbook padrão do projeto.
+
+- [ ] **Step 3: Deploy dos arquivos `_shared/` tocados**
 
 **Lição da Task 4 da Fase 1 (não repetir o erro)**: o caminho correto no HOST é `/etc/easypanel/projects/dizpara/supabase/code/supabase/code/volumes/functions/`, NUNCA `/home/deno/functions/` direto (esse é só o caminho DENTRO do container, via bind-mount — escrever lá fora do container cria um diretório órfão que o container nunca vê). Fazer backup `.bak_<timestamp>` de cada arquivo já existente antes de sobrescrever (`send-errors.ts`, `retry-policy.ts`, `whatsapp-send-guard.ts`) — os 3 novos em `_shared/whatsapp/` não têm versão anterior, não precisam de backup.
 
@@ -1036,11 +1044,11 @@ Upload via SFTP (paramiko) de:
 - `supabase/functions/_shared/whatsapp/meta-errors.ts` (novo)
 - `supabase/functions/_shared/whatsapp/provider.ts` (novo)
 
-- [ ] **Step 3: Deploy dos 2 Edge Functions modificados**
+- [ ] **Step 4: Deploy dos 2 Edge Functions modificados**
 
 Upload de `supabase/functions/trigger-processor/index.ts` e `supabase/functions/flow-processor/index.ts` (com backup `.bak_<timestamp>` de cada um antes) pro mesmo caminho correto do bind-mount.
 
-- [ ] **Step 4: Restart do container e boot-health-check**
+- [ ] **Step 5: Restart do container e boot-health-check**
 
 ```bash
 docker restart dizpara_supabase-functions-1
@@ -1048,11 +1056,11 @@ docker restart dizpara_supabase-functions-1
 
 Aguardar o container subir (`docker ps --filter name=dizpara_supabase-functions-1 --format "{{.Status}}"` até `Up`), depois confirmar que **nenhuma outra Edge Function quebrou** — `trigger-processor` e `flow-processor` são invocadas internamente (não têm endpoint público testável via curl simples da mesma forma que `meta-embedded-signup-callback`); a confirmação real vem do teste funcional do Step 6. Como sinal rápido, checar os logs do container (`docker logs dizpara_supabase-functions-1 --tail 50`) por qualquer `worker boot error` relacionado a `trigger-processor`/`flow-processor`/`_shared/whatsapp` — deve estar limpo.
 
-- [ ] **Step 5: Teste de regressão Evolution (fazer ANTES do teste novo, pra isolar causa se algo quebrar)**
+- [ ] **Step 6: Teste de regressão Evolution (fazer ANTES do teste novo, pra isolar causa se algo quebrar)**
 
 Disparar um envio real via `trigger-processor` E via `flow-processor` usando uma instância **Evolution** de teste já existente (nunca org de cliente real). Confirmar que o comportamento é idêntico ao de antes desta fase — nenhuma mudança perceptível.
 
-- [ ] **Step 6: Teste funcional real com a instância `meta_official`**
+- [ ] **Step 7: Teste funcional real com a instância `meta_official`**
 
 Usando o número de teste grátis da Meta (mesmo usado na verificação da Fase 1 — `phone_number_id`/`waba_id`/token em `Acessos/Meta.md`) e a org de teste "DizPara Admin" (`1ebf2337-4e4e-4180-839b-3da2a7218f77`):
 
@@ -1063,7 +1071,7 @@ Usando o número de teste grátis da Meta (mesmo usado na verificação da Fase 
 5. Forçar pelo menos 1 erro real pra validar a classificação: enviar pra um número FORA da lista de destinatários verificados do número de teste (a Meta deve rejeitar) e confirmar que `transactional_send_log` grava `status='failed'` com uma mensagem de erro clara (não um JSON cru sem tratamento).
 6. **Limpar os dados de teste** ao final: apagar a automação/fluxo de teste e a instância `meta_official` de teste inserida no passo 1 (`DELETE FROM whatsapp_instances WHERE id = '<id-de-teste>'`) — não deixar lixo de teste na org "DizPara Admin".
 
-- [ ] **Step 7: Marcar o plano como concluído**
+- [ ] **Step 8: Marcar o plano como concluído**
 
 ```bash
 git add docs/superpowers/plans/2026-09-18-whatsapp-api-oficial-fase2-provider-envio-plan.md
