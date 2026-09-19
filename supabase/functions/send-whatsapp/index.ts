@@ -19,6 +19,7 @@ import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
 import { buildFallbackText } from '../_shared/interactive-fallback.ts'
 import { isPublicHttpUrl, extractWaMessageId } from '../_shared/evolution.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
+import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 import { logError } from '../_shared/log-error.ts'
 import type { InteractiveMessage } from '../_shared/interactive-types.ts'
 
@@ -1469,26 +1470,30 @@ Deno.serve(async (req) => {
             )
             const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
             const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
-            const payload: Record<string, unknown> = {
-              number: phone, mediatype: mediaType, media: mediaUrl,
-              delay: composingDelayMs(body, personaInst.typingMsPerChar),
+            const buildPayload = (n: string): Record<string, unknown> => {
+              const p: Record<string, unknown> = {
+                number: n, mediatype: mediaType, media: mediaUrl,
+                delay: composingDelayMs(body, personaInst.typingMsPerChar),
+              }
+              if (mediaType === 'document') {
+                p.fileName = fileName
+                p.mimetype = mimetype
+                if (body.trim()) p.caption = truncateCaption(body)
+              } else {
+                p.caption = truncateCaption(body)
+              }
+              if (shouldMentionAllMulti) p.mentionsEveryOne = true
+              return p
             }
-            if (mediaType === 'document') {
-              payload.fileName = fileName
-              payload.mimetype = mimetype
-              if (body.trim()) payload.caption = truncateCaption(body)
-            } else {
-              payload.caption = truncateCaption(body)
-            }
-            if (shouldMentionAllMulti) payload.mentionsEveryOne = true
-            const res = await fetch(`${EVO_URL}/message/sendMedia/${encodeURIComponent(instName)}`, {
+            const fallback = await sendEvolutionWithDigitFallback(phone, (n) => fetch(`${EVO_URL}/message/sendMedia/${encodeURIComponent(instName)}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
-              body: JSON.stringify(payload),
+              body: JSON.stringify(buildPayload(n)),
               signal: AbortSignal.timeout(25_000),
-            })
-            if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
-            waMessageIdMulti = extractWaMessageId(await res.json().catch(() => null))
+            }))
+            if (!fallback.res.ok) throw Object.assign(new Error(await fallback.res.text()), { status: fallback.res.status })
+            phone = fallback.number
+            waMessageIdMulti = extractWaMessageId(await fallback.res.json().catch(() => null))
           } else if (attemptInteractiveMulti) {
             const interpolatedMulti = interpolateInteractive(campaignInteractive!, isGroupMulti ? null : lead, isGroupMulti, now)
             const deliverResultMulti = await deliverInteractive(
@@ -1526,18 +1531,19 @@ Deno.serve(async (req) => {
             const textToSendMulti = (campaignInteractive && isGroupMulti)
               ? buildFallbackText(body, interpolateInteractive(campaignInteractive, null, true, now))
               : body
-            const res = await fetch(`${EVO_URL}/message/sendText/${encodeURIComponent(instName)}`, {
+            const fallback = await sendEvolutionWithDigitFallback(phone, (n) => fetch(`${EVO_URL}/message/sendText/${encodeURIComponent(instName)}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
               body: JSON.stringify({
-                number: phone, text: textToSendMulti,
+                number: n, text: textToSendMulti,
                 delay: composingDelayMs(body, personaInst.typingMsPerChar), linkPreview: true,
                 ...(shouldMentionAllMulti ? { mentionsEveryOne: true } : {}),
               }),
               signal: AbortSignal.timeout(20_000),
-            })
-            if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
-            waMessageIdMulti = extractWaMessageId(await res.json().catch(() => null))
+            }))
+            if (!fallback.res.ok) throw Object.assign(new Error(await fallback.res.text()), { status: fallback.res.status })
+            phone = fallback.number
+            waMessageIdMulti = extractWaMessageId(await fallback.res.json().catch(() => null))
             if (campaignInteractive && isGroupMulti) {
               interactiveKindSent = campaignInteractive.kind
               interactiveDegradedFlag = true
@@ -2337,32 +2343,36 @@ Deno.serve(async (req) => {
         const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
         const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
 
-        const payload: Record<string, unknown> = {
-          number: phone,
-          mediatype: mediaType,
-          media: mediaUrl,
-          // "digitando..." proporcional à legenda antes de enviar a mídia
-          delay: composingDelayMs(body, personaLegacy?.typingMsPerChar),
+        const buildPayload = (n: string): Record<string, unknown> => {
+          const p: Record<string, unknown> = {
+            number: n,
+            mediatype: mediaType,
+            media: mediaUrl,
+            // "digitando..." proporcional à legenda antes de enviar a mídia
+            delay: composingDelayMs(body, personaLegacy?.typingMsPerChar),
+          }
+          if (mediaType === 'document') {
+            p.fileName = fileName
+            p.mimetype = mimetype
+            if (body.trim()) p.caption = truncateCaption(body)
+          } else {
+            p.caption = truncateCaption(body)
+          }
+          if (shouldMentionAllLegacy) p.mentionsEveryOne = true
+          return p
         }
-        if (mediaType === 'document') {
-          payload.fileName = fileName
-          payload.mimetype = mimetype
-          if (body.trim()) payload.caption = truncateCaption(body)
-        } else {
-          payload.caption = truncateCaption(body)
-        }
-        if (shouldMentionAllLegacy) payload.mentionsEveryOne = true
 
-        const res = await fetch(`${EVO_URL}/message/sendMedia/${encodeURIComponent(instanceName)}`, {
+        const fallback = await sendEvolutionWithDigitFallback(phone, (n) => fetch(`${EVO_URL}/message/sendMedia/${encodeURIComponent(instanceName)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(buildPayload(n)),
           // 25s: a Evolution segura a resposta durante o delay de "digitando" (até 8s)
           // + tempo de baixar/processar a mídia.
           signal: AbortSignal.timeout(25_000),
-        })
-        if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
-        waMessageIdLegacy = extractWaMessageId(await res.json().catch(() => null))
+        }))
+        if (!fallback.res.ok) throw Object.assign(new Error(await fallback.res.text()), { status: fallback.res.status })
+        phone = fallback.number
+        waMessageIdLegacy = extractWaMessageId(await fallback.res.json().catch(() => null))
       } else if (attemptInteractiveLegacy) {
         const interpolatedLegacy = interpolateInteractive(campaignInteractive!, isGroupLegacy ? null : lead, isGroupLegacy, now)
         const deliverResultLegacy = await deliverInteractive(
@@ -2397,11 +2407,11 @@ Deno.serve(async (req) => {
         const textToSendLegacy = (campaignInteractive && isGroupLegacy)
           ? buildFallbackText(body, interpolateInteractive(campaignInteractive, null, true, now))
           : body
-        const res = await fetch(`${EVO_URL}/message/sendText/${encodeURIComponent(instanceName)}`, {
+        const fallback = await sendEvolutionWithDigitFallback(phone, (n) => fetch(`${EVO_URL}/message/sendText/${encodeURIComponent(instanceName)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
           body: JSON.stringify({
-            number: phone,
+            number: n,
             text: textToSendLegacy,
             // "digitando..." proporcional ao tamanho do texto antes de enviar
             delay: composingDelayMs(body, personaLegacy?.typingMsPerChar),
@@ -2410,9 +2420,10 @@ Deno.serve(async (req) => {
           }),
           // 20s: a Evolution segura a resposta durante o delay de "digitando" (até 8s)
           signal: AbortSignal.timeout(20_000),
-        })
-        if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
-        waMessageIdLegacy = extractWaMessageId(await res.json().catch(() => null))
+        }))
+        if (!fallback.res.ok) throw Object.assign(new Error(await fallback.res.text()), { status: fallback.res.status })
+        phone = fallback.number
+        waMessageIdLegacy = extractWaMessageId(await fallback.res.json().catch(() => null))
         if (campaignInteractive && isGroupLegacy) {
           interactiveKindSentLegacy = campaignInteractive.kind
           interactiveDegradedFlagLegacy = true
