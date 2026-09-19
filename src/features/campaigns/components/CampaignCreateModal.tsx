@@ -4036,7 +4036,7 @@ export function CampaignCreateModal({
                           <button
                             type="button"
                             onClick={() => setRandomInterval(v => !v)}
-                            className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 ${randomInterval ? 'bg-brand-blue' : 'bg-muted-foreground/20'}`}
+                            className={`w-10 min-w-10 flex-shrink-0 h-5.5 rounded-full transition-all flex items-center px-0.5 ${randomInterval ? 'bg-brand-blue' : 'bg-muted-foreground/20'}`}
                             style={{ height: 22 }}
                           >
                             <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${randomInterval ? 'translate-x-4' : 'translate-x-0'}`} />
@@ -4056,7 +4056,7 @@ export function CampaignCreateModal({
                             <button
                               type="button"
                               onClick={() => setSendOptOutFooter(v => !v)}
-                              className={`w-10 h-5.5 rounded-full transition-all flex items-center px-0.5 ${sendOptOutFooter ? 'bg-brand-cyan' : 'bg-muted-foreground/20'}`}
+                              className={`w-10 min-w-10 flex-shrink-0 h-5.5 rounded-full transition-all flex items-center px-0.5 ${sendOptOutFooter ? 'bg-brand-cyan' : 'bg-muted-foreground/20'}`}
                               style={{ height: 22 }}
                             >
                               <div className={`w-4 h-4 rounded-full bg-background shadow-sm transition-transform ${sendOptOutFooter ? 'translate-x-4' : 'translate-x-0'}`} />
