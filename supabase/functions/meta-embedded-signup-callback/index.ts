@@ -218,6 +218,21 @@ Deno.serve(async (req) => {
   // (_shared/wa-duplicate-phone.ts) -- aqui e o caminho simetrico pro lado
   // Meta, que descobre o numero ANTES de qualquer acao irreversivel
   // (/register), entao so rejeita, sem precisar desfazer nada.
+  //
+  // Diferenca importante em relacao ao check de phone_number_id logo acima:
+  // aquele tem backstop real no banco (indice unico parcial da migration 515,
+  // tratado via erro 23505 mais abaixo). Este check de fingerprint NAO tem
+  // equivalente -- nao existe (nem seria trivial existir) uma constraint
+  // unica cruzando phone_number/display_phone_number normalizados por
+  // fingerprint. Duas conexoes concorrentes do MESMO numero fisico (Evolution
+  // e Meta quase ao mesmo tempo) tem uma janela teorica de alguns segundos
+  // (inclui 2 chamadas de rede a Meta -- /register e subscribed_apps -- antes
+  // do INSERT/UPDATE final) onde ambas passariam por este SELECT antes de
+  // qualquer uma commitar. Risco aceito: exige que o atacante ja controle
+  // fisicamente o numero em ambos os provedores (nao e escalonamento de
+  // privilegio nem vazamento cross-tenant), pior caso e inconsistencia
+  // operacional (2 linhas 'connected' pro mesmo numero), nao comprometimento
+  // de dado de outra org.
   if (displayJson.display_phone_number) {
     const targetFp = phoneFingerprint(displayJson.display_phone_number)
     if (targetFp) {
