@@ -23,6 +23,8 @@ import {
   Eye,
   EyeSlash,
   PencilSimple,
+  Check,
+  X,
 } from '@phosphor-icons/react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -30,6 +32,7 @@ import { z } from 'zod'
 import { supabase } from '@/shared/lib/supabase'
 import { useOrg } from '@/app/providers/OrgContext'
 import { invalidateWhatsappInstances } from '@/shared/lib/invalidate'
+import { getWaInstanceDisplayName } from '@/shared/lib/wa-instance-display'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
@@ -894,6 +897,8 @@ function WhatsAppSection() {
   const [qrState, setQrState] = useState<QrState | null>(null)
   const [connectingId, setConnectingId] = useState<string | null>(null)
   const [webhookRegisteringId, setWebhookRegisteringId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
   // Fase 1 da API oficial do WhatsApp (Task 3) -- botão de teste mínimo,
   // ver comentário de loadMetaSdk() acima.
   const [metaConnecting, setMetaConnecting] = useState(false)
@@ -1007,7 +1012,8 @@ function WhatsAppSection() {
     reconciledRef.current = true
     localStorage.setItem(reconcileKey, String(Date.now()))
     const candidates = instances.filter(i =>
-      i.status === 'connected' || i.status === 'qr_pending' || i.status === 'disconnected'
+      i.provider === 'evolution' &&
+      (i.status === 'connected' || i.status === 'qr_pending' || i.status === 'disconnected')
     )
     if (candidates.length === 0) return
     ;(async () => {
@@ -1034,7 +1040,11 @@ function WhatsAppSection() {
     resolver: zodResolver(waSchema),
   })
 
-  async function callManage(action: 'delete' | 'logout' | 'restart' | 'connectionState', instance_id: string) {
+  async function callManage(
+    action: 'delete' | 'logout' | 'restart' | 'connectionState' | 'rename',
+    instance_id: string,
+    extra?: Record<string, unknown>,
+  ) {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) throw new Error('Sessão expirada')
     const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/manage-whatsapp-instance`, {
@@ -1044,7 +1054,7 @@ function WhatsAppSection() {
         'Authorization': `Bearer ${session.access_token}`,
         'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
       },
-      body: JSON.stringify({ action, instance_id }),
+      body: JSON.stringify({ action, instance_id, ...extra }),
     })
     const json = await res.json()
     if (!res.ok) throw new Error(json.error ?? `Erro ${res.status}`)
@@ -1091,6 +1101,17 @@ function WhatsAppSection() {
       }
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao reiniciar'),
+  })
+
+  // Apelido puramente visual (migration 520) -- nunca chama Evolution/Meta,
+  // por isso funciona igual pros dois provedores.
+  const renameMutation = useMutation({
+    mutationFn: (p: { id: string; display_name: string }) => callManage('rename', p.id, { display_name: p.display_name }),
+    onSuccess: () => {
+      invalidateWhatsappInstances(qc)
+      setRenamingId(null)
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : 'Erro ao renomear'),
   })
 
   async function callEdge(fn: string, body: Record<string, unknown>) {
@@ -1566,13 +1587,62 @@ function WhatsAppSection() {
               </div>
 
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold">{inst.instance_name}</p>
+                {renamingId === inst.id ? (
+                  <div className="flex items-center gap-1">
+                    <input
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') renameMutation.mutate({ id: inst.id, display_name: renameValue })
+                        if (e.key === 'Escape') setRenamingId(null)
+                      }}
+                      maxLength={60}
+                      className="text-sm font-semibold bg-transparent border-b border-brand-blue outline-none w-full"
+                      placeholder={inst.instance_name}
+                    />
+                    <button
+                      onClick={() => renameMutation.mutate({ id: inst.id, display_name: renameValue })}
+                      disabled={renameMutation.isPending}
+                      className="text-green-600 hover:text-green-700 flex-shrink-0"
+                      aria-label="Salvar nome"
+                    >
+                      <Check size={16} weight="bold" />
+                    </button>
+                    <button
+                      onClick={() => setRenamingId(null)}
+                      className="text-muted-foreground hover:text-destructive flex-shrink-0"
+                      aria-label="Cancelar"
+                    >
+                      <X size={16} weight="bold" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 group/name">
+                    <p className="text-sm font-semibold truncate" title={inst.instance_name}>
+                      {getWaInstanceDisplayName(inst)}
+                    </p>
+                    <button
+                      onClick={() => {
+                        setRenamingId(inst.id)
+                        setRenameValue(inst.display_name ?? '')
+                      }}
+                      className="text-muted-foreground hover:text-brand-blue opacity-0 group-hover/name:opacity-100 transition-opacity flex-shrink-0"
+                      title="Renomear (apenas nesta tela — não altera a instância técnica)"
+                      aria-label="Renomear conexão"
+                    >
+                      <PencilSimple size={12} />
+                    </button>
+                  </div>
+                )}
                 <p className="text-xs text-muted-foreground truncate">
-                  {inst.phone_number
-                    ? `+${inst.phone_number}`
-                    : inst.connected_at
-                      ? `Conectado em ${new Date(inst.connected_at).toLocaleDateString('pt-BR')}`
-                      : 'Não conectado'
+                  {inst.provider === 'meta_official'
+                    ? (inst.display_phone_number ? `+${inst.display_phone_number}` : 'API oficial da Meta')
+                    : inst.phone_number
+                      ? `+${inst.phone_number}`
+                      : inst.connected_at
+                        ? `Conectado em ${new Date(inst.connected_at).toLocaleDateString('pt-BR')}`
+                        : 'Não conectado'
                   }
                 </p>
               </div>
@@ -1582,19 +1652,20 @@ function WhatsAppSection() {
                 {sc.label}
               </span>
 
-              {/* Badge de saúde — clique abre o painel completo (Fase 8) */}
-              {inst.status === 'connected' && (
+              {/* Badge de saúde — clique abre o painel completo (Fase 8) — só Evolution, o anti-ban não se aplica à API oficial da Meta */}
+              {inst.status === 'connected' && inst.provider === 'evolution' && (
                 <InstanceHealthBadge
                   instanceId={inst.id}
-                  instanceName={inst.instance_name}
+                  instanceName={getWaInstanceDisplayName(inst)}
                   riskProfile={inst.risk_profile}
                   throttleReason={inst.throttle_reason}
                   throttleUntil={inst.throttle_until}
                 />
               )}
 
-              {/* Badge de webhook — sempre visível para instâncias conectadas */}
-              {inst.status === 'connected' && (
+              {/* Badge de webhook — conceito exclusivo da Evolution (webhook de automações internas);
+                  a API oficial da Meta usa assinatura de webhook da Graph API, ainda não construída aqui. */}
+              {inst.status === 'connected' && inst.provider === 'evolution' && (
                 webhookRegisteringId === inst.id ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border text-brand-blue bg-brand-blue/5 border-brand-blue/20">
                     <CircleNotch size={11} className="animate-spin" />
@@ -1620,14 +1691,14 @@ function WhatsAppSection() {
               {/* Botões por estado — visíveis ao hover */}
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
 
-                {/* Desconectar (logout) — apenas quando conectado */}
-                {inst.status === 'connected' && (
+                {/* Desconectar (logout) — apenas Evolution (chama a REST API da Evolution, não existe pra Meta) */}
+                {inst.status === 'connected' && inst.provider === 'evolution' && (
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-7 text-xs gap-1"
                     onClick={() => confirm({
-                      title: `Desconectar "${inst.instance_name}"?`,
+                      title: `Desconectar "${getWaInstanceDisplayName(inst)}"?`,
                       description: 'O número será deslogado do WhatsApp. Você poderá reconectar depois via QR Code.',
                       confirmLabel: 'Desconectar',
                       onConfirm: () => logoutMutation.mutate(inst.id),
@@ -1640,8 +1711,8 @@ function WhatsAppSection() {
                   </Button>
                 )}
 
-                {/* Re-registrar webhook — apenas conectado com webhook ativo */}
-                {inst.status === 'connected' && inst.webhook_registered && (
+                {/* Re-registrar webhook — apenas Evolution */}
+                {inst.status === 'connected' && inst.provider === 'evolution' && inst.webhook_registered && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -1655,8 +1726,8 @@ function WhatsAppSection() {
                   </Button>
                 )}
 
-                {/* Reconectar via QR — apenas quando desconectado ou com erro */}
-                {(inst.status === 'disconnected' || inst.status === 'error') && (
+                {/* Reconectar via QR — apenas Evolution (Meta não reconecta por QR) */}
+                {inst.provider === 'evolution' && (inst.status === 'disconnected' || inst.status === 'error') && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -1669,8 +1740,8 @@ function WhatsAppSection() {
                   </Button>
                 )}
 
-                {/* Reiniciar — não disponível quando aguardando QR */}
-                {inst.status !== 'qr_pending' && (
+                {/* Reiniciar — apenas Evolution (chama /instance/restart, não existe pra Meta) */}
+                {inst.provider === 'evolution' && inst.status !== 'qr_pending' && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -1692,9 +1763,9 @@ function WhatsAppSection() {
                   variant="ghost"
                   size="sm"
                   className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                  aria-label={`Remover instância ${inst.instance_name}`}
+                  aria-label={`Remover instância ${getWaInstanceDisplayName(inst)}`}
                   onClick={() => confirm({
-                    title: `Remover "${inst.instance_name}"?`,
+                    title: `Remover "${getWaInstanceDisplayName(inst)}"?`,
                     description: 'O número será desconectado e removido permanentemente. Esta ação não pode ser desfeita.',
                     confirmLabel: 'Remover',
                     onConfirm: () => deleteMutation.mutate(inst.id),

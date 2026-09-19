@@ -75,6 +75,7 @@ import { RecurrenceQuotaForecast } from './RecurrenceQuotaForecast'
 import { AudienceContractBanner } from './AudienceContractBanner'
 import { defaultsFromAnchor, type RecurrenceRule } from '@/shared/lib/recurrence'
 import { isUnrestricted } from '@/shared/lib/riskProfile'
+import { getWaInstanceDisplayName } from '@/shared/lib/wa-instance-display'
 import { fetchLeadsContactedToday } from '@/shared/lib/leadsContactedToday'
 import { switchKind, type InteractiveStash } from '@/shared/lib/interactive/migrate'
 import { normalizeForPersist, parseStoredInteractive } from '@/shared/lib/interactive/normalize'
@@ -2347,8 +2348,8 @@ export function CampaignCreateModal({
                                   placeholder="Selecione uma instância..."
                                   options={(whatsappInstances ?? []).map(inst => ({
                                     value: inst.id,
-                                    label: inst.instance_name,
-                                    sublabel: inst.phone_number ?? undefined,
+                                    label: getWaInstanceDisplayName(inst),
+                                    sublabel: (inst.provider === 'meta_official' ? inst.display_phone_number : inst.phone_number) ?? undefined,
                                   }))}
                                 />
                               ) : (
@@ -2685,15 +2686,15 @@ export function CampaignCreateModal({
                                 placeholder="Selecione uma instância..."
                                 options={(whatsappInstances ?? []).map(i => ({
                                   value: i.id,
-                                  label: i.instance_name,
-                                  sublabel: i.phone_number ?? undefined,
+                                  label: getWaInstanceDisplayName(i),
+                                  sublabel: (i.provider === 'meta_official' ? i.display_phone_number : i.phone_number) ?? undefined,
                                 }))}
                               />
                             </div>
                             {selectedInstance && (
                               <InstanceHealthBadge
                                 instanceId={selectedInstance.id}
-                                instanceName={selectedInstance.instance_name}
+                                instanceName={getWaInstanceDisplayName(selectedInstance)}
                                 riskProfile={selectedInstance.risk_profile}
                                 throttleReason={selectedInstance.throttle_reason}
                                 throttleUntil={selectedInstance.throttle_until}
@@ -3115,7 +3116,7 @@ export function CampaignCreateModal({
                     <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-300/70 dark:border-amber-800/50 rounded-xl text-xs text-amber-700 dark:text-amber-400">
                       <Warning size={14} className="mt-0.5 shrink-0" />
                       <span>
-                        <strong>{contactedTodayCount}</strong> de {selectedLeads.size} leads selecionados já {contactedTodayCount > 1 ? 'foram' : 'foi'} contatado{contactedTodayCount > 1 ? 's' : ''} hoje via "{selectedInstance?.instance_name}" —
+                        <strong>{contactedTodayCount}</strong> de {selectedLeads.size} leads selecionados já {contactedTodayCount > 1 ? 'foram' : 'foi'} contatado{contactedTodayCount > 1 ? 's' : ''} hoje via "{selectedInstance ? getWaInstanceDisplayName(selectedInstance) : ''}" —
                         {contactedTodayCount > 1 ? ' serão pulados' : ' será pulado'} automaticamente se você disparar agora. Fica{contactedTodayCount > 1 ? 'm' : ''} disponíve{contactedTodayCount > 1 ? 'is' : 'l'} novamente a partir de amanhã.
                       </span>
                     </div>

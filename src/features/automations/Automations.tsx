@@ -35,6 +35,7 @@ import {
   TestTube,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
+import { getWaInstanceDisplayName } from '@/shared/lib/wa-instance-display'
 import { fetchAllOrgTags } from '@/shared/lib/tags'
 import { AUTOMATION_WHATSAPP_VARIABLES, AUTOMATION_EMAIL_VARIABLES, AUTOMATION_NOTE_VARIABLES } from '@/shared/lib/messageVariables'
 import { useOrg } from '@/app/providers/OrgContext'
@@ -727,11 +728,11 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                                       const current = waInstances.find(i => i.id === p.instance_id && i.status !== 'connected')
                                       const base = connectedWaInstances.map(i => ({
                                         value: i.id,
-                                        label: i.instance_name,
+                                        label: getWaInstanceDisplayName(i),
                                         sublabel: i.phone_number ? `+${i.phone_number}` : undefined,
                                       }))
                                       return current
-                                        ? [{ value: current.id, label: `${current.instance_name} — desconectado`, sublabel: current.phone_number ? `+${current.phone_number}` : undefined }, ...base]
+                                        ? [{ value: current.id, label: `${getWaInstanceDisplayName(current)} — desconectado`, sublabel: current.phone_number ? `+${current.phone_number}` : undefined }, ...base]
                                         : base
                                     })()}
                                   />

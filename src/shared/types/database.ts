@@ -180,8 +180,10 @@ export interface DbWhatsAppInstance {
   instance_name: string
   phone_number: string | null
   status: WhatsAppStatus
-  evolution_url: string
-  evolution_key: string
+  // Nullable desde a migration 515 -- instância provider='meta_official' não
+  // usa Evolution, então não tem URL/key.
+  evolution_url: string | null
+  evolution_key: string | null
   qr_code: string | null
   connected_at: string | null
   webhook_registered: boolean
@@ -190,6 +192,16 @@ export interface DbWhatsAppInstance {
   risk_profile: 'conservador' | 'equilibrado' | 'agressivo' | 'livre'
   throttle_reason: string | null
   throttle_until: string | null
+  // Fase 0 da API oficial do WhatsApp (migration 515/516) -- distingue o
+  // provedor da instância; os campos abaixo só têm valor quando 'meta_official'.
+  provider: 'evolution' | 'meta_official'
+  waba_id: string | null
+  phone_number_id: string | null
+  display_phone_number: string | null
+  quality_rating: string | null
+  messaging_limit_tier: string | null
+  // Apelido puramente visual (migration 520) -- nunca enviado pra Evolution/Meta.
+  display_name: string | null
 }
 
 export type LeadEmailSource = 'google_maps' | 'manual' | 'csv' | 'rdap' | null

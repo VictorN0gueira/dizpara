@@ -140,6 +140,21 @@ Deno.serve(async (req) => {
     })
   }
 
+  // Instância meta_official não existe na Evolution -- qualquer chamada
+  // connectionState pra ela sempre bate 404 lá, e o caminho de 404 confirmado
+  // abaixo (linhas ~159-191) foi escrito pra "instância apagada externamente
+  // na Evolution" e APAGA a linha do banco. Sem este guard, toda instância
+  // Meta recém-conectada era destruída em minutos por essa mesma checagem
+  // (chamada automaticamente pelo reconciliador da tela de Conexões e por
+  // este mesmo botão de "registrar webhook") -- achado ao vivo em 2026-09-19.
+  if (inst.provider === 'meta_official') {
+    return new Response(JSON.stringify({
+      status: inst.status,
+      reason: 'meta_official_not_applicable',
+      message: 'Verificação de status via Evolution não se aplica a instâncias da API oficial da Meta.',
+    }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+  }
+
   try {
     // Fase 2.3 (CRÍTICO): instance_name é texto livre sem validação de
     // caracteres no servidor — encodeURIComponent fecha o path traversal.

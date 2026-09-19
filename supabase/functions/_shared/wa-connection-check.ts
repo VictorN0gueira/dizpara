@@ -82,9 +82,15 @@ export async function reconcileConnectedInstances(
   evoKey: string,
   opts: { instanceIds?: string[] } = {},
 ): Promise<ReconcileResult> {
+  // provider='evolution' -- uma instância meta_official nunca aparece no
+  // fetchInstances da Evolution (não existe lá), então sem este filtro ela
+  // sempre seria tratada como "caiu" e marcada disconnected por engano.
+  // Achado ao vivo em 2026-09-19 (mesma classe de bug de check-whatsapp-status
+  // e manage-whatsapp-instance).
   let query = supabase.from('whatsapp_instances')
     .select('id, org_id, instance_name, status, phone_number')
     .eq('status', 'connected')
+    .eq('provider', 'evolution')
   if (opts.instanceIds && opts.instanceIds.length > 0) {
     query = query.in('id', opts.instanceIds)
   }
@@ -191,10 +197,14 @@ export async function pruneGhostInstances(
 ): Promise<PruneResult> {
   const empty: PruneResult = { checked: 0, markedMissing: [], deleted: [], restoredFromMissing: [] }
 
+  // Mesmo motivo do filtro em reconcileConnectedInstances -- uma instância
+  // meta_official nunca aparece no fetchInstances da Evolution, então sem
+  // isso ela seria confirmada como "fantasma" e apagada 15min depois.
   const { data: rows, error } = await supabase
     .from('whatsapp_instances')
     .select('id, org_id, instance_name, evolution_not_found_since')
     .in('status', ['disconnected', 'error'])
+    .eq('provider', 'evolution')
   if (error) throw error
   const instances = (rows ?? []) as DbInstanceForPrune[]
   if (instances.length === 0) return empty

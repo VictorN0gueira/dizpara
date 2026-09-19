@@ -6,6 +6,7 @@ import {
   CaretLeft, CaretRight,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
+import { getWaInstanceDisplayName } from '@/shared/lib/wa-instance-display'
 import { useOrg } from '@/app/providers/OrgContext'
 import { Button } from '@/shared/ui/button'
 import { CustomSelect } from '@/shared/ui/custom-select'
@@ -422,7 +423,7 @@ export default function WhatsAppGroupsPage() {
                   : 'bg-card text-muted-foreground border-border hover:text-foreground'
               }`}
             >
-              {inst.instance_name}
+              {getWaInstanceDisplayName(inst)}
             </button>
           ))}
         </div>

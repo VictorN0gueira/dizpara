@@ -27,7 +27,9 @@ function validateEvoUrl(url: string): string {
   return url.replace(/\/$/, '')
 }
 
-type Action = 'delete' | 'logout' | 'restart' | 'connectionState'
+type Action = 'delete' | 'logout' | 'restart' | 'connectionState' | 'rename'
+
+const DISPLAY_NAME_MAX_LENGTH = 60
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
@@ -72,15 +74,15 @@ Deno.serve(async (req) => {
   const subGuard = await requireActiveSubscription(supabase, profile.org_id)
   if (subGuard) return subGuard
 
-  let body: { action: Action; instance_id: string }
+  let body: { action: Action; instance_id: string; display_name?: string | null }
   try {
-    body = await req.json() as { action: Action; instance_id: string }
+    body = await req.json() as { action: Action; instance_id: string; display_name?: string | null }
   } catch {
     return new Response(JSON.stringify({ error: 'JSON inválido' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
-  const { action, instance_id } = body
+  const { action, instance_id, display_name } = body
 
   if (!action || !instance_id) {
     return new Response(JSON.stringify({ error: '"action" e "instance_id" são obrigatórios' }), {
@@ -88,7 +90,7 @@ Deno.serve(async (req) => {
     })
   }
 
-  const validActions: Action[] = ['delete', 'logout', 'restart', 'connectionState']
+  const validActions: Action[] = ['delete', 'logout', 'restart', 'connectionState', 'rename']
   if (!validActions.includes(action)) {
     return new Response(JSON.stringify({ error: `Ação inválida: ${action}` }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -107,6 +109,19 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Instância não encontrada' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
+  }
+
+  // logout/restart/connectionState chamam a REST API da Evolution direto --
+  // uma instância meta_official nunca existe lá, então bateriam 404 e (em
+  // logout/restart) apagariam a linha do banco, achando que "foi removida
+  // externamente" (mesmo bug do check-whatsapp-status, achado ao vivo em
+  // 2026-09-19). 'delete' fica de fora do guard: já apaga o banco primeiro e
+  // trata a chamada à Evolution como best-effort, então é seguro pra
+  // qualquer provider.
+  if (inst.provider === 'meta_official' && action !== 'delete' && action !== 'rename') {
+    return new Response(JSON.stringify({
+      error: 'Esta ação ainda não está disponível para instâncias da API oficial da Meta.',
+    }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
   }
 
   // Fase 2.3 (CRÍTICO): instance_name é texto livre definido pelo próprio
@@ -157,6 +172,25 @@ Deno.serve(async (req) => {
 
   try {
     switch (action) {
+      // ─── RENAME — apelido puramente visual, nunca toca Evolution/Meta ─────
+      case 'rename': {
+        // string vazia/null -> volta a mostrar o instance_name técnico.
+        const trimmed = typeof display_name === 'string' ? display_name.trim() : null
+        if (trimmed && trimmed.length > DISPLAY_NAME_MAX_LENGTH) {
+          return new Response(JSON.stringify({ error: `Nome muito longo (máx. ${DISPLAY_NAME_MAX_LENGTH} caracteres).` }), {
+            status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+          })
+        }
+        await supabase.from('whatsapp_instances')
+          .update({ display_name: trimmed || null })
+          .eq('id', instance_id)
+          .eq('org_id', profile.org_id)
+
+        return new Response(JSON.stringify({ ok: true, action: 'rename', display_name: trimmed || null }), {
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+
       // ─── DELETE — apaga da Evolution API e do banco ───────────────────────
       case 'delete': {
         // Achado 8.2 (Ultimate Code Review, CRÍTICO): a ordem antiga apagava

@@ -1,6 +1,7 @@
 import { Plus, Trash } from '@phosphor-icons/react'
 import { Label } from '@/shared/ui/label'
 import { CustomSelect } from '@/shared/ui/custom-select'
+import { getWaInstanceDisplayName } from '@/shared/lib/wa-instance-display'
 
 export interface InstanceSplitEntry {
   id: string
@@ -12,6 +13,9 @@ interface WhatsAppInstance {
   id: string
   instance_name: string
   phone_number: string | null
+  display_name?: string | null
+  provider?: 'evolution' | 'meta_official'
+  display_phone_number?: string | null
 }
 
 interface InstanceSplitConfigProps {
@@ -87,8 +91,8 @@ export function InstanceSplitConfig({
               disabled={disabled}
               options={availableInstances(idx).map(inst => ({
                 value: inst.id,
-                label: inst.instance_name,
-                sublabel: inst.phone_number ?? undefined,
+                label: getWaInstanceDisplayName(inst),
+                sublabel: (inst.provider === 'meta_official' ? inst.display_phone_number : inst.phone_number) ?? undefined,
               }))}
             />
           </div>
