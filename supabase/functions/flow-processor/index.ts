@@ -11,6 +11,7 @@ import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
+import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 
@@ -994,7 +995,15 @@ async function executeActionNode(
           if (target === 'group') {
             throw new Error('API oficial do WhatsApp não suporta envio para grupos')
           }
-          const number = lead.phone!.replace(/\D/g, '')
+          const number = normalizeBrazilianPhone(lead.phone ?? '')
+          if (!number) {
+            await logTransactionalSend(supabase, {
+              channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: lead.phone ?? null, status: 'failed',
+              errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
+              metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone' },
+            })
+            throw new Error(`Telefone inválido após normalização: "${lead.phone}"`)
+          }
           if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
             try {
               const result = await sendViaMetaOfficial(supabase, {
@@ -1044,7 +1053,16 @@ async function executeActionNode(
             if (!group) throw new Error(`Grupo de WhatsApp ${groupJid} não encontrado para este org/instância`)
             number = groupJid
           } else {
-            number = lead.phone!.replace(/\D/g, '')
+            const normalized = normalizeBrazilianPhone(lead.phone ?? '')
+            if (!normalized) {
+              await logTransactionalSend(supabase, {
+                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: lead.phone ?? null, status: 'failed',
+                errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
+                metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone' },
+              })
+              throw new Error(`Telefone inválido após normalização: "${lead.phone}"`)
+            }
+            number = normalized
           }
 
           const { data: vaultKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instanceId })
