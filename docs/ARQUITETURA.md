@@ -67,6 +67,21 @@ Quatro mecanismos independentes decidem "o que enviar, quando" — cada um resol
 
 Além desses, ~35 outros cron jobs cuidam de limpeza (dados antigos, cache, tokens expirados), watchdogs de saúde (reconciliação de conexão WhatsApp, campanhas travadas, health de cron), relatórios (resumo semanal, dígest do Radar) e cobrança (aviso de vencimento, suspensão por inadimplência). Lista completa e atualizada: `SELECT jobname, schedule FROM cron.job;` no banco — deliberadamente não replicada aqui, pra não virar mais uma tabela que desatualiza.
 
+**Concorrência entre provedores Evolution e Meta oficial**: confirmado ao
+vivo em 2026-09-19 que rodar campanhas/automações dos dois provedores ao
+mesmo tempo na mesma org é seguro. A cota compartilhada de campanhas
+WhatsApp por org (`organizations.whatsapp_campaigns_used`, debitada por
+`try_count_whatsapp_campaign_dispatch`) já usa `FOR UPDATE OF c, o`
+(lock de linha da campanha E da organização), serializando débitos
+concorrentes independentemente do provedor — confirmado lendo
+`pg_get_functiondef` ao vivo em produção. Cada instância (Evolution ou
+Meta) aponta pra um host HTTP completamente diferente (Evolution
+self-hosted vs `graph.facebook.com`), sem lock ou rate-limit
+compartilhado entre as duas chamadas de rede. Qualquer contador novo por
+org que venha a ser compartilhado entre provedores no futuro deve seguir
+o mesmo padrão `FOR UPDATE` (nunca `FOR SHARE` — ver armadilha
+equivalente no CLAUDE.md).
+
 ## Fluxo de dados de uma campanha (ponta a ponta)
 
 1. **Criação** — `CampaignCreateModal.tsx` monta a campanha (avulsa, agendada, recorrente ou sequência) e persiste em `campaigns` + `campaign_steps` + `campaign_recipients` (o público é resolvido e congelado em linhas nessa tabela no momento da criação — exceto pra Smart Lists/grupos dinâmicos, reavaliados a cada disparo).
