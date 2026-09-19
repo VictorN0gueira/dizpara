@@ -14,6 +14,7 @@ import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
+import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1080,53 +1081,59 @@ async function executeActionNode(
           const apiKey = (vaultKey as string | null) || EVO_KEY
 
           if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
+            let finalNumber = number
             try {
               if (mediaUrl && mediaType) {
                 const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
                 const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
                 const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
-                const mediaPayload: Record<string, unknown> = {
-                  number, mediatype: mediaType, media: mediaUrl,
-                  delay: composingDelayMs(message),
+                const buildMediaPayload = (n: string): Record<string, unknown> => {
+                  const p: Record<string, unknown> = {
+                    number: n, mediatype: mediaType, media: mediaUrl,
+                    delay: composingDelayMs(message),
+                  }
+                  if (mediaType === 'document') {
+                    p.fileName = fileName
+                    p.mimetype = mimetype
+                    if (message.trim()) p.caption = message
+                  } else {
+                    p.caption = message
+                  }
+                  if (mentionsEveryOne) p.mentionsEveryOne = true
+                  return p
                 }
-                if (mediaType === 'document') {
-                  mediaPayload.fileName = fileName
-                  mediaPayload.mimetype = mimetype
-                  if (message.trim()) mediaPayload.caption = message
-                } else {
-                  mediaPayload.caption = message
-                }
-                if (mentionsEveryOne) mediaPayload.mentionsEveryOne = true
                 // Fase 23.2 (ALTO): sem checar res.ok e sem timeout, um chip caído
                 // fazia o nó terminar 'success' com a mensagem nunca enviada, e uma
                 // Evolution pendurada travava o run em 'running' para sempre.
-                const resMedia = await fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
+                const fallbackMedia = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
-                  body: JSON.stringify(mediaPayload),
+                  body: JSON.stringify(buildMediaPayload(n)),
                   signal: AbortSignal.timeout(25_000),
-                })
-                if (!resMedia.ok) throw new Error(`Evolution API error: ${resMedia.status}`)
+                }))
+                if (!fallbackMedia.res.ok) throw new Error(`Evolution API error: ${fallbackMedia.res.status}`)
+                finalNumber = fallbackMedia.number
               } else {
-                const resText = await fetch(`${evoUrl}/message/sendText/${instanceName}`, {
+                const fallbackText = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendText/${instanceName}`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
                   body: JSON.stringify({
-                    number, text: message,
+                    number: n, text: message,
                     delay: composingDelayMs(message),
                     ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
                   }),
                   signal: AbortSignal.timeout(15_000),
-                })
-                if (!resText.ok) throw new Error(`Evolution API error: ${resText.status}`)
+                }))
+                if (!fallbackText.res.ok) throw new Error(`Evolution API error: ${fallbackText.res.status}`)
+                finalNumber = fallbackText.number
               }
               await logTransactionalSend(supabase, {
-                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',
+                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: finalNumber, status: 'sent',
                 metadata: { flow_id: flowId, node_id: node.id },
               })
             } catch (sendErr) {
               await logTransactionalSend(supabase, {
-                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'failed',
+                channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: finalNumber, status: 'failed',
                 errorMessage: sendErr instanceof Error ? sendErr.message : String(sendErr),
                 metadata: { flow_id: flowId, node_id: node.id },
               })
