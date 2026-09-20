@@ -234,22 +234,62 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
 // tolerante (optional chaining em todo campo), nunca lança se o formato não
 // bater com o esperado. Confirmar contra o payload real no teste ao vivo
 // (Task 14) e ajustar os nomes de campo se necessário.
+//
+// RESOLUÇÃO DE INSTÂNCIA (achado real da revisão de segurança da Task 11):
+// este evento é reportado por WABA (entry.id), NÃO por número -- value NÃO
+// tem metadata.phone_number_id (só messages/statuses têm). Antes desta
+// correção, o laço principal descartava o evento inteiro antes mesmo de
+// chamar este handler, tornando a Task 11 inteira código morto em
+// produção. Estratégia de resolução, do mais confiável pro mais frágil:
+//   1. value.metadata?.phone_number_id, caso a Meta realmente mande (não
+//      confirmado, mas grátis de tentar primeiro).
+//   2. Correspondência unívoca por waba_id -- só aplica quando exatamente 1
+//      instância meta_official está conectada àquela WABA (caso comum: 1
+//      número por WABA). Múltiplas instâncias na mesma WABA sem um campo
+//      de número no payload = ambíguo, nunca adivinha, só loga.
 // deno-lint-ignore no-explicit-any
-async function handleAccountUpdate(supabase: any, instanceId: string, value: Record<string, unknown>): Promise<void> {
+async function handleAccountUpdate(supabase: any, wabaId: string, value: Record<string, unknown>): Promise<void> {
   const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
   const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
   if (!qualityRating && !messagingLimitTier) {
     console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', JSON.stringify(value).slice(0, 500))
     return
   }
+
+  const phoneNumberId = (value as { metadata?: { phone_number_id?: string } }).metadata?.phone_number_id
+  let instanceId: string | null = null
+  if (phoneNumberId) {
+    const { data } = await supabase.from('whatsapp_instances').select('id')
+      .eq('phone_number_id', phoneNumberId).eq('provider', 'meta_official').maybeSingle()
+    instanceId = data?.id ?? null
+  }
+  if (!instanceId) {
+    const { data: candidates } = await supabase.from('whatsapp_instances').select('id')
+      .eq('waba_id', wabaId).eq('provider', 'meta_official')
+    if (candidates?.length === 1) {
+      instanceId = candidates[0].id
+    } else {
+      console.warn(`[meta-whatsapp-webhook] account_update: não foi possível resolver instância única pra waba_id=${wabaId} (${candidates?.length ?? 0} candidatas) -- payload real:`, JSON.stringify(value).slice(0, 500))
+      return
+    }
+  }
+
   const patch: Record<string, string> = {}
   if (qualityRating) patch.quality_rating = qualityRating
   if (messagingLimitTier) patch.messaging_limit_tier = messagingLimitTier
-  await supabase.from('whatsapp_instances').update(patch).eq('id', instanceId)
+  const { error } = await supabase.from('whatsapp_instances').update(patch).eq('id', instanceId)
+  if (error) console.error('[meta-whatsapp-webhook] falha ao gravar account_update:', error.message)
 }
 
+// meta_template_id tem índice único parcial GLOBAL (idx_whatsapp_templates_
+// meta_template_id, migration 516) -- diferente de account_update, este
+// evento não precisa resolver phoneNumberId/instância nenhuma: o próprio
+// meta_template_id já identifica uma linha única em qualquer org/instância,
+// então roteá-lo sem depender do gate de phoneNumberId é seguro por
+// construção (mesmo raciocínio de handleStatuses sobre wa_message_id, só
+// que aqui a unicidade é garantida por índice, não por reforço de query).
 // deno-lint-ignore no-explicit-any
-async function handleTemplateStatusUpdate(supabase: any, instanceId: string, value: Record<string, unknown>): Promise<void> {
+async function handleTemplateStatusUpdate(supabase: any, value: Record<string, unknown>): Promise<void> {
   const v = value as { message_template_id?: number; event?: string; reason?: string }
   if (!v.message_template_id) return
   const statusMap: Record<string, string> = {
@@ -261,10 +301,10 @@ async function handleTemplateStatusUpdate(supabase: any, instanceId: string, val
     console.warn(`[meta-whatsapp-webhook] message_template_status_update com event não mapeado: "${v.event}"`)
     return
   }
-  await supabase.from('whatsapp_templates')
+  const { error } = await supabase.from('whatsapp_templates')
     .update({ status, rejection_reason: v.reason ?? null })
     .eq('meta_template_id', String(v.message_template_id))
-    .eq('instance_id', instanceId)
+  if (error) console.error('[meta-whatsapp-webhook] falha ao gravar message_template_status_update:', error.message)
 }
 
 // Correlaciona recibos de entrega com campaign_recipients via wa_message_id
@@ -617,14 +657,13 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
 
 // deno-lint-ignore no-explicit-any
 async function routeChange(supabase: any, instanceId: string, orgId: string, phoneNumberId: string, change: MetaWebhookChange): Promise<void> {
-  if (change.field === 'account_update') {
-    await handleAccountUpdate(supabase, instanceId, change.value)
-    return
-  }
-  if (change.field === 'message_template_status_update') {
-    await handleTemplateStatusUpdate(supabase, instanceId, change.value)
-    return
-  }
+  // account_update e message_template_status_update NUNCA chegam aqui --
+  // são WABA-wide, não trazem metadata.phone_number_id, e por isso são
+  // interceptados no laço principal (Deno.serve) ANTES do gate que resolve
+  // phoneNumberId, com sua própria resolução de instância (ver comentário
+  // lá). Ver achado real da revisão de segurança da Task 11: até essa
+  // correção, o gate de phoneNumberId descartava os dois em silêncio antes
+  // de routeChange sequer ser chamado -- os handlers nunca executavam.
   if (change.field !== 'messages') {
     console.log(`[meta-whatsapp-webhook] change field=${change.field} instance=${instanceId} (ignorado -- fora do escopo do Bloco A)`)
     return
@@ -816,9 +855,25 @@ Deno.serve(async (req: Request) => {
         }
         processedCount++
 
+        // message_template_status_update e account_update são WABA-wide --
+        // não trazem metadata.phone_number_id (só messages/statuses têm) e
+        // por isso precisam ser interceptados AQUI, antes do gate de
+        // phoneNumberId abaixo. Achado real da revisão de segurança da
+        // Task 11: antes desta correção, esse gate descartava os dois em
+        // silêncio, e routeChange (que tinha os branches pra eles) nunca
+        // chegava a ser chamado -- a Task 11 inteira era código morto.
+        if (change.field === 'message_template_status_update') {
+          await handleTemplateStatusUpdate(supabase, change.value)
+          continue
+        }
+        if (change.field === 'account_update') {
+          await handleAccountUpdate(supabase, entry.id, change.value)
+          continue
+        }
+
         const value = change.value
         const phoneNumberId = value?.metadata?.phone_number_id
-        if (!phoneNumberId) continue // account_update e outros campos não têm metadata.phone_number_id -- tratado na Task 11
+        if (!phoneNumberId) continue // qualquer outro field desconhecido, fora do escopo do Bloco A
 
         let instance = instanceCache.get(phoneNumberId)
         if (instance === undefined) {
