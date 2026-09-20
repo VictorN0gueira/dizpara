@@ -29,6 +29,32 @@ const META_WEBHOOK_VERIFY_TOKEN = Deno.env.get('META_WEBHOOK_VERIFY_TOKEN')
 // de custo/DoS num endpoint público sem autenticação prévia).
 const MAX_BODY_BYTES = 256_000
 
+// Shape estável da Meta Cloud API pra qualquer tipo de evento de webhook --
+// `field` diz qual sub-shape `value` tem (messages, statuses, account_update,
+// message_template_status_update). Ver tabela completa na Task 7.
+interface MetaWebhookValue {
+  messaging_product?: string
+  metadata?: { display_phone_number?: string; phone_number_id?: string }
+  contacts?: Array<{ profile?: { name?: string }; wa_id?: string }>
+  messages?: unknown[]
+  statuses?: unknown[]
+  [key: string]: unknown
+}
+interface MetaWebhookChange {
+  value: MetaWebhookValue
+  field: string
+}
+interface MetaWebhookEntry {
+  id: string
+  changes?: MetaWebhookChange[]
+}
+
+// deno-lint-ignore no-explicit-any
+async function routeChange(supabase: any, instanceId: string, orgId: string, phoneNumberId: string, change: MetaWebhookChange): Promise<void> {
+  // Implementado na Task 7 (messages/statuses) e Task 11 (account_update/template).
+  console.log(`[meta-whatsapp-webhook] change field=${change.field} instance=${instanceId} (roteamento pendente)`)
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: CORS })
@@ -96,8 +122,45 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
   try {
-    // Roteamento real vem na Task 6 -- por ora só confirma que chegou.
-    console.log('[meta-whatsapp-webhook] evento recebido e assinatura validada')
+    const entries = (payload as { entry?: MetaWebhookEntry[] }).entry ?? []
+
+    for (const entry of entries) {
+      for (const change of entry.changes ?? []) {
+        const value = change.value
+        const phoneNumberId = value?.metadata?.phone_number_id
+        if (!phoneNumberId) continue // account_update e outros campos não têm metadata.phone_number_id -- tratado na Task 11
+
+        const { data: instance } = await supabase
+          .from('whatsapp_instances')
+          .select('id, org_id, phone_number_id')
+          .eq('phone_number_id', phoneNumberId)
+          .eq('provider', 'meta_official')
+          .maybeSingle()
+
+        // Instância não encontrada -- nunca revelar isso na resposta (mesmo
+        // padrão do webhook Evolution: silencioso, sem indicar existência).
+        if (!instance) continue
+
+        // Rate limit por instância -- reusa check_webhook_rate_limit, mesma
+        // RPC do webhook Evolution, bucket próprio pra não competir com
+        // Evolution numa instalação híbrida (não deveria colidir de qualquer
+        // forma, já que instance_id é diferente, mas o nome do bucket deixa
+        // explícito qual canal gerou o tráfego em métricas futuras).
+        const { data: rateOk, error: rateErr } = await supabase.rpc('check_webhook_rate_limit', {
+          p_instance_id: instance.id, p_kind: 'meta_message', p_limit: 120,
+        })
+        if (rateErr) {
+          console.error('[meta-whatsapp-webhook] check_webhook_rate_limit falhou:', rateErr.message)
+          return new Response(JSON.stringify({ error: 'rate limit check failed' }), { status: 503, headers: { ...CORS, 'Content-Type': 'application/json' } })
+        }
+        if (rateOk === false) {
+          continue // não processa este change, mas responde 200 no final (não aciona retry da Meta)
+        }
+
+        await routeChange(supabase, instance.id, instance.org_id, phoneNumberId, change)
+      }
+    }
+
     return new Response(JSON.stringify({ ok: true }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
   } catch (err) {
     await reportToSentry(err, { functionName: 'meta-whatsapp-webhook' })
