@@ -1255,7 +1255,13 @@ function WhatsAppSection() {
         config_id: import.meta.env.VITE_META_EMBEDDED_SIGNUP_CONFIG_ID,
         response_type: 'code',
         override_default_response_type: true,
-        extras: { setup: {}, featureType: '', sessionInfoVersion: '3' },
+        // v4 do Embedded Signup (v2 descontinuada em 15/out/2026) --
+        // featureType habilita a tela de coexistência no popup da Meta
+        // (conectar um número que já está ativo no WhatsApp Business App
+        // sem desconectá-lo). sessionInfoVersion saiu -- na v4 os produtos
+        // vêm da própria configuração de Login for Business, não do
+        // `extras` da chamada.
+        extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding' },
       })
     } catch {
       cleanup()
