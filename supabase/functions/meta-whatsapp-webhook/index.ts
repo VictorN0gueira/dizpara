@@ -15,10 +15,11 @@ import { markMetaMessageAsRead } from '../_shared/whatsapp/provider.ts'
 import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
-import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage } from './extract-meta.ts'
+import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage, type MetaStatus } from './extract-meta.ts'
 import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
+import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -224,6 +225,44 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
     await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: err, orgId })
     console.error('[meta-whatsapp-webhook][transcribe] erro inesperado:', err instanceof Error ? err.message : String(err))
     return null
+  }
+}
+
+// Correlaciona recibos de entrega com campaign_recipients via wa_message_id
+// -- mesmo padrão de whatsapp-webhook/index.ts:196-235 (handleMessagesUpdate),
+// incluindo a transição forward-only via .is(campo, null) no UPDATE (nunca
+// sobrescreve um ack já registrado) e o escopo obrigatório por org_id
+// (Fase 8.9 do projeto: wa_message_id/keyId pode colidir entre orgs
+// diferentes). O tratamento de 'failed' é NOVO em relação ao Evolution
+// (handleMessagesUpdate não trata falha alguma -- a Meta reporta falha
+// assíncrona de um jeito que a Evolution não tem equivalente direto).
+// deno-lint-ignore no-explicit-any
+async function handleStatuses(supabase: any, statuses: MetaStatus[], orgId: string): Promise<void> {
+  for (const st of statuses) {
+    if (!st.id || !st.status) continue
+
+    if (st.status === 'delivered' || st.status === 'read') {
+      await supabase.from('campaign_recipients')
+        .update({ delivered_at: new Date().toISOString() })
+        .eq('wa_message_id', st.id).eq('org_id', orgId).is('delivered_at', null)
+    }
+    if (st.status === 'read') {
+      await supabase.from('campaign_recipients')
+        .update({ read_at: new Date().toISOString() })
+        .eq('wa_message_id', st.id).eq('org_id', orgId).is('read_at', null)
+    }
+    if (st.status === 'failed') {
+      const rawError = JSON.stringify({ error: st.errors?.[0] ?? {} })
+      const kind = classifyMetaError(rawError)
+      await supabase.from('campaign_recipients')
+        .update({ status: 'falhou', error_kind: kind, error_msg: st.errors?.[0]?.message ?? 'Falha reportada pela Meta' })
+        .eq('wa_message_id', st.id).eq('org_id', orgId).eq('status', 'enviado')
+      // .eq('status', 'enviado'): só transiciona recipients que ainda
+      // estavam no estado "enviado, aguardando confirmação" -- nunca
+      // reverte um recipient que já avançou pra 'abriu'/'clicou'
+      // (engajamento real e observado não pode ser desfeito por um
+      // 'failed' assíncrono/fora de ordem chegando depois).
+    }
   }
 }
 
@@ -535,8 +574,7 @@ async function routeChange(supabase: any, instanceId: string, orgId: string, pho
     await handleMessages(supabase, value.messages as MetaMessage[], instanceId, orgId, phoneNumberId)
   }
   if (Array.isArray(value.statuses) && value.statuses.length > 0) {
-    // Implementado na Task 10.
-    console.log(`[meta-whatsapp-webhook] ${value.statuses.length} status(es) recebido(s), roteamento pendente (Task 10)`)
+    await handleStatuses(supabase, value.statuses as MetaStatus[], orgId)
   }
 }
 
