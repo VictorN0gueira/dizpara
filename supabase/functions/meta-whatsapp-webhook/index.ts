@@ -24,10 +24,55 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const META_APP_SECRET = Deno.env.get('META_APP_SECRET')
 const META_WEBHOOK_VERIFY_TOKEN = Deno.env.get('META_WEBHOOK_VERIFY_TOKEN')
 
-// Content-Length acima disso é rejeitado ANTES de qualquer processamento --
-// mesmo guard de whatsapp-webhook/index.ts:59-62 (defesa contra amplificação
-// de custo/DoS num endpoint público sem autenticação prévia).
+// Corpo acima disso é rejeitado ANTES de qualquer processamento -- defesa
+// contra amplificação de custo/DoS num endpoint público sem autenticação
+// prévia. Achado real da revisão de segurança da Task 6 (Bloco A): um guard
+// baseado só no header Content-Length (o padrão originalmente copiado de
+// whatsapp-webhook/index.ts:59-62) é contornável via Transfer-Encoding:
+// chunked -- mesma classe de bug já encontrada e corrigida 2x neste projeto
+// (collect-leads/index.ts, submit-capture-form/index.ts). Por isso o corpo é
+// lido em stream contando bytes reais (readBodyLimited abaixo), nunca
+// confiando no header declarado pelo cliente.
 const MAX_BODY_BYTES = 256_000
+
+// Teto de eventos processados por requisição -- achado real da revisão de
+// segurança da Task 6: mesmo dentro de MAX_BODY_BYTES, um payload com muitos
+// `changes[]` pequenos gera 1 SELECT + 1 RPC por item, sem limite, num loop
+// sequencial. Generoso o bastante pra qualquer lote real que a Meta envia
+// (raramente mais de uma dezena de eventos por entrega), mas fecha a
+// amplificação antes que a Task 7 torne cada iteração muito mais cara
+// (grava em banco, pode chamar Whisper/OpenAI).
+const MAX_CHANGES_PER_REQUEST = 200
+
+// Lê o corpo em stream, contando bytes reais, e aborta assim que ultrapassa
+// maxBytes -- nunca confia no header Content-Length (ver comentário de
+// MAX_BODY_BYTES acima). Mesmo padrão já usado em collect-leads/index.ts e
+// submit-capture-form/index.ts.
+async function readBodyLimited(req: Request, maxBytes: number): Promise<string> {
+  const reader = req.body?.getReader()
+  if (!reader) return ''
+  const chunks: Uint8Array[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value) {
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel()
+        throw new Error('PAYLOAD_TOO_LARGE')
+      }
+      chunks.push(value)
+    }
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(merged)
+}
 
 // Shape estável da Meta Cloud API pra qualquer tipo de evento de webhook --
 // `field` diz qual sub-shape `value` tem (messages, statuses, account_update,
@@ -88,20 +133,21 @@ Deno.serve(async (req: Request) => {
     return new Response('Method not allowed', { status: 405 })
   }
 
-  // ─── Guard de tamanho ANTES de qualquer outra coisa ───
-  const contentLength = Number(req.headers.get('content-length') ?? '0')
-  if (contentLength > MAX_BODY_BYTES) {
-    return new Response('Payload too large', { status: 413 })
-  }
-
   if (!META_APP_SECRET) {
     console.error('[meta-whatsapp-webhook] META_APP_SECRET não configurado')
     return new Response('Server misconfigured', { status: 500 })
   }
 
-  // Corpo CRU -- a assinatura é sobre os bytes exatos recebidos, nunca sobre
-  // um JSON re-serializado (reordenar chaves invalida o HMAC).
-  const rawBody = await req.text()
+  // ─── Guard de tamanho ANTES de qualquer outra coisa (lido em stream, ver
+  // comentário de MAX_BODY_BYTES acima) -- a assinatura é sobre os bytes
+  // exatos recebidos, nunca sobre um JSON re-serializado (reordenar chaves
+  // invalida o HMAC).
+  let rawBody: string
+  try {
+    rawBody = await readBodyLimited(req, MAX_BODY_BYTES)
+  } catch {
+    return new Response('Payload too large', { status: 413 })
+  }
   const signatureHeader = req.headers.get('x-hub-signature-256')
   const isValid = await verifyMetaSignature(rawBody, signatureHeader, META_APP_SECRET)
   if (!isValid) {
@@ -124,22 +170,45 @@ Deno.serve(async (req: Request) => {
   try {
     const entries = (payload as { entry?: MetaWebhookEntry[] }).entry ?? []
 
-    for (const entry of entries) {
+    // Memoização por requisição -- evita SELECT/RPC repetidos pro mesmo
+    // phone_number_id quando o payload traz vários `changes[]` do mesmo
+    // número (ex.: uma mensagem + um status na mesma entrega). Achado da
+    // revisão de segurança da Task 6, junto com o teto abaixo.
+    const instanceCache = new Map<string, { id: string; org_id: string } | null>()
+    const rateLimitedInstanceIds = new Set<string>()
+    let processedCount = 0
+
+    outer: for (const entry of entries) {
       for (const change of entry.changes ?? []) {
+        if (processedCount >= MAX_CHANGES_PER_REQUEST) {
+          console.warn(`[meta-whatsapp-webhook] payload excede ${MAX_CHANGES_PER_REQUEST} changes -- restante ignorado nesta requisição`)
+          break outer
+        }
+        processedCount++
+
         const value = change.value
         const phoneNumberId = value?.metadata?.phone_number_id
         if (!phoneNumberId) continue // account_update e outros campos não têm metadata.phone_number_id -- tratado na Task 11
 
-        const { data: instance } = await supabase
-          .from('whatsapp_instances')
-          .select('id, org_id, phone_number_id')
-          .eq('phone_number_id', phoneNumberId)
-          .eq('provider', 'meta_official')
-          .maybeSingle()
+        let instance = instanceCache.get(phoneNumberId)
+        if (instance === undefined) {
+          const { data } = await supabase
+            .from('whatsapp_instances')
+            .select('id, org_id, phone_number_id')
+            .eq('phone_number_id', phoneNumberId)
+            .eq('provider', 'meta_official')
+            .maybeSingle()
+          instance = data
+          instanceCache.set(phoneNumberId, instance)
+        }
 
         // Instância não encontrada -- nunca revelar isso na resposta (mesmo
         // padrão do webhook Evolution: silencioso, sem indicar existência).
         if (!instance) continue
+
+        // Já rate-limitada nesta mesma requisição -- pula sem chamar a RPC
+        // de novo (o resultado não muda dentro da mesma janela de tempo).
+        if (rateLimitedInstanceIds.has(instance.id)) continue
 
         // Rate limit por instância -- reusa check_webhook_rate_limit, mesma
         // RPC do webhook Evolution, bucket próprio pra não competir com
@@ -154,6 +223,7 @@ Deno.serve(async (req: Request) => {
           return new Response(JSON.stringify({ error: 'rate limit check failed' }), { status: 503, headers: { ...CORS, 'Content-Type': 'application/json' } })
         }
         if (rateOk === false) {
+          rateLimitedInstanceIds.add(instance.id)
           continue // não processa este change, mas responde 200 no final (não aciona retry da Meta)
         }
 
