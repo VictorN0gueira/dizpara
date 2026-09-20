@@ -16,6 +16,7 @@ const PERMANENT_ERRORS = new Set([
   'outside_24h_window',
   'template_invalid',
   'billing_not_configured',
+  'unsupported_by_provider',
 ])
 
 // Erros transitórios: problema de infra/rede — vale tentar de novo até 3x

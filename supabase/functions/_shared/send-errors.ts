@@ -19,6 +19,7 @@ export type WhatsAppErrorKind =
   | 'outside_24h_window'     // API oficial da Meta: fora da janela de 24h, precisa de template aprovado
   | 'template_invalid'       // API oficial da Meta: template rejeitado, pausado ou com parâmetro inválido
   | 'billing_not_configured' // API oficial da Meta: cliente não configurou cartão na própria WABA
+  | 'unsupported_by_provider' // recurso pedido (ex.: grupo) não existe nesse provedor — permanente, nunca adianta reenviar
   | 'unknown'
 
 export type EmailErrorKind =
@@ -277,6 +278,7 @@ export const ERROR_KIND_LABEL: Record<string, string> = {
   outside_24h_window:     'Fora da janela de 24h (precisa de template)',
   template_invalid:       'Template rejeitado ou inválido',
   billing_not_configured: 'Pagamento não configurado na Meta',
+  unsupported_by_provider: 'Recurso não suportado pelo provedor',
   // Email
   recipient_invalid:      'E-mail inválido',
   recipient_inexistent:   'E-mail inexistente',

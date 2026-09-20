@@ -48,3 +48,7 @@ Deno.test('isRetryEligible - erros permanentes da API oficial do WhatsApp NUNCA 
   assertEquals(isRetryEligible('template_invalid', 0), false)
   assertEquals(isRetryEligible('billing_not_configured', 0), false)
 })
+
+Deno.test('isRetryEligible - unsupported_by_provider NUNCA é elegível a retry (ex.: grupo via API oficial)', () => {
+  assertEquals(isRetryEligible('unsupported_by_provider', 0), false)
+})
