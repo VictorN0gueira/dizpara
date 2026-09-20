@@ -628,7 +628,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 - Create: `supabase/functions/meta-whatsapp-webhook/index.ts`
 - Modify: `supabase/config.toml`
 
-- [ ] **Step 1: Adicionar o bloco no `config.toml`**
+- [x] **Step 1: Adicionar o bloco no `config.toml`**
 
 Localize o bloco existente:
 
@@ -649,7 +649,7 @@ verify_jwt = false
 verify_jwt = false
 ```
 
-- [ ] **Step 2: Criar o esqueleto de `index.ts`**
+- [x] **Step 2: Criar o esqueleto de `index.ts`**
 
 ```typescript
 // Webhook de entrada da API oficial do WhatsApp (Meta Cloud API). Espelha o
@@ -755,18 +755,18 @@ Deno.serve(async (req: Request) => {
 })
 ```
 
-- [ ] **Step 3: Verificar a assinatura de `reportToSentry` antes de confiar na chamada acima**
+- [x] **Step 3: Verificar a assinatura de `reportToSentry` antes de confiar na chamada acima**
 
 Rode: `grep -n "export.*function reportToSentry" supabase/functions/_shared/sentry-report.ts`. Se a assinatura for diferente de `reportToSentry(err, { functionName })` (ex.: não aceita um segundo argumento, ou tem nome de parâmetro diferente), ajuste a chamada acima pra bater com a assinatura real — não adivinhe, leia o arquivo primeiro.
 
-- [ ] **Step 4: `deno check`**
+- [x] **Step 4: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/meta-whatsapp-webhook/index.ts
 ```
 Expected: 0 erros novos (arquivo novo — qualquer erro aqui é real, não há baseline pra comparar).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/index.ts supabase/config.toml
