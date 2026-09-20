@@ -259,7 +259,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     // depois desses guards terem passado (mesmo padrão do canal Evolution:
     // não gastar créditos Whisper numa mensagem que não vai virar
     // automação de qualquer forma).
-    const simpleBody = body || (mediaInfo ? '[mídia]' : '')
+    const simpleBody = body || (mediaInfo?.isAudio ? '[áudio]' : mediaInfo ? '[mídia]' : '')
     const sentAtIso = new Date(Number(msg.timestamp) * 1000).toISOString()
 
     // ─── Camada 1: regex direto de opt-out (só roda se NÃO for clique estruturado) ───
