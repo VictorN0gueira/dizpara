@@ -288,11 +288,19 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
       continue
     }
 
-    // ─── INSERT canônico (mesmo shape de whatsapp-webhook/index.ts:657-667) ───
-    await supabase.from('whatsapp_messages').insert({
+    // ─── INSERT canônico (mesmo shape de whatsapp-webhook/index.ts:657-667).
+    // Igual ao original (:668-671): aborta com `continue` em erro -- nunca
+    // dispara automação sobre uma mensagem que não ficou no histórico
+    // (rastro de auditoria quebrado + retentativa futura da Meta descartada
+    // pelo dedup sem nunca ter sido persistida). ───
+    const { error: inErr } = await supabase.from('whatsapp_messages').insert({
       org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
       direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
     })
+    if (inErr) {
+      console.error('[meta-whatsapp-webhook] falha ao salvar mensagem inbound — abortando trigger:', inErr.message)
+      continue
+    }
 
     // ─── Guard anti-flood -- mesmo padrão de whatsapp-webhook/index.ts:725-739.
     // `created_at` (timestamp real de inserção no banco), não `sent_at`
@@ -339,6 +347,10 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
       } catch (e) {
         console.error('[meta-whatsapp-webhook] chamada a trigger-processor (message_received) falhou:', e)
       }
+    } else {
+      // Sem isto, INTERNAL_FUNCTION_TOKEN ausente faz o canal Meta ficar sem
+      // NENHUMA automação de resposta, sem nenhum log apontando a causa.
+      console.warn('[meta-whatsapp-webhook] INTERNAL_FUNCTION_TOKEN não configurado — trigger-processor não foi chamado')
     }
 
     // ─── Se havia campanha não-marketing recente, dispara campaign_replied
