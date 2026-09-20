@@ -60,6 +60,13 @@ export interface MetaBinaryResult {
 // é temporária (~5min) e AINDA exige Bearer — armadilha confirmada real (CLAUDE.md
 // deste projeto): "a URL temporária TAMBÉM exige Authorization: Bearer". Sem isso a
 // Meta responde 401 numa URL que parece pública.
+//
+// INVARIANTE DE SEGURANÇA: `url` só pode vir da resposta de metaGraphGet('/{media-id}', ...)
+// (controlada pela Meta) -- nunca de payload externo ou input de usuário. Diferente
+// de metaGraphPost/metaGraphGet acima (cujo alvo é sempre GRAPH_BASE, uma constante
+// fixa), esta função aceita uma URL absoluta arbitrária -- sem essa garantia, é um
+// SSRF (mesma classe de achado real já encontrada neste projeto em media_url do
+// Flows PLUS).
 export async function fetchBinaryWithBearer(url: string, accessToken: string, maxBytes: number): Promise<MetaBinaryResult> {
   try {
     const res = await fetch(url, {
