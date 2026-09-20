@@ -24,7 +24,7 @@
 - Modify: `supabase/functions/_shared/retry-policy.ts`
 - Modify: `supabase/functions/_shared/retry-policy.test.ts`
 
-- [ ] **Step 1: Adicionar o kind novo ao union type e ao label**
+- [x] **Step 1: Adicionar o kind novo ao union type e ao label**
 
 Em `supabase/functions/_shared/send-errors.ts`, no `export type WhatsAppErrorKind =`, localize esta linha exata (é a última antes do `| 'unknown'`):
 
@@ -56,7 +56,7 @@ Substitua por:
   // Email
 ```
 
-- [ ] **Step 2: Marcar como erro permanente (nunca reenviar)**
+- [x] **Step 2: Marcar como erro permanente (nunca reenviar)**
 
 Em `supabase/functions/_shared/retry-policy.ts`, localize `PERMANENT_ERRORS`:
 
@@ -105,7 +105,7 @@ const PERMANENT_ERRORS = new Set([
 ])
 ```
 
-- [ ] **Step 3: Escrever o teste (falha antes da Step 2)**
+- [x] **Step 3: Escrever o teste (falha antes da Step 2)**
 
 Em `supabase/functions/_shared/retry-policy.test.ts`, localize o último teste do arquivo:
 
@@ -126,24 +126,24 @@ Deno.test('isRetryEligible - unsupported_by_provider NUNCA é elegível a retry 
 })
 ```
 
-- [ ] **Step 4: Rodar o teste (deve falhar antes da Step 2, se você reverter a Step 2 mentalmente — mas como a Step 2 já foi aplicada acima, rode direto pra confirmar que passa)**
+- [x] **Step 4: Rodar o teste (deve falhar antes da Step 2, se você reverter a Step 2 mentalmente — mas como a Step 2 já foi aplicada acima, rode direto pra confirmar que passa)**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/retry-policy.test.ts`
 Expected: todos os testes do arquivo passam, incluindo o novo.
 
-- [ ] **Step 5: `deno check` comparado ao baseline**
+- [x] **Step 5: `deno check` comparado ao baseline**
 
 Run:
 ```bash
 git stash
-deno check --config supabase/functions/deno.json supabase/functions/_shared/send-errors.ts supabase/functions/_shared/retry-policy.ts 2>&1 | grep -c "error:" > /tmp/baseline_count.txt
+deno check --config supabase/functions/deno.json supabase/functions/_shared/send-errors.ts supabase/functions/_shared/retry-policy.ts 2>&1 | grep -c "\[ERROR\]" > /tmp/baseline_count.txt
 git stash pop
-deno check --config supabase/functions/deno.json supabase/functions/_shared/send-errors.ts supabase/functions/_shared/retry-policy.ts 2>&1 | grep -c "error:" > /tmp/after_count.txt
+deno check --config supabase/functions/deno.json supabase/functions/_shared/send-errors.ts supabase/functions/_shared/retry-policy.ts 2>&1 | grep -c "\[ERROR\]" > /tmp/after_count.txt
 diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: nenhuma diferença (0 erros novos). Se os arquivos não tiverem erro nenhum no baseline, os dois arquivos devem mostrar `0`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/send-errors.ts supabase/functions/_shared/retry-policy.ts supabase/functions/_shared/retry-policy.test.ts
@@ -169,7 +169,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 **Por que esta task existe:** achado real da revisão de qualidade da Task 1. `src/shared/lib/retryEligibility.ts` é uma cópia manual de `PERMANENT_ERRORS` (o frontend não pode importar `supabase/functions/_shared/*`, que é um projeto Deno separado) — o próprio cabeçalho do arquivo documenta um incidente real (Fase 2.3, 2026-07-28) causado exatamente por essa lista ficar incompleta: o botão "Reenviar falhas" tentava reenviar contatos com erro permanente. Sem esta task, quando as Tasks 3/4 passarem a emitir `unsupported_by_provider` de verdade em produção, o botão "Reenviar falhas" not vai excluí-lo do lote, e a UI vai mostrar "Erro desconhecido" em vez do rótulo certo.
 
-- [ ] **Step 1: Adicionar ao union type do frontend**
+- [x] **Step 1: Adicionar ao union type do frontend**
 
 Em `src/shared/types/database.ts`, localize:
 
@@ -202,7 +202,7 @@ export type RecipientErrorKind =
   // Email
 ```
 
-- [ ] **Step 2: Adicionar a `PERMANENT_ERROR_KINDS`**
+- [x] **Step 2: Adicionar a `PERMANENT_ERROR_KINDS`**
 
 Em `src/shared/lib/retryEligibility.ts`, localize:
 
@@ -245,7 +245,7 @@ export const PERMANENT_ERROR_KINDS = new Set([
 ])
 ```
 
-- [ ] **Step 3: Adicionar a entrada em `META` (`recipientErrorMeta.tsx`)**
+- [x] **Step 3: Adicionar a entrada em `META` (`recipientErrorMeta.tsx`)**
 
 `META` é tipado como `Record<RecipientErrorKind, ErrorMeta>` — depois da Step 1, o TypeScript vai EXIGIR esta entrada (o build falha sem ela, é a rede de segurança que garante que este passo não seja esquecido). Localize, dentro do bloco "─ WhatsApp ─" de `src/shared/lib/recipientErrorMeta.tsx`:
 
@@ -282,12 +282,12 @@ Substitua por:
 
 (`Prohibit` já está importado no topo do arquivo — usado também por `relay_denied`.)
 
-- [ ] **Step 4: Build limpo**
+- [x] **Step 4: Build limpo**
 
 Run: `pnpm build`
 Expected: build limpo. Se a Step 3 não tiver sido aplicada, o build FALHA aqui com um erro de propriedade faltando em `Record<RecipientErrorKind, ErrorMeta>` — é o comportamento esperado, confirma que o tipo está fazendo seu trabalho.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/shared/types/database.ts src/shared/lib/retryEligibility.ts src/shared/lib/recipientErrorMeta.tsx
@@ -313,7 +313,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 O modo multi-instância já roda `.select('*')` na tabela `whatsapp_instances` (sem cast explícito), então `provider`/`phone_number_id` já existem em runtime — só o modo legado tem um cast inline que precisa ser estendido.
 
-- [ ] **Step 1: Estender o tipo inline**
+- [x] **Step 1: Estender o tipo inline**
 
 Localize (função `handleSend` ou equivalente, próximo ao topo do handler):
 
@@ -327,19 +327,19 @@ Substitua por:
   const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null } | null
 ```
 
-- [ ] **Step 2: `deno check` comparado ao baseline**
+- [x] **Step 2: `deno check` comparado ao baseline**
 
 Run:
 ```bash
 git stash
-deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "error:" > /tmp/baseline_count.txt
+deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "\[ERROR\]" > /tmp/baseline_count.txt
 git stash pop
-deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "error:" > /tmp/after_count.txt
+deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "\[ERROR\]" > /tmp/after_count.txt
 diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: nenhuma diferença (0 erros novos — este arquivo provavelmente já tem erros baseline pré-existentes de outras partes; o que importa é a contagem não subir).
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/functions/send-whatsapp/index.ts
@@ -358,7 +358,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 **Files:**
 - Modify: `supabase/functions/send-whatsapp/index.ts`
 
-- [ ] **Step 1: Novos imports**
+- [x] **Step 1: Novos imports**
 
 No topo do arquivo, localize:
 
@@ -376,7 +376,7 @@ import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 ```
 
-- [ ] **Step 2: Calcular a flag `isMetaOfficialInst` uma vez por chip**
+- [x] **Step 2: Calcular a flag `isMetaOfficialInst` uma vez por chip**
 
 Localize, dentro do `for (const config of instanceConfigs!) {` do modo multi:
 
@@ -401,7 +401,7 @@ Substitua por:
       const warmupInst = getWarmupState(instData.connected_at)
 ```
 
-- [ ] **Step 3: Bloquear grupo pra instância Meta**
+- [x] **Step 3: Bloquear grupo pra instância Meta**
 
 Localize:
 
@@ -457,7 +457,7 @@ Substitua por:
         } else {
 ```
 
-- [ ] **Step 4: Rotear o envio pra `sendViaMetaOfficial`**
+- [x] **Step 4: Rotear o envio pra `sendViaMetaOfficial`**
 
 Localize (o `body` já foi calculado com spintax+variante+rodapé antes disso, igual pros dois provedores):
 
@@ -504,7 +504,7 @@ Substitua a primeira linha por (mantendo TODO o resto do bloco `if (mediaUrl && 
 
 (O restante da cadeia — `} else if (attemptInteractiveMulti) { ... } else { ... }` — continua exatamente como está hoje, só agora aninhado sob o `if (isMetaOfficialInst)` novo.)
 
-- [ ] **Step 5: Escolher o classificador certo no catch**
+- [x] **Step 5: Escolher o classificador certo no catch**
 
 Localize:
 
@@ -534,19 +534,19 @@ Substitua por:
           }
 ```
 
-- [ ] **Step 6: `deno check` comparado ao baseline**
+- [x] **Step 6: `deno check` comparado ao baseline**
 
 Run:
 ```bash
 git stash
-deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "error:" > /tmp/baseline_count.txt
+deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "\[ERROR\]" > /tmp/baseline_count.txt
 git stash pop
-deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "error:" > /tmp/after_count.txt
+deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "\[ERROR\]" > /tmp/after_count.txt
 diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: nenhuma diferença (0 erros novos).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add supabase/functions/send-whatsapp/index.ts
@@ -729,9 +729,9 @@ Substitua por:
 Run:
 ```bash
 git stash
-deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "error:" > /tmp/baseline_count.txt
+deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "\[ERROR\]" > /tmp/baseline_count.txt
 git stash pop
-deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "error:" > /tmp/after_count.txt
+deno check --config supabase/functions/deno.json supabase/functions/send-whatsapp/index.ts 2>&1 | grep -c "\[ERROR\]" > /tmp/after_count.txt
 diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: nenhuma diferença (0 erros novos).
