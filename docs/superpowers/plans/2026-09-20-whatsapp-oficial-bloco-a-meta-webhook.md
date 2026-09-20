@@ -1502,7 +1502,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 **Atenção:** o shape exato de `account_update` pra `quality_rating`/`messaging_limit_tier` não está confirmado em nenhum código deste repositório (ver "Antes de começar" item 4) — esta task escreve parsing DEFENSIVO (nunca lança se o campo não bater) e marca explicitamente pra confirmar contra um evento real na Task 14.
 
-- [ ] **Step 1: Adicionar os dois handlers e ligar no `routeChange`**
+- [x] **Step 1: Adicionar os dois handlers e ligar no `routeChange`**
 
 Localize:
 
@@ -1573,18 +1573,18 @@ async function handleTemplateStatusUpdate(supabase: any, instanceId: string, val
 }
 ```
 
-- [ ] **Step 2: Confirmar as colunas `whatsapp_templates.meta_template_id`/`instance_id`/`status`/`rejection_reason` existem exatamente com esses nomes**
+- [x] **Step 2: Confirmar as colunas `whatsapp_templates.meta_template_id`/`instance_id`/`status`/`rejection_reason` existem exatamente com esses nomes**
 
 Rode: `grep -n "CREATE TABLE.*whatsapp_templates" -A 30 supabase/migrations/516_whatsapp_official_tables.sql`. Compare os nomes de coluna reais com os usados no `UPDATE` acima — ajuste se divergir.
 
-- [ ] **Step 3: `deno check`**
+- [x] **Step 3: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/meta-whatsapp-webhook/index.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/index.ts
