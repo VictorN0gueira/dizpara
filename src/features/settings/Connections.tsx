@@ -1661,7 +1661,10 @@ function WhatsAppSection() {
                 )}
                 <p className="text-xs text-muted-foreground truncate">
                   {inst.provider === 'meta_official'
-                    ? (inst.display_phone_number ? `+${inst.display_phone_number}` : 'API oficial da Meta')
+                    // display_phone_number já vem formatado com "+" da Graph API
+                    // (diferente de phone_number da Evolution, que é só dígitos) --
+                    // prefixar de novo dava "++55 81 8445-1243".
+                    ? (inst.display_phone_number || 'API oficial da Meta')
                     : inst.phone_number
                       ? `+${inst.phone_number}`
                       : inst.connected_at
