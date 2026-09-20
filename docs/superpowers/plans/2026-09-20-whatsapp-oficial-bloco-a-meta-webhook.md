@@ -1372,21 +1372,21 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 **Files:** nenhum novo — só verificação.
 
-- [ ] **Step 1: Rodar a suíte completa**
+- [x] **Step 1: Rodar a suíte completa**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions
 ```
 Expected: nenhum teste quebrado em relação ao baseline anterior ao Bloco A (462 passed antes do Bloco A + os novos testes das Tasks 3-4 — confira a contagem exata rodando antes de começar esta task e comparando).
 
-- [ ] **Step 2: `deno check` do arquivo principal, comparado ao que já foi verificado tarefa a tarefa**
+- [x] **Step 2: `deno check` do arquivo principal, comparado ao que já foi verificado tarefa a tarefa**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/meta-whatsapp-webhook/index.ts supabase/functions/meta-whatsapp-webhook/extract-meta.ts
 ```
 Expected: 0 erros (arquivos novos, sem baseline de erro pré-existente — qualquer erro aqui precisa ser corrigido, não é "erro pré-existente aceitável" como nos arquivos grandes antigos).
 
-- [ ] **Step 3: Se algum teste quebrou ou apareceu erro novo, corrigir antes de prosseguir. Não há commit nesta task se tudo já estiver verde (é uma checagem, não uma mudança de código) — se algo precisar de correção, faça o fix e commite normalmente com uma mensagem descrevendo o que quebrou.**
+- [x] **Step 3: Se algum teste quebrou ou apareceu erro novo, corrigir antes de prosseguir. Não há commit nesta task se tudo já estiver verde (é uma checagem, não uma mudança de código) — se algo precisar de correção, faça o fix e commite normalmente com uma mensagem descrevendo o que quebrou.**
 
 ---
 
