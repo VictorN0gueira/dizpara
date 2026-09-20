@@ -51,7 +51,7 @@
 
 Hoje `meta.ts` só exporta `metaGraphPost`. Baixar mídia recebida exige dois GETs autenticados: `GET /{media-id}` (retorna metadados + URL temporária) e depois `GET <url>` (a URL em si, ainda com `Authorization: Bearer` — armadilha documentada no CLAUDE.md: "a URL temporária TAMBÉM exige Bearer, é o erro nº 1 dessa API").
 
-- [ ] **Step 1: Ler o arquivo atual pra confirmar que bate com o esperado**
+- [x] **Step 1: Ler o arquivo atual pra confirmar que bate com o esperado**
 
 Confirme que `supabase/functions/_shared/whatsapp/meta.ts` tem exatamente este conteúdo (34 linhas):
 
@@ -84,7 +84,7 @@ export async function metaGraphPost(path: string, accessToken: string, body: unk
 
 Se divergir, pare e reporte NEEDS_CONTEXT com o diff encontrado.
 
-- [ ] **Step 2: Adicionar `metaGraphGet` e `fetchBinaryWithBearer`**
+- [x] **Step 2: Adicionar `metaGraphGet` e `fetchBinaryWithBearer`**
 
 Substitua o arquivo inteiro por:
 
@@ -162,7 +162,7 @@ export async function fetchBinaryWithBearer(url: string, accessToken: string, ma
 }
 ```
 
-- [ ] **Step 3: `deno check` comparado ao baseline**
+- [x] **Step 3: `deno check` comparado ao baseline**
 
 ```bash
 git stash
@@ -173,7 +173,7 @@ diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: sem diferença.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/meta.ts
