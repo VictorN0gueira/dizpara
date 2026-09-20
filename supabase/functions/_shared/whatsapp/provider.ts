@@ -69,3 +69,27 @@ export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams)
 
   return { ok: true, status: res.status, waMessageId }
 }
+
+export interface MarkAsReadResult {
+  ok: boolean
+  status: number
+  rawError?: string
+}
+
+// Marca uma mensagem recebida como lida (check azul duplo) — equivalente
+// Meta do `PUT /chat/markMessageAsRead/{instance}` da Evolution
+// (whatsapp-webhook/index.ts:673-708). messageId é o wamid da mensagem
+// INBOUND que chegou no webhook (não o wamid de uma mensagem que nós enviamos).
+// deno-lint-ignore no-explicit-any
+export async function markMetaMessageAsRead(supabase: any, instanceId: string, phoneNumberId: string, messageId: string): Promise<MarkAsReadResult> {
+  const { data: accessToken, error: tokenError } = await supabase.rpc('get_meta_token', { p_instance_id: instanceId })
+  if (tokenError || !accessToken) {
+    return { ok: false, status: 0, rawError: tokenError ? tokenError.message ?? String(tokenError) : 'Token de acesso da Meta não encontrado' }
+  }
+  const res = await metaGraphPost(`/${encodeURIComponent(phoneNumberId)}/messages`, accessToken as string, {
+    messaging_product: 'whatsapp',
+    status: 'read',
+    message_id: messageId,
+  })
+  return { ok: res.ok, status: res.status, rawError: res.ok ? undefined : res.rawBody }
+}
