@@ -308,10 +308,13 @@ Deno.serve(async (req) => {
         // corpo não-JSON -- segue com metaErrorCode undefined, cai no genérico
       }
       const message = metaErrorCode === 133005
-        ? 'A Meta recusou o PIN de verificação em duas etapas deste número — provavelmente porque ele já foi registrado antes com um PIN diferente do que tentamos agora. Redefina a verificação em duas etapas para este número no WhatsApp Manager da Meta (Business Manager → números de telefone → esse número → segurança), ou conecte um número diferente.'
-        : 'Não foi possível ativar o número na Meta. Tente novamente ou contate o suporte.'
+        ? 'A Meta recusou o PIN de verificação deste número'
+        : 'Não foi possível ativar o número na Meta'
+      const detail = metaErrorCode === 133005
+        ? 'Provavelmente já foi registrado antes com outro PIN. Redefina em WhatsApp Manager → esse número → Segurança, ou use outro número.'
+        : 'Tente novamente ou contate o suporte.'
 
-      return new Response(JSON.stringify({ error: message, meta_error_code: metaErrorCode }), {
+      return new Response(JSON.stringify({ error: message, error_detail: detail, meta_error_code: metaErrorCode }), {
         status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }

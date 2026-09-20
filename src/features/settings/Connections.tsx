@@ -1127,7 +1127,15 @@ function WhatsAppSection() {
       body: JSON.stringify(body),
     })
     const json = await res.json()
-    if (!res.ok) throw new Error(json.error ?? `Erro ${res.status}`)
+    if (!res.ok) {
+      const err = new Error(json.error ?? `Erro ${res.status}`)
+      // Detalhe opcional (ex.: instrução de resolução do erro de PIN da Meta)
+      // -- anexado como propriedade extra em vez de mudar a assinatura de
+      // Error, já que callEdge é usado por vários call sites que só leem
+      // .message e não precisam saber desse campo.
+      if (json.error_detail) (err as Error & { detail?: string }).detail = json.error_detail
+      throw err
+    }
     return json
   }
 
@@ -1233,16 +1241,13 @@ function WhatsAppSection() {
             // vivo (PIN de verificação recusado) em vez de expor o texto cru
             // do navegador, que não diz nada de acionável pro usuário.
             if (!msg || msg === 'Failed to fetch' || msg.toLowerCase().includes('networkerror')) {
-              toast.error(
-                'Não foi possível concluir a conexão com a Meta — a conexão caiu no meio do fluxo. ' +
-                'A causa mais comum é a Meta recusar o PIN de verificação em duas etapas de um número ' +
-                'já registrado antes: nesse caso, redefina a verificação em duas etapas desse número no ' +
-                'WhatsApp Manager da Meta (Business Manager → Números de telefone → esse número → ' +
-                'Segurança), ou conecte um número diferente. Se não for isso, tente novamente em alguns instantes.',
-                { duration: 15000 },
-              )
+              toast.error('Conexão com a Meta caiu no meio do fluxo', {
+                description: 'Causa mais comum: PIN de verificação recusado (número já registrado antes). Redefina o PIN no WhatsApp Manager ou use outro número.',
+                duration: 10000,
+              })
             } else {
-              toast.error(msg, { duration: 12000 })
+              const detail = (err as Error & { detail?: string })?.detail
+              toast.error(msg, { description: detail, duration: 10000 })
             }
           })
           .finally(cleanup)
