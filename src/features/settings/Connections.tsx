@@ -1224,7 +1224,26 @@ function WhatsAppSection() {
             invalidateWhatsappInstances(qc)
           })
           .catch((err: unknown) => {
-            toast.error(err instanceof Error ? err.message : 'Erro ao conectar WhatsApp Oficial')
+            const msg = err instanceof Error ? err.message : ''
+            // "Failed to fetch" é o texto genérico que o próprio navegador
+            // lança quando a conexão cai antes de qualquer resposta chegar
+            // (rede instável, ou a Meta closed a conexão no meio do fluxo) --
+            // nesse caso não temos a mensagem específica do backend pra
+            // mostrar, então explicamos a causa mais comum já observada ao
+            // vivo (PIN de verificação recusado) em vez de expor o texto cru
+            // do navegador, que não diz nada de acionável pro usuário.
+            if (!msg || msg === 'Failed to fetch' || msg.toLowerCase().includes('networkerror')) {
+              toast.error(
+                'Não foi possível concluir a conexão com a Meta — a conexão caiu no meio do fluxo. ' +
+                'A causa mais comum é a Meta recusar o PIN de verificação em duas etapas de um número ' +
+                'já registrado antes: nesse caso, redefina a verificação em duas etapas desse número no ' +
+                'WhatsApp Manager da Meta (Business Manager → Números de telefone → esse número → ' +
+                'Segurança), ou conecte um número diferente. Se não for isso, tente novamente em alguns instantes.',
+                { duration: 15000 },
+              )
+            } else {
+              toast.error(msg, { duration: 12000 })
+            }
           })
           .finally(cleanup)
       }, {

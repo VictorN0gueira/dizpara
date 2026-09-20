@@ -289,7 +289,29 @@ Deno.serve(async (req) => {
     // error.code numérico divergir.
     if (!errBody.toLowerCase().includes('already')) {
       console.error('[meta-embedded-signup-callback] falha ao registrar número:', errBody)
-      return new Response(JSON.stringify({ error: 'Não foi possível ativar o número na Meta. Tente novamente ou contate o suporte.' }), {
+
+      // Código 133005 confirmado ao vivo em 2026-09-19: a Meta guarda o PIN
+      // de verificação em duas etapas do lado dela, vinculado ao NÚMERO
+      // FÍSICO -- se uma tentativa anterior já registrou com sucesso (mesmo
+      // que a linha tenha sido perdida depois, ex.: pelo bug do watchdog
+      // corrigido nesta mesma sessão), qualquer PIN novo gerado por
+      // generatePin() não bate mais e a Meta recusa. Sem isso, o usuário só
+      // via "Failed to fetch" no console -- a conexão cai no meio do
+      // caminho com uma frequência alta o suficiente pra justificar uma
+      // mensagem específica em vez do genérico "tente novamente" (que nunca
+      // resolveria sozinho, já que cada tentativa gera outro PIN aleatório
+      // diferente, igualmente rejeitado).
+      let metaErrorCode: number | undefined
+      try {
+        metaErrorCode = (JSON.parse(errBody) as { error?: { code?: number } })?.error?.code
+      } catch {
+        // corpo não-JSON -- segue com metaErrorCode undefined, cai no genérico
+      }
+      const message = metaErrorCode === 133005
+        ? 'A Meta recusou o PIN de verificação em duas etapas deste número — provavelmente porque ele já foi registrado antes com um PIN diferente do que tentamos agora. Redefina a verificação em duas etapas para este número no WhatsApp Manager da Meta (Business Manager → números de telefone → esse número → segurança), ou conecte um número diferente.'
+        : 'Não foi possível ativar o número na Meta. Tente novamente ou contate o suporte.'
+
+      return new Response(JSON.stringify({ error: message, meta_error_code: metaErrorCode }), {
         status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
