@@ -11,8 +11,11 @@
 //           (X-Hub-Signature-256), corpo inteiro, com o App Secret.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { verifyMetaSignature, timingSafeEqual } from '../_shared/whatsapp/verify-signature.ts'
+import { markMetaMessageAsRead } from '../_shared/whatsapp/provider.ts'
+import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
+import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage } from './extract-meta.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -94,10 +97,278 @@ interface MetaWebhookEntry {
   changes?: MetaWebhookChange[]
 }
 
+// Regex EXATA da Camada 1 do webhook Evolution (whatsapp-webhook/index.ts:347)
+// -- mantida idêntica de propósito, não uma versão "equivalente". Foi
+// cogitado usar `\b...\b` (match por substring) durante a escrita deste
+// arquivo, mas descartado na revisão: "cancela minha reunião amanhã" contém
+// a palavra "cancela" e dispararia opt-out PERMANENTE (unsubscribed_whatsapp
+// = true, irreversível sem ação manual) sem nenhuma relação com o WhatsApp
+// da empresa. Por isso o match exige que a mensagem INTEIRA (trimmed) seja
+// EXATAMENTE uma destas palavras -- qualquer coisa mais ambígua cai pra
+// Camada 3 (detectOptOutSignal), que só PAUSA (reversível, exige confirmação
+// humana) em vez de descadastrar de vez.
+const OPT_OUT = /^(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero)$/i
+
+// Trata mensagens de texto/mídia/clique recebidas -- as 3 camadas de opt-out
+// abaixo espelham whatsapp-webhook/index.ts linha por linha (ver comentário
+// de cada camada). Mídia/áudio de verdade (download em 2 passos, transcrição
+// via Whisper) ficam pra Task 8 -- aqui qualquer mensagem com mídia grava só
+// o placeholder '[mídia]', deliberadamente simplificado (ver escopo da Task 7).
+// deno-lint-ignore no-explicit-any
+async function handleMessages(supabase: any, messages: MetaMessage[], instanceId: string, orgId: string, phoneNumberId: string): Promise<void> {
+  for (const msg of messages) {
+    const phone = msg.from // já vem em E.164 sem "+" (ex.: "5581999999999") -- sem normalizePhone/@s.whatsapp.net como na Evolution
+    if (!phone) continue
+
+    // Dedup atômico -- mesma tabela/padrão do webhook Evolution
+    // (whatsapp-webhook/index.ts:252-284). wamid é sempre presente na Meta
+    // (diferente da Evolution, que às vezes manda key.id nulo).
+    const { error: dedupErr } = await supabase.from('whatsapp_webhook_dedup').insert({ org_id: orgId, external_id: msg.id })
+    if (dedupErr) continue // unique_violation = evento já processado
+
+    const lead = await findLead(supabase, phone, orgId)
+    if (!lead) continue // CRM de prospecção -- nunca cria lead a partir de mensagem recebida
+
+    const isStructured = isStructuredReply(msg)
+    const body = extractMessageBody(msg)
+    const finalBody = body || (extractMediaInfo(msg) ? '[mídia]' : '')
+    const sentAtIso = new Date(Number(msg.timestamp) * 1000).toISOString()
+
+    // ─── Camada 1: regex direto de opt-out (só roda se NÃO for clique estruturado) ───
+    // Mesma lógica de whatsapp-webhook/index.ts:348-401: preserva notas
+    // existentes (nunca sobrescreve), grava unsubscribed_at/unsubscribed_reason
+    // (lidos pelo módulo de direitos LGPD -- migrations 086/342), e notifica a
+    // org com link pro lead (/leads?id=... -- única rota real; /leads/:id não
+    // existe no router do app, confirmado em src/app/App.tsx).
+    if (!isStructured && OPT_OUT.test(body.trim())) {
+      const { data: optedOutLeadRaw } = await supabase
+        .from('leads').select('name, notes').eq('id', lead.id).maybeSingle()
+      const optedOutLead = optedOutLeadRaw as { name: string | null; notes: string | null } | null
+      const now = new Date()
+      const dateStr = `${now.getUTCDate().toString().padStart(2, '0')}/${(now.getUTCMonth() + 1).toString().padStart(2, '0')}/${now.getUTCFullYear()} ${now.getUTCHours().toString().padStart(2, '0')}:${now.getUTCMinutes().toString().padStart(2, '0')}`
+      const noteText = `Descadastrado via WhatsApp (API oficial) em ${dateStr} UTC.\n\nO lead respondeu pedindo para parar de receber mensagens.`
+      const existingNotes = (optedOutLead?.notes ?? '').trim()
+      const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
+
+      await supabase.from('leads').update({
+        unsubscribed_whatsapp: true,
+        unsubscribed_at: new Date().toISOString(),
+        unsubscribed_reason: 'opt_out',
+        notes: updatedNotes,
+      }).eq('id', lead.id)
+      const { error: optOutMsgErr } = await supabase.from('whatsapp_messages').insert({
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        direction: 'inbound', body, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
+      })
+      if (optOutMsgErr) console.error('[meta-whatsapp-webhook][opt-out] falha ao salvar mensagem de opt-out:', optOutMsgErr.message)
+      const { error: optOutNotifErr } = await supabase.from('notifications').insert({
+        org_id: orgId,
+        title: `🚫 ${optedOutLead?.name ?? 'Lead'} se descadastrou do WhatsApp`,
+        body: 'Respondeu pedindo para parar de receber mensagens. Envios futuros para este contato foram bloqueados automaticamente.',
+        type: 'warning',
+        link: `/leads?id=${lead.id}`,
+        category: 'leads',
+      })
+      if (optOutNotifErr) console.warn('[meta-whatsapp-webhook][opt-out] notificação falhou:', optOutNotifErr.message)
+      continue
+    }
+
+    // ─── Camada 2: já estava opt-out (evita reprocessar automação em race condition) ───
+    if (lead.unsubscribed_whatsapp) {
+      await supabase.from('whatsapp_messages').insert({
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
+      })
+      continue
+    }
+
+    // ─── Camada 3: heurística sem regex exato (detectOptOutSignal) ───
+    if (!isStructured) {
+      const signal = detectOptOutSignal(body)
+      if (signal?.confidence === 'alta') {
+        await supabase.from('leads').update({
+          contact_pause_at: new Date().toISOString(),
+          contact_pause_reason: `${signal.category}: "${signal.matchedPhrase}"`,
+        }).eq('id', lead.id)
+        // metadata.action_kind='confirm_optout' liga o botão de ação da
+        // notificação (src/features/notifications/Notifications.tsx:314-369)
+        // -- sem isso a org não teria como confirmar/descartar o sinal vindo
+        // do canal Meta, diferente do canal Evolution que já tem esse botão.
+        const { error: signalNotifErr } = await supabase.from('notifications').insert({
+          org_id: orgId,
+          title: 'Possível pedido de parada (WhatsApp)',
+          body: `Mensagem sinalizada (${signal.category}). Envio de WhatsApp pausado até confirmação.`,
+          type: 'warning',
+          link: `/leads?id=${lead.id}`,
+          category: 'leads',
+          metadata: { action_kind: 'confirm_optout', lead_id: lead.id },
+        })
+        if (signalNotifErr) console.warn('[meta-whatsapp-webhook][opt-out-detection] notif falhou:', signalNotifErr.message)
+      } else if (signal?.confidence === 'media') {
+        await supabase.from('leads').update({
+          contact_flag_at: new Date().toISOString(),
+          contact_flag_reason: `${signal.category}: "${signal.matchedPhrase}"`,
+        }).eq('id', lead.id)
+      }
+    }
+
+    // ─── Sentinela de engajamento: pontua resposta, mas não se for clique estruturado ───
+    if (!isStructured) {
+      supabase.rpc('increment_lead_score', { p_lead_id: lead.id, p_delta: 20, p_factor: 'whatsapp_replied' })
+        .then(() => {}, (e: unknown) => console.error('[meta-whatsapp-webhook] increment_lead_score falhou:', e))
+    }
+
+    // ─── INSERT canônico (mesmo shape de whatsapp-webhook/index.ts:657-667) ───
+    await supabase.from('whatsapp_messages').insert({
+      org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+      direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
+    })
+
+    // ─── Guard anti-flood -- mesmo padrão de whatsapp-webhook/index.ts:725-739 ───
+    const tenSecondsAgo = new Date(Date.now() - 10_000).toISOString()
+    const { count: recentInboundCount } = await supabase
+      .from('whatsapp_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('lead_id', lead.id).eq('instance_id', instanceId)
+      .eq('direction', 'inbound').gte('sent_at', tenSecondsAgo)
+    if ((recentInboundCount ?? 0) > 3) continue
+
+    // ─── Chamada ao trigger-processor (message_received, awaited) ───
+    const internalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN')
+    if (internalToken) {
+      try {
+        await fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-internal-token': internalToken },
+          body: JSON.stringify({ event: 'message_received', lead_id: lead.id, org_id: orgId, message: finalBody }),
+          signal: AbortSignal.timeout(20_000),
+        })
+      } catch (e) {
+        console.error('[meta-whatsapp-webhook] chamada a trigger-processor (message_received) falhou:', e)
+      }
+    }
+
+    // ─── Marcar como lida (fire-and-forget, delay 2-8s) ───
+    const readDelayMs = 2000 + Math.floor(Math.random() * 6000)
+    const markAsReadTask = (async () => {
+      await new Promise(r => setTimeout(r, readDelayMs))
+      try {
+        await markMetaMessageAsRead(supabase, instanceId, phoneNumberId, msg.id)
+      } catch { /* best-effort */ }
+    })()
+    // deno-lint-ignore no-explicit-any
+    const edgeRuntime = (globalThis as any).EdgeRuntime as { waitUntil?: (p: Promise<unknown>) => void } | undefined
+    if (edgeRuntime?.waitUntil) edgeRuntime.waitUntil(markAsReadTask)
+    else markAsReadTask.catch(() => {})
+  }
+}
+
 // deno-lint-ignore no-explicit-any
 async function routeChange(supabase: any, instanceId: string, orgId: string, phoneNumberId: string, change: MetaWebhookChange): Promise<void> {
-  // Implementado na Task 7 (messages/statuses) e Task 11 (account_update/template).
-  console.log(`[meta-whatsapp-webhook] change field=${change.field} instance=${instanceId} (roteamento pendente)`)
+  if (change.field !== 'messages') {
+    console.log(`[meta-whatsapp-webhook] change field=${change.field} instance=${instanceId} (tratado em outra task ou ignorado)`)
+    return
+  }
+  const value = change.value
+  if (Array.isArray(value.messages) && value.messages.length > 0) {
+    await handleMessages(supabase, value.messages as MetaMessage[], instanceId, orgId, phoneNumberId)
+  }
+  if (Array.isArray(value.statuses) && value.statuses.length > 0) {
+    // Implementado na Task 10.
+    console.log(`[meta-whatsapp-webhook] ${value.statuses.length} status(es) recebido(s), roteamento pendente (Task 10)`)
+  }
+}
+
+// Copiado de whatsapp-webhook/index.ts:1050-1102 (não exportado de lá --
+// Edge Functions self-hosted não importam entre si). Puro em termos de
+// payload (recebe telefone já normalizado + org_id), reusável sem alteração.
+async function findLead(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  phone: string,
+  orgId: string,
+): Promise<{ id: string; unsubscribed_whatsapp: boolean } | null> {
+  const digits = phone.replace(/\D/g, '')
+  const withoutDDI = digits.length >= 12 && digits.startsWith('55') ? digits.slice(2) : digits
+  const ddd = withoutDDI.slice(0, 2)
+  const subscriber = withoutDDI.slice(2)
+  const candidates = new Set<string>([digits, withoutDDI])
+  if (subscriber.length === 9 && subscriber.startsWith('9')) {
+    const without9 = subscriber.slice(1)
+    candidates.add(`55${ddd}${without9}`)
+    candidates.add(`${ddd}${without9}`)
+  } else if (subscriber.length === 8) {
+    const with9 = `9${subscriber}`
+    candidates.add(`55${ddd}${with9}`)
+    candidates.add(`${ddd}${with9}`)
+  }
+  const { data } = await supabase
+    .from('leads')
+    .select('id, unsubscribed_whatsapp')
+    .eq('org_id', orgId)
+    .in('phone_digits', Array.from(candidates))
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (!data) {
+    console.warn(`[meta-whatsapp-webhook] findLead: nenhum lead encontrado para org=${orgId} (número não cadastrado ou formato não coberto)`)
+    return null
+  }
+  return { id: data.id, unsubscribed_whatsapp: data.unsubscribed_whatsapp ?? false }
+}
+
+// Copiado de whatsapp-webhook/index.ts:888-924 -- não exportado de lá, e é
+// regra de negócio de irreversibilidade de status ("vendido"/"descartado"
+// nunca voltam sozinhos), não puro texto -- por isso a Task 7 (Step 2) exige
+// verificar linha a linha contra o arquivo real antes de confiar nesta
+// cópia. DIVERGÊNCIAS achadas e corrigidas em relação ao texto original do
+// plano (que tinha 3 erros nesta função em relação ao arquivo real):
+//   1. Faltava `.neq('status', 'descartado')` no ramo 'interessado' -- a
+//      mesma guarda que o ramo 'sem_interesse' já tem (Fase 8.7 do Ultimate
+//      Code Review, achado ALTO: sem ela, "interessado" reabriria um lead
+//      já descartado).
+//   2. O ramo 'falar_humano' tinha lógica INVENTADA (mudava status pra
+//      'em_contato' se status='novo') -- o original NUNCA muda status nesse
+//      ramo, só notifica a org que o lead clicou em "falar com atendente".
+//   3. Faltava o try/catch com logError que envolve a função inteira no
+//      original.
+// Corrigido pra bater EXATAMENTE com whatsapp-webhook/index.ts:888-924.
+// Não é exercitada de verdade nesta versão do Bloco A (nenhuma
+// campanha/automação Meta envia botão ainda), mas mantida pronta pra quando
+// envio de interativa via Meta existir.
+// deno-lint-ignore no-explicit-any
+async function applyDeclaredIntentUpdate(
+  supabase: any,
+  leadId: string,
+  orgId: string,
+  intent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano',
+): Promise<void> {
+  try {
+    if (intent === 'interessado') {
+      await supabase.from('leads').update({ status: 'qualificado' })
+        .eq('id', leadId).neq('status', 'descartado').neq('status', 'vendido')
+      await supabase.rpc('increment_lead_score', { p_lead_id: leadId, p_delta: 30, p_factor: 'botao_interessado' })
+        .then(() => {}, (e: unknown) => console.error('[declared-intent] increment_lead_score falhou:', e))
+    } else if (intent === 'sem_interesse') {
+      await supabase.from('leads').update({ status: 'descartado' })
+        .eq('id', leadId).neq('status', 'vendido')
+    } else if (intent === 'falar_humano') {
+      const { data: leadRow } = await supabase.from('leads').select('name').eq('id', leadId).maybeSingle()
+      const { error: notifErr } = await supabase.from('notifications').insert({
+        org_id: orgId,
+        title: `💬 ${leadRow?.name ?? 'Lead'} quer falar com um humano`,
+        body: 'Clicou em um botão de "falar com atendente" numa campanha de WhatsApp.',
+        type: 'info',
+        link: `/leads?id=${leadId}`,
+        category: 'leads',
+      })
+      if (notifErr) console.error('[declared-intent] falha ao notificar falar_humano:', notifErr.message)
+    }
+    // 'talvez': sem escrita -- clique já registrado em campaign_button_events.
+  } catch (e) {
+    await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: e, orgId })
+    console.error(`[declared-intent] falha ao aplicar intent=${intent} lead=${leadId}:`, e)
+  }
 }
 
 Deno.serve(async (req: Request) => {
