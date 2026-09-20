@@ -1180,6 +1180,14 @@ Deno.serve(async (req) => {
 
       // Pré-check de conexão desta instância antes de enviar
       const instName = instData.instance_name as string
+      // WhatsApp API Oficial (Bloco B): pré-check é 100% específico da
+      // Evolution — uma instância meta_official nunca existe nesse servidor,
+      // então a chamada abaixo sempre desperdiçaria até 8s de timeout à toa
+      // (o `if (stateRes.ok)` já protege contra abortar por engano, mas o
+      // custo da chamada em si não faz sentido pra Meta). Ver comentário
+      // equivalente no modo legado (isMetaOfficialLegacy), achado no mesmo
+      // teste funcional ao vivo da Task 6.
+      if (!isMetaOfficialInst) {
       try {
         const ctrl = new AbortController()
         const tid = setTimeout(() => ctrl.abort(), 8000)
@@ -1213,6 +1221,7 @@ Deno.serve(async (req) => {
         }
       } catch {
         // Pré-check falhou (timeout/rede) — segue, o catch do envio pega se precisar
+      }
       }
 
       // ── Deduplicação cross-campanha ──────────────────────────────────────────
@@ -2141,6 +2150,16 @@ Deno.serve(async (req) => {
   // realmente conectada ANTES de queimar o primeiro envio. O banco pode
   // dizer 'connected' mas o número ter caído (ban da Meta). Best-effort:
   // se a consulta falhar (timeout), seguimos — o catch do envio pega depois.
+  //
+  // WhatsApp API Oficial (Bloco B): achado real no teste funcional ao vivo
+  // da Task 6 — este pré-check nunca foi condicionado a provider, e uma
+  // instância meta_official (ex.: "meta-1333247149872650") NUNCA existe no
+  // servidor da Evolution por definição. Sem este guard, toda campanha
+  // legada usando Meta caía direto no ramo `stateRes.status === 404` abaixo
+  // e era pausada permanentemente com "instância não encontrada" antes de
+  // sequer chegar no roteamento pra sendViaMetaOfficial — o pré-check em si
+  // é 100% específico da Evolution, não faz sentido pra Meta.
+  if (!isMetaOfficialLegacy) {
   try {
     const ctrl = new AbortController()
     const tid = setTimeout(() => ctrl.abort(), 8000)
@@ -2201,6 +2220,7 @@ Deno.serve(async (req) => {
   } catch {
     // Pré-check falhou (timeout/rede) — não bloqueia. O envio real vai
     // detectar e abortar via catch se a instância estiver mesmo caída.
+  }
   }
 
   let sent = 0
