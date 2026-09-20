@@ -54,7 +54,7 @@ O projeto é **pré-lançamento público** — em produção, funcional, mas ain
 | Autenticação | Supabase Auth (GoTrue), com proxy próprio (`auth-login`/`auth-signup`/`auth-forgot`) pra rate-limit e anti-bot |
 | Pagamentos | Stripe (assinaturas + add-ons avulsos) |
 | E-mail | SMTP (config do usuário) + SMTP transacional próprio da plataforma |
-| WhatsApp | Evolution API (instância do usuário) |
+| WhatsApp | Evolution API (padrão, instância do usuário) + API oficial do WhatsApp/Meta Cloud API via Embedded Signup (em rollout — ver [docs/ARQUITETURA.md](docs/ARQUITETURA.md)) |
 | Leads | Google Places API (New) |
 | IA | Multi-provider via credenciais próprias por org (qualificação de lead, geração de mensagem, transcrição de áudio, base de conhecimento) |
 
