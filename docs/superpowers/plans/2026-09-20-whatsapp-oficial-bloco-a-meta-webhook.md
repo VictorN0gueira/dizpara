@@ -1214,7 +1214,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 **Files:**
 - Modify: `supabase/functions/meta-whatsapp-webhook/index.ts`
 
-- [ ] **Step 1: Adicionar `transcribeMetaAudio` (clonado da parte reutilizável de `transcribeAudio` da Evolution — só o trecho de obtenção do binário muda)**
+- [x] **Step 1: Adicionar `transcribeMetaAudio` (clonado da parte reutilizável de `transcribeAudio` da Evolution — só o trecho de obtenção do binário muda)**
 
 Adicione antes de `handleMessages`:
 
@@ -1304,7 +1304,7 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
 }
 ```
 
-- [ ] **Step 2: Ligar a transcrição em `handleMessages` — substituir o cálculo de `finalBody`**
+- [x] **Step 2: Ligar a transcrição em `handleMessages` — substituir o cálculo de `finalBody`**
 
 Localize:
 
@@ -1327,7 +1327,7 @@ Substitua por:
     }
 ```
 
-- [ ] **Step 3: Adicionar os imports novos**
+- [x] **Step 3: Adicionar os imports novos**
 
 Localize:
 
@@ -1344,14 +1344,14 @@ import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 ```
 
-- [ ] **Step 4: `deno check`**
+- [x] **Step 4: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/meta-whatsapp-webhook/index.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/index.ts
