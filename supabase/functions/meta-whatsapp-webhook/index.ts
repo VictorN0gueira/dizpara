@@ -16,6 +16,9 @@ import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage } from './extract-meta.ts'
+import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
+import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
+import { logAiUsage } from '../_shared/log-ai-usage.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -109,11 +112,127 @@ interface MetaWebhookEntry {
 // humana) em vez de descadastrar de vez.
 const OPT_OUT = /^(sair|stop|parar|descadastrar|cancelar|unsubscribe|remover|nao quero|não quero)$/i
 
+const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY')
+// Limite sobre os BYTES DECODIFICADOS do áudio -- equivalente ao teto de
+// whatsapp-webhook/index.ts:990 (5MB), que lá é aplicado sobre o tamanho da
+// STRING base64 (6.666.667 chars ≈ 5MB decodificado) porque a Evolution
+// manda o áudio inline em base64. Aqui o binário já chega puro via
+// fetchBinaryWithBearer, então o limite é direto em bytes, sem conversão.
+const MAX_AUDIO_BYTES = 5 * 1024 * 1024
+
+// Clonado da parte reutilizável de transcribeAudio (whatsapp-webhook/index.ts:937-1048)
+// -- cota de IA, chamada ao Whisper e log de custo são idênticos; só a
+// OBTENÇÃO do áudio muda (Meta: GET /{media-id} -> URL temporária -> GET
+// autenticado com Bearer NOS DOIS PASSOS -- armadilha real documentada no
+// CLAUDE.md deste projeto: a URL temporária TAMBÉM exige
+// Authorization: Bearer, nunca base64 inline como a Evolution manda).
+//
+// Peso fixo de 0.2 (mesmo piso mínimo usado pelo canal Evolution) -- ao
+// contrário da Evolution, o payload de áudio da Meta (MetaAudioMessage em
+// extract-meta.ts) não tem campo de duração, então não há como calibrar o
+// peso pela duração real ANTES da chamada paga ao Whisper (a cota precisa
+// ser reservada antes, nunca depois -- ver checkAndConsumeAiQuota em
+// _shared/aiQuota.ts). Usar o piso é a opção conservadora: nunca subestima
+// o custo de um áudio curto, mesmo sem capturar o custo real de áudios
+// muito longos.
+//
+// Igual ao original: NÃO chama refundAiQuota em nenhum caminho de falha
+// (confirmado por grep -- transcribeAudio original também nunca reembolsa;
+// diferente de qualify-leads-manual/classify-lead-responses, que reembolsam
+// desde a Fase 9.3). Clonado fielmente, não "corrigido" -- reembolsar aqui
+// sem que o original reembolse criaria uma nova divergência de
+// comportamento entre os dois canais, o oposto do objetivo desta task.
+// deno-lint-ignore no-explicit-any
+async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: string, mediaId: string, mimeType: string): Promise<string | null> {
+  if (!OPENAI_API_KEY) {
+    console.warn('[meta-whatsapp-webhook][transcribe] OPENAI_API_KEY não configurado -- áudio ignorado')
+    return null
+  }
+
+  const quota = await checkAndConsumeAiQuota(supabase, orgId, 0.2)
+  if (!quota.ok) {
+    console.warn(`[meta-whatsapp-webhook][transcribe] cota de IA esgotada -- org=${orgId} reason=${quota.reason} -- salvando mensagem sem transcrição`)
+    return null
+  }
+
+  try {
+    const { data: accessToken, error: tokenError } = await supabase.rpc('get_meta_token', { p_instance_id: instanceId })
+    if (tokenError || !accessToken) {
+      console.warn('[meta-whatsapp-webhook][transcribe] token da Meta indisponível')
+      return null
+    }
+
+    const metaRes = await metaGraphGet(`/${encodeURIComponent(mediaId)}`, accessToken as string)
+    if (!metaRes.ok) {
+      console.warn(`[meta-whatsapp-webhook][transcribe] GET /{media-id} retornou ${metaRes.status}`)
+      return null
+    }
+    const mediaMeta = JSON.parse(metaRes.rawBody) as { url?: string }
+    if (!mediaMeta.url) {
+      console.warn('[meta-whatsapp-webhook][transcribe] resposta de metadados sem url')
+      return null
+    }
+
+    const binaryRes = await fetchBinaryWithBearer(mediaMeta.url, accessToken as string, MAX_AUDIO_BYTES)
+    if (!binaryRes.ok || !binaryRes.bytes) {
+      console.warn(`[meta-whatsapp-webhook][transcribe] download do áudio falhou: ${binaryRes.errorText}`)
+      return null
+    }
+
+    // Mesmo tratamento de MIME de whatsapp-webhook/index.ts:1002-1004 --
+    // remove parâmetros de codec (ex.: '; codecs=opus') pra extrair a
+    // extensão real e não fazer o Whisper rejeitar o arquivo.
+    const cleanMime = mimeType.split(';')[0].trim()
+    const ext = cleanMime.split('/')[1] ?? 'ogg'
+    // `binaryRes.bytes` é `Uint8Array<ArrayBufferLike>` (tipo declarado em
+    // MetaBinaryResult) -- Blob exige `ArrayBufferView<ArrayBuffer>`. Copia
+    // pra um Uint8Array novo (sempre `ArrayBuffer` puro) em vez de repassar
+    // o buffer original, resolvendo o erro de tipo sem `as`/cast que
+    // mascararia uma incompatibilidade real em runtime (SharedArrayBuffer).
+    const audioBlob = new Blob([new Uint8Array(binaryRes.bytes)], { type: cleanMime })
+
+    const form = new FormData()
+    form.append('file', audioBlob, `audio.${ext}`)
+    form.append('model', 'whisper-1')
+    form.append('language', 'pt') // português -- melhora acurácia e reduz custo de inferência
+    // verbose_json traz o campo `duration` (segundos) sem custo/latência
+    // extra -- necessário só pro log de custo (logAiUsage), não pra cota
+    // (que já foi reservada acima com peso fixo).
+    form.append('response_format', 'verbose_json')
+
+    const whisperRes = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (!whisperRes.ok) {
+      const errText = await whisperRes.text().catch(() => '')
+      console.error(`[meta-whatsapp-webhook][transcribe] Whisper retornou ${whisperRes.status}: ${errText.slice(0, 200)}`)
+      return null
+    }
+
+    const whisperJson = await whisperRes.json() as { text?: string; duration?: number }
+    const transcript = whisperJson.text?.trim() ?? ''
+    await logAiUsage(supabase, {
+      orgId, usageSite: 'whatsapp_audio_transcription', provider: 'openai', model: 'whisper-1',
+      audioSeconds: whisperJson.duration,
+    })
+    console.log(`[meta-whatsapp-webhook][transcribe] áudio transcrito (${transcript.length} chars): "${transcript.slice(0, 80)}"`)
+    return transcript || null
+  } catch (err) {
+    await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: err, orgId })
+    console.error('[meta-whatsapp-webhook][transcribe] erro inesperado:', err instanceof Error ? err.message : String(err))
+    return null
+  }
+}
+
 // Trata mensagens de texto/mídia/clique recebidas -- as 3 camadas de opt-out
 // abaixo espelham whatsapp-webhook/index.ts linha por linha (ver comentário
-// de cada camada). Mídia/áudio de verdade (download em 2 passos, transcrição
-// via Whisper) ficam pra Task 8 -- aqui qualquer mensagem com mídia grava só
-// o placeholder '[mídia]', deliberadamente simplificado (ver escopo da Task 7).
+// de cada camada). Áudio é transcrito via transcribeMetaAudio logo antes do
+// INSERT canônico (ver comentário na seção correspondente abaixo, Task 8) --
+// as demais mídias (imagem/vídeo/documento/sticker) continuam gravando só o
+// placeholder '[mídia]', fora do escopo desta task.
 // deno-lint-ignore no-explicit-any
 async function handleMessages(supabase: any, messages: MetaMessage[], instanceId: string, orgId: string, phoneNumberId: string): Promise<void> {
   for (const msg of messages) {
@@ -131,7 +250,16 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
 
     const isStructured = isStructuredReply(msg)
     const body = extractMessageBody(msg)
-    const finalBody = body || (extractMediaInfo(msg) ? '[mídia]' : '')
+    const mediaInfo = extractMediaInfo(msg)
+    // Corpo "simples" -- usado nos early-continues abaixo (guard LGPD,
+    // Camada 2, campanha marketing), que só gravam a mensagem para
+    // auditoria/histórico e NUNCA disparam automação. Nunca transcreve
+    // áudio aqui, de propósito -- ver o cálculo de `finalBody` (com
+    // transcrição) logo antes do INSERT canônico mais abaixo, que só roda
+    // depois desses guards terem passado (mesmo padrão do canal Evolution:
+    // não gastar créditos Whisper numa mensagem que não vai virar
+    // automação de qualquer forma).
+    const simpleBody = body || (mediaInfo ? '[mídia]' : '')
     const sentAtIso = new Date(Number(msg.timestamp) * 1000).toISOString()
 
     // ─── Camada 1: regex direto de opt-out (só roda se NÃO for clique estruturado) ───
@@ -183,7 +311,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     if (freshLead?.unsubscribed_whatsapp) {
       await supabase.from('whatsapp_messages').insert({
         org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
-        direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
+        direction: 'inbound', body: simpleBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
       })
       continue
     }
@@ -192,7 +320,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     if (lead.unsubscribed_whatsapp) {
       await supabase.from('whatsapp_messages').insert({
         org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
-        direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
+        direction: 'inbound', body: simpleBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
       })
       continue
     }
@@ -281,11 +409,27 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     if (isMarketingCampaign && !isStructured) {
       const { error: mktErr } = await supabase.from('whatsapp_messages').insert({
         org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
-        direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
+        direction: 'inbound', body: simpleBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
       })
       if (mktErr) console.error('[meta-whatsapp-webhook] erro ao salvar msg marketing:', mktErr.message)
       console.log(`[meta-whatsapp-webhook] campanha marketing — automações bloqueadas lead=${lead.id} instance=${instanceId}`)
       continue
+    }
+
+    // ─── Transcrição de áudio (Task 8) -- roda só agora, depois de TODOS os
+    // guards acima que fazem `continue` sem processar automação (opt-out
+    // Camada 1, guard LGPD, Camada 2, campanha marketing). Mesmo padrão do
+    // canal Evolution (whatsapp-webhook/index.ts:642-644): nunca gastar
+    // créditos Whisper numa mensagem que não vai virar automação de
+    // qualquer forma. `body` é sempre '' pra mensagens de áudio
+    // (extractMessageBody não tem case 'audio'), então a condição abaixo
+    // dispara pra toda mensagem de áudio real. Formato do resultado espelha
+    // o caller original (whatsapp-webhook/index.ts:645-653): prefixo 🎵 e
+    // corte em 4000 chars. ───
+    let finalBody = simpleBody
+    if (!body && mediaInfo?.isAudio) {
+      const transcript = await transcribeMetaAudio(supabase, orgId, instanceId, mediaInfo.mediaId, mediaInfo.mimeType)
+      finalBody = transcript ? `🎵 [áudio]: ${transcript}`.slice(0, 4000) : '[áudio]'
     }
 
     // ─── INSERT canônico (mesmo shape de whatsapp-webhook/index.ts:657-667).
