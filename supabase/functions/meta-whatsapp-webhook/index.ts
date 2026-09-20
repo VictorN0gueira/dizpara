@@ -866,7 +866,16 @@ Deno.serve(async (req: Request) => {
           await handleTemplateStatusUpdate(supabase, change.value)
           continue
         }
-        if (change.field === 'account_update') {
+        if (change.field === 'account_update' || change.field === 'phone_number_quality_update') {
+          // Achado real confirmado ao vivo na Task 14 (2026-09-20): a Meta
+          // assina os dois fields como DISTINTOS na configuração automática
+          // do webhook -- `phone_number_quality_update` é o field real de
+          // mudança de qualidade/limite por número, `account_update` é outra
+          // coisa (alertas/restrição a nível de WABA, shape ainda não visto).
+          // Roteia os dois pro mesmo handler tolerante: ele só aplica
+          // qualquer coisa se achar quality_rating/current_limit no payload,
+          // e não faz nada (só loga) se não achar -- seguro tratar os dois
+          // pelo mesmo caminho sem sub-endereçar shape que ainda não vimos.
           await handleAccountUpdate(supabase, entry.id, change.value)
           continue
         }
