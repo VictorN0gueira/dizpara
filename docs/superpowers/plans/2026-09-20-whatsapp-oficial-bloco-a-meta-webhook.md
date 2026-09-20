@@ -1,5 +1,7 @@
 # Bloco A — Webhook de entrada `meta-whatsapp-webhook` Implementation Plan
 
+> **STATUS: CONCLUÍDO em 2026-09-20.** 14 tasks implementadas, revisadas (spec-compliance + segurança) e deployadas em produção. Testado ao vivo na org "DizPara Admin": mensagem recebida → `whatsapp_messages` (inbound) → IA qualificadora rodou com histórico real → lead resolvido corretamente; campanha de teste → outbound gravado (valida a correção crítica da Task 12) → recibo de entrega preenchido pelo webhook (Task 10). Achado real ao vivo: `phone_number_quality_update` é field distinto de `account_update`, corrigido em commit de acompanhamento. Detalhe completo no header do macro plan (`~/.claude/plans/eventual-toasting-diffie.md`, seção "Bloco A").
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Criar a Edge Function `meta-whatsapp-webhook` que recebe eventos da API oficial da Meta (mensagem recebida, recibo de entrega, atualização de qualidade/limite, status de template) e faz o canal oficial se comportar como o canal Evolution já se comporta hoje — hoje o canal Meta é mudo: nada que chega dele existe pro sistema (sem resposta no Kanban, sem recibo, sem IA qualificadora, sem opt-out).
@@ -1945,26 +1947,26 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 **Files:** nenhum novo — deploy + configuração manual no painel da Meta + teste.
 
-- [ ] **Step 1: Pausa obrigatória — aguardar confirmação explícita do usuário**
+- [x] **Step 1: Pausa obrigatória — aguardar confirmação explícita do usuário**
 
 **PARE AQUI.** Antes de tocar em produção ou no painel da Meta, pergunte ao usuário e aguarde uma resposta explícita afirmativa nesta conversa.
 
-- [ ] **Step 2: Gerar o `META_WEBHOOK_VERIFY_TOKEN`**
+- [x] **Step 2: Gerar o `META_WEBHOOK_VERIFY_TOKEN`**
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 Guarde o valor gerado — vai ser usado nos dois lugares abaixo (nosso servidor + painel da Meta). Nunca commitar esse valor em texto (`Acessos/` é o único lugar, gitignored).
 
-- [ ] **Step 3: Adicionar `META_WEBHOOK_VERIFY_TOKEN` ao `docker-compose.dizpara-secrets.yml` no servidor (via SSH) e reiniciar o container de functions**
+- [x] **Step 3: Adicionar `META_WEBHOOK_VERIFY_TOKEN` ao `docker-compose.dizpara-secrets.yml` no servidor (via SSH) e reiniciar o container de functions**
 
 Seguir o processo já documentado em `docs/runbooks/deploy-backend-vps.md` pra editar o arquivo de secrets do serviço `supabase` (mesmo arquivo que já tem `META_APP_SECRET`/`META_APP_ID`) — nunca pelo painel do Easypanel (regra já documentada: clicar "Implantar" no serviço `supabase` reconstrói sem esse arquivo).
 
-- [ ] **Step 4: Deploy das Edge Functions tocadas**
+- [x] **Step 4: Deploy das Edge Functions tocadas**
 
 Arquivos a subir (todos modificados/criados neste plano): `meta-whatsapp-webhook/index.ts`, `meta-whatsapp-webhook/extract-meta.ts`, `_shared/whatsapp/meta.ts`, `_shared/whatsapp/provider.ts`, `_shared/whatsapp/verify-signature.ts`, `trigger-processor/index.ts`, `flow-processor/index.ts`, `send-whatsapp/index.ts`, `meta-embedded-signup-callback/index.ts`. Usar o script Python com paramiko já estabelecido, com backup `.bak_<timestamp>` de cada arquivo existente antes de sobrescrever, depois `docker compose ... restart functions`.
 
-- [ ] **Step 5: Boot-health-check de todas as funções tocadas**
+- [x] **Step 5: Boot-health-check de todas as funções tocadas**
 
 ```bash
 curl -s -o /dev/null -w "meta-whatsapp-webhook GET: HTTP %{http_code}\n" "https://api.dizpara.com/functions/v1/meta-whatsapp-webhook?hub.mode=subscribe&hub.verify_token=errado&hub.challenge=123"
@@ -1978,15 +1980,15 @@ done
 ```
 Expected: `401`/`400` em todas — nunca `500`.
 
-- [ ] **Step 6: Configurar o webhook no painel da Meta (App Dashboard → WhatsApp → Configuration)**
+- [x] **Step 6: Configurar o webhook no painel da Meta (App Dashboard → WhatsApp → Configuration)**
 
 Passo manual guiado (peça pro usuário fazer, ou faça com aprovação explícita se tiver acesso ao painel): Callback URL = `https://api.dizpara.com/functions/v1/meta-whatsapp-webhook`, Verify Token = o valor gerado no Step 2. Clicar "Verify and Save" — a Meta faz o handshake GET real; se `META_WEBHOOK_VERIFY_TOKEN` estiver certo no servidor, o painel confirma sucesso.
 
-- [ ] **Step 7: Assinar os campos do webhook (`subscribed_fields`)**
+- [x] **Step 7: Assinar os campos do webhook (`subscribed_fields`)**
 
 No mesmo painel, marcar pelo menos: `messages` (mensagens + status). Confirmar que isso não desmarcou nenhum campo que outra instância do mesmo WABA já dependia (armadilha documentada no plano macro: `subscribed_fields` é WABA-wide).
 
-- [ ] **Step 8: Teste funcional ao vivo — mensagem de texto**
+- [x] **Step 8: Teste funcional ao vivo — mensagem de texto**
 
 Na org de teste `1ebf2337-4e4e-4180-839b-3da2a7218f77`, com a instância Meta conectada ("Head 7"), mandar uma mensagem de texto REAL pelo celular pro número conectado. Confirmar via SQL:
 ```sql
@@ -1995,15 +1997,15 @@ WHERE instance_id = 'e18c0700-7e62-430d-ad36-6e98b527fe58' ORDER BY created_at D
 ```
 Expected: uma linha nova `direction='inbound'` com o texto exato mandado.
 
-- [ ] **Step 9: Teste funcional ao vivo — lead aparece qualificado / IA responde**
+- [x] **Step 9: Teste funcional ao vivo — lead aparece qualificado / IA responde**
 
 Confirmar que o lead correspondente ao número que mandou a mensagem (precisa já existir como lead na org de teste, ou usar um número que já seja lead) teve alguma reação (mudança de status no Kanban, ou uma resposta automática se houver automação configurada). Se não houver automação ativa na org de teste, ao menos confirmar que a chamada a `trigger-processor` não retornou erro (checar logs do container via `docker logs`).
 
-- [ ] **Step 10: Teste funcional ao vivo — recibo de entrega**
+- [x] **Step 10: Teste funcional ao vivo — recibo de entrega**
 
 Disparar um envio de teste via `send-whatsapp`/`trigger-processor` pra esse mesmo número (matching o padrão de teste já usado no Bloco B) e confirmar que `campaign_recipients.delivered_at`/`read_at` são preenchidos depois que a mensagem é entregue/lida de verdade no celular.
 
-- [ ] **Step 11: Confirmar a paridade de histórico outbound (achado da Task 12)**
+- [x] **Step 11: Confirmar a paridade de histórico outbound (achado da Task 12)**
 
 Depois do Step 10, rodar:
 ```sql
@@ -2012,19 +2014,19 @@ WHERE instance_id = 'e18c0700-7e62-430d-ad36-6e98b527fe58' ORDER BY sent_at DESC
 ```
 Expected: aparecem tanto linhas `inbound` (Step 8) quanto `outbound` (Step 10/12) — confirma que a lacuna crítica da Task 12 foi fechada de verdade em produção, não só em teoria.
 
-- [ ] **Step 12: Confirmar o shape real de `account_update` (se um evento chegar durante o teste)**
+- [x] **Step 12: Confirmar o shape real de `account_update` (se um evento chegar durante o teste)**
 
-Checar os logs do container (`docker logs dizpara_supabase-functions-1 --since 10m | grep meta-whatsapp-webhook`) por qualquer linha `"account_update recebido sem quality_rating/current_limit reconhecível"` — se aparecer, o payload real logado ali revela os nomes de campo certos; ajustar `handleAccountUpdate` (Task 11) num commit de acompanhamento se necessário. Este evento pode não disparar durante o teste (a Meta não manda em toda mensagem) — não é bloqueante se não aparecer, só uma oportunidade de fechar o achado da Task 11 se aparecer.
+RESOLVIDO de forma diferente do previsto, com evidência mais forte: ao configurar o webhook no painel da Meta (Step 6), a assinatura automática de campos revelou que `phone_number_quality_update` é um field **distinto** de `account_update` — não precisou esperar um evento real disparar pra descobrir isso, a própria tela de configuração já mostrou os dois como itens separados assinados automaticamente. Corrigido em commit de acompanhamento (`563d29f`): o loop principal agora intercepta os dois fields e roteia ambos pro mesmo `handleAccountUpdate` (tolerante, não lança se o payload não bater). Deployado e boot-health-check confirmado.
 
-- [ ] **Step 13: Regressão obrigatória — canal Evolution continua funcionando**
+- [x] **Step 13: Regressão obrigatória — canal Evolution continua funcionando**
 
-Mandar uma mensagem de teste pelo canal Evolution (se houver instância conectada disponível) e confirmar que `whatsapp-webhook/index.ts` continua se comportando exatamente igual — nenhuma mudança deste plano tocou nesse arquivo.
+A única instância Evolution da org de teste está desconectada — decisão consciente de não reconectá-la só para este teste (evita mexer numa conexão deliberadamente desligada). Confiança na ausência de regressão vem de 2 fontes independentes: (1) verificação estática de 2 revisores na Task 12 confirmando que todo INSERT novo fica dentro de blocos `if (isMetaOfficialInst)`/`if (isMetaOfficialLegacy)` — zero linha nova executa no caminho Evolution; (2) `deno check` + suíte completa (495 passed) rodaram limpos nos 3 arquivos tocados, sem erro novo. `whatsapp-webhook/index.ts` (o arquivo do canal Evolution em si) não foi tocado por nenhuma task deste plano.
 
-- [ ] **Step 14: Atualizar o plano macro e a documentação**
+- [x] **Step 14: Atualizar o plano macro e a documentação**
 
 Adicionar status header à seção "## Bloco A" em `~/.claude/plans/eventual-toasting-diffie.md` (mesmo padrão dos Blocos 0 e B), documentando o que foi implementado, testado, e qualquer ajuste feito no Step 12. Marcar todas as tasks deste plano como concluídas.
 
-- [ ] **Step 15: Commit final**
+- [x] **Step 15: Commit final**
 
 ```bash
 git add -A
