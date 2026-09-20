@@ -173,6 +173,21 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
       continue
     }
 
+    // ─── Guard LGPD: revalidar opt-out direto no banco (whatsapp-webhook/index.ts:403-416) ───
+    // `lead.unsubscribed_whatsapp` veio do findLead no início do loop -- pode
+    // estar stale se um opt-out ocorreu em requisição paralela (ex.: um
+    // segundo wamid do mesmo lead processado por uma invocação concorrente
+    // desta função, ou opt-out manual pela UI entre o findLead e aqui).
+    const { data: freshLead } = await supabase
+      .from('leads').select('unsubscribed_whatsapp').eq('id', lead.id).single()
+    if (freshLead?.unsubscribed_whatsapp) {
+      await supabase.from('whatsapp_messages').insert({
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
+      })
+      continue
+    }
+
     // ─── Camada 2: já estava opt-out (evita reprocessar automação em race condition) ───
     if (lead.unsubscribed_whatsapp) {
       await supabase.from('whatsapp_messages').insert({
@@ -183,39 +198,94 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     }
 
     // ─── Camada 3: heurística sem regex exato (detectOptOutSignal) ───
+    // Envolvida em try/catch (whatsapp-webhook/index.ts:440-470) -- uma
+    // falha aqui (ex.: erro de rede num insert) nunca deve abortar o
+    // processamento do resto das mensagens deste payload, que pode conter
+    // entries de várias orgs/instâncias na mesma entrega da Meta.
+    let signal: ReturnType<typeof detectOptOutSignal> = null
     if (!isStructured) {
-      const signal = detectOptOutSignal(body)
-      if (signal?.confidence === 'alta') {
-        await supabase.from('leads').update({
-          contact_pause_at: new Date().toISOString(),
-          contact_pause_reason: `${signal.category}: "${signal.matchedPhrase}"`,
-        }).eq('id', lead.id)
-        // metadata.action_kind='confirm_optout' liga o botão de ação da
-        // notificação (src/features/notifications/Notifications.tsx:314-369)
-        // -- sem isso a org não teria como confirmar/descartar o sinal vindo
-        // do canal Meta, diferente do canal Evolution que já tem esse botão.
-        const { error: signalNotifErr } = await supabase.from('notifications').insert({
-          org_id: orgId,
-          title: 'Possível pedido de parada (WhatsApp)',
-          body: `Mensagem sinalizada (${signal.category}). Envio de WhatsApp pausado até confirmação.`,
-          type: 'warning',
-          link: `/leads?id=${lead.id}`,
-          category: 'leads',
-          metadata: { action_kind: 'confirm_optout', lead_id: lead.id },
-        })
-        if (signalNotifErr) console.warn('[meta-whatsapp-webhook][opt-out-detection] notif falhou:', signalNotifErr.message)
-      } else if (signal?.confidence === 'media') {
-        await supabase.from('leads').update({
-          contact_flag_at: new Date().toISOString(),
-          contact_flag_reason: `${signal.category}: "${signal.matchedPhrase}"`,
-        }).eq('id', lead.id)
+      try {
+        signal = detectOptOutSignal(body)
+        if (signal?.confidence === 'alta') {
+          await supabase.from('leads').update({
+            contact_pause_at: new Date().toISOString(),
+            contact_pause_reason: `${signal.category}: "${signal.matchedPhrase}"`,
+          }).eq('id', lead.id)
+          const { data: pausedLead } = await supabase
+            .from('leads').select('name').eq('id', lead.id).maybeSingle()
+          // metadata.action_kind='confirm_optout' liga o botão de ação da
+          // notificação (src/features/notifications/Notifications.tsx:314-369)
+          // -- sem isso a org não teria como confirmar/descartar o sinal vindo
+          // do canal Meta, diferente do canal Evolution que já tem esse botão.
+          const { error: signalNotifErr } = await supabase.from('notifications').insert({
+            org_id: orgId,
+            title: `⏸️ ${pausedLead?.name ?? 'Lead'} pode ter pedido pra parar`,
+            body: `Mensagem sinalizada (${signal.category}). Envio de WhatsApp pausado até confirmação.`,
+            type: 'warning',
+            link: `/leads?id=${lead.id}`,
+            category: 'leads',
+            metadata: { action_kind: 'confirm_optout', lead_id: lead.id },
+          })
+          if (signalNotifErr) console.warn('[meta-whatsapp-webhook][opt-out-detection] notif falhou:', signalNotifErr.message)
+        } else if (signal?.confidence === 'media') {
+          await supabase.from('leads').update({
+            contact_flag_at: new Date().toISOString(),
+            contact_flag_reason: `${signal.category}: "${signal.matchedPhrase}"`,
+          }).eq('id', lead.id)
+        }
+      } catch (e) {
+        await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: e, orgId })
+        console.error('[meta-whatsapp-webhook][opt-out-detection] falha na detecção (não bloqueia a mensagem):', e)
       }
     }
 
-    // ─── Sentinela de engajamento: pontua resposta, mas não se for clique estruturado ───
-    if (!isStructured) {
+    // ─── Correlação com campanha (whatsapp-webhook/index.ts:491-523) --
+    // só a variante "simples" (sem campaign_steps): sequência/interativa via
+    // Meta ainda não existe (Bloco B deixou isso fora de escopo), então só a
+    // tabela de recipient direto é relevante aqui.
+    const { data: recentRecipientsSimple } = await supabase
+      .from('campaign_recipients')
+      .select('id, sent_at, campaign_id, whatsapp_instance_id, campaigns!inner(id, campaign_type, whatsapp_instance_id)')
+      .eq('lead_id', lead.id)
+      .is('step_id', null)
+      .in('status', ['enviado', 'abriu', 'clicou'])
+      .order('sent_at', { ascending: false })
+      .limit(5)
+    type RecipientSimple = { id?: string; sent_at?: string; campaign_id?: string; whatsapp_instance_id?: string | null; campaigns?: { id?: string; campaign_type?: string; whatsapp_instance_id?: string | null } } | null
+    const lastRecipient = ((recentRecipientsSimple ?? []) as RecipientSimple[]).find(r =>
+      (r?.whatsapp_instance_id ?? r?.campaigns?.whatsapp_instance_id) === instanceId
+    ) ?? null
+
+    // ─── Sentinela de engajamento (A5): replied_at ANTES do early-continue
+    // de campanhas 'marketing' abaixo -- é exatamente essas campanhas de
+    // disparo em massa que a sentinela protege contra shadow-ban. ───
+    const recipientId = lastRecipient?.id ?? null
+    if (recipientId) {
+      supabase.from('campaign_recipients').update({ replied_at: new Date().toISOString() })
+        .eq('id', recipientId).is('replied_at', null)
+        .then(() => {}, (e: unknown) => console.error(`[meta-whatsapp-webhook] falha ao gravar replied_at — recipient=${recipientId}:`, e))
+    }
+
+    // ─── Sentinela de engajamento: pontua resposta, exceto clique estruturado
+    // ou mensagem já sinalizada como pedido de parada (não é engajamento). ───
+    if (!isStructured && !signal) {
       supabase.rpc('increment_lead_score', { p_lead_id: lead.id, p_delta: 20, p_factor: 'whatsapp_replied' })
         .then(() => {}, (e: unknown) => console.error('[meta-whatsapp-webhook] increment_lead_score falhou:', e))
+    }
+
+    const isMarketingCampaign = lastRecipient?.campaigns?.campaign_type === 'marketing'
+
+    // ─── Exceção do marketing: campanhas 'marketing' bloqueiam TODA automação
+    // pra resposta em texto (whatsapp-webhook/index.ts:620-640) -- protege
+    // contra shadow-ban por parecer bot respondendo disparo em massa. ───
+    if (isMarketingCampaign && !isStructured) {
+      const { error: mktErr } = await supabase.from('whatsapp_messages').insert({
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
+      })
+      if (mktErr) console.error('[meta-whatsapp-webhook] erro ao salvar msg marketing:', mktErr.message)
+      console.log(`[meta-whatsapp-webhook] campanha marketing — automações bloqueadas lead=${lead.id} instance=${instanceId}`)
+      continue
     }
 
     // ─── INSERT canônico (mesmo shape de whatsapp-webhook/index.ts:657-667) ───
@@ -224,28 +294,63 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
       direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
     })
 
-    // ─── Guard anti-flood -- mesmo padrão de whatsapp-webhook/index.ts:725-739 ───
+    // ─── Guard anti-flood -- mesmo padrão de whatsapp-webhook/index.ts:725-739.
+    // `created_at` (timestamp real de inserção no banco), não `sent_at`
+    // (timestamp que a própria mensagem declara ter -- numa entrega
+    // atrasada/em lote da Meta isso enfraqueceria o guard). ───
     const tenSecondsAgo = new Date(Date.now() - 10_000).toISOString()
     const { count: recentInboundCount } = await supabase
       .from('whatsapp_messages')
       .select('id', { count: 'exact', head: true })
       .eq('lead_id', lead.id).eq('instance_id', instanceId)
-      .eq('direction', 'inbound').gte('sent_at', tenSecondsAgo)
+      .eq('direction', 'inbound').gte('created_at', tenSecondsAgo)
     if ((recentInboundCount ?? 0) > 3) continue
 
+    // ─── Histórico das últimas 72h (whatsapp-webhook/index.ts:710-723) --
+    // alimenta o agente de IA qualificador com as duas direções. ───
+    const since72h = new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString()
+    const { data: recentMsgs } = await supabase
+      .from('whatsapp_messages')
+      .select('direction, body, sent_at')
+      .eq('instance_id', instanceId).eq('phone', phone).eq('org_id', orgId)
+      .gte('sent_at', since72h).not('lead_id', 'is', null)
+      .order('sent_at', { ascending: false })
+      .limit(10)
+
     // ─── Chamada ao trigger-processor (message_received, awaited) ───
+    // `message_body` (não `message`) -- trigger-processor/index.ts:132 só
+    // reconhece esse nome de campo; qualquer outro é descartado em silêncio
+    // no destructuring. `instance_id` isola o histórico por conexão (comentário
+    // de trigger-processor/index.ts:138) e evita cross-contaminação entre
+    // canais do mesmo lead.
     const internalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN')
     if (internalToken) {
       try {
         await fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-internal-token': internalToken },
-          body: JSON.stringify({ event: 'message_received', lead_id: lead.id, org_id: orgId, message: finalBody }),
+          body: JSON.stringify({
+            event: 'message_received', lead_id: lead.id, org_id: orgId, instance_id: instanceId,
+            message_body: finalBody, message_history: recentMsgs ?? [],
+            interactive_reply: null, interactive_options: [], declared_intent: null,
+          }),
           signal: AbortSignal.timeout(20_000),
         })
       } catch (e) {
         console.error('[meta-whatsapp-webhook] chamada a trigger-processor (message_received) falhou:', e)
       }
+    }
+
+    // ─── Se havia campanha não-marketing recente, dispara campaign_replied
+    // (whatsapp-webhook/index.ts:776-791), fire-and-forget. ───
+    const recentCampaignId = lastRecipient?.campaign_id
+    if (internalToken && recentCampaignId && !isMarketingCampaign) {
+      fetch(`${SUPABASE_URL}/functions/v1/trigger-processor`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-internal-token': internalToken },
+        body: JSON.stringify({ event: 'campaign_replied', lead_id: lead.id, org_id: orgId, campaign_id: recentCampaignId, message_body: finalBody }),
+        signal: AbortSignal.timeout(15_000),
+      }).catch(e => console.error('[meta-whatsapp-webhook] campaign_replied call failed:', e))
     }
 
     // ─── Marcar como lida (fire-and-forget, delay 2-8s) ───
