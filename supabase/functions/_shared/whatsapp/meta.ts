@@ -31,3 +31,50 @@ export async function metaGraphPost(path: string, accessToken: string, body: unk
     return { ok: false, status: 0, rawBody: e instanceof Error ? e.message : String(e) }
   }
 }
+
+// GET autenticado num path da Graph API (ex.: `/{media-id}` pra pegar metadados
+// de mídia recebida — `{ url, mime_type, sha256, file_size }`). Path relativo,
+// igual ao metaGraphPost — a GRAPH_BASE é sempre prefixada aqui dentro.
+export async function metaGraphGet(path: string, accessToken: string): Promise<MetaGraphResult> {
+  try {
+    const res = await fetch(`${GRAPH_BASE}${path}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    })
+    const rawBody = await res.text()
+    return { ok: res.ok, status: res.status, rawBody }
+  } catch (e) {
+    return { ok: false, status: 0, rawBody: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+export interface MetaBinaryResult {
+  ok: boolean
+  status: number
+  bytes?: Uint8Array
+  errorText?: string
+}
+
+// Segundo passo do download de mídia: a URL retornada por metaGraphGet('/{media-id}', ...)
+// é temporária (~5min) e AINDA exige Bearer — armadilha confirmada real (CLAUDE.md
+// deste projeto): "a URL temporária TAMBÉM exige Authorization: Bearer". Sem isso a
+// Meta responde 401 numa URL que parece pública.
+export async function fetchBinaryWithBearer(url: string, accessToken: string, maxBytes: number): Promise<MetaBinaryResult> {
+  try {
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    })
+    if (!res.ok) {
+      return { ok: false, status: res.status, errorText: await res.text().catch(() => '') }
+    }
+    const buf = await res.arrayBuffer()
+    if (buf.byteLength > maxBytes) {
+      return { ok: false, status: res.status, errorText: `mídia excede o limite de ${maxBytes} bytes (${buf.byteLength})` }
+    }
+    return { ok: true, status: res.status, bytes: new Uint8Array(buf) }
+  } catch (e) {
+    return { ok: false, status: 0, errorText: e instanceof Error ? e.message : String(e) }
+  }
+}
