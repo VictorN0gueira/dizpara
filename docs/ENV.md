@@ -49,7 +49,7 @@ Nenhuma delas vai em `.env.example` — são configuradas direto no ambiente do 
 | `EVOLUTION_API_URL` / `EVOLUTION_API_KEY` | Todas as ~12 functions de WhatsApp (`connect-whatsapp`, `send-whatsapp`, `whatsapp-webhook`, etc.) + `_shared/evolution.ts` |
 | `META_APP_ID` | `meta-embedded-signup-callback` (Fase 1) — não é segredo (o SDK JS da Meta expõe isso no navegador de qualquer forma); espelhado no frontend como `VITE_META_APP_ID` |
 | `META_APP_SECRET` | `meta-embedded-signup-callback`, `meta-whatsapp-webhook`, `meta-token-refresh` (Fase 1/2/3) — **segredo real**: troca `code` por token do Embedded Signup e valida a assinatura HMAC do webhook; nunca no frontend |
-| `META_WEBHOOK_VERIFY_TOKEN` | `meta-whatsapp-webhook` (Fase 3) — segredo escolhido por nós, usado só no handshake `GET` de verificação do webhook |
+| `META_WEBHOOK_VERIFY_TOKEN` | `meta-whatsapp-webhook` (Fase 3, handshake `GET` de verificação) e `meta-embedded-signup-callback` (Bloco A, registra o mesmo valor como `verify_token` no `override_callback_uri` na hora da conexão) — segredo escolhido por nós, mesmo valor nos dois lugares |
 | `META_GRAPH_VERSION` | Todo código que chama a Graph API (Fase 2+) — ex. `v21.0`; não é segredo, só fixa a versão da API pra evitar quebra por mudança de default |
 | `STRIPE_SECRET_KEY` | 8 functions de billing |
 | `STRIPE_WEBHOOK_SECRET` | `stripe-webhook` — valida a assinatura do evento recebido |
