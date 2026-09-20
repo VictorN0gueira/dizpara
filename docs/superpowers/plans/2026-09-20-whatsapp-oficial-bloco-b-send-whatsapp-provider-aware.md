@@ -577,7 +577,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 Espelha a Task 3 pro modo de instância única (usado quando a campanha não tem `campaign_instance_configs`, ou é um step de sequência com uma instância fixa).
 
-- [ ] **Step 1: Calcular a flag `isMetaOfficialLegacy`**
+- [x] **Step 1: Calcular a flag `isMetaOfficialLegacy`**
 
 Localize:
 
@@ -597,7 +597,7 @@ Substitua por:
   const isMetaOfficialLegacy = instance?.provider === 'meta_official'
 ```
 
-- [ ] **Step 2: Bloquear grupo pra instância Meta**
+- [x] **Step 2: Bloquear grupo pra instância Meta**
 
 Localize:
 
@@ -651,7 +651,7 @@ Substitua por:
     } else {
 ```
 
-- [ ] **Step 3: Rotear o envio pra `sendViaMetaOfficial`**
+- [x] **Step 3: Rotear o envio pra `sendViaMetaOfficial`**
 
 Localize:
 
@@ -694,7 +694,7 @@ Substitua a linha de abertura por (resto do bloco intacto):
         const buildPayload = (n: string): Record<string, unknown> => {
 ```
 
-- [ ] **Step 4: Escolher o classificador certo no catch**
+- [x] **Step 4: Escolher o classificador certo no catch**
 
 Localize:
 
@@ -724,7 +724,7 @@ Substitua por:
       await logError(supabase, { functionName: 'send-whatsapp', error: err, orgId: campaign.org_id })
 ```
 
-- [ ] **Step 5: `deno check` comparado ao baseline**
+- [x] **Step 5: `deno check` comparado ao baseline**
 
 Run:
 ```bash
@@ -736,12 +736,12 @@ diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: nenhuma diferença (0 erros novos).
 
-- [ ] **Step 6: Rodar a suíte completa de testes Deno**
+- [x] **Step 6: Rodar a suíte completa de testes Deno**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`
 Expected: mesma contagem de "passed" do baseline antes desta tarefa, mais os 2 novos testes da Task 1 (nenhum teste quebrado).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add supabase/functions/send-whatsapp/index.ts
@@ -764,7 +764,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 Sem isso, o usuário só descobre que "grupo + Meta" não funciona quando TODOS os destinatários da campanha voltarem `falhou` — pior experiência do que travar na criação com uma mensagem clara, no mesmo padrão de validação que este arquivo já usa pra outras combinações inválidas (ex.: "grupo + split multi-instância", linha ~1197).
 
-- [ ] **Step 1: Bloquear no ramo de sequência**
+- [x] **Step 1: Bloquear no ramo de sequência**
 
 Localize (dentro do handler de avançar do Step 1, ramo `if (isSequence) { ... }`):
 
@@ -820,7 +820,7 @@ Substitua por:
         setStep(isEditing ? 3 : 2)
 ```
 
-- [ ] **Step 2: Bloquear no ramo simples (não-sequência)**
+- [x] **Step 2: Bloquear no ramo simples (não-sequência)**
 
 Localize:
 
@@ -856,12 +856,12 @@ Substitua por:
         if (channel === 'email' && !watch('email_config_id')) {
 ```
 
-- [ ] **Step 3: Build limpo**
+- [x] **Step 3: Build limpo**
 
 Run: `pnpm build`
 Expected: build limpo, sem erros novos de TypeScript.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/features/campaigns/components/CampaignCreateModal.tsx
