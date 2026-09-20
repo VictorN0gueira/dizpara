@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
-import { extractMessageBody, extractMediaInfo, type MetaMessage } from './extract-meta.ts'
+import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage } from './extract-meta.ts'
 
 Deno.test('extractMessageBody - texto simples', () => {
   const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'text', text: { body: 'Olá' } }
@@ -46,9 +46,40 @@ Deno.test('extractMessageBody - tipo não suportado retorna vazio', () => {
   assertEquals(extractMessageBody(msg), '')
 })
 
-Deno.test('extractMediaInfo - áudio retorna id/mime_type/isVoiceNote', () => {
+Deno.test('extractMessageBody - contato com vários nomes', () => {
+  const msg: MetaMessage = {
+    from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'contacts',
+    contacts: [{ name: { formatted_name: 'João Silva' } }, { name: { formatted_name: 'Maria Souza' } }],
+  }
+  assertEquals(extractMessageBody(msg), '[contato: João Silva, Maria Souza]')
+})
+
+Deno.test('extractMessageBody - contato sem formatted_name é ignorado, sem quebrar os demais', () => {
+  const msg: MetaMessage = {
+    from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'contacts',
+    contacts: [{ name: {} }, { name: { formatted_name: 'João Silva' } }],
+  }
+  assertEquals(extractMessageBody(msg), '[contato: João Silva]')
+})
+
+Deno.test('extractMessageBody - contatos vazio retorna vazio', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'contacts', contacts: [] }
+  assertEquals(extractMessageBody(msg), '')
+})
+
+// isAudio significa "esta mídia é do tipo audio" (paralelo a isAudioMessage()
+// do módulo Evolution, que também não distingue nota de voz de arquivo de
+// áudio comum) -- o campo `voice` do payload da Meta é mantido no tipo por
+// fidelidade ao payload real, mas nenhum consumidor planejado (Task 8,
+// transcrição) precisa distinguir os dois casos hoje.
+Deno.test('extractMediaInfo - áudio (nota de voz) retorna isAudio=true', () => {
   const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'audio', audio: { id: 'media2', mime_type: 'audio/ogg; codecs=opus', voice: true } }
   assertEquals(extractMediaInfo(msg), { mediaId: 'media2', mimeType: 'audio/ogg; codecs=opus', isAudio: true })
+})
+
+Deno.test('extractMediaInfo - áudio (arquivo comum, voice ausente) também retorna isAudio=true', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'audio', audio: { id: 'media2b', mime_type: 'audio/mpeg' } }
+  assertEquals(extractMediaInfo(msg), { mediaId: 'media2b', mimeType: 'audio/mpeg', isAudio: true })
 })
 
 Deno.test('extractMediaInfo - imagem retorna mediaId mas isAudio false', () => {
@@ -59,4 +90,28 @@ Deno.test('extractMediaInfo - imagem retorna mediaId mas isAudio false', () => {
 Deno.test('extractMediaInfo - mensagem de texto retorna null (sem mídia)', () => {
   const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'text', text: { body: 'oi' } }
   assertEquals(extractMediaInfo(msg), null)
+})
+
+// isStructuredReply guarda um invariante sensível (comentário no código:
+// "nunca deve passar pelo regex de opt-out por texto") -- mesma classe de
+// invariante que já existe no módulo irmão Evolution pra evitar opt-out por
+// rótulo de botão. Testado explicitamente por isso, não só por completude.
+Deno.test('isStructuredReply - true pra clique em botão de template (type=button)', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'button', button: { text: 'Sim', payload: 'SIM' } }
+  assertEquals(isStructuredReply(msg), true)
+})
+
+Deno.test('isStructuredReply - true pra clique interativo (botão/lista)', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'btn_1', title: 'Ok' } } }
+  assertEquals(isStructuredReply(msg), true)
+})
+
+Deno.test('isStructuredReply - false pra texto livre', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'text', text: { body: 'pare' } }
+  assertEquals(isStructuredReply(msg), false)
+})
+
+Deno.test('isStructuredReply - false pra mídia', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'image', image: { id: 'm1', mime_type: 'image/jpeg' } }
+  assertEquals(isStructuredReply(msg), false)
 })

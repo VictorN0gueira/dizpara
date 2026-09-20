@@ -76,7 +76,9 @@ export function extractMessageBody(msg: MetaMessage): string {
       return loc.name ?? `[localização: ${loc.latitude}, ${loc.longitude}]`
     }
     case 'contacts': {
-      const names = (msg.contacts ?? []).map(c => c.name?.formatted_name).filter(Boolean)
+      const names = (msg.contacts ?? [])
+        .map(c => c.name?.formatted_name)
+        .filter((n): n is string => !!n)
       return names.length ? `[contato: ${names.join(', ')}]` : ''
     }
     default:
@@ -90,11 +92,29 @@ export interface MetaMediaInfo {
   isAudio: boolean
 }
 
-/** Retorna dados de mídia (pra download em 2 passos) ou null se a mensagem não tem mídia. */
+/**
+ * Retorna dados de mídia (pra download em 2 passos) ou null se a mensagem
+ * não tem mídia. `switch` sobre o discriminante (mesmo padrão de
+ * extractMessageBody acima) em vez de um array `.includes()` + cast --
+ * `.includes()` não estreita tipo no TypeScript, então o cast anterior
+ * silenciava justamente a checagem que pegaria um novo MetaMessageType de
+ * mídia esquecido num dos dois lugares (array e cast) no futuro.
+ */
 export function extractMediaInfo(msg: MetaMessage): MetaMediaInfo | null {
-  const mediaTypes: MetaMessageType[] = ['image', 'video', 'audio', 'document', 'sticker']
-  if (!mediaTypes.includes(msg.type)) return null
-  const media = msg[msg.type as 'image' | 'video' | 'audio' | 'document' | 'sticker']
+  let media: MetaMediaMessage | undefined
+  switch (msg.type) {
+    case 'image':
+    case 'video':
+    case 'document':
+    case 'sticker':
+      media = msg[msg.type]
+      break
+    case 'audio':
+      media = msg.audio
+      break
+    default:
+      return null
+  }
   if (!media) return null
   return { mediaId: media.id, mimeType: media.mime_type, isAudio: msg.type === 'audio' }
 }
