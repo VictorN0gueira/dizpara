@@ -76,11 +76,40 @@ export async function fetchBinaryWithBearer(url: string, accessToken: string, ma
     if (!res.ok) {
       return { ok: false, status: res.status, errorText: await res.text().catch(() => '') }
     }
-    const buf = await res.arrayBuffer()
-    if (buf.byteLength > maxBytes) {
-      return { ok: false, status: res.status, errorText: `mídia excede o limite de ${maxBytes} bytes (${buf.byteLength})` }
+    // Lido em stream contando bytes reais, abortando assim que ultrapassa
+    // maxBytes -- nunca bufferiza o corpo inteiro antes de checar o limite
+    // (achado real de revisão de segurança: `res.arrayBuffer()` direto
+    // baixaria a resposta inteira em memória antes de rejeitar, mesma
+    // classe de problema que `readBodyLimited` em meta-whatsapp-webhook/
+    // index.ts já evita para o corpo do webhook). Quem controla o
+    // conteúdo/tamanho da mídia é quem manda a mensagem pro número da
+    // empresa -- endpoint sem autenticação prévia por trás do próprio
+    // wamid, então o cap precisa agir cedo, não só no resultado final.
+    const reader = res.body?.getReader()
+    if (!reader) {
+      return { ok: true, status: res.status, bytes: new Uint8Array(0) }
     }
-    return { ok: true, status: res.status, bytes: new Uint8Array(buf) }
+    const chunks: Uint8Array[] = []
+    let total = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) {
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel()
+          return { ok: false, status: res.status, errorText: `mídia excede o limite de ${maxBytes} bytes` }
+        }
+        chunks.push(value)
+      }
+    }
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      merged.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return { ok: true, status: res.status, bytes: merged }
   } catch (e) {
     return { ok: false, status: 0, errorText: e instanceof Error ? e.message : String(e) }
   }
