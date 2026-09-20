@@ -1885,11 +1885,11 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 A Meta precisa ser instruída a mandar eventos pro `phone_number_id` recém-conectado. Isso é 2 chamadas na Graph API, feitas uma vez, no momento da conexão — o lugar certo é o mesmo callback que já faz o resto do onboarding (Fase 1/Bloco 0).
 
-- [ ] **Step 1: Localizar o ponto de `subscribed_apps` já existente**
+- [x] **Step 1: Localizar o ponto de `subscribed_apps` já existente**
 
 Rode: `grep -n "subscribed_apps" supabase/functions/meta-embedded-signup-callback/index.ts`. Leia o trecho encontrado (deve estar por volta da linha 326-338 segundo a documentação do plano macro) — confirme se ele já existe e se aponta pra algo vazio/incompleto, conforme descrito no plano macro ("já existe... mas hoje aponta para o vazio").
 
-- [ ] **Step 2: Adicionar (ou completar) o `override_callback_uri` por número, logo após o `subscribed_apps` já existente**
+- [x] **Step 2: Adicionar (ou completar) o `override_callback_uri` por número, logo após o `subscribed_apps` já existente**
 
 Leia o trecho real encontrado no Step 1 antes de decidir a edição exata — como o conteúdo atual não foi confirmado nesta pesquisa (a pesquisa desta sessão focou no webhook em si, não no callback de conexão), trate este trecho como "ler primeiro, adaptar depois": adicione, logo após a chamada a `subscribed_apps` bem-sucedida, uma chamada a:
 
@@ -1915,7 +1915,7 @@ Leia o trecho real encontrado no Step 1 antes de decidir a edição exata — co
 
 Ajuste os nomes de variável (`accessToken`, `phone_number_id`) pra bater com os nomes reais já usados no arquivo nesse ponto — leia o contexto ao redor do `subscribed_apps` existente antes de colar.
 
-- [ ] **Step 3: `deno check` comparado ao baseline**
+- [x] **Step 3: `deno check` comparado ao baseline**
 
 ```bash
 git stash
@@ -1926,7 +1926,7 @@ diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: sem diferença.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/functions/meta-embedded-signup-callback/index.ts
