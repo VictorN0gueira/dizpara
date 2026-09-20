@@ -1026,6 +1026,16 @@ async function executeActionNode(
                 const kind = classifyMetaError(result.rawError ?? '')
                 throw new Error(`Meta API error: ${result.status} (${kind})`)
               }
+              // WhatsApp API Oficial (Bloco A): ver comentário equivalente em
+              // trigger-processor/index.ts -- mesma correção, mesmo motivo
+              // (paridade do histórico de conversa pro agente de IA).
+              await supabase.from('whatsapp_messages').insert({
+                org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone: number,
+                direction: 'outbound', body: message, external_id: result.waMessageId ?? null,
+                status: 'delivered', sent_at: new Date().toISOString(),
+              }).then(({ error }: { error: unknown }) => {
+                if (error) console.error('[flow-processor] falha ao gravar outbound em whatsapp_messages:', error)
+              })
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',
                 metadata: { flow_id: flowId, node_id: node.id, wa_message_id: result.waMessageId },

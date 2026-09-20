@@ -1515,6 +1515,18 @@ Deno.serve(async (req) => {
               throw Object.assign(new Error(metaResultMulti.rawError ?? 'Falha desconhecida no envio via API oficial'), { status: metaResultMulti.status })
             }
             waMessageIdMulti = metaResultMulti.waMessageId ?? null
+            // WhatsApp API Oficial (Bloco A): grava o outbound aqui porque a
+            // Meta nunca ecoa de volta a mensagem enviada (diferente da
+            // Evolution). Grupos nunca chegam aqui (bloqueados antes, Bloco
+            // B) -- recipient.lead_id sempre existe neste ponto.
+            if (!isGroupMulti) {
+              await supabase.from('whatsapp_messages').insert({
+                org_id: campaign.org_id, instance_id: config.instance_id, lead_id: recipient.lead_id, phone,
+                direction: 'outbound', body, external_id: waMessageIdMulti, status: 'delivered', sent_at: new Date().toISOString(),
+              }).then(({ error }: { error: unknown }) => {
+                if (error) console.error('[send-whatsapp] falha ao gravar outbound em whatsapp_messages (multi):', error)
+              })
+            }
           } else if (mediaUrl && mediaType) {
             const fileName = decodeURIComponent(
               mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
@@ -2433,6 +2445,16 @@ Deno.serve(async (req) => {
           throw Object.assign(new Error(metaResultLegacy.rawError ?? 'Falha desconhecida no envio via API oficial'), { status: metaResultLegacy.status })
         }
         waMessageIdLegacy = metaResultLegacy.waMessageId ?? null
+        // WhatsApp API Oficial (Bloco A): ver comentário equivalente no modo
+        // multi-instância acima.
+        if (!isGroupLegacy) {
+          await supabase.from('whatsapp_messages').insert({
+            org_id: campaign.org_id, instance_id: instance!.id, lead_id: recipient.lead_id, phone,
+            direction: 'outbound', body, external_id: waMessageIdLegacy, status: 'delivered', sent_at: new Date().toISOString(),
+          }).then(({ error }: { error: unknown }) => {
+            if (error) console.error('[send-whatsapp] falha ao gravar outbound em whatsapp_messages (legado):', error)
+          })
+        }
       } else if (mediaUrl && mediaType) {
         const fileName = decodeURIComponent(
           mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'

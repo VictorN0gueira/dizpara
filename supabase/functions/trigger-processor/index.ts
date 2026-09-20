@@ -849,6 +849,19 @@ async function actionSendWhatsApp(
       })
       throw new Error(`Meta API error: ${result.status}`)
     }
+    // WhatsApp API Oficial (Bloco A): a Meta nunca ecoa de volta a mensagem
+    // que a própria empresa mandou (diferente da Evolution, que ecoa
+    // fromMe:true e é assim que o canal Evolution grava outbound hoje) --
+    // sem gravar aqui, o histórico de conversa que o agente de IA
+    // qualificador usa (trigger-processor:actionAiQualifyLead) fica cego
+    // pro lado "empresa" no canal Meta.
+    await supabase.from('whatsapp_messages').insert({
+      org_id: trigger.org_id, instance_id: inst.id, lead_id: lead.id, phone: number,
+      direction: 'outbound', body: message, external_id: result.waMessageId ?? null,
+      status: 'delivered', sent_at: new Date().toISOString(),
+    }).then(({ error }: { error: unknown }) => {
+      if (error) console.error('[actionSendWhatsApp] falha ao gravar outbound em whatsapp_messages:', error)
+    })
     await logTransactionalSend(supabase, {
       channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: number,
       status: 'sent', metadata: { trigger_id: trigger.id, trigger_name: trigger.name, wa_message_id: result.waMessageId },
