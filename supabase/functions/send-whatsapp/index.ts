@@ -539,6 +539,10 @@ Deno.serve(async (req) => {
 
   // Declared here so it's available throughout the handler (including daily-limit notification)
   const instanceName = instance?.instance_name ?? ''
+  // WhatsApp API Oficial (Bloco B): mesmo papel de isMetaOfficialInst no modo
+  // multi-instância — aqui calculada uma única vez pra função inteira, já
+  // que o modo legado usa uma instância fixa (não por chip).
+  const isMetaOfficialLegacy = instance?.provider === 'meta_official'
 
   // ─── Ler configurações anti-ban da campanha ───────────────────────────────
   const requestedSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
@@ -2224,6 +2228,16 @@ Deno.serve(async (req) => {
 
     let phone: string
     if (isGroupLegacy) {
+      // WhatsApp API Oficial (Bloco B): mesmo bloqueio do modo multi-instância acima.
+      if (isMetaOfficialLegacy) {
+        await supabase.from('campaign_recipients').update({
+          status: 'falhou',
+          error_msg: 'API oficial do WhatsApp (Meta) não suporta envio para grupos.',
+          error_kind: 'unsupported_by_provider',
+        }).eq('id', recipient.id)
+        failed++
+        continue
+      }
       // Grupos não passam pelas guardas de contato individual (opt-out, lead
       // descartado, whatsapp_valid, normalização de dígitos+DDI) — conceitos
       // de lead que não existem para um JID de grupo.
@@ -2384,7 +2398,22 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (mediaUrl && mediaType) {
+      if (isMetaOfficialLegacy) {
+        // WhatsApp API Oficial (Bloco B): ver comentário equivalente no modo
+        // multi-instância acima — um único caminho cobre texto e mídia.
+        const metaResultLegacy = await sendViaMetaOfficial(supabase, {
+          instanceId: instance!.id,
+          phoneNumberId: instance!.phone_number_id ?? '',
+          to: phone,
+          text: body,
+          mediaUrl: mediaUrl || undefined,
+          mediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+        })
+        if (!metaResultLegacy.ok) {
+          throw Object.assign(new Error(metaResultLegacy.rawError ?? 'Falha desconhecida no envio via API oficial'), { status: metaResultLegacy.status })
+        }
+        waMessageIdLegacy = metaResultLegacy.waMessageId ?? null
+      } else if (mediaUrl && mediaType) {
         const fileName = decodeURIComponent(
           mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
         )
@@ -2517,7 +2546,15 @@ Deno.serve(async (req) => {
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : String(err)
       const errStatus = err instanceof Error ? (err as Error & { status?: number }).status : undefined
-      const classified = classifyWhatsAppError(rawMsg, errStatus)
+      // WhatsApp API Oficial (Bloco B): ver comentário equivalente no modo
+      // multi-instância acima.
+      let classified: ClassifiedError
+      if (isMetaOfficialLegacy) {
+        const metaKind = classifyMetaError(rawMsg)
+        classified = { kind: metaKind, message: ERROR_KIND_LABEL[metaKind] ?? 'Erro inesperado na API oficial da Meta.' }
+      } else {
+        classified = classifyWhatsAppError(rawMsg, errStatus)
+      }
       await logError(supabase, { functionName: 'send-whatsapp', error: err, orgId: campaign.org_id })
       const currentRetryCount = (recipient as Record<string, unknown>).retry_count as number ?? 0
       if (isRetryEligible(classified.kind, currentRetryCount)) {
