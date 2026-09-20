@@ -241,27 +241,40 @@ async function handleStatuses(supabase: any, statuses: MetaStatus[], orgId: stri
   for (const st of statuses) {
     if (!st.id || !st.status) continue
 
-    if (st.status === 'delivered' || st.status === 'read') {
-      await supabase.from('campaign_recipients')
-        .update({ delivered_at: new Date().toISOString() })
-        .eq('wa_message_id', st.id).eq('org_id', orgId).is('delivered_at', null)
-    }
-    if (st.status === 'read') {
-      await supabase.from('campaign_recipients')
-        .update({ read_at: new Date().toISOString() })
-        .eq('wa_message_id', st.id).eq('org_id', orgId).is('read_at', null)
-    }
-    if (st.status === 'failed') {
-      const rawError = JSON.stringify({ error: st.errors?.[0] ?? {} })
-      const kind = classifyMetaError(rawError)
-      await supabase.from('campaign_recipients')
-        .update({ status: 'falhou', error_kind: kind, error_msg: st.errors?.[0]?.message ?? 'Falha reportada pela Meta' })
-        .eq('wa_message_id', st.id).eq('org_id', orgId).eq('status', 'enviado')
-      // .eq('status', 'enviado'): só transiciona recipients que ainda
-      // estavam no estado "enviado, aguardando confirmação" -- nunca
-      // reverte um recipient que já avançou pra 'abriu'/'clicou'
-      // (engajamento real e observado não pode ser desfeito por um
-      // 'failed' assíncrono/fora de ordem chegando depois).
+    // Envolvido em try/catch por item, mesmo padrão de
+    // whatsapp-webhook/index.ts:216-234 (handleMessagesUpdate) -- uma
+    // exceção num status (ex.: falha de rede pontual) nunca deve abortar o
+    // processamento do resto de statuses[]/changes[]/entries[] da mesma
+    // entrega HTTP. As operações já são idempotentes via .is(campo, null) /
+    // .eq('status', 'enviado'), então um retry da Meta reprocessa sem
+    // duplicar efeito -- mas isolar por item evita que UM erro transitório
+    // derrube 500 pro payload inteiro.
+    try {
+      if (st.status === 'delivered' || st.status === 'read') {
+        await supabase.from('campaign_recipients')
+          .update({ delivered_at: new Date().toISOString() })
+          .eq('wa_message_id', st.id).eq('org_id', orgId).is('delivered_at', null)
+      }
+      if (st.status === 'read') {
+        await supabase.from('campaign_recipients')
+          .update({ read_at: new Date().toISOString() })
+          .eq('wa_message_id', st.id).eq('org_id', orgId).is('read_at', null)
+      }
+      if (st.status === 'failed') {
+        const rawError = JSON.stringify({ error: st.errors?.[0] ?? {} })
+        const kind = classifyMetaError(rawError)
+        await supabase.from('campaign_recipients')
+          .update({ status: 'falhou', error_kind: kind, error_msg: st.errors?.[0]?.message ?? 'Falha reportada pela Meta' })
+          .eq('wa_message_id', st.id).eq('org_id', orgId).eq('status', 'enviado')
+        // .eq('status', 'enviado'): só transiciona recipients que ainda
+        // estavam no estado "enviado, aguardando confirmação" -- nunca
+        // reverte um recipient que já avançou pra 'abriu'/'clicou'
+        // (engajamento real e observado não pode ser desfeito por um
+        // 'failed' assíncrono/fora de ordem chegando depois).
+      }
+    } catch (e) {
+      await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: e, orgId })
+      console.error('[meta-whatsapp-webhook] falha ao processar status (ignorado):', e)
     }
   }
 }
