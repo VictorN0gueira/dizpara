@@ -1173,6 +1173,12 @@ function WhatsAppSection() {
     // chegam separadamente via postMessage enquanto o popup ainda está
     // aberto, por isso precisam ser capturados num listener à parte.
     let pendingData: { phone_number_id?: string; waba_id?: string } = {}
+    // Guarda o ÚLTIMO evento WA_EMBEDDED_SIGNUP recebido (não só FINISH) --
+    // é o que permite o callback do FB.login abaixo distinguir sucesso,
+    // coexistência (ainda não suportada nesta versão), terminal sem número
+    // utilizável, e cancelamento/erro real, em vez de tratar tudo que não
+    // é FINISH como "incompleta" genérico.
+    let lastSignupEvent: { type: string; errorMessage?: string } | null = null
     const messageHandler = (event: MessageEvent) => {
       // Allowlist exata (ver ALLOWED_META_ORIGINS acima) -- nunca
       // `endsWith`, que um domínio tipo "https://attacker-facebook.com"
@@ -1180,7 +1186,9 @@ function WhatsAppSection() {
       if (!ALLOWED_META_ORIGINS.includes(event.origin)) return
       try {
         const data = JSON.parse(event.data)
-        if (data.type === 'WA_EMBEDDED_SIGNUP' && data.event === 'FINISH') {
+        if (data.type !== 'WA_EMBEDDED_SIGNUP') return
+        lastSignupEvent = { type: data.event, errorMessage: data.data?.error_message }
+        if (data.event === 'FINISH') {
           pendingData = { phone_number_id: data.data?.phone_number_id, waba_id: data.data?.waba_id }
         }
       } catch {
@@ -1217,6 +1225,38 @@ function WhatsAppSection() {
       }).FB
       FB.login((response) => {
         const code = response.authResponse?.code
+
+        // Coexistência (v4): o evento garante só waba_id, nunca
+        // phone_number_id -- esta versão do sistema ainda não processa
+        // esse fluxo de ponta a ponta (Bloco D do plano da API oficial),
+        // então avisa claramente em vez de cair no erro genérico de
+        // "incompleta", que sugeriria que algo deu errado por acidente.
+        if (lastSignupEvent?.type === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
+          cleanup()
+          toast.error('Conectar um número que já está ativo no WhatsApp Business App (coexistência) ainda não é suportado nesta versão. Em breve.')
+          return
+        }
+
+        // Terminais sem número utilizável -- não são erro do usuário, são
+        // caminhos que a configuração v4 pode abrir dependendo dos
+        // produtos habilitados nela (ex.: sem escopo de Cloud API).
+        if (lastSignupEvent?.type && ['FINISH_ONLY_WABA', 'FINISH_OBO_MIGRATION', 'FINISH_GRANT_ONLY_API_ACCESS'].includes(lastSignupEvent.type)) {
+          cleanup()
+          toast.error('A Meta não retornou um número de telefone para conectar. Verifique a configuração do Embedded Signup no painel da Meta.')
+          return
+        }
+
+        // Cancelamento/erro real reportado pela própria Meta -- mostra o
+        // motivo quando ela manda um; CANCEL sem error_message é só o
+        // usuário desistindo, sem toast (não é uma falha).
+        if (lastSignupEvent?.type === 'CANCEL' || lastSignupEvent?.type === 'ERROR') {
+          cleanup()
+          if (lastSignupEvent.errorMessage) {
+            toast.error(`Conexão com a Meta falhou: ${lastSignupEvent.errorMessage}`)
+          }
+          return
+        }
+
         if (!code || !pendingData.phone_number_id || !pendingData.waba_id) {
           cleanup()
           toast.error('Conexão cancelada ou incompleta.')
