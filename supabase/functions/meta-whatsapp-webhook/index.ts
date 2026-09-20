@@ -228,6 +228,45 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
   }
 }
 
+// ATENÇÃO: shape de account_update pra quality_rating/messaging_limit_tier
+// NÃO está confirmado contra um evento real da Meta neste projeto (ver
+// "Antes de começar" item 4 do plano do Bloco A) -- parsing deliberadamente
+// tolerante (optional chaining em todo campo), nunca lança se o formato não
+// bater com o esperado. Confirmar contra o payload real no teste ao vivo
+// (Task 14) e ajustar os nomes de campo se necessário.
+// deno-lint-ignore no-explicit-any
+async function handleAccountUpdate(supabase: any, instanceId: string, value: Record<string, unknown>): Promise<void> {
+  const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
+  const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
+  if (!qualityRating && !messagingLimitTier) {
+    console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', JSON.stringify(value).slice(0, 500))
+    return
+  }
+  const patch: Record<string, string> = {}
+  if (qualityRating) patch.quality_rating = qualityRating
+  if (messagingLimitTier) patch.messaging_limit_tier = messagingLimitTier
+  await supabase.from('whatsapp_instances').update(patch).eq('id', instanceId)
+}
+
+// deno-lint-ignore no-explicit-any
+async function handleTemplateStatusUpdate(supabase: any, instanceId: string, value: Record<string, unknown>): Promise<void> {
+  const v = value as { message_template_id?: number; event?: string; reason?: string }
+  if (!v.message_template_id) return
+  const statusMap: Record<string, string> = {
+    APPROVED: 'approved', REJECTED: 'rejected', PENDING: 'pending',
+    PAUSED: 'paused', DISABLED: 'disabled',
+  }
+  const status = v.event ? (statusMap[v.event] ?? null) : null
+  if (!status) {
+    console.warn(`[meta-whatsapp-webhook] message_template_status_update com event não mapeado: "${v.event}"`)
+    return
+  }
+  await supabase.from('whatsapp_templates')
+    .update({ status, rejection_reason: v.reason ?? null })
+    .eq('meta_template_id', String(v.message_template_id))
+    .eq('instance_id', instanceId)
+}
+
 // Correlaciona recibos de entrega com campaign_recipients via wa_message_id
 // -- mesmo padrão de whatsapp-webhook/index.ts:196-235 (handleMessagesUpdate),
 // incluindo a transição forward-only via .is(campo, null) no UPDATE (nunca
@@ -578,8 +617,16 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
 
 // deno-lint-ignore no-explicit-any
 async function routeChange(supabase: any, instanceId: string, orgId: string, phoneNumberId: string, change: MetaWebhookChange): Promise<void> {
+  if (change.field === 'account_update') {
+    await handleAccountUpdate(supabase, instanceId, change.value)
+    return
+  }
+  if (change.field === 'message_template_status_update') {
+    await handleTemplateStatusUpdate(supabase, instanceId, change.value)
+    return
+  }
   if (change.field !== 'messages') {
-    console.log(`[meta-whatsapp-webhook] change field=${change.field} instance=${instanceId} (tratado em outra task ou ignorado)`)
+    console.log(`[meta-whatsapp-webhook] change field=${change.field} instance=${instanceId} (ignorado -- fora do escopo do Bloco A)`)
     return
   }
   const value = change.value
