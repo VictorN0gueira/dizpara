@@ -933,7 +933,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 Este é o núcleo do Bloco A. Reusa sem alterar: `findLead` (precisa ser copiado — hoje vive dentro de `whatsapp-webhook/index.ts`, não é exportado de lugar nenhum reutilizável; ver Step 1), `detectOptOutSignal`, `increment_lead_score` (RPC), `applyDeclaredIntentUpdate` (idem — copiar).
 
-- [ ] **Step 1: Copiar `findLead` e `applyDeclaredIntentUpdate` pro arquivo novo (não são exportadas de `whatsapp-webhook`, e duplicá-las é mais seguro que importar entre Edge Functions — cada função Deno self-hosted é isolada, sem import cross-function)**
+- [x] **Step 1: Copiar `findLead` e `applyDeclaredIntentUpdate` pro arquivo novo (não são exportadas de `whatsapp-webhook`, e duplicá-las é mais seguro que importar entre Edge Functions — cada função Deno self-hosted é isolada, sem import cross-function)**
 
 Adicione ao final de `supabase/functions/meta-whatsapp-webhook/index.ts` (depois de `routeChange`, antes de `Deno.serve`):
 
@@ -998,11 +998,11 @@ async function applyDeclaredIntentUpdate(
 }
 ```
 
-- [ ] **Step 2: Verificar a assinatura EXATA de `applyDeclaredIntentUpdate` antes de prosseguir**
+- [x] **Step 2: Verificar a assinatura EXATA de `applyDeclaredIntentUpdate` antes de prosseguir**
 
 Rode: `sed -n '888,924p' supabase/functions/whatsapp-webhook/index.ts`. Compare linha a linha com a cópia acima. Se houver qualquer divergência (ex.: um `neq('status', 'vendido')` a mais/a menos, um branch de intent extra), ajuste a cópia acima pra bater EXATAMENTE com o original — este é código de regra de negócio (irreversibilidade de status "vendido"), não pode divergir por engano.
 
-- [ ] **Step 3: Adicionar o handler de mensagens (`handleMessages`) e ligar no `routeChange`**
+- [x] **Step 3: Adicionar o handler de mensagens (`handleMessages`) e ligar no `routeChange`**
 
 Localize:
 
@@ -1155,7 +1155,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
 }
 ```
 
-- [ ] **Step 4: Adicionar os imports novos no topo do arquivo**
+- [x] **Step 4: Adicionar os imports novos no topo do arquivo**
 
 Localize:
 
@@ -1178,18 +1178,18 @@ import { reportToSentry } from '../_shared/sentry-report.ts'
 import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage } from './extract-meta.ts'
 ```
 
-- [ ] **Step 5: Confirmar as colunas `contact_pause_at`/`contact_pause_reason`/`contact_flag_at`/`contact_flag_reason` existem em `leads`**
+- [x] **Step 5: Confirmar as colunas `contact_pause_at`/`contact_pause_reason`/`contact_flag_at`/`contact_flag_reason` existem em `leads`**
 
 Rode: `grep -n "contact_pause_at\|contact_flag_at" supabase/migrations/*.sql | head -5`. Se os nomes de coluna reais forem diferentes, ajuste o Step 3 acima pra usar os nomes certos — não adivinhe.
 
-- [ ] **Step 6: `deno check`**
+- [x] **Step 6: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/meta-whatsapp-webhook/index.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/index.ts
