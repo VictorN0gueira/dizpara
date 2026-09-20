@@ -1,5 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { classifyWhatsAppError } from '../_shared/send-errors.ts'
+import { classifyWhatsAppError, ERROR_KIND_LABEL, type ClassifiedError } from '../_shared/send-errors.ts'
+import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
+import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 import { getWarmupState, clampSpeed, stepDownSpeed, applyVolumeRange } from '../_shared/warmup.ts'
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from '../_shared/risk-profile.ts'
 import { chipPersona } from '../_shared/chip-persona.ts'
@@ -972,6 +974,11 @@ Deno.serve(async (req) => {
 
       if (!instData) continue
 
+      // WhatsApp API Oficial (Bloco B): calculada uma vez por chip — usada
+      // abaixo pra bloquear grupo, desviar o envio pra sendViaMetaOfficial
+      // em vez da Evolution, e escolher o classificador de erro certo no catch.
+      const isMetaOfficialInst = instData.provider === 'meta_official'
+
       // Verificar warmup desta instância (mesmo contrato que modo legado)
       const warmupInst = getWarmupState(instData.connected_at)
       // Personalidade persistente do chip (Fase 6.3 do plano Anti-ban v3) —
@@ -1302,6 +1309,18 @@ Deno.serve(async (req) => {
 
         let phone: string
         if (isGroupMulti) {
+          // WhatsApp API Oficial (Bloco B): grupos nunca existiram na
+          // plataforma da Meta — bloqueia ANTES de checar o JID, mesmo
+          // padrão de trigger-processor/flow-processor (actionSendWhatsApp).
+          if (isMetaOfficialInst) {
+            await supabase.from('campaign_recipients').update({
+              status: 'falhou',
+              error_msg: 'API oficial do WhatsApp (Meta) não suporta envio para grupos.',
+              error_kind: 'unsupported_by_provider',
+            }).eq('id', recipient.id)
+            totalFailedMulti++
+            continue
+          }
           // Grupos não passam pelas guardas de contato individual (opt-out,
           // lead descartado, whatsapp_valid, normalização de dígitos+DDI) —
           // são conceitos de lead que não existem para um JID de grupo.
@@ -1464,7 +1483,26 @@ Deno.serve(async (req) => {
             }
           }
 
-          if (mediaUrl && mediaType) {
+          if (isMetaOfficialInst) {
+            // WhatsApp API Oficial (Bloco B): um único caminho cobre texto E
+            // mídia — sendViaMetaOfficial já aceita os dois (ver
+            // _shared/whatsapp/provider.ts). Este branch vem ANTES de
+            // mediaUrl/attemptInteractiveMulti de propósito: instância Meta
+            // sempre usa este caminho, nunca cai em interativa (não suportada
+            // ainda — ver nota "Antes de começar" no topo do plano).
+            const metaResultMulti = await sendViaMetaOfficial(supabase, {
+              instanceId: config.instance_id,
+              phoneNumberId: instData.phone_number_id ?? '',
+              to: phone,
+              text: body,
+              mediaUrl: mediaUrl || undefined,
+              mediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+            })
+            if (!metaResultMulti.ok) {
+              throw Object.assign(new Error(metaResultMulti.rawError ?? 'Falha desconhecida no envio via API oficial'), { status: metaResultMulti.status })
+            }
+            waMessageIdMulti = metaResultMulti.waMessageId ?? null
+          } else if (mediaUrl && mediaType) {
             const fileName = decodeURIComponent(
               mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
             )
@@ -1604,7 +1642,17 @@ Deno.serve(async (req) => {
         } catch (err) {
           const rawMsg = err instanceof Error ? err.message : String(err)
           const errStatus = err instanceof Error ? (err as Error & { status?: number }).status : undefined
-          const classified = classifyWhatsAppError(rawMsg, errStatus)
+          // WhatsApp API Oficial (Bloco B): erro da Meta vem em JSON
+          // estruturado ({"error":{"code":...}}) — formato completamente
+          // diferente dos padrões textuais que classifyWhatsAppError espera
+          // pro Baileys/Evolution (ver _shared/whatsapp/meta-errors.ts).
+          let classified: ClassifiedError
+          if (isMetaOfficialInst) {
+            const metaKind = classifyMetaError(rawMsg)
+            classified = { kind: metaKind, message: ERROR_KIND_LABEL[metaKind] ?? 'Erro inesperado na API oficial da Meta.' }
+          } else {
+            classified = classifyWhatsAppError(rawMsg, errStatus)
+          }
           // Achado real (2026-07-27): erro 'unknown' nunca tinha o texto cru
           // logado em lugar nenhum — só a mensagem genérica ia pro banco. Foi
           // exatamente isso que escondeu o bug de path sem instância no envio
