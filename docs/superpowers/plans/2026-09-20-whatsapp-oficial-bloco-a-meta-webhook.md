@@ -195,7 +195,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 O equivalente Meta de `PUT /chat/markMessageAsRead/{instance}` (Evolution) é `POST /{phone_number_id}/messages` com `{ messaging_product: 'whatsapp', status: 'read', message_id: '<wamid>' }` — já usa `metaGraphPost`, que já existe.
 
-- [ ] **Step 1: Adicionar a função ao final de `provider.ts`**
+- [x] **Step 1: Adicionar a função ao final de `provider.ts`**
 
 Localize o final do arquivo (depois do fechamento de `sendViaMetaOfficial`):
 
@@ -233,7 +233,7 @@ export async function markMetaMessageAsRead(supabase: any, instanceId: string, p
 }
 ```
 
-- [ ] **Step 2: `deno check` comparado ao baseline**
+- [x] **Step 2: `deno check` comparado ao baseline**
 
 ```bash
 git stash
@@ -244,7 +244,7 @@ diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: sem diferença.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/provider.ts
