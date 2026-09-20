@@ -45,3 +45,16 @@ Deno.test('verifyMetaSignature - corpo alterado em 1 byte invalida a assinatura'
   const ok = await verifyMetaSignature('{"amount":900}', `sha256=${hex}`, secret)
   assertEquals(ok, false)
 })
+
+Deno.test('verifyMetaSignature - falha fechado quando secret está vazio (ex.: env var não configurada), sem nem tentar calcular o HMAC', async () => {
+  // Achado real ao escrever este teste: crypto.subtle.importKey lança
+  // "DataError: Key length is zero" pra chave vazia (Deno rejeita HMAC de
+  // comprimento zero) -- ou seja, sem o guard `if (!secret) return false`
+  // ANTES de chamar computeMetaSignature, um secret vazio faria
+  // verifyMetaSignature LANÇAR uma exceção não tratada (potencial 500 no
+  // endpoint público) em vez de simplesmente recusar a requisição. O guard
+  // intercepta antes de chegar em crypto.subtle -- por isso este teste passa
+  // um header qualquer sem precisar computar um HMAC de chave vazia de verdade.
+  const ok = await verifyMetaSignature('{"test":"payload"}', 'sha256=' + '0'.repeat(64), '')
+  assertEquals(ok, false)
+})

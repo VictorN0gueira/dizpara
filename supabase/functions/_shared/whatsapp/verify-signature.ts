@@ -38,6 +38,15 @@ export async function computeMetaSignature(body: string, secret: string): Promis
  * parseado -- reordenar chaves ou mudar espaçamento invalida a assinatura).
  */
 export async function verifyMetaSignature(body: string, signatureHeader: string | null, secret: string): Promise<boolean> {
+  // Fail-closed explícito: um secret vazio ainda produz um HMAC "válido"
+  // matematicamente (chave vazia é uma chave como outra qualquer pro
+  // algoritmo) -- sem este guard, um META_APP_SECRET esquecido/não
+  // configurado (Deno.env.get(...) ?? '', padrão já usado nas outras Edge
+  // Functions da Meta deste projeto) abriria o endpoint público pra
+  // qualquer payload assinado com chave vazia. Mesma classe de incidente já
+  // documentada no CLAUDE.md deste projeto (env var esquecida = feature
+  // "funciona" com valor errado, sem erro nenhum visível).
+  if (!secret) return false
   if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false
   const receivedHex = signatureHeader.slice('sha256='.length)
   const expectedHex = await computeMetaSignature(body, secret)
