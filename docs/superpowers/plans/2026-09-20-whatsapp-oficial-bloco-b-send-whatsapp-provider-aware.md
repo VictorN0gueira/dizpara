@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **STATUS: CONCLUÍDO em 2026-09-20.** Todas as 6 tasks (+ Task 1b) implementadas, revisadas (spec + qualidade/segurança) e aplicadas em produção. **Achado real no teste funcional ao vivo da Task 6, corrigido antes de fechar o bloco**: existia um pré-check ativo (em ambos os modos) que consulta a Evolution API pra confirmar conexão antes de enviar, nunca condicionado a `provider` — no modo legado isso pausava PERMANENTEMENTE qualquer campanha Meta com "instância não encontrada", antes mesmo de chegar no roteamento novo (commit `28d040c`, corrigido e reaplicado). Efeito colateral do teste ANTES da correção: a instância Meta de teste teve a coluna `status` flipada pra `disconnected` pelo código antigo — corrigido com um UPDATE pontual (autorizado explicitamente pelo usuário), sem afetar a conexão real com a Meta. Depois da correção, teste ao vivo completo confirmou: (1) lead via Meta → `status='enviado'` com `wa_message_id` real da Graph API; (2) grupo via Meta → `status='falhou'`, `error_kind='unsupported_by_provider'`, sem nenhuma chamada de rede; (3) frontend bloqueia a combinação grupo+Meta na criação da campanha, confirmado visualmente em produção (Playwright) — banner de erro aparece e a etapa não avança. **Limitação conhecida**: o teste de regressão via Evolution (Step 5 da Task 6) não pôde ser feito com envio real porque a única instância Evolution da org de teste está desconectada — a ausência de regressão foi confirmada de forma estática e independente por dois revisores (`security-reviewer`), que compararam o diff estrutural e mostraram que o caminho Evolution é byte-idêntico ao anterior. Dois achados adicionais, fora de escopo deste bloco, documentados na memória do projeto (não corrigidos aqui): `group_unavailable` nunca foi espelhado no frontend (gap de ~2 meses), e `sendViaMetaOfficial` trata timeout de rede como erro retentável (risco de duplicar envio).
+
 **Goal:** Fazer `send-whatsapp/index.ts` (motor de Campanhas) reconhecer `whatsapp_instances.provider === 'meta_official'` e rotear pra `sendViaMetaOfficial` em vez de martelar a Evolution — hoje uma campanha usando instância Meta falha silenciosamente batendo em `${EVO_URL}/instance/connectionState/meta-...`, que nunca existiu.
 
 **Architecture:** `send-whatsapp/index.ts` tem dois loops de envio quase idênticos — multi-instância (`for (const config of instanceConfigs!)`) e legado (instância única). Os dois já calculam o corpo final da mensagem (spintax + variante A/B + rodapé de opt-out) de forma idêntica pros dois provedores — não há necessidade de bifurcar isso, `sendViaMetaOfficial` aceita texto livre igual a Evolution. A única bifurcação real é: (1) bloquear grupo antes de qualquer chamada de rede — a API oficial da Meta nunca suportou grupos — e (2) trocar a chamada de transporte (Evolution `fetch` vs `sendViaMetaOfficial`) e o classificador de erro usado no `catch` (`classifyWhatsAppError` espera texto solto do Baileys; `classifyMetaError` espera o JSON estruturado da Graph API). Mensagens interativas (botões/lista) e templates ficam fora de escopo aqui — `sendViaMetaOfficial` hoje só manda texto/mídia, e estender pra interativa/template sem consumidor real (webhook ainda não existe) violaria YAGNI; isso é trabalho dos Blocos A.6/C do plano macro.
@@ -882,11 +884,11 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 **Files:** nenhum novo — só deploy dos arquivos já modificados nas Tasks 1-5.
 
-- [ ] **Step 1: Pausa obrigatória — aguardar confirmação explícita do usuário**
+- [x] **Step 1: Pausa obrigatória — aguardar confirmação explícita do usuário**
 
 **PARE AQUI.** Antes de tocar em produção, pergunte ao usuário e aguarde uma resposta explícita afirmativa (ex.: "pode") nesta conversa. Não prossiga para os próximos steps sem essa confirmação — mesmo que os dry-runs e testes anteriores tenham passado limpos.
 
-- [ ] **Step 2: Deploy das Edge Functions tocadas (3 arquivos precisam ir juntos)**
+- [x] **Step 2: Deploy das Edge Functions tocadas (3 arquivos precisam ir juntos)**
 
 `send-whatsapp/index.ts` importa de `_shared/send-errors.ts` e `_shared/retry-policy.ts` — os três foram modificados (Tasks 1, 3, 4) e precisam subir juntos, senão o servidor fica com uma versão de `_shared/` sem `unsupported_by_provider` enquanto `send-whatsapp/index.ts` já tenta usá-lo (drift documentado no CLAUDE.md — "Deploy de Edge Function que ganhou um import novo de `_shared/` NÃO é autossuficiente").
 
@@ -897,22 +899,22 @@ Use o script Python com paramiko já estabelecido nesta sessão (`"C:\Users\sant
 
 Depois: `docker restart dizpara_supabase-functions-1` e aguardar o container ficar saudável de novo.
 
-- [ ] **Step 3: Boot-health-check**
+- [x] **Step 3: Boot-health-check**
 
 Run (via SSH): `curl -s -o /dev/null -w "%{http_code}" -X POST https://<host>/functions/v1/send-whatsapp`
 Expected: `401` ou `400` (rejeição de auth/payload — nunca `500`, que indicaria erro de boot do worker Deno).
 
-- [ ] **Step 4: Comparar `md5sum` dos `_shared/` no servidor contra o repo**
+- [x] **Step 4: Comparar `md5sum` dos `_shared/` no servidor contra o repo**
 
 Run (via SSH): `md5sum /caminho/das/functions/_shared/send-errors.ts /caminho/das/functions/_shared/retry-policy.ts`
 
 Compare contra `md5sum` local dos mesmos arquivos (`git show HEAD:supabase/functions/_shared/send-errors.ts | md5sum`, idem pro outro). Expected: hashes idênticos — confirma que o deploy não deixou uma versão antiga pra trás.
 
-- [ ] **Step 5: Confirmar comportamento não regrediu numa campanha Evolution real**
+- [x] **Step 5: Confirmar comportamento não regrediu numa campanha Evolution real**
 
 Na org de teste `1ebf2337-4e4e-4180-839b-3da2a7218f77` ("DizPara Admin"), disparar uma campanha pequena de teste usando uma instância **Evolution** (não Meta) pra um lead de teste. Expected: mensagem chega normalmente, `campaign_recipients.status = 'enviado'` — confirma que o `if (isMetaOfficialInst) { ... } else if (mediaUrl...` novo não quebrou o caminho Evolution existente (regressão obrigatória, mesmo teste que pegou o bug do dia em sessões anteriores).
 
-- [ ] **Step 6: Teste funcional real via instância Meta**
+- [x] **Step 6: Teste funcional real via instância Meta**
 
 Na mesma org de teste, com a instância Meta já conectada (número "Head 7", ver Bloco 0 desta sessão), disparar uma campanha de teste (1 destinatário, um lead cujo telefone já trocou mensagem com esse número nas últimas 24h, pra ficar dentro da janela). Expected:
 - Se dentro da janela de 24h: mensagem chega, `campaign_recipients.status = 'enviado'`, `wa_message_id` preenchido.
@@ -920,11 +922,11 @@ Na mesma org de teste, com a instância Meta já conectada (número "Head 7", ve
 
 Também testar: um destinatário do tipo grupo, na mesma campanha ou numa separada, contra a instância Meta. Expected: `error_kind = 'unsupported_by_provider'`, sem nenhuma chamada de rede feita (confirmar pela ausência de log de erro de rede).
 
-- [ ] **Step 7: Deploy do frontend**
+- [x] **Step 7: Deploy do frontend**
 
 Confirmar `git push` já feito (branch `main`) antes de disparar o webhook do Easypanel — Easypanel builda do GitHub, não do working tree local. Disparar o build, aguardar novo container saudável (mesmo padrão de polling via paramiko já usado nesta sessão pro Bloco 0).
 
-- [ ] **Step 8: Verificar o deploy do frontend por conteúdo real**
+- [x] **Step 8: Verificar o deploy do frontend por conteúdo real**
 
 Achar o chunk lazy-loaded de `CampaignCreateModal` no bundle publicado (`docker exec ... grep` pelo nome do componente dentro de `/usr/share/nginx/html/assets/index-*.js`, depois `grep -c` no chunk específico encontrado) e confirmar a presença da string literal nova:
 
@@ -934,15 +936,15 @@ docker exec <container> grep -c "não funcionam com a API oficial da Meta" /usr/
 
 Expected: `1` (ou mais, se a string aparecer nos dois pontos do arquivo — o texto é idêntico nos dois `setError` desta implementação, então pode aparecer 2x).
 
-- [ ] **Step 9: Verificação visual ao vivo**
+- [x] **Step 9: Verificação visual ao vivo**
 
 Login como admin (`santoosvictor447@gmail.com`, senha em `Acessos/DizPara.md`), abrir "Nova Campanha" na org de teste, selecionar a instância Meta, ligar "Disparar para grupos de WhatsApp", tentar avançar. Expected: mensagem de erro clara aparece, não avança de etapa.
 
-- [ ] **Step 10: Atualizar o plano macro e a documentação**
+- [x] **Step 10: Atualizar o plano macro e a documentação**
 
 No arquivo `~/.claude/plans/eventual-toasting-diffie.md`, adicionar um status header ao início da seção "## Bloco B" (mesmo padrão usado no Bloco 0), documentando: implementado, testado ao vivo (Evolution sem regressão + Meta dentro/fora da janela de 24h + grupo bloqueado), e o escopo deliberadamente deixado de fora (interativa/template, ver "Antes de começar" deste plano).
 
-- [ ] **Step 11: Commit final**
+- [x] **Step 11: Commit final**
 
 ```bash
 git add -A
