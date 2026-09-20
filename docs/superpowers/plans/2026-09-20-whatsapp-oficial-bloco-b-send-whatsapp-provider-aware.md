@@ -160,6 +160,152 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 ---
 
+### Task 1b: Sincronizar `unsupported_by_provider` com o espelho do frontend
+
+**Files:**
+- Modify: `src/shared/types/database.ts`
+- Modify: `src/shared/lib/retryEligibility.ts`
+- Modify: `src/shared/lib/recipientErrorMeta.tsx`
+
+**Por que esta task existe:** achado real da revisão de qualidade da Task 1. `src/shared/lib/retryEligibility.ts` é uma cópia manual de `PERMANENT_ERRORS` (o frontend não pode importar `supabase/functions/_shared/*`, que é um projeto Deno separado) — o próprio cabeçalho do arquivo documenta um incidente real (Fase 2.3, 2026-07-28) causado exatamente por essa lista ficar incompleta: o botão "Reenviar falhas" tentava reenviar contatos com erro permanente. Sem esta task, quando as Tasks 3/4 passarem a emitir `unsupported_by_provider` de verdade em produção, o botão "Reenviar falhas" not vai excluí-lo do lote, e a UI vai mostrar "Erro desconhecido" em vez do rótulo certo.
+
+- [ ] **Step 1: Adicionar ao union type do frontend**
+
+Em `src/shared/types/database.ts`, localize:
+
+```typescript
+export type RecipientErrorKind =
+  // WhatsApp
+  | 'invalid_number'
+  | 'invalid_format'
+  | 'instance_disconnected'
+  | 'instance_unauthorized'
+  | 'send_timeout'
+  | 'interactive_degraded'
+  | 'missing_phone'
+  // Email
+```
+
+Substitua por:
+
+```typescript
+export type RecipientErrorKind =
+  // WhatsApp
+  | 'invalid_number'
+  | 'invalid_format'
+  | 'instance_disconnected'
+  | 'instance_unauthorized'
+  | 'send_timeout'
+  | 'interactive_degraded'
+  | 'missing_phone'
+  | 'unsupported_by_provider'
+  // Email
+```
+
+- [ ] **Step 2: Adicionar a `PERMANENT_ERROR_KINDS`**
+
+Em `src/shared/lib/retryEligibility.ts`, localize:
+
+```typescript
+export const PERMANENT_ERROR_KINDS = new Set([
+  'invalid_number',
+  'invalid_format',
+  'missing_phone',
+  'missing_email',
+  'recipient_invalid',
+  'recipient_inexistent',
+  'recipient_blocked',
+  'instance_unauthorized',
+  'auth_failure',
+  'lead_deleted',
+  'lead_discarded',
+  'invalid_phone',
+  'group_unavailable',
+])
+```
+
+Substitua por:
+
+```typescript
+export const PERMANENT_ERROR_KINDS = new Set([
+  'invalid_number',
+  'invalid_format',
+  'missing_phone',
+  'missing_email',
+  'recipient_invalid',
+  'recipient_inexistent',
+  'recipient_blocked',
+  'instance_unauthorized',
+  'auth_failure',
+  'lead_deleted',
+  'lead_discarded',
+  'invalid_phone',
+  'group_unavailable',
+  'unsupported_by_provider',
+])
+```
+
+- [ ] **Step 3: Adicionar a entrada em `META` (`recipientErrorMeta.tsx`)**
+
+`META` é tipado como `Record<RecipientErrorKind, ErrorMeta>` — depois da Step 1, o TypeScript vai EXIGIR esta entrada (o build falha sem ela, é a rede de segurança que garante que este passo não seja esquecido). Localize, dentro do bloco "─ WhatsApp ─" de `src/shared/lib/recipientErrorMeta.tsx`:
+
+```typescript
+  missing_phone: {
+    label: 'Sem telefone',
+    fullLabel: 'Lead sem telefone cadastrado',
+    Icon: UserMinus,
+    tone: ZINC,
+    actionHint: 'Edite o lead e adicione um telefone.',
+  },
+  send_timeout: {
+```
+
+Substitua por:
+
+```typescript
+  missing_phone: {
+    label: 'Sem telefone',
+    fullLabel: 'Lead sem telefone cadastrado',
+    Icon: UserMinus,
+    tone: ZINC,
+    actionHint: 'Edite o lead e adicione um telefone.',
+  },
+  unsupported_by_provider: {
+    label: 'Não suportado pelo provedor',
+    fullLabel: 'Recurso não suportado por este provedor de WhatsApp (ex.: grupo via API oficial da Meta)',
+    Icon: Prohibit,
+    tone: ZINC,
+    actionHint: 'Remova este destinatário da campanha ou troque para uma instância Evolution.',
+  },
+  send_timeout: {
+```
+
+(`Prohibit` já está importado no topo do arquivo — usado também por `relay_denied`.)
+
+- [ ] **Step 4: Build limpo**
+
+Run: `pnpm build`
+Expected: build limpo. Se a Step 3 não tiver sido aplicada, o build FALHA aqui com um erro de propriedade faltando em `Record<RecipientErrorKind, ErrorMeta>` — é o comportamento esperado, confirma que o tipo está fazendo seu trabalho.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/shared/types/database.ts src/shared/lib/retryEligibility.ts src/shared/lib/recipientErrorMeta.tsx
+git commit -m "fix(whatsapp): sincroniza unsupported_by_provider com o espelho do frontend
+
+Achado na revisão de qualidade da Task 1 do Bloco B: retryEligibility.ts
+é cópia manual de _shared/retry-policy.ts (frontend não importa Deno
+Edge Functions) e já causou um incidente real (Fase 2.3, 2026-07-28)
+quando ficou incompleta. Sem isso, quando send-whatsapp passar a emitir
+unsupported_by_provider (grupo via API oficial da Meta), o botão
+'Reenviar falhas' tentaria reenviar um erro permanente, e a UI mostraria
+'Erro desconhecido' em vez do rótulo certo.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
+```
+
+---
+
 ### Task 2: Corrigir o tipo TypeScript da instância no modo legado
 
 **Files:**
