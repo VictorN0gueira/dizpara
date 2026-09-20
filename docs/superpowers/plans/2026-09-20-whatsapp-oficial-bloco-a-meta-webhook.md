@@ -1395,7 +1395,7 @@ Expected: 0 erros (arquivos novos, sem baseline de erro pré-existente — qualq
 **Files:**
 - Modify: `supabase/functions/meta-whatsapp-webhook/index.ts`
 
-- [ ] **Step 1: Adicionar `handleStatuses` e ligar no `routeChange`**
+- [x] **Step 1: Adicionar `handleStatuses` e ligar no `routeChange`**
 
 Localize:
 
@@ -1452,7 +1452,7 @@ async function handleStatuses(supabase: any, statuses: MetaStatus[], orgId: stri
 }
 ```
 
-- [ ] **Step 2: Adicionar o import de `classifyMetaError`**
+- [x] **Step 2: Adicionar o import de `classifyMetaError`**
 
 Localize:
 
@@ -1471,14 +1471,14 @@ import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 
 `MetaStatus` já foi definido em `extract-meta.ts` na Task 4 — confirme que a interface está lá (`export interface MetaStatus { id, status, timestamp, recipient_id, errors? }`); se por acaso não estiver, adicione-a em `extract-meta.ts` antes de prosseguir.
 
-- [ ] **Step 3: `deno check`**
+- [x] **Step 3: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/meta-whatsapp-webhook/index.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/index.ts
