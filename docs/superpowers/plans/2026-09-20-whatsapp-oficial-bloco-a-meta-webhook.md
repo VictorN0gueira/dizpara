@@ -267,7 +267,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 A Meta assina o corpo INTEIRO de cada POST com HMAC-SHA256 usando o App Secret, no header `X-Hub-Signature-256: sha256=<hex>`. Isso é diferente do segredo por-instância da Evolution (comparação direta de string) — aqui é HMAC sobre o corpo cru, tem que ser calculado, não só comparado.
 
-- [ ] **Step 1: Escrever o teste primeiro**
+- [x] **Step 1: Escrever o teste primeiro**
 
 Crie `supabase/functions/_shared/whatsapp/verify-signature.test.ts`:
 
@@ -319,12 +319,12 @@ Deno.test('verifyMetaSignature - corpo alterado em 1 byte invalida a assinatura'
 })
 ```
 
-- [ ] **Step 2: Rodar o teste pra confirmar que falha (o módulo ainda não existe)**
+- [x] **Step 2: Rodar o teste pra confirmar que falha (o módulo ainda não existe)**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/verify-signature.test.ts`
 Expected: erro de módulo não encontrado (`Module not found "./verify-signature.ts"`).
 
-- [ ] **Step 3: Implementar `verify-signature.ts`**
+- [x] **Step 3: Implementar `verify-signature.ts`**
 
 ```typescript
 // Validação de assinatura HMAC-SHA256 dos webhooks da Meta
@@ -374,19 +374,19 @@ export async function verifyMetaSignature(body: string, signatureHeader: string 
 }
 ```
 
-- [ ] **Step 4: Rodar o teste pra confirmar que passa**
+- [x] **Step 4: Rodar o teste pra confirmar que passa**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/verify-signature.test.ts`
 Expected: `ok | 6 passed | 0 failed`.
 
-- [ ] **Step 5: `deno check`**
+- [x] **Step 5: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/_shared/whatsapp/verify-signature.ts
 ```
 Expected: 0 erros (arquivo novo, sem baseline).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/verify-signature.ts supabase/functions/_shared/whatsapp/verify-signature.test.ts
