@@ -30,7 +30,7 @@ Org de teste pra qualquer ação ao vivo (só relevante na Task 3): `1ebf2337-4e
 **Files:**
 - Modify: `src/features/settings/Connections.tsx` (dentro de `connectMetaOfficial`, no segundo argumento de `FB.login`)
 
-- [ ] **Step 1: Localizar e editar o objeto `extras`**
+- [x] **Step 1: Localizar e editar o objeto `extras`**
 
 Buscar o texto literal `extras: { setup: {}, featureType: '', sessionInfoVersion: '3' }` dentro da função `connectMetaOfficial` (no momento da escrita deste plano, linha 1258 — parte da chamada `FB.login((response) => {...}, { config_id: ..., response_type: 'code', override_default_response_type: true, extras: {...} })`).
 
@@ -50,7 +50,7 @@ DEPOIS:
         extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding' },
 ```
 
-- [ ] **Step 2: `pnpm build` limpo**
+- [x] **Step 2: `pnpm build` limpo**
 
 Rodar:
 ```bash
@@ -59,7 +59,7 @@ pnpm build
 ```
 Esperado: build conclui sem erro (é uma troca de literal de string dentro de um objeto já tipado como `Record<string, unknown>` — não deveria gerar nenhum erro de tipo).
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add src/features/settings/Connections.tsx
@@ -97,7 +97,7 @@ Eventos a distinguir:
 | `CANCEL` sem `error_message` | usuário desistiu no meio do fluxo | silencioso (sem toast de erro) |
 | `CANCEL` com `error_message`, ou `ERROR` | falha real relatada pela própria Meta | mostrar `error_message` |
 
-- [ ] **Step 1: Estender o `messageHandler` pra guardar o último evento**
+- [x] **Step 1: Estender o `messageHandler` pra guardar o último evento**
 
 Localizar o bloco (dentro de `connectMetaOfficial`, logo após a declaração de `pendingData`):
 
@@ -151,7 +151,7 @@ DEPOIS:
     window.addEventListener('message', messageHandler)
 ```
 
-- [ ] **Step 2: `pnpm build` limpo (checagem intermediária)**
+- [x] **Step 2: `pnpm build` limpo (checagem intermediária)**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -159,7 +159,7 @@ pnpm build
 ```
 Esperado: sem erro. `lastSignupEvent` ainda não é lido em lugar nenhum neste ponto — isso é esperado, TypeScript não acusa variável declarada e usada só em atribuição (é `let`, reatribuída dentro do handler).
 
-- [ ] **Step 3: Adicionar a branching no callback do `FB.login`, antes do check existente**
+- [x] **Step 3: Adicionar a branching no callback do `FB.login`, antes do check existente**
 
 Localizar (dentro do `FB.login((response) => { ... })`):
 
@@ -219,7 +219,7 @@ DEPOIS:
         callEdge('meta-embedded-signup-callback', {
 ```
 
-- [ ] **Step 4: `pnpm build` limpo**
+- [x] **Step 4: `pnpm build` limpo**
 
 ```bash
 cd c:\Users\santo\Documents\Github\diz-para
@@ -227,7 +227,7 @@ pnpm build
 ```
 Esperado: build conclui sem erro. Se o TypeScript reclamar de `lastSignupEvent` possivelmente `null` em `.type`/`.errorMessage`, confirmar que todos os acessos acima usam `?.` (já estão assim no código mostrado) — não deveria haver erro.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/features/settings/Connections.tsx
