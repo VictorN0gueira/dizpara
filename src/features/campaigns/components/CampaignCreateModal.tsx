@@ -1207,7 +1207,7 @@ export function CampaignCreateModal({
           // TODOS os destinatários voltarem "falhou".
           const metaStep = whatsappSteps.find(s => whatsappInstances?.find(i => i.id === s.whatsapp_instance_id)?.provider === 'meta_official')
           if (metaStep) {
-            setError('Grupos de WhatsApp não funcionam com a API oficial da Meta — escolha uma conexão Evolution ou desligue "Disparar para grupos".')
+            setError('Grupos de WhatsApp não funcionam com a API oficial da Meta — escolha uma conexão Evolution para esta sequência ou desligue "Disparar para grupos".')
             return
           }
         }
