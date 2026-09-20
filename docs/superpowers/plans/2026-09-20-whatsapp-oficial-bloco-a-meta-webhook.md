@@ -411,7 +411,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 Paralelo a `whatsapp-webhook/extract.ts`, mas pro shape da Meta Cloud API (`entry[].changes[].value`), que é achatado e explicitamente tipado por `messages[].type` (`text`, `image`, `audio`, `video`, `document`, `sticker`, `location`, `contacts`, `button`, `interactive`, `system`, `unsupported`) — bem mais simples de discriminar que o shape implícito do Baileys.
 
-- [ ] **Step 1: Escrever os testes primeiro**
+- [x] **Step 1: Escrever os testes primeiro**
 
 Crie `supabase/functions/meta-whatsapp-webhook/extract-meta.test.ts`:
 
@@ -480,12 +480,12 @@ Deno.test('extractMediaInfo - mensagem de texto retorna null (sem mídia)', () =
 })
 ```
 
-- [ ] **Step 2: Rodar pra confirmar que falha**
+- [x] **Step 2: Rodar pra confirmar que falha**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/meta-whatsapp-webhook/extract-meta.test.ts`
 Expected: módulo não encontrado.
 
-- [ ] **Step 3: Implementar `extract-meta.ts`**
+- [x] **Step 3: Implementar `extract-meta.ts`**
 
 ```typescript
 // Helpers puros de leitura do payload da Meta Cloud API -- paralelo a
@@ -595,19 +595,19 @@ export function isStructuredReply(msg: MetaMessage): boolean {
 }
 ```
 
-- [ ] **Step 4: Rodar pra confirmar que passa**
+- [x] **Step 4: Rodar pra confirmar que passa**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/meta-whatsapp-webhook/extract-meta.test.ts`
 Expected: `ok | 12 passed | 0 failed`.
 
-- [ ] **Step 5: `deno check`**
+- [x] **Step 5: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/meta-whatsapp-webhook/extract-meta.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/extract-meta.ts supabase/functions/meta-whatsapp-webhook/extract-meta.test.ts
