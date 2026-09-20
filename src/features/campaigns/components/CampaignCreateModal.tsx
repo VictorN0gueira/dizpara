@@ -1202,6 +1202,14 @@ export function CampaignCreateModal({
             setError('Para campanhas de grupo, todos os passos de WhatsApp da sequência precisam usar a mesma instância — a que é membro dos grupos selecionados.')
             return
           }
+          // WhatsApp API Oficial (Bloco B): grupos nunca funcionam com Meta —
+          // bloqueia aqui em vez de deixar o usuário descobrir só quando
+          // TODOS os destinatários voltarem "falhou".
+          const metaStep = whatsappSteps.find(s => whatsappInstances?.find(i => i.id === s.whatsapp_instance_id)?.provider === 'meta_official')
+          if (metaStep) {
+            setError('Grupos de WhatsApp não funcionam com a API oficial da Meta — escolha uma conexão Evolution ou desligue "Disparar para grupos".')
+            return
+          }
         }
         setStep(isEditing ? 3 : 2)
       } else {
@@ -1221,6 +1229,20 @@ export function CampaignCreateModal({
         if (channel === 'whatsapp' && !watch('whatsapp_instance_id')) {
           setFieldError('whatsapp_instance_id', { message: 'Selecione uma instância do WhatsApp' })
           return
+        }
+        // WhatsApp API Oficial (Bloco B): mesmo bloqueio do ramo de sequência
+        // acima — cobre tanto instância única quanto split multi-instância.
+        if (channel === 'whatsapp' && recipientMode === 'whatsapp_groups') {
+          const candidateInstanceIds = instanceSplitEntries.length >= 2
+            ? instanceSplitEntries.map(e => e.instance_id)
+            : [watch('whatsapp_instance_id')]
+          const hasMetaInstance = candidateInstanceIds.some(id =>
+            whatsappInstances?.find(i => i.id === id)?.provider === 'meta_official'
+          )
+          if (hasMetaInstance) {
+            setError('Grupos de WhatsApp não funcionam com a API oficial da Meta — escolha uma conexão Evolution ou desligue "Disparar para grupos".')
+            return
+          }
         }
         if (channel === 'email' && !watch('email_config_id')) {
           setFieldError('email_config_id', { message: 'Selecione uma configuração de email' })
