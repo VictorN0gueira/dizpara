@@ -793,7 +793,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 Reusa `whatsapp_webhook_dedup` (PK composta `(org_id, external_id)`) e a RPC `check_webhook_rate_limit` — as duas já existem e são agnósticas de provedor.
 
-- [ ] **Step 1: Adicionar a resolução de instância + rate limit logo após o parse do JSON**
+- [x] **Step 1: Adicionar a resolução de instância + rate limit logo após o parse do JSON**
 
 Localize:
 
@@ -856,7 +856,7 @@ Substitua por:
   } catch (err) {
 ```
 
-- [ ] **Step 2: Adicionar os tipos do payload e a função `routeChange` (placeholder até a Task 7) no topo do arquivo, antes de `Deno.serve`**
+- [x] **Step 2: Adicionar os tipos do payload e a função `routeChange` (placeholder até a Task 7) no topo do arquivo, antes de `Deno.serve`**
 
 Localize:
 
@@ -902,14 +902,14 @@ async function routeChange(supabase: any, instanceId: string, orgId: string, pho
 }
 ```
 
-- [ ] **Step 3: `deno check`**
+- [x] **Step 3: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/meta-whatsapp-webhook/index.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/index.ts
