@@ -10,7 +10,7 @@
 //   POST -- toda entrega real de evento, assinada com HMAC-SHA256
 //           (X-Hub-Signature-256), corpo inteiro, com o App Secret.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { verifyMetaSignature } from '../_shared/whatsapp/verify-signature.ts'
+import { verifyMetaSignature, timingSafeEqual } from '../_shared/whatsapp/verify-signature.ts'
 import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 
@@ -45,7 +45,13 @@ Deno.serve(async (req: Request) => {
       console.error('[meta-whatsapp-webhook] META_WEBHOOK_VERIFY_TOKEN não configurado')
       return new Response('Server misconfigured', { status: 500 })
     }
-    if (mode === 'subscribe' && token === META_WEBHOOK_VERIFY_TOKEN) {
+    // timingSafeEqual por consistência com o resto do bloco -- achado da
+    // revisão de segurança da Task 5: o raio de explosão real aqui é quase
+    // nulo (o verify_token só completa o handshake de configuração no
+    // painel da Meta, não assina eventos de produção -- quem faz isso é o
+    // META_APP_SECRET, já comparado em tempo constante), mas não custa nada
+    // manter o mesmo padrão em toda comparação de segredo deste arquivo.
+    if (mode === 'subscribe' && timingSafeEqual(token, META_WEBHOOK_VERIFY_TOKEN)) {
       return new Response(challenge, { status: 200, headers: { 'Content-Type': 'text/plain' } })
     }
     // Token errado ou mode diferente -- nunca revelar o motivo específico.
