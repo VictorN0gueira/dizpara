@@ -1612,7 +1612,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 Sem isso, o agente de IA qualificador nunca vê o lado "empresa" da conversa no canal Meta (achado crítico da pesquisa, "Antes de começar" item 3). Cada call-site grava a linha outbound logo após confirmar sucesso (`result.ok === true`), reusando o `waMessageId` já retornado.
 
-- [ ] **Step 1: `trigger-processor/index.ts` — localizar o call-site**
+- [x] **Step 1: `trigger-processor/index.ts` — localizar o call-site**
 
 Localize (procure por `const result = await sendViaMetaOfficial(supabase, {` dentro de `actionSendWhatsApp`):
 
@@ -1686,7 +1686,7 @@ Substitua por (adiciona o INSERT em `whatsapp_messages` logo após confirmar suc
 
 Confirme que a variável `lead` (usada em `lead.id` acima) está em escopo neste ponto da função — releia o início de `actionSendWhatsApp` pra confirmar o nome exato da variável do lead (pode ser `lead`, `leadData`, etc.); se o nome for diferente, ajuste.
 
-- [ ] **Step 2: `flow-processor/index.ts` — localizar o call-site**
+- [x] **Step 2: `flow-processor/index.ts` — localizar o call-site**
 
 Localize (dentro do bloco `if (instance.provider === 'meta_official')`):
 
@@ -1742,7 +1742,7 @@ Substitua por:
 
 Confirme o nome exato da variável do lead em escopo neste ponto (procure por `const lead` mais acima na mesma função) — ajuste `lead.id` se o nome real for diferente.
 
-- [ ] **Step 3: `send-whatsapp/index.ts` — modo multi-instância**
+- [x] **Step 3: `send-whatsapp/index.ts` — modo multi-instância**
 
 Localize (dentro do branch `if (isMetaOfficialInst) {` adicionado pelo Bloco B):
 
@@ -1792,7 +1792,7 @@ Substitua por:
             }
 ```
 
-- [ ] **Step 4: `send-whatsapp/index.ts` — modo legado**
+- [x] **Step 4: `send-whatsapp/index.ts` — modo legado**
 
 Localize (dentro do branch `if (isMetaOfficialLegacy) {` adicionado pelo Bloco B):
 
@@ -1838,7 +1838,7 @@ Substitua por:
         }
 ```
 
-- [ ] **Step 5: `deno check` comparado ao baseline nos 3 arquivos**
+- [x] **Step 5: `deno check` comparado ao baseline nos 3 arquivos**
 
 ```bash
 git stash
@@ -1849,14 +1849,16 @@ diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: sem diferença.
 
-- [ ] **Step 6: Rodar a suíte completa**
+**Resultado real (2026-09-20): 154 → 156, diferença de +2, investigado — não é regressão.** Os 2 erros novos são `TS2353 [ERROR]: Object literal may only specify known properties, and 'org_id' does not exist in type 'never[]'`, um em cada novo INSERT (`trigger-processor/index.ts:859`, `flow-processor/index.ts:1033`). Confirmado que é o MESMO artefato de tipagem já tolerado no resto da base: todo `.insert()` pré-existente nesses 2 arquivos (3 em `trigger-processor`, 6 em `flow-processor`) já dispara esse erro no baseline, porque `createClient()` nestes arquivos não recebe generic de `Database` — `supabase.from(x).insert(...)` sempre infere `never[]`. Mais decisivo ainda: o próprio arquivo de referência que este plano cita como padrão (`whatsapp-webhook/index.ts`, linhas 297-307) já dispara o MESMO erro nos seus próprios INSERTs em `whatsapp_messages` (confirmado rodando `deno check` nele isoladamente). Ou seja, é estruturalmente impossível adicionar qualquer `.insert()` novo nesses arquivos sem esse ruído — não indica bug real, e não há convenção no código pra suprimir (nenhum `as never`/`@ts-expect-error` em uso). Os 2 pontos de `send-whatsapp/index.ts` NÃO geraram erro novo (17→17) — esse arquivo cria o client do mesmo jeito, então a ausência de erro ali é incidental à ordem/forma como o TS resolve o tipo, não uma diferença de convenção a copiar. Decisão: manter como está, consistente com o resto da base.
+
+- [x] **Step 6: Rodar a suíte completa**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions
 ```
 Expected: nenhum teste quebrado.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add supabase/functions/trigger-processor/index.ts supabase/functions/flow-processor/index.ts supabase/functions/send-whatsapp/index.ts
