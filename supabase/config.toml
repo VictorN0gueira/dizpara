@@ -59,6 +59,9 @@ enabled = false
 [functions.whatsapp-webhook]
 verify_jwt = false
 
+[functions.meta-whatsapp-webhook]
+verify_jwt = false
+
 # Função interna chamada por outras edge functions via x-internal-token (sem JWT de usuário)
 [functions.trigger-processor]
 verify_jwt = false
