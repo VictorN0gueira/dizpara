@@ -337,6 +337,36 @@ Deno.serve(async (req) => {
     console.error('[meta-embedded-signup-callback] erro de rede ao assinar webhook da WABA (não-crítico):', e instanceof Error ? e.message : String(e))
   }
 
+  // WhatsApp API Oficial (Bloco A): registra o callback do webhook POR
+  // NÚMERO -- permite multi-tenant no mesmo WABA (cada phone_number_id
+  // aponta pra este mesmo endpoint, mas o roteamento por phone_number_id
+  // dentro do webhook já resolve a instância certa). Precisa vir DEPOIS
+  // de subscribed_apps (armadilha documentada no plano macro: WABA
+  // primeiro, número depois) -- por isso está em bloco try/catch PRÓPRIO,
+  // separado do de subscribed_apps: uma falha aqui não deve ser confundida
+  // com falha na assinatura da WABA, e vice-versa, nos logs.
+  try {
+    const webhookUrl = `${Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'}/functions/v1/meta-whatsapp-webhook`
+    const overrideRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({
+        webhook_configuration: { override_callback_uri: webhookUrl, verify_token: Deno.env.get('META_WEBHOOK_VERIFY_TOKEN') },
+      }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!overrideRes.ok) {
+      console.error(`[meta-embedded-signup-callback] falha ao registrar override_callback_uri (não-crítico):`, await overrideRes.text())
+      // Não aborta a conexão por isso -- o número já está funcionalmente
+      // conectado pra ENVIO; só o recebimento fica sem funcionar até
+      // reprocessar isso manualmente. Loga alto o suficiente pra não passar
+      // despercebido.
+    }
+  } catch (e) {
+    await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'register_webhook_callback' }, severity: 'warning' })
+    console.error('[meta-embedded-signup-callback] erro de rede ao registrar override_callback_uri (não-crítico):', e instanceof Error ? e.message : String(e))
+  }
+
   const instanceRow = {
     org_id: org.id,
     // instance_name gerado a partir do phone_number_id (garante unicidade
