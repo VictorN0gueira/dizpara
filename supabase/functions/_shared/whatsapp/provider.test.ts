@@ -1,6 +1,6 @@
 // supabase/functions/_shared/whatsapp/provider.test.ts
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
-import { sendViaMetaOfficial } from './provider.ts'
+import { sendViaMetaOfficial, markMetaMessageAsRead } from './provider.ts'
 
 // deno-lint-ignore no-explicit-any
 function fakeSupabase(rpcResult: { data: unknown; error: unknown }): any {
@@ -121,6 +121,67 @@ Deno.test('sendViaMetaOfficial - envio de áudio com texto NÃO inclui caption (
     const body = getCapturedBody() as { audio?: { link?: string; caption?: string } }
     assertEquals(body.audio?.link, 'https://example.com/audio.ogg')
     assertEquals('caption' in (body.audio ?? {}), false)
+  } finally {
+    restore()
+  }
+})
+
+// markMetaMessageAsRead -- mesma superfície de falha de sendViaMetaOfficial
+// (erro de RPC vs. token ausente vs. resposta da Graph API), replicando o
+// mesmo padrão de teste. sendViaMetaOfficial já teve um bug real onde erro de
+// RPC (ex.: permission denied) era confundido com "token não encontrado"
+// (commit 8045348) -- só foi pego por teste, não por revisão de código.
+
+Deno.test('markMetaMessageAsRead - erro da RPC (ex.: permissão negada) não é confundido com token ausente', async () => {
+  const supabase = fakeSupabase({ data: null, error: { message: 'permission denied for function get_meta_token' } })
+  const result = await markMetaMessageAsRead(supabase, 'inst-1', '123', 'wamid.INBOUND1')
+  assertEquals(result.ok, false)
+  assertEquals(result.status, 0)
+  assertEquals(result.rawError?.includes('permission denied'), true)
+})
+
+Deno.test('markMetaMessageAsRead - token genuinamente ausente retorna mensagem clara', async () => {
+  const supabase = fakeSupabase({ data: null, error: null })
+  const result = await markMetaMessageAsRead(supabase, 'inst-1', '123', 'wamid.INBOUND1')
+  assertEquals(result.ok, false)
+  assertEquals(result.rawError, 'Token de acesso da Meta não encontrado')
+})
+
+Deno.test('markMetaMessageAsRead - sucesso retorna ok=true com o status da Graph API', async () => {
+  const restore = stubFetch({ ok: true, status: 200, body: JSON.stringify({ success: true }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-token', error: null })
+    const result = await markMetaMessageAsRead(supabase, 'inst-1', '123', 'wamid.INBOUND1')
+    assertEquals(result.ok, true)
+    assertEquals(result.status, 200)
+    assertEquals(result.rawError, undefined)
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('markMetaMessageAsRead - falha da Graph API retorna rawError cru', async () => {
+  const restore = stubFetch({ ok: false, status: 400, body: JSON.stringify({ error: { code: 100, message: 'Invalid parameter' } }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-token', error: null })
+    const result = await markMetaMessageAsRead(supabase, 'inst-1', '123', 'wamid.INBOUND1')
+    assertEquals(result.ok, false)
+    assertEquals(result.status, 400)
+    assertEquals(result.rawError, JSON.stringify({ error: { code: 100, message: 'Invalid parameter' } }))
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('markMetaMessageAsRead - monta o payload correto (status=read, message_id=wamid recebido)', async () => {
+  const { restore, getCapturedBody } = stubFetchCapture({ ok: true, status: 200, body: JSON.stringify({ success: true }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-token', error: null })
+    await markMetaMessageAsRead(supabase, 'inst-1', '123', 'wamid.INBOUND1')
+    const body = getCapturedBody() as { messaging_product?: string; status?: string; message_id?: string }
+    assertEquals(body.messaging_product, 'whatsapp')
+    assertEquals(body.status, 'read')
+    assertEquals(body.message_id, 'wamid.INBOUND1')
   } finally {
     restore()
   }
