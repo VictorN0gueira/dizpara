@@ -57,10 +57,16 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
   },
   unsupported_by_provider: {
     label: 'Não suportado pelo provedor',
-    fullLabel: 'Recurso não suportado por este provedor de WhatsApp (ex.: grupo via API oficial da Meta)',
+    fullLabel: 'Recurso não suportado por este provedor de WhatsApp',
     Icon: Prohibit,
     tone: ZINC,
-    actionHint: 'Remova este destinatário da campanha ou troque para uma instância Evolution.',
+    // Achado da revisão de qualidade da Task 1b: o texto anterior sugeria
+    // "remover o destinatário", ação que não existe na UI de campanhas
+    // (não há botão de remover destinatário individual) — e o caso de uso
+    // citado (grupo via API oficial da Meta) nem tem lead_id associado pro
+    // botão "Marcar para revisão" aparecer. Reescrito pra não prometer uma
+    // ação inexistente.
+    actionHint: 'Este destinatário não pode ser enviado por este provedor (ex.: grupo via API oficial da Meta). Use uma instância Evolution para esse tipo de envio.',
   },
   send_timeout: {
     label: 'Tempo esgotado',
