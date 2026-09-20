@@ -430,6 +430,7 @@ export type RecipientErrorKind =
   | 'send_timeout'
   | 'interactive_degraded'
   | 'missing_phone'
+  | 'unsupported_by_provider'
   // Email
   | 'recipient_invalid'
   | 'recipient_inexistent'

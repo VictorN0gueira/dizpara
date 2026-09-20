@@ -55,6 +55,13 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     tone: ZINC,
     actionHint: 'Edite o lead e adicione um telefone.',
   },
+  unsupported_by_provider: {
+    label: 'Não suportado pelo provedor',
+    fullLabel: 'Recurso não suportado por este provedor de WhatsApp (ex.: grupo via API oficial da Meta)',
+    Icon: Prohibit,
+    tone: ZINC,
+    actionHint: 'Remova este destinatário da campanha ou troque para uma instância Evolution.',
+  },
   send_timeout: {
     label: 'Tempo esgotado',
     fullLabel: 'Não recebemos confirmação de entrega a tempo',

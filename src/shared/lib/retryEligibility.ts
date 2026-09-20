@@ -23,6 +23,7 @@ export const PERMANENT_ERROR_KINDS = new Set([
   'lead_discarded',
   'invalid_phone',
   'group_unavailable',
+  'unsupported_by_provider',
 ])
 
 // 'send_timeout' não é permanente (pode ter sido entregue) nem seguro pra
