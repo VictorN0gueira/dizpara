@@ -149,7 +149,7 @@ async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Pr
   if (!template_id) return jsonResponse({ error: 'template_id é obrigatório' }, 400)
 
   const { data: tpl } = await supabase.from('whatsapp_templates')
-    .select('id, instance_id, name, language, category, components, status')
+    .select('id, instance_id, name, language, category, components, status, parameter_format')
     .eq('id', template_id).eq('org_id', orgId).maybeSingle()
   if (!tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
   if (!['draft', 'rejected'].includes(tpl.status)) {
@@ -163,9 +163,18 @@ async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Pr
   const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
 
-  const result = await metaGraphPost(`/${encodeURIComponent(instance.waba_id)}/message_templates`, accessToken as string, {
+  // Achado real de teste ao vivo (2026-09-20): a Meta INTERPRETA
+  // '{{nome}}' como POSICIONAL por padrão se `parameter_format` não vier
+  // explícito no corpo da submissão -- template com placeholder nomeado
+  // sem essa flag é rejeitado com INVALID_FORMAT. Só inclui o campo
+  // quando NAMED, pra não mudar o comportamento de templates POSITIONAL
+  // já testados/aceitos sem ele.
+  const submitBody: Record<string, unknown> = {
     name: tpl.name, language: tpl.language, category: tpl.category, components: tpl.components,
-  })
+  }
+  if (tpl.parameter_format === 'NAMED') submitBody.parameter_format = 'NAMED'
+
+  const result = await metaGraphPost(`/${encodeURIComponent(instance.waba_id)}/message_templates`, accessToken as string, submitBody)
 
   if (!result.ok) {
     console.error('[manage-whatsapp-templates] Meta rejeitou submissão:', result.status, result.rawBody)
@@ -205,8 +214,13 @@ async function handleSync(supabase: any, orgId: string, body: RequestBody): Prom
   // Teto de páginas -- defesa contra loop infinito se a Graph API devolver
   // um cursor `after` que nunca termina (não deveria acontecer, mas nunca
   // confiar em paginação de terceiro sem um limite duro).
+  // Achado real de teste ao vivo (2026-09-20): sem `fields=` explícito, a
+  // Graph API devolve um conjunto default que NÃO inclui `rejected_reason`
+  // -- um template rejeitado sincronizava com status='rejected' mas
+  // rejection_reason sempre nulo, escondendo o motivo real da rejeição.
+  const FIELDS = 'id,name,language,status,category,rejected_reason'
   for (let page = 0; page < 20; page++) {
-    const query = after ? `?limit=100&after=${encodeURIComponent(after)}` : '?limit=100'
+    const query = after ? `?fields=${FIELDS}&limit=100&after=${encodeURIComponent(after)}` : `?fields=${FIELDS}&limit=100`
     const result = await metaGraphGet(`/${encodeURIComponent(instance.waba_id)}/message_templates${query}`, accessToken as string)
     if (!result.ok) {
       console.error('[manage-whatsapp-templates] falha ao sincronizar (Meta):', result.status, result.rawBody)
