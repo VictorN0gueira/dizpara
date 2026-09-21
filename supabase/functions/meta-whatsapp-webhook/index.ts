@@ -17,6 +17,7 @@ import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage, type MetaStatus } from './extract-meta.ts'
 import { handleAccountUpdate } from './account-update.ts'
+import { handleMessageEcho } from './handle-echo.ts'
 import { logOfficialWhatsAppUsage } from '../_shared/whatsapp/usage-log.ts'
 import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
@@ -853,6 +854,38 @@ Deno.serve(async (req: Request) => {
 
         const value = change.value
         const phoneNumberId = value?.metadata?.phone_number_id
+
+        // Bloco D: echo de mensagem enviada pelo dono direto do celular
+        // (coexistência). Interceptado AQUI, antes do gate de phoneNumberId
+        // logo abaixo, com resolução de instância própria e independente do
+        // fluxo padrão de messages/statuses (sem instanceCache/rate limit --
+        // NÃO existe uma função `resolveInstanceByPhoneNumberId` extraída
+        // neste arquivo, como o plano original assumia; a resolução aqui é
+        // inline, mesmo padrão já usado em account-update.ts). Deliberado:
+        // mantém este caminho ainda-não-confirmado-ao-vivo isolado do
+        // roteamento principal (rate limit via check_webhook_rate_limit seria
+        // redundante aqui -- MAX_CHANGES_PER_REQUEST já limita o volume por
+        // requisição, e o payload inteiro já passou pela verificação HMAC).
+        if (change.field === 'smb_message_echoes') {
+          if (phoneNumberId) {
+            const { data: echoInstance } = await supabase
+              .from('whatsapp_instances')
+              .select('id, org_id')
+              .eq('phone_number_id', phoneNumberId)
+              .eq('provider', 'meta_official')
+              .maybeSingle()
+            if (echoInstance) {
+              await handleMessageEcho(supabase, echoInstance.id, echoInstance.org_id, value)
+            }
+          } else {
+            // `?? null`: JSON.stringify(undefined) retorna o valor `undefined`
+            // (não a string "undefined") -- evita `.slice` estourar se
+            // `change.value` vier ausente num payload malformado.
+            console.warn('[meta-whatsapp-webhook] smb_message_echoes sem metadata.phone_number_id reconhecível -- payload real:', JSON.stringify(value ?? null).slice(0, 500))
+          }
+          continue
+        }
+
         if (!phoneNumberId) continue // qualquer outro field desconhecido, fora do escopo do Bloco A
 
         let instance = instanceCache.get(phoneNumberId)
