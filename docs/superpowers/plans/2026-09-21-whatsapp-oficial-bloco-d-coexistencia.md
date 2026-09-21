@@ -17,11 +17,11 @@
 **Files:**
 - Create: `supabase/migrations/523_whatsapp_coexistence.sql`
 
-- [ ] **Step 1: Ler antes de escrever**
+- [x] **Step 1: Ler antes de escrever**
 
 Ler `supabase/migrations/515_whatsapp_official_tables.sql` inteiro (schema-base de `whatsapp_instances` pro Meta) e `supabase/migrations/044_blacklist_optout.sql` (padrão de flag boolean+reason em `leads`, referência de estilo).
 
-- [ ] **Step 2: Escrever a migration**
+- [x] **Step 2: Escrever a migration**
 
 ```sql
 -- Migration 523: Bloco D (Coexistência) da API oficial do WhatsApp.
@@ -102,7 +102,7 @@ COMMENT ON COLUMN public.whatsapp_instances.is_on_biz_app IS
   'Tri-state (Bloco D): true=coexistência confirmada com a Meta (NUNCA chamar /register nesse número), false=Cloud API pura confirmada, null=ainda não determinado.';
 ```
 
-- [ ] **Step 3: Dry-run via SSH**
+- [x] **Step 3: Dry-run via SSH**
 
 ```bash
 docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres <<'EOF'
@@ -114,9 +114,9 @@ ROLLBACK;
 EOF
 ```
 
-- [ ] **Step 4: Aplicar de verdade e verificar** (mesmo padrão de dry-run trocando ROLLBACK por COMMIT, verificação fora de transação depois)
+- [x] **Step 4: Aplicar de verdade e verificar** (mesmo padrão de dry-run trocando ROLLBACK por COMMIT, verificação fora de transação depois)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/migrations/523_whatsapp_coexistence.sql
@@ -133,9 +133,9 @@ git commit -m "feat(whatsapp): schema de coexistencia -- is_on_biz_app, sync log
 
 **Contexto (confirmado por pesquisa desta sessão):** hoje a função SEMPRE chama `POST /{phone_number_id}/register` (região ~linha 277-285), o que desconecta o WhatsApp do celular do cliente — exatamente o oposto do que coexistência precisa. Não existe validação `GET /debug_token` do `code` contra o `waba_id`/`phone_number_id` recebidos do frontend (que hoje só passam por validação de FORMATO, `/^\d+$/`, não de pertencimento).
 
-- [ ] **Step 1: Ler a função inteira (445 linhas) e confirmar as variáveis reais disponíveis no ponto do `/register`** (região ~linha 126-302)
+- [x] **Step 1: Ler a função inteira (445 linhas) e confirmar as variáveis reais disponíveis no ponto do `/register`** (região ~linha 126-302)
 
-- [ ] **Step 2: Adicionar validação via `GET /debug_token`, logo depois de obter o `accessToken` (troca do `code`)**
+- [x] **Step 2: Adicionar validação via `GET /debug_token`, logo depois de obter o `accessToken` (troca do `code`)**
 
 ```typescript
 // Bloco D: valida que o waba_id recebido do frontend realmente pertence ao
@@ -162,7 +162,7 @@ if (!grantedWabaIds.includes(waba_id)) {
 
 Confirmar como obter `appAccessToken` (provavelmente `META_APP_ID`+`META_APP_SECRET` concatenados como `app_access_token`, ou uma env var já existente pro App Access Token — grep por `META_APP_SECRET`/`app_access_token` no arquivo e em `docs/ENV.md` antes de inventar uma nova env var).
 
-- [ ] **Step 3: Tornar o `/register` condicional (tri-state), logo antes da chamada atual**
+- [x] **Step 3: Tornar o `/register` condicional (tri-state), logo antes da chamada atual**
 
 ```typescript
 // Bloco D: NUNCA chamar /register num número de coexistência -- isso
@@ -202,11 +202,11 @@ if (!isOnBizApp) {
 
 Adaptar nomes de variável pro que existir de verdade no arquivo (`existing`/`isReconnect`/`generatePin` já devem existir — confirmar contra o código real).
 
-- [ ] **Step 4: Persistir `is_on_biz_app`/`platform_type` no upsert de `whatsapp_instances` que já existe na função**
+- [x] **Step 4: Persistir `is_on_biz_app`/`platform_type` no upsert de `whatsapp_instances` que já existe na função**
 
-- [ ] **Step 5: Pular o health-check imediato pós-onboarding quando `isOnBizApp === true`** (dados da Meta demoram minutos pra propagar em conexão de coexistência — se existir algum health-check síncrono logo após o upsert, envolvê-lo em `if (!isOnBizApp)`)
+- [x] **Step 5: Pular o health-check imediato pós-onboarding quando `isOnBizApp === true`** (dados da Meta demoram minutos pra propagar em conexão de coexistência — se existir algum health-check síncrono logo após o upsert, envolvê-lo em `if (!isOnBizApp)`)
 
-- [ ] **Step 6: Ajustar a checagem inline de duplicate-phone (região ~linha 226-265) pra reconhecer reconexão vs duplicata real**
+- [x] **Step 6: Ajustar a checagem inline de duplicate-phone (região ~linha 226-265) pra reconhecer reconexão vs duplicata real**
 
 ```typescript
 // Bloco D: se a "duplicata" encontrada é a MESMA org reconectando o MESMO
@@ -230,9 +230,9 @@ if (duplicateInstance && duplicateInstance.org_id === org.id && duplicateInstanc
 
 Confirmar o nome real da variável que hoje guarda o resultado da checagem de duplicata (`duplicateInstance` é um nome de exemplo — usar o que existir de verdade no arquivo).
 
-- [ ] **Step 7: Testes** — cobrir: `debug_token` rejeita `waba_id` fora do escopo concedido; `isOnBizApp=true` pula `/register`; `isOnBizApp=false` registra normalmente; reconexão do mesmo `phone_number_id`/org não é tratada como duplicata; duplicata real (Evolution, mesma org) retorna a mensagem certa.
+- [x] **Step 7: Testes** — cobrir: `debug_token` rejeita `waba_id` fora do escopo concedido; `isOnBizApp=true` pula `/register`; `isOnBizApp=false` registra normalmente; reconexão do mesmo `phone_number_id`/org não é tratada como duplicata; duplicata real (Evolution, mesma org) retorna a mensagem certa.
 
-- [ ] **Step 8: `deno check` contra baseline, suíte completa, commit**
+- [x] **Step 8: `deno check` contra baseline, suíte completa, commit**
 
 ```bash
 git add supabase/functions/meta-embedded-signup-callback/
@@ -248,9 +248,9 @@ git commit -m "feat(whatsapp): registro condicional (tri-state) + validacao debu
 
 **Contexto:** hoje (linhas 1230-1239, confirmado por pesquisa) esse evento só mostra um `toast.error` e aborta — `callEdge('meta-embedded-signup-callback', ...)` nunca é chamado nesse ramo. Esse evento garante só `waba_id`, nunca `phone_number_id` (confirmado no macro plano) — é preciso resolver o número de telefone consultando a WABA.
 
-- [ ] **Step 1: Ler a região completa do listener (linhas ~1180-1270) e a função `callEdge` usada no fluxo normal**
+- [x] **Step 1: Ler a região completa do listener (linhas ~1180-1270) e a função `callEdge` usada no fluxo normal**
 
-- [ ] **Step 2: Substituir o bloco de abort por uma chamada real**
+- [x] **Step 2: Substituir o bloco de abort por uma chamada real**
 
 ```typescript
 // Bloco D: coexistência garante só waba_id -- resolver o phone_number_id
@@ -288,9 +288,9 @@ if (lastSignupEvent?.type === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
 
 Adaptar nomes reais (`pendingData`, `callEdge`, `setConnecting`, `refetchInstances`, `cleanup`) pro que existir de verdade no arquivo — confirmar a assinatura de `callEdge` e como `code` é capturado hoje no fluxo normal (linha ~1266) pra reusar a mesma fonte.
 
-- [ ] **Step 3: Backend precisa aceitar `phone_number_id` ausente quando `is_coexistence_signup: true`** — voltar em `meta-embedded-signup-callback/index.ts` (Task 2 já deve estar pronta) e ajustar a validação de campos obrigatórios (linha ~135) pra não exigir `phone_number_id` nesse caso; resolver o `phone_number_id` do lado do backend consultando `GET /{waba_id}/phone_numbers` com o `accessToken` e pegando o único número da WABA (ou o primeiro `CONNECTED`, se houver mais de um — logar aviso se houver ambiguidade).
+- [x] **Step 3: Backend precisa aceitar `phone_number_id` ausente quando `is_coexistence_signup: true`** — voltar em `meta-embedded-signup-callback/index.ts` (Task 2 já deve estar pronta) e ajustar a validação de campos obrigatórios (linha ~135) pra não exigir `phone_number_id` nesse caso; resolver o `phone_number_id` do lado do backend consultando `GET /{waba_id}/phone_numbers` com o `accessToken` e pegando o único número da WABA (ou o primeiro `CONNECTED`, se houver mais de um — logar aviso se houver ambiguidade).
 
-- [ ] **Step 4: `pnpm build`, commit**
+- [x] **Step 4: `pnpm build`, commit**
 
 ```bash
 git add src/features/settings/Connections.tsx supabase/functions/meta-embedded-signup-callback/
@@ -308,9 +308,9 @@ git commit -m "feat(whatsapp): frontend chama backend de verdade no fluxo de coe
 
 **Contexto:** mensagem enviada pelo dono a partir do PRÓPRIO celular (não pela plataforma) chega como `field: 'smb_message_echoes'`. Campos invertidos em relação a `messages` normal: `from` é o número do NEGÓCIO, `to` é o contato. Hoje esse `field` não tem nenhum tratamento — cai no `continue` silencioso (linha ~856, sem `phone_number_id` no payload) ou no branch de descarte de `routeChange` (linha ~638-641).
 
-- [ ] **Step 1: Ler o roteamento principal (linhas ~821-856) e `routeChange` (linhas ~629-641) pra confirmar onde interceptar**
+- [x] **Step 1: Ler o roteamento principal (linhas ~821-856) e `routeChange` (linhas ~629-641) pra confirmar onde interceptar**
 
-- [ ] **Step 2: Adicionar interceptação de `smb_message_echoes` no laço principal, ANTES do `continue` que descarta por falta de `phone_number_id`** (o echo deve trazer `value.metadata.phone_number_id` normalmente, igual a `messages` — confirmar contra payload real ou doc oficial antes de assumir)
+- [x] **Step 2: Adicionar interceptação de `smb_message_echoes` no laço principal, ANTES do `continue` que descarta por falta de `phone_number_id`** (o echo deve trazer `value.metadata.phone_number_id` normalmente, igual a `messages` — confirmar contra payload real ou doc oficial antes de assumir)
 
 ```typescript
 if (change.field === 'smb_message_echoes') {
@@ -325,7 +325,7 @@ if (change.field === 'smb_message_echoes') {
 }
 ```
 
-- [ ] **Step 3: Criar `handle-echo.ts` com `handleMessageEcho`**
+- [x] **Step 3: Criar `handle-echo.ts` com `handleMessageEcho`**
 
 ```typescript
 // Echo de mensagem enviada pelo dono direto do celular (coexistência,
@@ -402,9 +402,9 @@ async function findLead(supabase: any, phone: string, orgId: string): Promise<{ 
 
 `external_id` precisa ter índice único pra o `ON CONFLICT`/dedup funcionar — confirmar se `whatsapp_messages.external_id` já tem constraint única (grep na migration que criou a coluna) antes de assumir que o `duplicate key` vai disparar.
 
-- [ ] **Step 4: Teste com fake supabase** — casos: echo casa com lead existente (grava outbound/delivered); echo sem lead correspondente (não grava nada, não erra); echo duplicado (reentrega) não gera erro.
+- [x] **Step 4: Teste com fake supabase** — casos: echo casa com lead existente (grava outbound/delivered); echo sem lead correspondente (não grava nada, não erra); echo duplicado (reentrega) não gera erro.
 
-- [ ] **Step 5: `deno check`, testes, commit**
+- [x] **Step 5: `deno check`, testes, commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/
@@ -423,7 +423,7 @@ git commit -m "feat(whatsapp): trata echo de mensagem enviada pelo celular (Bloc
 
 **Contexto:** depois do onboarding de coexistência confirmado (`isOnBizApp === true`), disparar UMA VEZ (nunca mais que isso, tem prazo de 24h) os 2 syncs iniciais via `POST /{phone_number_id}/smb_app_data`.
 
-- [ ] **Step 1: Adicionar o disparo em `meta-embedded-signup-callback/index.ts`, logo depois de persistir `is_on_biz_app=true` (Task 2)**
+- [x] **Step 1: Adicionar o disparo em `meta-embedded-signup-callback/index.ts`, logo depois de persistir `is_on_biz_app=true` (Task 2)**
 
 ```typescript
 if (isOnBizApp === true && !isReconnect) {
@@ -475,7 +475,7 @@ async function triggerInitialSync(
 }
 ```
 
-- [ ] **Step 2: Handler de `smb_app_state_sync` — interceptar no laço principal do webhook (mesma região da Task 4)**
+- [x] **Step 2: Handler de `smb_app_state_sync` — interceptar no laço principal do webhook (mesma região da Task 4)**
 
 ```typescript
 if (change.field === 'smb_app_state_sync') {
@@ -490,7 +490,7 @@ if (change.field === 'smb_app_state_sync') {
 }
 ```
 
-- [ ] **Step 3: Criar `handle-contact-sync.ts`**
+- [x] **Step 3: Criar `handle-contact-sync.ts`**
 
 ```typescript
 // smb_app_state_sync: contatos da agenda do celular. state_sync[] com
@@ -539,9 +539,9 @@ export async function handleContactSync(
 }
 ```
 
-- [ ] **Step 4: Teste com fake supabase** — add com lead casado grava `matched_lead_id`; add sem lead grava `matched_lead_id: null`; remove marca `removed_at` sem apagar a linha.
+- [x] **Step 4: Teste com fake supabase** — add com lead casado grava `matched_lead_id`; add sem lead grava `matched_lead_id: null`; remove marca `removed_at` sem apagar a linha.
 
-- [ ] **Step 5: `deno check`, testes, commit**
+- [x] **Step 5: `deno check`, testes, commit**
 
 ```bash
 git add supabase/functions/meta-embedded-signup-callback/ supabase/functions/meta-whatsapp-webhook/
@@ -559,7 +559,7 @@ git commit -m "feat(whatsapp): dispara sync inicial e trata smb_app_state_sync (
 
 **Contexto (armadilhas já documentadas no macro plano, tratar com cuidado):** chega assíncrono em 3 fases (0: dia 0-1; 1: dia 1-90; 2: dia 90-180), múltiplos chunks com `chunk_order`/`progress`. **Dois formatos de payload coexistem**: `value.messages[]` achatado e `value.history[].threads[].messages[]` aninhado, onde `thread.id` é o número de telefone. Mídia de histórico **não é baixável** (só metadados) — gravar placeholder, nunca tentar baixar. `sent_at` deve ser o timestamp ORIGINAL (retroativo), nunca `now()`.
 
-- [ ] **Step 1: Interceptar `field === 'history'` no laço principal (mesma região das Tasks 4/5)**
+- [x] **Step 1: Interceptar `field === 'history'` no laço principal (mesma região das Tasks 4/5)**
 
 ```typescript
 if (change.field === 'history') {
@@ -574,7 +574,7 @@ if (change.field === 'history') {
 }
 ```
 
-- [ ] **Step 2: Criar `handle-history-sync.ts`, tolerante aos 2 formatos de payload**
+- [x] **Step 2: Criar `handle-history-sync.ts`, tolerante aos 2 formatos de payload**
 
 ```typescript
 // history: sincronização de histórico de mensagem (coexistência). Chega em
@@ -683,9 +683,9 @@ async function persistHistoryMessage(
 // arquivo real antes de copiar.
 ```
 
-- [ ] **Step 3: Teste com fake supabase** — formato aninhado com thread casando lead grava inbound/outbound corretos; formato achatado idem; mídia grava placeholder, nunca tenta baixar; `sent_at` retroativo preservado; bloco com `errors` marca `whatsapp_history_sync_log.status='failed'`; progresso 100% marca `completed`.
+- [x] **Step 3: Teste com fake supabase** — formato aninhado com thread casando lead grava inbound/outbound corretos; formato achatado idem; mídia grava placeholder, nunca tenta baixar; `sent_at` retroativo preservado; bloco com `errors` marca `whatsapp_history_sync_log.status='failed'`; progresso 100% marca `completed`.
 
-- [ ] **Step 4: `deno check`, testes, commit**
+- [x] **Step 4: `deno check`, testes, commit**
 
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/
@@ -701,9 +701,9 @@ git commit -m "feat(whatsapp): trata sincronizacao de historico, 2 formatos de p
 
 **Contexto:** comunicar ANTES de confirmar a conexão: throughput fixo de 20 msg/s, grupos não sincronizam, mensagens temporárias/"ver uma vez"/listas de transmissão/localização ao vivo desativadas nos chats 1:1, WhatsApp Windows/WearOS desconectam. Mostrar progresso de importação de histórico depois.
 
-- [ ] **Step 1: Ler o componente de card de conexão Meta já existente (deve ter sido tocado nos Blocos 0/E)**
+- [x] **Step 1: Ler o componente de card de conexão Meta já existente (deve ter sido tocado nos Blocos 0/E)**
 
-- [ ] **Step 2: Adicionar aviso de limitações antes do botão de conectar via coexistência** (texto simples, sem necessidade de componente novo — reusar padrão de aviso/alerta já usado em outro ponto do arquivo)
+- [x] **Step 2: Adicionar aviso de limitações antes do botão de conectar via coexistência** (texto simples, sem necessidade de componente novo — reusar padrão de aviso/alerta já usado em outro ponto do arquivo)
 
 ```tsx
 <p className="text-xs text-muted-foreground mt-2">
@@ -713,9 +713,9 @@ git commit -m "feat(whatsapp): trata sincronizacao de historico, 2 formatos de p
 </p>
 ```
 
-- [ ] **Step 3: Se a instância tiver `is_on_biz_app=true`, mostrar selo "Também ativo no app do celular" + progresso de sincronização** (consultar `whatsapp_history_sync_log` pra essa instância, mostrar `progress`/`status` de cada `sync_type`)
+- [x] **Step 3: Se a instância tiver `is_on_biz_app=true`, mostrar selo "Também ativo no app do celular" + progresso de sincronização** (consultar `whatsapp_history_sync_log` pra essa instância, mostrar `progress`/`status` de cada `sync_type`)
 
-- [ ] **Step 4: `pnpm build`, commit**
+- [x] **Step 4: `pnpm build`, commit**
 
 ```bash
 git add src/features/settings/Connections.tsx
