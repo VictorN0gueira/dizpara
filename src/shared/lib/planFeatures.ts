@@ -54,7 +54,10 @@ export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
   { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
   { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
-  { label: 'WhatsApp API Oficial (Meta Cloud API)', basico: false, inicial: false, pro: true, business: true },
+  { label: 'WhatsApp API Oficial (Meta Cloud API)', basico: false, inicial: true, pro: true, business: true },
+  { label: 'Templates de mensagem (WhatsApp Oficial)', basico: '—', inicial: '10', pro: '30', business: '100' },
+  { label: 'Conexões WhatsApp Oficial (Meta)', basico: '—', inicial: '1', pro: '2', business: '3' },
+  { label: 'Automações usando WhatsApp Oficial', basico: '—', inicial: '2', pro: '5', business: '15' },
 ]
 
 export interface PlanFeatureDiff {
@@ -85,14 +88,15 @@ export function canUseAiQualify(plan: Plan): boolean {
   return PLAN_FEATURE_MATRIX.find(r => r.label === 'Qualificação automática por IA')?.[plan] === true
 }
 
-// Bloco E (2026-09-20): canal WhatsApp API Oficial (Meta Cloud API) é
-// reservado a Pro/Business. DIVERGE do padrão de canUseAiQualify -- aquela
-// feature libera a partir do Inicial (só bloqueia o Básico); esta bloqueia
-// Básico E Inicial. Decisão de produto deliberada (plano
-// docs/superpowers/plans/2026-09-20-whatsapp-oficial-bloco-e-qualidade-custo.md,
-// Task 4): canal mais caro/arriscado (app Tech Provider compartilhado,
-// custo real por mensagem cobrado pela Meta) reservado aos 2 tiers
-// superiores, não replicar a combinação de canUseAiQualify cegamente.
+// Bloco E (2026-09-20): canal WhatsApp API Oficial (Meta Cloud API) era
+// reservado a Pro/Business (DIVERGIA do padrão de canUseAiQualify, que já
+// liberava a partir do Inicial). Bloco 1 da Fase 2 (2026-09-21, Task 2 do
+// plano docs/superpowers/plans/2026-09-21-whatsapp-oficial-fase2-bloco1-limites.md)
+// liberou o Starter/Inicial também -- agora só bloqueia Básico, igual ao
+// padrão de canUseAiQualify. O backend (ELIGIBLE_PLANS em
+// supabase/functions/_shared/plan-features.ts, Task 3 do mesmo plano)
+// precisa espelhar esta função manualmente -- se divergirem, o Starter
+// fica liberado no frontend mas bloqueado na escrita real (ou vice-versa).
 export function canUseOfficialWhatsApp(plan: Plan): boolean {
   return PLAN_FEATURE_MATRIX.find(r => r.label === 'WhatsApp API Oficial (Meta Cloud API)')?.[plan] === true
 }
