@@ -11,6 +11,23 @@
 // docs/superpowers/specs/2026-09-18-whatsapp-api-oficial-fase2-provider-envio-design.md.
 
 import { metaGraphPost } from './meta.ts'
+import { validateTemplateParameters, type MetaTemplateTextParameter } from './template-params.ts'
+
+// components[].parameters vem pronto (já mapeado por buildNamedParameters/
+// buildPositionalParameters em template-params.ts) -- sendViaMetaOfficial só
+// valida e encaminha, não faz mapeamento de variável nenhum.
+export interface MetaTemplateComponent {
+  type: 'body' | 'header' | 'button'
+  sub_type?: string
+  index?: string
+  parameters?: MetaTemplateTextParameter[]
+}
+
+export interface MetaTemplateParams {
+  name: string
+  language: string
+  components: MetaTemplateComponent[]
+}
 
 export interface MetaSendParams {
   instanceId: string
@@ -19,6 +36,7 @@ export interface MetaSendParams {
   text?: string
   mediaUrl?: string
   mediaType?: 'image' | 'video' | 'document' | 'audio'
+  template?: MetaTemplateParams
 }
 
 export interface MetaSendResult {
@@ -30,6 +48,19 @@ export interface MetaSendResult {
 
 // deno-lint-ignore no-explicit-any
 export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams): Promise<MetaSendResult> {
+  // Validação de parâmetros de template roda ANTES de qualquer chamada de
+  // rede -- inclusive antes da busca do token via RPC abaixo -- pra nunca
+  // gastar nem essa RPC num payload que a Meta rejeitaria de qualquer jeito.
+  // Só afeta o branch de template: texto/mídia (já em produção) não tinham
+  // validação prévia equivalente e continuam sem ela aqui.
+  if (params.template) {
+    const allParams = params.template.components.flatMap(c => c.parameters ?? [])
+    const validation = validateTemplateParameters(allParams)
+    if (!validation.valid) {
+      return { ok: false, status: 0, rawError: `Parâmetros de template inválidos: ${validation.errors.join('; ')}` }
+    }
+  }
+
   const { data: accessToken, error: tokenError } = await supabase.rpc('get_meta_token', { p_instance_id: params.instanceId })
   if (tokenError) {
     return { ok: false, status: 0, rawError: `Falha ao buscar token da Meta: ${tokenError.message ?? String(tokenError)}` }
@@ -39,7 +70,15 @@ export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams)
   }
 
   const body: Record<string, unknown> = { messaging_product: 'whatsapp', to: params.to }
-  if (params.mediaUrl && params.mediaType) {
+  if (params.template) {
+    // Parâmetros já validados no topo da função -- aqui é só montagem do payload.
+    body.type = 'template'
+    body.template = {
+      name: params.template.name,
+      language: { code: params.template.language },
+      components: params.template.components,
+    }
+  } else if (params.mediaUrl && params.mediaType) {
     body.type = params.mediaType
     const mediaObject: Record<string, unknown> = { link: params.mediaUrl }
     // A Graph API aceita "caption" pra image/video/document, mas NAO pra audio

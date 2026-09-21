@@ -1,6 +1,7 @@
 // supabase/functions/_shared/whatsapp/provider.test.ts
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
 import { sendViaMetaOfficial, markMetaMessageAsRead } from './provider.ts'
+import { buildPositionalParameters } from './template-params.ts'
 
 // deno-lint-ignore no-explicit-any
 function fakeSupabase(rpcResult: { data: unknown; error: unknown }): any {
@@ -23,11 +24,13 @@ function stubFetch(response: { ok: boolean; status: number; body: string }): () 
 
 // Variante do stubFetch que captura o body da requisição -- usada pra inspecionar
 // o payload montado por sendViaMetaOfficial (ex.: caption de mídia).
-function stubFetchCapture(response: { ok: boolean; status: number; body: string }): { restore: () => void; getCapturedBody: () => unknown } {
+function stubFetchCapture(response: { ok: boolean; status: number; body: string }): { restore: () => void; getCapturedBody: () => unknown; wasFetchCalled: () => boolean } {
   const original = globalThis.fetch
   let capturedBody: unknown
+  let fetchCallCount = 0
   // deno-lint-ignore no-explicit-any
   globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    fetchCallCount++
     if (init?.body) capturedBody = JSON.parse(init.body as string)
     return {
       ok: response.ok,
@@ -41,6 +44,10 @@ function stubFetchCapture(response: { ok: boolean; status: number; body: string 
       globalThis.fetch = original
     },
     getCapturedBody: () => capturedBody,
+    // Usado pra confirmar que a validação de template bloqueia o envio ANTES
+    // de qualquer chamada de rede -- sem isso, testar "fetch nunca foi
+    // chamado" exigiria inferir pelo capturedBody continuar undefined.
+    wasFetchCalled: () => fetchCallCount > 0,
   }
 }
 
@@ -182,6 +189,82 @@ Deno.test('markMetaMessageAsRead - monta o payload correto (status=read, message
     assertEquals(body.messaging_product, 'whatsapp')
     assertEquals(body.status, 'read')
     assertEquals(body.message_id, 'wamid.INBOUND1')
+  } finally {
+    restore()
+  }
+})
+
+// sendViaMetaOfficial com params.template -- Task 5 do Bloco C. Os 3 testes
+// abaixo usam os helpers fakeSupabase/stubFetchCapture já existentes acima
+// (adaptados: o texto do plano original supunha stubFetchCapture retornando
+// getCapturedUrl()/getCapturedInit(), mas o helper real deste arquivo só
+// expõe getCapturedBody() -- já com o JSON parseado -- e não capturava se o
+// fetch tinha sido chamado; wasFetchCalled() foi adicionado ao helper acima
+// especificamente pro terceiro teste, que precisa provar que a Graph API
+// nunca foi chamada).
+
+Deno.test('sendViaMetaOfficial - com params.template monta body type=template', async () => {
+  const { restore, getCapturedBody } = stubFetchCapture({ ok: true, status: 200, body: JSON.stringify({ messages: [{ id: 'wamid.TEMPLATE123' }] }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-access-token', error: null })
+    const result = await sendViaMetaOfficial(supabase, {
+      instanceId: 'inst-1',
+      phoneNumberId: '123456',
+      to: '5581999999999',
+      template: {
+        name: 'boas_vindas',
+        language: 'pt_BR',
+        components: [{ type: 'body', parameters: buildPositionalParameters(['nome'], { name: 'João' }) }],
+      },
+    })
+    assertEquals(result.ok, true)
+    assertEquals(result.waMessageId, 'wamid.TEMPLATE123')
+    const body = getCapturedBody() as { type?: string; template?: { name?: string; language?: { code?: string }; components?: unknown } }
+    assertEquals(body.type, 'template')
+    assertEquals(body.template?.name, 'boas_vindas')
+    assertEquals(body.template?.language, { code: 'pt_BR' })
+    assertEquals(body.template?.components, [{ type: 'body', parameters: [{ type: 'text', text: 'João' }] }])
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('sendViaMetaOfficial - params.template tem prioridade sobre text/mediaUrl se ambos vierem', async () => {
+  const { restore, getCapturedBody } = stubFetchCapture({ ok: true, status: 200, body: JSON.stringify({ messages: [{ id: 'wamid.X' }] }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-access-token', error: null })
+    await sendViaMetaOfficial(supabase, {
+      instanceId: 'inst-1',
+      phoneNumberId: '123456',
+      to: '5581999999999',
+      text: 'isso nunca deveria ser enviado',
+      template: { name: 'algum_template', language: 'pt_BR', components: [] },
+    })
+    const body = getCapturedBody() as { type?: string; text?: unknown }
+    assertEquals(body.type, 'template')
+    assertEquals('text' in body, false)
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('sendViaMetaOfficial - parametros invalidos no template bloqueiam o envio sem chamar a Meta', async () => {
+  const { restore, getCapturedBody, wasFetchCalled } = stubFetchCapture({ ok: true, status: 200, body: '{}' })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-access-token', error: null })
+    const result = await sendViaMetaOfficial(supabase, {
+      instanceId: 'inst-1',
+      phoneNumberId: '123456',
+      to: '5581999999999',
+      template: {
+        name: 'boas_vindas',
+        language: 'pt_BR',
+        components: [{ type: 'body', parameters: [{ type: 'text', text: '' }] }],
+      },
+    })
+    assertEquals(result.ok, false)
+    assertEquals(wasFetchCalled(), false)
+    assertEquals(getCapturedBody(), undefined)
   } finally {
     restore()
   }
