@@ -9,6 +9,7 @@ import { chipPersona } from '../_shared/chip-persona.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { isRetryEligible, calcRetryAfter } from '../_shared/retry-policy.ts'
+import { checkOfficialWhatsAppEligibility, type OfficialWhatsAppEligibility } from '../_shared/whatsapp/eligibility.ts'
 import { resolveSpintax } from '../_shared/spintax.ts'
 import { interpolateMessageBody, appendOptOutFooter, truncateCaption } from '../_shared/message-vars.ts'
 import { jitterDailyCap } from '../_shared/cap-jitter.ts'
@@ -523,7 +524,7 @@ Deno.serve(async (req) => {
   const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
 
   // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
-  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null } | null
+  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null; quality_rating: string | null } | null
   if (!isMultiInstanceMode && (!instance || instance.status !== 'connected')) {
     // Ultimate Code Review 5.6: try_count_whatsapp_campaign_dispatch (acima)
     // já debitou a cota mensal do ciclo antes deste check — sem isto, uma
@@ -544,6 +545,30 @@ Deno.serve(async (req) => {
   // multi-instância — aqui calculada uma única vez pra função inteira, já
   // que o modo legado usa uma instância fixa (não por chip).
   const isMetaOfficialLegacy = instance?.provider === 'meta_official'
+
+  // Bloco E (Task 6): freio de qualidade RED + elegibilidade (kill-switch
+  // administrativo/gate de plano) pro canal oficial. send-whatsapp NUNCA
+  // chamou _shared/whatsapp-send-guard.ts (aquele guard é modelado em torno
+  // de "1 envio avulso" de trigger/fluxo, este motor é modelado em torno de
+  // campaign_id/campaign_recipients) — em vez de forçar os dois a
+  // convergir (fora de escopo desta task), reusa só o helper de
+  // elegibilidade aqui. Calculado 1x pro modo legado inteiro (instância/org
+  // não mudam durante o handler, só o destinatário) e aplicado a CADA
+  // destinatário do lote no loop de envio abaixo, mesmo padrão do bloqueio
+  // de grupo que já existe logo abaixo (marca 'falhou' + `continue`).
+  let metaOfficialBlockedLegacy: { errorKind: string; errorMsg: string } | null = null
+  if (isMetaOfficialLegacy && instance) {
+    if (instance.quality_rating === 'RED') {
+      metaOfficialBlockedLegacy = { errorKind: 'meta_quality_red', errorMsg: ERROR_KIND_LABEL.meta_quality_red }
+    } else {
+      const eligibilityLegacy = await checkOfficialWhatsAppEligibility(supabase, campaign.org_id)
+      if (!eligibilityLegacy.eligible) {
+        metaOfficialBlockedLegacy = eligibilityLegacy.reason === 'org_blocked'
+          ? { errorKind: 'meta_org_blocked', errorMsg: ERROR_KIND_LABEL.meta_org_blocked }
+          : { errorKind: 'meta_plan_ineligible', errorMsg: ERROR_KIND_LABEL.meta_plan_ineligible }
+      }
+    }
+  }
 
   // ─── Ler configurações anti-ban da campanha ───────────────────────────────
   const requestedSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
@@ -965,6 +990,13 @@ Deno.serve(async (req) => {
     // que a persona por chip existe justamente pra evitar. Guarda a persona
     // do último chip ativo processado neste lote pra usar no agendamento.
     let lastPersonaRestThresholdMulti: number | undefined
+    // Bloco E (Task 6): cache da elegibilidade (kill-switch/plano) — é uma
+    // propriedade da ORG, não do chip, então não muda entre configs desta
+    // mesma invocação. Evita 1 RPC/query extra por instância meta_official
+    // no lote quando há mais de uma. quality_rating já é lido de instData
+    // (select * já traz a coluna, sem custo extra) e é checado por config
+    // logo abaixo, pois PODE variar entre chips.
+    let officialEligibilityCacheMulti: OfficialWhatsAppEligibility | null = null
 
     for (const config of instanceConfigs!) {
       if (config.status !== 'active') continue
@@ -983,6 +1015,28 @@ Deno.serve(async (req) => {
       // abaixo pra bloquear grupo, desviar o envio pra sendViaMetaOfficial
       // em vez da Evolution, e escolher o classificador de erro certo no catch.
       const isMetaOfficialInst = instData.provider === 'meta_official'
+
+      // Bloco E (Task 6): mesmo freio de qualidade RED + elegibilidade do
+      // modo legado acima (metaOfficialBlockedLegacy) — ver comentário
+      // completo ali. Aqui recalculado por CONFIG (não 1x pra função
+      // inteira) porque em modo multi-instância cada chip pode ter
+      // quality_rating diferente; a parte de elegibilidade (kill-switch/
+      // plano) é da org, então usa o cache declarado antes deste loop.
+      let metaOfficialBlockedInst: { errorKind: string; errorMsg: string } | null = null
+      if (isMetaOfficialInst) {
+        if (instData.quality_rating === 'RED') {
+          metaOfficialBlockedInst = { errorKind: 'meta_quality_red', errorMsg: ERROR_KIND_LABEL.meta_quality_red }
+        } else {
+          if (officialEligibilityCacheMulti === null) {
+            officialEligibilityCacheMulti = await checkOfficialWhatsAppEligibility(supabase, campaign.org_id)
+          }
+          if (!officialEligibilityCacheMulti.eligible) {
+            metaOfficialBlockedInst = officialEligibilityCacheMulti.reason === 'org_blocked'
+              ? { errorKind: 'meta_org_blocked', errorMsg: ERROR_KIND_LABEL.meta_org_blocked }
+              : { errorKind: 'meta_plan_ineligible', errorMsg: ERROR_KIND_LABEL.meta_plan_ineligible }
+          }
+        }
+      }
 
       // Verificar warmup desta instância (mesmo contrato que modo legado)
       const warmupInst = getWarmupState(instData.connected_at)
@@ -1310,6 +1364,20 @@ Deno.serve(async (req) => {
       const sentLeadIdsMulti: string[] = []
       for (let i = 0; i < filteredRecipientsMulti.length; i++) {
         const recipient = filteredRecipientsMulti[i]
+        // Bloco E (Task 6): qualidade RED ou elegibilidade negativa deste
+        // chip/org — calculado 1x por config acima (metaOfficialBlockedInst),
+        // aplicado a TODO destinatário deste chip (grupo ou individual),
+        // mesmo padrão de marcar 'falhou' + `continue` do bloqueio de grupo
+        // logo abaixo.
+        if (metaOfficialBlockedInst) {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: metaOfficialBlockedInst.errorMsg,
+            error_kind: metaOfficialBlockedInst.errorKind,
+          }).eq('id', recipient.id)
+          totalFailedMulti++
+          continue
+        }
         // Grupo de WhatsApp (recipient_type='wa_group'): destinatário sem lead_id,
         // identificado por group_jid (formato "...@g.us"). Nunca deve tocar leads/
         // Kanban/qualificação por IA — grupo é só para campanhas de marketing.
@@ -2265,6 +2333,20 @@ Deno.serve(async (req) => {
   const sentLeadIdsLegacy: string[] = []
   for (let i = 0; i < filteredRecipients.length; i++) {
     const recipient = filteredRecipients[i]
+    // Bloco E (Task 6): qualidade RED ou elegibilidade negativa (kill-switch/
+    // plano) — calculado 1x acima (metaOfficialBlockedLegacy), aplicado a
+    // TODO destinatário do lote (grupo ou individual), antes de qualquer
+    // outra checagem. Mesmo padrão de marcar 'falhou' + `continue` já usado
+    // pelo bloqueio de grupo logo abaixo.
+    if (metaOfficialBlockedLegacy) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: metaOfficialBlockedLegacy.errorMsg,
+        error_kind: metaOfficialBlockedLegacy.errorKind,
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
     // Grupo de WhatsApp (recipient_type='wa_group'): destinatário sem lead_id,
     // identificado por group_jid. Nunca deve tocar leads/Kanban/qualificação
     // por IA — grupo é só para campanhas de marketing.

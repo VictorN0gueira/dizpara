@@ -20,6 +20,9 @@ export type WhatsAppErrorKind =
   | 'template_invalid'       // API oficial da Meta: template rejeitado, pausado ou com parâmetro inválido
   | 'billing_not_configured' // API oficial da Meta: cliente não configurou cartão na própria WABA
   | 'unsupported_by_provider' // recurso pedido (ex.: grupo) não existe nesse provedor — permanente, nunca adianta reenviar
+  | 'meta_quality_red'        // Bloco E: instância com quality_rating=RED na Meta — bloqueado preventivamente, não é falha de envio real
+  | 'meta_org_blocked'        // Bloco E: kill-switch administrativo (organizations.official_whatsapp_blocked) ativo
+  | 'meta_plan_ineligible'    // Bloco E: plano da org não inclui o canal oficial (Pro/Business apenas)
   | 'unknown'
 
 export type EmailErrorKind =
@@ -279,6 +282,9 @@ export const ERROR_KIND_LABEL: Record<string, string> = {
   template_invalid:       'Template rejeitado ou inválido',
   billing_not_configured: 'Pagamento não configurado na Meta',
   unsupported_by_provider: 'Recurso não suportado pelo provedor',
+  meta_quality_red:       'Instância com qualidade Baixa na Meta',
+  meta_org_blocked:       'Canal oficial bloqueado administrativamente',
+  meta_plan_ineligible:   'Plano não inclui o canal oficial da Meta',
   // Email
   recipient_invalid:      'E-mail inválido',
   recipient_inexistent:   'E-mail inexistente',

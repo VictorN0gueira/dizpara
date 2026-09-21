@@ -29,12 +29,17 @@
 import { getWarmupState, applyVolumeRange, isMadrugadaFloorActive, todayBRT } from './warmup.ts'
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from './risk-profile.ts'
 import { jitterDailyCap } from './cap-jitter.ts'
+import { checkOfficialWhatsAppEligibility } from './whatsapp/eligibility.ts'
 
 export interface WhatsAppGuardInstance {
   id: string
   connected_at: string | null
   risk_profile: string | null
   provider?: string | null
+  // Bloco E (Task 6): populado desde o Bloco A/Task 2 (webhook account_update
+  // grava em whatsapp_instances.quality_rating) -- opcional aqui só porque
+  // callers antigos podem não selecionar a coluna, não porque o campo não exista.
+  quality_rating?: string | null
 }
 
 export interface WhatsAppGuardResult {
@@ -54,10 +59,34 @@ export async function checkWhatsAppSendGuard(
   orgId: string,
 ): Promise<WhatsAppGuardResult> {
   // API oficial da Meta não tem conceito de aquecimento de chip/WhatsApp Web
-  // (esse risco é exclusivo do transporte via Baileys/Evolution) -- bypass
-  // total, não uma checagem por messaging_limit_tier (campo ainda não
-  // populado por nenhum código, ver spec da Fase 2, seção "Guard anti-ban").
-  if (instance.provider === 'meta_official') return { blocked: false }
+  // (esse risco é exclusivo do transporte via Baileys/Evolution) -- as travas
+  // de aquecimento/saúde/piso de madrugada abaixo continuam não se aplicando
+  // a este provider. MAS isto deixou de ser um bypass incondicional no Bloco E
+  // (Task 6): quality_rating JÁ é populado desde o Bloco A/Task 2 (webhook
+  // meta-whatsapp-webhook grava em whatsapp_instances.quality_rating a cada
+  // account_update) -- o comentário antigo aqui ("campo ainda não populado
+  // por nenhum código") ficou desatualizado. Se a Meta classificou o número
+  // como RED, bloqueia novo envio como defesa em profundidade: a Task 2 já
+  // pausa campanhas em RED, mas trigger-processor/flow-processor não são
+  // campanhas e não seriam pausados por aquele mecanismo. Some-se o
+  // kill-switch administrativo + gate de plano (checkOfficialWhatsAppEligibility,
+  // Task 5) -- cobre bloqueio administrativo/downgrade de plano em tempo
+  // real, checado a cada envio (não só na conexão inicial).
+  if (instance.provider === 'meta_official') {
+    if (instance.quality_rating === 'RED') {
+      return { blocked: true, reason: 'qualidade RED na Meta (API oficial) -- envio bloqueado preventivamente' }
+    }
+    const eligibility = await checkOfficialWhatsAppEligibility(supabase, orgId)
+    if (!eligibility.eligible) {
+      return {
+        blocked: true,
+        reason: eligibility.reason === 'org_blocked'
+          ? 'canal oficial do WhatsApp bloqueado administrativamente (kill-switch)'
+          : 'plano atual não inclui o canal oficial do WhatsApp (Meta)',
+      }
+    }
+    return { blocked: false }
+  }
 
   const riskProfile: RiskProfile = isRiskProfile(instance.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
   const unrestricted = isUnrestricted(riskProfile)

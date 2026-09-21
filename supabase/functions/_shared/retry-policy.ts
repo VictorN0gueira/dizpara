@@ -17,6 +17,13 @@ const PERMANENT_ERRORS = new Set([
   'template_invalid',
   'billing_not_configured',
   'unsupported_by_provider',
+  // Bloco E: nenhum dos 3 abaixo se resolve sozinho com retry — RED exige
+  // ação humana pra recuperar a qualidade do número, kill-switch/plano são
+  // decisões administrativas/de assinatura. Mesmo tratamento de
+  // outside_24h_window/billing_not_configured (retentar não muda o motivo).
+  'meta_quality_red',
+  'meta_org_blocked',
+  'meta_plan_ineligible',
 ])
 
 // Erros transitórios: problema de infra/rede — vale tentar de novo até 3x

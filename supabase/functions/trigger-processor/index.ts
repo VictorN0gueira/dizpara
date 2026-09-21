@@ -782,7 +782,7 @@ async function actionSendWhatsApp(
 
   const { data: instance } = await supabase
     .from('whatsapp_instances')
-    .select('id, evolution_url, instance_name, status, connected_at, risk_profile, provider, phone_number_id')
+    .select('id, evolution_url, instance_name, status, connected_at, risk_profile, provider, phone_number_id, quality_rating')
     .eq('id', payload.instance_id)
     .eq('org_id', trigger.org_id)
     .single()
@@ -791,7 +791,7 @@ async function actionSendWhatsApp(
   const inst = instance as {
     id: string; evolution_url: string | null; instance_name: string | null; status: string | null
     connected_at: string | null; risk_profile: string | null
-    provider: string | null; phone_number_id: string | null
+    provider: string | null; phone_number_id: string | null; quality_rating: string | null
   }
   // Fase 23 (tabela de proteções): send-whatsapp aborta se o chip não estiver
   // 'connected'; trigger-processor martelava a Evolution mesmo com o chip caído.

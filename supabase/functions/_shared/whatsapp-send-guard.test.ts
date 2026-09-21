@@ -6,17 +6,24 @@
 // return { blocked: false }") nunca tinha sido exercitado por teste — só
 // leitura de código.
 //
-// Cobre:
-// 1) bypass 'meta_official' retorna cedo SEM chamar nenhuma RPC (prova via
-//    mock de supabase.rpc que lança se for chamado).
-// 2) provider 'evolution' / undefined / null NÃO ativam o bypass — caem no
+// Bloco E (Task 6): o bypass total virou 3 caminhos -- os 3 primeiros testes
+// abaixo substituem o antigo teste único "bypass total, sem chamar nenhuma
+// RPC" (dividido conforme o plano do Bloco E):
+// 1) quality_rating='RED' bloqueia, sem chamar RPC nem consultar elegibilidade
+//    (supabase.from também lança, provando que checkOfficialWhatsAppEligibility
+//    nem chega a ser invocada quando RED já decide sozinho).
+// 2) elegibilidade negativa (kill-switch OU plano) bloqueia quando
+//    quality_rating não é RED.
+// 3) caminho feliz (não-RED + elegível) segue liberado SEM chamar nenhuma RPC
+//    de aquecimento -- mesma garantia de performance/custo do teste original.
+// 4) provider 'evolution' / undefined / null NÃO ativam o bypass — caem no
 //    fluxo normal, que de fato chama get_instance_health/get_instance_sent_today.
 //
 // Cuidado de não-flakiness: isMadrugadaFloorActive() (importado de warmup.ts)
-// usa Date.now() real e não é injetável — sem cuidado, o teste 2 seria flaky
+// usa Date.now() real e não é injetável — sem cuidado, o teste 4 seria flaky
 // entre 00h-06h BRT (o guard bloquearia no piso de madrugada ANTES de chegar
 // nas RPCs, e rpcCalled ficaria false por um motivo não relacionado ao
-// bypass que este teste realmente verifica). Por isso o teste 2 congela
+// bypass que este teste realmente verifica). Por isso o teste 4 congela
 // Date.now() num horário fixo de BRT diurno (meio-dia) enquanto roda —
 // isMadrugadaFloorActive() calcula a hora BRT a partir de Date.now(), então
 // isso é suficiente sem precisar de nenhuma lib externa de fake timers.
@@ -41,22 +48,102 @@ function baseInstance(overrides: Partial<WhatsAppGuardInstance>): WhatsAppGuardI
   }
 }
 
-Deno.test('checkWhatsAppSendGuard — provider meta_official: bypass total, sem chamar nenhuma RPC', async () => {
-  const supabase = {
+// Fake supabase compartilhado pelos 3 testes de meta_official abaixo — cobre
+// tanto o `.rpc(...)` (aquecimento, deve permanecer nunca chamado pra este
+// provider) quanto o `.from('organizations')...maybeSingle()` que
+// checkOfficialWhatsAppEligibility usa por baixo dos panos.
+function fakeSupabaseMetaOfficial(
+  org: { plan: string; official_whatsapp_blocked: boolean } | null,
+  opts: { rpcThrows?: boolean; fromThrows?: boolean } = {},
+  // deno-lint-ignore no-explicit-any
+): any {
+  const rpcThrows = opts.rpcThrows ?? true
+  const fromThrows = opts.fromThrows ?? false
+  return {
     rpc: (fn: string) => {
-      throw new Error(`RPC "${fn}" não deveria ser chamada pro bypass meta_official`)
+      if (rpcThrows) throw new Error(`RPC "${fn}" não deveria ser chamada pro provider meta_official`)
+      return Promise.resolve({ data: null })
+    },
+    from: (table: string) => {
+      if (fromThrows) throw new Error(`organizations não deveria ser consultada neste caminho (tabela: ${table})`)
+      if (table !== 'organizations') throw new Error(`tabela inesperada: ${table}`)
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () => Promise.resolve({ data: org, error: null }),
+          }),
+        }),
+      }
     },
   }
+}
 
-  const result = await checkWhatsAppSendGuard(
-    // deno-lint-ignore no-explicit-any
-    supabase as any,
-    baseInstance({ provider: 'meta_official' }),
-    'org-1',
-  )
+Deno.test(
+  'checkWhatsAppSendGuard — provider meta_official + quality_rating RED: bloqueia sem checar elegibilidade nem RPC',
+  async () => {
+    // RED decide sozinho -- nem checkOfficialWhatsAppEligibility (from) nem
+    // nenhuma RPC de aquecimento devem ser chamadas.
+    const supabase = fakeSupabaseMetaOfficial(null, { fromThrows: true })
 
-  assertEquals(result, { blocked: false })
-})
+    const result = await checkWhatsAppSendGuard(
+      supabase,
+      baseInstance({ provider: 'meta_official', quality_rating: 'RED' }),
+      'org-1',
+    )
+
+    assertEquals(result.blocked, true)
+    assertEquals(result.reason, 'qualidade RED na Meta (API oficial) -- envio bloqueado preventivamente')
+  },
+)
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider meta_official + kill-switch administrativo ativo: bloqueia',
+  async () => {
+    const supabase = fakeSupabaseMetaOfficial({ plan: 'business', official_whatsapp_blocked: true })
+
+    const result = await checkWhatsAppSendGuard(
+      supabase,
+      baseInstance({ provider: 'meta_official', quality_rating: null }),
+      'org-1',
+    )
+
+    assertEquals(result.blocked, true)
+    assertEquals(result.reason, 'canal oficial do WhatsApp bloqueado administrativamente (kill-switch)')
+  },
+)
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider meta_official + plano sem direito ao canal oficial: bloqueia',
+  async () => {
+    const supabase = fakeSupabaseMetaOfficial({ plan: 'basico', official_whatsapp_blocked: false })
+
+    const result = await checkWhatsAppSendGuard(
+      supabase,
+      baseInstance({ provider: 'meta_official', quality_rating: null }),
+      'org-1',
+    )
+
+    assertEquals(result.blocked, true)
+    assertEquals(result.reason, 'plano atual não inclui o canal oficial do WhatsApp (Meta)')
+  },
+)
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider meta_official: caminho feliz (não-RED + elegível) libera sem chamar RPC de aquecimento',
+  async () => {
+    // Mesma garantia do teste original que este substitui: o caminho feliz do
+    // meta_official não paga o custo de get_instance_health/get_instance_sent_today.
+    const supabase = fakeSupabaseMetaOfficial({ plan: 'pro', official_whatsapp_blocked: false })
+
+    const result = await checkWhatsAppSendGuard(
+      supabase,
+      baseInstance({ provider: 'meta_official', quality_rating: 'GREEN' }),
+      'org-1',
+    )
+
+    assertEquals(result, { blocked: false })
+  },
+)
 
 Deno.test(
   'checkWhatsAppSendGuard — provider evolution/undefined/null NÃO ativam o bypass (fluxo normal chama as RPCs)',
