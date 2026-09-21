@@ -19,6 +19,7 @@ import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessa
 import { handleAccountUpdate } from './account-update.ts'
 import { handleMessageEcho } from './handle-echo.ts'
 import { handleContactSync } from './handle-contact-sync.ts'
+import { handleHistorySync } from './handle-history-sync.ts'
 import { logOfficialWhatsAppUsage } from '../_shared/whatsapp/usage-log.ts'
 import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
@@ -905,6 +906,28 @@ Deno.serve(async (req: Request) => {
             }
           } else {
             console.warn('[meta-whatsapp-webhook] smb_app_state_sync sem metadata.phone_number_id reconhecível -- payload real:', JSON.stringify(value ?? null).slice(0, 500))
+          }
+          continue
+        }
+
+        // Bloco D (Task 6): history -- sincronização de histórico de
+        // mensagem (coexistência), assíncrona em 3 fases. Mesmo padrão de
+        // interceptação isolada de smb_message_echoes/smb_app_state_sync
+        // logo acima: resolução de instância própria, independente do
+        // instanceCache/rate-limit do roteamento principal.
+        if (change.field === 'history') {
+          if (phoneNumberId) {
+            const { data: histInstance } = await supabase
+              .from('whatsapp_instances')
+              .select('id, org_id')
+              .eq('phone_number_id', phoneNumberId)
+              .eq('provider', 'meta_official')
+              .maybeSingle()
+            if (histInstance) {
+              await handleHistorySync(supabase, histInstance.id, histInstance.org_id, value)
+            }
+          } else {
+            console.warn('[meta-whatsapp-webhook] history sem metadata.phone_number_id reconhecível -- payload real:', JSON.stringify(value ?? null).slice(0, 500))
           }
           continue
         }
