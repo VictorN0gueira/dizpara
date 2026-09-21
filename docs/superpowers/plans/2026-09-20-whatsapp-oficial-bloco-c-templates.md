@@ -936,11 +936,13 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 **Files:**
 - Create: `supabase/functions/manage-whatsapp-templates/index.ts`
 
-- [ ] **Step 1: Ler o padrão de autenticação de `manage-whatsapp-instance/index.ts` antes de escrever**
+- [x] **Step 1: Ler o padrão de autenticação de `manage-whatsapp-instance/index.ts` antes de escrever**
 
 Releia `supabase/functions/manage-whatsapp-instance/index.ts` linhas 1-90 inteiras (já citado no "Antes de começar" deste plano) — confirme que o padrão de auth (JWT via anon client, profile, role, `hasPermission`, `requireActiveSubscription`) bate exatamente com o que está descrito abaixo antes de copiar.
 
-- [ ] **Step 2: Escrever a Edge Function completa**
+Confirmado ao vivo (2026-09-20): padrão bate 100% com o texto do plano — JWT via `anonClient.auth.getUser(jwt)`, lookup `profiles(org_id, role, permissions)`, `role IN ('owner','admin')`, `hasPermission(profile, 'can_access_connections')`, `requireActiveSubscription(supabase, org_id)` retornando `Response | null`. `hasPermission(profile, key)` e `requireActiveSubscription(supabase, orgId)` têm exatamente as assinaturas assumidas; `logError(supabase, { functionName, error, context?, orgId?, severity? })` idem; `get_meta_token(p_instance_id uuid)` confirmado por grep em migrations/515 e nos usos em `provider.ts`/`meta-whatsapp-webhook`; colunas de `whatsapp_templates` (516+521) batem exatamente; `metaGraphPost`/`metaGraphGet`/`metaGraphDelete` em `_shared/whatsapp/meta.ts` têm a assinatura `(path, accessToken, body?) => Promise<{ok, status, rawBody}>`. Nenhuma divergência encontrada — nenhum ajuste necessário no código do plano.
+
+- [x] **Step 2: Escrever a Edge Function completa**
 
 ```typescript
 // supabase/functions/manage-whatsapp-templates/index.ts
@@ -1223,18 +1225,22 @@ async function handleDelete(supabase: any, orgId: string, body: RequestBody): Pr
 }
 ```
 
-- [ ] **Step 3: Confirmar RPC e assinaturas usadas**
+- [x] **Step 3: Confirmar RPC e assinaturas usadas**
 
 Confirme (grep, sem executar nada) que `get_meta_token(p_instance_id uuid)` existe exatamente com esse nome de parâmetro (já usado em `_shared/whatsapp/provider.ts` e `meta-whatsapp-webhook/index.ts` — deve bater). Confirme que `hasPermission`/`requireActiveSubscription`/`logError` têm as assinaturas usadas acima (mesmo padrão de `manage-whatsapp-instance/index.ts`).
 
-- [ ] **Step 4: `deno check`**
+Confirmado (ver detalhe no Step 1) — tudo bate, sem divergência.
+
+- [x] **Step 4: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/manage-whatsapp-templates/index.ts
 ```
 Expected: 0 erros (arquivo novo).
 
-- [ ] **Step 5: Commit**
+Resultado real: `Check supabase/functions/manage-whatsapp-templates/index.ts` — 0 erros. Suíte completa também rodada (`deno test ... supabase/functions`): `522 passed | 0 failed`, sem regressão.
+
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/manage-whatsapp-templates/index.ts
