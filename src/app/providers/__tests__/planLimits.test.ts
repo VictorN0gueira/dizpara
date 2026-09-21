@@ -6,6 +6,9 @@ import {
   FLOW_AUTOMATIONS_LIMITS,
   TRIGGERS_LIMITS,
   CAMPAIGN_SCHEDULES_LIMITS,
+  TEMPLATE_LIMITS,
+  OFFICIAL_INSTANCE_LIMITS,
+  OFFICIAL_AUTOMATION_LIMITS,
 } from '../OrgContext'
 
 // Paridade entre as constantes do frontend e a função SQL plan_resource_limit()
@@ -27,13 +30,21 @@ import {
 // Fonte de verdade do lado SQL: copiado à mão da migration acima. Se você
 // alterar plan_resource_limit(), atualize os valores abaixo NA MESMA hora —
 // este teste não lê o banco (não há acesso a Postgres no ambiente de CI).
+//
+// whatsapp_instances.inicial subiu de 1 para 2 e os 3 recursos novos
+// (whatsapp_templates, whatsapp_official_instances, official_automations)
+// foram acrescentados pela migration 524 (WhatsApp API Oficial, Fase 2,
+// Bloco 1) — valores confirmados ao vivo contra plan_resource_limit().
 const SQL_PLAN_RESOURCE_LIMIT = {
   email_configs: { basico: 1, inicial: 2, pro: 5, business: 10 },
-  whatsapp_instances: { basico: 0, inicial: 1, pro: 3, business: 5 },
+  whatsapp_instances: { basico: 0, inicial: 2, pro: 3, business: 5 },
   flow_automations: { basico: 1, inicial: 5, pro: 10, business: 25 },
   triggers: { basico: 1, inicial: 5, pro: 10, business: 25 },
   radar_monitors: { basico: 1, inicial: 3, pro: 10, business: 9999 },
   campaign_schedules: { basico: 1, inicial: 3, pro: 10, business: 25 },
+  whatsapp_templates: { basico: 0, inicial: 10, pro: 30, business: 100 },
+  whatsapp_official_instances: { basico: 0, inicial: 1, pro: 2, business: 3 },
+  official_automations: { basico: 0, inicial: 2, pro: 5, business: 15 },
 } as const
 
 describe('paridade OrgContext <-> plan_resource_limit (SQL)', () => {
@@ -59,5 +70,17 @@ describe('paridade OrgContext <-> plan_resource_limit (SQL)', () => {
 
   it('CAMPAIGN_SCHEDULES_LIMITS bate com plan_resource_limit(plan, \'campaign_schedules\')', () => {
     expect(CAMPAIGN_SCHEDULES_LIMITS).toEqual(SQL_PLAN_RESOURCE_LIMIT.campaign_schedules)
+  })
+
+  it('TEMPLATE_LIMITS bate com plan_resource_limit(plan, \'whatsapp_templates\')', () => {
+    expect(TEMPLATE_LIMITS).toEqual(SQL_PLAN_RESOURCE_LIMIT.whatsapp_templates)
+  })
+
+  it('OFFICIAL_INSTANCE_LIMITS bate com plan_resource_limit(plan, \'whatsapp_official_instances\')', () => {
+    expect(OFFICIAL_INSTANCE_LIMITS).toEqual(SQL_PLAN_RESOURCE_LIMIT.whatsapp_official_instances)
+  })
+
+  it('OFFICIAL_AUTOMATION_LIMITS bate com plan_resource_limit(plan, \'official_automations\')', () => {
+    expect(OFFICIAL_AUTOMATION_LIMITS).toEqual(SQL_PLAN_RESOURCE_LIMIT.official_automations)
   })
 })
