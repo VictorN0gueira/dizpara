@@ -84,7 +84,19 @@ export async function validateWabaOwnership(
   const json = await res.json().catch(() => null)
   if (!isDebugTokenValid(json)) return { ok: false, reason: 'invalid_token' }
   const grantedWabaIds = parseGrantedWabaIds(json)
-  if (!grantedWabaIds.includes(wabaId)) return { ok: false, reason: 'waba_not_granted' }
+  if (!grantedWabaIds.includes(wabaId)) {
+    // Bloco D: essa validação gate TODA conexão Meta (não só coexistência),
+    // e o shape de debug_token.data.granular_scopes[] nunca foi confirmado
+    // contra uma resposta real da Meta nesta sessão (mesma classe de
+    // incerteza documentada no cabeçalho do plano do Bloco D pra
+    // smb_message_echoes/smb_app_state_sync/history). Se a suposição de
+    // shape estiver errada, TODO cliente passaria a ver "waba_id não
+    // corresponde ao token autenticado" mesmo em conexões legítimas -- logar
+    // o payload cru na primeira execução real é o que permite diagnosticar
+    // isso rápido em vez de um outage silencioso da feature inteira.
+    console.warn('[meta-embedded-signup-callback] waba_not_granted -- payload real de debug_token:', JSON.stringify(json).slice(0, 1000))
+    return { ok: false, reason: 'waba_not_granted' }
+  }
   return { ok: true }
 }
 
