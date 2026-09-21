@@ -22,7 +22,7 @@ export type WhatsAppErrorKind =
   | 'unsupported_by_provider' // recurso pedido (ex.: grupo) não existe nesse provedor — permanente, nunca adianta reenviar
   | 'meta_quality_red'        // Bloco E: instância com quality_rating=RED na Meta — bloqueado preventivamente, não é falha de envio real
   | 'meta_org_blocked'        // Bloco E: kill-switch administrativo (organizations.official_whatsapp_blocked) ativo
-  | 'meta_plan_ineligible'    // Bloco E: plano da org não inclui o canal oficial (Pro/Business apenas)
+  | 'meta_plan_ineligible'    // Bloco E: plano da org não inclui o canal oficial (ver ELIGIBLE_PLANS em _shared/plan-features.ts)
   | 'unknown'
 
 export type EmailErrorKind =

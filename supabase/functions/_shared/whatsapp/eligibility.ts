@@ -1,6 +1,7 @@
 // Elegibilidade pra envio via canal oficial (Bloco E): combina kill-switch
 // administrativo (organizations.official_whatsapp_blocked, migration 522) e
-// gate de plano (Pro/Business, ver _shared/plan-features.ts). Usado pelos 3
+// gate de plano (ver ELIGIBLE_PLANS em _shared/plan-features.ts -- não
+// nomear planos aqui, essa lista muda com o tempo). Usado pelos 3
 // motores de envio antes de qualquer chamada via provider=meta_official --
 // ver Task 6 do plano do Bloco E
 // (docs/superpowers/plans/2026-09-20-whatsapp-oficial-bloco-e-qualidade-custo.md).

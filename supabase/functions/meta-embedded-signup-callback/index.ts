@@ -103,14 +103,15 @@ Deno.serve(async (req) => {
   const subGuard = await requireActiveSubscription(supabase, org.id)
   if (subGuard) return subGuard
 
-  // Bloco E (Task 4): canal oficial reservado a Pro/Business -- isto
-  // fechava o "isso é responsabilidade de uma fase futura" citado no
-  // comentário antigo acima (removido, já que esta é essa fase). Espelha
-  // src/shared/lib/planFeatures.ts::canUseOfficialWhatsApp -- ver
-  // _shared/plan-features.ts pra por que é uma cópia e não um import direto.
+  // Bloco E (Task 4): canal oficial reservado a Starter/Pro/Business --
+  // isto fechava o "isso é responsabilidade de uma fase futura" citado no
+  // comentário antigo acima (removido, já que esta é essa fase). Fase 2
+  // Bloco 1 (Task 3, 2026-09-21) liberou o Starter, então hoje só bloqueia
+  // o plano Básico. Espelha src/shared/lib/planFeatures.ts::canUseOfficialWhatsApp
+  // -- ver _shared/plan-features.ts pra por que é uma cópia e não um import direto.
   if (!canUseOfficialWhatsApp(org.plan)) {
     return new Response(
-      JSON.stringify({ error: 'Seu plano não inclui o WhatsApp API Oficial. Faça upgrade para Pro ou Business.' }),
+      JSON.stringify({ error: 'Seu plano não inclui o WhatsApp API Oficial. Faça upgrade para o Starter ou superior.' }),
       { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } },
     )
   }
