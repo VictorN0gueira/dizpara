@@ -16,6 +16,7 @@ import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage, type MetaStatus } from './extract-meta.ts'
+import { handleAccountUpdate } from './account-update.ts'
 import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
@@ -228,58 +229,11 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
   }
 }
 
-// ATENÇÃO: shape de account_update pra quality_rating/messaging_limit_tier
-// NÃO está confirmado contra um evento real da Meta neste projeto (ver
-// "Antes de começar" item 4 do plano do Bloco A) -- parsing deliberadamente
-// tolerante (optional chaining em todo campo), nunca lança se o formato não
-// bater com o esperado. Confirmar contra o payload real no teste ao vivo
-// (Task 14) e ajustar os nomes de campo se necessário.
-//
-// RESOLUÇÃO DE INSTÂNCIA (achado real da revisão de segurança da Task 11):
-// este evento é reportado por WABA (entry.id), NÃO por número -- value NÃO
-// tem metadata.phone_number_id (só messages/statuses têm). Antes desta
-// correção, o laço principal descartava o evento inteiro antes mesmo de
-// chamar este handler, tornando a Task 11 inteira código morto em
-// produção. Estratégia de resolução, do mais confiável pro mais frágil:
-//   1. value.metadata?.phone_number_id, caso a Meta realmente mande (não
-//      confirmado, mas grátis de tentar primeiro).
-//   2. Correspondência unívoca por waba_id -- só aplica quando exatamente 1
-//      instância meta_official está conectada àquela WABA (caso comum: 1
-//      número por WABA). Múltiplas instâncias na mesma WABA sem um campo
-//      de número no payload = ambíguo, nunca adivinha, só loga.
-// deno-lint-ignore no-explicit-any
-async function handleAccountUpdate(supabase: any, wabaId: string, value: Record<string, unknown>): Promise<void> {
-  const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
-  const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
-  if (!qualityRating && !messagingLimitTier) {
-    console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', JSON.stringify(value).slice(0, 500))
-    return
-  }
-
-  const phoneNumberId = (value as { metadata?: { phone_number_id?: string } }).metadata?.phone_number_id
-  let instanceId: string | null = null
-  if (phoneNumberId) {
-    const { data } = await supabase.from('whatsapp_instances').select('id')
-      .eq('phone_number_id', phoneNumberId).eq('provider', 'meta_official').maybeSingle()
-    instanceId = data?.id ?? null
-  }
-  if (!instanceId) {
-    const { data: candidates } = await supabase.from('whatsapp_instances').select('id')
-      .eq('waba_id', wabaId).eq('provider', 'meta_official')
-    if (candidates?.length === 1) {
-      instanceId = candidates[0].id
-    } else {
-      console.warn(`[meta-whatsapp-webhook] account_update: não foi possível resolver instância única pra waba_id=${wabaId} (${candidates?.length ?? 0} candidatas) -- payload real:`, JSON.stringify(value).slice(0, 500))
-      return
-    }
-  }
-
-  const patch: Record<string, string> = {}
-  if (qualityRating) patch.quality_rating = qualityRating
-  if (messagingLimitTier) patch.messaging_limit_tier = messagingLimitTier
-  const { error } = await supabase.from('whatsapp_instances').update(patch).eq('id', instanceId)
-  if (error) console.error('[meta-whatsapp-webhook] falha ao gravar account_update:', error.message)
-}
+// handleAccountUpdate mora em account-update.ts (Bloco E, Task 2) -- extraído
+// pra fora deste arquivo porque index.ts chama `Deno.serve(...)` no escopo do
+// módulo, e importar este arquivo diretamente num teste exigiria
+// `--allow-net` (permissão que o comando de teste padrão deste projeto não
+// concede). Ver comentário completo no topo de account-update.ts.
 
 // meta_template_id tem índice único parcial GLOBAL (idx_whatsapp_templates_
 // meta_template_id, migration 516) -- diferente de account_update, este

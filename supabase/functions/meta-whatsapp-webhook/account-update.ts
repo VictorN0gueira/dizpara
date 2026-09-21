@@ -1,0 +1,181 @@
+// Tratamento do evento account_update/phone_number_quality_update da Meta
+// Cloud API. Extraído de index.ts (Bloco E, Task 2) pro mesmo motivo de
+// extract-meta.ts: index.ts chama `Deno.serve(...)` no escopo do módulo, e
+// importar esse arquivo num teste exige `--allow-net` (Deno.serve tenta
+// abrir a porta assim que o módulo é importado) -- permissão que o comando
+// de teste padrão deste projeto não concede. Mantendo a lógica testável
+// separada, `deno test --allow-env --allow-read` (sem --allow-net) continua
+// funcionando, igual ao padrão já usado por extract-meta.ts/extract-meta.test.ts.
+
+// ATENÇÃO: shape de account_update pra quality_rating/messaging_limit_tier
+// NÃO está confirmado contra um evento real da Meta neste projeto (ver
+// "Antes de começar" item 4 do plano do Bloco A) -- parsing deliberadamente
+// tolerante (optional chaining em todo campo), nunca lança se o formato não
+// bater com o esperado. Confirmar contra o payload real no teste ao vivo
+// (Task 14) e ajustar os nomes de campo se necessário.
+//
+// RESOLUÇÃO DE INSTÂNCIA (achado real da revisão de segurança da Task 11):
+// este evento é reportado por WABA (entry.id), NÃO por número -- value NÃO
+// tem metadata.phone_number_id (só messages/statuses têm). Antes desta
+// correção, o laço principal descartava o evento inteiro antes mesmo de
+// chamar este handler, tornando a Task 11 inteira código morto em
+// produção. Estratégia de resolução, do mais confiável pro mais frágil:
+//   1. value.metadata?.phone_number_id, caso a Meta realmente mande (não
+//      confirmado, mas grátis de tentar primeiro).
+//   2. Correspondência unívoca por waba_id -- só aplica quando exatamente 1
+//      instância meta_official está conectada àquela WABA (caso comum: 1
+//      número por WABA). Múltiplas instâncias na mesma WABA sem um campo
+//      de número no payload = ambíguo, nunca adivinha, só loga.
+// deno-lint-ignore no-explicit-any
+export async function handleAccountUpdate(supabase: any, wabaId: string, value: Record<string, unknown>): Promise<void> {
+  const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
+  const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
+  if (!qualityRating && !messagingLimitTier) {
+    console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', JSON.stringify(value).slice(0, 500))
+    return
+  }
+
+  // org_id passou a ser selecionado junto com id (Bloco E, Task 2) -- antes
+  // só era necessário pra gravar o patch em whatsapp_instances por id, mas a
+  // reação nova (notificar/pausar campanhas) precisa da org dona da
+  // instância, que não era buscada aqui.
+  const phoneNumberId = (value as { metadata?: { phone_number_id?: string } }).metadata?.phone_number_id
+  let instanceId: string | null = null
+  let orgId: string | null = null
+  if (phoneNumberId) {
+    const { data } = await supabase.from('whatsapp_instances').select('id, org_id')
+      .eq('phone_number_id', phoneNumberId).eq('provider', 'meta_official').maybeSingle()
+    instanceId = data?.id ?? null
+    orgId = data?.org_id ?? null
+  }
+  if (!instanceId) {
+    const { data: candidates } = await supabase.from('whatsapp_instances').select('id, org_id')
+      .eq('waba_id', wabaId).eq('provider', 'meta_official')
+    if (candidates?.length === 1) {
+      instanceId = candidates[0].id
+      orgId = candidates[0].org_id ?? null
+    } else {
+      console.warn(`[meta-whatsapp-webhook] account_update: não foi possível resolver instância única pra waba_id=${wabaId} (${candidates?.length ?? 0} candidatas) -- payload real:`, JSON.stringify(value).slice(0, 500))
+      return
+    }
+  }
+
+  const patch: Record<string, string> = {}
+  if (qualityRating) patch.quality_rating = qualityRating
+  if (messagingLimitTier) patch.messaging_limit_tier = messagingLimitTier
+  const { error } = await supabase.from('whatsapp_instances').update(patch).eq('id', instanceId)
+  if (error) console.error('[meta-whatsapp-webhook] falha ao gravar account_update:', error.message)
+
+  // Bloco E (Task 2): reagir de verdade à mudança de qualidade, não só
+  // gravar o valor. YELLOW só avisa (a org ainda pode disparar, mas o risco
+  // de degradar mais existe); RED avisa E pausa automaticamente as
+  // campanhas ativas que usam esta instância, pra proteger o número contra
+  // suspensão definitiva pela Meta -- mesmo espírito de suspendOrg/deleteOrg
+  // em admin-actions/index.ts, que já pausam campanhas 'enviando'/'agendada'
+  // antes de tirar acesso (migration 371/487).
+  if (qualityRating === 'YELLOW') {
+    const { error: notifErr } = await supabase.from('notifications').insert({
+      org_id: orgId,
+      title: '⚠️ Qualidade do WhatsApp oficial caiu para Média',
+      body: 'A Meta sinalizou queda na qualidade do número conectado. Considere reduzir o volume de disparos até a qualidade se recuperar, para evitar suspensão.',
+      type: 'warning',
+      link: '/configuracoes/conexoes',
+      category: 'whatsapp',
+    })
+    if (notifErr) console.error('[meta-whatsapp-webhook] falha ao notificar qualidade YELLOW:', notifErr.message)
+  }
+
+  if (qualityRating === 'RED') {
+    const { error: notifErr } = await supabase.from('notifications').insert({
+      org_id: orgId,
+      title: '🔴 WhatsApp oficial com qualidade Baixa — campanhas pausadas',
+      body: 'A Meta classificou a qualidade deste número como Baixa. Para proteger o número contra suspensão, pausamos automaticamente as campanhas ativas que o utilizam. Revise o conteúdo/volume antes de retomar.',
+      type: 'error',
+      link: '/configuracoes/conexoes',
+      category: 'whatsapp',
+    })
+    if (notifErr) console.error('[meta-whatsapp-webhook] falha ao notificar qualidade RED:', notifErr.message)
+
+    // orgId só fica null se a instância em si não tiver org_id (não deveria
+    // acontecer em produção, FK NOT NULL) -- guard defensivo pra nunca
+    // chamar a pausa com um filtro `eq('org_id', null)` que não bloquearia
+    // nada mas também não avisaria ninguém do motivo. `instanceId` já está
+    // garantido não-nulo em tempo de execução neste ponto (o `return` no
+    // bloco de resolução acima cobre o único caminho em que ficaria null),
+    // mas o `deno check` não consegue provar isso sozinho -- reatribuições
+    // vindas de `supabase: any` (candidates[0].id) fazem o narrowing do TS
+    // voltar pro tipo declarado (`string | null`) em vez de string. O
+    // `&& instanceId` abaixo é só pra satisfazer o type checker.
+    if (orgId && instanceId) {
+      await pauseCampaignsForDegradedInstance(supabase, instanceId, orgId)
+    } else {
+      console.warn(`[meta-whatsapp-webhook] instância ${instanceId} sem org_id resolvido -- não foi possível pausar campanhas automaticamente`)
+    }
+  }
+}
+
+// Pausa as campanhas ativas ('enviando'/'agendada', mesmo par de status usado
+// por suspendOrg/deleteOrg em admin-actions/index.ts) que dependem da
+// instância degradada -- cobre tanto o vínculo direto
+// (campaigns.whatsapp_instance_id, modo legado single-instance) quanto o
+// vínculo indireto via campaign_instance_configs (migration 199,
+// multi-instância), que NUNCA populam campaigns.whatsapp_instance_id.
+// deno-lint-ignore no-explicit-any
+export async function pauseCampaignsForDegradedInstance(
+  supabase: any,
+  instanceId: string,
+  orgId: string,
+): Promise<void> {
+  // Campanhas single-instance: vínculo direto em campaigns.whatsapp_instance_id.
+  const { data: directCampaigns, error: directErr } = await supabase
+    .from('campaigns')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('whatsapp_instance_id', instanceId)
+    .in('status', ['enviando', 'agendada'])
+
+  if (directErr) {
+    console.error('[meta-whatsapp-webhook] falha ao buscar campanhas single-instance pra pausar:', directErr.message)
+  }
+
+  // Campanhas multi-instância: vínculo via campaign_instance_configs.
+  const { data: multiConfigs, error: multiErr } = await supabase
+    .from('campaign_instance_configs')
+    .select('campaign_id')
+    .eq('instance_id', instanceId)
+
+  if (multiErr) {
+    console.error('[meta-whatsapp-webhook] falha ao buscar campaign_instance_configs pra pausar:', multiErr.message)
+  }
+
+  const multiCampaignIds = (multiConfigs ?? []).map((c: { campaign_id: string }) => c.campaign_id)
+  let multiCampaigns: { id: string }[] = []
+  if (multiCampaignIds.length > 0) {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .select('id')
+      .eq('org_id', orgId)
+      .in('id', multiCampaignIds)
+      .in('status', ['enviando', 'agendada'])
+    if (error) console.error('[meta-whatsapp-webhook] falha ao filtrar campanhas multi-instância pra pausar:', error.message)
+    else multiCampaigns = data ?? []
+  }
+
+  const allIds = Array.from(new Set([
+    ...(directCampaigns ?? []).map((c: { id: string }) => c.id),
+    ...multiCampaigns.map((c) => c.id),
+  ]))
+
+  if (allIds.length === 0) return
+
+  const { error: pauseErr } = await supabase
+    .from('campaigns')
+    .update({ status: 'pausada', pause_reason: 'quality_degraded' })
+    .in('id', allIds)
+
+  if (pauseErr) {
+    console.error('[meta-whatsapp-webhook] falha ao pausar campanhas por qualidade degradada:', pauseErr.message)
+  } else {
+    console.log(`[meta-whatsapp-webhook] ${allIds.length} campanha(s) pausada(s) por qualidade RED (instância ${instanceId})`)
+  }
+}
