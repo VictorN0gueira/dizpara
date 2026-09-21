@@ -119,7 +119,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 - Modify: `supabase/functions/_shared/whatsapp/meta.ts`
 - Create: `supabase/functions/_shared/whatsapp/meta.test.ts`
 
-- [ ] **Step 1: Escrever o teste primeiro**
+- [x] **Step 1: Escrever o teste primeiro**
 
 ```typescript
 // supabase/functions/_shared/whatsapp/meta.test.ts
@@ -201,14 +201,14 @@ Deno.test('metaGraphDelete - erro de rede retorna ok=false status=0', async () =
 })
 ```
 
-- [ ] **Step 2: Rodar o teste pra confirmar que falha**
+- [x] **Step 2: Rodar o teste pra confirmar que falha**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp/meta.test.ts
 ```
 Expected: FAIL — `metaGraphDelete` não existe em `meta.ts`.
 
-- [ ] **Step 3: Implementar `metaGraphDelete`**
+- [x] **Step 3: Implementar `metaGraphDelete`**
 
 Adicione ao final de `supabase/functions/_shared/whatsapp/meta.ts`:
 
@@ -233,21 +233,21 @@ export async function metaGraphDelete(path: string, accessToken: string): Promis
 }
 ```
 
-- [ ] **Step 4: Rodar o teste pra confirmar que passa**
+- [x] **Step 4: Rodar o teste pra confirmar que passa**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp/meta.test.ts
 ```
 Expected: `4 passed`.
 
-- [ ] **Step 5: `deno check`**
+- [x] **Step 5: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/_shared/whatsapp/meta.ts
 ```
 Expected: 0 erros (arquivo já existente, mas a mudança é aditiva simples — confirme mesmo assim, sem assumir).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/meta.ts supabase/functions/_shared/whatsapp/meta.test.ts
