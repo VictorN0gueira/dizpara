@@ -54,6 +54,7 @@ export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
   { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
   { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
+  { label: 'WhatsApp API Oficial (Meta Cloud API)', basico: false, inicial: false, pro: true, business: true },
 ]
 
 export interface PlanFeatureDiff {
@@ -82,4 +83,16 @@ export function diffPlanFeatures(from: Plan, to: Plan): PlanFeatureDiff[] {
 // esta função, nunca um `plan === 'inicial' || ...` duplicado à mão.
 export function canUseAiQualify(plan: Plan): boolean {
   return PLAN_FEATURE_MATRIX.find(r => r.label === 'Qualificação automática por IA')?.[plan] === true
+}
+
+// Bloco E (2026-09-20): canal WhatsApp API Oficial (Meta Cloud API) é
+// reservado a Pro/Business. DIVERGE do padrão de canUseAiQualify -- aquela
+// feature libera a partir do Inicial (só bloqueia o Básico); esta bloqueia
+// Básico E Inicial. Decisão de produto deliberada (plano
+// docs/superpowers/plans/2026-09-20-whatsapp-oficial-bloco-e-qualidade-custo.md,
+// Task 4): canal mais caro/arriscado (app Tech Provider compartilhado,
+// custo real por mensagem cobrado pela Meta) reservado aos 2 tiers
+// superiores, não replicar a combinação de canUseAiQualify cegamente.
+export function canUseOfficialWhatsApp(plan: Plan): boolean {
+  return PLAN_FEATURE_MATRIX.find(r => r.label === 'WhatsApp API Oficial (Meta Cloud API)')?.[plan] === true
 }

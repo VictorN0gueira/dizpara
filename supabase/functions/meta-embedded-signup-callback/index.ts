@@ -3,6 +3,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { logError } from '../_shared/log-error.ts'
 import { phoneFingerprint } from '../_shared/wa-duplicate-phone.ts'
+import { canUseOfficialWhatsApp } from '../_shared/plan-features.ts'
 
 // Edge Function do Embedded Signup (WhatsApp API Oficial, Fase 1) -- recebe
 // o `code` do FB.login() + phone_number_id/waba_id do postMessage
@@ -81,18 +82,29 @@ Deno.serve(async (req) => {
     })
   }
 
-  const { data: org } = await supabase.from('organizations').select('id').eq('id', profile.org_id).single()
+  const { data: org } = await supabase.from('organizations').select('id, plan').eq('id', profile.org_id).single()
   if (!org) {
     return new Response(JSON.stringify({ error: 'Organização não encontrada' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
 
-  // Gate: verificar assinatura ativa antes de conectar WhatsApp -- API
-  // oficial ainda não tem gate de plano próprio (isso é responsabilidade da
-  // Fase 5), mas a assinatura ativa vale pra qualquer provedor.
+  // Gate: verificar assinatura ativa antes de conectar WhatsApp -- a
+  // assinatura ativa vale pra qualquer provedor.
   const subGuard = await requireActiveSubscription(supabase, org.id)
   if (subGuard) return subGuard
+
+  // Bloco E (Task 4): canal oficial reservado a Pro/Business -- isto
+  // fechava o "isso é responsabilidade de uma fase futura" citado no
+  // comentário antigo acima (removido, já que esta é essa fase). Espelha
+  // src/shared/lib/planFeatures.ts::canUseOfficialWhatsApp -- ver
+  // _shared/plan-features.ts pra por que é uma cópia e não um import direto.
+  if (!canUseOfficialWhatsApp(org.plan)) {
+    return new Response(
+      JSON.stringify({ error: 'Seu plano não inclui o WhatsApp API Oficial. Faça upgrade para Pro ou Business.' }),
+      { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } },
+    )
+  }
 
   // Freio server-side -- mesmo espírito do wa_create/wa_connect de
   // connect-whatsapp (Anti-ban v3, Fase 6.2.1): sem isso, o botão de

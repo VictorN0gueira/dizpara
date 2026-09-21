@@ -33,6 +33,7 @@ import { supabase } from '@/shared/lib/supabase'
 import { useOrg } from '@/app/providers/OrgContext'
 import { invalidateWhatsappInstances } from '@/shared/lib/invalidate'
 import { getWaInstanceDisplayName } from '@/shared/lib/wa-instance-display'
+import { canUseOfficialWhatsApp } from '@/shared/lib/planFeatures'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
@@ -1485,13 +1486,21 @@ function WhatsAppSection() {
           {/* Botão de teste MÍNIMO e TEMPORÁRIO -- Fase 1 da API oficial do
               WhatsApp (Embedded Signup). Sem card dedicado, sem badge de
               provedor: só prova que o fluxo funciona ponta a ponta. A Fase 6
-              substitui isso pelo componente completo. */}
+              substitui isso pelo componente completo.
+              Bloco E (Task 4): gate de plano Pro/Business -- mesmo padrão de
+              botão desabilitado + tooltip já usado em Automations.tsx pra
+              outros gates de plano (title explica o motivo em vez de
+              esconder o botão por completo). */}
           <Button
             size="sm"
             variant="outline"
             onClick={connectMetaOfficial}
-            disabled={metaConnecting}
-            title="Botão de teste temporário — Fase 1 da API oficial do WhatsApp (Embedded Signup)"
+            disabled={metaConnecting || !canUseOfficialWhatsApp(plan)}
+            title={
+              !canUseOfficialWhatsApp(plan)
+                ? 'Disponível nos planos Pro e Business'
+                : 'Botão de teste temporário — Fase 1 da API oficial do WhatsApp (Embedded Signup)'
+            }
           >
             {metaConnecting ? <CircleNotch size={14} className="animate-spin" /> : null}
             Conectar WhatsApp Oficial (beta)

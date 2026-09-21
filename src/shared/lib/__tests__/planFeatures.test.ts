@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { diffPlanFeatures, canUseAiQualify } from '../planFeatures'
+import { diffPlanFeatures, canUseAiQualify, canUseOfficialWhatsApp } from '../planFeatures'
 
 describe('diffPlanFeatures', () => {
   it('retorna array vazio quando from e to são o mesmo plano', () => {
@@ -24,9 +24,12 @@ describe('diffPlanFeatures', () => {
     expect(emailCampaigns).toBeUndefined()
   })
 
-  it('detecta TODAS as diferenças ao pular vários tiers (business -> basico = 18 linhas mudam)', () => {
+  it('detecta TODAS as diferenças ao pular vários tiers (business -> basico = 19 linhas mudam)', () => {
+    // 19, não mais 18: Bloco E (Task 4) adicionou a linha "WhatsApp API
+    // Oficial (Meta Cloud API)" à matriz, que também diverge entre
+    // business (true) e basico (false).
     const diffs = diffPlanFeatures('business', 'basico')
-    expect(diffs).toHaveLength(18)
+    expect(diffs).toHaveLength(19)
   })
 
   it('preserva a ordem original da PLAN_FEATURE_MATRIX (não reordena por relevância)', () => {
@@ -44,5 +47,17 @@ describe('canUseAiQualify', () => {
     expect(canUseAiQualify('inicial')).toBe(true)
     expect(canUseAiQualify('pro')).toBe(true)
     expect(canUseAiQualify('business')).toBe(true)
+  })
+})
+
+describe('canUseOfficialWhatsApp', () => {
+  it('retorna false para básico e inicial', () => {
+    expect(canUseOfficialWhatsApp('basico')).toBe(false)
+    expect(canUseOfficialWhatsApp('inicial')).toBe(false)
+  })
+
+  it('retorna true só para pro e business', () => {
+    expect(canUseOfficialWhatsApp('pro')).toBe(true)
+    expect(canUseOfficialWhatsApp('business')).toBe(true)
   })
 })
