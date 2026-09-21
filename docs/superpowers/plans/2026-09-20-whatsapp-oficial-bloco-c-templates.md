@@ -268,7 +268,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 - Create: `supabase/functions/_shared/whatsapp/template-params.ts`
 - Create: `supabase/functions/_shared/whatsapp/template-params.test.ts`
 
-- [ ] **Step 1: Escrever os testes primeiro**
+- [x] **Step 1: Escrever os testes primeiro**
 
 ```typescript
 // supabase/functions/_shared/whatsapp/template-params.test.ts
@@ -368,14 +368,14 @@ Deno.test('validateTemplateParameters - acumula todos os erros de varios paramet
 })
 ```
 
-- [ ] **Step 2: Rodar os testes pra confirmar que falham**
+- [x] **Step 2: Rodar os testes pra confirmar que falham**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp/template-params.test.ts
 ```
 Expected: FAIL — módulo `template-params.ts` não existe.
 
-- [ ] **Step 3: Implementar `template-params.ts`**
+- [x] **Step 3: Implementar `template-params.ts`**
 
 ```typescript
 // supabase/functions/_shared/whatsapp/template-params.ts
@@ -472,7 +472,7 @@ export function validateTemplateParameters(parameters: MetaTemplateTextParameter
 }
 ```
 
-- [ ] **Step 4: Rodar os testes pra confirmar que passam**
+- [x] **Step 4: Rodar os testes pra confirmar que passam**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp/template-params.test.ts
@@ -481,14 +481,16 @@ Expected: `15 passed`.
 
 **IMPORTANTE — confirme antes de prosseguir:** verifique a assinatura EXATA de `interpolateVars` em `supabase/functions/_shared/message-vars.ts` (deve ser `interpolateVars(raw: string, lead: MessageVarsLead | null, isGroup: boolean, now?: Date): string`, exportada, junto da interface `MessageVarsLead`). Se o nome de algum campo ou parâmetro divergir do que este arquivo assume, ajuste `resolveVariable` pra bater com a assinatura real — não confie cegamente neste plano.
 
-- [ ] **Step 5: `deno check`**
+**Confirmado ao vivo (2026-09-20):** a assinatura real de `interpolateVars` e a interface `MessageVarsLead` batem exatamente com o que este plano assumia (campos `name, email?, phone?, city?, category?`, parâmetros `raw, lead, isGroup, now?`) — zero divergência, nenhum ajuste necessário em `resolveVariable`.
+
+- [x] **Step 5: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/_shared/whatsapp/template-params.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/template-params.ts supabase/functions/_shared/whatsapp/template-params.test.ts
