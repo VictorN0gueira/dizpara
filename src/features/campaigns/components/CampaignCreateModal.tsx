@@ -37,8 +37,10 @@ import {
   ChatsCircle,
   At,
   Repeat,
+  CurrencyCircleDollar,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
+import { USD_TO_BRL, formatBRL } from '@/shared/lib/currency'
 import { MessageTemplatesModal } from './MessageTemplates'
 import { InstanceHealthBadge } from '@/features/whatsapp/components/InstanceHealthBadge'
 import { AiMessageGenerator } from './AiMessageGenerator'
@@ -54,7 +56,7 @@ import { CustomCalendar } from '@/shared/ui/custom-calendar'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
 import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySignals'
-import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction, SmartListDefinition } from '@/shared/types/database'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction, SmartListDefinition, DbWhatsAppConversationPrice } from '@/shared/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
 import { useAutoEnrichLeadData } from '@/shared/hooks/useAutoEnrichLeadData'
 import { WhatsAppPhonePreview } from '@/features/campaigns/components/preview/WhatsAppPhonePreview'
@@ -561,6 +563,30 @@ export function CampaignCreateModal({
     enabled: !!org?.id && canUseWhatsApp,
   })
 
+  // Bloco F (Task 3): preço de referência da categoria MARKETING (a mais
+  // cara) pra estimativa de custo do canal oficial no passo de revisão —
+  // ver nota completa no bloco de aviso mais abaixo sobre por que MARKETING
+  // é o default conservador (sem vínculo campanha↔template, decisão do
+  // Bloco C). Tabela é de preço público (não por-org), RLS libera SELECT
+  // pra todo authenticated — mesmo padrão já usado em Connections.tsx.
+  const { data: metaMarketingPrice } = useQuery<DbWhatsAppConversationPrice | null>({
+    queryKey: ['whatsapp-conversation-price-marketing-br'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_conversation_prices')
+        .select('*')
+        .eq('country', 'BR')
+        .eq('category', 'MARKETING')
+        .order('effective_from', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (error) throw error
+      return data as DbWhatsAppConversationPrice | null
+    },
+    enabled: !!org?.id && canUseWhatsApp,
+    staleTime: 5 * 60_000,
+  })
+
   // Fase 9 da auditoria: nada avisava sobre 2 campanhas agendadas pra mesma
   // instância no mesmo horário — decisão do usuário (2026-07-30): aviso não-
   // bloqueante, sem impedir a criação (a cota/warmup por instância já convive
@@ -658,6 +684,27 @@ export function CampaignCreateModal({
   const groupsInstanceId = isSequence
     ? (sequenceSteps.find(s => s.channel === 'whatsapp')?.whatsapp_instance_id || '')
     : _selectedInstanceId
+
+  // Bloco F (Task 3): detecta se ALGUM destinatário desta campanha vai ser
+  // enviado via instância meta_official (API oficial da Meta) — cobre tanto
+  // campanha simples (instância única ou split multi-instância) quanto
+  // sequência (cada passo de WhatsApp pode ter sua própria instância/split).
+  // Só decide se mostra o aviso de custo estimado no passo de revisão.
+  const metaOfficialInstanceIds = new Set(
+    (whatsappInstances ?? []).filter(i => i.provider === 'meta_official').map(i => i.id)
+  )
+  const usesMetaOfficialInstance = isSequence
+    ? sequenceSteps.some(s =>
+        s.channel === 'whatsapp' && (
+          metaOfficialInstanceIds.has(s.whatsapp_instance_id) ||
+          (s.instance_split_entries ?? []).some(e => metaOfficialInstanceIds.has(e.instance_id))
+        )
+      )
+    : channel === 'whatsapp' && (
+        instanceSplitEntries.length >= 2
+          ? instanceSplitEntries.some(e => metaOfficialInstanceIds.has(e.instance_id))
+          : metaOfficialInstanceIds.has(_selectedInstanceId)
+      )
 
   // Grupo de WhatsApp: disponível em campanha simples de marketing (sem split) ou
   // em qualquer sequência (campaignType não existe/é ignorado em sequência —
@@ -3618,6 +3665,45 @@ export function CampaignCreateModal({
                         <span className="text-muted-foreground/60">⏱</span>
                         Estimativa de envio: <strong className="text-foreground">~{label}</strong> para {selectedLeads.size} contatos na velocidade <strong className="text-foreground">{speedLabel[sendSpeed]}</strong>{suffix}
                       </p>
+                    )
+                  })()}
+
+                  {/* Aviso de custo estimado — API oficial da Meta (Bloco F,
+                      Task 3). Sem vínculo campanha↔template (decisão do Bloco
+                      C: editar um template aprovado cria um novo em vez de
+                      reusar o ID, e nenhuma coluna liga campanha a template
+                      hoje — confirmado nesta sessão, grep vazio em campaigns/
+                      campaign_steps e nas migrations 121/516/521/522), então
+                      assume a categoria MARKETING (mais cara) como estimativa
+                      conservadora — o texto deixa essa limitação explícita
+                      pro usuário não achar que é o custo exato. */}
+                  {usesMetaOfficialInstance && selectedLeads.size > 0 && (() => {
+                    if (!metaMarketingPrice) {
+                      return (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
+                          <CurrencyCircleDollar size={16} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+                          <p className="text-xs text-muted-foreground leading-snug">
+                            Esta campanha usa a API oficial da Meta, mas o preço de referência de conversa ainda não está cadastrado — não é possível estimar o custo agora.
+                          </p>
+                        </div>
+                      )
+                    }
+                    const recipientCount = selectedLeads.size
+                    const costUsd = recipientCount * metaMarketingPrice.price_usd
+                    const priceLabel = metaMarketingPrice.price_usd.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
+                    const fxLabel = USD_TO_BRL.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                    return (
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
+                        <CurrencyCircleDollar size={16} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+                        <div className="text-xs text-muted-foreground leading-snug">
+                          <p className="text-foreground font-semibold">
+                            Custo estimado (API oficial da Meta): {recipientCount} destinatários × US$ {priceLabel} × R$ {fxLabel} = {formatBRL(costUsd)}
+                          </p>
+                          <p className="mt-1 opacity-80">
+                            Estimativa conservadora — assume categoria MARKETING (sempre faturável) por ainda não existir vínculo entre campanha e template aprovado. Se o envio real usar template UTILITY/AUTHENTICATION fora da janela de faturamento, ou for mensagem de texto livre dentro da janela de atendimento de 24h, o custo real pode ser menor ou zero.
+                          </p>
+                        </div>
+                      </div>
                     )
                   })()}
                 </>
