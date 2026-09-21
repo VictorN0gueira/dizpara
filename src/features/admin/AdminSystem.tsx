@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass, PaperPlaneTilt, CurrencyDollar } from '@phosphor-icons/react'
+import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass, PaperPlaneTilt, CurrencyDollar, Receipt } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { CronHealthTable } from '@/features/admin/components/CronHealthTable'
 import { WhatsAppHealthGrid } from '@/features/admin/components/WhatsAppHealthGrid'
@@ -8,6 +8,7 @@ import { ErrorFeed } from '@/features/admin/components/ErrorFeed'
 import { PlacesApiUsagePanel } from '@/features/admin/components/PlacesApiUsagePanel'
 import { CampaignPipelineHealthPanel } from '@/features/admin/components/CampaignPipelineHealthPanel'
 import { AiUsagePanel } from '@/features/admin/components/AiUsagePanel'
+import { WhatsAppOfficialCostPanel } from '@/features/admin/components/WhatsAppOfficialCostPanel'
 import { TransactionalSendHealthSection } from '@/features/admin/components/TransactionalSendHealthSection'
 
 const REFETCH_INTERVAL_MS = 30_000
@@ -259,6 +260,10 @@ export default function AdminSystem() {
 
       <SectionCard icon={<CurrencyDollar size={16} className="text-fuchsia-500" />} title="Custo de IA">
         <AiUsagePanel />
+      </SectionCard>
+
+      <SectionCard icon={<Receipt size={16} className="text-teal-500" />} title="Custo WhatsApp Oficial">
+        <WhatsAppOfficialCostPanel />
       </SectionCard>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
