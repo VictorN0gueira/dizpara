@@ -25,6 +25,7 @@ import {
   PencilSimple,
   Check,
   X,
+  DeviceMobile,
 } from '@phosphor-icons/react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -42,6 +43,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/ui/di
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import type { DbEmailConfig, DbWhatsAppInstance } from '@/shared/types/database'
 import { InstanceHealthBadge } from '@/features/whatsapp/components/InstanceHealthBadge'
+import { CoexistenceSyncStatus } from '@/features/whatsapp/components/CoexistenceSyncStatus'
 
 // Traduz erro do trigger SQL de limite (migration 031) em mensagem amigavel.
 // O trigger usa hint='plan_limit_exceeded:<resource>' e mensagem em portugues.
@@ -1551,6 +1553,28 @@ function WhatsAppSection() {
           </div>
         </div>
 
+        {/* Bloco D: limitações do modo coexistência (manter o WhatsApp Business
+            App ativo no celular enquanto a Meta opera o mesmo número via Cloud
+            API). A escolha entre coexistência e Cloud API pura acontece DENTRO
+            do popup da própria Meta (featureType 'whatsapp_business_app_onboarding'
+            em connectMetaOfficial, acima) -- não existe um botão separado nesta
+            tela pra "conectar via coexistência", por isso o aviso fica junto do
+            botão único "Conectar WhatsApp Oficial (beta)", cobrindo os dois
+            desfechos possíveis do mesmo fluxo. */}
+        <div className="flex items-start gap-2.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 px-3.5 py-2.5">
+          <span className="text-sky-600 text-base leading-none mt-0.5">📱</span>
+          <div>
+            <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
+              Se o número já estiver ativo no WhatsApp Business App do celular
+            </p>
+            <p className="text-[11px] text-sky-700 dark:text-sky-400 mt-0.5 leading-snug">
+              Ao conectar em modo coexistência: limite de 20 mensagens/segundo, grupos não sincronizam,
+              mensagens temporárias e "ver uma vez" ficam desativadas nas conversas individuais,
+              e o WhatsApp para Windows/WearOS será desconectado desse número.
+            </p>
+          </div>
+        </div>
+
         {/* QR Code panel */}
         {qrState && (
           <div className="border-2 border-green-200 dark:border-green-800 rounded-2xl p-5 bg-green-50/50 dark:bg-green-950/10 space-y-4">
@@ -1687,8 +1711,12 @@ function WhatsAppSection() {
         {/* Instance list */}
         {instances?.map(inst => {
           const sc = statusConfig[inst.status]
+          // Bloco D: instância em modo coexistência confirmado -- mostra selo +
+          // progresso de sync abaixo do card (CoexistenceSyncStatus).
+          const showCoexistenceStatus = inst.provider === 'meta_official' && inst.is_on_biz_app === true
           return (
-            <div key={inst.id} className="flex items-center gap-3 p-3.5 border rounded-xl hover:bg-muted/20 transition-colors group">
+            <div key={inst.id} className="border rounded-xl hover:bg-muted/20 transition-colors group overflow-hidden">
+            <div className="flex items-center gap-3 p-3.5">
               <div className="relative">
                 <div className="w-10 h-10 rounded-xl bg-green-100 dark:bg-green-950/40 flex items-center justify-center flex-shrink-0">
                   <WhatsappLogo size={20} className="text-green-600" weight="fill" />
@@ -1766,6 +1794,16 @@ function WhatsAppSection() {
                 {sc.icon}
                 {sc.label}
               </span>
+
+              {/* Selo de coexistência — o progresso de sync completo fica no
+                  bloco abaixo do card (CoexistenceSyncStatus); aqui é só o selo
+                  rápido, visível junto dos outros badges de status. */}
+              {showCoexistenceStatus && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border text-sky-700 bg-sky-50 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800">
+                  <DeviceMobile size={11} weight="fill" />
+                  Também no celular
+                </span>
+              )}
 
               {/* Badge de saúde — clique abre o painel completo (Fase 8) — só Evolution, o anti-ban não se aplica à API oficial da Meta */}
               {inst.status === 'connected' && inst.provider === 'evolution' && (
@@ -1889,6 +1927,13 @@ function WhatsAppSection() {
                   <Trash size={14} />
                 </Button>
               </div>
+            </div>
+
+              {showCoexistenceStatus && (
+                <div className="px-3.5 pb-3.5 -mt-1">
+                  <CoexistenceSyncStatus instanceId={inst.id} />
+                </div>
+              )}
             </div>
           )
         })}

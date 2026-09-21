@@ -204,6 +204,12 @@ export interface DbWhatsAppInstance {
   messaging_limit_tier: string | null
   // Apelido puramente visual (migration 520) -- nunca enviado pra Evolution/Meta.
   display_name: string | null
+  // Bloco D da API oficial do WhatsApp -- coexistência (migration 523).
+  // Tri-state: true=coexistência confirmada com a Meta (nunca chamar
+  // /register nesse número), false=Cloud API pura confirmada, null=ainda
+  // não determinado. platform_type espelha o campo homônimo da Graph API.
+  is_on_biz_app: boolean | null
+  platform_type: string | null
 }
 
 export type LeadEmailSource = 'google_maps' | 'manual' | 'csv' | 'rdap' | null
