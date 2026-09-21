@@ -288,3 +288,111 @@ export function classifyDuplicateInstance(
     message: `O número ${displayPhoneNumber} já está conectado em outra organização da plataforma.`,
   }
 }
+
+// ---------------------------------------------------------------------------
+// Task 5, Step 1: disparo dos 2 syncs iniciais (contatos + histórico)
+// ---------------------------------------------------------------------------
+//
+// POST /{phone_number_id}/smb_app_data com sync_type='smb_app_state_sync'
+// (contatos, tratado pela Task 5) e sync_type='history' (mensagens,
+// processado em 3 fases assíncronas pela Task 6). Cada sync só pode ser
+// pedido UMA VEZ dentro de 24h (documentação oficial da Meta) -- por isso a
+// chamadora (index.ts) só invoca isto quando isOnBizApp===true && !isReconnect
+// (nunca redispara numa reconexão/renovação de onboarding).
+//
+// whatsapp_history_sync_log (migration 523) é gravado ANTES da chamada de
+// rede (status='in_progress') pra existir um rastro mesmo se a chamada travar
+// -- e atualizado pra 'failed' só se a chamada de fato falhar (rede ou
+// HTTP não-ok). Nunca marca 'completed' aqui: a confirmação real de sucesso
+// só chega depois, de forma assíncrona, via webhook (Task 6 pro sync de
+// histórico; o sync de contatos em si não tem uma confirmação de conclusão
+// documentada -- fica 'in_progress' até o primeiro item chegar em
+// handleContactSync).
+//
+// Payload de resposta de POST /smb_app_data nunca foi visto ao vivo neste
+// projeto (mesma incerteza documentada no cabeçalho do plano do Bloco D) --
+// esta função só olha `res.ok`, nunca interpreta o corpo de uma resposta de
+// sucesso.
+
+export type InitialSyncType = 'smb_app_state_sync' | 'history'
+
+export interface TriggerSyncResult {
+  syncType: InitialSyncType
+  ok: boolean
+}
+
+// Dispara UM sync (log + chamada de rede) -- extraída de triggerInitialSync
+// pra ficar testável isoladamente e pra o loop da chamadora não duplicar
+// try/catch. Nunca lança: toda falha (insert do log, rede, ou HTTP não-ok)
+// vira `ok: false` mais um log de erro, e NUNCA aborta a tentativa do sync
+// irmão (um dos dois falhar não deveria impedir o outro).
+export async function triggerSingleSync(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  graphBase: string,
+  instanceId: string,
+  orgId: string,
+  phoneNumberId: string,
+  accessToken: string,
+  syncType: InitialSyncType,
+): Promise<TriggerSyncResult> {
+  const { error: insertErr } = await supabase.from('whatsapp_history_sync_log').insert({
+    instance_id: instanceId, org_id: orgId, sync_type: syncType, phase: 0, status: 'in_progress',
+  })
+  if (insertErr) {
+    // Sem log persistido, não dá pra saber depois que o disparo já foi
+    // tentado -- mas ainda tentamos a chamada de rede (best-effort: melhor
+    // arriscar duplicar do que nunca disparar por causa de uma falha
+    // transitória de escrita no log em si).
+    console.error(`[triggerInitialSync] falha ao registrar log de ${syncType} (Bloco D):`, insertErr.message)
+    return { syncType, ok: false }
+  }
+  try {
+    const res = await fetch(`${graphBase}/${encodeURIComponent(phoneNumberId)}/smb_app_data`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ messaging_product: 'whatsapp', sync_type: syncType }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!res.ok) {
+      const errBody = await res.text()
+      console.error(`[triggerInitialSync] falha ao disparar sync ${syncType} (Bloco D):`, errBody)
+      await supabase.from('whatsapp_history_sync_log')
+        .update({ status: 'failed', error_message: errBody.slice(0, 500) })
+        .eq('instance_id', instanceId).eq('sync_type', syncType).eq('phase', 0)
+      return { syncType, ok: false }
+    }
+    return { syncType, ok: true }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    console.error(`[triggerInitialSync] erro de rede ao disparar sync ${syncType} (Bloco D):`, message)
+    await supabase.from('whatsapp_history_sync_log')
+      .update({ status: 'failed', error_message: message.slice(0, 500) })
+      .eq('instance_id', instanceId).eq('sync_type', syncType).eq('phase', 0)
+    return { syncType, ok: false }
+  }
+}
+
+// Dispara os 2 syncs iniciais em sequência -- smb_app_state_sync (contatos)
+// primeiro, history (mensagens) depois, mesma ordem do esqueleto do plano.
+// Cada um passa por triggerSingleSync isoladamente: a falha de um NUNCA
+// impede a tentativa do outro. A chamadora (index.ts) não precisa checar o
+// retorno -- é aceitável que só um dos dois tenha sido pedido com sucesso; a
+// UI (Task 7) mostra o status de cada `sync_type` separadamente lendo
+// whatsapp_history_sync_log.
+export async function triggerInitialSync(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  graphBase: string,
+  instanceId: string,
+  orgId: string,
+  phoneNumberId: string,
+  accessToken: string,
+): Promise<TriggerSyncResult[]> {
+  const syncTypes: InitialSyncType[] = ['smb_app_state_sync', 'history']
+  const results: TriggerSyncResult[] = []
+  for (const syncType of syncTypes) {
+    results.push(await triggerSingleSync(supabase, graphBase, instanceId, orgId, phoneNumberId, accessToken, syncType))
+  }
+  return results
+}

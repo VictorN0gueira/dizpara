@@ -11,6 +11,7 @@ import {
   shouldCallRegister,
   findDuplicateCandidate,
   classifyDuplicateInstance,
+  triggerInitialSync,
 } from './coexistence.ts'
 
 // Edge Function do Embedded Signup (WhatsApp API Oficial, Fase 1) -- recebe
@@ -553,6 +554,18 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Conexão confirmada na Meta, mas falhou ao salvar no DizPara. Contate o suporte.' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
+  }
+
+  // Bloco D (Task 5): dispara os 2 syncs iniciais (contatos + histórico) --
+  // UMA VEZ só, logo depois de persistir is_on_biz_app=true. `!isReconnect`
+  // garante que isto só roda na PRIMEIRA vez que a coexistência é confirmada
+  // pra este número -- uma reconexão (renovar onboarding, token expirado,
+  // etc.) nunca redispara, já que cada sync só pode ser pedido uma vez a
+  // cada 24h (documentação da Meta) e um redisparo desnecessário
+  // desperdiçaria essa janela sem ganho nenhum (os dados já foram
+  // sincronizados da primeira vez).
+  if (isOnBizApp === true && !isReconnect) {
+    await triggerInitialSync(supabase, GRAPH_BASE, saved.id, org.id, phone_number_id, accessToken)
   }
 
   return new Response(JSON.stringify(saved), {

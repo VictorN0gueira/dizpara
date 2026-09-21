@@ -9,6 +9,8 @@ import {
   resolveCoexistencePhoneNumberId,
   findDuplicateCandidate,
   classifyDuplicateInstance,
+  triggerInitialSync,
+  triggerSingleSync,
   type DuplicateInstanceCandidate,
 } from './coexistence.ts'
 
@@ -324,4 +326,133 @@ Deno.test('classifyDuplicateInstance - meta_official em outra org: mensagem gene
   const dup = candidate({ id: 'other-1', org_id: OTHER_ORG_ID, provider: 'meta_official' })
   const { message } = classifyDuplicateInstance(dup, TARGET_PHONE, ORG_ID)
   assertEquals(message, `O número ${TARGET_PHONE} já está conectado em outra organização da plataforma.`)
+})
+
+// ---------------------------------------------------------------------------
+// triggerSingleSync / triggerInitialSync -- Task 5, Step 1: disparo dos 2
+// syncs iniciais (smb_app_state_sync=contatos, history=mensagens).
+// ---------------------------------------------------------------------------
+
+interface FakeSyncLogRow {
+  instance_id: string
+  org_id: string
+  sync_type: string
+  phase: number
+  status: string
+  error_message?: string
+}
+
+interface FakeSyncLogState {
+  inserted: FakeSyncLogRow[]
+  updated: FakeSyncLogRow[]
+}
+
+function makeFakeSyncLogState(): FakeSyncLogState {
+  return { inserted: [], updated: [] }
+}
+
+// Fake supabase mínimo, só pra tabela whatsapp_history_sync_log -- mesmo
+// padrão "builder thenable" de handle-echo.test.ts/account-update.test.ts.
+// deno-lint-ignore no-explicit-any
+function makeFakeSupabaseForSync(state: FakeSyncLogState): any {
+  return {
+    from(table: string) {
+      if (table !== 'whatsapp_history_sync_log') {
+        throw new Error(`tabela inesperada no fakeSupabase: ${table}`)
+      }
+      let mode: 'insert' | 'update' = 'insert'
+      // deno-lint-ignore no-explicit-any
+      let row: Record<string, any> = {}
+      const filters: Record<string, unknown> = {}
+      // deno-lint-ignore no-explicit-any
+      const builder: any = {
+        insert(r: Record<string, unknown>) { mode = 'insert'; row = r; return builder },
+        update(r: Record<string, unknown>) { mode = 'update'; row = r; return builder },
+        eq(col: string, val: unknown) { filters[col] = val; return builder },
+        // deno-lint-ignore no-explicit-any
+        then(onFulfilled: any, onRejected: any) {
+          const result = mode === 'insert'
+            ? (state.inserted.push(row as FakeSyncLogRow), { error: null })
+            : (state.updated.push({ ...filters, ...row } as FakeSyncLogRow), { error: null })
+          return Promise.resolve(result).then(onFulfilled, onRejected)
+        },
+      }
+      return builder
+    },
+  }
+}
+
+// Stub de fetch que decide status/corpo por sync_type -- necessário porque os
+// 2 disparos vão pro mesmo endpoint (POST /{phone_number_id}/smb_app_data),
+// só o `sync_type` no corpo da requisição distingue um do outro.
+function stubFetchBySyncType(behavior: (syncType: string) => { status: number; body: string }) {
+  const original = globalThis.fetch
+  // deno-lint-ignore no-explicit-any
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const parsed = JSON.parse(String(init?.body ?? '{}')) as { sync_type?: string }
+    const { status, body } = behavior(parsed.sync_type ?? '')
+    return new Response(body, { status })
+    // deno-lint-ignore no-explicit-any
+  }) as any
+  return () => { globalThis.fetch = original }
+}
+
+Deno.test('triggerInitialSync - dispara os 2 syncs com sucesso', async () => {
+  const state = makeFakeSyncLogState()
+  const supabase = makeFakeSupabaseForSync(state)
+  const restore = stubFetchBySyncType(() => ({ status: 200, body: '{}' }))
+  try {
+    const results = await triggerInitialSync(supabase, 'https://graph.example', 'inst-1', 'org-1', '55511', 'tok')
+    assertEquals(results, [
+      { syncType: 'smb_app_state_sync', ok: true },
+      { syncType: 'history', ok: true },
+    ])
+    assertEquals(state.inserted.length, 2)
+    assertEquals(state.inserted.map((r) => r.sync_type), ['smb_app_state_sync', 'history'])
+    assertEquals(state.inserted.every((r) => r.status === 'in_progress'), true)
+    assertEquals(state.updated.length, 0) // nenhuma falha -- nunca marca failed
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('triggerInitialSync - falha de um sync (HTTP nao-ok) marca status=failed com error_message, sem impedir o outro', async () => {
+  const state = makeFakeSyncLogState()
+  const supabase = makeFakeSupabaseForSync(state)
+  const restore = stubFetchBySyncType((syncType) =>
+    syncType === 'history'
+      ? { status: 500, body: 'erro interno da Meta' }
+      : { status: 200, body: '{}' },
+  )
+  try {
+    const results = await triggerInitialSync(supabase, 'https://graph.example', 'inst-1', 'org-1', '55511', 'tok')
+    assertEquals(results, [
+      { syncType: 'smb_app_state_sync', ok: true },
+      { syncType: 'history', ok: false },
+    ])
+    // smb_app_state_sync teve sucesso -- nunca marcado como failed.
+    assertEquals(state.updated.length, 1)
+    assertEquals(state.updated[0].sync_type, 'history')
+    assertEquals(state.updated[0].status, 'failed')
+    assertEquals(state.updated[0].error_message, 'erro interno da Meta')
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('triggerSingleSync - erro de rede tambem marca status=failed com error_message', async () => {
+  const state = makeFakeSyncLogState()
+  const supabase = makeFakeSupabaseForSync(state)
+  const original = globalThis.fetch
+  // deno-lint-ignore no-explicit-any
+  globalThis.fetch = (async () => { throw new Error('network down') }) as any
+  try {
+    const result = await triggerSingleSync(supabase, 'https://graph.example', 'inst-1', 'org-1', '55511', 'tok', 'history')
+    assertEquals(result, { syncType: 'history', ok: false })
+    assertEquals(state.updated.length, 1)
+    assertEquals(state.updated[0].status, 'failed')
+    assertEquals(state.updated[0].error_message, 'network down')
+  } finally {
+    globalThis.fetch = original
+  }
 })

@@ -18,6 +18,7 @@ import { reportToSentry } from '../_shared/sentry-report.ts'
 import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage, type MetaStatus } from './extract-meta.ts'
 import { handleAccountUpdate } from './account-update.ts'
 import { handleMessageEcho } from './handle-echo.ts'
+import { handleContactSync } from './handle-contact-sync.ts'
 import { logOfficialWhatsAppUsage } from '../_shared/whatsapp/usage-log.ts'
 import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
@@ -882,6 +883,28 @@ Deno.serve(async (req: Request) => {
             // (não a string "undefined") -- evita `.slice` estourar se
             // `change.value` vier ausente num payload malformado.
             console.warn('[meta-whatsapp-webhook] smb_message_echoes sem metadata.phone_number_id reconhecível -- payload real:', JSON.stringify(value ?? null).slice(0, 500))
+          }
+          continue
+        }
+
+        // Bloco D (Task 5): smb_app_state_sync -- contatos sincronizados da
+        // agenda do celular (coexistência). Mesmo padrão de interceptação
+        // isolada de smb_message_echoes logo acima: resolução de instância
+        // própria e independente do instanceCache/rate-limit do roteamento
+        // principal (mesmo raciocínio -- ver comentário acima).
+        if (change.field === 'smb_app_state_sync') {
+          if (phoneNumberId) {
+            const { data: syncInstance } = await supabase
+              .from('whatsapp_instances')
+              .select('id, org_id')
+              .eq('phone_number_id', phoneNumberId)
+              .eq('provider', 'meta_official')
+              .maybeSingle()
+            if (syncInstance) {
+              await handleContactSync(supabase, syncInstance.id, syncInstance.org_id, value)
+            }
+          } else {
+            console.warn('[meta-whatsapp-webhook] smb_app_state_sync sem metadata.phone_number_id reconhecível -- payload real:', JSON.stringify(value ?? null).slice(0, 500))
           }
           continue
         }
