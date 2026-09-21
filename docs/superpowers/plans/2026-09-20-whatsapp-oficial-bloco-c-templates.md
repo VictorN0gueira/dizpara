@@ -515,7 +515,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 - Create: `supabase/functions/_shared/whatsapp/window-check.ts`
 - Create: `supabase/functions/_shared/whatsapp/window-check.test.ts`
 
-- [ ] **Step 1: Escrever os testes primeiro**
+- [x] **Step 1: Escrever os testes primeiro**
 
 ```typescript
 // supabase/functions/_shared/whatsapp/window-check.test.ts
@@ -561,14 +561,14 @@ Deno.test('isWithin24hWindow - dentro do limite (23h59) ainda conta como aberta'
 })
 ```
 
-- [ ] **Step 2: Rodar os testes pra confirmar que falham**
+- [x] **Step 2: Rodar os testes pra confirmar que falham**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp/window-check.test.ts
 ```
 Expected: FAIL — módulo não existe.
 
-- [ ] **Step 3: Implementar `window-check.ts`**
+- [x] **Step 3: Implementar `window-check.ts`**
 
 ```typescript
 // supabase/functions/_shared/whatsapp/window-check.ts
@@ -605,21 +605,21 @@ export async function isWithin24hWindow(supabase: any, instanceId: string, phone
 }
 ```
 
-- [ ] **Step 4: Rodar os testes pra confirmar que passam**
+- [x] **Step 4: Rodar os testes pra confirmar que passam**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp/window-check.test.ts
 ```
 Expected: `4 passed`.
 
-- [ ] **Step 5: `deno check`**
+- [x] **Step 5: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/_shared/whatsapp/window-check.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/window-check.ts supabase/functions/_shared/whatsapp/window-check.test.ts
