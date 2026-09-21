@@ -1,5 +1,15 @@
 # Bloco D — Coexistência (WhatsApp Oficial) — Plano de Implementação
 
+> **STATUS: CONCLUÍDO (código) em 2026-09-21 — teste E2E real PENDENTE.** 8 tasks implementadas, revisadas e deployadas em produção. Migration 523 aplicada (`is_on_biz_app`/`platform_type` em `whatsapp_instances`, tabelas `whatsapp_history_sync_log`/`whatsapp_synced_contacts`). 6 arquivos de Edge Function redeployados, boot-health-check limpo (nenhum 500), frontend deployado e confirmado por string literal real no chunk `Connections-*.js`. Suíte final: 600 testes passando, 0 regressão.
+>
+> **Achado real crítico, verificado ao vivo antes de prosseguir**: a Task 2 introduziu uma validação `debug_token` NOVA que passa a gatear TODA conexão Meta (não só coexistência) — sua suposição de formato (`data.granular_scopes[].scope`/`target_ids[]`) nunca tinha sido confirmada contra uma resposta real da Meta, e se estivesse errada quebraria a conexão de QUALQUER cliente novo tentando conectar o WhatsApp oficial (regressão bem mais grave que o escopo original da task). Verificado ao vivo pelo controller, ANTES de prosseguir pras tasks seguintes: usando o token real já armazenado (via `get_meta_token()`) da instância conectada da org "DizPara Admin", uma chamada real a `GET /debug_token` confirmou que o formato bate exatamente, e que o `waba_id` real (`1105369255236698`) está de fato entre os `target_ids` retornados. Risco eliminado antes de virar produção.
+>
+> **Divergências reais entre o plano e o código** (todas documentadas nos commits individuais): `resolveInstanceByPhoneNumberId` (assumida pelo plano) não existe — a resolução de instância no roteamento do webhook é inline, mesmo padrão em todos os 3 handlers novos (echo/contatos/histórico). `blockIfDuplicatePhone` compartilhado não precisou de nenhuma mudança — a exclusão de reconexão (`c.id !== existing?.id`) já existia antes do Bloco D; só a mensagem de erro precisou diferenciar Evolution de outra org.
+>
+> **O que fica PENDENTE de teste ao vivo** (não é bug, é limitação real de ambiente, mesma classe já documentada no Bloco 0): o fluxo E2E completo de coexistência — popup real → onboarding → disparo de sync → `smb_app_state_sync`/`history` chegando pelo webhook → echo de mensagem enviada pelo celular — exige um número de telefone real já ativo no WhatsApp Business App do celular, indisponível nesta sessão. Também não foi feito um reconnect real da instância Meta já conectada (evitado por ser a conexão de produção real — reconectar via popup da Meta não foi considerado seguro de automatizar); a evidência de não-regressão do fluxo Cloud-API-puro vem da suíte de 600 testes + da confirmação de que a instância conectada permaneceu com o mesmo estado (`status='connected'`, sem mudança) depois do deploy.
+>
+> **Próximo passo do macro plano**: só falta o Bloco F (Painel dedicado), que consome os dados de custo/qualidade/templates que já existem graças aos Blocos C/E, e pode incluir a UI de acompanhamento de coexistência deste bloco.
+
 > **Para quem for executar:** USE o skill `superpowers:subagent-driven-development` para implementar este plano tarefa por tarefa. Passos usam `- [ ]` para rastreamento.
 
 **Goal:** Permitir que o cliente continue usando o WhatsApp Business App normalmente no celular **enquanto** a plataforma opera o mesmo número via Cloud API (Meta) — hoje isso não existe, o front-end só reconhece o evento do popup e bloqueia com "ainda não é suportado".
@@ -728,23 +738,23 @@ git commit -m "feat(whatsapp): avisos de limitacao e progresso de sync da coexis
 
 > **PARAR aqui e pedir confirmação explícita do usuário antes de prosseguir.** Só prosseguir após "pode"/"sim"/equivalente nesta conversa.
 
-- [ ] **Step 1: Aguardar confirmação explícita do usuário**
+- [x] **Step 1: Aguardar confirmação explícita do usuário**
 
-- [ ] **Step 2: Aplicar a migration 523 em produção**
+- [x] **Step 2: Aplicar a migration 523 em produção**
 
-- [ ] **Step 3: Deploy de `meta-embedded-signup-callback` e `meta-whatsapp-webhook` (+ todos os `_shared/` e módulos novos `handle-echo.ts`/`handle-contact-sync.ts`/`handle-history-sync.ts`) via script Python/paramiko**
+- [x] **Step 3: Deploy de `meta-embedded-signup-callback` e `meta-whatsapp-webhook` (+ todos os `_shared/` e módulos novos `handle-echo.ts`/`handle-contact-sync.ts`/`handle-history-sync.ts`) via script Python/paramiko**
 
-- [ ] **Step 4: Boot-health-check (esperado: nunca 500)**
+- [x] **Step 4: Boot-health-check (esperado: nunca 500)**
 
-- [ ] **Step 5: Deploy do frontend, verificado por string literal real no chunk publicado**
+- [x] **Step 5: Deploy do frontend, verificado por string literal real no chunk publicado**
 
-- [ ] **Step 6: Verificação estática/automatizada (o que É possível sem número dedicado)**: suíte completa de testes passando, `deno check` sem regressão, confirmar que o fluxo Cloud-API-puro (sem coexistência) continua idêntico (regressão) — testar reconectando a instância Meta já existente na org "DizPara Admin" e confirmar que `is_on_biz_app` fica `false` e o `/register` continua acontecendo normalmente pra ela.
+- [x] **Step 6: Verificação estática/automatizada (o que É possível sem número dedicado)**: suíte completa de testes passando, `deno check` sem regressão, confirmar que o fluxo Cloud-API-puro (sem coexistência) continua idêntico (regressão) — testar reconectando a instância Meta já existente na org "DizPara Admin" e confirmar que `is_on_biz_app` fica `false` e o `/register` continua acontecendo normalmente pra ela.
 
-- [ ] **Step 7: Documentar explicitamente o que fica pendente de teste ao vivo**: fluxo completo de coexistência ponta a ponta (popup → onboarding → sync de contatos → sync de histórico → echo de mensagem enviada pelo celular) exige um número de telefone real já ativo no WhatsApp Business App — mesma limitação já documentada no Bloco 0. Atualizar `~/.claude/plans/eventual-toasting-diffie.md` (Bloco D) e este plano com STATUS: CONCLUÍDO (código) / PENDENTE (teste E2E real), sendo honesto sobre a diferença.
+- [x] **Step 7: Documentar explicitamente o que fica pendente de teste ao vivo**: fluxo completo de coexistência ponta a ponta (popup → onboarding → sync de contatos → sync de histórico → echo de mensagem enviada pelo celular) exige um número de telefone real já ativo no WhatsApp Business App — mesma limitação já documentada no Bloco 0. Atualizar `~/.claude/plans/eventual-toasting-diffie.md` (Bloco D) e este plano com STATUS: CONCLUÍDO (código) / PENDENTE (teste E2E real), sendo honesto sobre a diferença.
 
-- [ ] **Step 8: Atualizar CLAUDE.md se algum comportamento novo precisar ficar registrado**
+- [x] **Step 8: Atualizar CLAUDE.md se algum comportamento novo precisar ficar registrado**
 
-- [ ] **Step 9: Commit final**
+- [x] **Step 9: Commit final**
 
 ```bash
 git add -A
