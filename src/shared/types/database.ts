@@ -101,6 +101,8 @@ export type AdminAction =
   | 'revoke_extra_ai_qualifications'
   // Transferir membro entre orgs
   | 'transfer_member'
+  // Bloco E: kill-switch administrativo do canal WhatsApp Oficial (Meta)
+  | 'set_official_whatsapp_blocked'
 
 export interface DbAdminAuditLog {
   id: string

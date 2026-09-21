@@ -53,6 +53,9 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   revoke_extra_ai_qualifications: { label: 'Removeu qualificações IA extras', color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
   // Transferir membro entre orgs
   transfer_member:        { label: 'Transferiu membro',    color: 'bg-indigo-500/10 text-indigo-500 border-indigo-500/30' },
+  // Bloco E: kill-switch administrativo do canal WhatsApp Oficial (Meta) --
+  // 1 action pros 2 sentidos (bloquear/desbloquear), ver before/after no detalhe.
+  set_official_whatsapp_blocked: { label: 'Alterou bloqueio WhatsApp Oficial', color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
 }
 
 const PAGE_SIZE = 50

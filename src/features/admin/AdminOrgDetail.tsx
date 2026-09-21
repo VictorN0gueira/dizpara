@@ -53,6 +53,9 @@ interface OrgDetail {
   whatsapp_campaign_cycle_start: string | null
   suspended_at: string | null
   suspended_reason: string | null
+  official_whatsapp_blocked: boolean
+  official_whatsapp_blocked_reason: string | null
+  official_whatsapp_blocked_at: string | null
   created_at: string
 }
 
@@ -156,7 +159,7 @@ export default function AdminOrgDetail() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('organizations')
-        .select('id, name, slug, plan, leads_used, leads_limit, extra_leads, extra_ai_qualifications, leads_cycle_start, leads_storage_cap, leads_stored, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, created_at')
+        .select('id, name, slug, plan, leads_used, leads_limit, extra_leads, extra_ai_qualifications, leads_cycle_start, leads_storage_cap, leads_stored, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, official_whatsapp_blocked, official_whatsapp_blocked_reason, official_whatsapp_blocked_at, created_at')
         .eq('id', orgId)
         .maybeSingle()
       if (error) throw error
@@ -332,6 +335,18 @@ export default function AdminOrgDetail() {
   const unsuspendMutation = useMutation({
     mutationFn: () => adminCall('unsuspend_org', { org_id: orgId }),
     onSuccess: () => { toast.success('Org reativada'); invalidate() },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  // Bloco E: kill-switch administrativo do canal oficial (Meta) -- diferente
+  // de suspender a org inteira, só bloqueia envio via provider=meta_official.
+  const setOfficialWhatsAppBlockedMutation = useMutation({
+    mutationFn: (vars: { blocked: boolean; reason?: string }) =>
+      adminCall('set_official_whatsapp_blocked', { org_id: orgId, blocked: vars.blocked, reason: vars.reason }),
+    onSuccess: (_data, vars) => {
+      toast.success(vars.blocked ? 'WhatsApp Oficial bloqueado' : 'WhatsApp Oficial desbloqueado')
+      invalidate()
+    },
     onError: (e: Error) => toast.error(e.message),
   })
 
@@ -1545,6 +1560,45 @@ export default function AdminOrgDetail() {
             )}
           </div>
 
+          {/* Bloco E: kill-switch do WhatsApp Oficial (Meta) -- diferente de
+              suspender a org inteira, só bloqueia o canal oficial. */}
+          <div className="p-6">
+            {org.official_whatsapp_blocked ? (
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold">Desbloquear WhatsApp Oficial</p>
+                  <p className="text-xs text-muted-foreground">
+                    Bloqueado em {org.official_whatsapp_blocked_at && new Date(org.official_whatsapp_blocked_at).toLocaleString('pt-BR')}
+                    {org.official_whatsapp_blocked_reason && ` — Motivo: ${org.official_whatsapp_blocked_reason}`}
+                  </p>
+                </div>
+                <Button
+                  onClick={() => setOfficialWhatsAppBlockedMutation.mutate({ blocked: false })}
+                  disabled={setOfficialWhatsAppBlockedMutation.isPending}
+                >
+                  {setOfficialWhatsAppBlockedMutation.isPending
+                    ? <CircleNotch size={14} className="animate-spin" />
+                    : <CheckCircle size={14} />
+                  }
+                  Desbloquear
+                </Button>
+              </div>
+            ) : (
+              <BlockOfficialWhatsAppForm
+                isPending={setOfficialWhatsAppBlockedMutation.isPending}
+                onBlock={(reason) => {
+                  confirm({
+                    title: `Bloquear WhatsApp Oficial de ${org.name}?`,
+                    description: 'A org perde acesso ao envio pelo canal oficial da Meta (Evolution/WhatsApp não-oficial não é afetado). Reversível, registrado na auditoria.',
+                    confirmLabel: 'Bloquear',
+                    variant: 'destructive',
+                    onConfirm: () => setOfficialWhatsAppBlockedMutation.mutate({ blocked: true, reason }),
+                  })
+                }}
+              />
+            )}
+          </div>
+
           {/* Resetar ciclo de leads */}
           <div className="p-6 flex items-center justify-between gap-4">
             <div>
@@ -1908,6 +1962,31 @@ function SuspendForm({ onSuspend, isPending }: { onSuspend: (reason: string) => 
       <Button variant="destructive" onClick={() => onSuspend(reason.trim() || 'Suspensa por administrador')} disabled={isPending}>
         {isPending ? <CircleNotch size={14} className="animate-spin" /> : <Prohibit size={14} />}
         Suspender
+      </Button>
+    </div>
+  )
+}
+
+function BlockOfficialWhatsAppForm({ onBlock, isPending }: { onBlock: (reason: string) => void; isPending: boolean }) {
+  const [reason, setReason] = useState('')
+  return (
+    <div className="flex items-end gap-3">
+      <div className="flex-1">
+        <p className="text-sm font-semibold mb-1">Bloquear WhatsApp Oficial</p>
+        <p className="text-xs text-muted-foreground mb-2">
+          Impede envio pelo canal oficial da Meta (kill-switch, não afeta WhatsApp via Evolution nem suspende a org).
+        </p>
+        <Input
+          value={reason}
+          onChange={e => setReason(e.target.value)}
+          placeholder="Motivo (ex: abuso, qualidade em risco, solicitação da Meta...)"
+          className="h-9"
+          disabled={isPending}
+        />
+      </div>
+      <Button variant="destructive" onClick={() => onBlock(reason.trim() || 'Bloqueado por administrador')} disabled={isPending}>
+        {isPending ? <CircleNotch size={14} className="animate-spin" /> : <WhatsappLogo size={14} />}
+        Bloquear
       </Button>
     </div>
   )

@@ -91,6 +91,7 @@ Deno.serve(async (req) => {
       case 'create_user_org':         return withCors(await createUserOrg(ctx, payload))
       case 'suspend_org':             return withCors(await suspendOrg(ctx, payload))
       case 'unsuspend_org':           return withCors(await unsuspendOrg(ctx, payload))
+      case 'set_official_whatsapp_blocked': return withCors(await setOfficialWhatsAppBlocked(ctx, payload))
       case 'grant_admin':             return withCors(await grantAdmin(ctx, payload))
       case 'revoke_admin':            return withCors(await revokeAdmin(ctx, payload))
       case 'rename_org':              return withCors(await renameOrg(ctx, payload))
@@ -632,6 +633,57 @@ async function unsuspendOrg(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Re
     target_org_id: orgId,
     before, after,
   })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+// Bloco E (kill-switch administrativo, Task 5 do plano
+// docs/superpowers/plans/2026-09-20-whatsapp-oficial-bloco-e-qualidade-custo.md):
+// diferente de suspendOrg, isto NÃO tira o acesso da org ao app inteiro --
+// só bloqueia envio via provider=meta_official (organizations.official_whatsapp_blocked,
+// migration 522). Necessário porque o app da Meta é Tech Provider único
+// compartilhado por TODOS os clientes -- abuso de 1 cliente (spam, opt-in
+// fraudulento) pode arriscar a aprovação/qualidade do app inteiro, e o
+// admin precisa de um jeito de cortar só esse canal sem suspender a org.
+// checkOfficialWhatsAppEligibility (_shared/whatsapp/eligibility.ts) lê essa
+// mesma coluna a cada envio nos 3 motores (Task 6).
+async function setOfficialWhatsAppBlocked(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
+  const blocked = p.blocked === true
+  const reason = blocked
+    ? (String(p.reason ?? '').trim() || 'Bloqueado por administrador').slice(0, 500)
+    : null
+
+  const { data: before } = await ctx.adminClient
+    .from('organizations')
+    .select('id, name, official_whatsapp_blocked, official_whatsapp_blocked_reason')
+    .eq('id', orgId)
+    .maybeSingle()
+  if (!before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: after, error } = await ctx.adminClient
+    .from('organizations')
+    .update({
+      official_whatsapp_blocked: blocked,
+      official_whatsapp_blocked_reason: reason,
+      official_whatsapp_blocked_at: blocked ? new Date().toISOString() : null,
+    })
+    .eq('id', orgId)
+    .select('id, name, official_whatsapp_blocked, official_whatsapp_blocked_reason, official_whatsapp_blocked_at')
+    .single()
+  if (error) throw error
+
+  // Uma única action de audit log (igual à action do dispatcher) pros dois
+  // sentidos (bloquear/desbloquear) -- mesmo padrão de set_wa_risk_profile/
+  // set_wa_warmup_level, que também usam 1 action pra várias transições e
+  // dependem do before/after pra mostrar a mudança real, em vez do padrão
+  // grant_admin/revoke_admin (2 actions distintas p/ 2 dispatcher cases).
+  const auditId = await auditLog(ctx, {
+    action: 'set_official_whatsapp_blocked',
+    target_org_id: orgId,
+    before, after,
+  })
+
   return jsonResponse({ ok: true, audit_id: auditId, after })
 }
 
